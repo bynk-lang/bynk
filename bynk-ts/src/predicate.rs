@@ -241,6 +241,21 @@ pub fn pred_condition_and_message_over(
         return (cond, msg);
     }
 
+    // #3806, slice 5: a `Bytes` is a `Uint8Array`, so a length predicate counts its octets
+    // (`.length`), never the code points a string's rule counts.
+    if base == Some(BaseType::Bytes)
+        && let Some(counted) = collection_count_condition_and_message(
+            pred,
+            &TsExpr::Member {
+                object: Box::new(receiver.clone()),
+                property: "length".to_string(),
+            },
+            "octets",
+        )
+    {
+        return counted;
+    }
+
     let recv = || receiver.clone();
     // #3949: a `String` predicate counts code points, as the compile-time check
     // and OpenAPI's `maxLength` do, not UTF-16 code units (`.length`).

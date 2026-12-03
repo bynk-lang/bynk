@@ -280,6 +280,11 @@ pub struct WireField {
     /// wire array, checked before the field's own codec runs, not the post-decode scalar checks
     /// `predicates` drives. `None` for every other field.
     pub collection: Option<TypeRef>,
+    /// #3806, slice 5: the field holds a `Bytes`, written or through a named `Bytes` type, and
+    /// carries inline length predicates. They count octets, which the wire string's length and
+    /// padding give before the field's own codec decodes a single one, so they are checked there
+    /// rather than after the decode. `false` for every other field.
+    pub octets: bool,
     /// #3793: the key this field was renamed from (`new: T replaces old`), read on input when
     /// the field's own key is absent. Empty for a field never renamed and for every sum-variant
     /// payload field. The value is written under `key` only.
@@ -1617,6 +1622,7 @@ fn wire_fields(fields: &[RecordField], types: &HashMap<String, Arc<TypeDecl>>) -
             default: f.init.as_ref().map(|e| (e.clone(), f.type_ref.clone())),
             predicates: field_predicates(f),
             collection: field_collection(f, types),
+            octets: field_octets(f, types),
             renamed_from: field_renamed_from(f),
         })
         .collect()
@@ -1631,6 +1637,32 @@ pub fn field_collection(
 ) -> Option<TypeRef> {
     f.refinement.as_ref()?;
     collection_of_type(&f.type_ref, types)
+}
+
+/// #3806, slice 5: whether a record field's inline length predicates bound a `Bytes`.
+pub fn field_octets(f: &RecordField, types: &HashMap<String, Arc<TypeDecl>>) -> bool {
+    f.refinement.is_some() && bytes_of_type(&f.type_ref, types)
+}
+
+/// #3806, slice 5: whether a field of type `t` holds a `Bytes`, written or through a named type
+/// over one (refined or opaque). Also used for a generic record's substituted field types.
+pub fn bytes_of_type(t: &TypeRef, types: &HashMap<String, Arc<TypeDecl>>) -> bool {
+    match t {
+        TypeRef::Base(BaseType::Bytes, _) => true,
+        TypeRef::Named(id) => matches!(
+            types.get(&id.name).map(|d| &d.body),
+            Some(
+                TypeBody::Refined {
+                    base: BaseType::Bytes,
+                    ..
+                } | TypeBody::Opaque {
+                    base: BaseType::Bytes,
+                    ..
+                }
+            )
+        ),
+        _ => false,
+    }
 }
 
 /// #3806: the collection a field of type `t` holds, directly or through a named refined collection.
@@ -1689,6 +1721,7 @@ fn wire_sum(
                         default: None,
                         predicates: Vec::new(),
                         collection: None,
+                        octets: false,
                         renamed_from: Vec::new(),
                     })
                     .collect(),

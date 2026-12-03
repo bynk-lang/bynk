@@ -382,7 +382,16 @@ pub(super) fn base_draw_ts(base: BaseType, refinement: Option<&Refinement>) -> T
             "numWide",
             vec![num_lit(MIN_TIME_MS), num_lit(MAX_TIME_MS)],
         ),
-        BaseType::Bytes => method_call(ident("rng"), "bytes", vec![num_lit("0"), num_lit("64")]),
+        // #3806, slice 5: a length bound counts octets, so the draw stays inside it. Unbounded, this
+        // is the `0..64` it always was.
+        BaseType::Bytes => method_call(
+            ident("rng"),
+            "bytes",
+            vec![
+                num_lit(str_min(refinement).to_string()),
+                num_lit(str_max(refinement).to_string()),
+            ],
+        ),
     }
 }
 
@@ -428,6 +437,11 @@ pub(super) fn base_canon_ts(base: BaseType, refinement: Option<&Refinement>) -> 
             Some((lo, _)) => num_lit(lo.to_string()),
             None => base_canon_node(base),
         },
+        // #3806, slice 5: the fewest octets a length bound allows, all zero.
+        BaseType::Bytes if str_min(refinement) > 0 => new(
+            member(ident("globalThis"), "Uint8Array"),
+            vec![num_lit(str_min(refinement).to_string())],
+        ),
         BaseType::Instant | BaseType::Bytes => base_canon_node(base),
     }
 }

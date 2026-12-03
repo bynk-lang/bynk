@@ -913,13 +913,16 @@ pub(crate) fn check_refinement(
     }
     match base {
         BaseType::Int => check_int_refinement_consistency(refinement, errors),
-        BaseType::String => check_string_refinement_consistency(refinement, errors),
+        // #3806, slice 5: a `Bytes` takes the length predicates, whose range rules are a string's.
+        BaseType::String | BaseType::Bytes => {
+            check_string_refinement_consistency(refinement, errors)
+        }
         BaseType::Bool => {}
         BaseType::Float => check_float_refinement_consistency(refinement, errors),
-        // #3948: `Duration` takes the numeric predicates; `Instant` and
-        // `Bytes` take none, so a refined one is rejected upstream.
+        // #3948: `Duration` takes the numeric predicates; `Instant` takes none, so a refined
+        // one is rejected upstream.
         BaseType::Duration => check_duration_refinement_consistency(refinement, errors),
-        BaseType::Instant | BaseType::Bytes => {}
+        BaseType::Instant => {}
         // #2622: an inverted `InRange` is reported above; #3948: bounds that
         // contradict each other across predicates are reported here.
         BaseType::Decimal => check_decimal_refinement_consistency(refinement, errors),
@@ -939,9 +942,9 @@ fn pred_applies_to(pred: &PredKind, base: BaseType) -> bool {
             | (PredKind::InRangeF(_, _), BaseType::Float)
             | (PredKind::InRangeD(_, _), BaseType::Decimal)
             | (PredKind::InRangeDur(_, _), BaseType::Duration)
-            | (PredKind::MinLength(_), BaseType::String)
-            | (PredKind::MaxLength(_), BaseType::String)
-            | (PredKind::Length(_), BaseType::String)
+            | (PredKind::MinLength(_), BaseType::String | BaseType::Bytes)
+            | (PredKind::MaxLength(_), BaseType::String | BaseType::Bytes)
+            | (PredKind::Length(_), BaseType::String | BaseType::Bytes)
             | (
                 PredKind::NonNegative,
                 BaseType::Int | BaseType::Float | BaseType::Decimal | BaseType::Duration
@@ -950,7 +953,7 @@ fn pred_applies_to(pred: &PredKind, base: BaseType) -> bool {
                 PredKind::Positive,
                 BaseType::Int | BaseType::Float | BaseType::Decimal | BaseType::Duration
             )
-            | (PredKind::NonEmpty, BaseType::String)
+            | (PredKind::NonEmpty, BaseType::String | BaseType::Bytes)
             | (PredKind::IsoDate, BaseType::String)
             | (PredKind::Cron, BaseType::String)
     )
@@ -1501,11 +1504,19 @@ fn pred_admits_zero(base: BaseType, k: &PredKind) -> bool {
             // Numeric predicates don't apply to String; reject conservatively.
             _ => false,
         },
+        // #3806, slice 5: the empty `Bytes` is the zero; the length predicates read its octets.
+        BaseType::Bytes => match k {
+            PredKind::MinLength(n) => *n <= 0,
+            PredKind::MaxLength(n) => *n >= 0,
+            PredKind::Length(n) => *n == 0,
+            PredKind::NonEmpty => false,
+            _ => false,
+        },
         // The only Bool zero is `false`; no Bool refinement predicates exist.
         BaseType::Bool => true,
-        // No refinement predicate applies to `Instant` or `Bytes`, so the
-        // question is vacuous — admit it (mirrors `Bool`).
-        BaseType::Instant | BaseType::Bytes => true,
+        // No refinement predicate applies to an `Instant`, so the question is vacuous — admit it
+        // (mirrors `Bool`).
+        BaseType::Instant => true,
         // #3948: `Duration`'s zero is `0.milliseconds`.
         BaseType::Duration => match k {
             PredKind::NonNegative => true,
@@ -2294,12 +2305,36 @@ mod collection_refinement_tests {
     }
 
     #[test]
-    fn bytes_stays_a_predicate_base_mismatch() {
-        let body = "type Order = { blob: Bytes where MaxLength(3) }";
-        let found = categories(body);
+    fn bytes_takes_the_length_predicates_and_no_others() {
+        // #3806, slice 5: the four length predicates count octets.
+        for decl in [
+            "type Avatar = Bytes where MaxLength(1048576)",
+            "type Digest = Bytes where Length(32)",
+            "type Nonce = Bytes where NonEmpty && MaxLength(16)",
+            "type Order = { blob: Bytes where MinLength(1) && MaxLength(3) }",
+            "type Avatar = Bytes where MaxLength(8)\ntype Order = { pic: Avatar where MinLength(1) }",
+        ] {
+            assert_clean(decl);
+        }
+        // Nothing else applies to a `Bytes`.
+        for body in [
+            "type Order = { blob: Bytes where Positive }",
+            "type Order = { blob: Bytes where Matches(\"a\") }",
+            "type Order = { blob: Bytes where AtLeast(1) }",
+        ] {
+            let found = categories(body);
+            assert!(
+                found.contains(&"bynk.types.predicate_base_mismatch"),
+                "{body}: {found:?}"
+            );
+        }
+        // The range rules are a string's: a bound no length satisfies, and a negative one.
+        let empty = categories("type Order = { blob: Bytes where MinLength(5) && MaxLength(2) }");
+        assert!(empty.contains(&"bynk.types.empty_refinement"), "{empty:?}");
+        let negative = categories("type Order = { blob: Bytes where MaxLength(-1) }");
         assert!(
-            found.contains(&"bynk.types.predicate_base_mismatch"),
-            "{found:?}"
+            negative.contains(&"bynk.types.negative_length"),
+            "{negative:?}"
         );
     }
 

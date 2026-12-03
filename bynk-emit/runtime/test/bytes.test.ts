@@ -4,6 +4,7 @@ import {
   __bynkBytesEqual,
   __bynkBytesToBase64,
   __bynkBytesFromBase64,
+  __bynkBase64OctetCount,
   __bynkBytesDecodeUtf8,
   __bynkBytesConcat,
   __bynkBytesCompare,
@@ -133,4 +134,44 @@ test("__bynkBytesFromBase64Url: padding optional, alphabets disjoint, canonical 
   for (const b of randomBuffers()) {
     assert.equal(__bynkBytesEqual(some(__bynkBytesFromBase64Url(__bynkBytesToBase64Url(b))), b), true);
   }
+});
+
+// #3806 (slice 5): the octet count a base64 string encodes, with no decoding.
+test("__bynkBase64OctetCount: 4 * ceil(n / 3) characters carry n octets, at 0 to 4 octets", () => {
+  const encode = (n: number) => btoa("x".repeat(n));
+  for (const n of [0, 1, 2, 3, 4]) {
+    const text = encode(n);
+    assert.equal(text.length, 4 * Math.ceil(n / 3), `${n} octets are ${4 * Math.ceil(n / 3)} characters`);
+    assert.equal(__bynkBase64OctetCount(text), n, `${n} octets, from "${text}"`);
+  }
+});
+
+test("__bynkBase64OctetCount: what the decoder refuses is not counted", () => {
+  // A length that is no multiple of four (an unpadded string).
+  assert.equal(__bynkBase64OctetCount("A"), null);
+  assert.equal(__bynkBase64OctetCount("AAA"), null);
+  assert.equal(__bynkBase64OctetCount("AAAAA"), null);
+  assert.equal(__bynkBase64OctetCount("YWJjZA"), null);
+  // A stray character, however long the string, and the URL-safe alphabet.
+  assert.equal(__bynkBase64OctetCount("!!!!"), null);
+  assert.equal(__bynkBase64OctetCount("!".repeat(1024)), null);
+  assert.equal(__bynkBase64OctetCount("ab-_"), null);
+  // Padding anywhere but the end, or too much of it.
+  assert.equal(__bynkBase64OctetCount("YW=j"), null);
+  assert.equal(__bynkBase64OctetCount("Y==="), null);
+  // Every string it counts, the decoder accepts, with that many octets.
+  for (const text of ["", "YQ==", "YWI=", "YWJj", "YWJjZA==", "YWJjZGVm"]) {
+    const counted = __bynkBase64OctetCount(text);
+    const decoded = __bynkBytesFromBase64(text);
+    assert.equal(decoded.tag, "Some", text);
+    assert.equal(counted, decoded.tag === "Some" ? decoded.value.length : -1, text);
+  }
+});
+
+test("__bynkBase64OctetCount: the derived string length is necessary, not sufficient", () => {
+  // MaxLength(4) derives a base64 maxLength of 4 * ceil(4 / 3) = 8 characters, but eight characters
+  // can carry six octets: the keyword alone would admit them, the octet count refuses them.
+  const six = btoa("abcdef");
+  assert.equal(six.length, 8);
+  assert.equal(__bynkBase64OctetCount(six), 6);
 });

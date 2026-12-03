@@ -14,7 +14,20 @@ type Order = {
 	extra: List[Int] where MaxLength(1),
 }
 
+// Slice 5: a `Bytes` bound counts octets, from the wire string's length and padding, before the
+// base64 is decoded.
+type Avatar = Bytes where MaxLength(4)
+
+type Upload = {
+	avatar: Avatar,
+	raw: Bytes where MinLength(1) && MaxLength(3),
+}
+
 service orders from http {
+	on POST("/upload") (body: Upload) -> Effect[HttpResult[Int]] by Visitor {
+		Ok(body.avatar.length() + body.raw.length())
+	}
+
 	on POST("/order") (body: Order) -> Effect[HttpResult[Int]] by Visitor {
 		Ok(body.lines.length())
 	}

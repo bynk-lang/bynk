@@ -132,6 +132,38 @@ fn a_collection_bound_that_changes_warns_and_bumps_the_version_as_a_strings_does
     assert_eq!(p.version(), "4", "{}", p.lock());
 }
 
+/// A cart whose stored state holds a named `Bytes` type in a store `Map`, bounded by `bound`.
+fn bytes_cart(bound: &str) -> String {
+    format!(
+        "context shop\n\ntype Blob = Bytes where {bound}\n\nagent Cart {{\n  key id: String\n\n  store blobs: Map[String, Blob]\n\n  on call ping() -> Effect[Int] {{\n    1\n  }}\n}}\n"
+    )
+}
+
+#[test]
+fn a_bytes_bound_that_changes_warns_and_bumps_the_version_as_a_strings_does() {
+    let p = Project::new("bytes");
+    let first = p.build_ok(&bytes_cart("MaxLength(10)"));
+    assert!(!first.contains("bynk.agent.refinement_changed"), "{first}");
+    assert_eq!(p.version(), "1", "{}", p.lock());
+    assert!(
+        p.lock().contains("MaxLength(10)"),
+        "the octet bound is in the lock:\n{}",
+        p.lock()
+    );
+
+    let again = p.build_ok(&bytes_cart("MaxLength(10)"));
+    assert!(!again.contains("bynk.agent.refinement_changed"), "{again}");
+    assert_eq!(p.version(), "1");
+
+    let tight = p.build_ok(&bytes_cart("MaxLength(4)"));
+    assert!(tight.contains("bynk.agent.refinement_changed"), "{tight}");
+    assert_eq!(p.version(), "2", "{}", p.lock());
+
+    let loose = p.build_ok(&bytes_cart("MaxLength(40)"));
+    assert!(loose.contains("bynk.agent.refinement_changed"), "{loose}");
+    assert_eq!(p.version(), "3", "{}", p.lock());
+}
+
 /// The `refinement` the lock records at the position `path` of the agent's *current* stored state
 /// (the lock lists each version's shape in order, the newest last), `None` when the position
 /// records none (or does not exist).

@@ -472,6 +472,7 @@ pub(crate) const RUNTIME_EXPORTS: &[(&str, &str)] = &[
     ("__bearerTrust", "auth"),
     ("__boundaryError", "boundary"),
     ("__bynkAgentAlarm", "outbox"),
+    ("__bynkBase64OctetCount", "bytes"),
     ("__bynkBatchOutcome", "queue_admit"),
     ("__bynkBatchRetries", "queue_admit"),
     ("__bynkBytesCompare", "bytes"),

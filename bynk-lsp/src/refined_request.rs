@@ -230,6 +230,20 @@ pub fn model_for(decl: &TypeDecl, with_examples: bool) -> Option<RefinedModel> {
     {
         return collection_model(decl, shape, r, with_examples);
     }
+    // #3806, slice 5: a `Bytes` bound counts octets, and has no example values to draw.
+    if let TypeBody::Refined {
+        base: BaseType::Bytes,
+        refinement: Some(r),
+        ..
+    }
+    | TypeBody::Opaque {
+        base: BaseType::Bytes,
+        refinement: Some(r),
+        ..
+    } = &decl.body
+    {
+        return bytes_model(decl, r, with_examples);
+    }
     let (base, refinement, opaque) = match &decl.body {
         TypeBody::Refined {
             base,
@@ -315,6 +329,49 @@ fn collection_model(
         examples: Vec::new(),
         examples_note: with_examples
             .then(|| "example values are not offered for a collection".to_string()),
+        seed: SEED,
+    })
+}
+
+/// #3806, slice 5: the model of a refined `Bytes`: its length predicates in check order, read as
+/// octet counts, and no example values, which the panel is told rather than left to wonder at.
+fn bytes_model(
+    decl: &TypeDecl,
+    refinement: &Refinement,
+    with_examples: bool,
+) -> Option<RefinedModel> {
+    if refinement.predicates.is_empty() {
+        return None;
+    }
+    let opaque = matches!(decl.body, TypeBody::Opaque { .. });
+    let clauses = bynk_syntax::ast::in_check_order(&refinement.predicates, |p| &p.kind)
+        .into_iter()
+        .map(|p| {
+            let mut c = clause(&p.kind);
+            // The runtime check reads the octets (`value.length`), not the code points a string's
+            // does; the clause says so in the words and the test it carries.
+            let (cond, message) =
+                bynk_ts::pred_condition_and_message_for(&p.kind, "value", Some(BaseType::Bytes));
+            c.check = bynk_ts::print_expr(&cond);
+            c.message = message;
+            c.description = c.description.replace("length", "octets");
+            c
+        })
+        .collect();
+    Some(RefinedModel {
+        name: decl.name.name.clone(),
+        base: "Bytes",
+        opaque,
+        declaration: format!(
+            "type {} = {}Bytes where {}",
+            decl.name.name,
+            if opaque { "opaque " } else { "" },
+            bynk_fmt::refinement_to_string(refinement)
+        ),
+        clauses,
+        examples: Vec::new(),
+        examples_note: with_examples
+            .then(|| "example values are not offered for a Bytes".to_string()),
         seed: SEED,
     })
 }
@@ -673,6 +730,28 @@ mod tests {
         let hover = model_for(&decl, false).expect("model");
         assert!(hover.examples.is_empty() && hover.examples_note.is_none());
         assert_eq!(hover.clauses.len(), 2);
+    }
+
+    /// #3806, slice 5: a refined `Bytes` reports its length predicates as octet counts, and offers
+    /// no example values.
+    #[test]
+    fn a_refined_bytes_reports_octet_counts_and_offers_no_examples() {
+        let src = "commons demo\n\ntype Avatar = Bytes where NonEmpty && MaxLength(1048576)\ntype Key = opaque Bytes where Length(32)\ntype Plain = Bytes\n";
+        let m = model(src, "Avatar");
+        assert_eq!(m.base, "Bytes");
+        assert!(!m.opaque);
+        assert_eq!(
+            m.declaration,
+            "type Avatar = Bytes where NonEmpty && MaxLength(1048576)"
+        );
+        assert_eq!(checks(&m), ["value.length > 0", "value.length <= 1048576"]);
+        assert_eq!(m.clauses[1].description, "octets ≤ 1048576");
+        assert_eq!(m.clauses[1].message, "must have at most 1048576 octets");
+        assert!(m.examples.is_empty() && m.examples_note.is_some());
+        assert!(model(src, "Key").opaque);
+        // A `Bytes` with no predicate has nothing to explore.
+        let plain = find_type_decl(src, "Plain").expect("declaration");
+        assert!(model_for(&plain, true).is_none());
     }
 
     #[test]

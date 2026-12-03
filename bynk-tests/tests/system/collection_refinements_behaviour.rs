@@ -1,4 +1,4 @@
-//! #3806, slice 2b: a length bound on a `List`, `Set` or `Map` is enforced at runtime.
+//! #3806, slices 2b and 5: a length bound on a `List`, `Set`, `Map` or `Bytes` is enforced at runtime.
 //!
 //! The fixture's `suite` runs `Lines.of`, `xs is Lines`, and `Json.decode` of a named collection and
 //! of a record with an inline-bounded field, through the real CLI. The decoders must count before
@@ -53,7 +53,7 @@ fn a_collection_bound_is_enforced_at_runtime() {
     let mut report = String::from_utf8_lossy(&out.stdout).into_owned();
     report.push_str(&String::from_utf8_lossy(&out.stderr));
     assert!(
-        out.status.success() && report.contains("17 passed, 0 failed"),
+        out.status.success() && report.contains("23 passed, 0 failed"),
         "expected every case to pass, got:\n{report}"
     );
 }

@@ -956,7 +956,8 @@ a pattern that is in fact safe, never accept one that is not.
 `Decimal`, `Duration` literals on `Duration`. A bound of the other type, or a
 mixed pair, is `bynk.types.no_numeric_coercion`. `NonNegative`, `Positive`,
 `InRange`, `AtLeast` and `AtMost` all apply to a `Duration`, compared in
-milliseconds; no predicate applies to an `Instant` or `Bytes`.
+milliseconds; no predicate applies to an `Instant`, and a `Bytes` takes only the length predicates
+(`NonEmpty`, `MinLength`, `MaxLength` and `Length`), which count its octets.
 
 A **literal** — an integer, float, decimal, string or `Duration` literal —
 written where a refined type is expected is admitted at compile

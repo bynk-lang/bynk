@@ -73,21 +73,26 @@ function assert(cond: boolean, msg: string): void {
 }
 
 const env = {} as never;
-const post = (body: unknown) =>
+const postTo = (path: string, body: unknown) =>
   worker.fetch(
-    new Request("https://x.test/order", {
+    new Request(`https://x.test${path}`, {
       method: "POST",
       body: JSON.stringify(body),
       headers: { "content-type": "application/json" },
     }),
     env,
   );
+const post = (body: unknown) => postTo("/order", body);
+const upload = (body: unknown) => postTo("/upload", body);
 
 const good = { sku: "ab", qty: 1 };
 const bad = { sku: "x", qty: 1 };
 
-async function violation(body: unknown): Promise<Record<string, any>> {
-  const r = await post(body);
+async function violation(
+  body: unknown,
+  send: (body: unknown) => Promise<Response> = post,
+): Promise<Record<string, any>> {
+  const r = await send(body);
   assert(r.status === 400, `a refused body is 400 (got ${r.status})`);
   const b = (await r.json()) as Record<string, any>;
   assert(b.kind === "RefinementViolation", `kind (got ${JSON.stringify(b)})`);
@@ -126,6 +131,45 @@ async function main(): Promise<void> {
   assert(r.status === 400, "a non-array is 400");
   b = (await r.json()) as Record<string, any>;
   assert(b.kind === "StructuralMismatch" && b.path === "$.lines", `a mismatch at the collection (got ${JSON.stringify(b)})`);
+
+  // A `Bytes` bound counts octets: `MaxLength(4)` admits "abcd" (8 base64 characters with padding)
+  // and refuses "abcde". The count is read from the string, so the refusal comes before any decode.
+  r = await upload({ avatar: "YWJjZA==", raw: "YWJj" });
+  assert(r.status === 200, `an upload inside its bounds is 200 (got ${r.status})`);
+  r = await upload({ avatar: "", raw: "YQ==" });
+  assert(r.status === 200, `an empty avatar is inside MaxLength(4) (got ${r.status})`);
+
+  b = await violation({ avatar: "YWJjZGU=", raw: "YWJj" }, upload);
+  assert(b.path === "$.avatar", `path (got ${b.path})`);
+  assert(b.violation.field === "Avatar", `field (got ${b.violation.field})`);
+  assert(b.violation.rule.kind === "MaxLength" && b.violation.rule.limit === 4, `rule (got ${JSON.stringify(b.violation.rule)})`);
+  assert(b.violation.message === "must have at most 4 octets", `message (got ${b.violation.message})`);
+
+  // The derived base64 length is necessary, not sufficient: eight characters (the derived
+  // `maxLength` of 4 octets) encode six octets here, past the bound, and are refused by the count.
+  b = await violation({ avatar: "YWJjZGVm", raw: "YWJj" }, upload);
+  assert(b.path === "$.avatar" && b.violation.rule.limit === 4, `six octets in eight characters (got ${JSON.stringify(b)})`);
+
+  // The count comes from the string, before any decode: a long well-formed string is refused as the
+  // count, and a long string that is no base64 has no count and is a structural mismatch.
+  b = await violation({ avatar: "A".repeat(4096), raw: "YWJj" }, upload);
+  assert(b.path === "$.avatar" && b.violation.rule.kind === "MaxLength", `the count is reported (got ${JSON.stringify(b)})`);
+  for (const stray of ["!".repeat(1024), "YWJjZ", "ab-_ab-_", "YW=jYW=j"]) {
+    r = await upload({ avatar: stray, raw: "YWJj" });
+    b = (await r.json()) as Record<string, any>;
+    assert(r.status === 400 && b.kind === "StructuralMismatch" && b.path === "$.avatar", `${stray.slice(0, 8)} is a mismatch (got ${JSON.stringify(b)})`);
+  }
+
+  // An inline field bound is the same shape at the field's own path, both ends of it.
+  b = await violation({ avatar: "YQ==", raw: "" }, upload);
+  assert(b.path === "$.raw" && b.violation.rule.kind === "MinLength", `the floor (got ${JSON.stringify(b)})`);
+  b = await violation({ avatar: "YQ==", raw: "YWJjZA==" }, upload);
+  assert(b.path === "$.raw" && b.violation.field === "raw" && b.violation.message === "must have at most 3 octets", `the ceiling (got ${JSON.stringify(b)})`);
+
+  // Within the bound but not base64 is a structural mismatch, not a count.
+  r = await upload({ avatar: "!!!!", raw: "YWJj" });
+  b = (await r.json()) as Record<string, any>;
+  assert(r.status === 400 && b.kind === "StructuralMismatch" && b.path === "$.avatar", `a mismatch (got ${JSON.stringify(b)})`);
 
   console.log("ALL OK");
 }

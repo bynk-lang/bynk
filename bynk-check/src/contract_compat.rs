@@ -2022,6 +2022,44 @@ mod tests {
         );
     }
 
+    // ---- #3806, slice 5: a length bound on a `Bytes` ---------------------------------------
+
+    #[test]
+    fn a_bound_added_to_a_request_bytes_is_breaking_and_to_a_response_is_not() {
+        let c = breaking(
+            &format!("{REQ}type Req = {{ b: Bytes }}\n"),
+            &format!("{REQ}type Req = {{ b: Bytes where MaxLength(10) }}\n"),
+        );
+        only(&c, Direction::Request, "request.b");
+        compatible(
+            &format!("{RESP}type Resp = {{ b: Bytes }}\n"),
+            &format!("{RESP}type Resp = {{ b: Bytes where MaxLength(10) }}\n"),
+        );
+        // A named `Bytes` type carries its bound the same way.
+        breaking(
+            &format!("{REQ}type Blob = Bytes\ntype Req = {{ b: Blob }}\n"),
+            &format!("{REQ}type Blob = Bytes where MaxLength(10)\ntype Req = {{ b: Blob }}\n"),
+        );
+    }
+
+    #[test]
+    fn a_tightened_request_bytes_bound_is_breaking_and_a_loosened_one_is_not() {
+        for (loose, tight) in [
+            ("MaxLength(10)", "MaxLength(4)"),
+            ("MinLength(1)", "MinLength(3)"),
+            ("MaxLength(10)", "Length(2)"),
+        ] {
+            breaking(
+                &format!("{REQ}type Req = {{ b: Bytes where {loose} }}\n"),
+                &format!("{REQ}type Req = {{ b: Bytes where {tight} }}\n"),
+            );
+            compatible(
+                &format!("{REQ}type Req = {{ b: Bytes where {tight} }}\n"),
+                &format!("{REQ}type Req = {{ b: Bytes where {loose} }}\n"),
+            );
+        }
+    }
+
     #[test]
     fn a_bound_added_to_a_response_collection_is_compatible() {
         // The callee now answers with fewer than before; the caller reads everything it did.

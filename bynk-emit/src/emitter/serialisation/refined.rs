@@ -21,8 +21,9 @@ use super::{Qual, qual_provenance, qual_type};
 /// `Bytes` (`type Digest = Bytes`). Unlike the `number`-erased base types, a
 /// `Bytes` does not round-trip as itself — it is base64-encoded on serialise
 /// and decoded (rejecting a non-string or invalid-base64 wire value) on
-/// deserialise. There are no `Bytes` refinement predicates, so there is no
-/// `.of` re-validation to thread.
+/// deserialise. A length bound (#3806, slice 5) is counted in octets from the wire string, before
+/// the base64 is decoded (`__bynkBase64OctetCount`), so no `.of` re-validation is threaded: a
+/// valid string's count is its decoded length.
 ///
 /// #1441 (Arc E slice 4): returns the `[serialise, deserialise]` pair as
 /// real `bynk_ts::TsDecl` nodes instead of writing into an `out: &mut
@@ -33,7 +34,12 @@ use super::{Qual, qual_provenance, qual_type};
 /// looping to print+blank-line each declaration) actually wants to iterate,
 /// and matches `emit_refined`'s own identical return shape below exactly —
 /// one shape for both halves of this slice's call tree, not two.
-fn emit_bytes_named_codec(name: &str, qual: &Qual, ru: &RuntimeUse) -> Vec<TsDecl> {
+fn emit_bytes_named_codec(
+    name: &str,
+    preds: &[&bynk_syntax::ast::PredKind],
+    qual: &Qual,
+    ru: &RuntimeUse,
+) -> Vec<TsDecl> {
     ru.note_bytes();
     let ty = qual_type(qual, name);
 
@@ -56,6 +62,44 @@ fn emit_bytes_named_codec(name: &str, qual: &Qual, ru: &RuntimeUse) -> Vec<TsDec
         inline: false,
     }));
 
+    // The count comes before the decode: an oversized payload costs a length read.
+    let counted = super::collection::bytes_count_check_stmts(
+        preds,
+        &super::collection::CountTarget {
+            field: name,
+            json: &ident("json"),
+            path: &ident("path"),
+        },
+        true,
+    );
+    let mut body = vec![if_(
+        strict_neq(typeof_expr(ident("json")), str_lit("string")),
+        block(vec![ret(err_structural_mismatch_top(
+            "base64 string",
+            typeof_expr(ident("json")),
+        ))]),
+    )];
+    body.extend(counted);
+    body.extend([
+        const_(
+            "__b",
+            call(ident("__bynkBytesFromBase64"), vec![ident("json")]),
+        ),
+        if_(
+            strict_eq(member(ident("__b"), "tag"), str_lit("None")),
+            block(vec![ret(err_structural_mismatch_top(
+                "base64 string",
+                str_lit("invalid base64"),
+            ))]),
+        ),
+        ret(call(
+            ident("Ok"),
+            vec![as_expr(
+                as_expr(member(ident("__b"), "value"), TsType::named("unknown")),
+                TsType::named(ty.clone()),
+            )],
+        )),
+    ]);
     let deserialise = TsDecl::Export(Box::new(TsDecl::Function {
         name: format!("__deserialise_{name}"),
         generics: Vec::new(),
@@ -64,33 +108,7 @@ fn emit_bytes_named_codec(name: &str, qual: &Qual, ru: &RuntimeUse) -> Vec<TsDec
             deserialise_path_param(),
         ],
         return_type: Some(TsType::named(format!("Result<{ty}, __BoundaryError>"))),
-        body: vec![
-            if_(
-                strict_neq(typeof_expr(ident("json")), str_lit("string")),
-                block(vec![ret(err_structural_mismatch_top(
-                    "base64 string",
-                    typeof_expr(ident("json")),
-                ))]),
-            ),
-            const_(
-                "__b",
-                call(ident("__bynkBytesFromBase64"), vec![ident("json")]),
-            ),
-            if_(
-                strict_eq(member(ident("__b"), "tag"), str_lit("None")),
-                block(vec![ret(err_structural_mismatch_top(
-                    "base64 string",
-                    str_lit("invalid base64"),
-                ))]),
-            ),
-            ret(call(
-                ident("Ok"),
-                vec![as_expr(
-                    as_expr(member(ident("__b"), "value"), TsType::named("unknown")),
-                    TsType::named(ty.clone()),
-                )],
-            )),
-        ],
+        body,
         is_async: false,
         inline: false,
     }));
@@ -356,7 +374,13 @@ pub(super) fn emit_refined(
     // `emit_refined`'s early return to it, mirrored from `Revalidation` rather
     // than a bare `base == BaseType::Bytes` check.
     if scalar.revalidation == Revalidation::Base64Decode {
-        return emit_bytes_named_codec(name, qual, ru);
+        // A consumed opaque type's bound is its owner's secret (Decision C), as for every base.
+        let preds: Vec<&bynk_syntax::ast::PredKind> = if owned || !scalar.opaque {
+            scalar.predicates.iter().collect()
+        } else {
+            Vec::new()
+        };
+        return emit_bytes_named_codec(name, &preds, qual, ru);
     }
 
     // #661: a *consumed* type (one the caller qualifies through the callee's
