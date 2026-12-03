@@ -1,0 +1,111 @@
+context orders
+
+type Channel = String where NonEmpty
+
+type Qty = Int where Positive
+
+type Order = {
+	id: String,
+	customer: String,
+}
+
+type Line = {
+	id: String,
+	orderId: String,
+	sku: String,
+	qty: Qty,
+}
+
+type Sale = {
+	customer: String,
+	sku: String,
+	qty: Qty,
+}
+
+type OrderTotal = {
+	orderId: String,
+	units: Int,
+}
+
+agent Book {
+	key channel: Channel
+
+	store orders: Map[String, Order]
+	store lines: Map[String, Line] @indexed(by: orderId)
+
+	on call addOrder(id: String, customer: String) -> Effect[Order] {
+		let order = Order {
+			id: id,
+			customer: customer,
+		}
+		let _ <- orders.put(id, order)
+		order
+	}
+
+	on call addLine(line: Line) -> Effect[()] {
+		let _ <- lines.put(line.id, line)
+		Effect.pure(())
+	}
+
+	on call sales() -> Effect[List[Sale]] {
+		lines.joinOn(orders, (l) => l.orderId, (o) => o.id, (l, o) => Sale {
+			customer: o.customer,
+			sku: l.sku,
+			qty: l.qty,
+		}).collect()
+	}
+
+	on call matchedLines() -> Effect[Int] {
+		lines.joinOn(orders, (l) => l.orderId, (o) => o.id, (l, o) => l.id).count()
+	}
+
+	on call totals() -> Effect[List[OrderTotal]] {
+		lines.groupBy((l) => l.orderId, (oid, rows) => OrderTotal {
+			orderId: oid,
+			units: rows.sum((r) => r.qty),
+		}).collect()
+	}
+
+	on call unitsFor(orderId: String) -> Effect[Int] {
+		lines.filter((l) => l.orderId == orderId).sum((r) => r.qty)
+	}
+
+	on call orphans() -> Effect[Int] {
+		lines.leftJoin(orders, (l) => l.orderId, (o) => o.id, (l, mo) => if (mo is None) {
+			1
+		} else {
+			0
+		}).sum((n) => n)
+	}
+
+	on call linesFor(orderId: String) -> Effect[List[Line]] {
+		lines.filter((l) => l.orderId == orderId).collect()
+	}
+}
+
+service api from http {
+	on POST("/orders") (body: Order) -> Effect[HttpResult[Order]] by Visitor {
+		let order <- Book("default").addOrder(body.id, body.customer)
+		Created(order)
+	}
+
+	on POST("/lines") (body: Line) -> Effect[HttpResult[Line]] by Visitor {
+		let _ <- Book("default").addLine(body)
+		Created(body)
+	}
+
+	on GET("/orders/:id/lines") (id: String) -> Effect[HttpResult[List[Line]]] by Visitor {
+		let rows <- Book("default").linesFor(id)
+		Ok(rows)
+	}
+
+	on GET("/sales") () -> Effect[HttpResult[List[Sale]]] by Visitor {
+		let rows <- Book("default").sales()
+		Ok(rows)
+	}
+
+	on GET("/totals") () -> Effect[HttpResult[List[OrderTotal]]] by Visitor {
+		let rows <- Book("default").totals()
+		Ok(rows)
+	}
+}

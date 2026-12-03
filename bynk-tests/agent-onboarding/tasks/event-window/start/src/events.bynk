@@ -1,0 +1,56 @@
+context events
+
+uses digest
+consumes bynk { Clock }
+
+agent Activity {
+	key stream: String
+
+	store history: Log[Event] @retain(30.days)
+
+	on call add(event: Event) -> Effect[()] given Clock {
+		let _ <- history.append(event)
+		Effect.pure(())
+	}
+
+	on call recent(n: Int) -> Effect[List[Event]] {
+		history.recent(n).collect()
+	}
+
+	on call since(t: Instant) -> Effect[List[Event]] {
+		history.since(t).collect()
+	}
+
+	on call countSince(t: Instant) -> Effect[Int] {
+		history.since(t).count()
+	}
+
+	on call breakdown(t: Instant) -> Effect[List[KindCount]] {
+		let window <- history.since(t).collect()
+		summarise(window)
+	}
+}
+
+service api from http {
+	on POST("/events") (body: Event) -> Effect[HttpResult[Event]] by Visitor {
+		let _ <- Activity("main").add(body)
+		Created(body)
+	}
+
+	on GET("/events/recent") () -> Effect[HttpResult[List[Event]]] by Visitor {
+		let rows <- Activity("main").recent(20)
+		Ok(rows)
+	}
+
+	on GET("/events/last-hour") () -> Effect[HttpResult[List[KindCount]]] by Visitor given Clock {
+		let now <- Clock.now()
+		let rows <- Activity("main").breakdown(now - 1.hour)
+		Ok(rows)
+	}
+
+	on GET("/events/last-day") () -> Effect[HttpResult[Int]] by Visitor given Clock {
+		let now <- Clock.now()
+		let n <- Activity("main").countSince(now - 24.hours)
+		Ok(n)
+	}
+}

@@ -1,0 +1,9 @@
+commons status
+
+fn statusKey(name: String) -> String {
+	"status:\(name)"
+}
+
+fn isHealthy(code: Int) -> Bool {
+	code >= 200 && code < 400
+}

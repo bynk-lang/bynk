@@ -1,0 +1,61 @@
+context monitor
+
+uses status
+consumes bynk { Fetch, Logger, Request, Method }
+consumes bynk.cloudflare { Kv }
+
+type Status = {
+	name: String,
+	ok: Bool,
+	code: Int,
+	at: Int,
+}
+
+type Target = {
+	name: String,
+	url: String,
+}
+
+service checks from cron {
+	on schedule("*/5 * * * *") (at: Instant) -> Effect[Result[(), String]] given Fetch, Kv, Logger {
+		let targets = [
+			Target {
+				name: "example",
+				url: "https://example.com",
+			},
+			Target {
+				name: "cloudflare",
+				url: "https://www.cloudflare.com",
+			},
+		]
+		do targets.forEach((t: Target) => {
+			let res <- Fetch.send(Request { method: Get, url: t.url })
+			let code = match res {
+				Ok(r) => r.status,
+				Err(_) => 0,
+			}
+			let status = Status {
+				name: t.name,
+				ok: isHealthy(code),
+				code: code,
+				at: at.toEpochMillis(),
+			}
+			do Kv.put(statusKey(t.name), Json.encode(status))
+			do Logger.info("checked \(t.name): \(status.code)")
+		})
+		Ok(())
+	}
+}
+
+service api from http {
+	on GET("/status/:name") (name: String) -> Effect[HttpResult[Status]] by Visitor given Kv {
+		let stored <- Kv.get(statusKey(name))
+		match stored {
+			None => NotFound,
+			Some(s) => match Json.decode[Status](s) {
+				Ok(st) => Ok(st),
+				Err(_) => ServerError("stored status is corrupt"),
+			},
+		}
+	}
+}

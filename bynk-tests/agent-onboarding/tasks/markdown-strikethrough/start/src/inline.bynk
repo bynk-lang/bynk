@@ -1,0 +1,96 @@
+commons inline
+
+fn escape(s: String) -> String {
+	s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+}
+
+fn safeUrl(url: String) -> Bool {
+	url.startsWith("https://")
+		|| url.startsWith("http://")
+		|| (url.startsWith("/") && !url.startsWith("//") && !url.startsWith("/\\"))
+}
+
+fn isEven(n: Int) -> Bool {
+	n - n / 2 * 2 == 0
+}
+
+fn isOdd(n: Int) -> Bool {
+	!isEven(n)
+}
+
+fn pairs(s: String, mark: String, open: String, close: String) -> String {
+	let parts = s.split(mark)
+	let hollow = parts.count() > 2 && parts.skip(1).take(parts.count() - 2).any((p) => p == "")
+	if isEven(parts.count()) || hollow {
+		s
+	} else {
+		let result = parts.fold(Spans { text: "", index: 0 }, (acc, part) => Spans {
+			text: if isOdd(acc.index) {
+				"\(acc.text)\(open)\(part)\(close)"
+			} else {
+				"\(acc.text)\(part)"
+			},
+			index: acc.index + 1,
+		})
+		result.text
+	}
+}
+
+type Spans = {
+	text: String,
+	index: Int,
+}
+
+fn emphasis(s: String) -> String {
+	pairs(pairs(s, "**", "<strong>", "</strong>"), "*", "<em>", "</em>")
+}
+
+fn links(s: String) -> String {
+	match s.indexOf("[") {
+		None => emphasis(s),
+		Some(open) => {
+			let rest = s.slice(open + 1, s.length())
+			match rest.indexOf("](") {
+				None => emphasis(s),
+				Some(mid) => {
+					let after = rest.slice(mid + 2, rest.length())
+					match after.indexOf(")") {
+						None => emphasis(s),
+						Some(end) => {
+							let text = rest.slice(0, mid)
+							let url = after.slice(0, end)
+							let link = if safeUrl(url) {
+								"<a href=\"\(url)\">\(emphasis(text))</a>"
+							} else {
+								emphasis(text)
+							}
+							"\(emphasis(s.slice(0, open)))\(link)\(links(after.slice(end + 1, after.length())))"
+						},
+					}
+				},
+			}
+		},
+	}
+}
+
+fn spans(s: String) -> String {
+	links(s)
+}
+
+fn inline(s: String) -> String {
+	let escaped = escape(s)
+	let parts = escaped.split("`")
+	if isEven(parts.count()) {
+		spans(escaped)
+	} else {
+		let result = parts.fold(Spans { text: "", index: 0 }, (acc, part) => Spans {
+			text: if isOdd(acc.index) {
+				"\(acc.text)<code>\(part)</code>"
+			} else {
+				"\(acc.text)\(spans(part))"
+			},
+			index: acc.index + 1,
+		})
+		result.text
+	}
+}
