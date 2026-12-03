@@ -5995,7 +5995,11 @@ macro_rules! custom_requests {
             // #4967: the language-feature flags ride in the same block.
             if let Some(map) = flags.as_object_mut() {
                 for feature in LANGUAGE_FEATURE_FLAGS {
-                    map.insert((*feature).to_string(), serde_json::Value::Bool(true));
+                    let previous = map.insert((*feature).to_string(), serde_json::Value::Bool(true));
+                    debug_assert!(
+                        previous.is_none(),
+                        "language-feature flag `{feature}` shadows a request flag"
+                    );
                 }
             }
             flags
@@ -9038,8 +9042,8 @@ mod tests {
     }
 
     /// #4970: what `prepareRename` accepts and refuses, pinned, since the extension's rename design
-    /// relies on it: a method, a record field, a capability operation, a unit's name and the
-    /// declarations of every other indexed kind are accepted; a local binding is refused.
+    /// relies on it: a method, a record field (at declaration and use sites), a unit's name and the
+    /// declarations of other indexed kinds are accepted; a local binding is refused.
     #[tokio::test]
     async fn prepare_rename_accepts_members_and_units_and_refuses_locals() {
         let src = "commons demo.a\n\ntype Order = { total: Int }\n\nfn Order.double(self) -> Int {\n  self.total * 2\n}\n\nfn use(o: Order) -> Int {\n  let n = o.double()\n  n\n}\n";
@@ -9079,7 +9083,15 @@ mod tests {
                     })
             }
         };
-        for needle in ["Order = {", "total: Int", "double(self)", "demo.a", "use(o"] {
+        for needle in [
+            "Order = {",
+            "total: Int",
+            "double(self)",
+            "demo.a",
+            "use(o",
+            "total * 2",
+            "double()",
+        ] {
             let (covered, placeholder) = prepare(needle).await.expect("renameable");
             assert_eq!(
                 covered, placeholder,
@@ -9090,6 +9102,9 @@ mod tests {
         // A member's placeholder is its own name, not `Type.member`.
         assert_eq!(prepare("total: Int").await.unwrap().1, "total");
         assert_eq!(prepare("double(self)").await.unwrap().1, "double");
+        // The same at a use site, after the range is narrowed to the name.
+        assert_eq!(prepare("total * 2").await.unwrap().1, "total");
+        assert_eq!(prepare("double()").await.unwrap().1, "double");
         // A unit's is its whole dotted name.
         assert_eq!(prepare("demo.a").await.unwrap().1, "demo.a");
         // A local binding is refused, not renamed as a name match.
@@ -10796,7 +10811,8 @@ mod tests {
         ] {
             assert_eq!(experimental.get(request), Some(&serde_json::json!(true)));
         }
-        // A feature flag never has the name of a request's.
+        // A feature flag that shadowed a request's name would trip the `debug_assert!` in the merge
+        // (this call runs it); here the table itself is checked for duplicates.
         let requests = custom_request_capabilities();
         let requests = requests.as_object().expect("an object");
         let mut seen = std::collections::HashSet::new();
