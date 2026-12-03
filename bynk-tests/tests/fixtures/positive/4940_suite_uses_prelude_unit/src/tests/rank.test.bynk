@@ -1,0 +1,7 @@
+suite app.rank
+
+uses bynk.ordering
+
+case "an Ordering can be named" {
+	expect 1.compare(2) == Less
+}

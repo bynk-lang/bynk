@@ -1,0 +1,7 @@
+context app.age
+
+type Age = Int where AtLeast(0)
+
+fn age(n: Int) -> Result[Age, ValidationError] {
+	Age.of(n)
+}

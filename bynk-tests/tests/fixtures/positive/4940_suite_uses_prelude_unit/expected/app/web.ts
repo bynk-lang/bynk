@@ -2,7 +2,7 @@
 // context app.web
 
 import { Ok, Err, type Result } from "../__bynk_runtime/result.js";
-import type { ValidationError, DecodeError } from "../__bynk_runtime/errors.js";
+import type { DecodeError } from "../__bynk_runtime/errors.js";
 import { type __JsonValue, type __BoundaryError, __bynkJsonParseMessage } from "../__bynk_runtime/boundary.js";
 
 export interface Signup {
@@ -10,23 +10,6 @@ export interface Signup {
 }
 
 export const Signup = {
-};
-
-export type Age = number & { readonly __brand: "app.web.Age" };
-
-export const Age = {
-  __bynkCheck(value: number): Result<Age, ValidationError> {
-    if (!globalThis.Number.isSafeInteger(value)) {
-      return Err({ field: "Age", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
-    }
-    if (!(value >= 0 && value <= 150)) {
-      return Err({ field: "Age", message: "must be in range [0, 150]", rule: { tag: "InRange", lo: { tag: "IntBound", value: 0 }, hi: { tag: "IntBound", value: 150 } }, value });
-    }
-    return Ok(value as Age);
-  },
-  of(value: number): Result<Age, ValidationError> {
-    return Age.__bynkCheck(value);
-  },
 };
 
 export function read(raw: string): Result<Signup, DecodeError> {
@@ -42,10 +25,6 @@ export function read(raw: string): Result<Signup, DecodeError> {
     const __be = __r.error;
     return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
   })(raw);
-}
-
-export function age(n: number): Result<Age, ValidationError> {
-  return Age.of(n);
 }
 
 export function __serialise_Signup(value: Signup): __JsonValue {

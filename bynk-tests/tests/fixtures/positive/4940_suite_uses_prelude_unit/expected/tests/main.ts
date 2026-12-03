@@ -3,13 +3,17 @@
 
 declare const process: { exit(code: number): never; env: { [k: string]: string | undefined } };
 
-import * as test_0 from "./app_web.test.js";
+import * as test_0 from "./app_age.test.js";
+import * as test_1 from "./app_rank.test.js";
+import * as test_2 from "./app_web.test.js";
 
 <<bynk-shared: testing/test_filter>>
 
 async function main() {
   const modules = [
-    { name: "app.web", names: test_0.__bynkCases, run: test_0.run },
+    { name: "app.age", names: test_0.__bynkCases, run: test_0.run },
+    { name: "app.rank", names: test_1.__bynkCases, run: test_1.run },
+    { name: "app.web", names: test_2.__bynkCases, run: test_2.run },
   ];
 <<bynk-shared: test-runner#base>>
 }

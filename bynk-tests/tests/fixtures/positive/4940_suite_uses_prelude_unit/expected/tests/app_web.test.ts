@@ -2,11 +2,8 @@
 // test target: app.web
 
 import { __bynkEq } from "../__bynk_runtime/equality.js";
-import { __bynkCmpInt, __bynkOrdering } from "../__bynk_runtime/compare.js";
 import * as __ns_app_web from "./../app/web.js";
 import * as __ns_bynk_decode from "./../bynk/decode.js";
-import * as __ns_bynk_ordering from "./../bynk/ordering.js";
-import * as __ns_bynk_validation from "./../bynk/validation.js";
 
 <<bynk-shared: testing/expectation>>
 function __makeTestDeps() {
@@ -17,24 +14,18 @@ function __makeTestDeps() {
 async function test_the_decode_kind_can_be_named() {
   try {
     const deps = __makeTestDeps();
-    const { Age, Signup, age, read } = __ns_app_web;
-    type Age = __ns_app_web.Age;
+    const { Signup, read } = __ns_app_web;
     type Signup = __ns_app_web.Signup;
     const { DecodeErrorKind } = __ns_bynk_decode;
     type DecodeErrorKind = __ns_bynk_decode.DecodeErrorKind;
-    const { Ordering } = __ns_bynk_ordering;
-    type Ordering = __ns_bynk_ordering.Ordering;
-    const { Bound, ValidationRule } = __ns_bynk_validation;
-    type Bound = __ns_bynk_validation.Bound;
-    type ValidationRule = __ns_bynk_validation.ValidationRule;
     void (((__d) => {
       switch (__d.tag) {
         case "Err": {
           const e = __d.error;
-          return __bynkExpect((__bynkEq(e.kind, DecodeErrorKind.Malformed)), "tests/web.test.bynk:9:20", 149, 168, "expect e.kind == Malformed");
+          return __bynkExpect((__bynkEq(e.kind, DecodeErrorKind.Malformed)), "tests/web.test.bynk:7:20", 109, 128, "expect e.kind == Malformed");
         }
         case "Ok": {
-          return __bynkExpect((false), "tests/web.test.bynk:10:19", 188, 193, "expect false");
+          return __bynkExpect((false), "tests/web.test.bynk:8:19", 148, 153, "expect false");
         }
       }
       throw new globalThis.Error("non-exhaustive match");
@@ -48,68 +39,9 @@ async function test_the_decode_kind_can_be_named() {
   }
 }
 
-// case tier: unit
-async function test_an_Ordering_can_be_named() {
-  try {
-    const deps = __makeTestDeps();
-    const { Age, Signup, age, read } = __ns_app_web;
-    type Age = __ns_app_web.Age;
-    type Signup = __ns_app_web.Signup;
-    const { DecodeErrorKind } = __ns_bynk_decode;
-    type DecodeErrorKind = __ns_bynk_decode.DecodeErrorKind;
-    const { Ordering } = __ns_bynk_ordering;
-    type Ordering = __ns_bynk_ordering.Ordering;
-    const { Bound, ValidationRule } = __ns_bynk_validation;
-    type Bound = __ns_bynk_validation.Bound;
-    type ValidationRule = __ns_bynk_validation.ValidationRule;
-    if (!(__bynkEq(__bynkOrdering(__bynkCmpInt(1, 2)), Ordering.Less))) { throw __bynkExpectFailure("tests/web.test.bynk:15:9", 243, 263, "expect 1.compare(2) == Less\n  expected: 1.compare(2) == Less\n  actual:   " + __bynkShow((__bynkOrdering(__bynkCmpInt(1, 2)))) + " == " + __bynkShow((Ordering.Less))); }
-    return { pass: true };
-  } catch (e) {
-    if (e instanceof ExpectationError) {
-      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
-    }
-    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
-  }
-}
-
-// case tier: unit
-async function test_the_validation_rule_can_be_named() {
-  try {
-    const deps = __makeTestDeps();
-    const { Age, Signup, age, read } = __ns_app_web;
-    type Age = __ns_app_web.Age;
-    type Signup = __ns_app_web.Signup;
-    const { DecodeErrorKind } = __ns_bynk_decode;
-    type DecodeErrorKind = __ns_bynk_decode.DecodeErrorKind;
-    const { Ordering } = __ns_bynk_ordering;
-    type Ordering = __ns_bynk_ordering.Ordering;
-    const { Bound, ValidationRule } = __ns_bynk_validation;
-    type Bound = __ns_bynk_validation.Bound;
-    type ValidationRule = __ns_bynk_validation.ValidationRule;
-    void (((__d) => {
-      switch (__d.tag) {
-        case "Err": {
-          const e = __d.error;
-          return __bynkExpect((__bynkEq(e.rule, ValidationRule.AtMost(Bound.IntBound(150)))), "tests/web.test.bynk:20:20", 346, 377, "expect e.rule == AtMost(IntBound(150))");
-        }
-        case "Ok": {
-          return __bynkExpect((false), "tests/web.test.bynk:21:19", 397, 402, "expect false");
-        }
-      }
-      throw new globalThis.Error("non-exhaustive match");
-    })(age(200)));
-    return { pass: true };
-  } catch (e) {
-    if (e instanceof ExpectationError) {
-      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
-    }
-    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
-  }
-}
-
 <<bynk-shared: testing/case_timing>>
 
-export const __bynkCases: readonly string[] = ["the decode kind can be named", "an Ordering can be named", "the validation rule can be named"];
+export const __bynkCases: readonly string[] = ["the decode kind can be named"];
 
 export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
@@ -117,18 +49,6 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   if (want("the decode kind can be named")) {
     const started = __bynkCaseNow();
     const r = { name: "the decode kind can be named", ...(await test_the_decode_kind_can_be_named()), durationMs: __bynkCaseSince(started) };
-    results.push(r);
-    if (onCase) onCase(r);
-  }
-  if (want("an Ordering can be named")) {
-    const started = __bynkCaseNow();
-    const r = { name: "an Ordering can be named", ...(await test_an_Ordering_can_be_named()), durationMs: __bynkCaseSince(started) };
-    results.push(r);
-    if (onCase) onCase(r);
-  }
-  if (want("the validation rule can be named")) {
-    const started = __bynkCaseNow();
-    const r = { name: "the validation rule can be named", ...(await test_the_validation_rule_can_be_named()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
