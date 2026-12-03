@@ -129,7 +129,6 @@ dispatch)
   if ! gh workflow run ci.yml --repo "$REPO" --ref "$REF" -f "pr=$PR" -f "sha=$SHA"; then
     echo "::error::ci-command: start ci.yml failed"
     reply "\`/ci\`: could not start \`ci.yml\` on \`$REF\`. If the branch predates \`/ci\`, its \`ci.yml\` has no \`workflow_dispatch\` trigger: merge \`main\` into it or push a commit."
-    echo "::error::ci-command: workflow dispatch failed"
     exit 1
   fi
   reply "\`/ci\`: started \`ci.yml\` on \`$SHA\`. It runs the pull request stage and refuses to go on if the branch has moved."

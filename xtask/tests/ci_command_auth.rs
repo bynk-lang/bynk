@@ -464,10 +464,50 @@ fn a_dispatch_the_branch_cannot_take_is_reported_on_the_pull_request() {
     );
     assert!(!o.success, "the job must fail");
     assert!(
+        o.log.contains("::error::ci-command: start ci.yml failed"),
+        "the failed start is named: {}",
+        o.log
+    );
+    assert!(
         o.calls.contains("predates"),
         "the writer is told why: {}",
         o.calls
     );
+}
+
+#[test]
+fn a_failed_dispatch_is_named_even_when_its_reply_is_refused() {
+    if !have_jq() {
+        return;
+    }
+    let dir = setup("d-fail-noreply", &Case::ok());
+    std::fs::write(dir.join("err_reply"), "").unwrap();
+    let stub = dir.join("gh");
+    let body = std::fs::read_to_string(&stub).unwrap().replacen(
+        "if [ \"$1\" = workflow ]; then printf 'workflow %s\\n' \"$*\" >> \"$STUB_DIR/calls.log\"; exit 0; fi",
+        "if [ \"$1\" = workflow ]; then echo 'HTTP 422' >&2; exit 1; fi",
+        1,
+    );
+    std::fs::write(&stub, body).unwrap();
+    let o = exec(
+        dir,
+        &["dispatch"],
+        &[
+            ("PR", "7"),
+            ("ISSUE_NUMBER", "7"),
+            ("SHA", SHA),
+            ("REF", "old"),
+        ],
+    );
+    assert!(!o.success, "the job must fail");
+    // The start's failure is named before the reply is tried, so a refused reply cannot hide it.
+    for named in ["start ci.yml failed", "reply on the pull request failed"] {
+        assert!(
+            o.log.contains(&format!("::error::ci-command: {named}")),
+            "{named}: {}",
+            o.log
+        );
+    }
 }
 
 #[test]
