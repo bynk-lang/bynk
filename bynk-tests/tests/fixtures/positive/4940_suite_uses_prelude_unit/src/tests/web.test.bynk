@@ -1,0 +1,10 @@
+suite app.web
+
+uses bynk.decode
+
+case "the kind can be named" {
+	match read("{") {
+		Err(e) => expect e.kind == Malformed,
+		Ok(_) => expect false,
+	}
+}

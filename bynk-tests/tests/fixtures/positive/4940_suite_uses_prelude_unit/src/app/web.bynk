@@ -1,0 +1,7 @@
+context app.web
+
+type Signup = { age: Int }
+
+fn read(raw: String) -> Result[Signup, DecodeError] {
+	Json.decode[Signup](raw)
+}

@@ -2618,7 +2618,7 @@ pub fn unit_uses_with_suite_uses(
             continue;
         };
         for u in t.uses.iter().map(|u| u.target.joined()) {
-            if test_only.contains(&u) {
+            if test_only.contains(&u) || crate::symbols::is_first_party_name(&u) {
                 let entry = out.entry(t.target.joined()).or_default();
                 if !entry.contains(&u) {
                     entry.push(u);

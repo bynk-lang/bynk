@@ -1,0 +1,2 @@
+# #4940: a suite's own `uses bynk.decode` brings `DecodeErrorKind` into scope, as the target's would.
+passed=1 failed=0
