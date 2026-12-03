@@ -34,7 +34,9 @@ runs_on() {
 # 1. Open PRs. Fork PRs are skipped: their runs wait for approval and also show no run, which is not a lost
 # event (and `/ci` refuses a fork).
 while IFS=$'\t' read -r number sha updated; do
-  age=$(((now - $(epoch "$updated")) / 60))
+  # Its own assignment, so `set -e` sees a failed read (inside `$(( ))` the failure only aborts the expression).
+  t=$(epoch "$updated")
+  age=$(((now - t) / 60))
   [ "$age" -ge "$PR_GRACE_MIN" ] || continue
   [ "$(runs_on "$sha")" = "0" ] || continue
   findings="$findings- PR #$number: head \`$sha\` has no \`ci.yml\` run (idle ${age} min). A repository writer can comment \`/ci\` on it to start one. <!-- ci-sweep:$sha -->"$'\n'
@@ -52,7 +54,8 @@ while IFS=$'\t' read -r ref sha; do
   number=${number%%-*}
   case "$number" in '' | *[!0-9]*) continue ;; esac
   created=$(gh api "repos/$GH_REPO/commits/$sha" --jq .commit.committer.date)
-  age=$(((now - $(epoch "$created")) / 60))
+  t=$(epoch "$created")
+  age=$(((now - t) / 60))
   [ "$age" -ge "$GROUP_GRACE_MIN" ] || continue
   current=$(gh api graphql -F owner="$owner" -F repo="$repo" -F number="$number" -f query='
     query($owner:String!,$repo:String!,$number:Int!){

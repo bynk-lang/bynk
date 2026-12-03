@@ -219,3 +219,25 @@ fn the_scan_only_reads() {
     };
     assert!(ok && !out.contains("unexpected"), "{out}");
 }
+
+#[test]
+fn a_timestamp_with_fractional_seconds_is_read() {
+    // GitHub sends whole seconds today; the scan's `epoch` also accepts a fraction rather than failing on one.
+    let prs = format!("[{}]", pr(7, A, "2026-12-03T07:00:00.123Z", false));
+    let Some((ok, out)) = run("fraction", &fixture(&prs)) else {
+        return;
+    };
+    assert!(ok, "{out}");
+    assert!(out.contains("PR #7") && out.contains(A), "{out}");
+}
+
+#[test]
+fn an_unreadable_timestamp_fails_the_scan_and_reports_nothing() {
+    // Never a silent age of zero (or of `now`): a timestamp jq cannot read stops the scan.
+    let prs = format!("[{}]", pr(7, A, "not-a-date", false));
+    let Some((ok, out)) = run("garbage", &fixture(&prs)) else {
+        return;
+    };
+    assert!(!ok, "the scan must fail: {out}");
+    assert!(!out.contains("PR #7"), "nothing is reported: {out}");
+}
