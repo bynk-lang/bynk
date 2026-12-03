@@ -2968,7 +2968,8 @@ pub fn check_invariants(
             // #4980: an invariant's bare `Cell` names are uses of the agent's `store` fields.
             store_names: Some(StoreNames {
                 agent: agent_name.to_string(),
-                names: field_scope.keys().cloned().collect(),
+                cells: field_scope.keys().cloned().collect(),
+                collections: HashSet::new(),
             }),
             in_agent_handler: false,
             in_service_handler: false,
@@ -3381,7 +3382,8 @@ pub fn check_transitions(
             // #4980: `old.field` / `new.field` read the agent's `<Agent>State` record.
             store_names: Some(StoreNames {
                 agent: agent_name.to_string(),
-                names: HashSet::new(),
+                cells: HashSet::new(),
+                collections: HashSet::new(),
             }),
             in_agent_handler: false,
             in_service_handler: false,
@@ -3581,7 +3583,7 @@ pub fn check_migrations(
             eq: EqScope::default(),
             last_witness: None,
             store_fields: HashMap::new(),
-            store_names: None,
+            store_names: Some(StoreNames::of(agent)),
             in_agent_handler: false,
             in_service_handler: false,
             http_non_get: false,
@@ -3604,6 +3606,7 @@ pub fn check_migrations(
                         .as_ref()
                         .and_then(|t| resolve_type_ref(t, types, tys))
                         .unwrap_or_else(|| tys.intern(Ty::Error));
+                    ctx.shadow_store_name(&l.name.name);
                     if let Some(top) = ctx.scopes.last_mut() {
                         top.insert(l.name.name.clone(), ty);
                     }
@@ -3653,6 +3656,7 @@ pub fn check_migrations(
                         .as_ref()
                         .and_then(|t| resolve_type_ref(t, types, tys));
                     let ty = type_of(&l.value, annot, &mut ctx);
+                    ctx.shadow_store_name(&l.name.name);
                     if let Some(ty) = annot.or(ty)
                         && let Some(top) = ctx.scopes.last_mut()
                     {
@@ -3661,6 +3665,7 @@ pub fn check_migrations(
                 }
                 MigrateItem::Assign(a) => {
                     let target = a.target.name.as_str();
+                    ctx.record_store_target(&a.target);
                     if assigned.insert(target.to_string(), ()).is_some() {
                         ctx.errors.push(
                             CompileError::new(
@@ -3699,7 +3704,7 @@ pub fn check_migrations(
                         }
                     }
                 }
-                MigrateItem::Drop(_) => {}
+                MigrateItem::Drop(d) => ctx.record_store_target(&d.field),
             }
         }
     }
@@ -4074,12 +4079,42 @@ impl TestServiceSig {
     }
 }
 
+impl StoreNames {
+    /// The agent's name and its `store` fields, split by whether a bare name reads them from a scope.
+    pub fn of(agent: &AgentDecl) -> Self {
+        let (cells, collections) = agent
+            .store_fields
+            .iter()
+            .map(|f| (f.kind.head.name == "Cell", f.name.name.clone()))
+            .fold(
+                (HashSet::new(), HashSet::new()),
+                |(mut c, mut o), (cell, n)| {
+                    if cell {
+                        c.insert(n);
+                    } else {
+                        o.insert(n);
+                    }
+                    (c, o)
+                },
+            );
+        Self {
+            agent: agent.name.name.clone(),
+            cells,
+            collections,
+        }
+    }
+}
+
 /// #4980: an agent's name and its `store` field names, so a use of a field is recorded as a use of its
 /// declaration, keyed `Agent.field` like an event's fields.
 #[derive(Debug, Clone)]
 pub struct StoreNames {
     pub agent: String,
-    pub names: HashSet<String>,
+    /// The `Cell` fields: in the handler's outermost scope, where a bare name reads them (and wins
+    /// over a parameter of the same name).
+    pub cells: HashSet<String>,
+    /// The `Map`, `Set`, `Cache` and `Log` fields: in no scope, so any binding of the name shadows.
+    pub collections: HashSet<String>,
 }
 
 /// One agent `store` field's kind and shape (finding #36) — the checker's
@@ -4325,19 +4360,42 @@ impl<'a> Ctx<'a> {
         let Some(owner) = &self.store_names else {
             return;
         };
-        if !owner.names.contains(&id.name) {
+        let name = id.name.as_str();
+        // A `Cell` lives in the outermost scope, so only an inner binding shadows it; a collection is
+        // in no scope, so any binding does.
+        let skip = if owner.cells.contains(name) {
+            1
+        } else if owner.collections.contains(name) {
+            0
+        } else {
+            return;
+        };
+        if self.scopes.iter().skip(skip).any(|s| s.contains_key(name)) {
             return;
         }
-        let shadowed = self
-            .scopes
-            .iter()
-            .skip(1)
-            .any(|scope| scope.contains_key(id.name.as_str()));
-        if shadowed {
-            return;
-        }
-        let key = format!("{}.{}", owner.agent, id.name);
+        let key = format!("{}.{name}", owner.agent);
         self.refs.record(id.span, SymbolKind::Field, &key);
+    }
+
+    /// #4980: record `id` as a use of the `store` field it names whatever is in scope, for a place
+    /// that can only mean the field (a `migrate` step's `:=` target and `drop` item).
+    pub fn record_store_target(&mut self, id: &Ident) {
+        let Some(owner) = &self.store_names else {
+            return;
+        };
+        if owner.cells.contains(&id.name) || owner.collections.contains(&id.name) {
+            let key = format!("{}.{}", owner.agent, id.name);
+            self.refs.record(id.span, SymbolKind::Field, &key);
+        }
+    }
+
+    /// #4980: a `migrate` step's `let` binds in the outermost scope, where it hides the field of the
+    /// same name from the step's later items.
+    pub fn shadow_store_name(&mut self, name: &str) {
+        if let Some(owner) = &mut self.store_names {
+            owner.cells.remove(name);
+            owner.collections.remove(name);
+        }
     }
 
     /// The agent `store` field `id` names, if it names one, recording the use ([`Self::record_store_use`]).

@@ -9550,6 +9550,129 @@ mod tests {
         assert_eq!(renamed(event_decl).await, vec![event_decl]);
     }
 
+    /// The start offsets of every edit a rename of the symbol at `from` makes in `src` (one file).
+    async fn rename_starts(backend: &Backend, uri: &Url, src: &str, from: usize) -> Vec<usize> {
+        let edit = backend
+            .rename(RenameParams {
+                text_document_position: TextDocumentPositionParams {
+                    text_document: TextDocumentIdentifier { uri: uri.clone() },
+                    position: crate::position::offset_to_position(src, from + 1),
+                },
+                new_name: "renamedField".into(),
+                work_done_progress_params: Default::default(),
+            })
+            .await
+            .unwrap_or_else(|e| panic!("renaming from {from}: {e:?}"))
+            .unwrap_or_else(|| panic!("no edit from {from}"));
+        let DocumentChanges::Edits(edits) = edit.document_changes.unwrap() else {
+            panic!("expected document-change edits");
+        };
+        let mut starts: Vec<usize> = edits
+            .iter()
+            .flat_map(|e| e.edits.iter())
+            .map(|e| {
+                let OneOf::Left(e) = e else {
+                    panic!("a plain edit")
+                };
+                crate::position::position_to_offset(src, e.range.start).unwrap()
+            })
+            .collect();
+        starts.sort_unstable();
+        starts
+    }
+
+    /// Every whole-word occurrence of `name` in `src`, keeping those `keep` accepts.
+    fn word_sites(src: &str, name: &str, keep: impl Fn(usize) -> bool) -> Vec<usize> {
+        src.match_indices(name)
+            .map(|(i, _)| i)
+            .filter(|i| {
+                let before = src[..*i].chars().next_back();
+                let after = src[*i + name.len()..].chars().next();
+                !before.is_some_and(|c| c.is_alphanumeric() || c == '_')
+                    && !after.is_some_and(|c| c.is_alphanumeric() || c == '_')
+            })
+            .filter(|i| keep(*i))
+            .collect()
+    }
+
+    /// #4980: every storage kind renames from its declaration and from each way a handler can use it
+    /// (`Set`, `Cache` and `Log` operations, `.keys`, a bare `Map` read as a value, an invariant), and
+    /// a handler parameter that shares a collection field's name is the parameter's, not a use.
+    #[tokio::test]
+    async fn every_store_kind_renames_and_a_same_named_parameter_does_not() {
+        let src = "context demo.a\n\nconsumes bynk { Clock }\n\nagent Counter {\n  key id: String\n  store total: Cell[Int] = 0\n  store seen: Map[String, Int]\n  store tags: Set[String]\n  store cache: Cache[String, Int] @ttl(5.minutes)\n  store history: Log[Int] @retain(30.days)\n\n  invariant nonNegative: total >= 0\n\n  on call bump(n: Int) -> Effect[Int] given Clock {\n    total := n\n    do seen.put(\"k\", n)\n    do tags.add(\"t\")\n    do cache.put(\"k\", n)\n    do history.append(n)\n    Effect.pure(total)\n  }\n\n  on call peek(seen: List[Int]) -> Effect[Int] {\n    Effect.pure(seen.length())\n  }\n\n  on call keys() -> Effect[Int] {\n    let ks <- seen.keys.count()\n    let q = seen\n    let c <- q.count()\n    Effect.pure(ks + c)\n  }\n}\n";
+        let s = scratch_project(
+            "rename_every_store_kind",
+            &[
+                ("bynk.toml", "[project]\nname=\"demo\"\n"),
+                ("src/demo/a.bynk", src),
+            ],
+        );
+        let backend = backend_at(&s.0).await;
+        let uri = file_uri(&s.0, "src/demo/a.bynk");
+        backend.run_round().await;
+        // The `peek` handler is where the parameter named `seen` lives.
+        let peek = src.find("on call peek").unwrap();
+        let peek_end = peek + src[peek..].find("\n  }\n").unwrap();
+        let outside_peek = |i: usize| i < peek || i >= peek_end;
+        for field in ["total", "seen", "tags", "cache", "history"] {
+            let sites = word_sites(src, field, outside_peek);
+            assert!(sites.len() >= 2, "{field}: {sites:?}");
+            for from in &sites {
+                assert_eq!(
+                    rename_starts(&backend, &uri, src, *from).await,
+                    sites,
+                    "`{field}` from {from}"
+                );
+            }
+        }
+        // The parameter is a local: not renameable as the field.
+        let param = src.find("seen: List").unwrap();
+        let refused = backend
+            .prepare_rename(TextDocumentPositionParams {
+                text_document: TextDocumentIdentifier { uri: uri.clone() },
+                position: crate::position::offset_to_position(src, param + 1),
+            })
+            .await
+            .unwrap();
+        assert!(
+            refused.is_none(),
+            "a parameter is not the field: {refused:?}"
+        );
+    }
+
+    /// #4980: a `migrate` step's bare read of a carried field, its `:=` target and its `drop` item
+    /// are uses of the `store` field, and a `let` in the step that takes the field's name hides it.
+    #[tokio::test]
+    async fn migrate_steps_use_store_fields() {
+        let src = "context demo.a\n\ntype CounterV1 = { total: Int }\n\nagent Counter {\n  key id: String\n  store total: Cell[Int] = 0\n  store tags: Set[String]\n\n  migrate from 1 (old: CounterV1) {\n    let base = total\n    total := old.total + base\n    drop tags\n  }\n\n  on call bump(n: Int) -> Effect[Int] {\n    total := n\n    Effect.pure(total)\n  }\n}\n";
+        let lock = "version = 2\n\n[events]\n\n[agents.\"demo.a.Counter\"]\nversion = 2\nfloor = 1\n\n[[agents.\"demo.a.Counter\".shapes]]\nversion = 1\nadditive = false\n\n[[agents.\"demo.a.Counter\".shapes.fields]]\nname = \"total\"\nkind = \"Cell\"\ntype = \"Int\"\nrefinement = \"Int\"\n\n[[agents.\"demo.a.Counter\".shapes]]\nversion = 2\nadditive = false\n\n[[agents.\"demo.a.Counter\".shapes.fields]]\nname = \"total\"\nkind = \"Cell\"\ntype = \"Int\"\nrefinement = \"Int\"\n\n[[agents.\"demo.a.Counter\".shapes.fields]]\nname = \"tags\"\nkind = \"Set\"\ntype = \"String\"\nrefinement = \"String\"\n";
+        let s = scratch_project(
+            "rename_migrate_store_fields",
+            &[
+                ("bynk.toml", "[project]\nname=\"demo\"\n"),
+                ("bynk.schema.lock", lock),
+                ("src/demo/a.bynk", src),
+            ],
+        );
+        let backend = backend_at(&s.0).await;
+        let uri = file_uri(&s.0, "src/demo/a.bynk");
+        backend.run_round().await;
+        // `old.total` and `CounterV1`'s `total` are the old record's field, a different symbol.
+        let not_old_record = |i: usize| !src[..i].ends_with("old.") && !src[..i].ends_with("{ ");
+        for field in ["total", "tags"] {
+            let sites = word_sites(src, field, not_old_record);
+            assert!(sites.len() >= 2, "{field}: {sites:?}");
+            for from in &sites {
+                assert_eq!(
+                    rename_starts(&backend, &uri, src, *from).await,
+                    sites,
+                    "`{field}` from {from}"
+                );
+            }
+        }
+    }
+
     /// #4980: a local that shadows a `store` field is the local's, not the field's, so renaming the
     /// field leaves it (and its uses) alone.
     #[tokio::test]

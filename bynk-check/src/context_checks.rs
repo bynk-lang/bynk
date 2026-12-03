@@ -5632,14 +5632,7 @@ fn check_agent_decls(
                     given_anchor: Some(handler.return_type.span()),
                     report_unused: true,
                     store_fields: store_fields.clone(),
-                    store_names: Some(checker::StoreNames {
-                        agent: agent.name.name.clone(),
-                        names: agent
-                            .store_fields
-                            .iter()
-                            .map(|f| f.name.name.clone())
-                            .collect(),
-                    }),
+                    store_names: Some(checker::StoreNames::of(agent)),
                     ..checker::HandlerBodyCheck::new(
                         &handler.body,
                         &handler.return_type,
