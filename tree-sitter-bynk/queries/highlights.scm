@@ -24,6 +24,7 @@
   "email"
   "schedule"
   "message"
+  "batch"
   "Events"
 ] @keyword
 

@@ -7,11 +7,11 @@
       "name": "Caller",
       "range": {
         "start": {
-          "line": 13,
+          "line": 14,
           "character": 33
         },
         "end": {
-          "line": 13,
+          "line": 14,
           "character": 42
         }
       },
@@ -33,11 +33,11 @@
       "label": "call",
       "range": {
         "start": {
-          "line": 13,
+          "line": 14,
           "character": 2
         },
         "end": {
-          "line": 15,
+          "line": 16,
           "character": 3
         }
       },
@@ -52,11 +52,11 @@
       "label": "x",
       "range": {
         "start": {
-          "line": 14,
+          "line": 15,
           "character": 4
         },
         "end": {
-          "line": 14,
+          "line": 15,
           "character": 5
         }
       },
@@ -73,18 +73,18 @@
 }
 === wire contract: calc call
 {
-  "handlerLine": 14,
+  "handlerLine": 15,
   "kind": {
     "kind": "Call"
   },
   "range": {
     "end": {
       "character": 3,
-      "line": 15
+      "line": 16
     },
     "start": {
       "character": 2,
-      "line": 13
+      "line": 14
     }
   },
   "service": "calc",
@@ -99,11 +99,11 @@
       "name": "Visitor",
       "range": {
         "start": {
-          "line": 19,
+          "line": 20,
           "character": 66
         },
         "end": {
-          "line": 19,
+          "line": 20,
           "character": 79
         }
       },
@@ -125,11 +125,11 @@
       "label": "GET /items/:id",
       "range": {
         "start": {
-          "line": 19,
+          "line": 20,
           "character": 2
         },
         "end": {
-          "line": 21,
+          "line": 22,
           "character": 3
         }
       },
@@ -152,11 +152,11 @@
       ],
       "range": {
         "start": {
-          "line": 20,
+          "line": 21,
           "character": 4
         },
         "end": {
-          "line": 20,
+          "line": 21,
           "character": 10
         }
       },
@@ -173,7 +173,7 @@
 }
 === wire contract: web GET
 {
-  "handlerLine": 20,
+  "handlerLine": 21,
   "kind": {
     "kind": "Http",
     "method": "GET",
@@ -182,11 +182,11 @@
   "range": {
     "end": {
       "character": 3,
-      "line": 21
+      "line": 22
     },
     "start": {
       "character": 2,
-      "line": 19
+      "line": 20
     }
   },
   "service": "web",
@@ -201,11 +201,11 @@
       "name": "Visitor",
       "range": {
         "start": {
-          "line": 23,
+          "line": 24,
           "character": 65
         },
         "end": {
-          "line": 23,
+          "line": 24,
           "character": 78
         }
       },
@@ -227,11 +227,11 @@
       "label": "POST /items",
       "range": {
         "start": {
-          "line": 23,
+          "line": 24,
           "character": 2
         },
         "end": {
-          "line": 25,
+          "line": 26,
           "character": 3
         }
       },
@@ -254,11 +254,11 @@
       ],
       "range": {
         "start": {
-          "line": 24,
+          "line": 25,
           "character": 4
         },
         "end": {
-          "line": 24,
+          "line": 25,
           "character": 12
         }
       },
@@ -275,7 +275,7 @@
 }
 === wire contract: web POST
 {
-  "handlerLine": 24,
+  "handlerLine": 25,
   "kind": {
     "kind": "Http",
     "method": "POST",
@@ -284,11 +284,11 @@
   "range": {
     "end": {
       "character": 3,
-      "line": 25
+      "line": 26
     },
     "start": {
       "character": 2,
-      "line": 23
+      "line": 24
     }
   },
   "service": "web",
@@ -314,18 +314,18 @@
 }
 === wire contract: web rejected
 {
-  "handlerLine": 28,
+  "handlerLine": 29,
   "kind": {
     "kind": "Rejected"
   },
   "range": {
     "end": {
       "character": 3,
-      "line": 29
+      "line": 30
     },
     "start": {
       "character": 2,
-      "line": 27
+      "line": 28
     }
   },
   "service": "web",
@@ -351,7 +351,7 @@
 }
 === wire contract: ticker schedule
 {
-  "handlerLine": 34,
+  "handlerLine": 35,
   "kind": {
     "expr": "*/5 * * * *",
     "kind": "Cron"
@@ -359,11 +359,11 @@
   "range": {
     "end": {
       "character": 3,
-      "line": 35
+      "line": 36
     },
     "start": {
       "character": 2,
-      "line": 33
+      "line": 34
     }
   },
   "service": "ticker",
@@ -378,11 +378,11 @@
       "name": "Producer",
       "range": {
         "start": {
-          "line": 39,
+          "line": 40,
           "character": 49
         },
         "end": {
-          "line": 39,
+          "line": 40,
           "character": 60
         }
       },
@@ -404,11 +404,11 @@
       "label": "message",
       "range": {
         "start": {
-          "line": 39,
+          "line": 40,
           "character": 2
         },
         "end": {
-          "line": 41,
+          "line": 42,
           "character": 3
         }
       },
@@ -425,11 +425,11 @@
       "args": [],
       "range": {
         "start": {
-          "line": 40,
+          "line": 41,
           "character": 4
         },
         "end": {
-          "line": 40,
+          "line": 41,
           "character": 7
         }
       },
@@ -446,21 +446,115 @@
 }
 === wire contract: jobs message
 {
-  "handlerLine": 40,
+  "handlerLine": 41,
   "kind": {
     "kind": "Message"
   },
   "range": {
     "end": {
       "character": 3,
-      "line": 41
+      "line": 42
     },
     "start": {
       "character": 2,
-      "line": 39
+      "line": 40
     }
   },
   "service": "jobs",
+  "unit": "kinds"
+}
+=== sequence: bulk batch
+{
+  "participants": [
+    {
+      "id": 1,
+      "kind": "Actor",
+      "name": "Producer",
+      "range": {
+        "start": {
+          "line": 46,
+          "character": 63
+        },
+        "end": {
+          "line": 46,
+          "character": 74
+        }
+      },
+      "key": null
+    },
+    {
+      "id": 0,
+      "kind": "Entry",
+      "name": "bulk",
+      "range": null,
+      "key": null
+    }
+  ],
+  "messages": [
+    {
+      "from": 1,
+      "to": 0,
+      "kind": "Call",
+      "label": "batch",
+      "range": {
+        "start": {
+          "line": 46,
+          "character": 2
+        },
+        "end": {
+          "line": 48,
+          "character": 3
+        }
+      },
+      "block": null,
+      "callee": null,
+      "repeated": null
+    },
+    {
+      "from": 0,
+      "to": 1,
+      "kind": "Return",
+      "label": "BatchResult {}",
+      "head": "BatchResult",
+      "args": [],
+      "range": {
+        "start": {
+          "line": 47,
+          "character": 4
+        },
+        "end": {
+          "line": 47,
+          "character": 18
+        }
+      },
+      "block": null,
+      "callee": null,
+      "repeated": null
+    }
+  ],
+  "blocks": [],
+  "trigger": {
+    "kind": "Message",
+    "label": "batch"
+  }
+}
+=== wire contract: bulk batch
+{
+  "handlerLine": 47,
+  "kind": {
+    "kind": "Batch"
+  },
+  "range": {
+    "end": {
+      "character": 3,
+      "line": 48
+    },
+    "start": {
+      "character": 2,
+      "line": 46
+    }
+  },
+  "service": "bulk",
   "unit": "kinds"
 }
 === sequence: gate open
@@ -472,11 +566,11 @@
       "name": "Member",
       "range": {
         "start": {
-          "line": 45,
+          "line": 52,
           "character": 39
         },
         "end": {
-          "line": 45,
+          "line": 52,
           "character": 51
         }
       },
@@ -495,11 +589,11 @@
       "name": "Room",
       "range": {
         "start": {
-          "line": 46,
+          "line": 53,
           "character": 13
         },
         "end": {
-          "line": 46,
+          "line": 53,
           "character": 17
         }
       },
@@ -514,11 +608,11 @@
       "label": "open",
       "range": {
         "start": {
-          "line": 45,
+          "line": 52,
           "character": 2
         },
         "end": {
-          "line": 48,
+          "line": 55,
           "character": 3
         }
       },
@@ -546,11 +640,11 @@
       ],
       "range": {
         "start": {
-          "line": 46,
+          "line": 53,
           "character": 13
         },
         "end": {
-          "line": 46,
+          "line": 53,
           "character": 52
         }
       },
@@ -570,11 +664,11 @@
       "label": "",
       "range": {
         "start": {
-          "line": 46,
+          "line": 53,
           "character": 13
         },
         "end": {
-          "line": 46,
+          "line": 53,
           "character": 52
         }
       },
@@ -591,18 +685,18 @@
 }
 === wire contract: gate open
 {
-  "handlerLine": 46,
+  "handlerLine": 53,
   "kind": {
     "kind": "Open"
   },
   "range": {
     "end": {
       "character": 3,
-      "line": 48
+      "line": 55
     },
     "start": {
       "character": 2,
-      "line": 45
+      "line": 52
     }
   },
   "service": "gate",
@@ -617,11 +711,11 @@
       "name": "Member",
       "range": {
         "start": {
-          "line": 50,
+          "line": 57,
           "character": 56
         },
         "end": {
-          "line": 50,
+          "line": 57,
           "character": 68
         }
       },
@@ -643,11 +737,11 @@
       "label": "message",
       "range": {
         "start": {
-          "line": 50,
+          "line": 57,
           "character": 2
         },
         "end": {
-          "line": 52,
+          "line": 59,
           "character": 3
         }
       },
@@ -664,18 +758,18 @@
 }
 === wire contract: gate message
 {
-  "handlerLine": 51,
+  "handlerLine": 58,
   "kind": {
     "kind": "Message"
   },
   "range": {
     "end": {
       "character": 3,
-      "line": 52
+      "line": 59
     },
     "start": {
       "character": 2,
-      "line": 50
+      "line": 57
     }
   },
   "service": "gate",
@@ -690,11 +784,11 @@
       "name": "Member",
       "range": {
         "start": {
-          "line": 54,
+          "line": 61,
           "character": 40
         },
         "end": {
-          "line": 54,
+          "line": 61,
           "character": 52
         }
       },
@@ -716,11 +810,11 @@
       "label": "close",
       "range": {
         "start": {
-          "line": 54,
+          "line": 61,
           "character": 2
         },
         "end": {
-          "line": 56,
+          "line": 63,
           "character": 3
         }
       },
@@ -737,18 +831,18 @@
 }
 === wire contract: gate close
 {
-  "handlerLine": 55,
+  "handlerLine": 62,
   "kind": {
     "kind": "Close"
   },
   "range": {
     "end": {
       "character": 3,
-      "line": 56
+      "line": 63
     },
     "start": {
       "character": 2,
-      "line": 54
+      "line": 61
     }
   },
   "service": "gate",
@@ -774,18 +868,18 @@
 }
 === wire contract: onPing event
 {
-  "handlerLine": 61,
+  "handlerLine": 68,
   "kind": {
     "kind": "Event"
   },
   "range": {
     "end": {
       "character": 3,
-      "line": 62
+      "line": 69
     },
     "start": {
       "character": 2,
-      "line": 60
+      "line": 67
     }
   },
   "service": "onPing",
@@ -810,11 +904,11 @@
       "label": "count.update(…)",
       "range": {
         "start": {
-          "line": 88,
+          "line": 95,
           "character": 13
         },
         "end": {
-          "line": 88,
+          "line": 95,
           "character": 39
         }
       },
@@ -858,6 +952,13 @@ service ticker from cron {
 ```bynk
 service jobs from queue("jobs") {
 	on message
+}
+```
+
+=== hover: bulk
+```bynk
+service bulk from queue("bulk") {
+	on batch
 }
 ```
 
@@ -981,6 +1082,20 @@ on message(job: String) -> Effect[QueueResult]
 ```
 
 A handler of service `jobs`.
+
+--- [service] bulk
+```bynk
+service bulk from queue("bulk") {
+	on batch
+}
+```
+
+--- [handler] on batch
+```bynk
+on batch(items: List[Queued[String]]) -> Effect[BatchResult]
+```
+
+A handler of service `bulk`.
 
 --- [service] gate
 ```bynk

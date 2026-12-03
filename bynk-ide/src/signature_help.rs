@@ -272,6 +272,12 @@ pub fn resolve_label(
         {
             return Some(label);
         }
+        // Queue-batch-handler track (#3882): a queue service's `svc.batch(…)` test address.
+        if member == "batch"
+            && let Some(label) = crate::queue_batch::batch_address_label(recv, doc_text, files)
+        {
+            return Some(label);
+        }
         // #3879: `Instance.sendValue*(…)` on a queue the project consumes.
         if let Some(label) = crate::queue_delivery::send_value_label(recv, member, doc_text, files)
         {

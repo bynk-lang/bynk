@@ -86,6 +86,7 @@ pub mod packages;
 mod plain_shape;
 pub mod types;
 pub use bynk_project::schema_registry::AnalyticsEntry;
+pub mod queue_batch;
 pub mod queue_delivery;
 pub mod rate_limit_completion;
 pub mod sequence;

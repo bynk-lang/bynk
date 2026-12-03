@@ -3,8 +3,8 @@
 //! *before* `bynk-ide` moves onto the system model (H-1: LSP responses stay
 //! byte-identical).
 //!
-//! One fixture declares all eight handler kinds (`call`, `GET`/`POST`,
-//! `schedule`, `message`, `open`, `close`, `event`, `rejected`) and all six
+//! One fixture declares all nine handler kinds (`call`, `GET`/`POST`,
+//! `schedule`, `message`, `batch`, `open`, `close`, `event`, `rejected`) and all six
 //! service protocols. Per handler it pins:
 //! - the `bynk/sequenceModel` wire JSON
 //! - the `bynk/wireContract` wire JSON's `unit`, `service`, `kind`, `handlerLine`
@@ -25,6 +25,7 @@ use bynk_ide::wire_contract::{real_context_count, wire_contract_at};
 const KINDS_SRC: &str = r#"context kinds
 
 consumes bynk { Events }
+consumes bynk.cloudflare { Queued, BatchResult }
 
 type Frame = { text: String }
 
@@ -63,6 +64,12 @@ service ticker from cron {
 service jobs from queue("jobs") {
   on message(job: String) -> Effect[QueueResult] by Producer {
     Ack
+  }
+}
+
+service bulk from queue("bulk") {
+  on batch(items: List[Queued[String]]) -> Effect[BatchResult] by Producer {
+    BatchResult {}
   }
 }
 
@@ -124,6 +131,7 @@ const HANDLERS: &[(&str, &str)] = &[
     ("web rejected", "on rejected("),
     ("ticker schedule", "on schedule("),
     ("jobs message", "on message(job"),
+    ("bulk batch", "on batch(items"),
     ("gate open", "on open (room"),
     ("gate message", "on message (room"),
     ("gate close", "on close (room"),
@@ -131,7 +139,9 @@ const HANDLERS: &[(&str, &str)] = &[
     ("Counter bump", "on call bump()"),
 ];
 
-const SERVICES: &[&str] = &["calc", "web", "ticker", "jobs", "gate", "onPing", "Counter"];
+const SERVICES: &[&str] = &[
+    "calc", "web", "ticker", "jobs", "bulk", "gate", "onPing", "Counter",
+];
 
 fn setup_project(files: &[(&str, &str)]) -> PathBuf {
     let root = std::env::temp_dir().join(format!(
