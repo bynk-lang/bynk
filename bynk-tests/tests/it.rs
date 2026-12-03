@@ -367,6 +367,8 @@ mod system {
     mod collection_refinements_behaviour;
     #[path = "collection_refinements_http.rs"]
     mod collection_refinements_http;
+    #[path = "collection_refinements_state.rs"]
+    mod collection_refinements_state;
     #[path = "collection_rename_workerd.rs"]
     mod collection_rename_workerd;
     #[path = "commons_type_in_capability_behaviour.rs"]
