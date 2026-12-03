@@ -783,6 +783,16 @@ A clause applies to a candidate already read as `base`: a client first parses th
 
 The VS Code extension runs the command, opens a **"Bynk: Refined Type"** webview, and checks each typed candidate in the extension host in a fresh `node:vm` context (string `eval` off, a 250 ms limit per clause), naming every failing clause. Its `provideHover` middleware marks only that one command as trusted in the hover.
 
+### 3.30 Locked symbol (#4968)
+
+`bynk/lockedSymbol` — a custom request (`custom_method("bynk/lockedSymbol", Backend::locked_symbol)`, advertised as `experimental.lockedSymbol: true`) that says whether `bynk.schema.lock` records an agent class, an event or one of their fields, so a client that writes `replaces old` (the extension's contract-aware rename) need not read the lock's file format. `replaces old` is right only when the lock records `old`; otherwise the build fails with `bynk.agent.replaces_unknown` or `bynk.field.replaces_unknown`.
+
+Params are `{ textDocument, position?, symbol? }`. `symbol` is a qualified name: `unit.Agent`, `unit.Event`, `unit.Agent.field`, `unit.Event.field`, or, for a position inside a stored or carried value, `unit.Agent.field.inner`. The unit may itself have dots, so the owner is the longest prefix that is a recorded agent class or event. A name wins over a position. A position resolves through the binding index and is answered for an agent, a type that is an event, or a record field; a `store` field is named by `symbol`. A name is answered **from the lock alone** and need not be declared in the source: the old name a clause would name is by then gone from it, and is exactly the name to ask about.
+
+The response is `{ lock, recorded, kind?, name?, renamedFrom }`, or `null` when there is no project, or a position names none of the above. `lock` is `read`, `absent` (no `bynk.schema.lock`) or `unreadable` (one that does not parse): the last two are never `recorded`, and a client must not take them for an unknown name. `recorded` is true only for a readable lock that records the symbol: an agent's field is recorded when the class's *current* recorded shape holds it, an event's when its entry does, the lookup the checker makes for `replaces`. `kind` (`agent`, `event`, `storeField`, `eventField`, `nestedField`) is what the name resolved to under a recorded owner, even when the field itself is not recorded; it is absent when no recorded owner starts the name. `name` is the name the lock records, which `replaces` must say, and is absent when not recorded. `renamedFrom` is the history the lock keeps, most recent first (a nested position keeps one name at most).
+
+The lock is read on the request, read-only and not cached, as `bynk/contractDiff` reads the deploy ledger, so a lock a build has written since the last round is seen. A test runs the request and the checker over the same source and lock and pins that they agree.
+
 ## 4. Implementation architecture
 
 ### 4.1 Component layout

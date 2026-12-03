@@ -53,6 +53,7 @@ mod inlay_hints;
 pub mod inline;
 mod inline_values;
 mod locals_nav;
+pub mod locked_symbol_request;
 pub mod migration_step;
 pub mod organise;
 pub mod position;
@@ -3120,6 +3121,51 @@ impl Backend {
         )))
     }
 
+    /// #4968: `bynk/lockedSymbol` — whether `bynk.schema.lock` records an agent class, an event or
+    /// one of their fields, and under what name, so a client writing `replaces old` need not read the
+    /// lock's file format. The symbol is a qualified name (answered from the lock alone, so the old
+    /// name a clause would name need not still be in the source) or a position the index resolves to
+    /// an agent, an event or a field. Read-only and read on request, nothing cached. No project, or a
+    /// position that names none of those → `None`.
+    async fn locked_symbol(
+        &self,
+        params: locked_symbol_request::LockedSymbolParams,
+    ) -> JsonRpcResult<Option<locked_symbol_request::WireLockedSymbol>> {
+        let uri = params.text_document.uri;
+        let Some(root) = self.root_for_uri(&uri).await else {
+            return Ok(None);
+        };
+        let symbol = match params.symbol {
+            Some(name) => name,
+            None => {
+                let Some(pos) = params.position else {
+                    return Ok(None);
+                };
+                let Some((analysis, rel, offset)) = self.index_position(&uri, pos).await else {
+                    return Ok(None);
+                };
+                let Some((key, _)) = index_queries::definition_at(&analysis.index, &rel, offset)
+                else {
+                    return Ok(None);
+                };
+                match key.kind {
+                    bynk_check::index::SymbolKind::Agent
+                    | bynk_check::index::SymbolKind::Type
+                    | bynk_check::index::SymbolKind::Field => {
+                        format!("{}.{}", key.unit, key.name)
+                    }
+                    _ => return Ok(None),
+                }
+            }
+        };
+        let (lock, registry) = locked_symbol_request::read_registry(&root);
+        Ok(Some(locked_symbol_request::answer(
+            lock,
+            registry.as_ref(),
+            &symbol,
+        )))
+    }
+
     /// #3688: `bynk/boundaryUses` — every locked event, agent class and provided `on call` service
     /// whose shape reaches one declared type, with its standing against the lock and the deploy
     /// ledger. The type is named by position (resolved through the index) or by qualified name.
@@ -6002,6 +6048,7 @@ custom_requests! {
     "boundaryUses" => "bynk/boundaryUses", Backend::boundary_uses;
     "explain" => "bynk/explain", Backend::explain;
     "refinedTypeModel" => "bynk/refinedTypeModel", Backend::refined_type_model;
+    "lockedSymbol" => "bynk/lockedSymbol", Backend::locked_symbol;
 }
 
 /// Index symbol kind → LSP symbol kind, aligned with the document-symbol
@@ -7870,6 +7917,191 @@ mod tests {
             LEDGER,
             "the editor must never write the ledger"
         );
+    }
+
+    /// #4968: `bynk/lockedSymbol` answers from `bynk.schema.lock` by qualified name and by position,
+    /// reads the lock on the request (a lock written after the last round is seen), says `absent`
+    /// and `unreadable` apart from an unrecorded name, and never writes the lock.
+    #[tokio::test]
+    async fn locked_symbol_answers_from_the_lock_by_name_and_by_position() {
+        use crate::contract_diff_request::LockWire;
+        use crate::locked_symbol_request::{LockedSymbolParams, SymbolKindWire};
+        let cart = "context shop.cart\n\nagent Cart {\n  key id: String\n\n  store total: Cell[Int]\n\n  on call ping() -> Effect[Int] {\n    1\n  }\n}\n";
+        let s = scratch_project(
+            "locked_symbol",
+            &[
+                ("bynk.toml", "[project]\nname = \"shop\"\n"),
+                ("src/shop/cart.bynk", cart),
+            ],
+        );
+        let backend = backend_at(&s.0).await;
+        let canonical = s.0.canonicalize().unwrap();
+        backend.run_project_diagnostics(canonical.clone()).await;
+        let uri = Url::from_file_path(canonical.join("src/shop/cart.bynk")).unwrap();
+        let ask = |symbol: Option<&str>, position: Option<Position>| {
+            let backend = &backend;
+            let uri = uri.clone();
+            let symbol = symbol.map(str::to_string);
+            async move {
+                backend
+                    .locked_symbol(LockedSymbolParams {
+                        text_document: TextDocumentIdentifier { uri },
+                        position,
+                        symbol,
+                    })
+                    .await
+                    .unwrap()
+            }
+        };
+
+        // No lock yet: `absent`, and not recorded; that is not "unknown".
+        let none = ask(Some("shop.cart.Cart"), None).await.expect("an answer");
+        assert_eq!((none.lock, none.recorded), (LockWire::Absent, false));
+
+        // A lock written since the round (a build, a checkout) is seen with no new round.
+        std::fs::write(
+            canonical.join("bynk.schema.lock"),
+            crate::locked_symbol_request::tests::LOCK,
+        )
+        .unwrap();
+        let class = ask(Some("shop.cart.Cart"), None).await.expect("an answer");
+        assert_eq!(class.lock, LockWire::Read);
+        assert!(class.recorded);
+        assert_eq!(class.kind, Some(SymbolKindWire::Agent));
+        assert_eq!(class.renamed_from, ["Basket"]);
+        let total = ask(Some("shop.cart.Cart.total"), None)
+            .await
+            .expect("an answer");
+        assert!(total.recorded);
+        assert_eq!(total.renamed_from, ["amount", "cost"]);
+        // The name a clause would name need not be in the source: `amount` is not, and the lock
+        // does not record it as a field either.
+        let amount = ask(Some("shop.cart.Cart.amount"), None)
+            .await
+            .expect("an answer");
+        assert!(!amount.recorded);
+
+        // By position: the agent's own name resolves through the index to the same answer.
+        let at = crate::position::offset_to_position(cart, cart.find("Cart {").unwrap() + 1);
+        let by_position = ask(None, Some(at)).await.expect("an answer");
+        assert_eq!(by_position, class);
+        // A name wins over a position.
+        let named = ask(Some("shop.cart.Cart.total"), Some(at))
+            .await
+            .expect("an answer");
+        assert_eq!(named, total);
+        // A position that names no agent, event or field answers nothing, and so does no position.
+        let on_key = crate::position::offset_to_position(cart, cart.find("key id").unwrap() + 1);
+        assert!(ask(None, Some(on_key)).await.is_none());
+        assert!(ask(None, None).await.is_none());
+
+        // A lock that does not parse is `unreadable`, never "not recorded".
+        std::fs::write(canonical.join("bynk.schema.lock"), "not a lock").unwrap();
+        let corrupt = ask(Some("shop.cart.Cart"), None).await.expect("an answer");
+        assert_eq!(
+            (corrupt.lock, corrupt.recorded),
+            (LockWire::Unreadable, false)
+        );
+
+        // The request never writes the lock.
+        assert_eq!(
+            std::fs::read_to_string(canonical.join("bynk.schema.lock")).unwrap(),
+            "not a lock"
+        );
+    }
+
+    /// #4968: the request and the checker agree. A `replaces old` the request says the lock records
+    /// draws no `bynk.field.replaces_unknown` or `bynk.agent.replaces_unknown`, and one it says the lock
+    /// does not record draws exactly that.
+    #[tokio::test]
+    async fn locked_symbol_agrees_with_the_replaces_unknown_diagnostics() {
+        use crate::locked_symbol_request::LockedSymbolParams;
+        const LOCK: &str = "version = 2\n\n\
+            [events.\"commerce.order.Paid\"]\nschema = 1\n\n\
+            [[events.\"commerce.order.Paid\".fields]]\nname = \"orderId\"\ntype = \"String\"\ndefault = false\n\n\
+            [agents.\"shop.cart.Cart\"]\nversion = 1\nfloor = 1\n\n\
+            [[agents.\"shop.cart.Cart\".shapes]]\nversion = 1\nadditive = false\n\n\
+            [[agents.\"shop.cart.Cart\".shapes.fields]]\nname = \"amount\"\nkind = \"Cell\"\n\
+            type = \"Int\"\nrefinement = \"Int\"\n";
+        let order = |old: &str| {
+            format!(
+                "context commerce.order\n\nevent Paid = {{\n  identifier: String replaces {old},\n}}\n"
+            )
+        };
+        let cart = |old: &str| {
+            format!(
+                "context shop.cart\n\nagent Cart {{\n  key id: String\n\n  store total: Cell[Int] replaces {old}\n\n  on call ping() -> Effect[Int] {{\n    1\n  }}\n}}\n"
+            )
+        };
+        for (old_event, old_store, recorded) in
+            [("orderId", "amount", true), ("bogus", "bogus", false)]
+        {
+            let s = scratch_project(
+                &format!("locked_symbol_agrees_{recorded}"),
+                &[
+                    ("bynk.toml", "[project]\nname = \"shop\"\n"),
+                    ("src/commerce/order.bynk", &order(old_event)),
+                    ("src/shop/cart.bynk", &cart(old_store)),
+                    ("bynk.schema.lock", LOCK),
+                ],
+            );
+            let canonical = s.0.canonicalize().unwrap();
+            // The checker's verdict on the same source and lock.
+            let roots = bynk_ide::AnalysisRoots::SingleTree(canonical.clone());
+            let content = bynk_testkit::read_project_sources(&roots);
+            let result = bynk_ide::diagnose_project_with(
+                &roots,
+                &content,
+                &bynk_ide::SchemaLock::On {
+                    existing: Some(LOCK.to_string()),
+                },
+            );
+            let codes: Vec<&str> = result
+                .files
+                .iter()
+                .flat_map(|f| f.diagnostics.iter().map(|d| d.error.category))
+                .collect();
+            let unknown = |code: &str| codes.contains(&code);
+
+            // The request's answer for the old names.
+            let backend = backend_at(&s.0).await;
+            backend.run_project_diagnostics(canonical.clone()).await;
+            let uri = Url::from_file_path(canonical.join("src/shop/cart.bynk")).unwrap();
+            let ask = |symbol: &'static str| {
+                let backend = &backend;
+                let uri = uri.clone();
+                async move {
+                    backend
+                        .locked_symbol(LockedSymbolParams {
+                            text_document: TextDocumentIdentifier { uri },
+                            position: None,
+                            symbol: Some(symbol.to_string()),
+                        })
+                        .await
+                        .unwrap()
+                        .expect("an answer")
+                }
+            };
+            let event_field = ask(if recorded {
+                "commerce.order.Paid.orderId"
+            } else {
+                "commerce.order.Paid.bogus"
+            })
+            .await;
+            let store_field = ask(if recorded {
+                "shop.cart.Cart.amount"
+            } else {
+                "shop.cart.Cart.bogus"
+            })
+            .await;
+            assert_eq!(event_field.recorded, recorded, "{codes:?}");
+            assert_eq!(store_field.recorded, recorded, "{codes:?}");
+            assert_eq!(
+                unknown("bynk.field.replaces_unknown"),
+                !recorded,
+                "the checker and the request disagree about a `replaces` onto a field: {codes:?}"
+            );
+        }
     }
 
     /// #2467: a `bynk.schema.lock` that does not parse is reported as
