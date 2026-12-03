@@ -672,9 +672,9 @@ fn stamp(apply: bool) -> ExitCode {
     // Compute the refreshed greenfield-status table *before* applying, so a
     // table that can't be refreshed fails the stamp with nothing written. The
     // probes read Rust sources and fixtures, none of which the stamp touches, so
-    // the pre-apply reading is the post-apply one. Only moves named by the
-    // increments being stamped are written; any other drift refuses the stamp
-    // rather than being silently absorbed (see `refresh_for_stamp`).
+    // the pre-apply reading is the post-apply one. The table is derived: every
+    // gated row is rewritten from the live reading, and a move no increment
+    // named is absorbed but reported (S1.2; see `refresh_for_stamp`).
     let acknowledged: std::collections::BTreeSet<String> = plan
         .increments
         .iter()
@@ -684,7 +684,7 @@ fn stamp(apply: bool) -> ExitCode {
     // The raise ledger's from/to: the committed row before this stamp, and the
     // live reading it commits (see `stamp::raise_ledger_rows`).
     let live = xtask::greenfield_status::run_gated(&root);
-    let refreshed_table = match std::fs::read_to_string(&table_path)
+    let (refreshed_table, unacknowledged) = match std::fs::read_to_string(&table_path)
         .map_err(|e| format!("cannot read {}: {e}", table_path.display()))
         .and_then(|committed| {
             // Only when an increment declares `raises:`, so an unrelated stamp
@@ -719,6 +719,7 @@ fn stamp(apply: bool) -> ExitCode {
                 return ExitCode::FAILURE;
             }
             println!("stamp: refreshed gated rows of design/greenfield-status.md");
+            report_unacknowledged(&unacknowledged);
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -726,6 +727,37 @@ fn stamp(apply: bool) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Keep the gated greenfield-status moves the stamp absorbed without acknowledgement visible
+/// (S1.2, #4946): on stdout, in the workflow's step summary, and as the `unacknowledged` step
+/// output, the comma-separated probe names (empty when there are none) that the stamp workflow
+/// hands to the CI health issue (gate `greenfield-unacknowledged`: failing while some, passing
+/// when a stamp has none). Appending to the two GitHub files is best effort: a stamp must not
+/// fail for a missing summary.
+fn report_unacknowledged(moves: &[xtask::greenfield_status::UnacknowledgedMove]) {
+    let (summary, names) = xtask::greenfield_status::unacknowledged_report(moves);
+    if moves.is_empty() {
+        println!("stamp: no gated greenfield-status probe moved without acknowledgement");
+    } else {
+        for m in moves {
+            println!(
+                "stamp: gated probe {} moved {:?} -> {:?} with no increment naming it (absorbed)",
+                m.name, m.committed, m.live
+            );
+        }
+    }
+    let append = |var: &str, text: &str| {
+        use std::io::Write;
+        let Some(path) = std::env::var_os(var) else {
+            return;
+        };
+        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(path) {
+            let _ = f.write_all(text.as_bytes());
+        }
+    };
+    append("GITHUB_STEP_SUMMARY", &summary);
+    append("GITHUB_OUTPUT", &format!("unacknowledged={names}\n"));
 }
 
 /// The PR number that closed the current `HEAD` commit, if it can be recovered

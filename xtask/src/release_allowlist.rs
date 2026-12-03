@@ -15,8 +15,9 @@
 //! diff they produce is inside this list, and replays the real v0.884.8 stamp commits. What it does
 //! not run is `scripts/bump-version.sh` (it needs `cargo update` and `npm`): the version files it
 //! edits are listed here by hand, and the dry run itself, which runs the real script, is what
-//! checks them. D7.2's generated docs pages and the editor-contract snapshot are not release-time
-//! outputs yet and are not listed; the slice that moves them adds them.
+//! checks them. D7.2's derived files are listed here as the release writes them: the editor-contract
+//! snapshot (S1.2, #4946; the greenfield table and the decisions index were already listed). The
+//! generated docs pages the site reads are not release-time outputs yet and are not listed.
 
 /// How a path changed, as `git diff --name-status` letters it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,6 +139,13 @@ const RULES: &[Rule] = &[
         pattern: "design/greenfield-status-raises.md",
         allowed: &[Added, Modified],
         why: "the raise ledger",
+    },
+    // Derived at release (S1.2, #4946; D7.2): rewritten by the release dry run's
+    // `cargo xtask editor-contract`, then checked by `tests/release_checks.rs`.
+    Rule {
+        pattern: "bynk-lsp/editor-contract.json",
+        allowed: &[Modified],
+        why: "the editor contract snapshot, derived at release",
     },
     Rule {
         pattern: "design/stamped.txt",
@@ -276,6 +284,16 @@ mod tests {
             status,
             path: path.to_string(),
         }
+    }
+
+    #[test]
+    fn the_derived_editor_contract_may_be_rewritten_and_nothing_else_about_it() {
+        let path = "bynk-lsp/editor-contract.json";
+        assert!(violations(&[c('M', path)]).is_empty());
+        assert_eq!(violations(&[c('D', path)]).len(), 1);
+        assert_eq!(violations(&[c('A', path)]).len(), 1);
+        // Only the snapshot: its neighbours stay outside the list.
+        assert_eq!(violations(&[c('M', "bynk-lsp/src/lib.rs")]).len(), 1);
     }
 
     #[test]

@@ -30,6 +30,7 @@ pub mod module_lines;
 pub mod os_surface;
 pub mod pr_attribution;
 pub mod release_allowlist;
+pub mod release_checks;
 pub mod release_notes;
 pub mod release_pages;
 pub mod site_page;

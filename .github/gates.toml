@@ -230,6 +230,7 @@ jobs = [
   "web-assets",
   "registry-core-wasm",
   "editor-contract",
+  "release-checks",
   "release-notes",
   "github-release",
   "canary",
@@ -273,6 +274,16 @@ blocking = false
 alerts = "ci-health"
 workflow = ".github/workflows/stamp-batch.yml"
 jobs = ["stamp"]
+
+# Gated greenfield-status probes the stamp absorbed with no increment naming them (S1.2, D7.2). Failing while the
+# latest stamp absorbed one, passing once a stamp has none; reported by stamp-batch.yml.
+[gate."greenfield-unacknowledged"]
+owner = "accuser"
+cadence = "daily"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/stamp-batch.yml"
+jobs = ["report-unacknowledged"]
 
 # The alert sink itself: edits the one `CI health` issue.
 [gate."ci-health"]

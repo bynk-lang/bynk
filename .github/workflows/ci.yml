@@ -1834,8 +1834,8 @@ jobs:
     #   - xtask/tests/docs_consistency/grammar_reference.rs reads
     #     tree-sitter-bynk/src/grammar.json (a `grammar` input) and asserts the
     #     Book's reference/grammar-appendix.md still matches the rendered EBNF;
-    #   - xtask/tests/docs_consistency/decisions_index.rs reads design/decisions/**.md
-    #     (a `decisions` input) and asserts decisions/README.md indexes every ADR.
+    #   - (the decisions index check, which read design/decisions/**.md, is a release-time
+    #     check now: xtask/tests/release_checks.rs, S1.2 #4946.)
     #   - xtask/tests/docs_consistency/readme_layering.rs reads bynk-*/README.md (a
     #     `readmes` input) and asserts the crate-layering diagram matches the manifests.
     #   - `cargo readme-doctests` compiles and runs the `rust` examples in
