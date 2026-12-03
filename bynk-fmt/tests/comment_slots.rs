@@ -152,7 +152,11 @@ type Rule = (u32, Outcome, Kind, fn(&Site) -> bool);
 const KNOWN: &[Rule] = &[];
 
 /// Minimal programs for defects whose shape the corpus lacks.
-const REPROS: &[(&str, &str)] = &[];
+const REPROS: &[(&str, &str)] = &[(
+    // #4964: a suite with several `uses` lines, so a comment lands between two of them.
+    "4964_suite_uses_lines",
+    "suite app.web\n\nuses bynk.decode\nuses bynk.ordering\nuses bynk.validation\n\ncase \"x\" {\n\texpect true\n}\n",
+)];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Kind {

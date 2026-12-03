@@ -572,17 +572,18 @@ fn refuses_to_drop_a_comment_between_actor_scheme_arguments() {
 /// #1808, #1859: a trailing comment ends its line and changes no vertical
 /// spacing. A suite `uses` and an agent `store` field each added a second
 /// newline after the comment: a blank line the uncommented form doesn't have.
-/// A suite body separates every item with one blank line, `uses` included
-/// (unlike a context's header `uses`), and #1808 keeps that: the defect was
-/// the second one. A multi-line `store` initialiser takes its comment on
-/// its closing line.
+/// #1808 had a suite body separate every item with one blank line, `uses`
+/// included, and pinned that here; #4964 reversed it: consecutive `uses` lines
+/// stay together, as in a context's header, so the case now pins `uses` lines
+/// adjacent and the comment still adds no blank. A multi-line `store`
+/// initialiser takes its comment on its closing line.
 #[test]
 fn a_trailing_comment_adds_no_blank_line() {
     for (name, source, expected) in [
         (
             "suite uses",
             "suite demo.gen {\n  uses demo.a // first\n  uses demo.b\n\n  case \"x\" {\n    expect 1 == 1\n  }\n}\n",
-            "\tuses demo.a  // first\n\n\tuses demo.b\n",
+            "\tuses demo.a  // first\n\tuses demo.b\n",
         ),
         (
             "store field",

@@ -1006,10 +1006,10 @@ impl<'a> Formatter<'a> {
         trailing_comments: &[Comment],
     ) {
         let mut first = true;
+        // #4964: consecutive `uses` lines stay together, as in a unit's header; a comment above
+        // one keeps the blank line the source had before it, and no other is added.
         for u in uses {
-            if !first {
-                self.newline();
-            }
+            self.header_comment_gap(!first, u.blank_before, &u.trivia.leading);
             self.emit_leading_comments(&u.trivia.leading);
             self.push(&uses_text(u));
             self.emit_trailing_comment_or_newline(u.trivia.trailing.as_deref());
@@ -4139,6 +4139,25 @@ mod tests {
             out,
             "suite shop\n\nuses money\n\nproperty \"p1\" {\n\tfor all a: Int {\n\t\texpect a == a\n\t}\n}\n\ncase \"c1\" {\n\texpect true\n}\n\nproperty \"p2\" {\n\tfor all a: Int {\n\t\texpect a == a\n\t}\n}\n"
         );
+        assert_eq!(format_source(&out, &FormatOptions::default()).unwrap(), out);
+    }
+
+    /// #4964: a suite's `uses` lines stay together, as in a unit's header; a
+    /// comment attaches to the `uses` below it, a source blank before it is kept
+    /// and none is added, and a second format changes nothing.
+    #[test]
+    fn a_suite_keeps_its_uses_lines_together() {
+        let src = "suite app.web\nuses bynk.decode\n// why\nuses bynk.ordering\nuses bynk.validation\ncase \"c\" { expect true }\n";
+        let out = format_source(src, &FormatOptions::default()).unwrap();
+        assert_eq!(
+            out,
+            "suite app.web\n\nuses bynk.decode\n// why\nuses bynk.ordering\nuses bynk.validation\n\ncase \"c\" {\n\texpect true\n}\n"
+        );
+        assert_eq!(format_source(&out, &FormatOptions::default()).unwrap(), out);
+        // A blank line the source had before the comment is kept, and not added after it.
+        let src = "suite app.web\n\nuses bynk.decode\n\n// why\nuses bynk.ordering\n\ncase \"c\" { expect true }\n";
+        let out = format_source(src, &FormatOptions::default()).unwrap();
+        assert_eq!(out, src.replace("{ expect true }", "{\n\texpect true\n}"));
         assert_eq!(format_source(&out, &FormatOptions::default()).unwrap(), out);
     }
 
