@@ -63,6 +63,8 @@ struct Outcome {
     success: bool,
     output: String,
     calls: String,
+    /// What the script printed (stdout and stderr): the job log.
+    log: String,
     dir: PathBuf,
 }
 
@@ -162,7 +164,7 @@ case "$2" in
   repos/o/r/collaborators/*/permission) f=perm ;;
   repos/o/r/pulls/*) f=pr ;;
   repos/o/r/actions/workflows/ci.yml/runs*) f=runs ;;
-  repos/o/r/issues/*/comments) printf 'comment %s\n' "$*" >> "$STUB_DIR/calls.log"; exit 0 ;;
+  repos/o/r/issues/*/comments) [ -e "$STUB_DIR/err_reply" ] && { echo "boom" >&2; exit 1; }; printf 'comment %s\n' "$*" >> "$STUB_DIR/calls.log"; exit 0 ;;
   *) echo "unexpected: $*" >&2; exit 9 ;;
 esac
 [ -e "$STUB_DIR/err_$f" ] && { echo "boom" >&2; exit 1; }
@@ -197,6 +199,11 @@ fn exec(dir: PathBuf, args: &[&str], envs: &[(&str, &str)]) -> Outcome {
         success: out.status.success(),
         output: std::fs::read_to_string(&output).unwrap(),
         calls: std::fs::read_to_string(dir.join("calls.log")).unwrap_or_default(),
+        log: format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ),
         dir,
     }
 }
@@ -344,7 +351,38 @@ fn an_api_error_fails_closed() {
         };
         assert!(!o.success, "{e}: an API error must fail the job");
         assert!(!approved(&o), "{e}: must not approve");
+        // A refused token must say WHICH call it was, as an annotation, so the next 403 is unambiguous.
+        let named = match e {
+            "comment" => "read the comment",
+            "perm" => "read the commenter's repository permission",
+            "pr" => "read the pull request",
+            _ => "list the head's ci.yml runs",
+        };
+        assert!(
+            o.log
+                .contains(&format!("::error::ci-command: {named} failed")),
+            "{e}: the failing call is named: {}",
+            o.log
+        );
     }
+}
+
+#[test]
+fn a_failed_reply_names_itself_and_fails_closed() {
+    // A fork gets a reply; the reply call is refused (as a token without the right scope would be).
+    let mut c = Case::ok();
+    c.head_repo = Some("fork/r".into());
+    c.errors = vec!["reply"];
+    let Some(o) = check("replyerr", &c) else {
+        return;
+    };
+    assert!(!o.success && !approved(&o), "{}", o.log);
+    assert!(
+        o.log
+            .contains("::error::ci-command: reply on the pull request failed"),
+        "{}",
+        o.log
+    );
 }
 
 #[test]
@@ -426,10 +464,50 @@ fn a_dispatch_the_branch_cannot_take_is_reported_on_the_pull_request() {
     );
     assert!(!o.success, "the job must fail");
     assert!(
+        o.log.contains("::error::ci-command: start ci.yml failed"),
+        "the failed start is named: {}",
+        o.log
+    );
+    assert!(
         o.calls.contains("predates"),
         "the writer is told why: {}",
         o.calls
     );
+}
+
+#[test]
+fn a_failed_dispatch_is_named_even_when_its_reply_is_refused() {
+    if !have_jq() {
+        return;
+    }
+    let dir = setup("d-fail-noreply", &Case::ok());
+    std::fs::write(dir.join("err_reply"), "").unwrap();
+    let stub = dir.join("gh");
+    let body = std::fs::read_to_string(&stub).unwrap().replacen(
+        "if [ \"$1\" = workflow ]; then printf 'workflow %s\\n' \"$*\" >> \"$STUB_DIR/calls.log\"; exit 0; fi",
+        "if [ \"$1\" = workflow ]; then echo 'HTTP 422' >&2; exit 1; fi",
+        1,
+    );
+    std::fs::write(&stub, body).unwrap();
+    let o = exec(
+        dir,
+        &["dispatch"],
+        &[
+            ("PR", "7"),
+            ("ISSUE_NUMBER", "7"),
+            ("SHA", SHA),
+            ("REF", "old"),
+        ],
+    );
+    assert!(!o.success, "the job must fail");
+    // The start's failure is named before the reply is tried, so a refused reply cannot hide it.
+    for named in ["start ci.yml failed", "reply on the pull request failed"] {
+        assert!(
+            o.log.contains(&format!("::error::ci-command: {named}")),
+            "{named}: {}",
+            o.log
+        );
+    }
 }
 
 #[test]
