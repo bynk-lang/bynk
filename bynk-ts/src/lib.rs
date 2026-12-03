@@ -57,8 +57,9 @@ pub use name_closure::{
     value_imports,
 };
 pub use predicate::{
-    decimal_range_condition, decimal_signed_coef, escape_ts_literal, pred_condition_and_message,
-    pred_condition_and_message_for, pred_condition_and_message_over,
+    collection_count_condition_and_message, decimal_range_condition, decimal_signed_coef,
+    escape_ts_literal, pred_condition_and_message, pred_condition_and_message_for,
+    pred_condition_and_message_over,
 };
 pub use predicate_rule::{pred_rule_expr, well_formed_rule_expr};
 pub use printer::{

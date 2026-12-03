@@ -390,6 +390,44 @@ pub fn pred_condition_and_message_over(
     }
 }
 
+/// #3806: the condition a collection's element, entry or octet count must satisfy for the length
+/// predicate `pred`, over `count` (the receiver's `.length` or `.size`, built by the caller: a
+/// `List` and a `Bytes` read `.length`, a `Set` and a `Map` read `.size`). `noun` names the unit
+/// in the message (`elements`, `entries`). A string's rule counts code points; a collection's
+/// counts what `count` already is, so this never goes through `__bynkCodePointLength`. `None` for a
+/// predicate that is not a length predicate (the checker already refused those on a collection).
+/// The message is plain text, per [`pred_condition_and_message`]'s contract.
+pub fn collection_count_condition_and_message(
+    pred: &PredKind,
+    count: &TsExpr,
+    noun: &str,
+) -> Option<(TsExpr, String)> {
+    let cmp = |op, n: &str| TsExpr::Binary {
+        op,
+        left: Box::new(count.clone()),
+        right: Box::new(TsExpr::Lit(TsLit::Num(n.to_string()))),
+    };
+    match pred {
+        PredKind::NonEmpty => Some((
+            cmp(TsBinaryOp::GreaterThan, "0"),
+            "must be non-empty".to_string(),
+        )),
+        PredKind::MinLength(n) => Some((
+            cmp(TsBinaryOp::GreaterThanEq, &n.to_string()),
+            format!("must have at least {n} {noun}"),
+        )),
+        PredKind::MaxLength(n) => Some((
+            cmp(TsBinaryOp::LessThanEq, &n.to_string()),
+            format!("must have at most {n} {noun}"),
+        )),
+        PredKind::Length(n) => Some((
+            cmp(TsBinaryOp::StrictEq, &n.to_string()),
+            format!("must have exactly {n} {noun}"),
+        )),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
