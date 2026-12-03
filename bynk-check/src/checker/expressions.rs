@@ -205,6 +205,8 @@ pub(crate) fn check_ident(
         if matches!(&*tys.get(ty), Ty::Error) {
             return None;
         }
+        // #4980: a bare read of an agent `Cell` field.
+        ctx.record_store_use(id);
         return Some(ty);
     }
     // #1883, slice 1a: an `asset` name is a value of type `Asset`. Locals
@@ -4111,7 +4113,7 @@ pub(crate) fn check_field_access(
     // `.keys`/`.values` into `Query[K]`/`Query[V]`.
     if let ExprKind::Ident(id) = &receiver.kind
         && ctx.lookup(id.name.as_str()).is_none()
-        && let Some(StoreField::Map(k, v)) = ctx.store_fields.get(&id.name).cloned()
+        && let Some(StoreField::Map(k, v)) = ctx.store_field_use(id)
     {
         // The key-aware accessors are not offered on a held `Map[K, Connection]`
         // (v0.158, ADR 0184): a held resource has its own single-owner discipline
@@ -4375,10 +4377,16 @@ pub(crate) fn check_field_access(
     };
     // v0.36 (ADR 0069, slice 2): the field is an index symbol, keyed by the
     // compound `"Type.field"` name (read access is a reference site).
+    // #4980: `old.total` / `new.total` in a transition read the agent's synthetic `<Agent>State`
+    // record, whose fields are the agent's `store` fields: a use of that declaration.
+    let owner = match &ctx.store_names {
+        Some(s) if *name == format!("{}State", s.agent) => s.agent.as_str(),
+        _ => name,
+    };
     ctx.refs.record(
         field.span,
         SymbolKind::Field,
-        &format!("{name}.{}", field.name),
+        &format!("{owner}.{}", field.name),
     );
     // v0.157 (ADR 0183): resolve the field type at this instantiation —
     // substituting the record's type parameters by the receiver's `args`.

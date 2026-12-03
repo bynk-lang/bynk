@@ -359,31 +359,7 @@ pub fn assemble_index(
                     }
                 }
                 CommonsItem::Service(s) => add_service_defs(&mut builder, &unit, pf, s),
-                CommonsItem::Agent(a) => {
-                    builder.add_def(
-                        &unit,
-                        SymbolKind::Agent,
-                        &a.name.name,
-                        site(&a.name),
-                        symbol_modifiers(&unit, None),
-                    );
-                    // #304: an agent handler is a first-class symbol keyed by
-                    // the compound `"Agent.handler"` name, mirroring the
-                    // v0.36 (ADR 0069) method/field/op convention. Service
-                    // handlers have no per-handler name (`method_name` is
-                    // always `None`), so this is naturally agent-only.
-                    for h in &a.handlers {
-                        if let Some(name) = &h.method_name {
-                            builder.add_def(
-                                &unit,
-                                SymbolKind::Handler,
-                                &format!("{}.{}", a.name.name, name.name),
-                                site(name),
-                                symbol_modifiers(&unit, None),
-                            );
-                        }
-                    }
-                }
+                CommonsItem::Agent(a) => add_agent_defs(&mut builder, &unit, pf, a),
                 CommonsItem::Provider(p) => {
                     builder.add_def(
                         &unit,
@@ -550,6 +526,46 @@ fn index_units(builder: &mut IndexBuilder, parsed: &[ParsedFile]) -> Vec<RefEdge
         }
     }
     edges
+}
+
+/// An agent's definitions: the class, its named handlers (`"Agent.handler"`, #304) and (#4980) its
+/// `store` fields (`"Agent.field"`, `SymbolKind::Field` as an event's fields are), so hover,
+/// go-to-definition, references and rename see them.
+fn add_agent_defs(builder: &mut IndexBuilder, unit: &str, pf: &ParsedFile, a: &AgentDecl) {
+    let site = |id: &Ident| SiteRef {
+        path: pf.identity_path(),
+        span: id.span,
+    };
+    builder.add_def(
+        unit,
+        SymbolKind::Agent,
+        &a.name.name,
+        site(&a.name),
+        symbol_modifiers(unit, None),
+    );
+    // #304: an agent handler is a first-class symbol keyed by the compound `"Agent.handler"` name,
+    // mirroring the v0.36 (ADR 0069) method/field/op convention. Service handlers have no
+    // per-handler name (`method_name` is always `None`), so this is naturally agent-only.
+    for h in &a.handlers {
+        if let Some(name) = &h.method_name {
+            builder.add_def(
+                unit,
+                SymbolKind::Handler,
+                &format!("{}.{}", a.name.name, name.name),
+                site(name),
+                symbol_modifiers(unit, None),
+            );
+        }
+    }
+    for f in &a.store_fields {
+        builder.add_def(
+            unit,
+            SymbolKind::Field,
+            &format!("{}.{}", a.name.name, f.name.name),
+            site(&f.name),
+            symbol_modifiers(unit, None),
+        );
+    }
 }
 
 /// A service's definition, and (#3582) its callable handlers — `on call` and each `on http` route —
