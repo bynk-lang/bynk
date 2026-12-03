@@ -16,9 +16,20 @@ use std::process::Command;
 const REQUIRE_ENV: &str = "BYNK_REQUIRE_TSC";
 const CORPUS_SWITCH: &str = "BYNK_CORPUS_COLLECTION_REFINEMENTS";
 
+/// On Windows the TypeScript tools are `.cmd` shims, which only `cmd /C` finds.
+fn base_command(program: &str) -> Command {
+    if cfg!(windows) {
+        let mut c = Command::new("cmd");
+        c.arg("/C").arg(program);
+        c
+    } else {
+        Command::new(program)
+    }
+}
+
 fn tool_exists(name: &str) -> bool {
     let finder = if cfg!(windows) { "where" } else { "which" };
-    Command::new(finder)
+    base_command(finder)
         .arg(name)
         .output()
         .map(|o| o.status.success())
@@ -44,7 +55,7 @@ fn tsc_runner() -> Option<(String, Vec<String>)> {
 }
 
 fn run(program: &str, prefix: &[String], args: &[&str], cwd: &Path) -> (bool, String) {
-    let mut cmd = Command::new(program);
+    let mut cmd = base_command(program);
     cmd.args(prefix).args(args).current_dir(cwd);
     let output = match cmd.output() {
         Ok(o) => o,
