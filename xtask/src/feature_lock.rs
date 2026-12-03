@@ -18,6 +18,11 @@
 //! | same | changed | [`State::BumpedWithoutChange`]: `sync` records the pair |
 //! | changed | changed | [`State::LockStale`]: `sync` records the pair |
 //! | (no lock) | | [`State::NoLock`]: `sync` records the current pair, taking it as published |
+//!
+//! A version is compared as numbers, not as text, and a version below the lock's is never accepted:
+//! [`State::VersionBehind`] (a rebase can leave a branch's older version over a lock that already
+//! records a higher one, which GHCR may already have). `sync` takes the lock's version as the base:
+//! the lock's own if nothing changed, its next patch if the script or manifest did.
 
 use sha2::{Digest, Sha256};
 
@@ -38,6 +43,8 @@ pub enum State {
     ChangedWithoutBump,
     BumpedWithoutChange,
     LockStale,
+    /// The manifest's version is below the lock's.
+    VersionBehind,
     NoLock,
 }
 
@@ -57,9 +64,16 @@ impl State {
                 "the feature changed and its `version` moved, but the lock does not record the \
                  pair",
             ),
-            State::NoLock => {
-                Some("the lock that records the feature's version and digest is missing")
-            }
+            State::VersionBehind => Some(
+                "the feature's `version` is below the one the lock records: a version GHCR may \
+                 already have would not publish the change; run `cargo xtask sync` to continue from \
+                 the lock's version",
+            ),
+            State::NoLock => Some(
+                "the lock that records the feature's version and digest is missing: restore it \
+                 (`git checkout origin/main -- features/bynk.lock`) and run `cargo xtask sync`; \
+                 deleting it makes `sync` record whatever is here as published, with no bump",
+            ),
         }
     }
 }
@@ -82,6 +96,34 @@ fn version_span(manifest: &str) -> Result<(usize, usize), String> {
 pub fn feature_version(manifest: &str) -> Result<String, String> {
     let (at, end) = version_span(manifest)?;
     Ok(manifest[at..end].to_string())
+}
+
+/// `x.y.z` as numbers, for comparing versions numerically (`1.1.10` is above `1.1.9`).
+pub fn numbers(version: &str) -> Result<Vec<u64>, String> {
+    version
+        .split('.')
+        .map(|n| {
+            n.parse::<u64>()
+                .map_err(|_| format!("`{version}` is not a dotted version of numbers"))
+        })
+        .collect()
+}
+
+/// The manifest with its `"version"` value made `version`.
+pub fn with_version(manifest: &str, version: &str) -> Result<String, String> {
+    let (at, end) = version_span(manifest)?;
+    Ok(format!("{}{version}{}", &manifest[..at], &manifest[end..]))
+}
+
+/// `version` with its patch number raised by one.
+pub fn next_patch(version: &str) -> Result<String, String> {
+    let mut parts = numbers(version)?;
+    *parts.last_mut().ok_or("the version has no patch number")? += 1;
+    Ok(parts
+        .iter()
+        .map(u64::to_string)
+        .collect::<Vec<_>>()
+        .join("."))
 }
 
 /// The digest of what ships: the script, then the manifest with its own `version` value emptied.
@@ -115,6 +157,17 @@ pub fn parse(text: &str) -> Result<Lock, String> {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
+        if ["<<<<<<<", "=======", ">>>>>>>"]
+            .iter()
+            .any(|m| line.starts_with(m))
+        {
+            return Err(format!(
+                "{LOCK} has merge-conflict markers: take the lock from main with \
+                 `git checkout origin/main -- {LOCK}`, then run `cargo xtask sync` (it raises the \
+                 version once if the feature changed on this branch); do not delete the lock, which \
+                 makes `sync` accept whatever version is here"
+            ));
+        }
         let (key, value) = line
             .split_once('=')
             .ok_or_else(|| format!("{LOCK}: `{line}` is not `key = \"value\"`"))?;
@@ -141,26 +194,26 @@ pub fn state(script: &str, manifest: &str, lock: Option<&Lock>) -> Result<State,
         return Ok(State::NoLock);
     };
     let same_digest = digest(script, manifest)? == lock.sha256;
-    let same_version = feature_version(manifest)? == lock.version;
-    Ok(match (same_digest, same_version) {
-        (true, true) => State::InStep,
-        (false, true) => State::ChangedWithoutBump,
-        (true, false) => State::BumpedWithoutChange,
-        (false, false) => State::LockStale,
+    let order = numbers(&feature_version(manifest)?)?.cmp(&numbers(&lock.version)?);
+    Ok(match (same_digest, order) {
+        (_, std::cmp::Ordering::Less) => State::VersionBehind,
+        (true, std::cmp::Ordering::Equal) => State::InStep,
+        (false, std::cmp::Ordering::Equal) => State::ChangedWithoutBump,
+        (true, std::cmp::Ordering::Greater) => State::BumpedWithoutChange,
+        (false, std::cmp::Ordering::Greater) => State::LockStale,
     })
 }
 
-/// The pair `sync` records for `script` and `manifest`: [`State::ChangedWithoutBump`] raises the patch
-/// (through `bump`, which returns the manifest with its version raised), every other state keeps the
-/// manifest as it is. Returns the manifest to write and the lock to write.
-pub fn settle(
-    script: &str,
-    manifest: &str,
-    lock: Option<&Lock>,
-    bump: impl Fn(&str) -> Result<String, String>,
-) -> Result<(String, Lock), String> {
-    let manifest = match state(script, manifest, lock)? {
-        State::ChangedWithoutBump => bump(manifest)?,
+/// The pair `sync` records for `script` and `manifest`, and the manifest to write. A changed feature
+/// with its version not raised (or below the lock's) gets the lock's next patch; a version below the lock
+/// with nothing changed goes back to the lock's; every other state keeps the manifest's version.
+pub fn settle(script: &str, manifest: &str, lock: Option<&Lock>) -> Result<(String, Lock), String> {
+    let changed = lock.is_some_and(|l| digest(script, manifest).map_or(true, |d| d != l.sha256));
+    let manifest = match (state(script, manifest, lock)?, lock) {
+        (State::ChangedWithoutBump | State::VersionBehind, Some(l)) if changed => {
+            with_version(manifest, &next_patch(&l.version)?)?
+        }
+        (State::VersionBehind, Some(l)) => with_version(manifest, &l.version)?,
         _ => manifest.to_string(),
     };
     let lock = Lock {
@@ -203,6 +256,23 @@ mod tests {
             sha256: "ab".repeat(32),
         };
         assert_eq!(parse(&render(&lock)).unwrap(), lock);
+    }
+
+    #[test]
+    fn versions_compare_as_numbers() {
+        assert!(numbers("1.1.10").unwrap() > numbers("1.1.9").unwrap());
+        assert_eq!(next_patch("1.1.9").unwrap(), "1.1.10");
+        assert!(numbers("1.x.0").is_err());
+    }
+
+    #[test]
+    fn a_lock_with_conflict_markers_says_how_to_recover() {
+        let e = parse("<<<<<<< HEAD\nversion = \"1.0.0\"\n=======\n>>>>>>> x\n").unwrap_err();
+        assert!(
+            e.contains("git checkout origin/main -- features/bynk.lock"),
+            "{e}"
+        );
+        assert!(e.contains("do not delete"), "{e}");
     }
 
     #[test]

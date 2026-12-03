@@ -335,13 +335,20 @@ fn the_lock_is_not_in_the_published_feature_directory() {
         "{LOCK} is inside {}",
         published.display()
     );
-    let mut files: Vec<String> = fs::read_dir(real_root().join(published))
+    // What ships is the script and the manifest. A gitignored cache the prefetch script writes into
+    // the directory (`ci-release-cache/`) is not the test's business, so it asserts what must and
+    // must not be there, not an exact listing.
+    let files: Vec<String> = fs::read_dir(real_root().join(published))
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
-    files.sort();
-    assert_eq!(files, ["devcontainer-feature.json", "install.sh"]);
-    assert!(!files.iter().any(|f| f.ends_with(".lock")));
+    for shipped in ["devcontainer-feature.json", "install.sh"] {
+        assert!(
+            files.iter().any(|f| f == shipped),
+            "{shipped} is not published: {files:?}"
+        );
+    }
+    assert!(!files.iter().any(|f| f.ends_with(".lock")), "{files:?}");
     // The publish workflow names the directory, so the lock beside it is not part of it.
     let workflow =
         fs::read_to_string(real_root().join(".github/workflows/devcontainer-feature-publish.yml"))
@@ -350,4 +357,117 @@ fn the_lock_is_not_in_the_published_feature_directory() {
         workflow.contains("features/src"),
         "the publish workflow names the feature source"
     );
+}
+
+/// A lock that already records `version` for the content the scratch tree has now.
+fn record_lock_at(root: &Path, version: &str) {
+    let lock = feature_lock::Lock {
+        version: version.to_string(),
+        sha256: feature_lock::digest(&read(root, FEATURE_SCRIPT), &read(root, FEATURE_JSON))
+            .unwrap(),
+    };
+    write(root, LOCK, &feature_lock::render(&lock));
+}
+
+/// A rebase can leave the branch's older version over a lock main has moved on: a version GHCR may
+/// already have, so the change would reach nobody. It is never accepted, and `sync` continues from
+/// the lock's version.
+#[test]
+fn a_version_below_the_locks_is_refused_and_sync_continues_from_the_locks() {
+    let root = scratch("behind-changed");
+    let mine = version(&root);
+    let theirs = next_patch(&next_patch(&mine));
+    record_lock_at(&root, &theirs);
+    let script = read(&root, FEATURE_SCRIPT);
+    write(&root, FEATURE_SCRIPT, &format!("{script}# my edit\n"));
+    assert_eq!(feature_state(&root).unwrap(), State::VersionBehind);
+    let found = drift(&root).unwrap();
+    assert!(
+        found
+            .iter()
+            .any(|l| l.contains(LOCK) && l.contains("below")),
+        "{found:?}"
+    );
+    sync::apply(&root).unwrap();
+    assert_eq!(
+        version(&root),
+        next_patch(&theirs),
+        "the lock's next patch, not mine"
+    );
+    assert_in_step(&root);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_version_below_the_locks_with_nothing_changed_goes_back_to_the_locks() {
+    let root = scratch("behind-same");
+    let mine = version(&root);
+    let theirs = next_patch(&mine);
+    record_lock_at(&root, &theirs);
+    assert_eq!(feature_state(&root).unwrap(), State::VersionBehind);
+    assert!(!drift(&root).unwrap().is_empty());
+    sync::apply(&root).unwrap();
+    assert_eq!(version(&root), theirs);
+    assert_in_step(&root);
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Versions are numbers: `1.1.10` is above `1.1.9`, though it sorts below it as text.
+#[test]
+fn versions_are_compared_as_numbers_not_as_text() {
+    let root = scratch("numeric");
+    let json = read(&root, FEATURE_JSON);
+    let from = version(&root);
+    write(
+        &root,
+        FEATURE_JSON,
+        &json.replace(
+            &format!("\"version\": \"{from}\""),
+            "\"version\": \"1.1.10\"",
+        ),
+    );
+    record_lock_at(&root, "1.1.9");
+    // `record_lock_at` digests the manifest as it stands, so nothing changed: only the version moved.
+    assert_eq!(feature_state(&root).unwrap(), State::BumpedWithoutChange);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_lock_with_conflict_markers_is_refused_with_the_way_out() {
+    let root = scratch("conflict");
+    let lock = read(&root, LOCK);
+    write(
+        &root,
+        LOCK,
+        &format!("<<<<<<< HEAD\n{lock}=======\n{lock}>>>>>>> branch\n"),
+    );
+    let script = read(&root, FEATURE_SCRIPT);
+    let json = read(&root, FEATURE_JSON);
+    for message in [
+        sync::plan(&root).unwrap_err(),
+        sync::apply(&root).unwrap_err(),
+        drift(&root).unwrap_err(),
+    ] {
+        assert!(
+            message.contains("git checkout origin/main -- features/bynk.lock")
+                && message.contains("do not delete"),
+            "{message}"
+        );
+    }
+    assert_eq!(read(&root, FEATURE_SCRIPT), script, "nothing was written");
+    assert_eq!(read(&root, FEATURE_JSON), json);
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Only a missing lock is "no lock". One that cannot be read is an error: reading it as missing would
+/// let `sync` record whatever is there as published.
+#[test]
+fn a_lock_that_cannot_be_read_is_an_error_not_a_missing_lock() {
+    let root = scratch("unreadable");
+    fs::remove_file(root.join(LOCK)).unwrap();
+    fs::create_dir(root.join(LOCK)).unwrap();
+    let message = drift(&root).unwrap_err();
+    assert!(message.contains(LOCK), "{message}");
+    assert!(sync::apply(&root).is_err());
+    let _ = fs::remove_dir_all(&root);
 }

@@ -297,10 +297,9 @@ pub fn plan(root: &Path) -> Result<Vec<Edit>, String> {
     // patch raised here too, and the lock is written with the pair that results.
     let script = text_after(root, &edits, FEATURE_SCRIPT)?;
     let manifest = text_after(root, &edits, FEATURE_JSON)?;
-    let lock_text = fs::read_to_string(root.join(LOCK)).ok();
+    let lock_text = read_lock(root)?;
     let lock = lock_text.as_deref().map(feature_lock::parse).transpose()?;
-    let (settled, recorded) =
-        feature_lock::settle(&script, &manifest, lock.as_ref(), with_bumped_patch)?;
+    let (settled, recorded) = feature_lock::settle(&script, &manifest, lock.as_ref())?;
     if settled != manifest {
         edits.retain(|e| e.path != FEATURE_JSON);
         edits.push(Edit {
@@ -326,12 +325,21 @@ fn text_after(root: &Path, edits: &[Edit], relative: &str) -> Result<String, Str
     }
 }
 
+/// The lock's text, or `None` when there is no lock. Only a missing file is no lock: a lock that cannot
+/// be read is an error, not a licence to record whatever is there as published.
+fn read_lock(root: &Path) -> Result<Option<String>, String> {
+    match fs::read_to_string(root.join(LOCK)) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("read {LOCK}: {e}")),
+    }
+}
+
 /// Where the feature on disk stands against its lock (S4.3).
 pub fn feature_state(root: &Path) -> Result<feature_lock::State, String> {
-    let lock = match fs::read_to_string(root.join(LOCK)) {
-        Ok(text) => Some(feature_lock::parse(&text)?),
-        Err(_) => None,
-    };
+    let lock = read_lock(root)?
+        .map(|text| feature_lock::parse(&text))
+        .transpose()?;
     feature_lock::state(
         &read(root, FEATURE_SCRIPT)?,
         &read(root, FEATURE_JSON)?,
