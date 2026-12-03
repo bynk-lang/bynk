@@ -393,3 +393,32 @@ fn the_five_hints_name_forms_that_compile() {
         }
     }
 }
+
+/// #4996: a bare `if` or `match` is never given a machine-applicable fix. The parser cannot see
+/// whether it holds an effect, `let _ <- if c { … }` does not compile without an `else`
+/// (`bind_on_non_effect`), and `let _ =` on an effect stops it running, so the only fix on offer
+/// is the `let _ =` guess, `MaybeIncorrect`.
+#[test]
+fn a_bare_if_has_no_machine_applicable_fix() {
+    let dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/negative/4996_bare_if_effect");
+    let target = bynk_driver::project::BuildTarget::Bundle;
+    let Err(failure) = super::e2e::compile_fixture(&dir, target) else {
+        panic!("expected a compile failure");
+    };
+    let e = failure
+        .errors
+        .iter()
+        .map(|a| &a.error)
+        .find(|e| e.category == "bynk.parse.bare_expression_statement")
+        .expect("a `bare_expression_statement` error");
+    assert!(
+        !e.suggestions.is_empty(),
+        "the `let _ =` fix is still offered"
+    );
+    for s in &e.suggestions {
+        assert_eq!(s.applicability, Applicability::MaybeIncorrect, "{s:?}");
+        assert_eq!(s.edits.len(), 1);
+        assert_eq!(s.edits[0].1, "let _ = ");
+    }
+}
