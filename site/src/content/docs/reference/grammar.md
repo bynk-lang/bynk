@@ -1209,11 +1209,12 @@ optionally filtered by a structural [`event_pattern`](#rule-event_pattern)
 {{#grammar event_pattern}}
 
 The structural delivery filter on a `from Events(E { field: value, .. })`
-subscription header (Events track slice 1, spine #936): every emission of `E`
-is still delivered to the subscriber (deliver-and-filter), and the
-subscriber's own generated handler evaluates this as a runtime guard before
-running its body — the handler's parameter is not narrowed to the matched
-values. A trailing `..` is required whenever any field is listed;
+subscription header (Events track slice 1, spine #936): on Workers the
+publishing Worker evaluates it before sending, so an emission of `E` it
+excludes is never sent to the subscriber (since v0.884.0), and on every target
+the subscriber's own generated handler evaluates it again as a runtime guard
+before running its body — the handler's parameter is not narrowed to the
+matched values. A trailing `..` is required whenever any field is listed;
 `from Events(E)` (no braces) is the unfiltered form.
 
 ### event_pattern_field {#rule-event_pattern_field}
@@ -1241,8 +1242,8 @@ slice 4, spine #936), after the closing `)` — dispatch by the envelope's
 [`event_pattern`](#rule-event_pattern) but independent of it (a service may
 carry either, both, or neither). Nested inside the `Events` protocol arm, so
 `via` on `http`/`cron`/`queue`/`websocket` is a syntax error, not a checker
-diagnostic. Delivery is deliver-and-filter, unchanged: every emission still
-reaches every subscriber of the event type, and this is one more
+diagnostic. It filters delivery as an `event_pattern` does: on Workers the
+publisher evaluates it before sending, and it is one more
 independently-evaluated guard inside the subscriber's own generated
 handler — sibling subscribers with the same or overlapping `N` are not
 diagnosed as ambiguous. `N`'s legality (a positive `Int` literal) is a

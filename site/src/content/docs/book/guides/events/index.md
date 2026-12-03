@@ -3,7 +3,7 @@ title: Events
 ---
 A context declares an **`event`** it may emit, `given Events` emission raises
 one at handler commit, and another context's service subscribes with **`from
-Events(E)`**. On Workers each event is sent to every subscriber's own queue: a service
+Events(E)`**. On Workers each event is sent to the queue of every subscriber whose pattern admits it: a service
 that emits has it delivered at least once, an agent that emits has it delivered at
 least once from the commit (through the agent's outbox: see the guarantee table), and the emitting
 handler never learns whether, or how, a subscriber ran. See [Understand events](/book/concepts/events/understand-events/).
