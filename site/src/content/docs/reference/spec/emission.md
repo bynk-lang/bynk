@@ -288,6 +288,13 @@ reported through `__bynkReportFault`, so Cloudflare's Cron Past Events shows the
 as failed; a throw is logged with its stack, reported and rethrown. An unmatched
 `event.cron` logs one warning.
 
+An `on batch` consumer's entry (#3882) admits and decodes each message of the delivered batch first, settling one that is
+refused or undecodable there, and calls the handler once with the list of the rest (not at all when it is empty). It mints a
+`Handle` for each element, a small object holding the element's position in that list and a brand fresh for the invocation,
+and settles each message from the returned `retry`: `retry()` for a message whose handle is named, `ack()` for the rest, or
+`ackAll()` when nothing is retried and the consumer is unsigned. A handler that throws, or a `retry` naming a handle that is
+not from the invocation's batch, is reported as a fault and the whole batch is retried (`retryAll()`), never skipped.
+
 A queue consumer's entry (#3878) never retries a message whose body does not decode as the
 handler's message type. It calls `__bynkUndecodable`, which logs one record naming the queue, the
 message type and the decode error's path and kind (never the body), and then either sends
