@@ -123,9 +123,12 @@ on:
 # The nightly gets a group of its own. A concurrency group keeps only one
 # PENDING run, so sharing `main`'s group would let the next push to `main`
 # displace a nightly that was still waiting for the previous push's run.
+#
+# A `/ci` dispatch joins its pull request's group (`inputs.pr`), so a later push, whose `pull_request` run
+# cancels its predecessors, also cancels a dispatched run for the superseded head.
 concurrency:
-  group: ci-${{ github.ref }}${{ github.event_name == 'schedule' && '-nightly' || '' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event_name == 'workflow_dispatch' && format('refs/pull/{0}/merge', inputs.pr) || github.ref }}${{ github.event_name == 'schedule' && '-nightly' || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
 
 # Least privilege by default; jobs that need more opt in (changes needs
 # pull-requests:read for the PR file list; dependency-review reads the diff).
