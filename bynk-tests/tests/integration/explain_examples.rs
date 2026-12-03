@@ -42,8 +42,9 @@
 //! and its companions that arrive that way. For the example's own code the check that the error
 //! is on a `✗` line is then waived, since there is no line to check, and the example still marks
 //! its `✗` line. The waiver is only for an error that really has no file: a listed code the
-//! compiler attributes to a file fails, so the entry is removed the day the attribution is fixed,
-//! and cannot hide a regression in it.
+//! compiler attributes to a file fails, whether or not the build snapshots that file, and so does
+//! a listed companion that has one, so the entry is removed the day the attribution is fixed and
+//! cannot hide a regression in it.
 //!
 //! The snippet is tied to the pair line by line. A line marked `✗` must appear
 //! in the bad program, a line marked `✓` in the good one, and an unmarked line
@@ -89,7 +90,10 @@
 //! target, `platform.txt` (`node` or `browser`, a fixture with no `bynk.toml`
 //! only) for another platform, and a `bynk.schema.lock` is read as the project's
 //! recorded schema history, so the schema-evolution rules can fire. A code whose
-//! rule needs one of these gives both sides the same file.
+//! rule needs one of these gives both sides the same file, unless the fix is the default one
+//! (`bynk.target.vendor_required`: only `bad/` names a platform and the good side builds for the
+//! default). Its `✗` and `✓` lines are then the same text, so the gate shows that the good side
+//! compiles, not what makes it differ.
 //!
 //! [`Explain::example`]: bynk_syntax::diagnostics::Explain::example
 
@@ -417,11 +421,15 @@ fn fixtures_root() -> PathBuf {
 /// One compile error: its code, the 1-indexed line it is reported on, and the
 /// text of the file that line is in (so the line can be matched to the example).
 /// `text` is `None` when the error names no source file, or one the build did
-/// not snapshot, so there is no line to read.
+/// not snapshot, so there is no line to read. `attributed` is whether the
+/// compiler named a source file for it at all, snapshotted or not: it is what
+/// `unplaced.txt` is held to (#3853), since an error attributed to a file the
+/// build does not snapshot (the schema lock, say) has no `text` but is placed.
 struct Reported {
     code: String,
     line: usize,
     text: Option<String>,
+    attributed: bool,
 }
 
 /// One side of a fixture, the bad program or the good one: its source files as
@@ -445,6 +453,7 @@ fn errors_of(source: &str, tag: &str, alone: bool) -> Vec<Reported> {
                 code: e.category.to_string(),
                 line: bynk_syntax::span::line_col(source, e.span.start).0,
                 text: Some(source.to_string()),
+                attributed: true,
             })
             .collect()
     };
@@ -530,6 +539,7 @@ fn reported_in<'a>(
                     .as_deref()
                     .map_or(0, |t| bynk_syntax::span::line_col(t, start).0),
                 text,
+                attributed: attributed.source_path.is_some(),
             }
         })
         .collect()
@@ -902,14 +912,19 @@ fn mark_failures(
     };
     // Only the example's own code: a companion is reported where it is, and need not be marked.
     let own: Vec<&Reported> = bad.errors.iter().filter(|e| e.code == code).collect();
-    // A code `unplaced.txt` names has no file: it must really have none, and there is no line
-    // to check. Any other code with no file is a failure, below.
+    // A code `unplaced.txt` names (the example's own or a companion) has no file: it must really
+    // have none, whether or not the build snapshots the file it would be attributed to. Any
+    // other code with no file is a failure, below.
     let waived = unplaced.contains(code);
-    for e in own.iter().filter(|e| waived && e.text.is_some()) {
+    for e in bad
+        .errors
+        .iter()
+        .filter(|e| unplaced.contains(&e.code) && e.attributed)
+    {
         out.push(format!(
-            "{code}: {} lists `{code}` in `unplaced.txt`, but it is reported in a source file (line {}): \
+            "{code}: {} lists `{}` in `unplaced.txt`, but it is attributed to a source file (line {}): \
              remove the entry, and the example's `✗` line is checked as usual",
-            bad.name, e.line
+            bad.name, e.code, e.line
         ));
     }
     if waived {
@@ -1268,6 +1283,7 @@ fn side(name: &str, files: &[(&str, &str)], errors: &[(&str, usize, &str)]) -> S
                 code: code.to_string(),
                 line: *line,
                 text: Some(text.to_string()),
+                attributed: true,
             })
             .collect(),
     }
@@ -1615,6 +1631,7 @@ fn an_unplaced_code_is_waived_only_while_it_has_no_file() {
         code: code.to_string(),
         line: 0,
         text: None,
+        attributed: false,
     };
     let unplaced = Side {
         name: "bad/".into(),
@@ -1632,6 +1649,62 @@ fn an_unplaced_code_is_waived_only_while_it_has_no_file() {
     // The waiver does not excuse a missing mark.
     let unmarked = [("x", Some(true))];
     assert!(!mark_failures("bynk.a.one", &codes(&["bynk.a.one"]), &unmarked, &unplaced).is_empty());
+    // So is one attributed to a file the build did not snapshot (the schema lock, say): it has
+    // no text but is placed, which is the change the entry is there to flag.
+    let unsnapshotted = Side {
+        name: "bad/".into(),
+        files: vec![("src/a.bynk".into(), "x\n".into())],
+        errors: vec![Reported {
+            code: "bynk.a.one".into(),
+            line: 0,
+            text: None,
+            attributed: true,
+        }],
+    };
+    let moved = mark_failures(
+        "bynk.a.one",
+        &codes(&["bynk.a.one"]),
+        &lines,
+        &unsnapshotted,
+    );
+    assert!(
+        moved
+            .iter()
+            .any(|f| f.contains("attributed to a source file")),
+        "{moved:?}"
+    );
+    // A listed companion is held to the same: it must have no file, or the entry is refused.
+    let companion = Side {
+        name: "bad/".into(),
+        files: vec![("src/a.bynk".into(), "x\n".into())],
+        errors: vec![
+            Reported {
+                code: "bynk.a.one".into(),
+                line: 1,
+                text: Some("x\n".into()),
+                attributed: true,
+            },
+            no_file("bynk.a.two"),
+        ],
+    };
+    assert!(mark_failures("bynk.a.one", &codes(&["bynk.a.two"]), &lines, &companion).is_empty());
+    let placed_companion = side(
+        "bad/",
+        &[("src/a.bynk", "x\n")],
+        &[("bynk.a.one", 1, "x"), ("bynk.a.two", 1, "x")],
+    );
+    let refused = mark_failures(
+        "bynk.a.one",
+        &codes(&["bynk.a.two"]),
+        &lines,
+        &placed_companion,
+    );
+    assert!(
+        refused
+            .iter()
+            .any(|f| f.contains("bynk.a.two") && f.contains("remove the entry")),
+        "{refused:?}"
+    );
     // A listed code that is attributed to a file is refused, so the entry cannot hide that.
     let placed = side("bad/", &[("src/a.bynk", "x\n")], &[("bynk.a.one", 1, "x")]);
     let stale = mark_failures("bynk.a.one", &codes(&["bynk.a.one"]), &lines, &placed);
