@@ -156,7 +156,7 @@ jobs:
           uid="$(gh api "/users/${APP_SLUG}[bot]" --jq .id)"
           git config user.name "${APP_SLUG}[bot]"
           git config user.email "${uid}+${APP_SLUG}[bot]@users.noreply.github.com"
-          version="$(node -p "require('./bynk-tests/tests/wrangler/package.json').devDependencies.wrangler")"
+          version="$(jq -r '.devDependencies.wrangler' bynk-tests/tests/wrangler/package.json)"
           git commit -q -m "chore(deps): sync the Wrangler pin to ${version}" \
             -m "cargo xtask sync, run by .github/workflows/dependabot-sync.yml: pins.rs, the goldens, the docs and the Dev Container feature follow the manifest."
           # Not a force: it fails if Dependabot moved the branch since the head this run checked.
