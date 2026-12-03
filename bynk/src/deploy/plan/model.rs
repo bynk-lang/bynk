@@ -1791,26 +1791,31 @@ mod asset_count_tests {
         std::fs::write(path, bytes).unwrap();
     }
 
-    /// #4965: files at any depth count, with their bytes; the root's `_headers` and `_redirects`
-    /// configure serving and are not served, but a file of that name in a folder is an asset.
-    #[test]
-    fn served_files_count_at_any_depth_and_the_roots_config_files_do_not() {
-        let dir = scratch("count");
-        put(&dir, "a.css", b"1234");
-        put(&dir, "img/b.png", b"123456");
-        put(&dir, "img/deep/c.png", b"1");
-        put(&dir, "_headers", b"/*\n  X: y\n");
-        put(&dir, "_redirects", b"/a /b\n");
-        put(&dir, "docs/_headers", b"12");
-        assert_eq!(count_assets(&dir).unwrap(), Some((4, 13)));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
+    /// The OS tier (`ci-os-tier`) runs the tests under `os::` on Windows and macOS too, since
+    /// counting a staged folder reads the real file system (`.config/os-surface.toml`).
+    mod os {
+        use super::*;
+        /// #4965: files at any depth count, with their bytes; the root's `_headers` and `_redirects`
+        /// configure serving and are not served, but a file of that name in a folder is an asset.
+        #[test]
+        fn served_files_count_at_any_depth_and_the_roots_config_files_do_not() {
+            let dir = scratch("count");
+            put(&dir, "a.css", b"1234");
+            put(&dir, "img/b.png", b"123456");
+            put(&dir, "img/deep/c.png", b"1");
+            put(&dir, "_headers", b"/*\n  X: y\n");
+            put(&dir, "_redirects", b"/a /b\n");
+            put(&dir, "docs/_headers", b"12");
+            assert_eq!(count_assets(&dir).unwrap(), Some((4, 13)));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
 
-    #[test]
-    fn a_missing_directory_is_no_assets_and_an_empty_one_counts_nothing() {
-        let dir = scratch("none");
-        assert_eq!(count_assets(&dir.join("absent")).unwrap(), None);
-        assert_eq!(count_assets(&dir).unwrap(), Some((0, 0)));
-        let _ = std::fs::remove_dir_all(&dir);
+        #[test]
+        fn a_missing_directory_is_no_assets_and_an_empty_one_counts_nothing() {
+            let dir = scratch("none");
+            assert_eq!(count_assets(&dir.join("absent")).unwrap(), None);
+            assert_eq!(count_assets(&dir).unwrap(), Some((0, 0)));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 }
