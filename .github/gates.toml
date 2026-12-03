@@ -104,7 +104,7 @@ cadence = "per-merge"
 blocking = false
 alerts = "ci-health"
 workflow = ".github/workflows/due.yml"
-jobs = ["scan", "report-overdue", "report-recovered", "report-scan-failure", "dispatch", "report-dispatch-failure", "report-dispatch-recovered", "sweep"]
+jobs = ["scan", "report-overdue", "report-recovered", "report-scan-failure", "dispatch", "report-dispatch-failure", "report-dispatch-recovered", "sweep", "report-sweep-failure"]
 
 # Reports a periodic run that FAILS (and its recovery) to the CI-health issue (#4919): the other half of `due`.
 [gate."ci-health-runs"]

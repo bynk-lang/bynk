@@ -492,7 +492,7 @@ fn due_yml_permissions_are_least_privilege() {
         .iter()
         .filter(|l| l.trim().starts_with("actions: write"))
         .count();
-    assert_eq!((issues, actions, writes.len()), (6, 1, 7), "{writes:?}");
+    assert_eq!((issues, actions, writes.len()), (7, 1, 8), "{writes:?}");
 }
 
 #[test]

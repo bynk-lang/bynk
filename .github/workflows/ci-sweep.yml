@@ -52,4 +52,5 @@ jobs:
           set -euo pipefail
           # Report once per SHA on a single tracking issue. Both halves live in scripts so xtask tests can
           # run them against a stub `gh` (#3143, #4944); due.yml runs the same two on every push to `main`.
-          bash scripts/ci/ci-sweep-scan.sh | bash scripts/ci/ci-sweep-report.sh
+          findings=$(bash scripts/ci/ci-sweep-scan.sh)
+          printf '%s' "$findings" | bash scripts/ci/ci-sweep-report.sh
