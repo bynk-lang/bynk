@@ -589,3 +589,122 @@ case "ping" {
         }
     }
 }
+
+/// S1 (#4995): `bynk_search_book` takes exactly one of `query` and `section`, with
+/// `detail` and `releases` beside `query`; a titles search's id fetches its section.
+#[test]
+fn search_book_takes_a_query_or_a_section_and_round_trips_an_id() {
+    let p = Project::new("book-args");
+    let replies = session(
+        &p.0,
+        &[
+            call(1, "bynk_search_book", json!({})),
+            call(
+                2,
+                "bynk_search_book",
+                json!({"query":"refined types","section":"reference/types#refined-types"}),
+            ),
+            call(
+                3,
+                "bynk_search_book",
+                json!({"query":"refined types","detail":"summary"}),
+            ),
+            call(
+                4,
+                "bynk_search_book",
+                json!({"query":"refined types","releases":"yes"}),
+            ),
+            call(
+                5,
+                "bynk_search_book",
+                json!({"query":"refined types","detail":"titles"}),
+            ),
+            call(
+                6,
+                "bynk_search_book",
+                json!({"section":"no/such/page#nothing"}),
+            ),
+        ],
+    );
+    for (i, needle) in [
+        (0, "`query`"),
+        (1, "not both"),
+        (2, "`detail` must be"),
+        (3, "`releases` must be"),
+    ] {
+        let (msg, err) = text(&replies[i]);
+        assert!(err && msg.contains(needle), "{i}: {msg}");
+    }
+    let (titles, err) = text(&replies[4]);
+    if err {
+        // A build without the bundle says so for every form (the unknown-id
+        // reply is then the same message).
+        assert!(
+            titles.starts_with("No Book is bundled in this build"),
+            "{titles}"
+        );
+        return;
+    }
+    assert!(
+        titles.contains("title(s) for \"refined types\""),
+        "{titles}"
+    );
+    let id = titles
+        .lines()
+        .find(|l| l.starts_with("1. "))
+        .and_then(|l| l.split(" — ").nth(1))
+        .unwrap_or_else(|| panic!("a numbered title line: {titles}"))
+        .to_string();
+    let (unknown, err) = text(&replies[5]);
+    assert!(err && unknown.contains("titles"), "{unknown}");
+
+    let fetched = session(
+        &p.0,
+        &[call(1, "bynk_search_book", json!({ "section": id }))],
+    );
+    let (section, err) = text(&fetched[0]);
+    assert!(!err, "{section}");
+    assert!(section.starts_with("# Bynk Book: "), "{section}");
+    assert!(section.contains(&id), "{section}");
+}
+
+/// The editor contract records `bynk_search_book`'s inputs for the VS Code
+/// language-model tool; the MCP tool's own schema must say the same.
+#[test]
+fn search_book_schema_matches_the_editor_contract() {
+    let p = Project::new("book-contract");
+    let replies = session(
+        &p.0,
+        &[json!({"jsonrpc":"2.0","id":1,"method":"tools/list"})],
+    );
+    let tools = replies[0]["result"]["tools"].as_array().unwrap();
+    let tool = tools
+        .iter()
+        .find(|t| t["name"] == "bynk_search_book")
+        .expect("the tool is listed");
+    let contract: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../bynk-lsp/editor-contract.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let want = &contract["languageModelTools"]["bynk_search_book"];
+    let schema = &tool["inputSchema"];
+    let props = schema["properties"].as_object().unwrap();
+    for (name, shape) in want["properties"].as_object().unwrap() {
+        let got = props
+            .get(name)
+            .unwrap_or_else(|| panic!("`{name}` is in the contract but not the tool"));
+        assert_eq!(got["type"], shape["type"], "{name}");
+        if shape.get("enum").is_some() {
+            assert_eq!(got["enum"], shape["enum"], "{name}");
+        }
+    }
+    assert_eq!(
+        props.len(),
+        want["properties"].as_object().unwrap().len(),
+        "the tool has a field the contract lacks"
+    );
+    assert_eq!(schema["required"], want["required"]);
+}

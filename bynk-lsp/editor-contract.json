@@ -123,6 +123,37 @@
       ]
     }
   },
+  "languageModelTools": {
+    "bynk_search_book": {
+      "oneOf": [
+        [
+          "query"
+        ],
+        [
+          "section"
+        ]
+      ],
+      "properties": {
+        "detail": {
+          "enum": [
+            "full",
+            "titles"
+          ],
+          "type": "string"
+        },
+        "query": {
+          "type": "string"
+        },
+        "releases": {
+          "type": "boolean"
+        },
+        "section": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
   "reservedKeywords": [
     "Bool",
     "Bytes",

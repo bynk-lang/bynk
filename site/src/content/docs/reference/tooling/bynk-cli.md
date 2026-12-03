@@ -2602,27 +2602,41 @@ A code far from any real one gets the message without the suggestion.
 ## `bynk book`
 
 Print or search the [Book](/book/) — every tutorial, guide, reference page and the
-specification, in reading order. The text is embedded in the `bynk` binary when
-it is built, so it is the Book **for this toolchain**: it describes what this
-version compiles, and it needs no network. The editor's `bynk_search_book`
-[language-model tool](/reference/tooling/vscode-bynk/) calls it.
+specification, in reading order, then [Bynk by Example](/by-example/). The text is
+embedded in the `bynk` binary when it is built, so it is the Book **for this
+toolchain**: it describes what this version compiles, and it needs no network. The
+editor's `bynk_search_book` [language-model tool](/reference/tooling/vscode-bynk/)
+calls it.
 
 ```text
-bynk book [--search QUERY [--format text|json]]
+bynk book [--search QUERY [--detail full|titles] [--releases] | --section ID]
+          [--format text|json]
 ```
 
 | Argument | Default | Meaning |
 |---|---|---|
 | *(none)* | | Print the whole Book as plain text. The first line names the version (`Bynk Book v0.406.0`). |
-| `--search QUERY` | | Print the five sections that best match the words in `QUERY` instead, each with its page link and the version it came from. A word in a heading counts for more than one in the body, and a section holding every word beats one holding some. |
-| `--format` | `text` | With `--search`: `text` is Markdown; `json` is one document with `version`, `query` and `results` (each with `trail`, `url` and `text`). |
+| `--search QUERY` | | Print the five sections that best match the words in `QUERY` instead, each with its page link and the version it came from. A word in a heading counts for more than one in the body, and a section holding every word beats one holding some. A section's page also weighs on its score: [recipes](/by-example/) rank a little higher, the specification and the diagnostic index a little lower, and release notes are left out (see `--releases`). |
+| `--detail` | `full` | With `--search`: `full` prints an excerpt of each of the best five sections; `titles` prints one line for each of the best ten, `n. Page › Heading — <section id> — first sentence`, so you can choose before reading. |
+| `--releases` | off | With `--search`: also search the release notes, which a search leaves out so that plain words do not land on one. Use it for "when did this change?". |
+| `--section ID` | | Print one section, and the headings under it, by the id a titles search printed. An unknown id is an error. Not with `--search`. |
+| `--format` | `text` | With `--search` or `--section`: `text` is Markdown; `json` is one document with `version`, `results` (each with `trail`, `id`, `url` and `text`, or `summary` at `--detail titles`) and, for a search, `query` and `detail`. |
+
+**Section ids.** A section is a heading and the text under it, and its id is the
+page path and the heading's anchor: `reference/agents#erase` is the section
+anchored `erase` on the page `/reference/agents/`. The anchor is the one the site
+uses: an explicit `{#anchor}` on the heading if it has one, otherwise the heading
+text lower-cased, with punctuation dropped and spaces turned into hyphens. A
+heading repeated on a page gets `-1`, `-2` on its later copies. Ids follow the
+Book's headings, so a retitled heading changes its id.
 
 A `bynk` built from source without the bundle (a plain `cargo build`; the release
 binaries always carry it) has no Book: it prints "no Book bundled in this build"
 on stderr and the hosted copy at `bynk-lang.org/llms-full.txt` is the fallback.
 
-**Exit code** — `0` when it printed the Book or search results (including a
-search with no match); non-zero when this build carries no Book.
+**Exit code** — `0` when it printed the Book, search results (including a search
+with no match) or a section; `1` when this build carries no Book or `--section`
+names no section; `2` for arguments that do not go together.
 
 ---
 

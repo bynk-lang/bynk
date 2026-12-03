@@ -1054,23 +1054,48 @@ pub enum Command {
     },
     /// Print or search the Bynk Book.
     ///
-    /// The whole Book, every page in reading order, is embedded in this build
-    /// (#2463), so it matches the `bynk` you run and works offline. With no arguments it
-    /// prints the Book, its first line naming the toolchain version. With
-    /// `--search <QUERY>` it prints the best-matching sections instead, each
-    /// with its page link. Used by the editor's `bynk_search_book`
-    /// language-model tool; a build made without the bundle says so and exits
-    /// non-zero.
+    /// The whole Book, every page in reading order (the guides, the Reference
+    /// and Bynk by Example), is embedded in this build (#2463), so it matches the
+    /// `bynk` you run and works offline. With no arguments it prints the Book,
+    /// its first line naming the toolchain version. With `--search <QUERY>` it
+    /// prints the best-matching sections instead, each with its page link.
+    /// Recipes rank a little higher and the specification and diagnostic index a
+    /// little lower; release notes are left out unless you pass `--releases`.
+    ///
+    /// `--detail titles` prints one line per match (up to ten): the heading, its
+    /// section id and its first sentence. `--section <ID>` prints that section and
+    /// the headings under it, by an id such as `reference/agents#erase`
+    /// (the page path, then the heading's anchor); an unknown id is an error.
+    /// Used by the editor's `bynk_search_book` language-model tool; a build made
+    /// without the bundle says so and exits non-zero.
+    #[command(group(clap::ArgGroup::new("lookup").args(["search", "section"])))]
     Book {
         /// Print the sections of the Book that best match these words.
         #[arg(long, value_name = "QUERY")]
         search: Option<String>,
-        /// With `--search`: `text` (Markdown, the default) or `json`.
+        /// Print one section, with the headings under it, by the id a titles
+        /// search prints (for example `reference/agents#erase`).
+        #[arg(long, value_name = "ID")]
+        section: Option<String>,
+        /// With `--search`: `full` (an excerpt per section, the default) or
+        /// `titles` (one line each: heading, section id, first sentence).
+        #[arg(
+            long,
+            value_name = "DETAIL",
+            default_value = "full",
+            requires = "search",
+            conflicts_with = "section"
+        )]
+        detail: BookDetail,
+        /// With `--search`: also search release notes, which are left out by default.
+        #[arg(long, requires = "search", conflicts_with = "section")]
+        releases: bool,
+        /// With `--search` or `--section`: `text` (Markdown, the default) or `json`.
         #[arg(
             long,
             value_name = "FORMAT",
             default_value = "text",
-            requires = "search"
+            requires = "lookup"
         )]
         format: BookFormat,
     },
@@ -1721,6 +1746,15 @@ pub enum BookFormat {
     Text,
     /// A JSON document: `version`, `query` and `results`.
     Json,
+}
+
+/// `bynk book --detail`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum BookDetail {
+    /// An excerpt of each of the best sections.
+    Full,
+    /// One line for each of the best ten.
+    Titles,
 }
 
 impl From<ClientLayoutArg> for bynk_emit::emitter::http_client::Layout {
