@@ -183,6 +183,10 @@ service charges from queue("charges") {
 }
 ```
 
+The check in this handler stands in for whatever tells you a message failed. Retry a failure that may pass
+next time, such as a write the database refused for now. Input that can never succeed (a charge of no cents, as
+here) would fail on every redelivery and burn the retry limit, so acknowledge it, and log or dead-letter it instead.
+
 Every message you do not name is acknowledged, so `BatchResult {}` acknowledges the whole
 batch. A batch holds from 1 to `batchSize` messages (10 unless the `delivery` section
 says otherwise). A message that cannot be decoded, or that a signed consumer refuses, is
@@ -198,15 +202,20 @@ If the handler faults instead (a call it makes fails and it stops), Bynk cannot 
 messages it had handled, so the whole batch is retried. Write what the handler does so that running it again is
 harmless, as for any retried work.
 
-### Do the done part once
+### Skip what is already done
 
-A batch that is retried is delivered again, and a redelivery can include messages that were already done:
-a handler that faulted partway, or a retry that raced a slow first attempt. If repeating a message's work is
-not safe, make that work idempotent by key with `Idempotency.claim`, as a
-[cron run](/book/guides/entry-points/cron/#run-once-per-scheduled-time) does. The compiler settles the claims
-a handler made when it exits, and a handler that returns normally holds them, so claim a message once its work
-is done, not before it: a claim taken first and held would make a retry of that message look like a duplicate and skip
-it. See [`claim`](/reference/bynk-capabilities/#claim-first-delivery-wins).
+A batch that is retried is delivered again, and a redelivery can include messages whose work already finished: a
+handler that faulted partway, say. If repeating a message's work is not safe, remember what finished and skip it
+next time with [`dedup` and `remember`](/reference/bynk-capabilities/#the-idempotency-capability): check `Idempotency.dedup` for
+the message's key before its work, and call `Idempotency.remember` once that message's work has succeeded. `remember` writes its entry when it is called, so a later fault in the handler does not undo it, and the
+redelivery skips the messages that were done.
+
+Two cautions. Two deliveries that arrive together can both miss before either remembers, and both do the work, since
+`dedup` then `remember` is check-then-act. And [`claim`](/reference/bynk-capabilities/#claim-first-delivery-wins),
+which the [cron guide](/book/guides/entry-points/cron/#run-once-per-scheduled-time) uses, does not fit a batch that
+retries some of its messages: a fault releases the claims the handler made, so a retry after a fault repeats the
+work, and a claim taken first and held by a handler that returns normally would make a message named in `retry`
+look like a duplicate when it is redelivered, and skip it.
 
 ### Choose `on message` or `on batch`
 

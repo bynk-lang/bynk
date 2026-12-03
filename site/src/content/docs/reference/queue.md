@@ -150,6 +150,8 @@ service rollup from queue("page-views") {
   list cannot carry, so `on batch` takes one actor: `by Producer`, a refinement of it, or a lone `Foreign` actor
   (`bynk.queue.batch_by_sum`).
 
+The retry in the example stands in for a failure that may pass next time; retry what can succeed on redelivery, and acknowledge input that never can, which would only burn the retry limit.
+
 A test addresses the consumer with `svc.batch(messages)` and reads a `BatchOutcome`: see
 [Testing](/reference/testing/#cron-queue-system).
 
