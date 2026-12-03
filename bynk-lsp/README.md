@@ -71,7 +71,7 @@ client at the `bynk-lsp` binary and associate it with the `bynk` language /
 The server discovers a project by walking up to the nearest `bynk.toml` (falling
 back to single-file mode if there is none). It logs to `~/.bynk-lsp.log` at
 `warn` by default; set `BYNK_LSP_LOG` (e.g. `BYNK_LSP_LOG=debug`) to raise the
-level. `bynk-lsp --version` prints the version.
+level. `bynk-lsp --version` (or `-V`) prints the version.
 
 ## License
 

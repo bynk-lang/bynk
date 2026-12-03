@@ -9,6 +9,9 @@
 //!   its `lib.rs` includes the README; every crate in the alias has one; and
 //! - no README opens an unlabelled fence, which rustdoc would compile as Rust.
 //!
+//! Only fences of exactly three backticks are checked (see `opening_fences`): a longer fence or a `~~~`
+//! fence is not seen.
+//!
 //! It reads `../*/README.md`, outside the `rust` CI path filter, so the `drift`
 //! job runs it (and the alias) for a README-only PR, as for `readme_layering`.
 
@@ -38,6 +41,10 @@ fn members_with_readmes() -> Vec<String> {
 }
 
 /// Each fence-opening line's info string (`rust`, `text`, empty for a bare fence).
+///
+/// Only fences of exactly three backticks are read. A longer fence (four or more backticks) and a `~~~`
+/// fence are not recognised, so a `rust` block or a bare fence written that way is not checked by either
+/// test below, although rustdoc would still compile it. Keep README examples to three-backtick fences.
 fn opening_fences(readme: &str) -> Vec<String> {
     let mut open = false;
     let mut infos = Vec::new();

@@ -25,8 +25,8 @@ Check that your editor will find it:
 bynk-lsp --version
 ```
 
-The server speaks LSP over stdin and stdout and takes no arguments: the command
-is just `bynk-lsp`. (`--version` is the only flag it reads.) It finds the
+(`-V` works too.) The server speaks LSP over stdin and stdout and takes no arguments: the command
+is just `bynk-lsp`. (`--version`, or `-V`, is the only flag it reads.) It finds the
 project itself by looking for a `bynk.toml` at or above the open files; with
 none, it checks each file on its own. It logs to `~/.bynk-lsp.log`; set
 `BYNK_LSP_LOG=debug` in the editor's environment for more detail. See the
@@ -187,6 +187,16 @@ languages = ["Bynk"]
 
 `path` points Zed at the grammar's directory inside the repository. Use the same
 commit as the queries you copy below.
+
+The `rev` above goes out of date with each release. To pin the grammar to the
+release you installed, look up the commit its tag points to, as for Helix, and
+put that full commit hash in `rev`:
+
+```sh
+git ls-remote https://github.com/bynk-lang/bynk 'refs/tags/v0.661.1^{}'
+```
+
+Use the tag of the release you installed in place of `v0.661.1`.
 
 `languages/bynk/config.toml` defines the language. Its `name` must match the
 entry in `languages` above, and `path_suffixes` associates `.bynk` files:

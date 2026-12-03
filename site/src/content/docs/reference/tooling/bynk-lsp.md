@@ -108,7 +108,7 @@ cargo build --release -p bynk-lsp
 The binary is `target/release/bynk-lsp`. Put it on `PATH`, or point your editor
 at it explicitly (in VS Code, the `bynk.executablePath` setting).
 
-`bynk-lsp --version` prints the version and exits without entering the protocol
+`bynk-lsp --version` (or `-V`) prints the version and exits without entering the protocol
 loop, so tooling (such as the VS Code status bar) can query it without the
 server blocking on stdin.
 
