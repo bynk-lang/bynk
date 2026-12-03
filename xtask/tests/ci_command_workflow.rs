@@ -150,3 +150,32 @@ fn ci_yml_dispatch_path_cannot_report_for_another_commit() {
     );
     assert!(code.contains("workflow_dispatch) [ \"$DISPATCH_DRAFT\" = true ]"));
 }
+
+#[test]
+fn due_sweep_job_is_report_only_and_never_runs_for_a_pull_request() {
+    let text = read(".github/workflows/due.yml");
+    let code = code_lines(&text).join("\n");
+    let sweep = code.split("\n  sweep:").nth(1).expect("a sweep job");
+    let sweep = sweep.split("\n  report-dispatch-failure:").next().unwrap();
+    let sweep = sweep
+        .split("\n  # The lazy trigger must not break unseen")
+        .next()
+        .unwrap();
+    assert!(
+        sweep.contains("github.event_name == 'push'"),
+        "runs on a push to main"
+    );
+    assert!(
+        !sweep.contains("'pull_request'"),
+        "a pull request's run never reaches it"
+    );
+    assert!(
+        !sweep.contains("actions: write"),
+        "it only reports, so it cannot start anything"
+    );
+    assert!(sweep.contains("issues: write") && sweep.contains("actions: read"));
+    assert!(sweep.contains("ci-sweep-scan.sh | bash scripts/ci/ci-sweep-report.sh"));
+    for l in sweep.lines().filter(|l| l.trim_start().starts_with("run:")) {
+        assert!(!l.contains("${{"), "a `run:` interpolates: {l}");
+    }
+}

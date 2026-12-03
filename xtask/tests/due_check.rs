@@ -481,8 +481,9 @@ fn due_yml_permissions_are_least_privilege() {
         .lines()
         .filter(|l| l.trim().ends_with(": write") || l.contains(": write #"))
         .collect();
-    // `issues: write` only on the five jobs that call the sink, which needs it, and `actions: write` on
-    // the dispatch job alone (checked below).
+    // `issues: write` only on the five jobs that call the sink, which needs it, plus the sweep job (S3.3),
+    // which opens or comments on the "CI runs missing" issue; and `actions: write` on the dispatch job
+    // alone (checked below), never on the sweep, which only reports.
     let issues = writes
         .iter()
         .filter(|l| l.trim() == "issues: write")
@@ -491,7 +492,7 @@ fn due_yml_permissions_are_least_privilege() {
         .iter()
         .filter(|l| l.trim().starts_with("actions: write"))
         .count();
-    assert_eq!((issues, actions, writes.len()), (5, 1, 6), "{writes:?}");
+    assert_eq!((issues, actions, writes.len()), (6, 1, 7), "{writes:?}");
 }
 
 #[test]
