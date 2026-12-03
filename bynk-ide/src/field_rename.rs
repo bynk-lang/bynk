@@ -78,6 +78,53 @@ pub fn describe_replaces_at(source: &str, offset: usize) -> Option<String> {
         })
 }
 
+/// Where the field the cursor is in starts: after the last `{` or `,` of `head` outside `[ ]`.
+fn field_start(head: &str) -> usize {
+    let (mut depth, mut start) = (0i32, 0);
+    for (i, c) in head.char_indices() {
+        match c {
+            '[' => depth += 1,
+            ']' => depth = (depth - 1).max(0),
+            '{' | ',' if depth == 0 => start = i + c.len_utf8(),
+            _ => {}
+        }
+    }
+    start
+}
+
+/// `ty` without its `@name(args)` annotations (an argument list may nest parentheses).
+fn strip_annotations(ty: &str) -> String {
+    let mut out = String::new();
+    let mut chars = ty.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '@' {
+            out.push(c);
+            continue;
+        }
+        while chars
+            .next_if(|c| c.is_alphanumeric() || *c == '_')
+            .is_some()
+        {}
+        if chars.peek() == Some(&'(') {
+            let mut depth = 0;
+            for c in chars.by_ref() {
+                match c {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        out.push(' ');
+    }
+    out
+}
+
 /// Whether the cursor sits after a field's complete type on its line, where `replaces` can
 /// follow: `name: Type ` in a record, event or agent body, or `store name: Kind[T] `. Lexical,
 /// like the other contextual-word cells; the clause is only a suggestion, so a position it does
@@ -95,13 +142,22 @@ pub fn in_replaces_position(line_prefix: &str) -> bool {
     if head.matches('(').count() > head.matches(')').count() {
         return false;
     }
-    // The field is what follows the last `{` or `,` on the line.
-    let field = head.rsplit(['{', ',']).next().unwrap_or("").trim();
+    // The field is what follows the last `{` or `,` on the line that is not inside brackets: the
+    // comma of `Map[String, Int]` does not start a field.
+    let field = head[field_start(head)..].trim();
+    let store = field.starts_with("store ");
     let field = field.strip_prefix("store ").unwrap_or(field).trim_start();
     let Some((name, ty)) = field.split_once(':') else {
         return false;
     };
     let name = name.trim();
+    // A `store` field's annotations (`@ttl(5.minutes)`, `@indexed(by: order)`) sit between its
+    // type and `replaces`, so they are not part of the type being judged.
+    let ty = if store {
+        strip_annotations(ty)
+    } else {
+        ty.to_string()
+    };
     let ty = ty.trim();
     !name.is_empty()
         && name.chars().all(|c| c.is_alphanumeric() || c == '_')
@@ -122,7 +178,7 @@ mod tests {
 
     /// #4969: the hover once said a `Map`, `Set`, `Cache` or `Log` could not carry `replaces`;
     /// the checker accepts every store kind (`field_rename_lock.rs` builds each one against the
-    /// lock), so the text must not rule one out, and the clause hovers on each kind's field.
+    /// lock), so the text must not rule one out.
     #[test]
     fn the_hover_does_not_rule_out_a_store_kind() {
         assert!(!REPLACES_DOC.contains("Not for"), "{REPLACES_DOC}");
@@ -170,6 +226,14 @@ mod tests {
             "type User = { name: String, label: Option[String] ",
             "  store owner: Cell[String] rep",
             "  total: Int where Positive ",
+            // #4969: a two-parameter type's comma starts no field, and a `store` field's
+            // annotations sit before the clause.
+            "  store index: Map[String, Int] ",
+            "  store hits: Cache[String, Int] ",
+            "  store trail: Log[Int] @retain(30.days) ",
+            "  store hits: Cache[String, Int] @ttl(5.minutes) rep",
+            "  store orders: Map[String, Order] @indexed(by: customer) ",
+            "type T = { name: String, index: Map[String, Int] ",
         ] {
             assert_eq!(
                 in_replaces_position(line),
@@ -186,6 +250,8 @@ mod tests {
             "  displayName: Str",
             "  displayName:",
             "  on call ping() -> Effect[Int] ",
+            "  store hits: Cache[String, Int] @ttl(5.minutes) replaces old ",
+            "  store orders: Map[String, Order] @indexed(by: ",
         ] {
             assert!(!in_replaces_position(line), "{line}");
         }
