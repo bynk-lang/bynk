@@ -152,6 +152,21 @@ if [ -f "$f" ]; then cat "$f"; else echo "stub: no fixture for $path" >&2; exit 
         c
     }
 
+    /// `command()` as run by a bash that has no `inherit_errexit` (macOS ships 3.2, where
+    /// `shopt -s inherit_errexit` is an error): `shopt` answers that option as unknown. Bash 5's default
+    /// does not pass errexit into command substitutions either, so this is the old bash's behaviour.
+    fn command_without_inherit_errexit(&self) -> Command {
+        let env_file = self.dir.join("old-bash-env.sh");
+        std::fs::write(
+            &env_file,
+            "shopt() { if [ \"${2:-}\" = inherit_errexit ]; then echo \"shopt: inherit_errexit: invalid shell option name\" >&2; return 1; fi; builtin shopt \"$@\"; }\n",
+        )
+        .unwrap();
+        let mut c = self.command();
+        c.env("BASH_ENV", &env_file);
+        c
+    }
+
     fn calls(&self) -> String {
         std::fs::read_to_string(self.dir.join("calls.log")).unwrap_or_default()
     }
@@ -636,6 +651,70 @@ fn recording_the_same_row_again_adds_nothing() {
 
 #[test]
 fn a_failed_api_call_fails_the_row_instead_of_recording_partial_data() {
+    failed_events_fail_the_row("apifail", false);
+}
+
+#[test]
+fn a_failed_api_call_still_fails_the_row_on_a_bash_without_inherit_errexit() {
+    // macOS's bash 3.2 (#4936): no `inherit_errexit`, so the substitutions fail closed through `strict`.
+    failed_events_fail_the_row("apifail-old-bash", true);
+}
+
+#[test]
+fn the_script_runs_on_a_bash_without_inherit_errexit() {
+    if !tools() {
+        return;
+    }
+    let stub = Stub::new("old-bash-ok", &BTreeMap::new());
+    let out = stub
+        .command_without_inherit_errexit()
+        .args(["row", "not-a-number"])
+        .output()
+        .unwrap();
+    // It reaches the script's own check of the run id, not the `shopt` error.
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("not a run id"), "{err}");
+    assert!(!err.contains("invalid shell option"), "{err}");
+}
+
+/// The bash features macOS's 3.2 lacks, which the collector must not use (each is a 4.x addition, and
+/// only the `shopt` of `inherit_errexit` is allowed, guarded).
+#[test]
+fn the_script_uses_no_bash_4_feature() {
+    let text = std::fs::read_to_string(script()).unwrap();
+    let code: Vec<&str> = text
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .collect();
+    let code = code.join("\n");
+    for feature in [
+        "declare -A",
+        "local -A",
+        "mapfile",
+        "readarray",
+        "coproc",
+        "&>>",
+        "|&",
+        ",,}",
+        "^^}",
+        "wait -n",
+        "printf -v",
+        "EPOCHSECONDS",
+    ] {
+        assert!(!code.contains(feature), "the script uses `{feature}`");
+    }
+    assert!(
+        code.contains("shopt -s inherit_errexit 2>/dev/null || true"),
+        "inherit_errexit must be guarded"
+    );
+    assert_eq!(
+        code.matches("shopt ").count(),
+        1,
+        "only the one guarded shopt"
+    );
+}
+
+fn failed_events_fail_the_row(tag: &str, old_bash: bool) {
     if !tools() {
         return;
     }
@@ -657,8 +736,13 @@ fn a_failed_api_call_fails_the_row_instead_of_recording_partial_data() {
             br#"{"number":5,"created_at":"2026-12-01T09:00:00Z","merged_at":"2026-12-01T10:30:00Z"}"#.to_vec(),
         ),
     ]);
-    let stub = Stub::new("apifail", &fixtures);
-    let out = stub.command().args(["row", "12"]).output().unwrap();
+    let stub = Stub::new(tag, &fixtures);
+    let mut command = if old_bash {
+        stub.command_without_inherit_errexit()
+    } else {
+        stub.command()
+    };
+    let out = command.args(["row", "12"]).output().unwrap();
     assert!(
         !out.status.success(),
         "{}",

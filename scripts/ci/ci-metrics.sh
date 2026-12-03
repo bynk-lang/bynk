@@ -37,8 +37,22 @@
 # downloaded at all.
 set -euo pipefail
 # Command substitutions (merge_of, pr_of, junit_of) must fail on an API error too, not carry on with
-# partial data: a red job is better than a row that is quietly wrong.
-shopt -s inherit_errexit
+# partial data: a red job is better than a row that is quietly wrong. `inherit_errexit` (bash 4.4 and
+# later) gives a substitution's shell the errexit option. macOS ships bash 3.2, which has no such option
+# (`shopt: inherit_errexit: invalid shell option name` stopped every run there), so it is only asked for
+# where it exists, and the substitutions that run several commands go through `strict`, which turns
+# errexit on inside them whichever bash this is.
+shopt -s inherit_errexit 2>/dev/null || true
+strict() { set -e; "$@"; }
+
+# Day arithmetic for `audit`: GNU date takes -d, BSD date (macOS) takes -j -f (a day at 00:00:00 UTC).
+if date -u -d 1970-01-02 +%s >/dev/null 2>&1; then
+  day_epoch() { date -u -d "$1" +%s; }
+  day_after() { date -u -d "$1 + 1 day" +%F; }
+else
+  day_epoch() { date -u -j -f '%F %T' "$1 00:00:00" +%s; }
+  day_after() { date -u -j -v+1d -f '%F %T' "$1 00:00:00" +%F; }
+fi
 
 repo=${GH_REPO:?GH_REPO (owner/name) is required}
 branch=${METRICS_BRANCH:-ci-metrics}
@@ -230,14 +244,14 @@ row() {
   run=$(gh api "repos/$repo/actions/runs/$id")
   jobs=$(gh api --paginate "repos/$repo/actions/runs/$id/jobs?per_page=100" | jq -s '[.[].jobs[]]')
   fork=$(jq -r '((.head_repository.full_name // "") != (.repository.full_name // ""))' <<<"$run")
-  pr_number=$(pr_of "$run")
+  pr_number=$(strict pr_of "$run")
   pr=null
   [ -n "$pr_number" ] && pr=$pr_number
   merge=null
   if [ "$(jq -r '.event + " " + (.head_branch // "")' <<<"$run")" = "push main" ] && [ "$fork" = false ]; then
-    merge=$(merge_of "$run")
+    merge=$(strict merge_of "$run")
   fi
-  junit=$(junit_of "$id" "$fork")
+  junit=$(strict junit_of "$id" "$fork")
   jq -n --argjson run "$run" --argjson jobs "$jobs" --argjson pr "$pr" \
     --argjson merge "$merge" --argjson junit "$junit" "$JQ_LIB"'
     ($jobs | map(job_fields)) as $j
@@ -382,9 +396,9 @@ audit() {
     cp "$AUDIT_ROWS" "$out"
   else
     d=$AUDIT_FROM
-    while [ "$(date -u -d "$d" +%s)" -le "$(date -u -d "$AUDIT_TO" +%s)" ]; do
+    while [ "$(day_epoch "$d")" -le "$(day_epoch "$AUDIT_TO")" ]; do
       audit_window "$d" "$d" >>"$out"
-      d=$(date -u -d "$d + 1 day" +%F)
+      d=$(day_after "$d")
     done
     [ -z "${AUDIT_ROWS:-}" ] || cp "$out" "$AUDIT_ROWS"
   fi
@@ -434,7 +448,7 @@ FLAKY_BY_TEST='
 
 digest() {
   local days=${1:-7} rows
-  rows=$(rows_since "$days")
+  rows=$(strict rows_since "$days")
   jq -r --argjson days "$days" "$JQ_LIB"'
     def median: sort | if length == 0 then null else .[length / 2 | floor] end;
     def min1: if . == null then "-" else ((. / 60 * 10 | round) / 10 | tostring) end;
@@ -484,13 +498,13 @@ flaky_check() {
   if [ -n "${METRICS_DIR:-}" ] && [ -f "$METRICS_DIR/runs/$id.json" ]; then
     rowjson=$(cat "$METRICS_DIR/runs/$id.json")
   else
-    rowjson=$(row "$id")
+    rowjson=$(strict row "$id")
   fi
   jobs=$(gh api --paginate "repos/$repo/actions/runs/$id/jobs?per_page=100" \
     | jq -r -s '.[].jobs[] | select((.name | test("^(Test suite|System tests)")) and (.conclusion == "success" or .conclusion == "failure")) | .id')
   for j in $jobs; do
     check_id "$j"
-    logs+=$(gh api "repos/$repo/actions/jobs/$j/logs" | tr -d '\r' | sed 's/\x1b\[[0-9;]*m//g' | grep -E 'FLAKY +[0-9]+/[0-9]+ ' || true)
+    logs+=$(gh api "repos/$repo/actions/jobs/$j/logs" | tr -d '\r' | sed "s/$(printf '\033')\[[0-9;]*m//g" | grep -E 'FLAKY +[0-9]+/[0-9]+ ' || true)
     logs+=$'\n'
   done
   # `FLAKY 2/2 [   0.5s] (  3/10) bynk job::tests::x` -> `bynk job::tests::x`
