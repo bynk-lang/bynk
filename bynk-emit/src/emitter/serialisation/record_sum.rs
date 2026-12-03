@@ -306,6 +306,20 @@ pub(super) fn emit_record_codec(
                 false,
             ));
         }
+        // #3806, slice 5: a length bound on a `Bytes` field counts the octets the wire string
+        // encodes, from its length and padding, before the field's own codec decodes any.
+        if field.octets {
+            let preds: Vec<&bynk_syntax::ast::PredKind> = field.predicates.iter().collect();
+            body.extend(super::collection::bytes_count_check_stmts(
+                &preds,
+                &super::collection::CountTarget {
+                    field: fname,
+                    json: &access,
+                    path: &sub_path,
+                },
+                false,
+            ));
+        }
         body.extend(emit_field_deserialise_wire(
             fname,
             &field.shape,
@@ -320,7 +334,7 @@ pub(super) fn emit_record_codec(
         // named refined type's decode gives.
         body.extend(emit_field_refinement_checks(
             fname,
-            if field.collection.is_some() {
+            if field.collection.is_some() || field.octets {
                 &[]
             } else {
                 &field.predicates
@@ -744,6 +758,7 @@ mod emit_sum_codec_tests {
                             default: None,
                             predicates: Vec::new(),
                             collection: None,
+                            octets: false,
                             renamed_from: Vec::new(),
                         },
                         WireField {
@@ -759,6 +774,7 @@ mod emit_sum_codec_tests {
                             default: None,
                             predicates: Vec::new(),
                             collection: None,
+                            octets: false,
                             renamed_from: Vec::new(),
                         },
                     ],

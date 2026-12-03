@@ -50,6 +50,18 @@ export function __bynkBytesFromBase64(s: string): Option<Uint8Array> {
   return Some(out);
 }
 
+// #3806 (the collection length refinements track, slice 5): the octet count a standard padded
+// base64 string encodes, read from its length and trailing `=` count with no decoding, so a
+// `Bytes` length bound is checked on the wire string before a single octet is decoded. `n`
+// octets are exactly `4 * ceil(n / 3)` characters, so a valid string has `3 * (len / 4) -
+// padding` of them. `null` for a length that is not a multiple of four: that string is no valid
+// base64 and the decoder is what refuses it.
+export function __bynkBase64OctetCount(s: string): number | null {
+  if (s.length % 4 !== 0) return null;
+  const padding = s.endsWith("==") ? 2 : s.endsWith("=") ? 1 : 0;
+  return (s.length / 4) * 3 - padding;
+}
+
 // Partial decode to text: `Some(string)` when the octets are valid UTF-8,
 // `None` otherwise. `fatal: true` makes an invalid sequence throw rather than
 // emit replacement characters, so the partiality is real and surfaced.

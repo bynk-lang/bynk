@@ -16,7 +16,7 @@ use bynk_ts::{TsDecl, TsExpr, TsObjectEntry, TsStmt, TsType};
 
 use crate::emitter::RuntimeUse;
 use crate::ts_build::{
-    and_expr, as_expr, block, call, ident, if_, member, not_expr, ret, str_lit, strict_neq,
+    and_expr, as_expr, block, call, const_, ident, if_, member, not_expr, ret, str_lit, strict_neq,
     typeof_expr,
 };
 
@@ -197,6 +197,54 @@ pub(super) fn count_check_stmts(
         block(checks_over(array_count)),
         if_(is_object, block(checks_over(key_count))),
         None,
+    )]
+}
+
+/// #3806, slice 5: the length predicates of a `Bytes` over `target.json`, the wire value of a
+/// `Bytes`, before it is decoded. A `Bytes` is a base64 string whose octet count follows from its
+/// length and trailing `=` count (`__bynkBase64OctetCount`), so an oversized upload is refused
+/// without decoding a single octet. A value that is not a string, or a string whose length is no
+/// multiple of four, is left for the decoder to refuse as the `StructuralMismatch` it is.
+///
+/// `if (typeof json === "string") { const __octets = __bynkBase64OctetCount(json); if (__octets
+/// !== null) { if (!(__octets <= n)) { return Err({ … }) } } }`.
+pub(super) fn bytes_count_check_stmts(
+    preds: &[&PredKind],
+    target: &CountTarget<'_>,
+    string_known: bool,
+) -> Vec<TsStmt> {
+    let count = ident("__octets");
+    let checks: Vec<TsStmt> = preds
+        .iter()
+        .filter_map(|pred| {
+            let (cond, msg) =
+                bynk_ts::collection_count_condition_and_message(pred, &count, "octets")?;
+            Some(if_(
+                not_expr(TsExpr::Paren(Box::new(cond))),
+                block(vec![violation(target, &msg, pred)]),
+            ))
+        })
+        .collect();
+    if checks.is_empty() {
+        return Vec::new();
+    }
+    let mut inner = vec![
+        const_(
+            "__octets",
+            call(ident("__bynkBase64OctetCount"), vec![target.json.clone()]),
+        ),
+        if_(
+            strict_neq(count.clone(), TsExpr::Lit(bynk_ts::TsLit::Null)),
+            block(checks),
+        ),
+    ];
+    // The caller has already refused a non-string (`string_known`): the checks stand bare.
+    if string_known {
+        return vec![block(inner)];
+    }
+    vec![if_(
+        strict_eq_str(typeof_expr(target.json.clone()), "string"),
+        block(std::mem::take(&mut inner)),
     )]
 }
 

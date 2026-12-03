@@ -492,10 +492,14 @@ pub fn emit_generic_helpers_qualified(
                         } else {
                             bynk_check::wire::collection_of_type(&t, types)
                         };
+                        // #3806, slice 5: likewise a bounded `Bytes` field.
+                        let octets =
+                            !predicates.is_empty() && bynk_check::wire::bytes_of_type(&t, types);
                         WireField {
                             shape: wire_ref_of(&t),
                             predicates,
                             collection,
+                            octets,
                             key: wire.clone(),
                             path_segment: wire,
                             default: init.map(|e| (e.clone(), t.clone())),
@@ -584,6 +588,7 @@ pub fn emit_generic_helpers_qualified(
                                             default: None,
                                             predicates: Vec::new(),
                                             collection: None,
+                                            octets: false,
                                             renamed_from: Vec::new(),
                                         }
                                     })
