@@ -458,6 +458,7 @@ fn a_dev_session_behaves_as_a_deploy_build_does() {
     });
     drop(dev);
     let answered = answered.load(std::sync::atomic::Ordering::SeqCst);
+    eprintln!("inspect answered {answered} times while the batches ran");
     assert!(
         answered >= 2,
         "`bynk dev inspect` answered in the documented shape while the batches ran (it answered {answered} times)"
