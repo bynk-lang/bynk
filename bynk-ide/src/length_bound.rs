@@ -104,7 +104,7 @@ fn type_table(
     let own = crate::symbols::own_declaration_name(source).map(|(unit, _)| unit);
     let mut others: Vec<&String> = infos.keys().filter(|k| Some(*k) != own.as_ref()).collect();
     others.sort();
-    for key in own.iter().chain(others.into_iter()) {
+    for key in own.iter().chain(others) {
         let Some(info) = infos.get(key) else {
             continue;
         };
