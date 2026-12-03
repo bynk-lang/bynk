@@ -10854,10 +10854,7 @@ mod tests {
         for needle in ["Lines,", "Lines ="] {
             let text = hover(at(needle)).await;
             assert!(text.contains("**Refined type** over `List`"), "{text}");
-            assert!(
-                text.contains("`NonEmpty` — at least 1 of the elements"),
-                "{text}"
-            );
+            assert!(text.contains("`NonEmpty` — at least 1 element"), "{text}");
             assert!(
                 text.contains("`MaxLength(3)` — at most 3 elements"),
                 "{text}"
@@ -10897,7 +10894,7 @@ mod tests {
     /// counted in what its type holds; a field with no bound, or a scalar's, hovers as it did.
     #[tokio::test]
     async fn a_field_with_a_length_bound_hovers_with_it() {
-        let src = "commons demo.a\n\ntype Lines = List[Int] where MaxLength(9)\n\ntype Avatar = Bytes where MaxLength(9)\n\ntype Order = {\n  blob: Bytes where NonEmpty && MaxLength(5),\n  pic: Avatar where MinLength(1),\n  id: String where MaxLength(8),\n  items: List[Int] where NonEmpty && MaxLength(3),\n  tags: Map[String, Int] where Length(2),\n  named: Lines where MinLength(1),\n  plain: List[Int],\n}\n\nfn f(o: Order) -> Int {\n  o.plain.length()\n}\n";
+        let src = "commons demo.a\n\ntype Lines = List[Int] where MaxLength(9)\n\ntype Avatar = Bytes where MaxLength(9)\n\ntype Order = {\n  blob: Bytes where NonEmpty && MaxLength(5),\n  pic: Avatar where MinLength(1),\n  id: String where MaxLength(8),\n  items: List[Int] where NonEmpty && MaxLength(3),\n  tags: Map[String, Int] where Length(2),\n  named: Lines where MinLength(1),\n  plain: List[Int],\n}\n\nfn f(o: Order) -> Int {\n  o.items.length() + o.plain.length()\n}\n";
         let s = scratch_project(
             "field_length_hover",
             &[
@@ -10935,7 +10932,7 @@ mod tests {
             "{items}"
         );
         assert!(
-            items.contains("- `NonEmpty` — at least 1 of the elements"),
+            items.contains("- `NonEmpty` — at least 1 element"),
             "{items}"
         );
         assert!(
@@ -10945,7 +10942,17 @@ mod tests {
         let tags = hover("tags:").await;
         assert!(tags.contains("counted in entries"), "{tags}");
         assert!(tags.contains("- `Length(2)` — exactly 2 entries"), "{tags}");
-        // Through a named collection, and the use of the field in a body.
+        // At a use of the field in a body, which answers through the declaring file's text.
+        let used = hover("items.length").await;
+        assert!(
+            used.contains("**Length bound** on this field, counted in elements"),
+            "{used}"
+        );
+        assert!(
+            used.contains("- `MaxLength(3)` — at most 3 elements"),
+            "{used}"
+        );
+        // Through a named collection.
         let named = hover("named:").await;
         assert!(
             named.contains("- `MinLength(1)` — at least 1 element"),

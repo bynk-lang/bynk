@@ -34,7 +34,7 @@ pub fn describe_length_predicate(kind: &PredKind, unit: &str) -> Option<String> 
         }
     };
     Some(match kind {
-        PredKind::NonEmpty => format!("at least 1 of the {unit}"),
+        PredKind::NonEmpty => format!("at least {}", counted(1)),
         PredKind::MinLength(n) => format!("at least {}", counted(*n)),
         PredKind::MaxLength(n) => format!("at most {}", counted(*n)),
         PredKind::Length(n) => format!("exactly {}", counted(*n)),
@@ -99,7 +99,15 @@ fn type_table(
             }
         }
     }
-    for info in infos.values() {
+    // The file's own context first, so a named type declared in another file of it is that one; the
+    // others in name order, so a name two contexts both declare resolves the same way every time.
+    let own = crate::symbols::own_declaration_name(source).map(|(unit, _)| unit);
+    let mut others: Vec<&String> = infos.keys().filter(|k| Some(*k) != own.as_ref()).collect();
+    others.sort();
+    for key in own.iter().chain(others.into_iter()) {
+        let Some(info) = infos.get(key) else {
+            continue;
+        };
         for (name, decl) in &info.types {
             types.entry(name.clone()).or_insert_with(|| decl.clone());
         }
@@ -141,6 +149,52 @@ pub(crate) fn field_section(
 mod tests {
     use super::*;
 
+    /// The type table the section resolves a named type in is the file's own, then its own context's,
+    /// then the others' in name order: a name two contexts both declare never depends on a hash order.
+    #[test]
+    fn a_name_two_contexts_declare_resolves_in_the_files_own_first() {
+        let decl = |src: &str| {
+            let tokens = bynk_syntax::lexer::tokenize(src).unwrap();
+            let unit = bynk_syntax::parser::parse_unit_with_recovery(&tokens, src)
+                .0
+                .unwrap();
+            let SourceUnit::Commons(c) = unit else {
+                panic!("a commons")
+            };
+            c.items
+                .into_iter()
+                .filter_map(|i| match i {
+                    CommonsItem::Type(t) => Some((t.name.name.clone(), Arc::new(t))),
+                    _ => None,
+                })
+                .collect::<HashMap<_, _>>()
+        };
+        let info = |src: &str| ContextBoundaryInfo {
+            types: decl(src),
+            ..Default::default()
+        };
+        // `Names` is a collection in `m.own` and a string in `a.first`, which sorts before it.
+        let infos: HashMap<String, ContextBoundaryInfo> = [
+            (
+                "m.own".to_string(),
+                info("commons x\n\ntype Names = List[String] where MaxLength(2)\n"),
+            ),
+            (
+                "a.first".to_string(),
+                info("commons x\n\ntype Names = String where MaxLength(2)\n"),
+            ),
+        ]
+        .into();
+        let source = "context m.own\n\ntype Order = { xs: Names where MaxLength(3) }\n";
+        for _ in 0..20 {
+            let section = field_section("Order", "xs", source, &infos).expect("the own one");
+            assert!(section.contains("counted in elements"), "{section}");
+        }
+        // From a file of no checked context, the names sort: `a.first` declares a string, so no section.
+        let elsewhere = "commons loose\n\ntype Order = { xs: Names where MaxLength(3) }\n";
+        assert!(field_section("Order", "xs", elsewhere, &infos).is_none());
+    }
+
     #[test]
     fn a_count_of_one_is_singular() {
         let say = |kind: PredKind, unit: &str| describe_length_predicate(&kind, unit).unwrap();
@@ -152,9 +206,11 @@ mod tests {
         assert_eq!(say(PredKind::Length(1), "octets"), "exactly 1 octet");
         assert_eq!(say(PredKind::MaxLength(0), "octets"), "at most 0 octets");
         assert_eq!(say(PredKind::MaxLength(2), "entries"), "at most 2 entries");
+        // `NonEmpty` is `MinLength(1)`: the same words.
+        assert_eq!(say(PredKind::NonEmpty, "octets"), "at least 1 octet");
         assert_eq!(
-            say(PredKind::NonEmpty, "octets"),
-            "at least 1 of the octets"
+            say(PredKind::NonEmpty, "elements"),
+            say(PredKind::MinLength(1), "elements")
         );
         assert_eq!(
             describe_length_predicate(&PredKind::Positive, "octets"),
