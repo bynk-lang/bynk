@@ -45,13 +45,13 @@ set -euo pipefail
 shopt -s inherit_errexit 2>/dev/null || true
 strict() { set -e; "$@"; }
 
-# Day arithmetic for `audit`: GNU date takes -d, BSD date (macOS) takes -j -f (a day at 00:00:00 UTC).
+# Day arithmetic for `audit`: GNU date takes -d, BSD date (macOS) takes -j -f (a day at 00:00:00 UTC; the input format is spelled out, as BSD strptime may not take %F or %T).
 if date -u -d 1970-01-02 +%s >/dev/null 2>&1; then
   day_epoch() { date -u -d "$1" +%s; }
   day_after() { date -u -d "$1 + 1 day" +%F; }
 else
-  day_epoch() { date -u -j -f '%F %T' "$1 00:00:00" +%s; }
-  day_after() { date -u -j -v+1d -f '%F %T' "$1 00:00:00" +%F; }
+  day_epoch() { date -u -j -f '%Y-%m-%d %H:%M:%S' "$1 00:00:00" +%s; }
+  day_after() { date -u -j -v+1d -f '%Y-%m-%d %H:%M:%S' "$1 00:00:00" +%F; }
 fi
 
 repo=${GH_REPO:?GH_REPO (owner/name) is required}
