@@ -1,0 +1,8 @@
+commons msgs_a
+
+uses bynk.locale
+uses bynk.locale.types
+
+messages "en" @reference {
+  "greeting" => "Hello"
+}

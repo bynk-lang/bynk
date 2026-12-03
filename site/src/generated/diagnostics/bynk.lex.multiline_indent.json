@@ -1,12 +1,12 @@
 {
-  "blurb": null,
+  "blurb": "The whitespace before a multi-line string's closing `\"\"\"` says how much indentation to strip from every line, character for character. A line indented less than that has some of the indentation missing, so it is refused; so is one indented with a tab where the closing line uses spaces, or the other way round. Indent each non-blank line at least as far as the closing `\"\"\"`. The string that failed to lex leaves the function without a value, which is why this code arrives with `bynk.types.return_mismatch`.",
   "category": "Lexer",
   "categoryAnchor": "lexer",
   "code": "bynk.lex.multiline_indent",
   "constructs": [
     "string_literal"
   ],
-  "example": null,
+  "example": "\"\"\"\n    SELECT 1\n  FROM t   // ✗ less indented than the closing line\n    \"\"\"\n\n\"\"\"\n    SELECT 1\n    FROM t   // ✓\n    \"\"\"",
   "severity": "error",
   "summary": "A line of a multi-line string literal is indented less than its closing `\"\"\"`."
 }

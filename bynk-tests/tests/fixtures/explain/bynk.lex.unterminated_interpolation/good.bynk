@@ -1,0 +1,5 @@
+commons demo
+
+fn greet(x: String) -> String {
+  "hello \(x)"
+}

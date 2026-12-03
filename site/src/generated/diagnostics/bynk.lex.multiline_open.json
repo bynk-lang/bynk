@@ -1,12 +1,12 @@
 {
-  "blurb": null,
+  "blurb": "A multi-line string opens with `\"\"\"` and a newline: the text starts on the next line, and an optional language tag may follow the quotes directly (`\"\"\"sql`). Text after the opening quotes on the same line is neither, so it is refused. Press enter after the `\"\"\"`. The string that failed to lex leaves the function without a value, which is why this code arrives with `bynk.types.return_mismatch`.",
   "category": "Lexer",
   "categoryAnchor": "lexer",
   "code": "bynk.lex.multiline_open",
   "constructs": [
     "string_literal"
   ],
-  "example": null,
+  "example": "\"\"\"SELECT 1   // ✗ text on the opening line\n  \"\"\"\n\n\"\"\"   // ✓\n  SELECT 1\n  \"\"\"",
   "severity": "error",
   "summary": "The opening `\"\"\"` of a multi-line string literal is not followed by a newline, or by a language tag (`\"\"\"sql`) and a newline."
 }

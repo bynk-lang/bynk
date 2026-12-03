@@ -1,12 +1,12 @@
 {
-  "blurb": null,
+  "blurb": "A multi-line string ends at a line that holds only `\"\"\"`, and the whitespace before it says how much indentation to strip from every line. A `\"\"\"` anywhere else in the string would close it in the middle of a line, which has no indentation to take, so it is refused. Put the closing `\"\"\"` on a line of its own. The lexer stops at that point and the rest of the string is left unclosed, which is why this code arrives with `bynk.lex.unterminated_string`.",
   "category": "Lexer",
   "categoryAnchor": "lexer",
   "code": "bynk.lex.multiline_close_not_own_line",
   "constructs": [
     "string_literal"
   ],
-  "example": null,
+  "example": "\"\"\"\n  SELECT 1 \"\"\" b   // ✗ closes the string mid-line\n  \"\"\"\n\n\"\"\"\n  SELECT 1   // ✓\n  \"\"\"",
   "severity": "error",
   "summary": "A `\"\"\"` inside a multi-line string literal is not on a line of its own."
 }

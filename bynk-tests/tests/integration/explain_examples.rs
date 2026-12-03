@@ -25,6 +25,16 @@
 //!   for the reader) chooses it. It needs `bad.bynk`, so it is refused beside a
 //!   `bad/`, and it takes no file labels, since the bad side has one file.
 //!
+//! **Companion diagnostics (#3853).** The bad program must fail with the code and no
+//! other, unless the rule cannot be shown alone: a lexer error is followed by the error the
+//! parser or checker reports of what is left, and a warning can come with an error. An
+//! `also.txt` at the fixture's root, one code per line (`#` starts a comment, a blank line is
+//! skipped), names the other codes the bad program reports. The set of codes it reports must
+//! then be the example's code and exactly those, so a listed companion that is no longer
+//! reported fails, as does one that is new. The example's code must still be on a `✗` line.
+//! It is read in every form, applies to the bad side only, and a code listed in it must be a
+//! real one, and not the example's own.
+//!
 //! The snippet is tied to the pair line by line. A line marked `✗` must appear
 //! in the bad program, a line marked `✓` in the good one, and an unmarked line
 //! in either, compared without the trailing comment and the indentation; a line
@@ -767,12 +777,21 @@ fn label_failures(example: &str, project: bool, bad: &Side, good: &Side) -> Vec<
 
 /// The failures of the compile side of a fixture: the bad program fails with
 /// the code alone, and the good one compiles.
-fn compile_failures(code: &str, bad: &Side, good: &Side) -> Vec<String> {
+fn compile_failures(code: &str, also: &BTreeSet<String>, bad: &Side, good: &Side) -> Vec<String> {
     let mut out = Vec::new();
-    if bad.errors.is_empty() || bad.errors.iter().any(|e| e.code != code) {
+    let reported: BTreeSet<&str> = bad.errors.iter().map(|e| e.code.as_str()).collect();
+    let expected: BTreeSet<&str> = std::iter::once(code)
+        .chain(also.iter().map(String::as_str))
+        .collect();
+    if reported != expected {
         let got: Vec<(&str, usize)> = bad.errors.iter().map(|e| (&*e.code, e.line)).collect();
+        let how = if also.is_empty() {
+            "must fail with this code alone".to_string()
+        } else {
+            format!("must fail with this code and {also:?}, and no other")
+        };
         out.push(format!(
-            "{}: {} must fail with this code alone, but its errors are {got:?}",
+            "{}: {} {how}, but its errors are {got:?}",
             code, bad.name
         ));
     }
@@ -784,6 +803,37 @@ fn compile_failures(code: &str, bad: &Side, good: &Side) -> Vec<String> {
         ));
     }
     out
+}
+
+/// The companion codes an `also.txt` at the fixture's root names (none without one).
+fn also_codes(dir: &Path, code: &str) -> Result<BTreeSet<String>, String> {
+    let text = match fs::read_to_string(dir.join("also.txt")) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
+        Err(e) => return Err(format!("`also.txt` cannot be read: {e}")),
+    };
+    let mut out = BTreeSet::new();
+    for line in text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+    {
+        if line == code {
+            return Err(format!("`also.txt` lists `{line}`, the example's own code"));
+        }
+        if !bynk_syntax::diagnostics::REGISTRY
+            .iter()
+            .any(|d| d.code == line)
+        {
+            return Err(format!(
+                "`also.txt` lists `{line}`, which is not a diagnostic code"
+            ));
+        }
+        if !out.insert(line.to_string()) {
+            return Err(format!("`also.txt` lists `{line}` twice"));
+        }
+    }
+    Ok(out)
 }
 
 /// The failures of the example's marks: some `✗` and some `✓` line, and the
@@ -805,17 +855,19 @@ fn mark_failures(code: &str, lines: &[(&str, Option<bool>)], bad: &Side) -> Vec<
             .filter(|(_, mark)| *mark == Some(true))
             .any(|(want, _)| lines_matching(text, want).contains(&e.line))
     };
-    if let Some(e) = bad.errors.iter().find(|e| e.text.is_none()) {
+    // Only the example's own code: a companion is reported where it is, and need not be marked.
+    let own: Vec<&Reported> = bad.errors.iter().filter(|e| e.code == code).collect();
+    if let Some(e) = own.iter().find(|e| e.text.is_none()) {
         // Nothing to read a line from: say so, rather than blame the marks.
         out.push(format!(
             "{code}: {} reports `{}` with no source file to read its line from (no path, or \
              one the build did not snapshot), so the gate cannot tell where it is",
             bad.name, e.code
         ));
-    } else if !bad.errors.is_empty() && !bad.errors.iter().any(marked) {
-        let at: Vec<(&str, usize)> = bad.errors.iter().map(|e| (&*e.code, e.line)).collect();
+    } else if !own.is_empty() && !own.iter().copied().any(marked) {
+        let at: Vec<(&str, usize)> = own.iter().map(|e| (&*e.code, e.line)).collect();
         out.push(format!(
-            "{code}: {} reports its errors at {at:?}, on no line the example marks `✗`",
+            "{code}: {} reports `{code}` at {at:?}, on no line the example marks `✗`",
             bad.name
         ));
     }
@@ -963,8 +1015,15 @@ fn fixture_failures(code: &str, example: &str) -> Vec<String> {
             return out;
         }
     };
+    let also = match also_codes(&dir, code) {
+        Ok(also) => also,
+        Err(why) => {
+            out.push(format!("{code}: {} {why}", dir.display()));
+            return out;
+        }
+    };
     let lines = example_lines(example);
-    out.extend(compile_failures(code, &bad, &good));
+    out.extend(compile_failures(code, &also, &bad, &good));
     out.extend(mark_failures(code, &lines, &bad));
     out.extend(line_failures(
         code,
@@ -1389,5 +1448,90 @@ fn the_lone_form_builds_the_bad_file_on_its_own() {
         let why = lone_form(&make(name, entries)).unwrap_err();
         assert!(why.contains("`good.bynk` or `good/`"), "{name}: {why}");
     }
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// #3853: an `also.txt` names the codes the bad program reports beside the example's own. The
+/// set reported must be exactly the code and those, a listed companion that is not reported or a
+/// reported code that is not listed fails, and the example's code must still be on a `✗` line.
+#[test]
+fn companion_codes_are_declared_and_exact() {
+    let codes =
+        |names: &[&str]| -> BTreeSet<String> { names.iter().map(|n| n.to_string()).collect() };
+    let bad = side(
+        "bad.bynk",
+        &[("bad.bynk", "x\ny\n")],
+        &[("bynk.a.one", 1, "x"), ("bynk.a.two", 2, "y")],
+    );
+    let good = side("good.bynk", &[("good.bynk", "x\n")], &[]);
+    // Alone, a second code is an error; declared, it is allowed.
+    assert!(!compile_failures("bynk.a.one", &codes(&[]), &bad, &good).is_empty());
+    assert!(compile_failures("bynk.a.one", &codes(&["bynk.a.two"]), &bad, &good).is_empty());
+    // A listed companion the program does not report fails, and so does one it reports unlisted.
+    let stale = compile_failures(
+        "bynk.a.one",
+        &codes(&["bynk.a.two", "bynk.a.three"]),
+        &bad,
+        &good,
+    );
+    assert!(
+        stale.iter().any(|f| f.contains("bynk.a.three")),
+        "{stale:?}"
+    );
+    let new = compile_failures("bynk.a.three", &codes(&["bynk.a.two"]), &bad, &good);
+    assert!(!new.is_empty(), "{new:?}");
+    // The example's own code must be reported even if the companions are.
+    let only = side(
+        "bad.bynk",
+        &[("bad.bynk", "y\n")],
+        &[("bynk.a.two", 1, "y")],
+    );
+    assert!(!compile_failures("bynk.a.one", &codes(&["bynk.a.two"]), &only, &good).is_empty());
+
+    // The ✗ mark is about the example's own code, not a companion's.
+    let lines = [("x", Some(true)), ("x", Some(false))];
+    assert!(mark_failures("bynk.a.one", &lines, &bad).is_empty());
+    let elsewhere = side(
+        "bad.bynk",
+        &[("bad.bynk", "x\ny\n")],
+        &[("bynk.a.one", 2, "y"), ("bynk.a.two", 1, "x")],
+    );
+    let marked = mark_failures("bynk.a.one", &lines, &elsewhere);
+    assert!(
+        marked
+            .iter()
+            .any(|f| f.contains("on no line the example marks")),
+        "{marked:?}"
+    );
+
+    // The file: comments and blanks skipped, a real code each, not the example's own, no repeats.
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("explain-also-test");
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+    assert_eq!(also_codes(&root, "bynk.index.unknown_key"), Ok(codes(&[])));
+    let write = |text: &str| fs::write(root.join("also.txt"), text).unwrap();
+    write("# why\n\nbynk.index.unused\n");
+    assert_eq!(
+        also_codes(&root, "bynk.index.unknown_key"),
+        Ok(codes(&["bynk.index.unused"]))
+    );
+    write("bynk.index.unknown_key\n");
+    assert!(
+        also_codes(&root, "bynk.index.unknown_key")
+            .unwrap_err()
+            .contains("own code")
+    );
+    write("bynk.no.such_code\n");
+    assert!(
+        also_codes(&root, "bynk.index.unknown_key")
+            .unwrap_err()
+            .contains("not a diagnostic code")
+    );
+    write("bynk.index.unused\nbynk.index.unused\n");
+    assert!(
+        also_codes(&root, "bynk.index.unknown_key")
+            .unwrap_err()
+            .contains("twice")
+    );
     let _ = fs::remove_dir_all(&root);
 }
