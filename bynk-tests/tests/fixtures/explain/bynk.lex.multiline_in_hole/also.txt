@@ -1,0 +1,3 @@
+# the lexer reads the opening quotes inside the hole as a second string
+bynk.lex.multiline_open
+bynk.resolve.unknown_name

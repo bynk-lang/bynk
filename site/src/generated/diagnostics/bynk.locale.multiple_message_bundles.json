@@ -1,10 +1,10 @@
 {
-  "blurb": null,
+  "blurb": "`Locale.current()` negotiates the caller's language against the one message bundle the context `uses`: a commons that declares `messages`. A context that consumes `Locale` and uses two such commons has no single bundle to negotiate against, so it is refused. Keep the messages a context reads in one commons, or move the second bundle's users to another context.",
   "category": "Other",
   "categoryAnchor": "other",
   "code": "bynk.locale.multiple_message_bundles",
   "constructs": [],
-  "example": null,
+  "example": "// web.bynk\ncontext web\n\nconsumes bynk { Locale }   // ✗ two bundles below, so `Locale.current()` has no one to negotiate against\nuses msgs_a\nuses msgs_b\n\n// web.bynk\ncontext web\n\nconsumes bynk { Locale }\nuses msgs_a   // ✓ one bundle",
   "severity": "error",
   "summary": "A context consumes `Locale` but its direct `uses` reaches two or more message-bundle commons — there is no single bundle to negotiate against."
 }

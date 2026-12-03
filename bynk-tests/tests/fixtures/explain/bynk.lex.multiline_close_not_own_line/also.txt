@@ -1,0 +1,2 @@
+# the closing quotes that follow text leave the string unclosed at the end of the file
+bynk.lex.unterminated_string

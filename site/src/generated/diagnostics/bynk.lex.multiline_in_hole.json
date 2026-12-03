@@ -1,12 +1,12 @@
 {
-  "blurb": null,
+  "blurb": "An interpolation hole `\\(…)` closes on the line it opens on, and a multi-line string runs over several lines, so one cannot sit inside a hole. Bind the multi-line text to a name outside the hole and interpolate that name, or write the text as an ordinary string. The lexer reads the opening quotes inside the hole as the start of a second string, which is why this code arrives with `bynk.lex.multiline_open` and, for the text that follows, an unknown name.",
   "category": "Lexer",
   "categoryAnchor": "lexer",
   "code": "bynk.lex.multiline_in_hole",
   "constructs": [
     "string_literal"
   ],
-  "example": null,
+  "example": "\"a \\(x.trim()) \\(x.replace(\"\"\"   // ✗ a multi-line string inside a hole\n    q\n    \"\"\", \"\")) b\"\n\n\"a \\(x.trim()) \\(x.replace(\"q\", \"\")) b\"   // ✓",
   "severity": "error",
   "summary": "A multi-line string literal appears inside an interpolation hole, which must close on its own line."
 }

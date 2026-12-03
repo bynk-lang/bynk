@@ -1,12 +1,12 @@
 {
-  "blurb": null,
+  "blurb": "An interpolation hole `\\(…)` must close with its matching `)` on the line it opens on, so a hole cannot run over the end of a line. Close the hole, or bind the value to a name first and interpolate the name. The string that failed to lex leaves the function without a value, which is why this code arrives with `bynk.types.return_mismatch`.",
   "category": "Lexer",
   "categoryAnchor": "lexer",
   "code": "bynk.lex.unterminated_interpolation",
   "constructs": [
     "string_literal"
   ],
-  "example": null,
+  "example": "\"hello \\(x   // ✗ the hole is not closed on its line\n\n\"hello \\(x)\"   // ✓",
   "severity": "error",
   "summary": "An interpolation hole `\\(…)` is not closed on its line."
 }

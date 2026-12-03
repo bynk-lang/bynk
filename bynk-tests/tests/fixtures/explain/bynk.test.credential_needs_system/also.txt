@@ -1,0 +1,2 @@
+# a case lowered to `unit` inside a `system` suite is also a mixed-tier suite
+bynk.tier.mixed_system_suite

@@ -3309,6 +3309,11 @@ agent Cart {
         example: "type Order = { id: String, weight: Float, customerId: String }\n\nstore orders: Map[String, Order] @indexed(by: weight)       // ✗ a `Float` is not a key\n\nstore orders: Map[String, Order] @indexed(by: customerId)   // ✓ a `String`",
     },
     Explain {
+        code: "bynk.index.unknown_key",
+        blurb: "`@indexed(by: …)` and `@unique(by: …)` name a field of the map's value type: the index is built from that field's value in each entry. A name that is not a field of the value type has nothing to index on, so it is refused. Name a field of the record (the `R` in `Map[String, R]`). An index on a field no query reads is also reported, as `bynk.index.unused`, which is why this code arrives with that warning.",
+        example: "store m: Map[String, R] @indexed(by: nope)   // ✗ `R` has no field `nope`\n\nstore m: Map[String, R] @indexed(by: qty)   // ✓",
+    },
+    Explain {
         code: "bynk.internal.missing_checker_fact",
         blurb: "This is a compiler fault, not a mistake in your program. The code generator needs a fact the checker should have recorded about a construct (its type, the callee it resolves to, how many arguments it takes, a field's default value) and did not find one. Every program the checker accepts carries these facts, so no source you write can cause this on purpose. The diagnostic points at the construct being compiled when the fact was missing. Please report it at https://github.com/bynk-lang/bynk/issues with the source around that location, which is all that is needed to reproduce it. The compiler stops before it writes any output for the unit, rather than emit a program that might mean something other than what you wrote.",
         example: "// bynk internal error: the checker recorded no type for a `fold` call, which the code generator needs here.\n// This is a compiler fault, not a problem in your program; please report it at https://github.com/bynk-lang/bynk/issues\n//\n// There is no program to fix: the report is the fix.",
@@ -3423,6 +3428,26 @@ agent Cart {
                   fn double(n: Int) -> Int { n * 2 }",
     },
     Explain {
+        code: "bynk.lex.multiline_close_not_own_line",
+        blurb: "A multi-line string ends at a line that holds only `\"\"\"`, and the whitespace before it says how much indentation to strip from every line. A `\"\"\"` anywhere else in the string would close it in the middle of a line, which has no indentation to take, so it is refused. Put the closing `\"\"\"` on a line of its own. The lexer stops at that point and the rest of the string is left unclosed, which is why this code arrives with `bynk.lex.unterminated_string`.",
+        example: "\"\"\"\n  SELECT 1 \"\"\" b   // ✗ closes the string mid-line\n  \"\"\"\n\n\"\"\"\n  SELECT 1   // ✓\n  \"\"\"",
+    },
+    Explain {
+        code: "bynk.lex.multiline_in_hole",
+        blurb: "An interpolation hole `\\(…)` closes on the line it opens on, and a multi-line string runs over several lines, so one cannot sit inside a hole. Bind the multi-line text to a name outside the hole and interpolate that name, or write the text as an ordinary string. The lexer reads the opening quotes inside the hole as the start of a second string, which is why this code arrives with `bynk.lex.multiline_open` and, for the text that follows, an unknown name.",
+        example: "\"a \\(x.trim()) \\(x.replace(\"\"\"   // ✗ a multi-line string inside a hole\n    q\n    \"\"\", \"\")) b\"\n\n\"a \\(x.trim()) \\(x.replace(\"q\", \"\")) b\"   // ✓",
+    },
+    Explain {
+        code: "bynk.lex.multiline_indent",
+        blurb: "The whitespace before a multi-line string's closing `\"\"\"` says how much indentation to strip from every line, character for character. A line indented less than that has some of the indentation missing, so it is refused; so is one indented with a tab where the closing line uses spaces, or the other way round. Indent each non-blank line at least as far as the closing `\"\"\"`. The string that failed to lex leaves the function without a value, which is why this code arrives with `bynk.types.return_mismatch`.",
+        example: "\"\"\"\n    SELECT 1\n  FROM t   // ✗ less indented than the closing line\n    \"\"\"\n\n\"\"\"\n    SELECT 1\n    FROM t   // ✓\n    \"\"\"",
+    },
+    Explain {
+        code: "bynk.lex.multiline_open",
+        blurb: "A multi-line string opens with `\"\"\"` and a newline: the text starts on the next line, and an optional language tag may follow the quotes directly (`\"\"\"sql`). Text after the opening quotes on the same line is neither, so it is refused. Press enter after the `\"\"\"`. The string that failed to lex leaves the function without a value, which is why this code arrives with `bynk.types.return_mismatch`.",
+        example: "\"\"\"SELECT 1   // ✗ text on the opening line\n  \"\"\"\n\n\"\"\"   // ✓\n  SELECT 1\n  \"\"\"",
+    },
+    Explain {
         code: "bynk.lex.slash_doc",
         blurb: "A `///` is not a doc comment in Bynk. A doc is written with \
                 dashes: `--- text` for one line, or a block between two `---` \
@@ -3462,6 +3487,11 @@ agent Cart {
                   const Limit: Int = 100        // ✓ a comment is `//`",
     },
     Explain {
+        code: "bynk.lex.unterminated_interpolation",
+        blurb: "An interpolation hole `\\(…)` must close with its matching `)` on the line it opens on, so a hole cannot run over the end of a line. Close the hole, or bind the value to a name first and interpolate the name. The string that failed to lex leaves the function without a value, which is why this code arrives with `bynk.types.return_mismatch`.",
+        example: "\"hello \\(x   // ✗ the hole is not closed on its line\n\n\"hello \\(x)\"   // ✓",
+    },
+    Explain {
         code: "bynk.lex.unterminated_string",
         blurb: "An ordinary string literal, `\"…\"`, closes on the line it opens on. \
                 This one reaches the end of the line with no closing `\"`, so the \
@@ -3475,6 +3505,11 @@ agent Cart {
         code: "bynk.list.par_limit_range",
         blurb: "The `limit` of a `ParOptions` bounds how many steps of `parForEachWith`, `parTraverseWith`, `parTraverseAllWith` or `parTraverseTryWith` are in flight at once. It must be a whole number from 1 to 1000: zero or a negative bound would never start a step, and a bound above 1000 is past what a single invocation can usefully hold open (connection and subrequest limits). The check applies when the limit is a literal or a constant; a limit computed at run time faults the call instead. Pick a value in range, or use the plain form (`parForEach`, `parTraverse`, …) for an unbounded fan-out.",
         example: "xs.parForEachWith((x: Int) => Effect.pure(()), ParOptions { limit: 0 })     // ✗ out of range\n\nxs.parForEachWith((x: Int) => Effect.pure(()), ParOptions { limit: 8 })     // ✓ at most 8 in flight",
+    },
+    Explain {
+        code: "bynk.locale.multiple_message_bundles",
+        blurb: "`Locale.current()` negotiates the caller's language against the one message bundle the context `uses`: a commons that declares `messages`. A context that consumes `Locale` and uses two such commons has no single bundle to negotiate against, so it is refused. Keep the messages a context reads in one commons, or move the second bundle's users to another context.",
+        example: "// web.bynk\ncontext web\n\nconsumes bynk { Locale }   // ✗ two bundles below, so `Locale.current()` has no one to negotiate against\nuses msgs_a\nuses msgs_b\n\n// web.bynk\ncontext web\n\nconsumes bynk { Locale }\nuses msgs_a   // ✓ one bundle",
     },
     Explain {
         code: "bynk.locale.render_shadows_bundle",
@@ -5880,6 +5915,11 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
                   case \"a key is measured\" {             // ✓\n\
                   \x20\x20\x20\x20let n <- save.call(\"abc\")\n\
                   }",
+    },
+    Explain {
+        code: "bynk.test.credential_needs_system",
+        blurb: "`by Nobody` presents no credential to an actor's auth check, to see the 401 it answers. That check exists only at the `system` tier, which drives the real wire; at `unit` or `integration` the handler runs directly with no identity, so the case would not test a 401 at all. Run the case at the suite's `system` tier by dropping its `as unit`, or call the handler `by` an actor you give an identity. A case lowered below its suite's `system` tier also makes the suite a mixed one, so this code arrives with `bynk.tier.mixed_system_suite`.",
+        example: "// shop/tests/api.test.bynk\nsuite shop.api as system {\n  case \"no credential is rejected\" as unit {   // ✗ no auth check below `system`\n    let r <- api.POST(\"/cart\", Item { sku: \"widget\" }) by Nobody\n    expect r is Rejected(Unauthorized)\n  }\n}\n\n// shop/tests/api.test.bynk\nsuite shop.api as system {\n  case \"no credential is rejected\" {   // ✓ runs at the suite's tier, `system`\n    let r <- api.POST(\"/cart\", Item { sku: \"widget\" }) by Nobody\n    expect r is Rejected(Unauthorized)\n  }\n}",
     },
     Explain {
         code: "bynk.test.event_not_subscribed",
