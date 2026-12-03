@@ -120,10 +120,16 @@ impl<'a> CmpGen<'a> {
                 {
                     self.for_base(*b)
                 }
+                // #3806: a refined collection that derives `Ord` compares as its collection.
+                NamedKind::RefinedCollection => match self.commons.tys().collection_base(name) {
+                    Some(base) => self.ty(base, stack),
+                    None => unreachable!(
+                        "bynk internal error (#3806): no collection is recorded for `{name}`"
+                    ),
+                },
                 NamedKind::Refined(_)
                 | NamedKind::Record
                 | NamedKind::Sum
-                | NamedKind::RefinedCollection
                 | NamedKind::Opaque(_) => {
                     let arg_ws: Vec<TsExpr> = args.iter().map(|a| self.ty(*a, stack)).collect();
                     self.derive(name, arg_ws, stack)
@@ -201,11 +207,9 @@ impl<'a> CmpGen<'a> {
             used: false,
         });
         let body = match &decl.body {
-            // #3806: a refined collection cannot declare `derives Ord`, and the checker refuses `<`
-            // and `sort` on one (`bynk.types.not_orderable`), so no comparator is asked for it.
+            // `ty` sends a refined collection to its collection before it reaches here.
             TypeBody::RefinedCollection { .. } => unreachable!(
-                "bynk internal error (#3806): a comparator was asked for a refined collection, \
-                 which is never orderable"
+                "bynk internal error (#3806): a refined collection derives from its collection"
             ),
             TypeBody::Record(r) => {
                 let fields: Vec<(String, &TypeRef)> = r

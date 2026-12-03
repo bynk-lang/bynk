@@ -1592,8 +1592,14 @@ pub fn field_collection(
     types: &HashMap<String, Arc<TypeDecl>>,
 ) -> Option<TypeRef> {
     f.refinement.as_ref()?;
-    match &f.type_ref {
-        TypeRef::List(..) | TypeRef::Set(..) | TypeRef::Map(..) => Some(f.type_ref.clone()),
+    collection_of_type(&f.type_ref, types)
+}
+
+/// #3806: the collection a field of type `t` holds, directly or through a named refined collection.
+/// Also used for a generic record's substituted field types.
+pub fn collection_of_type(t: &TypeRef, types: &HashMap<String, Arc<TypeDecl>>) -> Option<TypeRef> {
+    match t {
+        TypeRef::List(..) | TypeRef::Set(..) | TypeRef::Map(..) => Some(t.clone()),
         TypeRef::Named(id) => match types.get(&id.name).map(|d| &d.body) {
             Some(TypeBody::RefinedCollection { shape, .. }) => Some(shape.clone()),
             _ => None,

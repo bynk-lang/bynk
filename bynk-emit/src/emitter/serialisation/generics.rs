@@ -485,13 +485,13 @@ pub fn emit_generic_helpers_qualified(
                                 .unwrap_or_else(|| n.clone()),
                             _ => n.clone(),
                         };
-                        // #3806: a bounded `List`, `Set` or `Map` field's predicates are counts.
-                        let collection = (!predicates.is_empty()
-                            && matches!(
-                                t,
-                                TypeRef::List(..) | TypeRef::Set(..) | TypeRef::Map(..)
-                            ))
-                        .then(|| t.clone());
+                        // #3806: a bounded `List`, `Set` or `Map` field's predicates are counts,
+                        // directly or through a named refined collection (as `field_collection`).
+                        let collection = if predicates.is_empty() {
+                            None
+                        } else {
+                            bynk_check::wire::collection_of_type(&t, types)
+                        };
                         WireField {
                             shape: wire_ref_of(&t),
                             predicates,

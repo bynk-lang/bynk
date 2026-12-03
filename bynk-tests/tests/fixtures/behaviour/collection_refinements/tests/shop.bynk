@@ -65,3 +65,31 @@ case "a refined collection compares by value" {
 case "a read through the kernel leaves the refined type" {
 	expect viaKernel([1, 2]) == 2
 }
+
+case "a Map with a String key is counted in its plain-JSON object form too" {
+	expect basketPath(basketOf("{\"tags\":[\"a\"],\"counts\":{\"a\":1,\"b\":2,\"c\":3}}")) == "RefinementViolation at $.counts"
+	expect basketPath(basketOf("{\"tags\":[\"a\"],\"counts\":{\"a\":1,\"b\":2}}")) == "ok"
+}
+
+case "a field bound stands beside the bound of its named collection" {
+	expect stackedPath("{\"lines\":[]}") == "RefinementViolation at $.lines"
+	expect stackedPath("{\"lines\":[{\"sku\":\"ab\",\"qty\":1}]}") == "ok"
+	expect stackedPath("{\"lines\":[{\"sku\":\"ab\",\"qty\":1},{\"sku\":\"ab\",\"qty\":1},{\"sku\":\"ab\",\"qty\":1}]}") == "RefinementViolation at $.lines"
+}
+
+case "a default is counted like the wire value it stands for" {
+	expect defaultedPath("{\"tags\":[\"a\"]}") == "RefinementViolation at $.extra"
+	expect defaultedPath("{\"extra\":[1]}") == "RefinementViolation at $.tags"
+	expect defaultedPath("{\"extra\":[1],\"tags\":[\"a\"]}") == "ok"
+}
+
+case "a refined collection that derives Ord compares as its collection" {
+	expect ranked([1, 2], [1, 3])
+	expect !ranked([2, 0], [1, 9])
+}
+
+case "a generic record's bounded collection fields are counted before they are decoded" {
+	expect crateIntPath("{\"items\":[],\"tag\":1,\"more\":[]}") == "RefinementViolation at $.items"
+	expect crateIntPath("{\"items\":[{\"sku\":\"ab\",\"qty\":1}],\"tag\":1,\"more\":[1,2]}") == "RefinementViolation at $.more"
+	expect crateIntPath("{\"items\":[{\"sku\":\"ab\",\"qty\":1}],\"tag\":1,\"more\":[1]}") == "ok"
+}
