@@ -1802,13 +1802,7 @@ pub fn check_record_in(
         .collect();
     for item in &input.commons.items {
         if let CommonsItem::Type(t) = item {
-            check_type_decl(
-                t,
-                &input.types,
-                &ty_intern,
-                &mut errors,
-                input.stability.policy.collection_refinements,
-            );
+            check_type_decl(t, &input.types, &ty_intern, &mut errors);
             // #2607: a record field's default. A `migrate` step's old shape
             // is validated by its agent's own check, against the types the
             // agent sees, so it is skipped here rather than reported twice.
@@ -1842,13 +1836,7 @@ pub fn check_record_in(
     for item in &input.commons.items {
         if let CommonsItem::Event(e) = item {
             // #4879: the event's scalar field refinements, as a `type` record's are.
-            check_event_decl(
-                e,
-                &input.types,
-                &ty_intern,
-                &mut errors,
-                input.stability.policy.collection_refinements,
-            );
+            check_event_decl(e, &input.types, &ty_intern, &mut errors);
             crate::wire_names::validate_record(&e.name.name, &e.body, &input.consts, &mut errors);
         }
     }
@@ -2019,13 +2007,7 @@ pub fn check_suite_decls(
     let mut callees = HashMap::new();
     let mut hints = HintSink::new();
     for t in types {
-        check_type_decl(
-            t,
-            &input.types,
-            tys,
-            errors,
-            input.stability.policy.collection_refinements,
-        );
+        check_type_decl(t, &input.types, tys, errors);
         check_record_field_defaults(
             t,
             input,

@@ -3444,8 +3444,6 @@ pub enum TypeBody {
     /// in the tree so that `type Lines = List[Line]` parses and the checker
     /// reports `bynk.types.collection_type_needs_refinement`: a collection type
     /// carries a predicate in v1 (ADR `collection-length-predicates`, D3).
-    /// Behind the gate `bynk.types.collection_refinement_unavailable` until the
-    /// enforcement, contract and state slices have landed.
     RefinedCollection {
         shape: TypeRef,
         shape_span: Span,

@@ -2163,7 +2163,7 @@ fn wait() -> Duration { 5.hours }     // ✓",
     },
     Explain {
         code: "bynk.event.unbounded_payload",
-        blurb: "On Workers an event will travel as one Cloudflare Queue message, which holds at most 128 KB, so an emission larger than about 127,000 bytes will fault its handler. Its size is known only at run time, so the compiler cannot check it, but it can point at where large events come from: a `Bytes` field, or a `List`, `Map` or `Set` of records, sums with payloads or other collections, with no refinement such as `MaxLength(n)` that bounds it. A payload of scalars, `String`s and enums does not warn. Store the large value elsewhere (R2 or D1) and send a reference to it; a collection will be boundable with `MaxLength(n)` once length refinements on collections are available. It is only a warning: a field that is small in practice may stay as it is.",
+        blurb: "On Workers an event will travel as one Cloudflare Queue message, which holds at most 128 KB, so an emission larger than about 127,000 bytes will fault its handler. Its size is known only at run time, so the compiler cannot check it, but it can point at where large events come from: a `Bytes` field, or a `List`, `Map` or `Set` of records, sums with payloads or other collections, with no refinement such as `MaxLength(n)` that bounds it. A payload of scalars, `String`s and enums does not warn. Store the large value elsewhere (R2 or D1) and send a reference to it; a collection is bounded with `MaxLength(n)` or `Length(n)`. It is only a warning: a field that is small in practice may stay as it is.",
         example: "event Uploaded = { name: String, data: Bytes }   // ⚠ `data` has no size bound\n\nevent Uploaded = { name: String, key: String }   // ✓ the bytes are stored in R2 under `key`",
     },
     Explain {
@@ -6513,13 +6513,8 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
                   let repo = w.claims.get(\"repository\")            // ✓ keep the String",
     },
     Explain {
-        code: "bynk.types.collection_refinement_unavailable",
-        blurb: "A length predicate (`NonEmpty`, `MinLength`, `MaxLength`, `Length`) on a `List`, `Map` or `Set` is a coming feature: the compiler reads it, but it refuses it for now. Enforcing the bound at the boundary, reporting it in the wire contract and versioning it in stored state land together, and until they do a bound would be written that nothing enforces. Remove the `where`, or bound the count in the handler. A `String` is bounded as before.",
-        example: "type Line = { sku: String }\ntype Order = { lines: List[Line] where MaxLength(100) }    // ✗ not available yet\n\ntype Line = { sku: String }\ntype Order = { lines: List[Line] }    // ✓ without a bound for now",
-    },
-    Explain {
         code: "bynk.types.collection_type_needs_refinement",
-        blurb: "A `type` declared over a `List`, `Map` or `Set` carries a length predicate: `type Lines = List[Line] where MaxLength(100)`. Without one it would be a plain name for the collection, which Bynk does not have. Add the predicate (once length refinements on collections are available), or write the collection where it is used, as `List[Line]`.",
+        blurb: "A `type` declared over a `List`, `Map` or `Set` carries a length predicate: `type Lines = List[Line] where MaxLength(100)`. Without one it would be a plain name for the collection, which Bynk does not have. Add the predicate, or write the collection where it is used, as `List[Line]`.",
         example: "type Line = { sku: String }\ntype Lines = List[Line]    // ✗ no predicate\n\ntype Line = { sku: String }\ntype Order = { lines: List[Line] }    // ✓ write the collection where it is used",
     },
     Explain {
@@ -12265,11 +12260,6 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.types.claims_at_boundary",
         "`TokenClaims` appears where a value is stored or sent: a field of a type, or a boundary such as a call, a message or an agent.",
-    ),
-    dg(
-        "bynk.types.collection_refinement_unavailable",
-        "A length refinement on a `List`, `Map` or `Set` is not available yet.",
-        &["refinement"],
     ),
     d(
         "bynk.types.collection_type_needs_refinement",

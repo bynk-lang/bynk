@@ -47,8 +47,8 @@ pub(crate) fn check_event_payload_sizes<'a>(
             )
             .with_note(format!(
                 "on Workers an event must fit one queue message, about {EVENT_BUDGET_BYTES} bytes; \
-                 store a large value (R2, D1) and send a reference to it; a collection will be boundable \
-                 with a refinement such as `MaxLength(n)` once length refinements on collections are available"
+                 store a large value (R2, D1) and send a reference to it, or bound a collection \
+                 with a refinement such as `MaxLength(n)`"
             )),
         );
     }
@@ -180,33 +180,22 @@ mod tests {
         );
     }
 
-    /// [`warnings`] with the collection refinements switched on, so a named collection can be written.
-    fn warnings_open(body: &str) -> usize {
-        let source = format!("context t.e\n\ntype Line = {{ sku: String }}\n\n{body}\n");
-        let policy = crate::stability::StabilityPolicy::permissive().with_collection_refinements();
-        crate::testkit::analyse_with(&[("t/e.bynk", &source)], Some(policy))
-            .categories()
-            .into_iter()
-            .filter(|c| *c == "bynk.event.unbounded_payload")
-            .count()
-    }
-
     #[test]
     fn a_field_bound_on_a_named_collection_counts_with_the_types_own() {
         // The type has only a lower bound; the field holding it adds the upper one.
         assert_eq!(
-            warnings_open(
+            warnings(
                 "type Lines = List[Line] where NonEmpty\nevent E = { lines: Lines where MaxLength(10) }"
             ),
             0
         );
         assert_eq!(
-            warnings_open("type Lines = List[Line] where NonEmpty\nevent E = { lines: Lines }"),
+            warnings("type Lines = List[Line] where NonEmpty\nevent E = { lines: Lines }"),
             1
         );
         // And the other way round: the type bounds it, the field adds a lower bound.
         assert_eq!(
-            warnings_open(
+            warnings(
                 "type Lines = List[Line] where MaxLength(10)\nevent E = { lines: Lines where MinLength(1) }"
             ),
             0
@@ -225,7 +214,7 @@ mod tests {
                 "{refinement}"
             );
             assert_eq!(
-                warnings_open(&format!(
+                warnings(&format!(
                     "type Lines = List[Line] where {refinement}\nevent E = {{ lines: Lines }}"
                 )),
                 1,
@@ -245,7 +234,7 @@ mod tests {
                 "{refinement}"
             );
             assert_eq!(
-                warnings_open(&format!(
+                warnings(&format!(
                     "type Lines = List[Line] where {refinement}\nevent E = {{ lines: Lines }}"
                 )),
                 0,

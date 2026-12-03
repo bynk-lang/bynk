@@ -18,10 +18,10 @@
 //! format, `.<field>`, relative to the record being built) and `violation: { field, message, rule,
 //! value }`; the type is named in the error's message.
 //!
-//! Only a field's own inline refinement on a scalar is checked. A value of a named refined type is
+//! Only a field's own inline refinement on a scalar or a collection is checked (a collection's is
+//! its length bound, counted as `.length` or `.size`, #3806). A value of a named refined type is
 //! valid by construction (its `.of` is the only way to make one) and has no inline bound to check;
-//! a bound on a collection field is the #3806 track's, behind its gate; a field the literal leaves
-//! out takes its default, which the declaration already validated; and a value decoded from the wire
+//! a field the literal leaves out takes its default, which the declaration already validated; and a value decoded from the wire
 //! never passes through a construction, the decode having checked it.
 //!
 //! Which fields still need a check is decided by [`bynk_check::checker::field_bound`], the function
@@ -36,6 +36,7 @@ use bynk_ts::{TsExpr, TsLit, TsStmt};
 
 use super::super::lower_ctx::LowerCtx;
 use super::super::{BaseType, FieldInit, PredKind, TypeBody, TypeDecl, TypeRef, in_check_order};
+use crate::emitter::collection_count_of;
 use crate::ts_build::{block, call, const_, ident, if_, member, not_expr, paren, str_lit};
 
 /// What the fault calls `record`: an event if this unit declares one by that name, else a record.
@@ -47,11 +48,31 @@ pub(in crate::emitter) fn kind_of(record: &str, cx: &LowerCtx) -> &'static str {
     }
 }
 
-/// One bounded field of a record: its name, its predicates and the scalar they apply to.
+/// What a bounded field's predicates apply to: a scalar, or the length of a collection.
+enum Target {
+    Scalar(BaseType),
+    /// The collection's own shape (`List`, `Set` or `Map`), which says what its count reads.
+    Collection(TypeRef),
+}
+
+/// One bounded field of a record: its name, its predicates and what they apply to.
 struct Bound {
     field: String,
     predicates: Vec<PredKind>,
-    base: BaseType,
+    target: Target,
+}
+
+/// #3806: the `List`, `Set` or `Map` a field of type `r` holds, written or through a named refined
+/// collection.
+fn field_collection(r: &TypeRef, types: &HashMap<String, Arc<TypeDecl>>) -> Option<TypeRef> {
+    match r {
+        TypeRef::List(..) | TypeRef::Set(..) | TypeRef::Map(..) => Some(r.clone()),
+        TypeRef::Named(id) => match types.get(&id.name).map(|t| &t.body) {
+            Some(TypeBody::RefinedCollection { shape, .. }) => Some(shape.clone()),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// The scalar a field's inline predicates apply to: the written base type, or the base of the
@@ -99,7 +120,10 @@ fn bounds(
                 return None;
             }
             let refinement = f.refinement.as_ref()?;
-            let base = field_base(&f.type_ref, types)?;
+            let target = match field_base(&f.type_ref, types) {
+                Some(base) => Target::Scalar(base),
+                None => Target::Collection(field_collection(&f.type_ref, types)?),
+            };
             let predicates: Vec<PredKind> = refinement
                 .predicates
                 .iter()
@@ -108,7 +132,7 @@ fn bounds(
             (!predicates.is_empty()).then(|| Bound {
                 field: f.name.name.clone(),
                 predicates,
-                base,
+                target,
             })
         })
         .collect()
@@ -134,23 +158,44 @@ pub(in crate::emitter) fn check_record(
         // `__f_` keeps a field named `p` (or anything else) clear of the payload local `__p`.
         let local = ["__f_", b.field.as_str()].concat();
         body.push(const_(local.clone(), member(ident("__p"), b.field.clone())));
-        // #2622: a `Decimal` violation reports its canonical text, not a `bigint`.
-        let shown = if b.base == BaseType::Decimal {
-            cx.runtime_use().note_decimal("__bynkDecimalToString");
-            call(ident("__bynkDecimalToString"), vec![ident(local.clone())])
-        } else {
-            ident(local.clone())
-        };
-        for pred in in_check_order(&b.predicates, |p| p) {
-            let (cond, msg) =
-                super::super::pred_condition_and_message_for(pred, &local, Some(b.base));
-            body.push(if_(
-                not_expr(paren(cond)),
-                block(vec![TsStmt::throw_stmt(
-                    violation(what, record, &b.field, &msg, pred, shown.clone()),
-                    None,
-                )]),
-            ));
+        match &b.target {
+            Target::Scalar(base) => {
+                // #2622: a `Decimal` violation reports its canonical text, not a `bigint`.
+                let shown = if *base == BaseType::Decimal {
+                    cx.runtime_use().note_decimal("__bynkDecimalToString");
+                    call(ident("__bynkDecimalToString"), vec![ident(local.clone())])
+                } else {
+                    ident(local.clone())
+                };
+                for pred in in_check_order(&b.predicates, |p| p) {
+                    let (cond, msg) =
+                        super::super::pred_condition_and_message_for(pred, &local, Some(*base));
+                    body.push(if_(
+                        not_expr(paren(cond)),
+                        block(vec![TsStmt::throw_stmt(
+                            violation(what, record, &b.field, &msg, pred, shown.clone()),
+                            None,
+                        )]),
+                    ));
+                }
+            }
+            Target::Collection(shape) => {
+                let (count, noun) = collection_count_of(shape, ident(local.clone()));
+                for pred in in_check_order(&b.predicates, |p| p) {
+                    let Some((cond, msg)) =
+                        bynk_ts::collection_count_condition_and_message(pred, &count, noun)
+                    else {
+                        continue;
+                    };
+                    body.push(if_(
+                        not_expr(paren(cond)),
+                        block(vec![TsStmt::throw_stmt(
+                            violation(what, record, &b.field, &msg, pred, ident(local.clone())),
+                            None,
+                        )]),
+                    ));
+                }
+            }
         }
     }
     body.push(crate::ts_build::ret(ident("__p")));

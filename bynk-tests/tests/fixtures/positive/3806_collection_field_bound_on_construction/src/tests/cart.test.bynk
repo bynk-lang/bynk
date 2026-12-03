@@ -1,0 +1,16 @@
+suite demo.cart {
+  case "a list inside its bound is built" {
+    let cart = Cart { lines: [1, 2], tags: Tags.of(Set.of(["a"]))?, attrs: Map.empty().insert("k", 1) }
+    expect cart.lines.length() == 2
+  }
+
+  case "a list past its bound faults the construction" {
+    let cart = Cart { lines: [1, 2, 3], tags: Tags.of(Set.of(["a"]))?, attrs: Map.empty().insert("k", 1) }
+    expect cart.lines.length() == 3
+  }
+
+  case "a map of the wrong entry count faults the construction" {
+    let cart = Cart { lines: [1], tags: Tags.of(Set.of(["a"]))?, attrs: Map.empty() }
+    expect cart.lines.length() == 1
+  }
+}

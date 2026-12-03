@@ -1,0 +1,20 @@
+context demo.cart
+
+// #3806: a length bound on a collection field holds where the record is built, as a scalar field's
+// does (#4921): a record literal counts the value it is given, and `Events.emit` counts each bounded
+// field of a published event.
+type Tags = Set[String] where MaxLength(2)
+
+type Cart = {
+  lines: List[Int] where MaxLength(2),
+  tags: Tags where MinLength(1),
+  attrs: Map[String, Int] where Length(1),
+}
+
+event Filled = { lines: List[Int] where MaxLength(1) }
+
+service ping {
+  on call() -> Effect[Int] by Caller {
+    1
+  }
+}

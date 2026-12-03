@@ -3,15 +3,11 @@
 //! `bynk.agent.refinement_changed` and bumps the state schema version; leaving it alone does neither.
 //!
 //! Each case drives a scratch project through several `bynk build`s, which read and write
-//! `bynk.schema.lock` as a developer's builds do. The compiler still refuses a collection refinement
-//! until the lifting PR, so every build opts into the corpus switch,
-//! `BYNK_CORPUS_COLLECTION_REFINEMENTS=1`, which only the test build of the compiler honours.
+//! `bynk.schema.lock` as a developer's builds do.
 
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
-
-const CORPUS_SWITCH: &str = "BYNK_CORPUS_COLLECTION_REFINEMENTS";
 
 struct Project {
     root: PathBuf,
@@ -35,7 +31,6 @@ impl Project {
     fn build(&self, source: &str) -> (bool, String) {
         fs::write(self.root.join("shop/cart.bynk"), source).unwrap();
         let out = Command::new(env!("CARGO_BIN_EXE_bynk-under-test"))
-            .env(CORPUS_SWITCH, "1")
             .arg("build")
             .arg(&self.root)
             .arg("--out")

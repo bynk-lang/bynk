@@ -3,16 +3,11 @@
 //! The fixture's `suite` runs `Lines.of`, `xs is Lines`, and `Json.decode` of a named collection and
 //! of a record with an inline-bounded field, through the real CLI. The decoders must count before
 //! they decode an element, and report the violation at the collection's own path.
-//!
-//! The compiler still refuses a collection refinement (`bynk.types.collection_refinement_unavailable`)
-//! until the contract and stored-state slices land, so the run opts into the corpus switch,
-//! `BYNK_CORPUS_COLLECTION_REFINEMENTS=1`, which only the test build of the compiler honours.
 
 use std::path::PathBuf;
 use std::process::Command;
 
 const REQUIRE_ENV: &str = "BYNK_REQUIRE_TSC";
-const CORPUS_SWITCH: &str = "BYNK_CORPUS_COLLECTION_REFINEMENTS";
 
 fn tool_exists(name: &str) -> bool {
     let finder = if cfg!(windows) { "where" } else { "which" };
@@ -49,7 +44,6 @@ fn a_collection_bound_is_enforced_at_runtime() {
         .join("collection_refinements-out")
         .join("out");
     let out = Command::new(env!("CARGO_BIN_EXE_bynk-under-test"))
-        .env(CORPUS_SWITCH, "1")
         .arg("test")
         .arg(fixture())
         .arg("--output")

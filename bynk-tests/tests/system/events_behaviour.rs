@@ -438,7 +438,7 @@ fn bundle_retries_a_faulting_subscriber_then_logs_it_dead_lettered() {
 // is plain otherwise.
 const SOURCE_BOUNDED_ORDER: &str = r#"context commerce.order
 
-exports transparent { Placed, Quoted }
+exports transparent { Placed, Quoted, Listed }
 consumes bynk { Events }
 
 event Placed = { id: String, qty: Int where Positive, note: String where MaxLength(3) }
@@ -467,6 +467,15 @@ event Quoted = {
   price: Decimal where Positive,
   code: String where Matches("[A-Z]+\\d"),
   sku: Sku where MaxLength(4),
+}
+
+// #3806: a length bound on a collection field holds on publish, counted before the event is encoded.
+event Listed = { items: List[Int] where MaxLength(2) }
+
+service listItems {
+  on call(items: List[Int]) -> Effect[()] by Caller given Events {
+    Events.emit[Listed](Listed { items: items })
+  }
 }
 
 service quoteOk {
@@ -508,6 +517,12 @@ consumes bynk { Logger }
 service OnPlaced from Events(Placed) {
   on event(e: Placed) -> Effect[()] given Logger {
     Logger.info("got:\(e.id)")
+  }
+}
+
+service OnListed from Events(Listed) {
+  on event(e: Listed) -> Effect[()] given Logger {
+    Logger.info("listed:\(e.items.length())")
   }
 }
 
@@ -583,6 +598,13 @@ assert(badCode.message.includes("must match /[A-Z]+\\d/"), "the message is escap
 const badSku: any = await quote("quoteBadSku", "abcde");
 assert(badSku !== null && badSku.violation.field === "sku", "an inline bound on a named refined type is checked");
 
+// A collection field's length bound: two items publish, three are refused with the count's rule.
+assert((await quote("listItems", [1, 2])) === null, "a list inside its bound is published");
+const bigList: any = await quote("listItems", [1, 2, 3]);
+assert(bigList !== null && bigList.violation.field === "items", "a list past its bound is refused");
+assert(bigList.violation.rule.tag === "MaxLength", "the fault carries the length rule");
+assert(bigList.message.includes("at most 2 elements"), "the message says what was counted: " + bigList.message);
+
 console.log("ALL OK");
 "#;
 
@@ -613,6 +635,16 @@ fn bundle_an_event_field_bound_holds_on_publish() {
         msg.matches("quoted:").count(),
         1,
         "only the in-bound Quoted is delivered:\n{msg}"
+    );
+    assert_eq!(
+        msg.matches("listed:2").count(),
+        1,
+        "only the in-bound Listed is delivered:\n{msg}"
+    );
+    assert_eq!(
+        msg.matches("listed:3").count(),
+        0,
+        "an over-bound Listed is never delivered:\n{msg}"
     );
     assert_eq!(
         msg.matches("got:bad").count(),

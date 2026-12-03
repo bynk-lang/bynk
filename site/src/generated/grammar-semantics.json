@@ -1852,10 +1852,6 @@
       "summary": "A `Matches` pattern, or a regex method's pattern, can match the same text in exponentially many ways (nested or ambiguous repetition, bounded or not), or cannot be analysed, risking catastrophic backtracking (ReDoS)."
     },
     {
-      "code": "bynk.types.collection_refinement_unavailable",
-      "summary": "A length refinement on a `List`, `Map` or `Set` is not available yet."
-    },
-    {
       "code": "bynk.types.duplicate_example",
       "summary": "A refinement carries more than one `@example`."
     },

@@ -31,14 +31,6 @@ serde_json.workspace = true
 # Hyperdrive H4 (#3321): the syntax check of a literal `Postgres` statement.
 sqlparser.workspace = true
 
-[features]
-# #3806 (the collection length refinements track): the corpus's way to switch the refinements on, so
-# an end-to-end fixture can build one. With this feature compiled in, and only then,
-# `StabilityPolicy::for_project` reads `BYNK_CORPUS_COLLECTION_REFINEMENTS=1`. Only `bynk-tests`
-# enables it (a test in `stability.rs` pins that), as it enables `bynk-std`'s `test-support`, so no
-# release build has it and the variable means nothing there. The PR that lifts the gate deletes it.
-corpus-collection-refinements = []
-
 [dev-dependencies]
 # #3927 (typed HTML, §11.2): the tokeniser's conformance corpus is JSON, its differential test
 # generates inputs, and its oracle is a browser-grade parser.

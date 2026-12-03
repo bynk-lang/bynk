@@ -4,9 +4,7 @@
 //! rejected value never echoed. The count is checked before any element is decoded, so an oversized
 //! list of invalid elements reports the count, and a list inside its bound reports the element.
 //!
-//! The fixture is compiled for Workers by the CLI with the corpus switch on (the compiler refuses a
-//! collection refinement until the contract and stored-state slices land) and the emitted `fetch`
-//! is driven in-process under Node, like `http_problem_details`. It skips loudly without a
+//! The fixture is compiled for Workers by the CLI and the emitted `fetch` is driven in-process under Node, like `http_problem_details`. It skips loudly without a
 //! TypeScript toolchain; `BYNK_REQUIRE_TSC=1` turns the skip into a failure.
 
 use std::fs;
@@ -14,7 +12,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const REQUIRE_ENV: &str = "BYNK_REQUIRE_TSC";
-const CORPUS_SWITCH: &str = "BYNK_CORPUS_COLLECTION_REFINEMENTS";
 
 /// On Windows the TypeScript tools are `.cmd` shims, which only `cmd /C` finds.
 fn base_command(program: &str) -> Command {
@@ -175,10 +172,7 @@ fn an_over_bound_collection_is_a_400_refinement_violation() {
     let tmp = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("collection-refinements-http");
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).unwrap();
-    // The CLI, not an in-process compile: the corpus switch is read from the environment, which a
-    // test must not mutate in its own process.
     let out = Command::new(env!("CARGO_BIN_EXE_bynk-under-test"))
-        .env(CORPUS_SWITCH, "1")
         .arg("compile")
         .arg(&fixture)
         .arg("--output")
