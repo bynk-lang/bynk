@@ -2,7 +2,8 @@
 title: Process a queued message
 ---
 **Goal:** consume messages from a queue — sending emails, processing uploads,
-fanning out work — one message at a time, with automatic retry on failure.
+fanning out work — one message at a time, or a whole batch at once, with automatic
+retry on failure.
 
 Queue handlers go in a `service` inside a `context`. The queue is bound on the
 service header (`from queue("name")`); each `on message` handler takes the
@@ -148,6 +149,72 @@ A queue handler reaches the outside world through `given`, like any handler:
     Ack
   }
 ```
+
+## Process a batch
+
+When the work is cheaper done together (one statement for many rows, one call for many
+ids), take the whole batch with `on batch` instead of one message per call. The handler
+gets a list of `Queued` messages, each with its `message`, its `delivery` and a `handle`,
+and answers with a `BatchResult` naming the handles to retry:
+
+```bynk
+context billing
+
+consumes bynk.cloudflare { Queued, BatchResult }
+
+type Charge = {
+	id: String,
+	cents: Int,
+}
+
+fn refused(charge: Charge) -> Bool {
+	charge.cents <= 0
+}
+
+service charges from queue("charges") {
+	delivery {
+		batchSize: 50,
+		deadLetter: None,
+	}
+
+	on batch(items: List[Queued[Charge]]) -> Effect[BatchResult] by Producer {
+		BatchResult { retry: items.filter((i) => refused(i.message)).map((i) => i.handle) }
+	}
+}
+```
+
+Every message you do not name is acknowledged, so `BatchResult {}` acknowledges the whole
+batch. A batch holds from 1 to `batchSize` messages (10 unless the `delivery` section
+says otherwise). A message that cannot be decoded, or that a signed consumer refuses, is
+settled before your handler runs and is not in the list.
+
+### Retry only the failures
+
+Retry what failed, not the batch: name the handles of the messages that did not work, and the
+rest are done. A `Handle` is the only way to name a message, and you only get one from the `handle` of
+a `Queued` you were given, so you cannot retry a message that is not in this batch.
+
+If the handler faults instead (a call it makes fails and it stops), Bynk cannot tell which
+messages it had handled, so the whole batch is retried. Write what the handler does so that running it again is
+harmless, as for any retried work.
+
+### Do the done part once
+
+A batch that is retried is delivered again, and a redelivery can include messages that were already done:
+a handler that faulted partway, or a retry that raced a slow first attempt. If repeating a message's work is
+not safe, make that work idempotent by key with `Idempotency.claim`, as a
+[cron run](/book/guides/entry-points/cron/#run-once-per-scheduled-time) does. The compiler settles the claims
+a handler made when it exits, and a handler that returns normally holds them, so claim a message once its work
+is done, not before it: a claim taken first and held would make a retry of that message look like a duplicate and skip
+it. See [`claim`](/reference/bynk-capabilities/#claim-first-delivery-wins).
+
+### Choose `on message` or `on batch`
+
+A queue has one consumer, so choose per queue. Use `on message` when each message stands alone, its
+verdict (`Ack`, `Retry`, `RetryAfter`) is the point, or it needs its own back-off. Use `on batch` when one
+operation covers many messages, or the cost is in the call, not the message. A batch has no
+per-message delay (`RetryAfter` is `on message`'s), and a `by` sum, which hands each message its signer, is
+`on message`'s too.
 
 ## Test it
 

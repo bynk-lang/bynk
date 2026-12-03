@@ -3,8 +3,9 @@ title: Queue
 ---
 Queue handlers consume messages from a named queue. Like HTTP and cron
 handlers, they are declared in a `service` inside a `context`; the queue is
-bound on the service header (`from queue("name")`), and each handler is an
-`on message(…)`.
+bound on the service header (`from queue("name")`), and the handler is either an
+`on message(…)`, called once per message, or an `on batch(…)`, called once with the
+whole [batch](#batch-handler).
 
 ## Handler form
 
@@ -39,8 +40,9 @@ service <Name> from queue("<name>") {
 - **Placement:** only inside a `service`, never an `agent`
   (`bynk.parse.handler_in_agent`).
 
-No two queue handlers in a context may consume the same queue
-(`bynk.queue.duplicate_consumer`). The same holds across the project: Cloudflare
+A queue has one consumer: `on message` or `on batch`, never both. No two queue handlers
+in a context may consume the same queue (`bynk.queue.duplicate_consumer`), whichever
+form they take. The same holds across the project: Cloudflare
 accepts one consumer Worker per queue, so two contexts that consume one queue are
 refused too, whether or not they share a `[deploy.workers]` group. Any number of
 contexts may *send* to a queue; only the consumer is limited to one.
@@ -57,6 +59,17 @@ Each message is acknowledged or retried by the handler's `QueueResult` verdict:
 - `RetryAfter(reason, delay)` — **retry after a delay**: the same, but redelivered
   after `delay` (a `Duration`) instead, which overrides `retryDelay` for this one
   message.
+
+An `on batch` consumer takes the same entry with a batch route in place of the per-message
+call. Each message of the delivered batch is admitted (for a signed consumer) and decoded first, and one
+that is refused or does not decode is settled there and then, as for `on message`. The handler is then
+called once with the list of those that remain (and not at all when none does). Each message is settled from
+the `BatchResult`: `retry()` for one whose `handle` is named, `ack()` for the rest, or one `ackAll()` when
+nothing is retried and the consumer is unsigned. A handler that throws, or whose `retry` names a handle that
+is not from the batch (which a well-typed program cannot produce), is logged and reported as a fault and the
+batch is retried whole with `retryAll()`: a handle that was not recognised is never skipped, since
+skipping would acknowledge a message the handler asked to retry. A signed consumer's settle loop
+releases only the claims it had not settled when a fault interrupts it.
 
 `RetryAfter` is how a handler backs off. With the attempt count from a
 [`QueueDelivery`](#delivery-metadata), each retry can wait longer:
@@ -77,6 +90,68 @@ logical failure to drop a poison message, or `Retry` despite partial success.
 This is why queue handlers return `QueueResult` rather than `Result[(), E]`
 (the agency rule, ADR 0078), the same way an HTTP handler names its wire outcome
 with `HttpResult`.
+
+## Batch handler
+
+An `on batch` handler takes the whole decoded batch of a queue delivery in one call, so it can do
+one thing for many messages, such as write them in one statement, and name the few it wants to
+retry:
+
+```bynk
+context ingest
+
+consumes bynk.cloudflare { Queued, BatchResult }
+
+type PageView = {
+	path: String,
+	bot: Bool,
+}
+
+service rollup from queue("page-views") {
+	delivery {
+		batchSize: 50,
+		deadLetter: None,
+	}
+
+	on batch(items: List[Queued[PageView]]) -> Effect[BatchResult] by Producer {
+		BatchResult { retry: items.filter((i) => i.message.bot).map((i) => i.handle) }
+	}
+}
+```
+
+- **Parameter:** exactly one, `List[Queued[T]]`, where `T` is a type that can be decoded from the
+  queue body, as an `on message` message is. There is no separate `QueueDelivery` parameter: each element carries
+  its own. Anything else is `bynk.queue.bad_params`.
+- **Return type:** `Effect[BatchResult]` (`bynk.queue.return_not_batch_result`).
+- **The list:** it holds the messages that were decoded and admitted, in the order Cloudflare delivered
+  them, from 1 to the consumer's [`batchSize`](#delivery-policy) of them (10 unless `delivery { batchSize }`
+  says otherwise). A message that did not decode is settled before the handler runs, as
+  [Messages that cannot be decoded](#messages-that-cannot-be-decoded) says, and so is one a signed
+  consumer refuses, and neither is in the list. When none is left the handler is not called.
+- **`Queued[T]`:** a record of the `message` (the decoded body), the `delivery`
+  ([`QueueDelivery`](#delivery-metadata), the same as an `on message` handler's) and the `handle` that names this message.
+- **`BatchResult`:** a record whose one field, `retry: List[Handle]`, is the messages to retry.
+  **Every message not named is acknowledged**, so `BatchResult {}` acknowledges the whole batch and is the
+  default. A message named twice is retried once. A retry honours the consumer's `retryDelay`; there is no
+  per-message delay (`RetryAfter` is `on message`'s).
+- **`Handle`:** names one message of one batch. The only source of a `Handle` is the `handle` of an element the
+  handler was given: it cannot be written or built from an `Int` or a `String`, and it is not a wire value, so
+  it cannot be stored, sent in a message or event, or put in an `on call` signature or result
+  (`bynk.queue.handle_escapes`). It can be compared and kept in a `List`.
+- **A fault retries the whole batch.** A handler that throws, or that returns a handle that is not from its
+  batch, has the batch retried and the fault reported; nothing it already did is undone, so a handler that
+  writes should be safe to run again.
+- **One consumer:** `on batch` and `on message` on one queue are `bynk.queue.duplicate_consumer`.
+- **Where it is allowed:** only on a `from queue` service. On any other protocol it is `bynk.queue.batch_not_queue`, and on
+  a `from Events` subscriber `bynk.queue.batch_on_event_subscriber`: a subscriber is delivered one event at a
+  time and its delivery is idempotent per event, which a batch would not extend.
+- **Who may send:** the `by` clause admits per message, as for `on message`, and a refused message is
+  acknowledged and reported and is not in the list. A `by` sum hands each message the actor that signed it, which a
+  list cannot carry, so `on batch` takes one actor: `by Producer`, a refinement of it, or a lone `Foreign` actor
+  (`bynk.queue.batch_by_sum`).
+
+A test addresses the consumer with `svc.batch(messages)` and reads a `BatchOutcome`: see
+[Testing](/reference/testing/#cron-queue-system).
 
 ## Delivery policy
 
@@ -112,7 +187,7 @@ service outbox from queue("outbound-email") {
 ```
 
 Every key is optional, and an omitted key keeps Cloudflare's default (Bynk's
-`batchSize` default is 10).
+`batchSize` default is 10). For an `on batch` consumer it is the most messages in the one list the handler is called with, so it bounds the work of one call and the size of one retry.
 
 | Key | Type | Range | Cloudflare default | `wrangler.toml` |
 |---|---|---|---|---|

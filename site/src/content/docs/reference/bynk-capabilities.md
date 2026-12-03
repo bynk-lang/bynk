@@ -1156,6 +1156,19 @@ message starting at 1, and `sentAt: Instant`, when it was sent. It is a plain re
 `bynk.cloudflare` (`consumes bynk.cloudflare { QueueDelivery }`), not experimental. See
 [Queue](/reference/queue/#delivery-metadata).
 
+An `on batch` consumer takes its batch as `List[Queued[T]]` and answers with a `BatchResult`: all three are plain
+types of `bynk.cloudflare` (`consumes bynk.cloudflare { Queued, BatchResult }`), not experimental, beside
+`QueueDelivery`.
+
+- **`Queued[T]`** is `{ message: T, delivery: QueueDelivery, handle: Handle }`, one message of the batch.
+- **`Handle`** is opaque: it names one message of one batch, can only be had from a `Queued`'s `handle`, and is not a wire
+  value (`bynk.queue.handle_escapes`).
+- **`BatchResult`** is `{ retry: List[Handle] = [] }`. A message not named in `retry` is acknowledged, so
+  `BatchResult {}` acknowledges the batch.
+- **`BatchOutcome`** is `{ acked: List[Int], retried: List[Int], skipped: List[Int] }`, what a test's `svc.batch(…)` yields.
+
+See [Queue](/reference/queue/#batch-handler) and [Testing](/reference/testing/#cron-queue-system).
+
 ### Writing events: `Analytics`
 
 `Analytics` writes events to a Workers Analytics Engine dataset. Each dataset is

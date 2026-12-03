@@ -623,6 +623,21 @@ suite shop.inventory as system {
   retried, so the address yields `Undecodable`: `expect r is Undecodable`. It is a
   value of the test address only; it is not a `QueueResult` variant, a handler
   cannot return it, but a case can receive it, so a `match` of a `QueueResult` must name it or have a wildcard arm.
+- **`q.batch(messages)`** (or `q.batch(messages, deliveries)`, one `QueueDelivery` per message) addresses a consumer
+  that takes its whole batch (`on batch`). It yields a `BatchOutcome`: the positions in `messages` that were
+  `acked`, `retried` and `skipped`, each a `List[Int]`, together covering every position once. At `system` the
+  messages are serialised as the producer does and the Worker's real `queue` entry is called with a batch of
+  them, through a double that records each message's `ack()` or `retry()` and the batch's `ackAll()` or
+  `retryAll()`; the outcome is read as Cloudflare settles it: a message's own call beats the batch-wide one, and
+  the first call wins. So a handler that names no handle reads as every position `acked` (the entry `ackAll`s),
+  and a handler that faults reads as every position it was given `retried`. A body that does not decode, or a
+  message a signed consumer refuses (`by A`, as for `q.message`: an unsigned message, or a replay of a message an
+  earlier batch handled), is `skipped`: settled before the handler ran. A duplicate inside one batch is not a
+  replay: the first copy's id is still held, so the second is deferred and reads as `retried`. A
+  delivery list of another length than the messages fails the case
+  (`bynk.test.queue_address_mismatch` when both are literals, at run time otherwise). `consumes bynk.cloudflare
+  { BatchOutcome }` brings the result type into a `system` suite. At `unit` and `integration` the handler is
+  called in process with the same handles and the same reading of its result.
 - **The execution context is settled**: any detached effect the handler hands to
   `waitUntil` finishes before the address returns.
 - **State carries through the case.** Every address in a `system` case reaches

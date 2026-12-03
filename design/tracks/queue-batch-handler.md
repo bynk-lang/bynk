@@ -1,10 +1,11 @@
 # Queue batch handler: `on batch` for `from queue` consumers
 
-- **Status:** Settled (2 December 2026). The maintainer's ruling on
+- **Status:** Complete (3 December 2026). Settled on 2 December 2026: the maintainer's ruling on
   [#3882](https://github.com/bynk-lang/bynk/issues/3882) is given (§2), and the maintainer agreed all
-  eight leanings in §11 the same day (each is marked *Decided*). Spine: #3882 stands in until the
-  coordinator decides whether to open a dedicated one; slices are cut as sub-issues of it, and slice 0
-  is next.
+  eight leanings in §11 the same day (each is marked *Decided*). All eight slices of §10 have landed:
+  0 (#4843, the ADR), 1 (#4859, syntax and model), 2 (#4883, the checker), 3 (#4913, the emitter), 4
+  (#4923, the `unit` and `integration` test address), 5 (#4925, the `system` batch double), 6 (#4932,
+  the editor) and 7 (this slice, the docs close-out). The track doc is retired by its own PR.
 - **Theme:** language surface, v1. It completes the queue-consumer increments
   [#3877](https://github.com/bynk-lang/bynk/issues/3877) (`delivery { }`),
   [#3878](https://github.com/bynk-lang/bynk/issues/3878) (undecodable bodies) and

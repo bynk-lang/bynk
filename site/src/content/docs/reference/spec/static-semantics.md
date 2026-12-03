@@ -2192,7 +2192,11 @@ scheduled time) and at most one `CronSchedule` (the schedule that fired the run)
 (the `bynk.cron.*` codes); an `on message` handler MUST take exactly one `message`
 parameter (plus, #3880, at most one `QueueDelivery` of `bynk.cloudflare`, in either order, which receives
 the platform's attempt count and send time), a Cloudflare-valid queue name, and the same return shape (the `bynk.queue.*`
-codes). A `from queue` service MAY carry one `delivery { }` section (#3877), whose keys are the
+codes). An `on batch` handler (#3882) MUST take exactly one parameter of type `List[Queued[T]]` of `bynk.cloudflare`, `T` being
+decodable as an `on message` message is, and return `Effect[BatchResult]`; it is valid only on a `from queue` service
+(`bynk.queue.batch_not_queue`; on a `from Events` subscriber `bynk.queue.batch_on_event_subscriber`), may not share a queue
+with an `on message` (`bynk.queue.duplicate_consumer`), and takes no `by` sum (`bynk.queue.batch_by_sum`). A `Handle` is not a
+wire value (`bynk.queue.handle_escapes`). A `from queue` service MAY carry one `delivery { }` section (#3877), whose keys are the
 closed set `retries` (0 to 100), `retryDelay` (a `Duration` of whole seconds, at most 24 hours),
 `deadLetter` (a queue name, or `None`), `batchSize` (1 to 100), `batchWait` (a `Duration` of whole
 seconds, 0 to 60) and `concurrency` (1 to 250), each written once, with a literal or a constant

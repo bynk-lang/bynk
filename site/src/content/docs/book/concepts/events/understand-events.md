@@ -53,7 +53,9 @@ flowchart LR
 - **`from Events(E)`** is a service protocol — the seventh member of the closed
   protocol set alongside `call`/`http`/`cron`/`queue`/`websocket`/`email`. A service
   with this protocol has exactly one handler, `on event`, and is not called
-  directly; it runs whenever a matching event arrives.
+  directly; it runs whenever a matching event arrives. A subscriber is delivered
+  one event at a time, so it has no batch form: `on batch` is for a `from queue`
+  consumer (`bynk.queue.batch_on_event_subscriber`).
 
   ```bynk,fragment
   context commerce.notifications
