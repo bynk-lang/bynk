@@ -424,7 +424,17 @@ pub fn collection_count_condition_and_message(
             cmp(TsBinaryOp::StrictEq, &n.to_string()),
             format!("must have exactly {n} {noun}"),
         )),
-        _ => None,
+        PredKind::NonNegative
+        | PredKind::Positive
+        | PredKind::InRange(..)
+        | PredKind::InRangeF(..)
+        | PredKind::InRangeD(..)
+        | PredKind::InRangeDur(..)
+        | PredKind::AtLeast(_)
+        | PredKind::AtMost(_)
+        | PredKind::Matches(_)
+        | PredKind::IsoDate
+        | PredKind::Cron => None,
     }
 }
 
