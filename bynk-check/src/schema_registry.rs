@@ -1555,33 +1555,13 @@ pub fn reconcile_agents(
                                     }
                                 }
                                 None => {
-                                    let hint = unambiguous_rename(
-                                        &removed,
-                                        &added,
-                                        &rename.view,
-                                        &current,
-                                    );
-                                    let mut err = non_additive_state_error(
+                                    errors.push(non_additive_state_refusal(
                                         agent,
-                                        &key,
-                                        from,
-                                        &rename.view,
-                                        &removed,
-                                        &retyped,
-                                        &rekinded,
-                                        &hint,
-                                    );
-                                    if unrecorded {
-                                        err = err.with_note(
-                                            "this lock predates per-path shapes, so a change \
-                                             inside a stored value can't be judged field by \
-                                             field: build once with the definition the lock \
-                                             records, before this change, so the lock records \
-                                             which fields have defaults; a record field added \
-                                             with a default is then additive",
-                                        );
-                                    }
-                                    errors.push(err);
+                                        (&key, from),
+                                        (&rename.view, &current),
+                                        (&removed, &retyped, &rekinded, &added),
+                                        unrecorded,
+                                    ));
                                     stored_entry.clone()
                                 }
                             }
@@ -1947,6 +1927,112 @@ fn refinement_changed_warning(agent: &AgentDecl, field: &str) -> CompileError {
         "widening a refinement is safe; if this narrows it, migrate the stored data before \
          deploying",
     )
+}
+
+/// The refusal for an agent whose stored state changed in a way deployed data cannot be read
+/// through and which no `migrate` step carries: the message with its notes, and (#4983) the
+/// machine-readable `data`. `(key, version)` is the qualified agent and its locked version;
+/// `(stored, current)` the recorded and live shapes; `unrecorded` says the lock predates per-path
+/// shapes.
+fn non_additive_state_refusal(
+    agent: &AgentDecl,
+    (key, version): (&str, i64),
+    (stored, current): (&[StoreShape], &[StoreShape]),
+    (removed, retyped, rekinded, added): (&[String], &[String], &[String], &[String]),
+    unrecorded: bool,
+) -> CompileError {
+    let hint = unambiguous_rename(removed, added, stored, current);
+    let mut err = non_additive_state_error(
+        agent, key, version, stored, removed, retyped, rekinded, &hint,
+    );
+    if unrecorded {
+        err = err.with_note(
+            "this lock predates per-path shapes, so a change inside a stored value can't be \
+             judged field by field: build once with the definition the lock records, before \
+             this change, so the lock records which fields have defaults; a record field added \
+             with a default is then additive",
+        );
+    }
+    err.with_data(non_additive_state_data(
+        key,
+        version,
+        (stored, current),
+        (removed, retyped, rekinded),
+        &hint,
+    ))
+}
+
+/// #4983: the machine-readable form of [`non_additive_state_error`]'s refusal, for a client that
+/// would offer the cheaper fix (a `replaces` clause) or show what changed without parsing the
+/// message: the qualified agent, the locked version, each removed, retyped or re-kinded field with
+/// the old and new type or kind, and the rename hint as `{ from, to }` pairs (empty when the
+/// compiler infers none; `renameAmbiguous` says several removed and added fields share a shape).
+fn non_additive_state_data(
+    key: &str,
+    stored_version: i64,
+    (stored_fields, current): (&[StoreShape], &[StoreShape]),
+    (removed, retyped, rekinded): (&[String], &[String], &[String]),
+    hint: &RenameHint<'_>,
+) -> serde_json::Value {
+    let find =
+        |fields: &'_ [StoreShape], name: &str| fields.iter().find(|f| f.name == name).cloned();
+    // A retyped entry may carry the paths that broke after its name (`prefs (prefs.size added
+    // without a default)`); the name is what comes before.
+    let split = |entry: &str| match entry.split_once(" (") {
+        Some((name, rest)) => (
+            name.to_string(),
+            Some(rest.trim_end_matches(')').to_string()),
+        ),
+        None => (entry.to_string(), None),
+    };
+    let removed: Vec<serde_json::Value> = removed
+        .iter()
+        .map(|name| {
+            let old = find(stored_fields, name);
+            serde_json::json!({
+                "name": name,
+                "kind": old.as_ref().map(|f| f.kind.clone()),
+                "type": old.as_ref().map(|f| f.ty.clone()),
+            })
+        })
+        .collect();
+    let retyped: Vec<serde_json::Value> = retyped
+        .iter()
+        .map(|entry| {
+            let (name, detail) = split(entry);
+            let (old, new) = (find(stored_fields, &name), find(current, &name));
+            serde_json::json!({
+                "name": name,
+                "oldType": old.map(|f| f.ty),
+                "newType": new.map(|f| f.ty),
+                "detail": detail,
+            })
+        })
+        .collect();
+    let rekinded: Vec<serde_json::Value> = rekinded
+        .iter()
+        .map(|name| {
+            serde_json::json!({
+                "name": name,
+                "oldKind": find(stored_fields, name).map(|f| f.kind),
+                "newKind": find(current, name).map(|f| f.kind),
+            })
+        })
+        .collect();
+    let (hints, ambiguous) = match hint {
+        RenameHint::One(from, to) => (vec![serde_json::json!({ "from": from, "to": to })], false),
+        RenameHint::Ambiguous => (Vec::new(), true),
+        RenameHint::None => (Vec::new(), false),
+    };
+    serde_json::json!({
+        "agent": key,
+        "lockedVersion": stored_version,
+        "removed": removed,
+        "retyped": retyped,
+        "rekinded": rekinded,
+        "renameHints": hints,
+        "renameAmbiguous": ambiguous,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2756,5 +2842,92 @@ mod tests {
         let parsed = parse_or_diagnose(None, std::path::Path::new("/tmp"))
             .expect("no lock file yet is not corruption");
         assert!(parsed.get("anything.at_all").is_none());
+    }
+}
+
+/// #4983: the machine-readable form of the agent non-additive refusal.
+#[cfg(test)]
+mod non_additive_data_tests {
+    use super::*;
+
+    fn field(name: &str, kind: &str, ty: &str) -> StoreShape {
+        StoreShape {
+            name: name.to_string(),
+            kind: kind.to_string(),
+            ty: ty.to_string(),
+            refinement: ty.to_string(),
+            paths: Vec::new(),
+            renamed_from: Vec::new(),
+        }
+    }
+
+    fn names(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn the_data_carries_the_agent_the_version_and_each_kind_of_change() {
+        let stored = vec![
+            field("owner", "Cell", "String"),
+            field("count", "Cell", "Int"),
+            field("tags", "Set", "String"),
+        ];
+        let current = vec![
+            field("count", "Cell", "String"),
+            field("tags", "Cell", "String"),
+            field("ownerName", "Cell", "String"),
+        ];
+        let data = non_additive_state_data(
+            "shop.cart.Cart",
+            3,
+            (&stored, &current),
+            (&names(&["owner"]), &names(&["count"]), &names(&["tags"])),
+            &RenameHint::One("owner", "ownerName"),
+        );
+        assert_eq!(
+            data,
+            serde_json::json!({
+                "agent": "shop.cart.Cart",
+                "lockedVersion": 3,
+                "removed": [{ "name": "owner", "kind": "Cell", "type": "String" }],
+                "retyped": [
+                    { "name": "count", "oldType": "Int", "newType": "String", "detail": null }
+                ],
+                "rekinded": [{ "name": "tags", "oldKind": "Set", "newKind": "Cell" }],
+                "renameHints": [{ "from": "owner", "to": "ownerName" }],
+                "renameAmbiguous": false,
+            })
+        );
+    }
+
+    #[test]
+    fn a_retyped_entry_with_broken_paths_is_split_into_its_name_and_detail() {
+        let stored = vec![field("prefs", "Cell", "{}")];
+        let current = vec![field("prefs", "Cell", "{}")];
+        let data = non_additive_state_data(
+            "a.B",
+            1,
+            (&stored, &current),
+            (
+                &[],
+                &names(&["prefs (prefs.size added without a default)"]),
+                &[],
+            ),
+            &RenameHint::None,
+        );
+        assert_eq!(data["retyped"][0]["name"], "prefs");
+        assert_eq!(
+            data["retyped"][0]["detail"],
+            "prefs.size added without a default"
+        );
+    }
+
+    #[test]
+    fn an_ambiguous_or_absent_rename_hint_gives_no_pairs() {
+        for (hint, ambiguous) in [(RenameHint::Ambiguous, true), (RenameHint::None, false)] {
+            let data = non_additive_state_data("a.B", 1, (&[], &[]), (&[], &[], &[]), &hint);
+            assert_eq!(data["renameHints"], serde_json::json!([]));
+            assert_eq!(data["renameAmbiguous"], ambiguous);
+        }
     }
 }

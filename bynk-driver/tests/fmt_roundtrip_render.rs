@@ -28,6 +28,7 @@ fn roundtrip_error_renders_against_source_without_panicking() {
                 .to_string(),
         ],
         suggestions: Vec::new(),
+        data: None,
     };
     let rendered = render_errors(std::slice::from_ref(&err), "commons x {}", "<test>");
     assert!(

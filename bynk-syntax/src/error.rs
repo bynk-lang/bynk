@@ -21,6 +21,11 @@ pub struct CompileError {
     /// site — the only place the exact spans and replacement are known.
     /// Consumed by the LSP (`codeAction`) and, later, a CLI `--fix`.
     pub suggestions: Vec<Suggestion>,
+    /// #4983: machine-readable detail a client can act on without parsing the message, for the
+    /// diagnostics that carry some. The LSP puts it in `Diagnostic.data`. `None` for the rest. Boxed: a
+    /// `serde_json::Value` inline would take `CompileError` past the large-error threshold in
+    /// `clippy.toml`.
+    pub data: Option<Box<serde_json::Value>>,
 }
 
 /// Which file one of a [`CompileError`]'s secondary labels lies in, for
@@ -114,7 +119,14 @@ impl CompileError {
             labels: Vec::new(),
             notes: Vec::new(),
             suggestions: Vec::new(),
+            data: None,
         }
+    }
+
+    /// Attach machine-readable detail (see [`Self::data`]).
+    pub fn with_data(mut self, data: serde_json::Value) -> Self {
+        self.data = Some(Box::new(data));
+        self
     }
 
     /// Shift every span in this diagnostic — the primary span, secondary
