@@ -1,0 +1,10 @@
+suite app.age
+
+uses bynk.validation
+
+case "the validation rule can be named" {
+	match age(-1) {
+		Err(e) => expect e.rule == AtLeast(IntBound(0)),
+		Ok(_) => expect false,
+	}
+}

@@ -2595,11 +2595,13 @@ fn conflicts_with_first_party_pin(
     true
 }
 
-/// #3984/#4348: the `uses` map a suite's view sees: each target's own, plus the test-only commons
-/// the `suites` (indices into `parsed`) `uses`, so those names reach them as they reach the
-/// target's own commons. Only the test pass reads it, so no deployable module imports a
-/// test-only commons. Checking passes one suite at a time, so a test-only commons is in scope only
-/// where it is `uses`d; the emitted test module passes every suite.
+/// #3984/#4348/#4940: the `uses` map a suite's view sees: each target's own, plus the test-only
+/// commons and the first-party units (`bynk.decode`, `bynk.ordering`, …) the `suites` (indices into
+/// `parsed`) `uses`, so those names reach them as they reach the target's own commons. A first-party
+/// unit carries a prelude type (`DecodeErrorKind`, `Ordering`, `ValidationRule`), so a suite's own
+/// `uses bynk.decode` names `Malformed` whether or not the target uses it. Only the test pass reads
+/// it, so no deployable module imports a test-only commons. Checking passes one suite at a time, so
+/// such a unit is in scope only where it is `uses`d; the emitted test module passes every suite.
 pub fn unit_uses_with_suite_uses(
     unit_uses: &HashMap<String, Vec<String>>,
     parsed: &[ParsedFile],
@@ -2618,7 +2620,7 @@ pub fn unit_uses_with_suite_uses(
             continue;
         };
         for u in t.uses.iter().map(|u| u.target.joined()) {
-            if test_only.contains(&u) {
+            if test_only.contains(&u) || crate::symbols::is_first_party_name(&u) {
                 let entry = out.entry(t.target.joined()).or_default();
                 if !entry.contains(&u) {
                     entry.push(u);
@@ -9509,5 +9511,70 @@ mod cross_caps_first_party_tests {
         flattened.insert("Ledger".to_string(), "bank".to_string());
         let got = provider_cross_caps(&table, "shop", &[], &HashMap::new(), &flattened);
         assert_eq!(got.keys().collect::<Vec<_>>(), ["Ledger"]);
+    }
+}
+
+#[cfg(test)]
+mod suite_uses_tests {
+    use super::{ParsedFile, UnitKind, unit_uses_with_suite_uses};
+    use bynk_syntax::{lexer, parser};
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+
+    fn file(src: &str, kind: UnitKind) -> ParsedFile {
+        let toks = lexer::tokenize(src).expect("lexes");
+        let (unit, _) =
+            parser::parse_unit_with_warnings_from(&toks, src, &mut { 0 }).expect("parses");
+        ParsedFile::synthetic(
+            PathBuf::from("t.bynk"),
+            PathBuf::from("t.bynk"),
+            src.to_string(),
+            unit,
+            kind,
+        )
+    }
+
+    fn forwarded(suite: &str) -> Vec<String> {
+        let parsed = vec![
+            file(
+                "context app.web\n\nfn f() -> Int { 1 }\n",
+                UnitKind::Context,
+            ),
+            file(suite, UnitKind::Test),
+        ];
+        let base = HashMap::from([("app.web".to_string(), vec!["app.core".to_string()])]);
+        unit_uses_with_suite_uses(&base, &parsed, &[1])
+            .remove("app.web")
+            .unwrap_or_default()
+    }
+
+    // #4940: a suite's own `uses` of a first-party unit joins its target's view, after the
+    // target's own and without repeating one the target already has.
+    #[test]
+    fn a_suites_first_party_use_joins_its_targets_view() {
+        let got = forwarded("suite app.web\n\nuses bynk.decode\nuses bynk.ordering\n");
+        assert_eq!(got, ["app.core", "bynk.decode", "bynk.ordering"]);
+    }
+
+    #[test]
+    fn a_first_party_use_the_target_already_has_is_not_repeated() {
+        let parsed = vec![
+            file(
+                "context app.web\n\nfn f() -> Int { 1 }\n",
+                UnitKind::Context,
+            ),
+            file("suite app.web\n\nuses bynk.decode\n", UnitKind::Test),
+        ];
+        let base = HashMap::from([("app.web".to_string(), vec!["bynk.decode".to_string()])]);
+        let got = unit_uses_with_suite_uses(&base, &parsed, &[1]);
+        assert_eq!(got["app.web"], ["bynk.decode"]);
+    }
+
+    // A suite that does not `uses` the unit does not get it, and a user commons it `uses` is
+    // still not forwarded (that is a separate decision, #4940).
+    #[test]
+    fn a_suite_without_the_use_gets_nothing_extra() {
+        assert_eq!(forwarded("suite app.web\n\nuses app.other\n"), ["app.core"]);
+        assert_eq!(forwarded("suite app.web\n"), ["app.core"]);
     }
 }
