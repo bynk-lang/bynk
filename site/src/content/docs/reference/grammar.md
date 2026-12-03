@@ -578,11 +578,6 @@ type Quantity = Int where InRange(1, 100)
 A `List`, `Set` or `Map` narrowed by a length refinement, e.g. `List[Line]
 where MaxLength(100)`. The checker requires the `where`.
 
-**Example.**
-```bynk
-type Lines = List[String] where MaxLength(100)
-```
-
 ### record_type {#rule-record_type}
 
 {{#grammar record_type}}
