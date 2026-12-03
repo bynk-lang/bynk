@@ -2698,3 +2698,44 @@ imposed; entries keep the order they were retired in.
 
   This track's doc, `design/tracks/web-presence.md`, is removed. Code comments that say "web presence
   slice N" refer to the slices above.
+
+- **`queue-batch-handler.md`** — `on batch` for `from queue` consumers
+  ([#3882](https://github.com/bynk-lang/bynk/issues/3882)): a queue consumer takes its whole decoded
+  batch in one call and names the messages to retry. Settled 2 December 2026 on the maintainer's ruling
+  (v1, `from queue` consumers only, handle-keyed `BatchResult { retry }`), with all eight open questions
+  decided as leaned; eight slices shipped on 2–3 December 2026. **Slice 0**: the ADR
+  ([#4843](https://github.com/bynk-lang/bynk/pull/4843)). **Slice 1**: `HandlerKind::Batch` in the
+  syntax, the model, `bynk-fmt` and `tree-sitter-bynk`, and `Queued[T]`, the opaque `Handle` and
+  `BatchResult` in `bynk.cloudflare` ([#4859](https://github.com/bynk-lang/bynk/pull/4859)). **Slice 2**:
+  the checker — handler shape, one consumer per queue, refusal on an event subscriber and on any other
+  protocol, `Handle` containment (`bynk.queue.handle_escapes`), and `bynk.queue.batch_by_sum`
+  ([#4883](https://github.com/bynk-lang/bynk/pull/4883)). **Slice 3**: the batch route of the generated
+  `queue` entry for single-context and Worker-group output — per-message admission and decode first, one
+  handler call over the list, `retry()`/`ack()` from `BatchResult`, `retryAll()` and a fault report on a
+  throw or an invalid handle, `ackAll()` only when nothing is retried and the consumer is unsigned, a
+  signed consumer releasing only the claims it had not settled — with the build refusing `on batch`
+  until it landed (`bynk.queue.batch_unavailable`, removed in the same slice)
+  ([#4913](https://github.com/bynk-lang/bynk/pull/4913)). **Slice 4**: `svc.batch(messages[, deliveries])`
+  and `BatchOutcome` at `unit` and `integration`, and `bynk.test.queue_address_mismatch`
+  ([#4923](https://github.com/bynk-lang/bynk/pull/4923)). **Slice 5**: the `system` tier's batch double,
+  which reads the outcome off the real `queue` entry under Cloudflare's precedence, and
+  `bynk.test.queue_type_shadowed` ([#4925](https://github.com/bynk-lang/bynk/pull/4925)). **Slice 6**: the
+  editor — hover, completion, the `batch` keyword token and signature help — and the `HandlerKind` coverage
+  test ([#4932](https://github.com/bynk-lang/bynk/pull/4932)). **Slice 7**: the docs
+  ([#4934](https://github.com/bynk-lang/bynk/pull/4934)). The decisions are in the ADR
+  (`design/pending/queue-batch-handler-adr.md`, numbered when the stamp runs), the queue reference's
+  "Batch handler" section and the spec's static-semantics and emission chapters.
+
+  **Settled by the build, not the doc.** A duplicate inside one batch is *deferred* (an `in_flight` retry,
+  as for `on message`), not refused as a replay: only a message replayed from an earlier batch is
+  `skipped`. A suite cannot name a `BatchOutcome` or `QueueDelivery` of its own beside the prelude's, since
+  types are known by their declared name. Slice 5's behaviour for a worker group's output is covered by an
+  integration test rather than a positive golden, because a group fixture trips the single-Worker corpus
+  checks.
+
+  **Named follow-ons.** A per-message `RetryAfter` or delay in `BatchResult` (the ruling's Q3/Q4: not in v1).
+  `on batch` for a `from Events` subscriber (refused: its delivery is idempotent per event). A `by` sum on
+  `on batch` (refused: a list carries no signer per message). Typed completion inside a case, which has no
+  recorded expression types, so `r.` on a `BatchOutcome` is read lexically from its binding.
+
+  This track's doc, `design/tracks/queue-batch-handler.md`, is removed.
