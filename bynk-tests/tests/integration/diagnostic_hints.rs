@@ -329,3 +329,67 @@ fn a_seam_named_after_a_capability_parameter_says_what_to_name() {
         );
     }
 }
+
+/// #4996: five hints that named a form which did not compile, or left out the one fact needed.
+/// Each negative fixture pins the message; the notes are pinned here, and each form a note names
+/// is the body of the positive fixture of the same name, which compiles.
+#[test]
+fn the_five_hints_name_forms_that_compile() {
+    for (fixture, code, wants) in [
+        (
+            "4996_bare_if_effect",
+            "bynk.parse.bare_expression_statement",
+            &[
+                "for a pure value, bind it: `let _ = if verbose { …`",
+                "`let _ <- if c { … } else { Effect.pure(()) }`, or end the block with the `if`",
+            ][..],
+        ),
+        (
+            "4996_unknown_name_agent_key",
+            "bynk.resolve.unknown_name",
+            &[
+                "declared in this unit are in scope",
+                "`id` is this agent's `key`: read it as `self.id`",
+            ][..],
+        ),
+        (
+            "4996_service_route_params",
+            "bynk.test.service_unknown_route",
+            &["`api.GET(\"/polls/:id\", <id>, …)`"][..],
+        ),
+        (
+            "4996_suite_consumes",
+            "bynk.consumes.unit_not_consumed",
+            &["Add `consumes pay` to this file, inside the braces after the `suite` header."][..],
+        ),
+        (
+            "4996_none_in_lambda",
+            "bynk.types.cannot_infer_option_type_param",
+            &[
+                "`let none: Option[T] = None` on its own line",
+                "tracked in #4991",
+            ][..],
+        ),
+    ] {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/negative")
+            .join(fixture);
+        let target = bynk_driver::project::BuildTarget::Bundle;
+        let Err(failure) = super::e2e::compile_fixture(&dir, target) else {
+            panic!("{fixture}: expected a compile failure");
+        };
+        let e = failure
+            .errors
+            .iter()
+            .map(|a| &a.error)
+            .find(|e| e.category == code)
+            .unwrap_or_else(|| panic!("{fixture}: a `{code}` error"));
+        for want in wants {
+            assert!(
+                e.notes.iter().any(|n| n.contains(want)),
+                "{fixture}: a note should say {want}: {:?}",
+                e.notes
+            );
+        }
+    }
+}

@@ -90,8 +90,11 @@ exception is a `Result`: `do e` on an `Effect[Result[_, _]]` is refused
 (`bynk.effect.do_discards_result`), so an `Err` is never dropped by accident.
 Bind it and handle the error, or write `let _ <- e` to discard it deliberately.
 `let _ = e` (no arrow) is still an error: an effect must be awaited. A one-armed conditional effect drops its `else` the same
-way — `if verbose { do Logger.info(msg) }` needs no `else Effect.pure(())`, since
-a missing `else` on a unit branch defaults to "do nothing".
+way when the `if` is the block's last expression — `if verbose { do Logger.info(msg) }`
+needs no `else Effect.pure(())`, since a missing `else` on a unit branch defaults to
+"do nothing". Earlier in a block, an `if` is a bare statement and is refused
+(`bynk.parse.bare_expression_statement`): bind it with
+`let _ <- if verbose { Logger.info(msg) } else { Effect.pure(()) }`, or move it to the end.
 
 ## `provides`: an implementation
 

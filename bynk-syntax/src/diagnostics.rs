@@ -1401,7 +1401,7 @@ pub const EXPLANATIONS: &[Explain] = &[
     },
     Explain {
         code: "bynk.consumes.unit_not_consumed",
-        blurb: "Imports are per file. A call to another unit's service (`pay.charge(…)`, or through the alias of `consumes pay as P`) is in scope only in a file that itself `consumes` that unit, in any form, even when another file of the same context does. A call from a file that does not is an error; `bynk check --fix=bynk.consumes.unit_not_consumed` adds `consumes <unit>` to this file. The unit's wiring and deploy order still follow the union of its files' `consumes`.",
+        blurb: "Imports are per file. A call to another unit's service (`pay.charge(…)`, or through the alias of `consumes pay as P`) is in scope only in a file that itself `consumes` that unit, in any form, even when another file of the same context does. A call from a file that does not is an error; `bynk check --fix=bynk.consumes.unit_not_consumed` adds `consumes <unit>` to this file. In a test file the clause goes after the `suite` header, inside the braces of a braced suite, not as the file's first line. The unit's wiring and deploy order still follow the union of its files' `consumes`.",
         example: "// shop/checkout.bynk\nconsumes pay\n\nservice checkout {\n    on call() -> Effect[Int] by Caller {\n        pay.charge(1)\n    }\n}\n\n// shop/refund.bynk, another file of the same context\nservice refund {\n    on call() -> Effect[Int] by Caller {\n        pay.charge(2)   // ✗ this file does not consume `pay`\n    }\n}\n\nconsumes pay            // ✓ each file consumes what it names",
     },
     Explain {
@@ -3850,8 +3850,12 @@ agent Cart {
                 value, or `let _ <- expr` when it is an effect to run and await (a call \
                 through a capability or an agent, or a cell's `.update`). The parser \
                 cannot see types, so it picks the `<-` form for a call that looks like an \
-                effect and the `=` form otherwise, and its note names the other. The fix \
-                is machine-applicable, so `bynk check --fix` applies it.",
+                effect and the `=` form otherwise, and its note names the other. An `if` \
+                or `match` is the case it cannot settle: `let _ = if …` discards an \
+                effect without running it, so for one that holds an effect write \
+                `let _ <- if c { … } else { Effect.pure(()) }`, or end the block with it. \
+                The `<-` fix is machine-applicable; the `=` fix is a guess, so \
+                `bynk check --fix` applies only the first.",
         example: "on call bump() -> Effect[Result[Int, String]] {\n    \
                     count.update((c) => c + 1)            // ✗ an expression standing alone\n    \
                     Ok(count)\n}\n\n\
@@ -5218,7 +5222,8 @@ agent Cart {
                 a `fn`, a type, or a member brought in through `uses`/`consumes`. \
                 An unknown name is typically a typo, a missing declaration, or a \
                 reference to something defined in a module that has not been \
-                brought into scope.",
+                brought into scope. In an agent's handler the agent's `key` is not a \
+                bare name: read it as `self.<key>`.",
         example: "let greeting = \"hi\"\n\
                   greetng          // ✗ no name `greetng` in scope\n\
                   greeting         // ✓ the bound name",
@@ -6288,7 +6293,9 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
                 declares, `\"/items\"`, not a concrete URL, and a cron or queue \
                 service by its own address. A path that no route in the service \
                 declares, for any method, is refused. To test the `405` for a \
-                wrong method, use a declared path with a method it lacks.",
+                wrong method, use a declared path with a method it lacks. A route \
+                with path parameters (`\"/items/:id\"`) is addressed by its pattern, with \
+                the values passed as arguments: `api.GET(\"/items/:id\", \"7\")`.",
         example: "// demo/api.bynk\n\
                   service api from http { … }\n\
                   \n\
@@ -6568,7 +6575,7 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
     },
     Explain {
         code: "bynk.types.cannot_infer_option_type_param",
-        blurb: "`None` carries no value, so its `Option[T]` takes `T` from where it is used: an annotation, a parameter, or the function's return type. A `let` of a bare `None` has none, and the compiler will not guess, because `T` becomes part of everything the binding touches. Annotate it, as in `let missing: Option[Int] = None`, or use `None` where an `Option` is expected.",
+        blurb: "`None` carries no value, so its `Option[T]` takes `T` from where it is used: an annotation, a parameter, or the function's return type. A `let` of a bare `None` has none, and the compiler will not guess, because `T` becomes part of everything the binding touches. Annotate it, as in `let missing: Option[Int] = None`, or use `None` where an `Option` is expected. Inside a lambda, make the body a block and put the annotated `let` on its own line before the expression that uses it (an inline form is tracked in #4991).",
         example: "fn run() -> Int {\n    let missing = None    // ✗ an `Option` of what?\n    1\n}\n\nfn run() -> Int {\n    let missing: Option[Int] = None    // ✓\n    1\n}",
     },
     Explain {

@@ -1,5 +1,5 @@
 {
-  "blurb": "A case addresses an http route by the pattern its handler declares, `\"/items\"`, not a concrete URL, and a cron or queue service by its own address. A path that no route in the service declares, for any method, is refused. To test the `405` for a wrong method, use a declared path with a method it lacks.",
+  "blurb": "A case addresses an http route by the pattern its handler declares, `\"/items\"`, not a concrete URL, and a cron or queue service by its own address. A path that no route in the service declares, for any method, is refused. To test the `405` for a wrong method, use a declared path with a method it lacks. A route with path parameters (`\"/items/:id\"`) is addressed by its pattern, with the values passed as arguments: `api.GET(\"/items/:id\", \"7\")`.",
   "category": "Tests",
   "categoryAnchor": "tests",
   "code": "bynk.test.service_unknown_route",

@@ -1,0 +1,7 @@
+suite demo.api {
+  // #4996: a path with `:params` is addressed by its pattern, not by a concrete path.
+  case "a concrete path" {
+    let r <- api.GET("/polls/nope") by Visitor
+    expect r is Ok(_)
+  }
+}

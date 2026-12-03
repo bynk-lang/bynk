@@ -1,0 +1,5 @@
+[project]
+name = "4996-unknown-name-agent-key"
+version = "0.1.0"
+[paths]
+include = ["src", "tests"]

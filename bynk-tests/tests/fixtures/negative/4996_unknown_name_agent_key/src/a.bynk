@@ -1,0 +1,10 @@
+context a
+
+// #4996: an agent's `key` is read as `self.<key>` in its handlers, not as a bare name.
+agent Box {
+  key id: String
+  store n: Cell[Int] = 0
+  on call name() -> Effect[String] {
+    id
+  }
+}

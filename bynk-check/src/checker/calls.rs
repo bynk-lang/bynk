@@ -4890,17 +4890,52 @@ fn check_test_service_address(
                 let unit = ctx.tys.intern(Ty::Unit);
                 return Some(effect_of(ctx.tys.intern(Ty::HttpOutcome(unit)), ctx));
             }
-            ctx.errors.push(
-                CompileError::new(
-                    "bynk.test.service_unknown_route",
-                    method.span,
-                    format!(
-                        "`{}` declares no route at `\"{}\"` (no handler for any method)",
-                        id.name, path
-                    ),
-                )
-                .with_note("the path must match a declared route; drive a wrong method against an existing path to test the `405` fall-through"),
-            );
+            let mut err = CompileError::new(
+                "bynk.test.service_unknown_route",
+                method.span,
+                format!(
+                    "`{}` declares no route at `\"{}\"` (no handler for any method)",
+                    id.name, path
+                ),
+            )
+            .with_note("the path must match a declared route; drive a wrong method against an existing path to test the `405` fall-through");
+            // #4996: a path with `:params` is addressed by its pattern, the values passed
+            // as arguments. Name the declared pattern this path has the shape of.
+            let shaped = |pattern: &str| {
+                let given: Vec<&str> = path.split('/').collect();
+                let declared: Vec<&str> = pattern.split('/').collect();
+                declared.len() == given.len()
+                    && declared.iter().any(|s| s.starts_with(':'))
+                    && declared
+                        .iter()
+                        .zip(&given)
+                        .all(|(d, g)| d.starts_with(':') || d == g)
+            };
+            let pattern = sig
+                .handlers
+                .iter()
+                .filter_map(|h| match &h.kind {
+                    HandlerKind::Http { method: m, path: p } if shaped(p) => {
+                        Some((m.as_str() != method.name, p.clone()))
+                    }
+                    _ => None,
+                })
+                .min();
+            if let Some((_, pattern)) = pattern {
+                let params: Vec<String> = pattern
+                    .split('/')
+                    .filter_map(|s| s.strip_prefix(':'))
+                    .map(|p| format!("<{p}>"))
+                    .collect();
+                err = err.with_note(format!(
+                    "`\"{pattern}\"` is declared with path parameters: address it by that pattern \
+                     and pass the values as arguments, `{}.{}(\"{pattern}\", {}, …)`",
+                    id.name,
+                    method.name,
+                    params.join(", ")
+                ));
+            }
+            ctx.errors.push(err);
             for a in args {
                 let _ = type_of(a, None, ctx);
             }
