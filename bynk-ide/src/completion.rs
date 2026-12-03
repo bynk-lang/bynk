@@ -244,7 +244,7 @@ fn complete_base(
                 })
                 .collect();
         }
-        return capabilities_of_unit(&unit, doc_text, &split())
+        let mut items: Vec<Completion> = capabilities_of_unit(&unit, doc_text, &split())
             .into_iter()
             .map(|c| {
                 let detail = format!(
@@ -254,6 +254,19 @@ fn complete_base(
                 Completion::item(c, CompletionKind::Capability, Some(detail))
             })
             .collect();
+        // Queue-batch-handler track (#3882): the types the unit exports beside its capabilities
+        // (`Queued`, `BatchResult`, `Handle`, `BatchOutcome`, `QueueDelivery`), which a context
+        // consumes by name as well.
+        for t in exported_types_of_unit(&unit, doc_text, &split()) {
+            if !items.iter().any(|i| i.label == t) {
+                let detail = format!(
+                    "type exported by `{unit}`{}",
+                    stability_suffix(experimental(&format!("{unit}.{t}")))
+                );
+                items.push(Completion::item(t, CompletionKind::Type, Some(detail)));
+            }
+        }
+        return items;
     }
     // 1b. #4045: inside `uses U { … <cursor>` — the public names U declares. After `X as`
     //     the next word is the alias, a name of the user's own: nothing to suggest.
@@ -307,6 +320,16 @@ fn complete_base(
     // 3d. #3947: `<int>.<cursor>` — the `Duration` units that agree with the number.
     if let Some(units) = crate::duration_completion::duration_unit_candidates(line_prefix) {
         return units;
+    }
+    // 3e. Queue-batch-handler track (#3882): `svc.<cursor>` on a queue consumer — its test
+    //     address, `batch` or `message` by the handler kind.
+    if let Some(items) = crate::queue_batch::address_candidates(line_prefix, doc_text, files) {
+        return items;
+    }
+    // 3e'. `r.<cursor>` on the result of `let r <- svc.batch(…)` — its `BatchOutcome` fields.
+    if let Some(items) = crate::queue_batch::outcome_member_candidates(line_prefix, doc_text, files)
+    {
+        return items;
     }
     // 4. `UpperIdent.<cursor>` — name-receiver members: sum variants, refined/
     //    opaque `of`/`unsafe`, capability ops, or built-in type statics.
@@ -2190,6 +2213,11 @@ fn is_producer_refinement_where(line_prefix: &str) -> bool {
 fn is_sender_refinement_where(line_prefix: &str) -> bool {
     let t = line_prefix.trim_start();
     t.starts_with("actor ") && t.contains("= Sender where")
+}
+
+/// Whether `line` ends where a handler kind is typed: after `on`.
+pub fn is_handler_kind_position(line: &str) -> bool {
+    after_clause_keyword(line, "on")
 }
 
 /// v0.124 (slice 3): the cursor is completing the argument to a leading clause

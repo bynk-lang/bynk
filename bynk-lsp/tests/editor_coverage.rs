@@ -162,3 +162,42 @@ fn every_contextual_keyword_has_a_hover_path() {
         );
     }
 }
+
+/// Queue-batch-handler track (#3882, slice 6): the handler kinds are covered one by one, so a new
+/// kind cannot land without its editor surface being decided. `batch` is a contextual word (lexed
+/// as an identifier, like `message`), so it is held here, not in the keyword tests above: it has a
+/// hover, a `keyword` semantic token and a completion after `on` in a queue service, and it is not
+/// offered where no queue consumer can take it.
+#[test]
+fn every_handler_kind_has_its_editor_surface_decided() {
+    use bynk_syntax::ast::HandlerKind;
+
+    /// The word after `on`, for the kinds that are a contextual word; `None` for the kinds
+    /// whose header the wire-contract and sequence hovers answer (`handler_kind_snapshots.rs`).
+    fn contextual_word(kind: &HandlerKind) -> Option<&'static str> {
+        match kind {
+            HandlerKind::Batch => Some("batch"),
+            HandlerKind::Call
+            | HandlerKind::Http { .. }
+            | HandlerKind::Cron { .. }
+            | HandlerKind::Message
+            | HandlerKind::Open
+            | HandlerKind::Close
+            | HandlerKind::Event
+            | HandlerKind::Rejected => None,
+        }
+    }
+    assert_eq!(contextual_word(&HandlerKind::Batch), Some("batch"));
+
+    let src = "context ops.jobs\n\nconsumes bynk.cloudflare { Queued, BatchResult }\n\nservice sweep from queue(\"jobs\") {\n  on batch(items: List[Queued[String]]) -> Effect[BatchResult] by Producer {\n    BatchResult {}\n  }\n}\n\nservice fresh from queue(\"fresh\") {\n  on \n}\n\nservice web from http {\n  on \n}\n";
+    let word = src.find("batch(items").unwrap() + 1;
+    assert!(
+        bynk_ide::queue_batch::describe_batch_at(src, word, None).is_some(),
+        "batch: no hover path"
+    );
+    assert_eq!(bynk_ide::queue_batch::batch_keyword_spans(src).len(), 1);
+    let fresh = src.find("queue(\"fresh\") {\n  on ").unwrap() + "queue(\"fresh\") {\n  on ".len();
+    assert!(bynk_ide::queue_batch::offers_batch_handler(src, fresh));
+    let web = src.find("from http {\n  on ").unwrap() + "from http {\n  on ".len();
+    assert!(!bynk_ide::queue_batch::offers_batch_handler(src, web));
+}

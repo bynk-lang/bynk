@@ -375,24 +375,8 @@ pub fn hover_content(input: &HoverInput<'_>) -> Option<String> {
         //    symbol, so this rung is provably unable to shadow rung 1's
         //    resolution of, say, a param's *type* name (`client: ClientId`),
         //    which always sits past that boundary. See `header_handler_at`.
-        if let Some(text) = a.snapshots.get(a.rel)
-            && let Some((service_name, handler)) = header_handler_at(text, a.offset)
-            && let Some((unit, _)) = crate::symbols::own_declaration_name(text)
-            && let Some(info) = a.boundary_info.get(&unit)
-        {
-            let expr_types = a.expr_types.get(a.rel).map(|v| v.as_slice()).unwrap_or(&[]);
-            if let Some(model) = crate::wire_contract::wire_contract_for_service(
-                &unit,
-                text,
-                &service_name,
-                &handler,
-                info,
-                expr_types,
-                tys,
-                a.context_count,
-            ) {
-                return Some(with_cron_schedule(text, a.offset, &model));
-            }
+        if let Some(content) = handler_header_hover(a, tys) {
+            return Some(content);
         }
         // 4b. #2460: the cursor inside a doc-comment `[Name]` link previews
         //     its target — `describe_symbol` of the resolved key, exactly as
@@ -451,6 +435,11 @@ pub fn hover_content(input: &HoverInput<'_>) -> Option<String> {
     }
     // 5a. #2137, #3877: the contextual `advance`, and the queue `delivery` section.
     if let Some(content) = crate::symbols::describe_contextual_word_at(text, span.start) {
+        return Some(content);
+    }
+    // 5a. Queue-batch-handler track (#3882): the `on batch` surface: `batch`, `retry`, an
+    //    element's fields, a test's `svc.batch` and its outcome's fields.
+    if let Some(content) = crate::queue_batch::describe_batch_at(text, span.start, input.files) {
         return Some(content);
     }
     // 5a. #3191: the contextual `by` of an actor clause (an ordinary `by` name
@@ -621,6 +610,31 @@ fn describe_cron_predicate(name: &str, before: &str) -> Option<String> {
          `Json.decode` and the HTTP boundary."
             .to_string()
     })
+}
+
+/// #855 rung 4 of [`hover_content`]: the hover of a handler's header, its wire contract.
+/// Queue-batch-handler track (#3882): a batch handler's request is not its one parameter, so its
+/// header reads as the handler form, not a wire contract.
+fn handler_header_hover(a: &HoverAnalysis<'_>, tys: &Types) -> Option<String> {
+    let text = a.snapshots.get(a.rel)?;
+    let (service_name, handler) = header_handler_at(text, a.offset)?;
+    let (unit, _) = crate::symbols::own_declaration_name(text)?;
+    let info = a.boundary_info.get(&unit)?;
+    if matches!(handler.kind, bynk_syntax::ast::HandlerKind::Batch) {
+        return Some(crate::queue_batch::BATCH_HANDLER_DOC.to_string());
+    }
+    let expr_types = a.expr_types.get(a.rel).map(|v| v.as_slice()).unwrap_or(&[]);
+    let model = crate::wire_contract::wire_contract_for_service(
+        &unit,
+        text,
+        &service_name,
+        &handler,
+        info,
+        expr_types,
+        tys,
+        a.context_count,
+    )?;
+    Some(with_cron_schedule(text, a.offset, &model))
 }
 
 /// #3873: on a cron handler's header, with the cursor inside the schedule's

@@ -2737,6 +2737,12 @@ impl Backend {
                 .into_iter()
                 .map(|s| (s, crate::semantic_tokens::TOK_KEYWORD)),
         );
+        // Queue-batch-handler track (#3882): the `batch` of an `on batch` handler, as `keyword`.
+        dt.extend(
+            bynk_ide::queue_batch::batch_keyword_spans(text)
+                .into_iter()
+                .map(|s| (s, crate::semantic_tokens::TOK_KEYWORD)),
+        );
         // #3975: each `@name` / `@discriminator` wire-name annotation, as `decorator`.
         dt.extend(
             bynk_ide::wire_names::wire_annotation_token_spans(text)
@@ -4416,6 +4422,15 @@ impl LanguageServer for Backend {
         // #3885: inside a `fallback { }` block, the `forward` key; at a service-body item
         // start, the `fallback` section keyword.
         items.extend(fallback_completions(&text, offset, &line_prefix));
+        // Queue-batch-handler track (#3882): `batch` after `on`, in a queue service with no
+        // `on message`.
+        if completion::is_handler_kind_position(&line_prefix)
+            && bynk_ide::queue_batch::offers_batch_handler(&text, offset)
+        {
+            items.push(to_completion_item(
+                bynk_ide::queue_batch::batch_handler_candidate(),
+            ));
+        }
         // #3793: `replaces` after a field's type.
         items.extend(field_rename_completions(&line_prefix));
         // #3975: `@name` before a field or variant, `@discriminator` before a sum's `type`.
@@ -12508,6 +12523,140 @@ mod tests {
             "type_receiver's slow path must resolve `w: Widget` off the \
              closed widget.bynk's real disk content: {labels:?}"
         );
+    }
+
+    /// Queue-batch-handler track (#3882), slice 6: the completion cells of `on batch`. `batch` is
+    /// offered after `on` in a queue service without `on message` and nowhere else; a queue
+    /// service's address completes by its handler kind; an element's fields and a test outcome's
+    /// fields complete from the types.
+    #[tokio::test]
+    async fn the_batch_handler_completion_cells() {
+        let jobs = "context ops.jobs\n\nconsumes bynk.cloudflare { Queued, BatchResult }\n\ntype Job = { id: String }\n\nservice sweep from queue(\"jobs\") {\n  delivery { deadLetter: None }\n  on batch(items: List[Queued[Job]]) -> Effect[BatchResult] by Producer {\n    BatchResult { retry: items.map((i) => i.handle) }\n  }\n}\n\nservice single from queue(\"single\") {\n  delivery { deadLetter: None }\n  on message(job: Job) -> Effect[QueueResult] by Producer { Ack }\n}\n";
+        let gate = "context ops.gate\n\nservice fresh from queue(\"f\") {\n  on \n}\n\nservice web from http {\n  on \n}\n";
+        let suite = "suite ops.jobs {\n  consumes bynk.cloudflare { BatchOutcome }\n\n  case \"c\" {\n    let r <- sweep.batch([Job { id: \"a\" }])\n    expect r.retried == [0]\n  }\n}\n";
+        let address =
+            "suite ops.jobs {\n  case \"c\" {\n    let s <- sweep.\n    let m <- single.\n  }\n}\n";
+        let toml = "[project]\nname = \"shop\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"ops\", \"tests\"]\n";
+
+        // The lexical cells, in a project that does not parse (an unfinished `on `).
+        let s = scratch_project(
+            "batch_completion_lexical",
+            &[
+                ("bynk.toml", toml),
+                ("ops/jobs.bynk", jobs),
+                ("ops/gate.bynk", gate),
+                ("tests/address.test.bynk", address),
+            ],
+        );
+        let backend = backend_at(&s.0).await;
+        let gate_uri = file_uri(&s.0, "ops/gate.bynk");
+        let address_uri = file_uri(&s.0, "tests/address.test.bynk");
+        open(&backend, &file_uri(&s.0, "ops/jobs.bynk"), jobs).await;
+        open(&backend, &gate_uri, gate).await;
+        open(&backend, &address_uri, address).await;
+        backend.run_round().await;
+        // `batch` after `on`: in the queue service, not in the HTTP one.
+        let queue = complete_at(&backend, &gate_uri, gate, "from queue(\"f\") {\n  on ").await;
+        assert!(queue.contains(&"batch".to_string()), "{queue:?}");
+        let http = complete_at(&backend, &gate_uri, gate, "from http {\n  on ").await;
+        assert!(!http.contains(&"batch".to_string()), "{http:?}");
+        // The address completes by the handler kind.
+        let batch = complete_at(&backend, &address_uri, address, "let s <- sweep.").await;
+        assert_eq!(batch, vec!["batch".to_string()]);
+        let message = complete_at(&backend, &address_uri, address, "let m <- single.").await;
+        assert_eq!(message, vec!["message".to_string()]);
+        let retry = complete_at(
+            &backend,
+            &file_uri(&s.0, "ops/jobs.bynk"),
+            jobs,
+            "    BatchResult { ",
+        )
+        .await;
+        assert!(retry.contains(&"retry".to_string()), "{retry:?}");
+
+        // The typed cell, in a project that parses once the dot is dropped. The dot is the last
+        // thing typed, as it is when the editor asks (a name after it would be part of the
+        // receiver's rewrite).
+        let jobs_typed = jobs.replace("items.map((i) => i.handle)", "items.map((i) => i.)");
+        let s = scratch_project(
+            "batch_completion_typed",
+            &[("bynk.toml", toml), ("ops/jobs.bynk", jobs)],
+        );
+        let backend = backend_at(&s.0).await;
+        let jobs_uri = file_uri(&s.0, "ops/jobs.bynk");
+        open(&backend, &jobs_uri, &jobs_typed).await;
+        backend.run_round().await;
+        let element = complete_at(&backend, &jobs_uri, &jobs_typed, "(i) => i.").await;
+        for field in ["message", "delivery", "handle"] {
+            assert!(element.contains(&field.to_string()), "{field}: {element:?}");
+        }
+
+        // The outcome's fields, in a case, from the binding of `svc.batch(…)`.
+        let suite_typed = suite.replace("expect r.retried == [0]", "expect r. == [0]");
+        let s = scratch_project(
+            "batch_completion_outcome",
+            &[
+                ("bynk.toml", toml),
+                ("ops/jobs.bynk", jobs),
+                ("tests/jobs.test.bynk", suite),
+            ],
+        );
+        let backend = backend_at(&s.0).await;
+        let suite_uri = file_uri(&s.0, "tests/jobs.test.bynk");
+        open(&backend, &file_uri(&s.0, "ops/jobs.bynk"), jobs).await;
+        open(&backend, &suite_uri, &suite_typed).await;
+        backend.run_round().await;
+        let outcome = complete_at(&backend, &suite_uri, &suite_typed, "expect r.").await;
+        for field in ["acked", "retried", "skipped"] {
+            assert!(outcome.contains(&field.to_string()), "{field}: {outcome:?}");
+        }
+        // Another local of the case is not the outcome.
+        let other = complete_at(&backend, &suite_uri, &suite_typed, "let r <- sweep.").await;
+        assert!(!other.contains(&"acked".to_string()), "{other:?}");
+    }
+
+    /// Queue-batch-handler track (#3882), slice 6: the `batch` of `on batch` is a `keyword` token, as
+    /// the grammar highlights `message`; the same word as an ordinary name is not.
+    #[tokio::test]
+    async fn the_batch_keyword_is_a_semantic_token() {
+        let src = "context ops.jobs\n\nconsumes bynk.cloudflare { Queued, BatchResult }\n\ntype Job = { id: String }\n\nservice sweep from queue(\"jobs\") {\n  delivery { deadLetter: None }\n  on batch(items: List[Queued[Job]]) -> Effect[BatchResult] by Producer {\n    BatchResult {}\n  }\n}\n\nfn count(batch: Int) -> Int { batch }\n";
+        let s = scratch_project(
+            "batch_tokens",
+            &[
+                (
+                    "bynk.toml",
+                    "[project]\nname = \"shop\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"ops\"]\n",
+                ),
+                ("ops/jobs.bynk", src),
+            ],
+        );
+        let backend = backend_at(&s.0).await;
+        let uri = file_uri(&s.0, "ops/jobs.bynk");
+        open(&backend, &uri, src).await;
+        backend.run_round().await;
+        let tokens = backend.semantic_tokens_for(&uri, None).await;
+        // Absolute (line, column, length, type) of each token.
+        let (mut line, mut col) = (0u32, 0u32);
+        let mut keywords = Vec::new();
+        for t in &tokens {
+            line += t.delta_line;
+            col = if t.delta_line == 0 {
+                col + t.delta_start
+            } else {
+                t.delta_start
+            };
+            if t.length == 5 && t.token_type == crate::semantic_tokens::TOK_KEYWORD {
+                keywords.push((line, col));
+            }
+        }
+        let on_batch = src
+            .lines()
+            .position(|l| l.starts_with("  on batch"))
+            .unwrap() as u32;
+        assert!(keywords.contains(&(on_batch, 5)), "{keywords:?}");
+        // The parameter `batch` of `count` is no keyword.
+        let count = src.lines().position(|l| l.starts_with("fn count")).unwrap() as u32;
+        assert!(keywords.iter().all(|(l, _)| *l != count), "{keywords:?}");
     }
 }
 
