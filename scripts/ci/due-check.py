@@ -203,7 +203,7 @@ def trigger_of(run):
 
 
 RUNS_PER_PAGE = 100
-START_TOLERANCE_H = 5 / 60  # a due start is created seconds after the check that decided it was due
+RACE_H = 5 / 60  # a run created this soon before a due start slipped in between the dispatch's check and its POST
 
 
 def compare_config(root):
@@ -239,44 +239,61 @@ def analyse(runs, window, since, now):
 
     Counted by trigger (and how many of each failed), plus, in time order, for each run after `since`:
 
-      - lag: for a `due` run, the hours between the workflow becoming due (its previous run, of any kind, plus the
-        window; or `since` when there was none) and the start. The lazy trigger fires on a merge, so this is how
-        long the repository went without one;
-      - violation: a `due` run less than one window after the previous run. The dispatch must never do this;
+      - lag: for a `due` run, the hours between the workflow becoming due and the start, the lazy trigger firing on
+        a merge so this is how long the repository went without one. Due is the previous run plus the window, but
+        never before `since`: a workflow already overdue at go-live is not charged for the time before the trigger
+        existed;
+      - violation: a `due` run less than one window after the previous run. The dispatch must never do this. A run
+        created within RACE_H before the start is a cron run that landed between the dispatch's check and its
+        POST, a race and not a violation;
       - duplicate: a `cron` run less than one window after a `due` run. Expected while the crons stay (the cron
         does not look at what ran), and counted so S3.5 knows what removing it saves;
-      - gap: more than two windows between runs (or since the last run), which is the dead-man's-switch case.
+      - gap: more than two windows with no run, measured from the later of the previous run and `since`, between
+        runs and from the last run (or `since`, when there has been none) to now: the dead-man's-switch case.
     """
     asc = sorted(runs, key=lambda r: r["created_at"])
-    prev = None
+    prev_t = None
     out = {"window_hours": window, "since": since.isoformat() if since else None, "runs": 0,
            "by_trigger": {k: {"runs": 0, "failed": 0} for k in ("cron", "due", "manual")},
-           "lags_hours": [], "violations": [], "duplicates": [], "gaps": [], "truncated": len(runs) >= RUNS_PER_PAGE and (since is None or parse_time(asc[0]["created_at"]) > since)}
+           "lags_hours": [], "violations": [], "duplicates": [], "gaps": [],
+           "truncated": len(runs) >= RUNS_PER_PAGE and (since is None or parse_time(asc[0]["created_at"]) > since)}
+    prev = None
+
+    def quiet_from():
+        """When the quiet stretch before the next run began: the later of the previous run and `since`."""
+        if prev_t is not None and since is not None:
+            return max(prev_t, since)
+        return prev_t if prev_t is not None else since
+
     for r in asc:
         t = parse_time(r["created_at"])
         if since is not None and t < since:
-            prev = r
+            prev, prev_t = r, t
             continue
-        gap = (t - parse_time(prev["created_at"])).total_seconds() / 3600 if prev else None
+        gap = (t - prev_t).total_seconds() / 3600 if prev_t is not None else None
+        start = quiet_from()
         out["runs"] += 1
         kind = out["by_trigger"].setdefault(r["trigger"], {"runs": 0, "failed": 0})
         kind["runs"] += 1
         if r["conclusion"] == "failure":
             kind["failed"] += 1
         if r["trigger"] == "due":
-            lag = gap - window if gap is not None else (t - since).total_seconds() / 3600 if since else None
-            if lag is not None:
-                out["lags_hours"].append(round(max(lag, 0), 1))
-            if gap is not None and gap < window - START_TOLERANCE_H:
+            lags = [x for x in (gap - window if gap is not None else None,
+                                (t - since).total_seconds() / 3600 if since is not None else None) if x is not None]
+            if lags:
+                out["lags_hours"].append(round(max(min(lags), 0), 1))
+            if gap is not None and RACE_H <= gap < window:
                 out["violations"].append({"at": r["created_at"], "hours_after_previous": round(gap, 1)})
         if r["trigger"] == "cron" and prev and prev["trigger"] == "due" and gap is not None and gap < window:
             out["duplicates"].append({"at": r["created_at"], "minutes_after_due": round(gap * 60)})
-        if gap is not None and gap > 2 * window:
-            out["gaps"].append({"from": prev["created_at"], "to": r["created_at"], "hours": round(gap)})
-        prev = r
-    if prev is not None and (now - parse_time(prev["created_at"])).total_seconds() / 3600 > 2 * window:
-        out["gaps"].append({"from": prev["created_at"], "to": "now",
-                            "hours": round((now - parse_time(prev["created_at"])).total_seconds() / 3600)})
+        if start is not None and (t - start).total_seconds() / 3600 > 2 * window:
+            out["gaps"].append({"from": start.isoformat().replace("+00:00", "Z"), "to": r["created_at"],
+                                "hours": round((t - start).total_seconds() / 3600)})
+        prev, prev_t = r, t
+    start = quiet_from()
+    if start is not None and (now - start).total_seconds() / 3600 > 2 * window:
+        out["gaps"].append({"from": start.isoformat().replace("+00:00", "Z"), "to": "now",
+                            "hours": round((now - start).total_seconds() / 3600)})
     return out
 
 
@@ -290,15 +307,15 @@ def report(repo, root, now):
 
 def comparison_markdown(analysis):
     """The comparison as Markdown: a summary table, then every flagged item. Recorded in the S3.2 review."""
-    rows = ["| Workflow | Window | cron (failed) | due.yml (failed) | manual | Late by (due starts, h) | Violations | Duplicates | Gaps |",
-            "|---|---|---|---|---|---|---|---|---|"]
+    rows = ["| Workflow | From | Window | cron (failed) | due.yml (failed) | manual | Late by (due starts, h) | Violations | Duplicates | Gaps |",
+            "|---|---|---|---|---|---|---|---|---|---|"]
     notes = []
     for wf, a in analysis.items():
         b = a["by_trigger"]
         lags = a["lags_hours"]
         late = f"{min(lags)} to {max(lags)}" if lags else "none"
         cell = lambda k: f"{b[k]['runs']} ({b[k]['failed']})"
-        rows.append(f"| `{wf}` | {a['window_hours']} h | {cell('cron')} | {cell('due')} | {b['manual']['runs']} | {late} "
+        rows.append(f"| `{wf}` | {(a['since'] or 'the start of the history')[:16].replace('T', ' ')} | {a['window_hours']} h | {cell('cron')} | {cell('due')} | {b['manual']['runs']} | {late} "
                     f"| {len(a['violations'])} | {len(a['duplicates'])} | {len(a['gaps'])} |")
         for v in a["violations"]:
             notes.append(f"- VIOLATION `{wf}`: a due.yml start at {v['at']}, {v['hours_after_previous']} h after the previous run (window {a['window_hours']} h)")
@@ -309,8 +326,7 @@ def comparison_markdown(analysis):
                          + ", ".join(f"{d['at']} ({d['minutes_after_due']} min after a due.yml start)" for d in a["duplicates"]))
         if a["truncated"]:
             notes.append(f"- `{wf}`: {RUNS_PER_PAGE} runs fetched, the history may be cut short")
-    start = next((a["since"] for a in analysis.values() if a["since"]), "the start of the list")
-    head = f"### Periodic workflows: cron-started vs due.yml-started runs (since {start})\n\n"
+    head = "### Periodic workflows: cron-started vs due.yml-started runs (each from its own start, UTC)\n\n"
     return head + "\n".join(rows) + "\n" + ("\n" + "\n".join(notes) + "\n" if notes else "")
 
 
@@ -347,12 +363,20 @@ def main():
             lines = [f"- `{d['workflow']}`: {d['reason']}" for d in result["dispatched"]] or ["- nothing is due"]
             summary = "### due.yml: periodic workflows started\n" + "\n".join(lines) + "\n"
         else:
-            runs, analysis = report(repo, root, now)
-            result = {"runs": runs, "report": analysis}
-            summary = comparison_markdown(analysis)
             if "--markdown" in sys.argv:
-                print(summary)
+                runs, analysis = report(repo, root, now)
+                print(comparison_markdown(analysis))
                 return
+            # The step summary is only a record: it runs in the `dispatch` job, so a failure here must not fail the
+            # job (that would report a working dispatch as failed), and a broken comparison says so as a warning.
+            try:
+                runs, analysis = report(repo, root, now)
+                result = {"runs": runs, "report": analysis}
+                summary = comparison_markdown(analysis)
+            except Exception as e:  # noqa: BLE001
+                print(f"::warning::due-check: the comparison could not be built: {e}", file=sys.stderr)
+                result = {"runs": {}, "report": {}}
+                summary = "### Periodic workflows: the comparison could not be built (see the step's warning)\n"
         print(json.dumps(result))
         step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
         if step_summary:
