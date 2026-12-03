@@ -128,13 +128,24 @@ pub(super) fn count_bounds(refinement: Option<&Refinement>) -> (i64, i64) {
     for p in refinement.into_iter().flat_map(|r| &r.predicates) {
         match &p.kind {
             PredKind::NonEmpty => lo = lo.max(1),
-            PredKind::MinLength(n) => lo = lo.max(*n as i64),
-            PredKind::MaxLength(n) => cap(&mut hi, *n as i64),
+            PredKind::MinLength(n) => lo = lo.max(*n),
+            PredKind::MaxLength(n) => cap(&mut hi, *n),
             PredKind::Length(n) => {
-                lo = lo.max(*n as i64);
-                cap(&mut hi, *n as i64);
+                lo = lo.max(*n);
+                cap(&mut hi, *n);
             }
-            _ => {}
+            // No other predicate is a length predicate on a collection.
+            PredKind::Matches(_)
+            | PredKind::InRange(..)
+            | PredKind::InRangeF(..)
+            | PredKind::InRangeD(..)
+            | PredKind::InRangeDur(..)
+            | PredKind::AtLeast(_)
+            | PredKind::AtMost(_)
+            | PredKind::NonNegative
+            | PredKind::Positive
+            | PredKind::IsoDate
+            | PredKind::Cron => {}
         }
     }
     (lo, hi.unwrap_or(lo.max(8)).max(lo))
