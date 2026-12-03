@@ -136,6 +136,8 @@ A `List` and a `Set` count elements and a `Map` counts entries. A bound is writt
 or on a record field, and the two forms are checked alike:
 
 ```bynk
+type Line = { sku: String, qty: Int }
+
 type Lines = List[Line] where MaxLength(100)
 type Tags = Set[String] where NonEmpty && MaxLength(10)
 
