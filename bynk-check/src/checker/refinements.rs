@@ -2264,7 +2264,7 @@ mod collection_refinement_tests {
         analyse(&[("t/c.bynk", &source(body))]).categories()
     }
 
-    fn assert_clean_open(body: &str) {
+    fn assert_clean(body: &str) {
         analyse(&[("t/c.bynk", &source(body))]).assert_clean();
     }
 
@@ -2279,32 +2279,28 @@ mod collection_refinement_tests {
             "type Order = { attrs: Map[String, String] where MaxLength(5) }",
             "type Lines = List[Line] where MaxLength(3)\ntype Order = { lines: Lines where MinLength(1) }",
         ] {
-            assert_clean_open(decl);
+            assert_clean(decl);
         }
     }
 
     #[test]
     fn a_where_through_an_option_is_still_not_a_base() {
         let body = "type Order = { lines: Option[List[Line]] where MaxLength(3) }";
-        {
-            let found = categories(body);
-            assert!(
-                found.contains(&"bynk.types.field_refinement_not_base"),
-                "{found:?}"
-            );
-        }
+        let found = categories(body);
+        assert!(
+            found.contains(&"bynk.types.field_refinement_not_base"),
+            "{found:?}"
+        );
     }
 
     #[test]
     fn bytes_stays_a_predicate_base_mismatch() {
         let body = "type Order = { blob: Bytes where MaxLength(3) }";
-        {
-            let found = categories(body);
-            assert!(
-                found.contains(&"bynk.types.predicate_base_mismatch"),
-                "{found:?}"
-            );
-        }
+        let found = categories(body);
+        assert!(
+            found.contains(&"bynk.types.predicate_base_mismatch"),
+            "{found:?}"
+        );
     }
 
     #[test]
@@ -2314,39 +2310,35 @@ mod collection_refinement_tests {
             "type Tags = Set[String]",
             "type Attrs = Map[String, String]",
         ] {
-            {
-                let found = categories(body);
-                assert!(
-                    found.contains(&"bynk.types.collection_type_needs_refinement"),
-                    "{body}: {found:?}"
-                );
-            }
+            let found = categories(body);
+            assert!(
+                found.contains(&"bynk.types.collection_type_needs_refinement"),
+                "{body}: {found:?}"
+            );
         }
     }
 
     #[test]
-    fn the_forms_check() {
-        assert_clean_open("type Lines = List[Line] where MaxLength(3)");
-        assert_clean_open("type Lines = List[Line] where NonEmpty && MaxLength(100)");
-        assert_clean_open("type Tags = Set[String] where MinLength(1) && MaxLength(10)");
-        assert_clean_open("type Attrs = Map[String, String] where Length(2)");
-        assert_clean_open("type Grid = List[List[Int]] where MaxLength(4)");
-        assert_clean_open(
-            "type Order = { lines: List[Line] where MinLength(1) && MaxLength(100) }",
-        );
-        assert_clean_open("type Order = { tags: Set[String] where NonEmpty }");
-        assert_clean_open("type Order = { attrs: Map[String, Line] where MaxLength(5) }");
+    fn the_collection_forms_check() {
+        assert_clean("type Lines = List[Line] where MaxLength(3)");
+        assert_clean("type Lines = List[Line] where NonEmpty && MaxLength(100)");
+        assert_clean("type Tags = Set[String] where MinLength(1) && MaxLength(10)");
+        assert_clean("type Attrs = Map[String, String] where Length(2)");
+        assert_clean("type Grid = List[List[Int]] where MaxLength(4)");
+        assert_clean("type Order = { lines: List[Line] where MinLength(1) && MaxLength(100) }");
+        assert_clean("type Order = { tags: Set[String] where NonEmpty }");
+        assert_clean("type Order = { attrs: Map[String, Line] where MaxLength(5) }");
         // A bound is a constant under ADR 0826's rule, as a string's is.
-        assert_clean_open("type Lines = List[Line] where MaxLength(MaxLines)");
-        assert_clean_open("type Order = { lines: List[Line] where MaxLength(MaxLines) }");
+        assert_clean("type Lines = List[Line] where MaxLength(MaxLines)");
+        assert_clean("type Order = { lines: List[Line] where MaxLength(MaxLines) }");
         // A named collection, with a further inline bound on the field holding it.
-        assert_clean_open(
+        assert_clean(
             "type Lines = List[Line] where MaxLength(10)\ntype Order = { lines: Lines where MinLength(1) }",
         );
     }
 
     #[test]
-    fn with_the_switch_on_only_the_length_predicates_apply() {
+    fn only_the_length_predicates_apply() {
         for body in [
             "type L = List[Int] where Positive",
             "type L = List[Int] where NonNegative",
@@ -2363,7 +2355,7 @@ mod collection_refinement_tests {
     }
 
     #[test]
-    fn with_the_switch_on_a_negative_or_empty_range_is_refused() {
+    fn a_negative_or_empty_range_is_refused() {
         assert!(
             categories("type L = List[Int] where MaxLength(-1)")
                 .contains(&"bynk.types.negative_length")
@@ -2387,7 +2379,7 @@ mod collection_refinement_tests {
     }
 
     #[test]
-    fn with_the_switch_on_a_collection_refinement_takes_no_annotation() {
+    fn a_collection_refinement_takes_no_annotation() {
         let found = categories("type L = List[Int] where MaxLength(3) @example([1])");
         assert!(
             found.contains(&"bynk.types.unknown_annotation"),
@@ -2397,17 +2389,13 @@ mod collection_refinement_tests {
 
     #[test]
     fn a_collection_type_cannot_be_generic_and_its_elements_must_resolve() {
-        {
-            let found = categories("type L[T] = List[T] where MaxLength(2)");
-            assert!(
-                found.contains(&"bynk.generics.generic_non_record"),
-                "{found:?}"
-            );
-        }
-        {
-            let found = categories("type L = List[Missing] where MaxLength(2)");
-            assert!(found.contains(&"bynk.resolve.unknown_type"), "{found:?}");
-        }
+        let found = categories("type L[T] = List[T] where MaxLength(2)");
+        assert!(
+            found.contains(&"bynk.generics.generic_non_record"),
+            "{found:?}"
+        );
+        let found = categories("type L = List[Missing] where MaxLength(2)");
+        assert!(found.contains(&"bynk.resolve.unknown_type"), "{found:?}");
     }
 
     #[test]
@@ -2435,7 +2423,7 @@ mod collection_refinement_tests {
              fn mkTags(xs: Set[String]) -> Result[Tags, ValidationError] {\n  Tags.of(xs)\n}\n\
              fn mkAttrs(m: Map[String, Int]) -> Result[Attrs, ValidationError] {\n  Attrs.of(m)\n}\n",
         );
-        assert_clean_open(&body);
+        assert_clean(&body);
     }
 
     #[test]
@@ -2470,7 +2458,7 @@ mod collection_refinement_tests {
              fn tagCount(t: Tags) -> Int {\n  t.length()\n}\n\
              fn attrCount(a: Attrs) -> Int {\n  a.length()\n}\n",
         );
-        assert_clean_open(&body);
+        assert_clean(&body);
     }
 
     #[test]
@@ -2509,7 +2497,7 @@ mod collection_refinement_tests {
              fn viaSet(t: Tags) -> Int {\n  countSet(t)\n}\n\
              fn viaMap(a: Attrs) -> Int {\n  countMap(a)\n}\n",
         );
-        assert_clean_open(&body);
+        assert_clean(&body);
     }
 
     #[test]
@@ -2520,7 +2508,7 @@ mod collection_refinement_tests {
              fn declared(l: Lines) -> String {\n  l.length()\n}\n\
              fn kernel(xs: List[Line]) -> Int {\n  xs.length()\n}\n",
         );
-        assert_clean_open(&body);
+        assert_clean(&body);
         // And without a declared method the kernel's answers, an `Int`.
         let kernel = categories(&with_decls(
             "fn viaKernel(l: Lines) -> String {\n  l.length()\n}\n",
@@ -2536,7 +2524,7 @@ mod collection_refinement_tests {
              fn viaSet(xs: Set[String]) -> Int {\n  if xs is Tags {\n    tagCount(xs)\n  } else {\n    0\n  }\n}\n\
              fn viaMap(m: Map[String, Int]) -> Int {\n  if m is Attrs {\n    attrCount(m)\n  } else {\n    0\n  }\n}\n",
         );
-        assert_clean_open(&body);
+        assert_clean(&body);
         // A `Set` of another element is not the collection `Tags` names.
         let wrong = categories(&with_decls(
             "fn f(xs: Set[Int]) -> Bool {\n  xs is Tags\n}\n",
@@ -2550,7 +2538,7 @@ mod collection_refinement_tests {
             "fn count(l: Lines) -> Int {\n  l.length()\n}\n\
              fn viaIs(xs: List[Line]) -> Int {\n  if xs is Lines {\n    count(xs)\n  } else {\n    0\n  }\n}\n",
         );
-        assert_clean_open(&body);
+        assert_clean(&body);
         // `is` checks a value of the collection it names: another type is `is_base_mismatch`.
         let wrong = categories(&with_decls("fn f(n: Int) -> Bool {\n  n is Lines\n}\n"));
         assert!(wrong.contains(&"bynk.types.is_base_mismatch"), "{wrong:?}");
@@ -2560,7 +2548,7 @@ mod collection_refinement_tests {
     fn a_refined_collection_that_names_itself_resolves() {
         // The placeholder in the collection-base table stops the resolution looping.
         let body = "type Tree = List[Tree] where MaxLength(2)\n\nfn f(t: Tree) -> Int {\n  t.length()\n}\n";
-        assert_clean_open(body);
+        assert_clean(body);
     }
 }
 

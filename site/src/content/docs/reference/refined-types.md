@@ -167,15 +167,15 @@ decode's `RefinementViolation`.
 
 At the boundary the count is checked **before** any element is decoded, so an oversized payload costs a
 length read, not a decode of every element, and an oversized payload with an invalid element reports the
-count. A request over its bound is refused with a `400 RefinementViolation` at the collection's own path:
+count. A request over its bound is refused with a `400 RefinementViolation` at the collection's own path (`field` is the type's name for a named collection, such as `Lines`, and the field's own name for an inline bound):
 
 ```json
 {
   "kind": "RefinementViolation",
-  "path": "lines",
+  "path": "$.lines",
   "violation": {
-    "field": "lines",
-    "message": "lines must have at most 100 elements",
+    "field": "Lines",
+    "message": "must have at most 100 elements",
     "rule": { "kind": "MaxLength", "limit": 100 }
   }
 }
