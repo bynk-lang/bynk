@@ -147,3 +147,36 @@ type Bounded = {
 	named: Lines where MinLength(1),
 	big: List[Int] where MinLength(40) && MaxLength(10000000),
 }
+
+// Slice 5: a `Bytes` bound counts octets, and the decoders count them from the wire string's length
+// and padding before they decode a single one.
+type Avatar = Bytes where MaxLength(4)
+type Digest = Bytes where Length(2)
+
+type Profile = { id: String, pic: Avatar, raw: Bytes where MinLength(1) && MaxLength(3) }
+
+fn mkAvatar(b: Bytes) -> Result[Avatar, ValidationError] { Avatar.of(b) }
+
+fn mkDigest(b: Bytes) -> Result[Digest, ValidationError] { Digest.of(b) }
+
+fn avatarOf(s: String) -> Result[Avatar, DecodeError] { Json.decode[Avatar](s) }
+
+fn profileOf(s: String) -> Result[Profile, DecodeError] { Json.decode[Profile](s) }
+
+fn avatarPath(r: Result[Avatar, DecodeError]) -> String {
+	match r {
+		Ok(_) => "ok"
+		Err(e) => "\(e.kind) at \(e.path)"
+	}
+}
+
+fn profilePath(r: Result[Profile, DecodeError]) -> String {
+	match r {
+		Ok(_) => "ok"
+		Err(e) => "\(e.kind) at \(e.path)"
+	}
+}
+
+fn octetsIfBounded(b: Bytes) -> Int {
+	if b is Avatar { b.length() } else { -1 }
+}
