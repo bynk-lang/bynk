@@ -452,6 +452,7 @@ module.exports = grammar({
       choice(
         $.opaque_type,
         $.refined_type,
+        $.refined_collection_type,
         $.record_type,
         $.sum_type,
         $.enum_type,
@@ -474,6 +475,20 @@ module.exports = grammar({
           optional(seq("where", field("refinement", $.refinement))),
         // #2686: `@example(…)` after the refinement.
         repeat(field("annotation", $.store_annotation)),
+        ),
+      ),
+
+    // #3806: a collection base, `type Lines = List[Line] where MaxLength(100)`. The shape is the
+    // ordinary generic type reference, as the compiler reads it; the checker accepts only a `List`,
+    // `Map` or `Set` here, and requires a predicate (`collection_type_needs_refinement`), so the
+    // `where` is optional in the tree as it is in the parser's.
+    refined_collection_type: ($) =>
+      prec.right(
+        1,
+        seq(
+          field("shape", $.generic_type_ref),
+          optional(seq("where", field("refinement", $.refinement))),
+          repeat(field("annotation", $.store_annotation)),
         ),
       ),
 
