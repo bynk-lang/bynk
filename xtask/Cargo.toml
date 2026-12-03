@@ -11,6 +11,8 @@ description = "Repo automation for Bynk — the increment-allocation tooling. Sl
 [dependencies]
 bynk-syntax.workspace = true
 serde_json.workspace = true
+# S4.3 (#4945): the digest `features/bynk.lock` records.
+sha2.workspace = true
 # #2096: `manifest-schema` generates `bynk.toml`'s JSON Schema from the tables'
 # own types, which these two crates expose behind their `schema` features.
 bynk-project = { workspace = true, features = ["schema"] }
