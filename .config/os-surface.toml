@@ -219,6 +219,9 @@ triage = true
 [files."bynk/src/deploy/pins.rs"]
 triage = true
 
+[files."bynk/src/deploy/plan/model.rs"]
+covers = ["bynk deploy::plan::model::asset_count_tests::os::served_files_count_at_any_depth_and_the_roots_config_files_do_not", "bynk deploy::plan::model::asset_count_tests::os::a_missing_directory_is_no_assets_and_an_empty_one_counts_nothing"]
+
 [files."bynk/src/deploy/plan/report.rs"]
 triage = true
 

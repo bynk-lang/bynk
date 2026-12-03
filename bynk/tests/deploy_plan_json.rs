@@ -1009,3 +1009,75 @@ fn a_cancel_with_no_move_under_way_is_unused_even_while_the_manifest_moves_the_c
         "{r}"
     );
 }
+
+// ---- static assets (#4965) ------------------------------------------------------------
+
+/// A project whose context `shop.page` serves two assets (one nested) and, optionally, whose
+/// ledger records its Worker as already deployed.
+fn asset_project(name: &str, deployed: bool) -> PathBuf {
+    let dir = scratch(name);
+    write(
+        &dir.join("bynk.toml"),
+        "[project]\nname = \"pages\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\"]\n",
+    );
+    write(
+        &dir.join("src/shop/page.bynk"),
+        "context shop.page\n\nasset logo = \"assets/logo.txt\" at \"/logo.txt\"\nasset deep = \"assets/docs/guide.txt\" at \"/docs/guide.txt\"\n\nservice site from http {\n\ton GET(\"/\") () -> Effect[HttpResult[String]] by Visitor {\n\t\tOk(\"hi\")\n\t}\n}\n",
+    );
+    // 5 and 11 bytes: the plan counts these, and not the `_headers` the build adds.
+    write(&dir.join("assets/logo.txt"), "12345");
+    write(&dir.join("assets/docs/guide.txt"), "12345678901");
+    if deployed {
+        write(
+            &dir.join("bynk.deploy.lock"),
+            "version = 1\n\n[environments.default.workers.shop-page]\ndeployed = true\ncontexts = [\"shop.page\"]\n",
+        );
+    }
+    dir
+}
+
+fn plan_json(dir: &Path) -> Value {
+    let out = deploy(dir, &["--format", "json"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    stdout_json(&out)
+}
+
+#[test]
+fn a_worker_with_assets_reports_them_and_a_first_deploy_creates_them() {
+    let doc = plan_json(&asset_project("assets_first", false));
+    let assets = &doc["contexts"][0]["assets"];
+    assert_eq!(assets["directory"], "workers/shop-page/assets", "{doc}");
+    // `_headers`, which the build stages beside them, is configuration and is not counted.
+    assert_eq!(assets["files"], 2, "{doc}");
+    assert_eq!(assets["bytes"], 16, "{doc}");
+    assert_eq!(assets["action"], "create", "{doc}");
+}
+
+#[test]
+fn a_deployed_workers_assets_have_no_action_the_plan_can_know() {
+    let doc = plan_json(&asset_project("assets_deployed", true));
+    let assets = &doc["contexts"][0]["assets"];
+    assert_eq!(assets["files"], 2, "{doc}");
+    assert_eq!(assets["bytes"], 16, "{doc}");
+    // The ledger holds no asset hashes, so neither "update" nor "unchanged" is claimed.
+    assert!(assets.get("action").is_none(), "{assets}");
+}
+
+#[test]
+fn a_worker_without_assets_has_no_assets_entry() {
+    let dir = scratch("assets_none");
+    write(
+        &dir.join("bynk.toml"),
+        "[project]\nname = \"plain\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\"]\n",
+    );
+    write(
+        &dir.join("src/shop/orders.bynk"),
+        "context shop.orders\n\nservice ping {\n\ton call() -> Effect[Int] by Caller {\n\t\t1\n\t}\n}\n",
+    );
+    let doc = plan_json(&dir);
+    assert!(doc["contexts"][0].get("assets").is_none(), "{doc}");
+}
