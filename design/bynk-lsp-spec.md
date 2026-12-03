@@ -793,6 +793,16 @@ The response is `{ lock, recorded, kind?, name?, renamedFrom }`, or `null` when 
 
 The lock is read on the request, read-only and not cached, as `bynk/contractDiff` reads the deploy ledger, so a lock a build has written since the last round is seen. A test runs the request and the checker over the same source and lock and pins, per clause (event field, store field, renamed class), that they agree.
 
+### 3.31 Agent shape (#4984)
+
+`bynk/agentShape` — a custom request (`custom_method("bynk/agentShape", Backend::agent_shape)`, advertised as `experimental.agentShape: true`) that returns an agent's declared `store` shape beside the shape `bynk.schema.lock` records for it at its current version, so a client (the extension's migration-step design) can show what a `migrate from N` step must carry without reading the lock's file format or re-deriving the declared shape. Records and sums are recorded with their names erased, so a second reading of the language would report differences the checker does not see; both halves here come from the checker's own form.
+
+Params are `{ textDocument, position?, agent? }`. `agent` is a qualified name, `unit.Agent`: an agent's name has no dots, so the unit (which may have dots of its own) is everything before the last one. A position is anywhere in the `agent` declaration, as for `bynk/agentStateModel`. A name wins over a position. It is served from the committed round, so there is no refresh nudge.
+
+The response is `{ agent, lock, declared, locked? }`, or `null` when there is no project, the name or position is no agent of the project, or no position or name is given. `declared` is [`agent_snapshot`](../bynk-check/src/schema_registry.rs) — the shape the lock would record now, the one the reconcile and the **Add migration** action compare against — one entry per `store` field sorted by name: `name`, `kind` (the storage kind: `Cell`, `Map`, `Set`, `Log`, `Cache`), `type` (the structural type the lock records, refinement predicates stripped, a record or sum's names erased, several arguments joined with `, `), `refinement` (the same walk with predicates kept; equal to `type` when there are none), `renamedFrom` (the field's own `replaces` clause) and `paths` (one entry per position in the stored value, each with `path`, `type`, `default`, `refinement` and `renamedFrom` as the lock records them, so a nested record field's change is visible). `locked` is the lock's own entry at the agent's current version, `{ version, floor, fields }` with the same field form (its `renamedFrom` the history the lock keeps, most recent first), so a field compares equal to its locked self when nothing changed. `lock` is `read`, `absent` or `unreadable`, as for `bynk/lockedSymbol`; `locked` is absent for the last two and for an agent a readable lock does not record (a class new in this build), which a client must not take for an unchanged shape.
+
+The lock is read on the request, read-only and not cached. A test builds a project, takes the lock the build writes and pins that `declared` equals `locked.fields` at rest and after a rename, that the declared half moves and the locked half does not when the source changes, and that an absent or unreadable lock is said so.
+
 ## 4. Implementation architecture
 
 ### 4.1 Component layout
