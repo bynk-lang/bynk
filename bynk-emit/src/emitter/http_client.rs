@@ -717,9 +717,12 @@ impl Gen {
             format!("{WIRE_PREFIX}{name}")
         };
         let d = match &decl.body {
-            TypeBody::RefinedCollection { .. } => {
-                crate::emitter::refined_collection_not_emitted("the HTTP client")
-            }
+            // #3806: a refined collection is its collection type here; the callee checks the bound.
+            TypeBody::RefinedCollection { shape, .. } => TsDecl::TypeAlias {
+                name: shown,
+                type_params: params,
+                ty: ty(shape)?,
+            },
             TypeBody::Record(r) => {
                 let mut members = Vec::new();
                 for f in &r.fields {
@@ -799,6 +802,10 @@ impl Gen {
                 self.holds_option(k) || self.holds_option(v)
             }
             TypeRef::Named(id) => {
+                // #3806: a refined collection holds what its collection holds.
+                if let Some(shape) = self.collection_shape(&id.name) {
+                    return self.holds_option(&shape);
+                }
                 let key = id.name.clone();
                 self.named_holds(&key, &key, &[])
             }
@@ -824,6 +831,14 @@ impl Gen {
             | TypeRef::DecodeError(_)
             | TypeRef::Unit(_)
             | TypeRef::Fn(..) => false,
+        }
+    }
+
+    /// #3806: the collection type a refined collection named `name` stands for.
+    fn collection_shape(&self, name: &str) -> Option<TypeRef> {
+        match self.sc.types.get(name).map(|d| &d.body) {
+            Some(TypeBody::RefinedCollection { shape, .. }) => Some(shape.clone()),
+            _ => None,
         }
     }
 
@@ -947,6 +962,10 @@ impl Gen {
                 "an `Option` inside a `Map`, `Set` or `Result` has no `T | null` form in this version of `bynk client`",
             ),
             TypeRef::Named(id) => {
+                // #3806: a refined collection converts as its collection does.
+                if let Some(shape) = self.collection_shape(&id.name) {
+                    return self.convert(&shape, dir, expr, depth);
+                }
                 let key = id.name.clone();
                 self.named_conversion(&key, &key, &[], t, dir)?;
                 Ok(conversion_call(dir, &key, expr))

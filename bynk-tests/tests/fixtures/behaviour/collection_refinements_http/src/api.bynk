@@ -1,0 +1,21 @@
+context api
+
+// #3806, slice 2b: an over-bound collection in a request body is a `400 RefinementViolation`.
+
+type Sku = String where MinLength(2)
+
+type Line = { sku: Sku, qty: Int }
+
+type Lines = List[Line] where MaxLength(2)
+
+type Order = {
+	id: String,
+	lines: Lines,
+	extra: List[Int] where MaxLength(1),
+}
+
+service orders from http {
+	on POST("/order") (body: Order) -> Effect[HttpResult[Int]] by Visitor {
+		Ok(body.lines.length())
+	}
+}

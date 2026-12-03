@@ -390,6 +390,54 @@ pub fn pred_condition_and_message_over(
     }
 }
 
+/// #3806: the condition a collection's element, entry or octet count must satisfy for the length
+/// predicate `pred`, over `count` (the receiver's `.length` or `.size`, built by the caller: a
+/// `List` and a `Bytes` read `.length`, a `Set` and a `Map` read `.size`). `noun` names the unit
+/// in the message (`elements`, `entries`). A string's rule counts code points; a collection's
+/// counts what `count` already is, so this never goes through `__bynkCodePointLength`. `None` for a
+/// predicate that is not a length predicate (the checker already refused those on a collection).
+/// The message is plain text, per [`pred_condition_and_message`]'s contract.
+pub fn collection_count_condition_and_message(
+    pred: &PredKind,
+    count: &TsExpr,
+    noun: &str,
+) -> Option<(TsExpr, String)> {
+    let cmp = |op, n: &str| TsExpr::Binary {
+        op,
+        left: Box::new(count.clone()),
+        right: Box::new(TsExpr::Lit(TsLit::Num(n.to_string()))),
+    };
+    match pred {
+        PredKind::NonEmpty => Some((
+            cmp(TsBinaryOp::GreaterThan, "0"),
+            "must be non-empty".to_string(),
+        )),
+        PredKind::MinLength(n) => Some((
+            cmp(TsBinaryOp::GreaterThanEq, &n.to_string()),
+            format!("must have at least {n} {noun}"),
+        )),
+        PredKind::MaxLength(n) => Some((
+            cmp(TsBinaryOp::LessThanEq, &n.to_string()),
+            format!("must have at most {n} {noun}"),
+        )),
+        PredKind::Length(n) => Some((
+            cmp(TsBinaryOp::StrictEq, &n.to_string()),
+            format!("must have exactly {n} {noun}"),
+        )),
+        PredKind::NonNegative
+        | PredKind::Positive
+        | PredKind::InRange(..)
+        | PredKind::InRangeF(..)
+        | PredKind::InRangeD(..)
+        | PredKind::InRangeDur(..)
+        | PredKind::AtLeast(_)
+        | PredKind::AtMost(_)
+        | PredKind::Matches(_)
+        | PredKind::IsoDate
+        | PredKind::Cron => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -424,6 +472,54 @@ mod tests {
     fn decimal_cond(pred: &PredKind, recv: &str) -> String {
         let (cond, _) = pred_condition_and_message_for(pred, recv, Some(BaseType::Decimal));
         crate::print_expr(&cond)
+    }
+
+    /// #3806: a collection's length predicates compare its count (`.length`, `.size`), never the
+    /// code-point count of a string, and name their unit.
+    #[test]
+    fn a_collection_count_predicate_reads_the_count_and_names_the_unit() {
+        let count = crate::TsExpr::Member {
+            object: Box::new(crate::TsExpr::Ident("value".to_string())),
+            property: "size".to_string(),
+        };
+        let print = |pred: &PredKind, noun: &str| {
+            let (cond, msg) =
+                super::collection_count_condition_and_message(pred, &count, noun).expect("length");
+            (crate::print_expr(&cond), msg)
+        };
+        assert_eq!(
+            print(&PredKind::MaxLength(3), "entries"),
+            (
+                "value.size <= 3".to_string(),
+                "must have at most 3 entries".to_string()
+            )
+        );
+        assert_eq!(
+            print(&PredKind::MinLength(2), "elements"),
+            (
+                "value.size >= 2".to_string(),
+                "must have at least 2 elements".to_string()
+            )
+        );
+        assert_eq!(
+            print(&PredKind::Length(2), "elements"),
+            (
+                "value.size === 2".to_string(),
+                "must have exactly 2 elements".to_string()
+            )
+        );
+        assert_eq!(
+            print(&PredKind::NonEmpty, "elements"),
+            (
+                "value.size > 0".to_string(),
+                "must be non-empty".to_string()
+            )
+        );
+        // A predicate that is not a length predicate has no count condition.
+        assert!(
+            super::collection_count_condition_and_message(&PredKind::Positive, &count, "elements")
+                .is_none()
+        );
     }
 
     #[test]

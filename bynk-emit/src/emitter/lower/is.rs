@@ -17,6 +17,7 @@ use super::pattern::{
 };
 use super::{Lowered, Pre, cond_contains_is, lower_expr, member_node};
 use crate::ts_build::{bool_lit, const_, ident, str_lit};
+use bynk_check::checker::{NamedKind, Ty};
 
 /// When we encounter `lhs && rhs`, see if lhs is an `is` (possibly wrapped
 /// in parens or nested `&&`) and if so collect the bindings to inject into
@@ -474,6 +475,23 @@ pub(super) fn lower_is(value: &Expr, pattern: &Pattern, cx: &mut LowerCtx) -> Lo
         let recv = pre.absorb_node(cx.is_receiver_ref_forced(value));
         return pre.finish(refined_check_as_bool(recv, base, refinement.as_ref()));
     }
+    // #3806: `xs is Lines`, over a collection, is its length predicates over the value's count.
+    if let Pattern::Variant {
+        variant, bindings, ..
+    } = pattern
+        && bindings.is_empty()
+        && cx.is_refined_is_check(value, &variant.name)
+        && let Some(TypeBody::RefinedCollection {
+            shape, refinement, ..
+        }) = cx
+            .commons()
+            .types
+            .get(&variant.name)
+            .map(|d| d.body.clone())
+    {
+        let recv = pre.absorb_node(cx.is_receiver_ref_forced(value));
+        return pre.finish(collection_check_as_bool(recv, &shape, refinement.as_ref()));
+    }
     let path = PatPath::from_lowered(pre.absorb_node(cx.is_receiver_ref(value)));
     let scrut_ty = cx.commons().expr_types.get(&value.id).map(|te| te.ty);
     let tested: bynk_ts::TsExpr = match pattern {
@@ -554,6 +572,60 @@ pub(super) fn lower_is(value: &Expr, pattern: &Pattern, cx: &mut LowerCtx) -> Lo
         });
     }
     pre.finish(tested)
+}
+
+/// Whether `value is name` is a refinement check (v0.13): `name` is a refined scalar and the value
+/// a base or refined scalar, or (#3806) a refined collection and the value a `List`, `Set` or
+/// `Map` (or a refined collection, which it narrows further). The check is then the predicates
+/// over the value, not a sum tag.
+pub(in crate::emitter) fn refined_is_check(cx: &LowerCtx, value: &Expr, name: &str) -> bool {
+    let value_ty = cx.commons().expr_ty(value.id);
+    match cx.commons().types.get(name).map(|d| &d.body) {
+        Some(TypeBody::Refined { .. }) => matches!(
+            value_ty.as_deref(),
+            Some(Ty::Base(_))
+                | Some(Ty::Named {
+                    kind: NamedKind::Refined(_),
+                    ..
+                })
+        ),
+        Some(TypeBody::RefinedCollection { .. }) => matches!(
+            value_ty.as_deref(),
+            Some(Ty::List(_))
+                | Some(Ty::Set(_))
+                | Some(Ty::Map(..))
+                | Some(Ty::Named {
+                    kind: NamedKind::RefinedCollection,
+                    ..
+                })
+        ),
+        _ => false,
+    }
+}
+
+/// #3806: a refined collection's length predicates as one boolean expression over `recv`, for
+/// `value is Lines`: `&&`-joined counts (`.length` of a `List`, `.size` of a `Set` or a `Map`).
+fn collection_check_as_bool(
+    recv: bynk_ts::TsExpr,
+    shape: &bynk_syntax::ast::TypeRef,
+    refinement: Option<&Refinement>,
+) -> bynk_ts::TsExpr {
+    let (count, noun) = crate::emitter::emit::collection_count_of(shape, recv);
+    let mut terms = refinement
+        .into_iter()
+        .flat_map(|r| bynk_syntax::ast::in_check_order(&r.predicates, |p| &p.kind))
+        .filter_map(|p| bynk_ts::collection_count_condition_and_message(&p.kind, &count, noun))
+        .map(|(cond, _)| cond);
+    let Some(first) = terms.next() else {
+        return bool_lit(true);
+    };
+    bynk_ts::TsExpr::Paren(Box::new(terms.fold(first, |left, right| {
+        bynk_ts::TsExpr::Binary {
+            op: bynk_ts::TsBinaryOp::And,
+            left: Box::new(left),
+            right: Box::new(right),
+        }
+    })))
 }
 
 /// v0.13: render a refined type's predicates as a single boolean expression over

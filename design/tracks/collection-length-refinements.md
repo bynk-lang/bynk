@@ -638,9 +638,9 @@ The deferred sites are the checklist the gate-lifting PR closes:
 
 | Site | Today | Closed in |
 |---|---|---|
-| `wire::wire_type` | `None`: a refined collection has no wire form | slice 2 |
-| `wire_default` (two arms) | a default of a refined collection type is refused | slice 2 |
-| `emitter`: types, codecs, comparison, typed and HTTP client, `Val`, property and collection generators (`refined_collection_not_emitted`) | panics with `bynk internal error (#3806)` | slice 2 (codecs, types, client, comparison), slice 3 (generators, `Val`) |
+| `wire::wire_type` | `None`: a refined collection has no `WireType`. The named-collection codec is emitted straight from the declaration (wrapping the instantiation's), so the runtime needs none; `WireBody::Collection` arrives with the contract surfaces that read it | slice 3 |
+| `wire_default` (two arms) | a default of a refined collection type is refused, now with its reason: a refined collection has no literal form (ADR decision 6), and `Lines.of(...)` is no closed-form value, so no initialiser can be one | closed in slice 2 (a deliberate refusal, not a gap) |
+| `emitter`: types, codecs, comparison, typed and HTTP client, `Val`, property and collection generators (`refined_collection_not_emitted`) | the type, the codec, the typed client and the HTTP client are emitted. The comparator of a refined collection that `derives Ord` is its collection's. `Val` and the property and collection generators still panic with `bynk internal error (#3806)` | slice 2 closed types, codecs, comparison and clients; slice 3 (generators, `Val`) |
 | `checker`: `can_mock_bare`, the `Val` pin reason, `prop_binding_generable`, the zero value | a refined collection has no bare value or generator | slices 2 and 3 |
 | `NamedKind::RefinedCollection` (`scalar_base`, kernel methods, ordering, equality) | a nominal type with no base to widen to | slice 2 |
 | `contract_compat::shape` | carries the collection and its predicates; the compatibility class of a changed bound is not tested | slice 3 |

@@ -1,0 +1,141 @@
+context shop
+
+// #3806, slice 2b: a length bound on a collection is enforced at runtime: by `.of`, by `is`, and
+// by every decoder, which counts before it decodes a single element.
+
+type Sku = String where MinLength(2)
+
+type Line = { sku: Sku, qty: Int }
+
+type Lines = List[Line] where MaxLength(2)
+type Tags = Set[String] where NonEmpty
+type Counts = Map[String, Int] where MaxLength(2)
+type Pair = List[Int] where Length(2)
+
+type Order = {
+	id: String,
+	lines: Lines,
+	extra: List[Int] where MaxLength(1),
+}
+
+type Basket = { tags: Tags, counts: Counts }
+
+// An inline bound on a field whose type is itself a refined collection, and defaults that the
+// bound does not admit: a default is decoded as the wire value it stands for, so it is counted too.
+type Stacked = { lines: Lines where MinLength(1) }
+type Defaulted = { extra: List[Int] where MaxLength(1) = [1, 2], tags: Set[String] where NonEmpty = Set.empty() }
+
+// The same inside a generic record, whose instantiation resolves the field's type itself.
+type Crate[T] = { items: Lines where MinLength(1), tag: T, more: List[T] where MaxLength(1) }
+
+// A refined collection that derives `Ord` compares as its collection.
+type Ranked = List[Int] where Length(2) derives Ord
+
+fn mkLines(xs: List[Line]) -> Result[Lines, ValidationError] { Lines.of(xs) }
+
+fn mkTags(xs: Set[String]) -> Result[Tags, ValidationError] { Tags.of(xs) }
+
+fn mkCounts(m: Map[String, Int]) -> Result[Counts, ValidationError] { Counts.of(m) }
+
+fn mkPair(xs: List[Int]) -> Result[Pair, ValidationError] { Pair.of(xs) }
+
+fn countIfBounded(xs: List[Line]) -> Int {
+	if xs is Lines { xs.length() } else { -1 }
+}
+
+fn orderOf(s: String) -> Result[Order, DecodeError] { Json.decode[Order](s) }
+
+fn basketOf(s: String) -> Result[Basket, DecodeError] { Json.decode[Basket](s) }
+
+fn linesOf(s: String) -> Result[Lines, DecodeError] { Json.decode[Lines](s) }
+
+fn pathOf(r: Result[Lines, DecodeError]) -> String {
+	match r {
+		Ok(_) => "ok"
+		Err(e) => "\(e.kind) at \(e.path)"
+	}
+}
+
+fn orderPath(r: Result[Order, DecodeError]) -> String {
+	match r {
+		Ok(_) => "ok"
+		Err(e) => "\(e.kind) at \(e.path)"
+	}
+}
+
+fn basketPath(r: Result[Basket, DecodeError]) -> String {
+	match r {
+		Ok(_) => "ok"
+		Err(e) => "\(e.kind) at \(e.path)"
+	}
+}
+
+fn eqPair(a: List[Int], b: List[Int]) -> Bool {
+	match mkPair(a) {
+		Ok(x) => match mkPair(b) {
+			Ok(y) => x == y
+			Err(_) => false
+		}
+		Err(_) => false
+	}
+}
+
+fn eqTags(a: Set[String], b: Set[String]) -> Bool {
+	match mkTags(a) {
+		Ok(x) => match mkTags(b) {
+			Ok(y) => x == y
+			Err(_) => false
+		}
+		Err(_) => false
+	}
+}
+
+fn eqCounts(a: Map[String, Int], b: Map[String, Int]) -> Bool {
+	match mkCounts(a) {
+		Ok(x) => match mkCounts(b) {
+			Ok(y) => x == y
+			Err(_) => false
+		}
+		Err(_) => false
+	}
+}
+
+fn viaKernel(xs: List[Int]) -> Int {
+	match mkPair(xs) {
+		Ok(p) => p.map((n) => n + 1).length()
+		Err(_) => -1
+	}
+}
+
+fn stackedOf(s: String) -> Result[Stacked, DecodeError] { Json.decode[Stacked](s) }
+
+fn stackedPath(s: String) -> String {
+	match stackedOf(s) {
+		Ok(_) => "ok"
+		Err(e) => "\(e.kind) at \(e.path)"
+	}
+}
+
+fn defaultedPath(s: String) -> String {
+	match Json.decode[Defaulted](s) {
+		Ok(_) => "ok"
+		Err(e) => "\(e.kind) at \(e.path)"
+	}
+}
+
+fn ranked(a: List[Int], b: List[Int]) -> Bool {
+	match Ranked.of(a) {
+		Ok(x) => match Ranked.of(b) {
+			Ok(y) => x < y
+			Err(_) => false
+		}
+		Err(_) => false
+	}
+}
+
+fn crateIntPath(s: String) -> String {
+	match Json.decode[Crate[Int]](s) {
+		Ok(_) => "ok"
+		Err(e) => "\(e.kind) at \(e.path)"
+	}
+}

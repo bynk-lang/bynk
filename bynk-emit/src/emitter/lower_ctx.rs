@@ -1684,19 +1684,7 @@ impl<'a> LowerCtx<'a> {
     /// (`refined_or_opaque_base`'s own doc comment has the full reasoning).
     /// Investigated and declined on the identical grounds.
     pub(super) fn is_refined_is_check(&self, value: &Expr, name: &str) -> bool {
-        let value_baseish = matches!(
-            self.commons().expr_ty(value.id).as_deref(),
-            Some(Ty::Base(_))
-                | Some(Ty::Named {
-                    kind: NamedKind::Refined(_),
-                    ..
-                })
-        );
-        let name_refined = matches!(
-            self.commons().types.get(name).map(|d| &d.body),
-            Some(TypeBody::Refined { .. })
-        );
-        value_baseish && name_refined
+        super::lower::refined_is_check(self, value, name)
     }
     /// #2617: the constant `e` names, when the checker resolved this bare
     /// name to one (`Callee::Const`) rather than to a local of the same name.

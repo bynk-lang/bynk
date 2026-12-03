@@ -67,7 +67,7 @@ pub(crate) fn emit_type_in(
     }
     let mut shape_stmts = match shape {
         TypeShape::RefinedCollection { .. } => {
-            crate::emitter::refined_collection_not_emitted("the type emitter")
+            emit_refined_collection_type(t, commons, brand_prefix, runtime_use, unit)
         }
         // `Opaque` and `Refined` lower almost identically: a branded base type
         // alias plus an `of` constructor object. The one difference (ADR 0182)
@@ -318,6 +318,167 @@ fn emit_refined_type(
     );
     stmts.push(const_decl);
     stmts
+}
+
+/// #3806: a named, length-refined collection (`type Lines = List[Line] where MaxLength(100)`):
+/// the branded collection type and its companion, built as a refined scalar's is (ADR 0182). The
+/// carrier is the base collection's TS type (`ReadonlyArray`, `ReadonlySet`, `ReadonlyMap`); the
+/// reserved `__bynkCheck` (#4689) and `of` run the count guards, which read `.length` (a `List`)
+/// or `.size` (a `Set`, a `Map`), never the code-point count a string's rule uses. A type that
+/// declares its own `of` keeps a refusing `__bynkCheck` and no built-in `of`, as a scalar does.
+fn emit_refined_collection_type(
+    t: &TypeDecl,
+    commons: &TypedCommons,
+    brand_prefix: &str,
+    runtime_use: &RuntimeUse,
+    unit: UnitFacts<'_>,
+) -> Vec<bynk_ts::TsStmt> {
+    let bynk_syntax::ast::TypeBody::RefinedCollection {
+        shape, refinement, ..
+    } = &t.body
+    else {
+        unreachable!("emit_refined_collection_type is only called for a RefinedCollection")
+    };
+    let name = t.name.name.clone();
+    let base_ty = crate::emitter::ts_types::ts_type_of(shape);
+    let type_alias = bynk_ts::TsStmt::decl(
+        bynk_ts::TsDecl::Export(Box::new(bynk_ts::TsDecl::TypeAlias {
+            name: name.clone(),
+            type_params: Vec::new(),
+            ty: bynk_ts::TsType::intersection(vec![
+                base_ty.clone(),
+                brand_type(brand_prefix, &name),
+            ]),
+        })),
+        None,
+    );
+    let result_ty = || {
+        bynk_ts::TsType::named_with_args(
+            "Result",
+            vec![
+                bynk_ts::TsType::named(name.clone()),
+                bynk_ts::TsType::named("ValidationError"),
+            ],
+        )
+    };
+    let own_of = declares_own_of(commons, &name);
+    let check_body = if own_of {
+        fail_closed_check_body(&name)
+    } else {
+        let mut body = collection_guards(&name, shape, refinement.as_ref());
+        body.push(bynk_ts::TsStmt::return_stmt(
+            Some(call(
+                ident("Ok"),
+                vec![bynk_ts::TsExpr::As {
+                    expr: Box::new(ident("value")),
+                    ty: bynk_ts::TsType::named(name.clone()),
+                }],
+            )),
+            None,
+        ));
+        body
+    };
+    let method = |method_name: &str, body: Vec<bynk_ts::TsStmt>| bynk_ts::TsObjectEntry::Method {
+        name: method_name.to_string(),
+        is_async: false,
+        generics: Vec::new(),
+        params: vec![bynk_ts::TsParam::new(
+            "value".to_string(),
+            Some(base_ty.clone()),
+        )],
+        return_type: Some(result_ty()),
+        doc: None,
+        inline: false,
+        body,
+        span: None,
+    };
+    let mut entries = vec![method(BYNK_CHECK, check_body)];
+    if !own_of {
+        entries.push(method(
+            "of",
+            vec![bynk_ts::TsStmt::return_stmt(
+                Some(call(
+                    bynk_ts::TsExpr::Member {
+                        object: Box::new(ident(&name)),
+                        property: BYNK_CHECK.to_string(),
+                    },
+                    vec![ident("value")],
+                )),
+                None,
+            )],
+        ));
+    }
+    entries.extend(emit_attached_methods(
+        &t.name.name,
+        &t.type_params,
+        commons,
+        runtime_use,
+        unit,
+    ));
+    let const_decl = bynk_ts::TsStmt::decl(
+        bynk_ts::TsDecl::Export(Box::new(bynk_ts::TsDecl::ConstDecl {
+            name,
+            ty: None,
+            init: bynk_ts::TsExpr::multiline_object_entries(entries),
+        })),
+        None,
+    );
+    vec![type_alias, const_decl]
+}
+
+/// The count of a collection value the length predicates compare, and the unit the message names:
+/// `.length` and `elements` for a `List`, `.size` and `elements` for a `Set`, `.size` and
+/// `entries` for a `Map`.
+pub(in crate::emitter) fn collection_count_of(
+    shape: &bynk_syntax::ast::TypeRef,
+    receiver: bynk_ts::TsExpr,
+) -> (bynk_ts::TsExpr, &'static str) {
+    use bynk_syntax::ast::TypeRef;
+    let (property, noun) = if matches!(shape, TypeRef::List(..)) {
+        ("length", "elements")
+    } else if matches!(shape, TypeRef::Set(..)) {
+        ("size", "elements")
+    } else {
+        ("size", "entries")
+    };
+    (
+        bynk_ts::TsExpr::Member {
+            object: Box::new(receiver),
+            property: property.to_string(),
+        },
+        noun,
+    )
+}
+
+/// One `if (!(count <op> n)) { return Err({ field, message, rule, value }) }` per length predicate,
+/// in the same check order as a scalar's.
+fn collection_guards(
+    name: &str,
+    shape: &bynk_syntax::ast::TypeRef,
+    refinement: Option<&Refinement>,
+) -> Vec<bynk_ts::TsStmt> {
+    let (count, noun) = collection_count_of(shape, ident("value"));
+    let mut out = Vec::new();
+    if let Some(r) = refinement {
+        for pred in bynk_syntax::ast::in_check_order(&r.predicates, |p| &p.kind) {
+            let Some((cond, msg)) =
+                bynk_ts::collection_count_condition_and_message(&pred.kind, &count, noun)
+            else {
+                continue;
+            };
+            out.push(guard_if_stmt(
+                bynk_ts::TsExpr::Unary {
+                    op: bynk_ts::TsUnaryOp::Not,
+                    expr: Box::new(bynk_ts::TsExpr::Paren(Box::new(cond))),
+                },
+                bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(name.to_string())),
+                bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(msg)),
+                bynk_ts::pred_rule_expr(&pred.kind),
+                false,
+            ));
+        }
+    }
+    out
 }
 
 /// `{ readonly __brand: "<prefix><name>" }`, the brand a refined or opaque type's

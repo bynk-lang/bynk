@@ -289,6 +289,23 @@ pub(super) fn emit_record_codec(
         // function's own body, no `splice_stmts` (that boundary-print
         // helper is only for a caller that still prints into a `String`;
         // this function's own body is a real `Vec<TsStmt>` now).
+        // #3806: a length bound on a collection field counts the wire array, before the field's
+        // own codec decodes a single element (ADR `collection-bounds-on-the-wire`), so it is
+        // checked here, not after the decode as a scalar's inline predicates are.
+        if let Some(collection) = &field.collection {
+            let preds: Vec<&bynk_syntax::ast::PredKind> = field.predicates.iter().collect();
+            body.extend(super::collection::count_check_stmts(
+                collection,
+                &preds,
+                types,
+                &super::collection::CountTarget {
+                    field: fname,
+                    json: &access,
+                    path: &sub_path,
+                },
+                false,
+            ));
+        }
         body.extend(emit_field_deserialise_wire(
             fname,
             &field.shape,
@@ -303,7 +320,11 @@ pub(super) fn emit_record_codec(
         // named refined type's decode gives.
         body.extend(emit_field_refinement_checks(
             fname,
-            &field.predicates,
+            if field.collection.is_some() {
+                &[]
+            } else {
+                &field.predicates
+            },
             &sub_path,
             match &field.shape {
                 WireRef::Base { base, .. } => Some(*base),
@@ -722,6 +743,7 @@ mod emit_sum_codec_tests {
                             path_segment: "tracking".to_string(),
                             default: None,
                             predicates: Vec::new(),
+                            collection: None,
                             renamed_from: Vec::new(),
                         },
                         WireField {
@@ -736,6 +758,7 @@ mod emit_sum_codec_tests {
                             path_segment: "weight".to_string(),
                             default: None,
                             predicates: Vec::new(),
+                            collection: None,
                             renamed_from: Vec::new(),
                         },
                     ],

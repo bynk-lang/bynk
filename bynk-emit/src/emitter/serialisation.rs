@@ -10,6 +10,7 @@
 //! Helpers live in the *owning* module — commons modules emit helpers for
 //! commons types, context modules emit helpers for the types they declare.
 
+mod collection;
 mod expr;
 mod factory;
 mod field;
@@ -39,6 +40,7 @@ use bynk_syntax::ast::{TypeBody, TypeDecl, TypeRef};
 use crate::emitter::RuntimeUse;
 use bynk_ts::{TsDecl, TsStmt};
 
+use collection::emit_refined_collection;
 use record_sum::{emit_record, emit_sum};
 use refined::emit_refined;
 
@@ -314,8 +316,9 @@ fn emit_one(
         }
         // #1443 (Arc E slice 5): `emit_record` itself now builds real
         // `bynk_ts::TsDecl` nodes.
+        // #3806: the named collection's codec wraps its instantiation's, count first.
         TypeBody::RefinedCollection { .. } => {
-            crate::emitter::refined_collection_not_emitted("the codec emitter")
+            emit_refined_collection(name, decl, types, qual, codecs, ru)
         }
         TypeBody::Record(_) => emit_record(name, decl, types, qual, codecs, ru),
         // #1445 (Arc E slice 6): `emit_sum` itself now builds real
