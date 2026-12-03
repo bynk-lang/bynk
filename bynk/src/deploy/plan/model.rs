@@ -1179,17 +1179,23 @@ impl<'a> Plan<'a> {
     ) -> Self {
         self.with_attachments(project_root, workers)
             .with_worker_sizes(tb, opts, project_root, workers_dir, workers)
-            .with_worker_assets(workers_dir, workers)
+            .with_worker_assets(opts, workers_dir, workers)
     }
 
     /// #4965: the static assets each Worker uploads, counted from the directory the build staged
     /// (a local read: no Wrangler, no account). A Worker with none gets no entry. A directory
     /// that cannot be read leaves the entry out with a warning on stderr, never a zero count.
+    /// Only the JSON plan shows it, so only a JSON run reads the folders (and can warn), as
+    /// `with_worker_sizes` does.
     pub(crate) fn with_worker_assets(
         mut self,
+        opts: &DeployOptions,
         workers_dir: &std::path::Path,
         workers: &[String],
     ) -> Self {
+        if opts.format != DeployFormat::Json {
+            return self;
+        }
         for context in &mut self.contexts {
             let Some(worker) = workers.iter().find(|name| {
                 crate::deploy::deployed_worker_name(self.environment, name) == context.worker
