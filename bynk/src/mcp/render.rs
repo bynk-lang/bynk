@@ -498,7 +498,21 @@ fn field_text(f: &WireField) -> String {
         .as_ref()
         .map(|(e, _)| format!(" = {}", bynk_fmt::expr_to_string(e)))
         .unwrap_or_default();
-    format!("`{}`: {}{default}", f.key, ref_text(&f.shape))
+    // #3806: a length bound on a collection field, which counts the wire array. A scalar field's
+    // inline predicates are not shown here, as before.
+    let bound = if f.collection.is_some() && !f.predicates.is_empty() {
+        format!(
+            " where {}",
+            f.predicates
+                .iter()
+                .map(pred_text)
+                .collect::<Vec<_>>()
+                .join(" && ")
+        )
+    } else {
+        String::new()
+    };
+    format!("`{}`: {}{bound}{default}", f.key, ref_text(&f.shape))
 }
 
 /// A boundary type's body: a scalar or sum leads on the type's line; a record
@@ -523,6 +537,25 @@ fn body_lines(body: &WireBody) -> Vec<String> {
                 "{opaque}{}{preds}, sent as JSON {}",
                 s.base.name(),
                 json_word(s.json)
+            )]
+        }
+        // #3806: the collection, then the bound its decoder counts before decoding an element.
+        WireBody::Collection(c) => {
+            let preds = if c.predicates.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " where {}",
+                    c.predicates
+                        .iter()
+                        .map(pred_text)
+                        .collect::<Vec<_>>()
+                        .join(" && ")
+                )
+            };
+            vec![format!(
+                "{}{preds}, sent as a JSON array",
+                ref_text(&c.shape)
             )]
         }
         WireBody::Record { fields } => fields

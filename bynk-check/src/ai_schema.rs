@@ -308,6 +308,38 @@ mod tests {
         );
     }
 
+    /// #3806: a length bound on a collection is an item count in the schema a model is held to,
+    /// never a character count, and a `String`-keyed `Map` (an object here) counts its properties.
+    #[test]
+    fn a_collection_bound_is_written_as_item_and_property_counts() {
+        let src = "type Tags = List[String] where MaxLength(3)\n\
+            type Names = Set[String] where NonEmpty\n\
+            type Counts = Map[String, Int] where Length(2)\n\
+            type Cart = { tags: Tags, names: Names, counts: Counts, extra: List[Int] where MinLength(1) && MaxLength(4), free: List[Int] }";
+        let v = parsed(src, "Cart");
+        let p = &v["properties"];
+        assert_eq!(p["tags"]["maxItems"], 3);
+        assert_eq!(p["tags"]["type"], "array");
+        assert_eq!(p["names"]["minItems"], 1);
+        assert_eq!(p["names"]["uniqueItems"], true);
+        assert_eq!(p["counts"]["minProperties"], 2);
+        assert_eq!(p["counts"]["maxProperties"], 2);
+        assert_eq!(p["counts"]["type"], "object");
+        assert_eq!(p["extra"]["minItems"], 1);
+        assert_eq!(p["extra"]["maxItems"], 4);
+        // An unbounded list is written exactly as before.
+        assert_eq!(
+            p["free"],
+            json!({"type": "array", "items": {"type": "integer"}})
+        );
+        // No length is ever a character count.
+        let text = serde_json::to_string(&v).unwrap();
+        assert!(
+            !text.contains("minLength") && !text.contains("maxLength"),
+            "{text}"
+        );
+    }
+
     #[test]
     fn a_sum_with_payloads_is_a_discriminated_one_of() {
         let v = parsed("type Shape =\n  | Circle(radius: Float)\n  | Dot", "Shape");

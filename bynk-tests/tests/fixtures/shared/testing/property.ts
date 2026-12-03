@@ -116,6 +116,33 @@ function __bynkRng(seed: number) {
       }
       return out;
     },
+    // #3806: a list of between `min` and `max` elements, in `list`'s shape clamped to the bound (the
+    // extremes over-represented). A bound the budget would not reach is still met.
+    listBetween(min: number, max: number, elem: () => any): any[] {
+      const cap = Math.max(min, Math.min(max, Math.max(8, min)));
+      const r = next();
+      const size = r < 0.15 ? min : r < 0.3 ? Math.min(Math.max(1, min), cap) : r < 0.4 ? cap : min + Math.floor(next() * (cap - min + 1));
+      const saved = budget;
+      budget = Math.max(1, Math.floor(saved / Math.max(size, 1)));
+      const out: any[] = [];
+      try {
+        for (let i = 0; i < size; i++) out.push(elem());
+      } finally {
+        budget = saved;
+      }
+      return out;
+    },
+    // #3806: a collection `draw` makes whose count (`length`, or `size` of a set or map) is within
+    // `[min, max]`. A set or map that collapsed duplicates below `min` is drawn again, a bounded
+    // number of times, and then refused rather than returned out of its bound.
+    bounded(min: number, max: number, draw: () => any): any {
+      for (let attempt = 0; attempt < 64; attempt++) {
+        const v = draw();
+        const n = v.length !== undefined ? v.length : v.size;
+        if (n >= min && n <= max) return v;
+      }
+      throw new Error(`could not draw a collection of between ${min} and ${max} distinct elements`);
+    },
     bool(): boolean { return next() < 0.5; },
     pick(thunks: Array<() => any>): any { return thunks[Math.floor(next() * thunks.length)](); },
   };
@@ -384,6 +411,14 @@ function __bynkShrinkList(v: readonly any[], elem: (x: any) => any[]): any[][] {
     for (const c of elem(v[i])) out.push(v.map((x, j) => (j === i ? c : x)));
   }
   return out;
+}
+// #3806: the candidates of a shrink that still hold a collection's length bound: a bounded
+// collection never shrinks below `min` or above `max`.
+function __bynkWithinCount(cands: any[], min: number, max: number): any[] {
+  return cands.filter((c) => {
+    const n = c.length !== undefined ? c.length : c.size;
+    return n >= min && n <= max;
+  });
 }
 // An `Option` shrinks to `None`, then its payload shrinks.
 function __bynkShrinkOption(v: any, inner: (x: any) => any[]): any[] {

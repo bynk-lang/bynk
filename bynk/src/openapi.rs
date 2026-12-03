@@ -30,6 +30,16 @@
 //! | `IsoDate`             | `format: date`, `minLength: 10`, `maxLength: 10`    |
 //! | `Cron`                | `x-bynk-format: cron`, `minLength: 9`              |
 //! | `Matches("p")`        | `pattern: "^(?:p)$"` (the codec anchors the match); a `(?i)` or `(?s)` group is written out, or the pattern is left out and noted |
+//!
+//! A length predicate on a collection counts elements or entries, never characters, and is
+//! written under the collection's own keywords (the unit is named in the `description`):
+//!
+//! | Bynk                                             | JSON Schema                                      |
+//! |--------------------------------------------------|--------------------------------------------------|
+//! | `List[T]` (also `NonEmpty`, `MinLength`, `MaxLength`, `Length`) | `minItems`, `maxItems`            |
+//! | `Set[T]`                                         | `minItems`, `maxItems`, beside `uniqueItems`     |
+//! | `Map[K, V]`, entries form                        | `minItems`, `maxItems` on the outer array        |
+//! | `Map[String, V]`, plain-JSON route (object form) | `minProperties`, `maxProperties`                 |
 
 use bynk_driver::emsg;
 use std::collections::{BTreeMap, BTreeSet, HashMap};

@@ -181,8 +181,46 @@ pub struct WireType {
 #[derive(Debug, Clone)]
 pub enum WireBody {
     Scalar(WireScalar),
-    Record { fields: Vec<WireField> },
+    Record {
+        fields: Vec<WireField>,
+    },
     Sum(WireSum),
+    /// #3806: a named, length-refined collection (`type Lines = List[Line] where MaxLength(100)`).
+    Collection(WireCollection),
+}
+
+/// #3806: a refined `List`, `Set` or `Map` on the wire: the collection's own instantiation (its
+/// element codec, shared with every unbounded use) and the length predicates the count is checked
+/// against **before** any element is decoded, in declaration order.
+#[derive(Debug, Clone)]
+pub struct WireCollection {
+    /// The collection it is: `List`, `Set` or `Map`.
+    pub kind: CollectionKind,
+    /// The instantiation the elements are decoded through (always a `WireRef::Inst`).
+    pub shape: WireRef,
+    /// The type's length predicates, in declaration order.
+    pub predicates: Vec<PredKind>,
+}
+
+/// #3806: which collection a refined collection (or a bounded field) is. It decides the unit a
+/// length predicate counts (`List`, `Set`: elements; `Map`: entries) and the contract keywords.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CollectionKind {
+    List,
+    Set,
+    Map,
+}
+
+impl CollectionKind {
+    /// The kind of a collection type reference, `None` for any other type.
+    pub fn of(t: &TypeRef) -> Option<Self> {
+        match t {
+            TypeRef::List(..) => Some(Self::List),
+            TypeRef::Set(..) => Some(Self::Set),
+            TypeRef::Map(..) => Some(Self::Map),
+            _ => None,
+        }
+    }
 }
 
 /// A refined- or opaque-base-type boundary scalar.
@@ -1722,8 +1760,19 @@ pub fn wire_type(
             fields: wire_fields(&r.fields, types),
         },
         TypeBody::Sum(s) => WireBody::Sum(wire_sum(s, decl.discriminator(), types)),
-        // #3806: the codec of a refined collection is slice 2's; until then it has no wire form.
-        TypeBody::RefinedCollection { .. } => return None,
+        // #3806: a refined collection is its collection's instantiation under the bound; the
+        // runtime codec wraps that instantiation, counting first.
+        TypeBody::RefinedCollection {
+            shape, refinement, ..
+        } => WireBody::Collection(WireCollection {
+            kind: CollectionKind::of(shape)
+                .expect("a refined collection's base is a List, Map or Set"),
+            shape: wire_ref(shape, types),
+            predicates: refinement
+                .as_ref()
+                .map(|r| r.predicates.iter().map(|p| p.kind.clone()).collect())
+                .unwrap_or_default(),
+        }),
     };
     Some(WireType {
         name: name.to_string(),

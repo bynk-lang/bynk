@@ -11,7 +11,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::wire::{self, WireBody, WireInst, WireModel, WireRef, WireType};
+use crate::wire::{
+    self, CollectionKind, WireBody, WireField, WireInst, WireModel, WireRef, WireType,
+};
 use bynk_syntax::ast::{BaseType, PredBound, PredKind, TypeDecl, TypeRef};
 use serde_json::{Map, Value, json};
 
@@ -118,6 +120,20 @@ impl Deriver<'_> {
                 refine(&mut s, &sc.predicates, self.flavour);
                 s
             }
+            // #3806: the collection's instantiation under the bound, counted in its own unit.
+            WireBody::Collection(c) => {
+                let mut s = match self.ref_schema(defs, &c.shape) {
+                    Value::Object(m) => m,
+                    other => Map::from_iter([("allOf".to_string(), json!([other]))]),
+                };
+                refine_counted(
+                    &mut s,
+                    &c.predicates,
+                    self.flavour,
+                    counted_of(Some(c.kind)),
+                );
+                s
+            }
             WireBody::Record { fields } => {
                 let mut props = Map::new();
                 let mut required = Vec::new();
@@ -126,7 +142,7 @@ impl Deriver<'_> {
                         Value::Object(m) => m,
                         other => Map::from_iter([("allOf".to_string(), json!([other]))]),
                     };
-                    refine(&mut fs, &f.predicates, self.flavour);
+                    self.refine_field(&mut fs, f);
                     props.insert(f.key.clone(), Value::Object(fs));
                     if f.default.is_none() {
                         required.push(json!(f.key));
@@ -175,6 +191,38 @@ impl Deriver<'_> {
             s.insert("description".into(), json!(d));
         }
         Value::Object(s)
+    }
+
+    /// #1969, #3806: a record field's inline refinement on its schema. A bound on a collection
+    /// counts the wire array (or, on a plain route, the object's keys), in the collection's own unit.
+    fn refine_field(&self, fs: &mut Map<String, Value>, f: &WireField) {
+        match &f.collection {
+            Some(shape) => self.refine_collection_field(fs, &f.predicates, shape),
+            None => refine(fs, &f.predicates, self.flavour),
+        }
+    }
+
+    /// #3806: the length bound `preds` on a field of the collection type `shape` (a `List`, `Set`
+    /// or `Map`) whose schema is `fs`.
+    fn refine_collection_field(
+        &self,
+        fs: &mut Map<String, Value>,
+        preds: &[PredKind],
+        shape: &TypeRef,
+    ) {
+        let kind = CollectionKind::of(shape);
+        // A named collection is a `$ref`, which takes no keywords of its own: the bound sits beside it.
+        if fs.contains_key("$ref") {
+            let reference = Value::Object(std::mem::take(fs));
+            let plain_object = self.plain
+                && matches!(shape, TypeRef::Map(k, ..) if plain::is_string_key(self.types, k));
+            fs.insert(
+                "type".into(),
+                json!(if plain_object { "object" } else { "array" }),
+            );
+            fs.insert("allOf".into(), json!([reference]));
+        }
+        refine_counted(fs, preds, self.flavour, counted_of(kind));
     }
 
     fn inst_schema(&self, defs: &mut dyn Defs, key: &str) -> Value {
@@ -255,9 +303,26 @@ impl Deriver<'_> {
                         };
                     let mut props = Map::new();
                     let mut required = Vec::new();
+                    // #3806: the declaration's inline bound on a collection field holds at every
+                    // instantiation, as its default does.
+                    let declared_fields = match self.types.get(name.as_str()).map(|d| &d.body) {
+                        Some(bynk_syntax::ast::TypeBody::Record(r)) => Some(&r.fields),
+                        _ => None,
+                    };
                     for (fname, ty) in &fields {
                         let key = wire_names::record_field_key(self.types, name, fname);
-                        props.insert(key.clone(), self.ref_schema(defs, &shape(ty)));
+                        let mut fs = match self.ref_schema(defs, &shape(ty)) {
+                            Value::Object(m) => m,
+                            other => Map::from_iter([("allOf".to_string(), json!([other]))]),
+                        };
+                        if let Some(f) =
+                            declared_fields.and_then(|fs| fs.iter().find(|f| f.name.name == *fname))
+                            && let Some(collection) = wire::collection_of_type(ty, self.types)
+                        {
+                            let preds = wire::field_predicates(f);
+                            self.refine_collection_field(&mut fs, &preds, &collection);
+                        }
+                        props.insert(key.clone(), Value::Object(fs));
                         if !defaulted.contains(fname.as_str()) {
                             required.push(json!(key));
                         }
@@ -331,9 +396,61 @@ fn base_schema(b: BaseType) -> Map<String, Value> {
 /// Apply `preds` to a schema (Decision A): the JSON Schema equivalent of each,
 /// the predicates as written in `x-bynk-refinements`, and a description.
 fn refine(s: &mut Map<String, Value>, preds: &[PredKind], flavour: Flavour) {
+    refine_counted(s, preds, flavour, Counted::Chars);
+}
+
+/// What a collection of `kind` counts: a `Map`'s entries, a `List`'s or `Set`'s elements.
+fn counted_of(kind: Option<CollectionKind>) -> Counted {
+    match kind {
+        Some(CollectionKind::Map) => Counted::Entries,
+        _ => Counted::Elements,
+    }
+}
+
+/// #3806: what a length predicate counts, which decides its JSON Schema keywords and its prose: a
+/// `String`'s characters (`minLength`), a `List`'s or `Set`'s elements (`minItems`), a `Map`'s
+/// entries (`minItems` on the entries array, `minProperties` on a plain route's object).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Counted {
+    Chars,
+    Elements,
+    Entries,
+}
+
+impl Counted {
+    /// The keywords a lower and an upper length bound are written under on `s`.
+    fn keywords(self, s: &Map<String, Value>) -> (&'static str, &'static str) {
+        match self {
+            Self::Chars => ("minLength", "maxLength"),
+            Self::Elements => ("minItems", "maxItems"),
+            Self::Entries if s.get("type").and_then(Value::as_str) == Some("object") => {
+                ("minProperties", "maxProperties")
+            }
+            Self::Entries => ("minItems", "maxItems"),
+        }
+    }
+
+    /// How the unit is named in prose.
+    fn unit(self) -> &'static str {
+        match self {
+            Self::Chars => "characters",
+            Self::Elements => "elements",
+            Self::Entries => "entries",
+        }
+    }
+}
+
+/// [`refine`] for a value whose length predicates count `counted`.
+fn refine_counted(
+    s: &mut Map<String, Value>,
+    preds: &[PredKind],
+    flavour: Flavour,
+    counted: Counted,
+) {
     if preds.is_empty() {
         return;
     }
+    let (min_key, max_key) = counted.keywords(s);
     let mut patterns: Vec<String> = Vec::new();
     let mut omitted: Vec<String> = Vec::new();
     // #2622: a `Decimal` schema is a string, so its numeric predicates have no
@@ -352,7 +469,7 @@ fn refine(s: &mut Map<String, Value>, preds: &[PredKind], flavour: Flavour) {
                 tighten_min(s, "minimum", a.millis as f64);
                 tighten_max(s, "maximum", b.millis as f64);
             }
-            PredKind::NonEmpty => tighten_min(s, "minLength", 1.0),
+            PredKind::NonEmpty => tighten_min(s, min_key, 1.0),
             // #2867: JSON Schema's `date` is RFC 3339 `full-date`, the rule
             // `IsoDate` enforces; validators that ignore `format` still see
             // the ten-character bound.
@@ -369,11 +486,11 @@ fn refine(s: &mut Map<String, Value>, preds: &[PredKind], flavour: Flavour) {
                 s.insert("x-bynk-format".into(), Value::String("cron".into()));
                 tighten_min(s, "minLength", 9.0);
             }
-            PredKind::MinLength(n) => tighten_min(s, "minLength", *n as f64),
-            PredKind::MaxLength(n) => tighten_max(s, "maxLength", *n as f64),
+            PredKind::MinLength(n) => tighten_min(s, min_key, *n as f64),
+            PredKind::MaxLength(n) => tighten_max(s, max_key, *n as f64),
             PredKind::Length(n) => {
-                tighten_min(s, "minLength", *n as f64);
-                tighten_max(s, "maxLength", *n as f64);
+                tighten_min(s, min_key, *n as f64);
+                tighten_max(s, max_key, *n as f64);
             }
             PredKind::Positive => tighten_min(s, "exclusiveMinimum", 0.0),
             PredKind::NonNegative => tighten_min(s, "minimum", 0.0),
@@ -407,7 +524,7 @@ fn refine(s: &mut Map<String, Value>, preds: &[PredKind], flavour: Flavour) {
     }
 
     let written: Vec<String> = preds.iter().map(render_pred).collect();
-    let prose: Vec<String> = preds.iter().map(pred_prose).collect();
+    let prose: Vec<String> = preds.iter().map(|p| pred_prose(p, counted)).collect();
     s.insert("x-bynk-refinements".into(), json!(written));
     let mut note = format!("Re-validated at the boundary: {}.", prose.join("; "));
     for why in &omitted {
@@ -570,7 +687,7 @@ fn render_pred(p: &PredKind) -> String {
 /// The codec's own wording for the predicate's failure
 /// (`pred_condition_and_message`), so the prose matches what a rejected
 /// request says.
-fn pred_prose(p: &PredKind) -> String {
+fn pred_prose(p: &PredKind, counted: Counted) -> String {
     match p {
         PredKind::Matches(re) => format!("must match `{re}`"),
         PredKind::InRange(a, b) => format!("must be in range [{}, {}]", a.value, b.value),
@@ -579,6 +696,16 @@ fn pred_prose(p: &PredKind) -> String {
         PredKind::InRangeDur(a, b) => format!("must be in range [{}, {}]", a.lexeme, b.lexeme),
         PredKind::AtLeast(b) => format!("must be at least {}", b.lexeme()),
         PredKind::AtMost(b) => format!("must be at most {}", b.lexeme()),
+        // A string's prose is the original; a collection names what it counts.
+        PredKind::MinLength(n) if counted != Counted::Chars => {
+            format!("must have at least {n} {}", counted.unit())
+        }
+        PredKind::MaxLength(n) if counted != Counted::Chars => {
+            format!("must have at most {n} {}", counted.unit())
+        }
+        PredKind::Length(n) if counted != Counted::Chars => {
+            format!("must have exactly {n} {}", counted.unit())
+        }
         PredKind::MinLength(n) => format!("length must be at least {n}"),
         PredKind::MaxLength(n) => format!("length must be at most {n}"),
         PredKind::Length(n) => format!("length must be exactly {n}"),
@@ -776,5 +903,158 @@ mod pattern_tests {
         assert!(json_schema_pattern(r"(?i)\p{L}+").is_err());
         assert!(json_schema_pattern("(?i)é").is_err());
         assert!(json_schema_pattern("(?i)[a-Z]").is_err());
+    }
+}
+
+#[cfg(test)]
+mod collection_tests {
+    use super::*;
+    use serde_json::json;
+
+    /// The published (non-plain) schema of the type `root` in `src`, with the definitions it needs.
+    fn published(
+        src: &str,
+        root: &str,
+        plain: bool,
+    ) -> (Value, std::collections::BTreeMap<String, Value>) {
+        let source = format!("commons demo\n\n{src}\n");
+        let tokens = bynk_syntax::lexer::tokenize(&source).expect("lexes");
+        let (unit, errors) = bynk_syntax::parser::parse_unit_with_recovery(&tokens, &source);
+        assert!(errors.is_empty(), "{errors:?}");
+        let Some(bynk_syntax::ast::SourceUnit::Commons(c)) = unit else {
+            panic!("a commons");
+        };
+        let types: HashMap<String, Arc<TypeDecl>> = c
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                bynk_syntax::ast::CommonsItem::Type(t) => {
+                    Some((t.name.name.clone(), Arc::new(t.clone())))
+                }
+                _ => None,
+            })
+            .collect();
+        let t = TypeRef::Named(bynk_syntax::ast::Ident {
+            name: root.to_string(),
+            span: bynk_syntax::span::Span::default(),
+        });
+        let (services, agents) = (HashMap::new(), HashMap::new());
+        let roots = [t.clone()];
+        let names = wire::collect_boundary_types(&types, &services, &agents, &roots);
+        let insts =
+            wire::collect_generic_instantiations(&services, &agents, &names, &types, &roots);
+        let model = wire::boundary_model(&names, &types, insts, |_| wire::Provenance::Owned);
+        let deriver = Deriver {
+            types: &types,
+            model: &model,
+            names: &Identity,
+            ref_prefix: "#/components/schemas/",
+            plain,
+            flavour: Flavour::Published,
+        };
+        let mut defs = DefMap::default();
+        let root = deriver.ref_schema(&mut defs, &wire::wire_ref(&t, &types));
+        (root, defs.0)
+    }
+
+    /// #3806: a published schema counts a collection in its own unit and names the unit; a string's
+    /// length keywords are never used for one.
+    #[test]
+    fn a_collection_bound_is_item_counts_with_its_unit_in_the_description() {
+        let (_, ldefs) = published(
+            "type Lines = List[Int] where NonEmpty && MaxLength(3)\ntype Cart = { lines: Lines }",
+            "Cart",
+            false,
+        );
+        let lines = &ldefs["Lines"];
+        assert_eq!(lines["type"], "array");
+        assert_eq!(lines["minItems"], 1);
+        assert_eq!(lines["maxItems"], 3);
+        assert_eq!(
+            lines["x-bynk-refinements"],
+            json!(["NonEmpty", "MaxLength(3)"])
+        );
+        let note = lines["description"].as_str().expect("a description");
+        assert!(note.contains("must have at most 3 elements"), "{note}");
+        assert!(lines.get("minLength").is_none() && lines.get("maxLength").is_none());
+
+        let (_, ndefs) = published(
+            "type Names = Set[String] where Length(2)\ntype Cart = { names: Names }",
+            "Cart",
+            false,
+        );
+        let names = &ndefs["Names"];
+        assert_eq!(names["uniqueItems"], true);
+        assert_eq!(
+            (&names["minItems"], &names["maxItems"]),
+            (&json!(2), &json!(2))
+        );
+
+        // A `Map` is an entries array on a published document and an object on a plain route.
+        let counts_src = "type Counts = Map[String, Int] where MinLength(1) && MaxLength(4)\ntype Cart = { counts: Counts }";
+        let (_, cdefs) = published(counts_src, "Cart", false);
+        let counts = &cdefs["Counts"];
+        assert_eq!(counts["type"], "array");
+        assert_eq!(
+            (&counts["minItems"], &counts["maxItems"]),
+            (&json!(1), &json!(4))
+        );
+        assert!(
+            counts["description"]
+                .as_str()
+                .unwrap()
+                .contains("at most 4 entries")
+        );
+        let (_, pdefs) = published(counts_src, "Cart", true);
+        let plain = &pdefs["Counts"];
+        assert_eq!(plain["type"], "object");
+        assert_eq!(
+            (&plain["minProperties"], &plain["maxProperties"]),
+            (&json!(1), &json!(4))
+        );
+        assert!(plain.get("minItems").is_none());
+    }
+
+    /// #3806: the bound a generic record declares on a collection field holds at every instantiation.
+    #[test]
+    fn a_generic_records_bounded_collection_field_is_bounded_at_every_instantiation() {
+        let (root, defs) = published(
+            "type Crate[T] = { more: List[T] where MaxLength(2), tag: T }\ntype Holder = { c: Crate[Int] }",
+            "Holder",
+            false,
+        );
+        let _ = root;
+        let crate_def = defs
+            .values()
+            .find(|d| d["properties"].get("more").is_some())
+            .expect("the instantiation");
+        assert_eq!(crate_def["properties"]["more"]["maxItems"], 2);
+        assert_eq!(crate_def["properties"]["more"]["type"], "array");
+    }
+
+    /// #3806: an inline bound on a field sits beside the field's schema; on a named collection it
+    /// sits beside the `$ref`; an unbounded collection is written exactly as before.
+    #[test]
+    fn an_inline_bound_sits_beside_the_field_and_an_unbounded_list_is_unchanged() {
+        let (_, defs) = published(
+            "type Lines = List[Int]\n\
+             type Named = List[Int] where MaxLength(9)\n\
+             type Cart = { xs: List[Int] where MinLength(1), named: Named where MinLength(2), free: List[Int] }",
+            "Cart",
+            false,
+        );
+        let cart = &defs["Cart"]["properties"];
+        assert_eq!(cart["xs"]["minItems"], 1);
+        assert_eq!(cart["xs"]["type"], "array");
+        // A named collection is a `$ref`; the field's own bound is beside it, in `allOf`.
+        assert_eq!(cart["named"]["minItems"], 2);
+        assert_eq!(
+            cart["named"]["allOf"],
+            json!([{ "$ref": "#/components/schemas/Named" }])
+        );
+        assert_eq!(
+            cart["free"],
+            json!({"type": "array", "items": {"type": "integer"}})
+        );
     }
 }
