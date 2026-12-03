@@ -38,8 +38,14 @@ field() { jq -r "$1" <<<"$pr_json"; }
 [ "$(field .state)" = "open" ] || fail "pull request #$PR is not open"
 [ "$(field .head.sha)" = "$WANTED_SHA" ] || fail "pull request #$PR's head is $(field .head.sha), not $WANTED_SHA"
 [ "$(field '.head.repo.full_name // ""')" = "$REPO" ] || fail "pull request #$PR is not from this repository"
-base=$(field .base.sha)
-[[ "$base" =~ ^[0-9a-f]{40}$ ]] || fail "pull request #$PR has no readable base commit"
+pr_base=$(field .base.sha)
+[[ "$pr_base" =~ ^[0-9a-f]{40}$ ]] || fail "pull request #$PR has no readable base commit"
+# A `pull_request` run checks out the merge ref and compares it with the base. A dispatched run checks out
+# the bare head, so the base it compares against is the commit the branch forked from, not the base's
+# current tip: a branch behind `main` would otherwise be blamed for what `main` changed since the fork.
+base=$(gh api "repos/$REPO/compare/$pr_base...$WANTED_SHA" --jq .merge_base_commit.sha) \
+  || fail "cannot find where pull request #$PR forked from its base"
+[[ "$base" =~ ^[0-9a-f]{40}$ ]] || fail "pull request #$PR has no readable merge base"
 
 {
   echo "draft=$(field '.draft // false')"

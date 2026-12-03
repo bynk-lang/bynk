@@ -18,14 +18,16 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: ci-command-${{ github.event.issue.number }}
-  cancel-in-progress: false
-
 jobs:
   check:
     # A cheap pre-filter only; the script decides.
     if: github.event.issue.pull_request != null && contains(github.event.comment.body, '/ci')
+    # On the job, not the workflow: GitHub keeps one pending run per group, and a workflow-level group would
+    # count every comment run, the ones the `if:` skips included, so any later comment could cancel a
+    # second `/ci` that is still pending.
+    concurrency:
+      group: ci-command-${{ github.event.issue.number }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

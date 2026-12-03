@@ -75,6 +75,9 @@ on:
   # the first job refuses to go on unless the run is on exactly `sha` and `sha` is the open, same-repository
   # pull request's head (scripts/ci/dispatch-guard.sh), so a run can only ever report checks for the commit
   # it was asked for. It runs every job (`all`), on GitHub-hosted runners only, as the pull request stage.
+  # It tests the head alone, not the merge result a `pull_request` run checks out, so it is a weaker signal than
+  # the run it replaces; and it runs the BRANCH's copy of this file, so a branch cut before this trigger existed
+  # cannot be dispatched (the command says so on the pull request).
   workflow_dispatch:
     inputs:
       pr:

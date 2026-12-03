@@ -33,6 +33,8 @@ struct Case {
     head_repo: Option<String>,
     head_ref: String,
     runs: String,
+    /// Dispatched runs of the head that failed (a guard refusal, say).
+    failed_dispatch: usize,
     /// Names of fixtures whose API call errors: comment, perm, pr, runs.
     errors: Vec<&'static str>,
 }
@@ -51,6 +53,7 @@ impl Case {
             head_repo: Some("o/r".into()),
             head_ref: "feature/x".into(),
             runs: "0".into(),
+            failed_dispatch: 0,
             errors: vec![],
         }
     }
@@ -134,7 +137,15 @@ fn setup(tag: &str, c: &Case) -> PathBuf {
         "pr.json",
     );
     jq(
-        &["--argjson", "n", &c.runs, "{total_count:$n}"],
+        &[
+            "--argjson",
+            "n",
+            &c.runs,
+            "--argjson",
+            "f",
+            &c.failed_dispatch.to_string(),
+            "{workflow_runs: ([range($n)|{event:\"pull_request\",conclusion:\"success\"}] + [range($f)|{event:\"workflow_dispatch\",conclusion:\"failure\"}])}",
+        ],
         "runs.json",
     );
     for e in &c.errors {
@@ -361,6 +372,62 @@ fn a_fork_a_closed_pull_request_and_a_head_with_a_run_are_refused_with_a_reply()
     assert!(
         !approved(&o) && o.calls.contains("already has a"),
         "{}",
+        o.calls
+    );
+}
+
+#[test]
+fn a_failed_dispatch_run_does_not_block_another_command() {
+    // The guard refused a dispatch (the branch moved): re-running it fails again, so `/ci` must start anew.
+    let mut c = Case::ok();
+    c.failed_dispatch = 2;
+    let Some(o) = check("faileddispatch", &c) else {
+        return;
+    };
+    assert!(approved(&o), "{}", o.output);
+    // ...but a failed run of any other event still counts, and so does a live dispatch (n = 1 here).
+    let mut c = Case::ok();
+    c.runs = "1".into();
+    c.failed_dispatch = 2;
+    let Some(o) = check("livepluseds", &c) else {
+        return;
+    };
+    assert!(
+        !approved(&o) && o.calls.contains("already has a"),
+        "{}",
+        o.calls
+    );
+}
+
+#[test]
+fn a_dispatch_the_branch_cannot_take_is_reported_on_the_pull_request() {
+    if !have_jq() {
+        return;
+    }
+    let dir = setup("d-fail", &Case::ok());
+    std::fs::write(dir.join("gh-fail"), "").unwrap();
+    // A `gh` whose `workflow run` fails (422: the branch's ci.yml has no workflow_dispatch).
+    let stub = dir.join("gh");
+    let body = std::fs::read_to_string(&stub).unwrap().replacen(
+        "if [ \"$1\" = workflow ]; then printf 'workflow %s\\n' \"$*\" >> \"$STUB_DIR/calls.log\"; exit 0; fi",
+        "if [ \"$1\" = workflow ]; then echo 'HTTP 422' >&2; exit 1; fi",
+        1,
+    );
+    std::fs::write(&stub, body).unwrap();
+    let o = exec(
+        dir,
+        &["dispatch"],
+        &[
+            ("PR", "7"),
+            ("ISSUE_NUMBER", "7"),
+            ("SHA", SHA),
+            ("REF", "old"),
+        ],
+    );
+    assert!(!o.success, "the job must fail");
+    assert!(
+        o.calls.contains("predates"),
+        "the writer is told why: {}",
         o.calls
     );
 }

@@ -9,6 +9,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+const MERGE_BASE: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
 fn script() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../scripts/ci/dispatch-guard.sh")
 }
@@ -76,7 +78,11 @@ fn sandbox(tag: &str) -> Option<Sandbox> {
         &stub,
         r#"#!/bin/sh
 [ -e "$STUB_DIR/api_error" ] && { echo "boom" >&2; exit 1; }
-[ "$1" = api ] && cat "$STUB_DIR/pr.json"
+[ "$1" = api ] || exit 9
+case "$2" in repos/o/r/compare/*) f=compare.json ;; *) f=pr.json ;; esac
+q=""; prev=""
+for a in "$@"; do [ "$prev" = "--jq" ] && q=$a; prev=$a; done
+if [ -n "$q" ]; then jq -r "$q" "$STUB_DIR/$f"; else cat "$STUB_DIR/$f"; fi
 "#,
     )
     .unwrap();
@@ -92,6 +98,7 @@ struct Case<'a> {
     repo: Option<&'a str>,
     draft: bool,
     api_error: bool,
+    merge_base: &'a str,
 }
 
 /// Returns (success, GITHUB_OUTPUT contents, stderr+stdout).
@@ -105,6 +112,11 @@ fn run(sb: &Sandbox, c: &Case) -> (bool, String, String) {
             "{{\"state\":\"{}\",\"draft\":{},\"head\":{{\"sha\":\"{}\",\"repo\":{repo}}},\"base\":{{\"sha\":\"{}\"}}}}",
             c.state, c.draft, c.pr_head, sb.other
         ),
+    )
+    .unwrap();
+    std::fs::write(
+        sb.dir.join("compare.json"),
+        format!("{{\"merge_base_commit\":{{\"sha\":\"{}\"}}}}", c.merge_base),
     )
     .unwrap();
     let _ = std::fs::remove_file(sb.dir.join("api_error"));
@@ -151,6 +163,7 @@ fn ok_case<'a>(sb: &'a Sandbox) -> Case<'a> {
         repo: Some("o/r"),
         draft: false,
         api_error: false,
+        merge_base: MERGE_BASE,
     }
 }
 
@@ -160,7 +173,7 @@ fn the_commit_it_was_asked_for_is_let_through_with_the_pull_requests_facts() {
     let (ok, output, log) = run(&sb, &ok_case(&sb));
     assert!(ok, "{log}");
     assert!(
-        output.contains("draft=false") && output.contains(&format!("base={}", sb.other)),
+        output.contains("draft=false") && output.contains(&format!("base={MERGE_BASE}")),
         "{output}"
     );
     let (ok, output, log) = run(
@@ -269,4 +282,24 @@ fn an_api_error_fails_closed() {
     );
     assert!(!ok && output.is_empty(), "{log}");
     assert!(log.contains("cannot read pull request"), "{log}");
+}
+
+#[test]
+fn the_base_is_where_the_branch_forked_not_the_bases_tip() {
+    let Some(sb) = sandbox("mb") else { return };
+    // The PR's base tip is `other`; the base revision the checks compare against is the merge base.
+    let (ok, output, log) = run(&sb, &ok_case(&sb));
+    assert!(ok, "{log}");
+    assert!(!output.contains(&format!("base={}", sb.other)), "{output}");
+    assert!(output.contains(&format!("base={MERGE_BASE}")), "{output}");
+    for bad in ["", "null", "xyz"] {
+        let (ok, output, log) = run(
+            &sb,
+            &Case {
+                merge_base: bad,
+                ..ok_case(&sb)
+            },
+        );
+        assert!(!ok && output.is_empty(), "{bad:?}: {log}");
+    }
 }

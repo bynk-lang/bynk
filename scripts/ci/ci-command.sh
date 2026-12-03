@@ -86,7 +86,11 @@ check)
   [[ "$ref" =~ ^[A-Za-z0-9._/-]+$ ]] && [[ "$ref" != -* ]] && [[ "$ref" != *..* ]] \
     || deny "the head branch name has characters a ref should not"
 
-  runs=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$sha&per_page=1" --jq .total_count)
+  # A dispatched run that FAILED or was cancelled does not count: it may be one the guard refused (the branch
+  # moved between `check` and `dispatch`), and re-running it replays the old `sha` and fails again, which
+  # would leave a pull request with no way out but the empty commit this command exists to avoid.
+  runs=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$sha&per_page=100" \
+    --jq '[.workflow_runs[] | select(((.event == "workflow_dispatch") and (.conclusion == "failure" or .conclusion == "cancelled")) | not)] | length')
   [[ "$runs" =~ ^[0-9]+$ ]] || deny "cannot tell whether the head already has a run"
   if [ "$runs" != "0" ]; then
     reply "\`/ci\`: \`$sha\` already has a \`ci.yml\` run, so nothing was started. Use **Re-run jobs** on that run."
@@ -106,7 +110,13 @@ dispatch)
   [[ "$PR" =~ ^[1-9][0-9]*$ && "$PR" = "$ISSUE_NUMBER" ]] || { echo "::error::ci-command: bad pull request"; exit 1; }
   [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::ci-command: bad commit"; exit 1; }
   [[ "$REF" =~ ^[A-Za-z0-9._/-]+$ ]] && [[ "$REF" != -* ]] && [[ "$REF" != *..* ]] || { echo "::error::ci-command: bad ref"; exit 1; }
-  gh workflow run ci.yml --repo "$REPO" --ref "$REF" -f "pr=$PR" -f "sha=$SHA"
+  # The dispatched run executes the BRANCH's ci.yml, not main's. A branch cut before `workflow_dispatch`
+  # existed in ci.yml answers 422: say so on the pull request rather than failing where nobody looks.
+  if ! gh workflow run ci.yml --repo "$REPO" --ref "$REF" -f "pr=$PR" -f "sha=$SHA"; then
+    reply "\`/ci\`: could not start \`ci.yml\` on \`$REF\`. If the branch predates \`/ci\`, its \`ci.yml\` has no \`workflow_dispatch\` trigger: merge \`main\` into it or push a commit."
+    echo "::error::ci-command: workflow dispatch failed"
+    exit 1
+  fi
   reply "\`/ci\`: started \`ci.yml\` on \`$SHA\`. It runs the pull request stage and refuses to go on if the branch has moved."
   say "Started ci.yml for #$PR at $SHA."
   ;;
