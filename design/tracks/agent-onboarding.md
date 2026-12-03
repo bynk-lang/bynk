@@ -440,7 +440,7 @@ changes for tiers.
 | Tier | URL prefix | Rule |
 |---|---|---|
 | Recipes | `/by-example/recipes/` | score × 1.5 |
-| Everything else in the Book and Reference | `/book/`, `/reference/` (guides, tutorials, concepts, reference, tooling, the rest of by-example) | score × 1.0 |
+| Everything else in the Book and Reference | `/book/`, `/reference/`, `/by-example/` (guides, tutorials, concepts, reference, tooling, the rest of by-example; the longest matching prefix wins, so the rows around it override it) | score × 1.0 |
 | Specification and diagnostic index | `/reference/spec/`, `/reference/diagnostics/` | score × 0.7 |
 | Release notes | `/reference/releases/` | excluded, unless `releases: true` |
 
@@ -460,7 +460,10 @@ changes for tiers.
   with a `-1`, `-2` suffix for a heading repeated on a page. `section` returns that
   section and its sub-headings, capped at `MAX_CHARS` with the usual note.
   `section` replaces `query` (so `query` stops being required, which only widens
-  what is accepted under ADR 0637); `--section <ID>` on the CLI.
+  what is accepted under ADR 0637); `--section <ID>` on the CLI. A call with
+  neither `query` nor `section` is an error that says so. A call with both is
+  refused (one lookup per call), as `--section` with `--search` is on the CLI. An
+  unknown id is an error that suggests a `detail: "titles"` search.
 - **Where it lives.** `tier(url)` and the ids in `book.rs`; `parse` keeps the
   anchor. `TREES` and `page_url` gain `by-example`.
 
@@ -524,22 +527,20 @@ is settled.
 [
   {
     "phrases": ["loop over a list", "for each", "iterate"],
-    "page": "/reference/types/",
-    "heading": "List methods"
+    "section": "reference/types#list-methods"
   },
   {
     "phrases": ["scheduled time", "time of the run"],
-    "page": "/book/guides/entry-points/cron/",
-    "heading": "Get the scheduled time"
+    "section": "book/guides/entry-points/cron#get-the-scheduled-time"
   }
 ]
 ```
 
 - **Semantics.** Each phrase is lower-case plain words. A query matches an entry
   when the phrase's words appear in the query, consecutively and whole. A match
-  *pins* the section at `page` whose last heading is `heading` to the top of the
-  results (D1). `heading` is required: an alias points at an existing Book or
-  Reference section, never at a recipe (recipes are reached through their own
+  *pins* the section with that id (D1's `<page>#<slug>`, so a heading repeated on
+  a page is still unambiguous) to the top of the results. An alias points at an
+  existing Book or Reference section, never at a recipe (recipes are reached through their own
   `tasks`, D4). At most two pins per query, longest phrase first.
 - **How it reaches the binary.** At build time, not search time: `bynk/build.rs`
   copies the file into `OUT_DIR` beside `book.txt`, and `book.rs` embeds it with
@@ -547,8 +548,8 @@ is settled.
   there is no generation step to forget in `release.yml`; a crate tarball with no
   `site/` embeds an empty table, the same as no Book.
 - **Pinned to reality.** `site/scripts/check-book-aliases.mjs`, run in the `site`
-  CI job beside `build-llms-full.mjs --check`, fails when an entry's page is not in
-  the generated bundle or its heading is not a heading on that page, and when two
+  CI job beside `build-llms-full.mjs --check`, fails when an entry's section id is not
+  in the generated bundle (the same id lookup `section` uses), and when two
   entries claim the same phrase. (The `bynk` crate's own tests run without the
   bundle, so a Rust test would skip silently; the `site` job has the bundle.)
 - **Where it fits.** The two entries above are real targets today. "Current
@@ -629,15 +630,13 @@ yourself, such as `Json.encode` into `Kv`, is outside the compiler's sight.
 <!-- bynk:agents:end -->
 ```
 
-- **Overwrite rules** (inside §5.1 Q1). `bynk new` writes the block into a new
-  `AGENTS.md`. `bynk ai setup` on a project with no `AGENTS.md` writes the file;
-  with an `AGENTS.md` that has no block, it refuses and prints the block it would
-  add; with `--force` it appends the block, leaving the user's text alone; and with
-  an existing block it refuses unless `--force`, which replaces only what is
-  between the markers (and so refreshes the version). Text outside the markers is never
-  touched, by any mode. An `AGENTS.md` with no markers is the user's own file: the
-  command refuses without `--force`, and with it only appends a block. It always
-  prints what it adds.
+- **Overwrite rules** (inside §5.1 Q1). Text outside the markers is never touched,
+  by any mode, and the command always prints what it adds. Three cases:
+  1. *No `AGENTS.md`* (`bynk new`, or `bynk ai setup`): write the file.
+  2. *An `AGENTS.md` with no block* (the user's own file, no markers): refuse and
+     print the block it would add; with `--force`, append the block.
+  3. *An `AGENTS.md` with a block*: refuse; with `--force`, replace only what is
+     between the markers, which also refreshes the version.
 - **Length and drift.** The test fails if the rendered block exceeds 40 lines, so
   it stays short enough to read in full. Every command it names is checked
   against the CLI's own help in the same test, which is how a rename can't leave
@@ -709,12 +708,13 @@ yourself, such as `Json.encode` into `Kv`, is outside the compiler's sight.
     - how long did it take
     - elapsed time
     - measure duration
-  anchor: examples/sessions/tests/sessions.bynk   # test recipes only
   sidebar:
     order: 4
   ---
   ```
 
+  A test recipe adds `anchor: examples/sessions/tests/sessions.bynk` (the suite its
+  test code is checked against); a timing recipe like this one has none.
   `tasks` is three to eight lower-case plain-word phrases, the way an agent would
   ask. The site's collection schema gains the two fields
   (`docsSchema({ extend: … })` in `site/src/content.config.ts`) so a typo or a
