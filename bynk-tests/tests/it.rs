@@ -365,6 +365,8 @@ mod system {
     mod cli_rooting;
     #[path = "collection_refinements_behaviour.rs"]
     mod collection_refinements_behaviour;
+    #[path = "collection_refinements_http.rs"]
+    mod collection_refinements_http;
     #[path = "collection_rename_workerd.rs"]
     mod collection_rename_workerd;
     #[path = "commons_type_in_capability_behaviour.rs"]
