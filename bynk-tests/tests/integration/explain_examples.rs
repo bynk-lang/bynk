@@ -807,8 +807,10 @@ fn compile_failures(code: &str, also: &BTreeSet<String>, bad: &Side, good: &Side
 
 /// The companion codes an `also.txt` at the fixture's root names (none without one).
 fn also_codes(dir: &Path, code: &str) -> Result<BTreeSet<String>, String> {
-    let Ok(text) = fs::read_to_string(dir.join("also.txt")) else {
-        return Ok(BTreeSet::new());
+    let text = match fs::read_to_string(dir.join("also.txt")) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
+        Err(e) => return Err(format!("`also.txt` cannot be read: {e}")),
     };
     let mut out = BTreeSet::new();
     for line in text

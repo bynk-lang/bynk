@@ -1,5 +1,5 @@
 ---
 level: patch
 probes: explained_codes
-changelog: `bynk explain` now explains eight more codes that never arrive alone (`bynk.index.unknown_key`, `bynk.locale.multiple_message_bundles`, `bynk.test.credential_needs_system` and the five `bynk.lex.multiline_*` and `unterminated_interpolation` lexer errors), each backed by a compiled example, through an `also.txt` that names the companion codes of a fixture's bad program (#3853)
+changelog: `bynk explain` now explains eight more codes (`bynk.index.unknown_key`, `bynk.locale.multiple_message_bundles`, `bynk.test.credential_needs_system`, the four `bynk.lex.multiline_*` lexer errors and `bynk.lex.unterminated_interpolation`), each backed by a compiled example; a fixture's `also.txt` now names the companion codes its bad program reports beside its own (#3853)
 ---
