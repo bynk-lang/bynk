@@ -361,7 +361,8 @@ fn bytes_model(
                 bynk_ts::pred_condition_and_message_for(&p.kind, "value", Some(BaseType::Bytes));
             c.check = bynk_ts::print_expr(&cond);
             c.message = message;
-            c.description = c.description.replace("length", "octets");
+            c.description = bynk_ide::length_bound::describe_length_predicate(&p.kind, "octets")
+                .unwrap_or(c.description);
             c
         })
         .collect();
@@ -760,7 +761,7 @@ mod tests {
             "type Avatar = Bytes where NonEmpty && MaxLength(1048576)"
         );
         assert_eq!(checks(&m), ["value.length > 0", "value.length <= 1048576"]);
-        assert_eq!(m.clauses[1].description, "octets ≤ 1048576");
+        assert_eq!(m.clauses[1].description, "at most 1048576 octets");
         assert_eq!(m.clauses[1].message, "must have at most 1048576 octets");
         assert!(m.examples.is_empty() && m.examples_note.is_some());
         assert!(model(src, "Key").opaque);

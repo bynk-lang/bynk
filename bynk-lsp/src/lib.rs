@@ -10812,11 +10812,11 @@ mod tests {
         assert!(none.is_none());
     }
 
-    /// #3806, slice 6: a refined collection hovers with its bound in words, at
+    /// #3806, slice 6: a refined collection or `Bytes` hovers with its bound in words, at
     /// the declaration and at a use, with the unit it counts, and offers no values to try.
     #[tokio::test]
     async fn collection_hover_shows_its_bound() {
-        let src = "commons demo.a\n\ntype Lines = List[Int] where NonEmpty && MaxLength(3)\n\nfn f(l: Lines, n: Int) -> Int {\n  1\n}\n";
+        let src = "commons demo.a\n\ntype Lines = List[Int] where NonEmpty && MaxLength(3)\n\ntype Avatar = Bytes where Length(32)\n\nfn f(l: Lines, a: Avatar) -> Int {\n  1\n}\n";
         let s = scratch_project(
             "refined_collection_hover",
             &[
@@ -10864,6 +10864,12 @@ mod tests {
             );
             assert!(!text.contains("length ≥"), "{text}");
         }
+        // A refined `Bytes` reads in octets, the same way.
+        for needle in ["Avatar)", "Avatar ="] {
+            let text = hover(at(needle)).await;
+            assert!(text.contains("**Refined type** over `Bytes`"), "{text}");
+            assert!(text.contains("`Length(32)` — exactly 32 octets"), "{text}");
+        }
         // A collection offers no values to try, so the link is never added, even to a client that
         // runs the command.
         backend
@@ -10872,6 +10878,8 @@ mod tests {
             .await
             .supports_refined_explorer_command = true;
         let with = hover(at("Lines,")).await;
+        assert!(!with.contains("Try values"), "{with}");
+        let with = hover(at("Avatar)")).await;
         assert!(!with.contains("Try values"), "{with}");
         let model = backend
             .refined_type_model(refined_request::RefinedParams {
@@ -10889,7 +10897,7 @@ mod tests {
     /// counted in what its type holds; a field with no bound, or a scalar's, hovers as it did.
     #[tokio::test]
     async fn a_field_with_a_length_bound_hovers_with_it() {
-        let src = "commons demo.a\n\ntype Lines = List[Int] where MaxLength(9)\n\ntype Order = {\n  id: String where MaxLength(8),\n  items: List[Int] where NonEmpty && MaxLength(3),\n  tags: Map[String, Int] where Length(2),\n  named: Lines where MinLength(1),\n  plain: List[Int],\n}\n\nfn f(o: Order) -> Int {\n  o.plain.length()\n}\n";
+        let src = "commons demo.a\n\ntype Lines = List[Int] where MaxLength(9)\n\ntype Avatar = Bytes where MaxLength(9)\n\ntype Order = {\n  blob: Bytes where NonEmpty && MaxLength(5),\n  pic: Avatar where MinLength(1),\n  id: String where MaxLength(8),\n  items: List[Int] where NonEmpty && MaxLength(3),\n  tags: Map[String, Int] where Length(2),\n  named: Lines where MinLength(1),\n  plain: List[Int],\n}\n\nfn f(o: Order) -> Int {\n  o.plain.length()\n}\n";
         let s = scratch_project(
             "field_length_hover",
             &[
@@ -10940,9 +10948,18 @@ mod tests {
         // Through a named collection, and the use of the field in a body.
         let named = hover("named:").await;
         assert!(
-            named.contains("- `MinLength(1)` — at least 1 elements"),
+            named.contains("- `MinLength(1)` — at least 1 element"),
             "{named}"
         );
+        // A `Bytes` counts octets, written or through a named type.
+        let blob = hover("blob:").await;
+        assert!(blob.contains("counted in octets"), "{blob}");
+        assert!(
+            blob.contains("- `MaxLength(5)` — at most 5 octets"),
+            "{blob}"
+        );
+        let pic = hover("pic:").await;
+        assert!(pic.contains("- `MinLength(1)` — at least 1 octet"), "{pic}");
         // No bound, or a string's bound: no section.
         for needle in ["plain:", "id:"] {
             let text = hover(needle).await;

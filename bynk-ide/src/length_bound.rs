@@ -20,11 +20,24 @@ use crate::ContextBoundaryInfo;
 /// A length predicate in words, over the `unit` it counts; `None` for a predicate that is no length
 /// predicate. The one wording the field hover and the refined-type hover share.
 pub fn describe_length_predicate(kind: &PredKind, unit: &str) -> Option<String> {
+    // `1 element`, `2 elements`.
+    let counted = |n: i64| {
+        if n == 1 {
+            let one = unit
+                .strip_suffix("ies")
+                .map(|stem| format!("{stem}y"))
+                .or_else(|| unit.strip_suffix('s').map(str::to_string))
+                .unwrap_or_else(|| unit.to_string());
+            format!("{n} {one}")
+        } else {
+            format!("{n} {unit}")
+        }
+    };
     Some(match kind {
         PredKind::NonEmpty => format!("at least 1 of the {unit}"),
-        PredKind::MinLength(n) => format!("at least {n} {unit}"),
-        PredKind::MaxLength(n) => format!("at most {n} {unit}"),
-        PredKind::Length(n) => format!("exactly {n} {unit}"),
+        PredKind::MinLength(n) => format!("at least {}", counted(*n)),
+        PredKind::MaxLength(n) => format!("at most {}", counted(*n)),
+        PredKind::Length(n) => format!("exactly {}", counted(*n)),
         _ => return None,
     })
 }
@@ -122,4 +135,30 @@ pub(crate) fn field_section(
             lines.join("\n")
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_count_of_one_is_singular() {
+        let say = |kind: PredKind, unit: &str| describe_length_predicate(&kind, unit).unwrap();
+        assert_eq!(
+            say(PredKind::MinLength(1), "elements"),
+            "at least 1 element"
+        );
+        assert_eq!(say(PredKind::MaxLength(1), "entries"), "at most 1 entry");
+        assert_eq!(say(PredKind::Length(1), "octets"), "exactly 1 octet");
+        assert_eq!(say(PredKind::MaxLength(0), "octets"), "at most 0 octets");
+        assert_eq!(say(PredKind::MaxLength(2), "entries"), "at most 2 entries");
+        assert_eq!(
+            say(PredKind::NonEmpty, "octets"),
+            "at least 1 of the octets"
+        );
+        assert_eq!(
+            describe_length_predicate(&PredKind::Positive, "octets"),
+            None
+        );
+    }
 }
