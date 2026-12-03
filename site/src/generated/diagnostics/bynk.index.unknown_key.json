@@ -1,10 +1,10 @@
 {
-  "blurb": null,
+  "blurb": "`@indexed(by: …)` and `@unique(by: …)` name a field of the map's value type: the index is built from that field's value in each entry. A name that is not a field of the value type has nothing to index on, so it is refused. Name a field of the record (the `R` in `Map[String, R]`). An index on a field no query reads is also reported, as `bynk.index.unused`, which is why this code arrives with that warning.",
   "category": "Other",
   "categoryAnchor": "other",
   "code": "bynk.index.unknown_key",
   "constructs": [],
-  "example": null,
+  "example": "store m: Map[String, R] @indexed(by: nope)   // ✗ `R` has no field `nope`\n\nstore m: Map[String, R] @indexed(by: qty)   // ✓",
   "severity": "error",
   "summary": "An `@indexed(by: k)` field is not a field of the map's value type."
 }

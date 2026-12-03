@@ -12,14 +12,6 @@ bynk.agent.class_removed: reported with no source position (the class is gone fr
 bynk.event.non_additive_schema_change: reported with no source file (the registry check is not attributed to the file that declares the event), so the example gate cannot tell which line it is on
 bynk.event.schema_version_mismatch: reported with no source file (the registry check is not attributed to the file that declares the event), so the example gate cannot tell which line it is on
 bynk.project.no_root: a manifest- or project-level diagnostic with no source line, which the example gate cannot mark
-bynk.index.unknown_key: always arrives with a second diagnostic, so the example gate cannot isolate it
-bynk.locale.multiple_message_bundles: always arrives with a second diagnostic, so the example gate cannot isolate it
-bynk.test.credential_needs_system: always arrives with a second diagnostic, so the example gate cannot isolate it
-bynk.lex.multiline_open: always arrives with a second diagnostic, so the example gate cannot isolate it
-bynk.lex.multiline_indent: always arrives with a second diagnostic, so the example gate cannot isolate it
-bynk.lex.multiline_in_hole: always arrives with a second diagnostic, so the example gate cannot isolate it
-bynk.lex.multiline_close_not_own_line: always arrives with a second diagnostic, so the example gate cannot isolate it
-bynk.lex.unterminated_interpolation: always arrives with a second diagnostic, so the example gate cannot isolate it
 bynk.package.checksum_mismatch: needs the network, git, a registry, lockfile state or a live deployment: not expressible as a compiled example
 bynk.package.git_failed: needs the network, git, a registry, lockfile state or a live deployment: not expressible as a compiled example
 bynk.package.lock_invalid: needs the network, git, a registry, lockfile state or a live deployment: not expressible as a compiled example

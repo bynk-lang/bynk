@@ -1,0 +1,11 @@
+context web
+
+consumes bynk { Locale }
+uses msgs_a
+
+service api {
+  on call() -> Effect[String] by Caller given Locale {
+    let tag <- Locale.current()
+    Effect.pure(tag)
+  }
+}

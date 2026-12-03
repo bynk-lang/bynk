@@ -1,0 +1,15 @@
+context shop.a
+
+type R = {
+  id: String,
+  qty: Int,
+}
+
+agent A {
+  key k: String
+  store m: Map[String, R] @indexed(by: qty)
+
+  on call howMany(q: Int) -> Effect[Int] {
+    m.filter((r) => r.qty == q).count()
+  }
+}

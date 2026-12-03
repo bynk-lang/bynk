@@ -1,0 +1,2 @@
+# an index on a field that does not exist is also an index no query can use
+bynk.index.unused
