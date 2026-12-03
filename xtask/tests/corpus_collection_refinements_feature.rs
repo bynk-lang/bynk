@@ -40,14 +40,7 @@ fn cargo(args: &[&str]) -> (bool, String) {
 #[test]
 fn the_release_build_graph_does_not_contain_the_feature() {
     let (ok, text) = cargo(&[
-        "tree",
-        "--locked",
-        "-p",
-        "bynk",
-        "-p",
-        "bynk-lsp",
-        "-e",
-        "features",
+        "tree", "--locked", "-p", "bynk", "-p", "bynk-lsp", "-e", "features",
     ]);
     assert!(ok, "cargo tree failed:\n{text}");
     assert!(
@@ -64,14 +57,7 @@ fn the_release_build_graph_does_not_contain_the_feature() {
 fn the_corpus_graph_does_contain_the_feature() {
     // The other half of the claim: the corpus is what enables it, so a graph that includes the corpus
     // does show it. Without this the test above would pass for an empty reason.
-    let (ok, text) = cargo(&[
-        "tree",
-        "--locked",
-        "-p",
-        "bynk-tests",
-        "-e",
-        "features",
-    ]);
+    let (ok, text) = cargo(&["tree", "--locked", "-p", "bynk-tests", "-e", "features"]);
     assert!(ok, "cargo tree failed:\n{text}");
     assert!(
         text.contains(FEATURE),
