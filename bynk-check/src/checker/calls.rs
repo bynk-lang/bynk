@@ -8449,6 +8449,21 @@ mod tests {
     }
 
     #[test]
+    fn a_bare_collection_is_refused_where_a_bounded_one_is_expected() {
+        // The reverse of the widening below: the provider takes a bounded `Lines`, the caller
+        // passes a plain `List[Int]`, which guarantees nothing about its count.
+        lines_boundary("MaxLength(4)", "type Lines = List[Int] where MaxLength(4)").assert_clean();
+        let provider = "context shop\n\ntype Lines = List[Int] where MaxLength(4)\n\nservice check {\n  on call(xs: Lines) -> Effect[Int] by Caller {\n    Effect.pure(0)\n  }\n}\n";
+        let caller = "context till\n\nconsumes shop\n\nservice total {\n  on call(xs: List[Int]) -> Effect[Int] by Caller {\n    shop.check(xs)\n  }\n}\n";
+        let policy = crate::stability::StabilityPolicy::permissive().with_collection_refinements();
+        crate::testkit::analyse_with(
+            &[("shop.bynk", provider), ("till.bynk", caller)],
+            Some(policy),
+        )
+        .assert_reports("bynk.boundary.structural_mismatch");
+    }
+
+    #[test]
     fn a_bounded_collection_is_admitted_where_the_bare_collection_is_expected() {
         let provider = "context shop\n\nservice check {\n  on call(xs: List[Int]) -> Effect[Int] by Caller {\n    Effect.pure(0)\n  }\n}\n";
         let caller = |param: &str| {

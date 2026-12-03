@@ -7289,12 +7289,10 @@ fn structurally_compatible_inner(
             },
             Ty::List(_) | Ty::Set(_) | Ty::Map(..),
         ) => {
-            let Some(TypeBody::RefinedCollection { shape, .. }) =
-                arg_types.get(name).map(|d| &d.body)
-            else {
+            let Some(decl) = arg_types.get(name) else {
                 return false;
             };
-            let Some(decl) = arg_types.get(name) else {
+            let TypeBody::RefinedCollection { shape, .. } = &decl.body else {
                 return false;
             };
             instantiate_field_ty(decl, args, shape, arg_types, tys).is_some_and(|inner| {

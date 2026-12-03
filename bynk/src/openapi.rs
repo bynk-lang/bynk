@@ -31,7 +31,7 @@
 //! | `Cron`                | `x-bynk-format: cron`, `minLength: 9`              |
 //! | `Matches("p")`        | `pattern: "^(?:p)$"` (the codec anchors the match); a `(?i)` or `(?s)` group is written out, or the pattern is left out and noted |
 //!
-//! A length predicate on a collection counts elements, entries or octets, never characters, and is
+//! A length predicate on a collection counts elements or entries, never characters, and is
 //! written under the collection's own keywords (the unit is named in the `description`):
 //!
 //! | Bynk                                             | JSON Schema                                      |

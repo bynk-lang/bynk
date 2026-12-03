@@ -141,4 +141,9 @@ fn crateIntPath(s: String) -> String {
 }
 
 // Property tests draw within the bound: a named collection, and a bounded field of a record.
-type Bounded = { items: List[Int] where MinLength(2) && MaxLength(4), tags: Set[Int] where NonEmpty }
+type Bounded = {
+	items: List[Int] where MinLength(2) && MaxLength(4),
+	tags: Set[Int] where NonEmpty,
+	named: Lines where MinLength(1),
+	big: List[Int] where MinLength(40) && MaxLength(10000000),
+}

@@ -108,5 +108,10 @@ property "a bounded field of a drawn record is inside its bound" {
 		expect b.items.length() >= 2
 		expect b.items.length() <= 4
 		expect b.tags.length() >= 1
+		// the field's own bound and its named type's both hold
+		expect b.named.length() >= 1
+		expect b.named.length() <= 2
+		// a bound the emitter must not unroll: built when the test runs
+		expect b.big.length() >= 40
 	}
 }

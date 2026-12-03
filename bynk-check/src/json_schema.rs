@@ -196,9 +196,20 @@ impl Deriver<'_> {
     /// #1969, #3806: a record field's inline refinement on its schema. A bound on a collection
     /// counts the wire array (or, on a plain route, the object's keys), in the collection's own unit.
     fn refine_field(&self, fs: &mut Map<String, Value>, f: &WireField) {
-        let Some(shape) = &f.collection else {
-            return refine(fs, &f.predicates, self.flavour);
-        };
+        match &f.collection {
+            Some(shape) => self.refine_collection_field(fs, &f.predicates, shape),
+            None => refine(fs, &f.predicates, self.flavour),
+        }
+    }
+
+    /// #3806: the length bound `preds` on a field of the collection type `shape` (a `List`, `Set`
+    /// or `Map`) whose schema is `fs`.
+    fn refine_collection_field(
+        &self,
+        fs: &mut Map<String, Value>,
+        preds: &[PredKind],
+        shape: &TypeRef,
+    ) {
         let kind = CollectionKind::of(shape);
         // A named collection is a `$ref`, which takes no keywords of its own: the bound sits beside it.
         if fs.contains_key("$ref") {
@@ -211,7 +222,7 @@ impl Deriver<'_> {
             );
             fs.insert("allOf".into(), json!([reference]));
         }
-        refine_counted(fs, &f.predicates, self.flavour, counted_of(kind));
+        refine_counted(fs, preds, self.flavour, counted_of(kind));
     }
 
     fn inst_schema(&self, defs: &mut dyn Defs, key: &str) -> Value {
@@ -292,9 +303,26 @@ impl Deriver<'_> {
                         };
                     let mut props = Map::new();
                     let mut required = Vec::new();
+                    // #3806: the declaration's inline bound on a collection field holds at every
+                    // instantiation, as its default does.
+                    let declared_fields = match self.types.get(name.as_str()).map(|d| &d.body) {
+                        Some(bynk_syntax::ast::TypeBody::Record(r)) => Some(&r.fields),
+                        _ => None,
+                    };
                     for (fname, ty) in &fields {
                         let key = wire_names::record_field_key(self.types, name, fname);
-                        props.insert(key.clone(), self.ref_schema(defs, &shape(ty)));
+                        let mut fs = match self.ref_schema(defs, &shape(ty)) {
+                            Value::Object(m) => m,
+                            other => Map::from_iter([("allOf".to_string(), json!([other]))]),
+                        };
+                        if let Some(f) =
+                            declared_fields.and_then(|fs| fs.iter().find(|f| f.name.name == *fname))
+                            && let Some(collection) = wire::collection_of_type(ty, self.types)
+                        {
+                            let preds = wire::field_predicates(f);
+                            self.refine_collection_field(&mut fs, &preds, &collection);
+                        }
+                        props.insert(key.clone(), Value::Object(fs));
                         if !defaulted.contains(fname.as_str()) {
                             required.push(json!(key));
                         }
@@ -985,6 +1013,23 @@ mod collection_tests {
             (&json!(1), &json!(4))
         );
         assert!(plain.get("minItems").is_none());
+    }
+
+    /// #3806: the bound a generic record declares on a collection field holds at every instantiation.
+    #[test]
+    fn a_generic_records_bounded_collection_field_is_bounded_at_every_instantiation() {
+        let (root, defs) = published(
+            "type Crate[T] = { more: List[T] where MaxLength(2), tag: T }\ntype Holder = { c: Crate[Int] }",
+            "Holder",
+            false,
+        );
+        let _ = root;
+        let crate_def = defs
+            .values()
+            .find(|d| d["properties"].get("more").is_some())
+            .expect("the instantiation");
+        assert_eq!(crate_def["properties"]["more"]["maxItems"], 2);
+        assert_eq!(crate_def["properties"]["more"]["type"], "array");
     }
 
     /// #3806: an inline bound on a field sits beside the field's schema; on a named collection it

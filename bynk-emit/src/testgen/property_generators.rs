@@ -809,6 +809,26 @@ pub(super) fn gen_ts_for_ty(
                                                     )
                                                 })
                                         }
+                                        // A named collection with its own bound on the field: both
+                                        // hold, so the draw is inside their intersection.
+                                        (checker::Ty::Named { name, .. }, Some(r))
+                                            if named_collection(name, types).is_some() =>
+                                        {
+                                            let (c, merged) =
+                                                merged_named_bound(name, r, types, tys)
+                                                    .expect("a named collection");
+                                            bounded_gen_ts(
+                                                c,
+                                                Some(&merged),
+                                                types,
+                                                depth - 1,
+                                                tys,
+                                                site,
+                                            )
+                                            .unwrap_or_else(|| {
+                                                site.missing_fact("a generator for a bounded field")
+                                            })
+                                        }
                                         _ => gen_ts_for_ty(t, types, depth - 1, tys, site),
                                     };
                                     coerce_int_field(t, types, tys, v)
@@ -959,6 +979,19 @@ pub(super) fn canon_ts_for_ty(
                                                     "a canonical value for a bounded field",
                                                 )
                                             }),
+                                        (checker::Ty::Named { name, .. }, Some(r))
+                                            if named_collection(name, types).is_some() =>
+                                        {
+                                            let (c, merged) =
+                                                merged_named_bound(name, r, types, tys)
+                                                    .expect("a named collection");
+                                            bounded_canon_ts(c, Some(&merged), types, tys, site)
+                                                .unwrap_or_else(|| {
+                                                    site.missing_fact(
+                                                        "a canonical value for a bounded field",
+                                                    )
+                                                })
+                                        }
                                         _ => canon_ts_for_ty(t, types, depth - 1, tys, site),
                                     };
                                     coerce_int_field(t, types, tys, v)

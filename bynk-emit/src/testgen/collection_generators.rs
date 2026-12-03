@@ -118,6 +118,37 @@ pub(super) fn collection_gen_ts(
     })
 }
 
+/// #3806: whether `name` is a refined collection, and its declaration.
+pub(super) fn named_collection<'a>(
+    name: &str,
+    types: &'a HashMap<String, Arc<TypeDecl>>,
+) -> Option<&'a TypeDecl> {
+    types
+        .get(name)
+        .map(|d| d.as_ref())
+        .filter(|d| matches!(d.body, TypeBody::RefinedCollection { .. }))
+}
+
+/// #3806: the collection a named refined collection stands for, and its predicates with the
+/// `field` bound written on a field of that type: the draw must satisfy both.
+pub(super) fn merged_named_bound(
+    name: &str,
+    field: &Refinement,
+    types: &HashMap<String, Arc<TypeDecl>>,
+    tys: &Arc<Types>,
+) -> Option<(checker::TyId, Refinement)> {
+    let TypeBody::RefinedCollection {
+        shape, refinement, ..
+    } = &named_collection(name, types)?.body
+    else {
+        return None;
+    };
+    let collection = checker::resolve_type_ref(shape, types, tys)?;
+    let mut merged = refinement.clone()?;
+    merged.predicates.extend(field.predicates.iter().cloned());
+    Some((collection, merged))
+}
+
 /// #3806: the element counts `(lo, hi)` a refined collection's length predicates allow. A bound
 /// with no upper end draws up to eight more than its lower end, as an unbounded list draws up to
 /// eight.
@@ -149,6 +180,30 @@ pub(super) fn count_bounds(refinement: Option<&Refinement>) -> (i64, i64) {
         }
     }
     (lo, hi.unwrap_or(lo.max(8)).max(lo))
+}
+
+/// How many elements a boundary value is written out as a literal array of. A larger one is built
+/// when the test runs (`Array.from`), so a bound a user declares large cannot make the emitter
+/// print that many nodes.
+const LITERAL_BOUNDARY_ELEMS: i64 = 16;
+
+/// The largest count a boundary value is built for at all: a bound above it is a size no test
+/// wants to allocate, and the draws and the smallest boundary still cover the bound.
+const LARGEST_BOUNDARY_ELEMS: i64 = 1024;
+
+/// `n` copies of `elem`: a literal array when `n` is small, `Array.from({ length: n }, () => elem)`
+/// when it is not.
+fn repeated(elem: TsExpr, n: i64) -> TsExpr {
+    if n <= LITERAL_BOUNDARY_ELEMS {
+        return TsExpr::array(vec![elem; n as usize]);
+    }
+    call(
+        ident("globalThis.Array.from"),
+        vec![
+            TsExpr::object(vec![("length".to_string(), num_lit(n.to_string()))]),
+            arrow(&[], elem),
+        ],
+    )
 }
 
 /// #3806: the draw of a refined collection: its elements as an unbounded collection's, in a count
@@ -227,7 +282,7 @@ pub(super) fn bounded_canon_ts(
                 tys,
                 canon_ts_for_ty(t, types, test_suites::PROP_GEN_DEPTH, tys, site),
             );
-            Some(TsExpr::array(vec![canon; lo as usize]))
+            Some(repeated(canon, lo))
         }
         Shape::Set(_) | Shape::Map(..) if lo == 0 => collection_canon_ts(ty, tys),
         Shape::Set(_) | Shape::Map(..) => {
@@ -264,6 +319,7 @@ pub(super) fn bounded_boundaries_shrink(
     let mut boundaries = vec![smallest];
     if let Shape::List(t) = shape(ty, tys)?
         && hi > lo
+        && hi <= LARGEST_BOUNDARY_ELEMS
     {
         let canon = coerce_int_field(
             t,
@@ -271,7 +327,7 @@ pub(super) fn bounded_boundaries_shrink(
             tys,
             canon_ts_for_ty(t, types, test_suites::PROP_GEN_DEPTH, tys, site),
         );
-        boundaries.push(TsExpr::array(vec![canon; hi as usize]));
+        boundaries.push(repeated(canon, hi));
     }
     let within = call(
         ident("__bynkWithinCount"),
