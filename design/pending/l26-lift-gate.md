@@ -1,4 +1,5 @@
 ---
 level: minor
+probes: emit_diagnostics, diagnostic_coverage, explained_codes
 changelog: Length refinements on collections: `NonEmpty`, `MinLength(n)`, `MaxLength(n)` and `Length(n)` now bound a `List`, a `Set` or a `Map`, on a named type (`type Lines = List[Line] where MaxLength(100)`, built by `Lines.of`) or on a record or `event` field (`lines: List[Line] where MaxLength(100)`). The count is checked before any element is decoded, so an oversized request is a `400 RefinementViolation` at the collection's own path with the existing `MaxLength` rule and never the rejected value, and `.of`, `is`, `Json.decode`, the typed client, record construction and `Events.emit` apply the same bound. The bound is in `minItems` and `maxItems` of JSON Schema, OpenAPI and the AI schema, in `bynk/wireContract`, in the compatibility check, in a stored agent's state schema and in `for all`. An `event` whose collection has an upper bound no longer warns `bynk.event.unbounded_payload`. `bynk.types.collection_refinement_unavailable` is gone; a bound on a `Bytes` stays `bynk.types.predicate_base_mismatch`
 ---
