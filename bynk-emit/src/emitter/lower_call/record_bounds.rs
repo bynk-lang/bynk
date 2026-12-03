@@ -65,14 +65,13 @@ struct Bound {
 /// #3806: the `List`, `Set` or `Map` a field of type `r` holds, written or through a named refined
 /// collection.
 fn field_collection(r: &TypeRef, types: &HashMap<String, Arc<TypeDecl>>) -> Option<TypeRef> {
-    match r {
-        TypeRef::List(..) | TypeRef::Set(..) | TypeRef::Map(..) => Some(r.clone()),
-        TypeRef::Named(id) => match types.get(&id.name).map(|t| &t.body) {
+    if let TypeRef::Named(id) = r {
+        return match types.get(&id.name).map(|t| &t.body) {
             Some(TypeBody::RefinedCollection { shape, .. }) => Some(shape.clone()),
             _ => None,
-        },
-        _ => None,
+        };
     }
+    matches!(r, TypeRef::List(..) | TypeRef::Set(..) | TypeRef::Map(..)).then(|| r.clone())
 }
 
 /// The scalar a field's inline predicates apply to: the written base type, or the base of the

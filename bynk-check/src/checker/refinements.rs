@@ -2286,7 +2286,8 @@ mod collection_refinement_tests {
     #[test]
     fn a_where_through_an_option_is_still_not_a_base() {
         let body = "type Order = { lines: Option[List[Line]] where MaxLength(3) }";
-        for found in [categories(body)] {
+        {
+            let found = categories(body);
             assert!(
                 found.contains(&"bynk.types.field_refinement_not_base"),
                 "{found:?}"
@@ -2297,7 +2298,8 @@ mod collection_refinement_tests {
     #[test]
     fn bytes_stays_a_predicate_base_mismatch() {
         let body = "type Order = { blob: Bytes where MaxLength(3) }";
-        for found in [categories(body)] {
+        {
+            let found = categories(body);
             assert!(
                 found.contains(&"bynk.types.predicate_base_mismatch"),
                 "{found:?}"
@@ -2306,13 +2308,14 @@ mod collection_refinement_tests {
     }
 
     #[test]
-    fn a_collection_type_without_a_predicate_is_an_error_with_or_without_the_gate() {
+    fn a_collection_type_without_a_predicate_is_an_error() {
         for body in [
             "type Lines = List[Line]",
             "type Tags = Set[String]",
             "type Attrs = Map[String, String]",
         ] {
-            for found in [categories(body)] {
+            {
+                let found = categories(body);
                 assert!(
                     found.contains(&"bynk.types.collection_type_needs_refinement"),
                     "{body}: {found:?}"
@@ -2322,7 +2325,7 @@ mod collection_refinement_tests {
     }
 
     #[test]
-    fn with_the_switch_on_the_forms_check() {
+    fn the_forms_check() {
         assert_clean_open("type Lines = List[Line] where MaxLength(3)");
         assert_clean_open("type Lines = List[Line] where NonEmpty && MaxLength(100)");
         assert_clean_open("type Tags = Set[String] where MinLength(1) && MaxLength(10)");
@@ -2394,13 +2397,15 @@ mod collection_refinement_tests {
 
     #[test]
     fn a_collection_type_cannot_be_generic_and_its_elements_must_resolve() {
-        for found in [categories("type L[T] = List[T] where MaxLength(2)")] {
+        {
+            let found = categories("type L[T] = List[T] where MaxLength(2)");
             assert!(
                 found.contains(&"bynk.generics.generic_non_record"),
                 "{found:?}"
             );
         }
-        for found in [categories("type L = List[Missing] where MaxLength(2)")] {
+        {
+            let found = categories("type L = List[Missing] where MaxLength(2)");
             assert!(found.contains(&"bynk.resolve.unknown_type"), "{found:?}");
         }
     }
