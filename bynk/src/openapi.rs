@@ -40,6 +40,15 @@
 //! | `Set[T]`                                         | `minItems`, `maxItems`, beside `uniqueItems`     |
 //! | `Map[K, V]`, entries form                        | `minItems`, `maxItems` on the outer array        |
 //! | `Map[String, V]`, plain-JSON route (object form) | `minProperties`, `maxProperties`                 |
+//!
+//! A length predicate on a `Bytes` counts octets. The schema is the base64 string, so the keywords
+//! are its `minLength` and `maxLength`, derived as `4 * ceil(n / 3)` (necessary, not sufficient: eight
+//! characters can encode six octets), with the exact octet bound written in `x-bynk-refinements`:
+//!
+//! | Bynk                                  | JSON Schema                                                          |
+//! |---------------------------------------|----------------------------------------------------------------------|
+//! | `Bytes where MaxLength(n)`            | `maxLength: 4 * ceil(n / 3)`, `x-bynk-refinements: ["MaxLength(n)"]` |
+//! | `Bytes where MinLength(n)`, `NonEmpty` | `minLength: 4 * ceil(n / 3)`, the predicate in `x-bynk-refinements`  |
 
 use bynk_driver::emsg;
 use std::collections::{BTreeMap, BTreeSet, HashMap};

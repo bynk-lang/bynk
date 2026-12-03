@@ -5,8 +5,8 @@
 //! 127,000 bytes of it the event's own), so a large event will fault its handler. The size is
 //! only known at run time, so this is a hint, not a check: it fires where large events come
 //! from, a `Bytes`, or a `List`, `Map` or `Set` of a non-scalar type that no upper bound
-//! (`MaxLength(n)` or `Length(n)`) bounds; a lower bound alone does not. A `Bytes` takes no
-//! length refinement, so it always warns. A payload of scalars and `String`s does not warn, since nearly every event would.
+//! (`MaxLength(n)` or `Length(n)`) bounds; a lower bound alone does not. A `Bytes` is bounded by
+//! an upper bound on its octets, as a collection is by one on its count. A payload of scalars and `String`s does not warn, since nearly every event would.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;

@@ -195,7 +195,38 @@ stays inside the bound. An `event` whose collection field has an upper bound
 (`MaxLength` or `Length`) no longer draws `bynk.event.unbounded_payload`; a lower bound alone says nothing about
 how large it can grow.
 
-A `Bytes` bound is not available yet (`bynk.types.predicate_base_mismatch`).
+### Bytes
+
+A `Bytes` takes the same four length predicates, counting **octets**:
+
+```bynk
+type Avatar = Bytes where MaxLength(1048576)
+type Digest = Bytes where Length(32)
+
+type Upload = { name: String, body: Bytes where NonEmpty && MaxLength(65536) }
+```
+
+`Avatar.of(b)` checks `b.length()`, `is` narrows by it, and `Json.decode` and the HTTP boundary
+check it too. On the wire a `Bytes` is a standard padded base64 string, and `n` octets are exactly
+`4 * ceil(n / 3)` characters, so the octet count of a valid string follows from its length and its
+trailing `=` count with no decoding: `3 * (length / 4) - padding`. The decoder reads that count first,
+so an oversized upload is refused with the same `400 RefinementViolation` as a collection (the rule
+`MaxLength` with its `limit`, the message `must have at most 1048576 octets`, the value never echoed)
+without decoding a single octet. A string whose length is no multiple of four is not countable and is
+refused as the invalid base64 it is (`StructuralMismatch`).
+
+The contract states the octet bound, and derives the string limit it implies. A published schema
+writes `x-bynk-refinements: ["MaxLength(1048576)"]` beside `contentEncoding: base64`, and
+`maxLength` of `4 * ceil(1048576 / 3)` (`minLength` likewise for a lower bound). The derived keyword is
+necessary, not sufficient: `MaxLength(4)` derives `maxLength: 8`, but eight characters can encode six
+octets, so a validator that reads only the keyword admits what the check refuses, and the schema's
+`description` says so. The octet bound is the exact one, and is what the compatibility check compares:
+a bound added to a request is a breaking change and one added to a response is not.
+
+An `event` carrying a `Bytes` is warned of (`bynk.event.unbounded_payload`) unless it is bounded above
+(`MaxLength` or `Length`); `Bytes where MinLength(1)` still warns. A `Bytes` has no literal form, so a
+default for one is refused, and a `Val` of a bounded `Bytes` draws within its bound. Any other
+predicate on a `Bytes`, `Matches` or `Positive` for instance, is `bynk.types.predicate_base_mismatch`.
 
 ## `.of` — checked construction
 
