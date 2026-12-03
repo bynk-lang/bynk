@@ -68,6 +68,23 @@ on:
   # has no `merge_group` trigger, which is safe precisely because it is not
   # required — do not make it required without adding the trigger.
   merge_group:
+  # A re-run of the pull request stage on one commit, started by `/ci` (ci-command.yml, S3.3, #4944; D9 of
+  # design/tracks/ci-cd-redesign.md) when GitHub dropped the pull request's event and no run exists for its
+  # head. A start by `workflow_dispatch` is one of the two kinds that the GITHUB_TOKEN can make and that
+  # still start a run, which a draft/ready toggle or a push by it would not. Both inputs are required, and
+  # the first job refuses to go on unless the run is on exactly `sha` and `sha` is the open, same-repository
+  # pull request's head (scripts/ci/dispatch-guard.sh), so a run can only ever report checks for the commit
+  # it was asked for. It runs every job (`all`), on GitHub-hosted runners only, as the pull request stage.
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "The pull request number (a same-repository pull request)"
+        required: true
+        type: string
+      sha:
+        description: "The pull request's head commit this run is for: the run fails if it is not the commit checked out"
+        required: true
+        type: string
   # Nightly: re-run the full pipeline, unfiltered, so dependency/advisory drift
   # (a freshly published RUSTSEC advisory, a bitrotted dep) is caught even when
   # no one has opened a PR, and so the full `ci` profile runs on every OS (the
@@ -193,6 +210,10 @@ jobs:
       # the stage table at the top). A draft that `promote` marks ready keeps
       # `draft` here; `ready-gate` reads the promotion.
       stage: ${{ steps.stage.outputs.value }}
+      # A dispatched run's pull request base commit (the guard step reads it from the API); empty on
+      # every other event. The base-revision checks of the `test` job read it, as a pull request's own
+      # event gives them `base.sha`.
+      dispatch_base: ${{ steps.dispatch.outputs.base }}
       # `runs-on` for the Linux jobs that may use the org's self-hosted runners
       # (see the `runner` step): a JSON label array or a JSON string.
       # `linux_runner` is the `test` job's Linux leg; `linux_runner_extra` is
@@ -272,6 +293,9 @@ jobs:
       # PR reaches the queue after a human review; if an auto-approve or
       # auto-merge workflow is ever added, revisit this.
       #
+      # A `workflow_dispatch` run (`/ci`) never uses them either: it checks out the head of a pull
+      # request by a person who may be a Dependabot, and the event has no author to test.
+      #
       # This is the only copy of the rule; xtask/tests/ci_queue_skip.rs fails
       # if a job names the self-hosted labels itself.
       - id: runner
@@ -281,6 +305,7 @@ jobs:
               vars.SELF_HOSTED_LINUX == 'true'
               && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
               && github.event.pull_request.user.login != 'dependabot[bot]'
+              && github.event_name != 'workflow_dispatch'
             }}
           EXTRA: ${{ vars.SELF_HOSTED_LINUX_EXTRA == 'true' }}
           # The RUST_CACHES entries of each group's jobs, for the `queue` step:
@@ -306,6 +331,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # A dispatched run is for exactly one commit (S3.3). The commit checked out here must be `sha`, and
+      # `sha` the head of the open, same-repository pull request `pr`: otherwise the run fails at once
+      # (and with it `CI green`), so it can never report checks for a commit it was not asked for. Every
+      # value goes in through `env:`. The pull request's draft flag and base commit come from the API,
+      # not the event (a dispatch has no pull request payload): the stage and the base-revision checks
+      # read them from here.
+      - name: A dispatched run is for the commit it was asked for
+        id: dispatch
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ inputs.pr }}
+          WANTED_SHA: ${{ inputs.sha }}
+        run: bash scripts/ci/dispatch-guard.sh
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
@@ -457,9 +497,11 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          DISPATCH_DRAFT: ${{ steps.dispatch.outputs.draft }}
         run: |
           case "$EVENT" in
             pull_request) [ "$DRAFT" = true ] && value=draft || value=ready ;;
+            workflow_dispatch) [ "$DISPATCH_DRAFT" = true ] && value=draft || value=ready ;;
             merge_group) value=queue ;;
             push) value=main ;;
             schedule) value=nightly ;;
@@ -613,7 +655,7 @@ jobs:
           three='["ubuntu-latest","macos-latest","windows-latest"]'
           # A pull request runs macOS only when MACOS_ON_PRS is 'true' (see the
           # `test_os` comment above).
-          if [ "$EVENT" = "pull_request" ] && [ "$MACOS_ON_PRS" != "true" ]; then
+          if { [ "$EVENT" = "pull_request" ] || [ "$EVENT" = "workflow_dispatch" ]; } && [ "$MACOS_ON_PRS" != "true" ]; then
             three='["ubuntu-latest","windows-latest"]'
           fi
           # Every exit goes through here: drop the legs the queue passed.
@@ -1051,10 +1093,12 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           MQ_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          DISPATCH_BASE_SHA: ${{ needs.changes.outputs.dispatch_base }}
         run: |
           case "$EVENT_NAME" in
             pull_request) BASE_SHA="$PR_BASE_SHA" ;;
             merge_group) BASE_SHA="$MQ_BASE_SHA" ;;
+            workflow_dispatch) BASE_SHA="$DISPATCH_BASE_SHA" ;;
             *)
               echo "Event $EVENT_NAME: skipping the growth-direction check (the stamp writes the rows on main)."
               exit 0
@@ -1250,10 +1294,12 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           MQ_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          DISPATCH_BASE_SHA: ${{ needs.changes.outputs.dispatch_base }}
         run: |
           case "$EVENT_NAME" in
             pull_request) BASE_SHA="$PR_BASE_SHA" ;;
             merge_group) BASE_SHA="$MQ_BASE_SHA" ;;
+            workflow_dispatch) BASE_SHA="$DISPATCH_BASE_SHA" ;;
             *)
               echo "Event $EVENT_NAME: skipping the growth-direction check."
               exit 0
@@ -1893,7 +1939,11 @@ jobs:
     # job would error on every PR. The gate self-heals — the job starts
     # running the moment the repo goes public, no workflow edit needed.
     name: Dependency review (PRs)
-    if: github.event_name == 'pull_request' && !github.event.repository.private
+    needs: changes
+    # A dispatched run (`/ci`) reviews the pull request's own revisions, as the action's `base-ref` and
+    # `head-ref` inputs take them: a run that skipped this job would be `CI green` without a check every
+    # pull request run makes.
+    if: (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && !github.event.repository.private
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -1901,6 +1951,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5
+        with:
+          base-ref: ${{ github.event_name == 'workflow_dispatch' && needs.changes.outputs.dispatch_base || '' }}
+          head-ref: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || '' }}
 
   devcontainer-feature:
     # #2103: build each scenario in features/test/bynk/scenarios.json with the

@@ -15,7 +15,7 @@ use std::path::PathBuf;
 const CLAUSE: &str = "!contains(fromJSON(needs.changes.outputs.queue_passed), '";
 
 /// Jobs gated on `changes` that deliberately carry no clause, and why.
-const EXEMPT: [(&str, &str); 11] = [
+const EXEMPT: [(&str, &str); 12] = [
     // Matrix jobs: their legs are dropped from `test_os` instead.
     ("test", "legs dropped from test_os"),
     ("test-os", "legs dropped from test_os"),
@@ -24,6 +24,8 @@ const EXEMPT: [(&str, &str); 11] = [
     ("ready-gate", "gate"),
     // Runs on draft PRs only, never on a push.
     ("promote", "draft PRs only"),
+    // Runs on pull requests and `/ci` dispatches only, never on a push.
+    ("dependency-review", "pull requests and dispatch only"),
     // A matrix job whose `name:` interpolates the leg, so there is no single
     // name to look up; it runs only on installer-script edits and the schedule.
     ("installers-smoke", "matrix; rare trigger"),
