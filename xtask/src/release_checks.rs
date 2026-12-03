@@ -57,7 +57,7 @@ fn is_adr_filename(name: &str) -> bool {
 }
 
 /// Every ADR filename the index links to, via markdown `](target)` spans. Non-ADR links do not
-/// match [`is_adr_filename`], so prose links are ignored.
+/// match `is_adr_filename`, so prose links are ignored.
 pub fn indexed_files(readme: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let mut rest = readme;
