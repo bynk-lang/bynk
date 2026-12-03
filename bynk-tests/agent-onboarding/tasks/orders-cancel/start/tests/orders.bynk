@@ -1,0 +1,26 @@
+suite orders
+
+case "joins, groups, and orphan detection" {
+	let _ <- Book("acme").addOrder("o1", "Alice")
+	let _ <- Book("acme").addOrder("o2", "Bob")
+	let _ <- Book("acme").addLine(Line { id: "l1", orderId: "o1", sku: "apple", qty: 3 })
+	let _ <- Book("acme").addLine(Line { id: "l2", orderId: "o1", sku: "pear", qty: 2 })
+	let _ <- Book("acme").addLine(Line { id: "l3", orderId: "o2", sku: "apple", qty: 5 })
+	let _ <- Book("acme").addLine(Line { id: "l4", orderId: "ghost", sku: "kiwi", qty: 9 })
+
+	let matched <- Book("acme").matchedLines()
+	expect matched == 3
+
+	let dangling <- Book("acme").orphans()
+	expect dangling == 1
+
+	let units <- Book("acme").unitsFor("o1")
+	expect units == 5
+}
+
+case "an empty book aggregates to zero" {
+	let matched <- Book("empty").matchedLines()
+	let dangling <- Book("empty").orphans()
+	expect matched == 0
+	expect dangling == 0
+}

@@ -1,0 +1,16 @@
+commons digest
+
+type Event = {
+	id: String,
+	kind: String,
+	who: String,
+}
+
+type KindCount = {
+	kind: String,
+	count: Int,
+}
+
+fn summarise(events: List[Event]) -> List[KindCount] {
+	events.groupBy((e) => e.kind, (k, rows) => KindCount { kind: k, count: rows.count() })
+}
