@@ -140,8 +140,8 @@ const RULES: &[Rule] = &[
         allowed: &[Added, Modified],
         why: "the raise ledger",
     },
-    // Derived at release (S1.2, #4946; D7.2): rewritten by the release dry run's
-    // `cargo xtask editor-contract`, then checked by `tests/release_checks.rs`.
+    // Derived at release (S1.2, #4946; D7.2): rewritten by the release cut
+    // (`cargo xtask release-page --apply`), then checked by `tests/release_checks.rs`.
     Rule {
         pattern: "bynk-lsp/editor-contract.json",
         allowed: &[Modified],

@@ -1470,6 +1470,16 @@ fn release_page(apply: bool) -> ExitCode {
             .map(|d| d.code)
             .collect();
         let (page, rows) = apply_cut(&root, version, &today_utc(), &live)?;
+        // D7.2 (S1.2, #4946): the files the release checks (`tests/release_checks.rs`) are
+        // derived here, so the cut pull request carries them and the dry run takes this same path.
+        let probes = xtask::greenfield_status::run_gated(&root);
+        let moved = xtask::release_checks::derive_for_release(&root, &probes)
+            .map_err(|e| format!("cannot derive the release-time files: {e}"))?;
+        println!(
+            "Derived {} and the gated rows of design/greenfield-status.md ({} moved).",
+            xtask::editor_contract::SNAPSHOT_PATH,
+            moved.len()
+        );
         println!(
             "Cut v{version} ({rows} increments) into {page}, with its route in {ROUTES_FILE} and its \
              entry in {REFERENCE_SIDEBAR}.\n\

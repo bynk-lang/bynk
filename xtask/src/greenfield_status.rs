@@ -5435,7 +5435,7 @@ pub fn unacknowledged_report(moves: &[UnacknowledgedMove]) -> (String, String) {
     );
     for m in moves {
         md.push_str(&format!(
-            "| `{}` | {} | {} |\n",
+            "| `{}` | `{}` | `{}` |\n",
             m.name, m.committed, m.live
         ));
     }
@@ -6570,7 +6570,7 @@ mod tests {
         );
         let (md, names) = unacknowledged_report(&moved);
         assert_eq!(names, "ts_any");
-        assert!(md.contains("| `ts_any` | 26 | 27 |"), "{md}");
+        assert!(md.contains("| `ts_any` | `26` | `27` |"), "{md}");
         assert!(!md.contains("ts_writes"), "{md}");
     }
 

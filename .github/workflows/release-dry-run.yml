@@ -7,8 +7,9 @@ name: Release dry run
 # it touches anything the stamp and the cut do not write (`cargo xtask release-diff`, the allowlist in
 # xtask/src/release_allowlist.rs), and runs the stamp's own validation (`cargo test --package xtask`,
 # the drift guards over the pages and ledgers) on the result, then the release-time checks D7.2
-# moved off pull requests (`--test release_checks`: the editor contract snapshot and the decisions
-# index), after deriving the snapshot, and shows each still fails on a stale file. A green run means a
+# moved off pull requests (`--test release_checks`: the greenfield table, the editor contract
+# snapshot and the decisions index). The cut derives the first two (`release-page --apply`), the
+# same path the real release takes, and the run shows each check still fails on a stale file. A green run means a
 # hand release from this commit would produce this diff and it would pass.
 #
 # It has no tag step and no push of any kind: no `git push`, no `git tag`, no `gh release`, no
@@ -76,12 +77,6 @@ jobs:
 
       - name: Cut the release page
         run: cargo run --quiet --locked --package xtask -- release-page --apply
-
-      # D7.2 (S1.2, #4946): the editor contract snapshot is derived at release, not compared on a
-      # pull request. The file is on the allowlist (xtask/src/release_allowlist.rs), so the
-      # `release-diff` step below checks what this writes.
-      - name: Derive the editor contract snapshot
-        run: cargo run --quiet --locked --package xtask -- editor-contract
 
       # A throwaway branch: a local commit, never pushed. `release-diff` compares it with the base.
       - name: Commit on a throwaway branch

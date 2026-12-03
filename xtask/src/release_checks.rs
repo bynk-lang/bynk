@@ -7,10 +7,14 @@
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::io;
 use std::path::Path;
 
 use crate::editor_contract::{SNAPSHOT_PATH, render};
-use crate::greenfield_status::{Probe, gated_disagreements_in, unacknowledged};
+use crate::greenfield_status::{
+    Probe, UnacknowledgedMove, gated_disagreements_in, refresh_for_stamp, table_path,
+    unacknowledged,
+};
 
 /// The tests of `tests/release_checks.rs`, one per moved check. The wiring test pins this list to
 /// the test file and to both release workflows, so a moved check cannot be left running nowhere.
@@ -104,4 +108,19 @@ pub fn decisions_index_problems(root: &Path) -> Vec<String> {
         ));
     }
     out
+}
+
+/// What the release cut derives (`cargo xtask release-page --apply`, so the cut pull request
+/// carries it and the dry run takes the same path): the editor contract snapshot, and every gated
+/// row of the greenfield table from `probes`, the live reading. Returns the greenfield moves, all
+/// absorbed (no increment is being stamped here, so none is named). The decisions index is
+/// curated, not derived, so it is only checked.
+pub fn derive_for_release(root: &Path, probes: &[Probe]) -> io::Result<Vec<UnacknowledgedMove>> {
+    crate::editor_contract::write(root)?;
+    let path = table_path(root);
+    let committed = fs::read_to_string(&path)?;
+    let (table, moved) = refresh_for_stamp(&committed, probes, &BTreeSet::new())
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    fs::write(&path, table)?;
+    Ok(moved)
 }

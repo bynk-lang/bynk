@@ -111,6 +111,22 @@ fn the_release_dry_run_and_the_release_both_run_the_moved_checks() {
             "{wf} must run `cargo test -p xtask --locked --test release_checks -- --ignored`"
         );
     }
+    // The release job is what the publish gate waits on: it is a job of its own that needs
+    // `verify`, runs the binary, and `tests-passed` needs it and refuses unless it succeeded.
+    let release = read(".github/workflows/release.yml");
+    let job = release
+        .split("\n  release-checks:\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\n  # ").next())
+        .expect("a release-checks job");
+    assert!(job.contains("needs: verify"), "{job}");
+    assert!(
+        job.contains("cargo test --package xtask --locked --test release_checks -- --ignored"),
+        "{job}"
+    );
+    assert!(release.contains("needs: [plan, test, release-checks]"));
+    assert!(release.contains("CHECKS: ${{ needs.release-checks.result }}"));
+    assert!(release.contains("if [ \"$CHECKS\" != \"success\" ]; then"));
     // And nothing that runs on a pull request, the queue or after a merge does.
     let ci = read(".github/workflows/ci.yml");
     assert!(
@@ -271,4 +287,35 @@ fn the_routine_stamp_reports_unacknowledged_moves_and_clears_them() {
     let gates = read(".github/gates.toml");
     assert!(gates.contains("[gate.\"greenfield-unacknowledged\"]"));
     assert!(gates.contains("jobs = [\"report-unacknowledged\"]"));
+}
+
+#[test]
+fn the_release_cut_derives_what_the_release_checks() {
+    // A stale snapshot and a stale table row: after the derivation both release checks pass.
+    let rows = |moved: &'static str| -> Vec<(&'static str, &'static str)> {
+        GATED_PROBES
+            .iter()
+            .map(|n| (*n, if *n == GATED_PROBES[0] { moved } else { "1" }))
+            .collect()
+    };
+    let root = scratch(
+        "derive",
+        &[
+            (SNAPSHOT_PATH, "stale"),
+            ("design/greenfield-status.md", &table(&rows("2"))),
+        ],
+    );
+    assert!(!editor_contract_problems(&root).is_empty());
+    assert!(!greenfield_table_problems(&probes("1"), &root).is_empty());
+    let moved = xtask::release_checks::derive_for_release(&root, &probes("1")).unwrap();
+    assert_eq!(moved.len(), 1, "{moved:?}");
+    assert_eq!(moved[0].name, GATED_PROBES[0]);
+    assert!(editor_contract_problems(&root).is_empty());
+    assert!(greenfield_table_problems(&probes("1"), &root).is_empty());
+    // A second derivation finds nothing to absorb.
+    assert!(
+        xtask::release_checks::derive_for_release(&root, &probes("1"))
+            .unwrap()
+            .is_empty()
+    );
 }
