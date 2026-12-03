@@ -25,7 +25,7 @@ Check that your editor will find it:
 bynk-lsp --version
 ```
 
-(`-V` works too.) The server speaks LSP over stdin and stdout and takes no arguments: the command
+The server speaks LSP over stdin and stdout and takes no arguments: the command
 is just `bynk-lsp`. (`--version`, or `-V`, is the only flag it reads.) It finds the
 project itself by looking for a `bynk.toml` at or above the open files; with
 none, it checks each file on its own. It logs to `~/.bynk-lsp.log`; set
