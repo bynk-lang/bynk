@@ -302,8 +302,11 @@ are in §5.2 D1 and D2; in outline:
   - **change a stored or wire type safely**: field defaults, `replaces`, the
     schema lock, and what `bynk check` will and won't catch (§5.1 Q6).
 
-  Deliberately not in batch 1: "constrain a list's length in a refined type",
-  which cannot compile until the collection-length-refinements track ships.
+  And one seed that is **blocked on #3806** (length predicates beyond `String`):
+  "constrain a list's length in a refined type". It stays on the list, with a
+  pointer to
+  [`collection-length-refinements.md`](collection-length-refinements.md), and is
+  written when that track's first slice ships; it cannot compile before.
 - **"Coming from TypeScript" pairs.** Extend
   `book/introduction/coming-from-typescript.md` with short wrong-versus-right
   pairs for the guesses the probes made: `if` without `else` around effects,
@@ -475,12 +478,16 @@ normative prose: 408 sections, and they surface for "loop repeat n times" and
 
 **What this fixes, and what it doesn't** (prototype, top five, before → after):
 
-| Query | Before | After releases off, recipes ×1.5, spec ×0.7 |
+Top three, as `Page › Heading` (a port of `bynk::book::search` on the release-shaped
+bundle; the "before" rows match the binary's own output):
+
+| Query | Before (today) | After (releases off, recipes ×1.5, spec ×0.7) |
 |---|---|---|
-| "Kv list keys" | three release notes in the top five | `bynk-capabilities` first; no release note |
-| "current time" | three release notes first | no release note, but no answer either: the best hits are a cost table and the `vscode-bynk` features |
-| "agent key self" | `Actors › Minting a key`, `Keywords`, `Agents › Erasing an instance` | unchanged: the `key <name>` row of `Agents` is not in the top five |
-| "test case expect" | `Testing` fault, snapshot and refused-commit sections | unchanged: the plain `expect` answer is in `Test it › Write a test and assert`, which "write a test" does return first |
+| "current time" | 1. release note v0.97.0 · 2. Bynk compared to the alternatives › What Bynk costs at run time · 3. release note v0.492.1 | 1. Bynk compared… › What Bynk costs at run time · 2. `vscode-bynk` › Features · 3. Run independent calls… › Keep the calls independent. No release note, but no answer either |
+| "Kv list keys" | 1. release note v0.884.5 · 2. First-party `bynk` capabilities › Metadata, expiry and binary values · 3. release note v0.492.1 | 1. First-party `bynk` capabilities › Metadata, expiry and binary values · 2. Capabilities & providers › Capability parameters in a commons · 3. spec §7.3.6 Adapters |
+| "agent key self" | 1. Actors › Minting a key · 2. Keywords › Hard keywords · 3. Agents › Erasing an instance | Unchanged. The `key <name>` row of `Agents` is not in the top five |
+| "test case expect" | 1. Testing › Claiming a fault · 2. Testing › Snapshotting a value · 3. Testing › Claiming a refused commit | Unchanged. The plain answer is `Test it › Write a test and assert`, which "write a test" returns first |
+| "refined types", with the draft's ×1.25 guide boost | 1. spec §6.1.2 Refined types · 2. Coming from TypeScript › The translation table · 3. Type system › Refined types | 1. Model your data with types › Opaque types, in one minute (a worse answer). With ×1.0 on guides: 1. Coming from TypeScript › The translation table · 2. Type system › Refined types · 3. Opaque types, in one minute |
 
 Excluding release notes and demoting the specification removes noise, but the
 answers to "current time" and "agent key self" have to be *added*: that is what
@@ -534,8 +541,9 @@ is settled.
   results (D1). `heading` may be omitted to pin the page's first section, which is
   how an entry points at a recipe. At most two pins per query, longest phrase
   first.
-- **Embedded like the bundle.** `bynk/build.rs` copies the file into `OUT_DIR`
-  beside `book.txt` and `book.rs` reads it with `include_str!`. It is committed, so
+- **How it reaches the binary.** At build time, not search time: `bynk/build.rs`
+  copies the file into `OUT_DIR` beside `book.txt`, and `book.rs` embeds it with
+  `include_str!`; the search only reads that embedded copy. It is committed, so
   there is no generation step to forget in `release.yml`; a crate tarball with no
   `site/` embeds an empty table, the same as no Book.
 - **Pinned to reality.** `site/scripts/check-book-aliases.mjs`, run in the `site`
@@ -622,8 +630,10 @@ yourself, such as `Json.encode` into `Kv`, is outside the compiler's sight.
   with an `AGENTS.md` that has no block, it refuses and prints the block it would
   add; with `--force` it appends the block, leaving the user's text alone; and with
   an existing block it refuses unless `--force`, which replaces only what is
-  between the markers (and so refreshes the version). It never edits outside the
-  markers, and it always prints what it adds.
+  between the markers (and so refreshes the version). Text outside the markers is never
+  touched, by any mode. An `AGENTS.md` with no markers is the user's own file: the
+  command refuses without `--force`, and with it only appends a block. It always
+  prints what it adds.
 - **Length and drift.** The test fails if the rendered block exceeds 40 lines, so
   it stays short enough to read in full. Every command it names is checked
   against the CLI's own help in the same test, which is how a rename can't leave
@@ -669,7 +679,12 @@ yourself, such as `Json.encode` into `Kv`, is outside the compiler's sight.
 - **Where.** Recipes are plain `.md` pages in
   `site/src/content/docs/by-example/recipes/`. `doc_surfaces()` gains that path and
   `astro.config.mjs` a "Recipes" group beside Snippets and Projects, so the
-  existing gate compiles every ```` ```bynk ```` block in them. A recipe that
+  existing gate compiles every ```` ```bynk ```` block in them. The change to the
+  gate is named in S4 (the slice that adds the first recipes): `doc_surfaces()`
+  scans `by-example/recipes/` as well, and each block is compiled exactly as Book
+  blocks are today, for the default Workers platform, so a `Kv` or agent recipe
+  compiles. Without that change a recipe is not compile-gated, which would defeat
+  the point of one. A recipe that
   needs several units uses `,project=<name>`; a "don't write this" half uses
   `,fail=<code>`.
 - **Test recipes are anchored.** A recipe about testing (a route, a cron handler,
@@ -771,7 +786,7 @@ as a sub-issue of the spine.
 | S1 | **Search**: bundle Bynk by Example (sidebar-less walk, multi-line `<Example>`), tiers and `releases` (D1), section ids, `detail: "titles"` and `section` | N3 | M |
 | S2 | **The five hints** of §2 N4, plus a ruling on the one-armed `if` | N4 | S |
 | S3 | **Hints that compile, in CI** (§4.4) | N4 | M |
-| S4 | **Recipes, batch 1** (§4.3, D4), the alias table and its check (D2) | N3, N5, N6 | M |
+| S4 | **Recipes, batch 1** (§4.3, D4), including the `doc_examples` gate scanning `by-example/recipes/`; the alias table and its check (D2) | N3, N5, N6 | M |
 | S5 | **Discovery**: generated `AGENTS.md` (D3) from `bynk new` and `bynk ai setup`, `--client`, the `instructions` changes, the `check` success line | N1 | S |
 | S6 | **Capability cards** via `describe_symbol` and `bynk explain`, plus moving the hover ladder into `bynk-ide` | N3 | M |
 | S7 | **"Coming from TypeScript" pairs** | N3 | S |
