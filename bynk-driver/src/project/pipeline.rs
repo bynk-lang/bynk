@@ -427,7 +427,7 @@ fn reconcile_lock(
             let mut schema_errors: Vec<CompileError> = Vec::new();
             let (mut updated, effective) =
                 bynk_check::schema_registry::reconcile(&existing_reg, units, &mut schema_errors);
-            errors.extend_for(None, schema_errors);
+            errors.extend_attributed_by_span(parsed, schema_errors);
             // State-migrations S0 (#2204) and #3956: agent state shapes and the order of each
             // `derives Ord` type, in the same document.
             versions.agents =

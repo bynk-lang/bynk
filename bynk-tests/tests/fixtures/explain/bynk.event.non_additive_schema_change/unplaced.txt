@@ -1,2 +1,0 @@
-# the registry check is not attributed to the file that declares the event
-bynk.event.non_additive_schema_change

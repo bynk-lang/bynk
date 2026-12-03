@@ -2138,8 +2138,8 @@ fn wait() -> Duration { 5.hours }     // ✓",
     },
     Explain {
         code: "bynk.event.non_additive_schema_change",
-        blurb: "An event's schema is versioned by bynk.schema.lock, which compares each build's fields with the last. A change has to be additive: a new field that carries a default. Removing a field, changing its type, adding one with no default or taking a default away is refused. Give the new field a default, or, for a breaking change, give the event a new name. The check runs on the registry and reports no source file, so the line the example marks is the field that changed.",
-        example: "region: String,   // ✗ a new field with no default\n\nregion: String = \"US\",   // ✓",
+        blurb: "An event's schema is versioned by bynk.schema.lock, which compares each build's fields with the last. A change has to be additive: a new field that carries a default. Removing a field, changing its type, adding one with no default or taking a default away is refused. Give the new field a default, or, for a breaking change, give the event a new name. The error points at the event's declaration.",
+        example: "event PaymentConfirmed = {   // ✗ `region` is a new field with no default\n  orderId: String,\n  region: String,\n}\n\nevent PaymentConfirmed = {   // ✓\n  orderId: String,\n  region: String = \"US\",\n}",
     },
     Explain {
         code: "bynk.event.outside_context",
@@ -2183,7 +2183,7 @@ fn wait() -> Duration { 5.hours }     // ✓",
     },
     Explain {
         code: "bynk.event.schema_version_mismatch",
-        blurb: "An event's schema version is computed from its build history in bynk.schema.lock, and an `@schema(N)` annotation states the version the author expects. When the two disagree the build is refused, since the registry is the one that knows the history. Update the annotation to the version the error names, or remove it and let the compiler track the version. The check runs on the registry and reports no source file, so the line the example marks is the event.",
+        blurb: "An event's schema version is computed from its build history in bynk.schema.lock, and an `@schema(N)` annotation states the version the author expects. When the two disagree the build is refused, since the registry is the one that knows the history. Update the annotation to the version the error names, or remove it and let the compiler track the version. The error points at the event's declaration.",
         example: "event PaymentConfirmed @schema(3) = {   // ✗ the registry computes version 1\n  orderId: String,\n}\n\nevent PaymentConfirmed @schema(1) = {   // ✓\n  orderId: String,\n}",
     },
     Explain {

@@ -1664,6 +1664,11 @@ pub fn reconcile_agents(
         errors.push(
             CompileError::new(
                 "bynk.agent.class_removed",
+                // Deliberately spanless and so unattributed: the class is gone
+                // from source, so there is no declaration to point at, and
+                // `bynk.schema.lock` has no meaningful line to offer. The
+                // explain fixture lists this code in `unplaced.txt` for the
+                // same reason (#4979).
                 Span::default(),
                 format!(
                     "agent class `{key}` is recorded in `bynk.schema.lock` but no longer \

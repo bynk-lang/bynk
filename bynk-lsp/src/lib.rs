@@ -7708,8 +7708,8 @@ mod tests {
             .await
             .projects
             .insert(canonical.clone(), ProjectState::default());
-        // The project-level diagnostic anchors on `bynk.toml`.
-        let manifest = Url::from_file_path(canonical.join("bynk.toml")).unwrap();
+        // #4979: the registry error anchors on the file that declares the event.
+        let manifest = Url::from_file_path(canonical.join("src/commerce/order.bynk")).unwrap();
         let reported = |published: &[PublishDiagnosticsParams]| {
             published
                 .iter()
