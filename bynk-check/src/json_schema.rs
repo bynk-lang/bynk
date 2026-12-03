@@ -117,7 +117,12 @@ impl Deriver<'_> {
                 if sc.opaque {
                     s.insert("x-bynk-opaque".into(), json!(true));
                 }
-                refine(&mut s, &sc.predicates, self.flavour);
+                let counted = if sc.base == BaseType::Bytes {
+                    Counted::Octets
+                } else {
+                    Counted::Chars
+                };
+                refine_counted(&mut s, &sc.predicates, self.flavour, counted);
                 s
             }
             // #3806: the collection's instantiation under the bound, counted in its own unit.
@@ -198,6 +203,17 @@ impl Deriver<'_> {
     fn refine_field(&self, fs: &mut Map<String, Value>, f: &WireField) {
         match &f.collection {
             Some(shape) => self.refine_collection_field(fs, &f.predicates, shape),
+            // #3806, slice 5: a `Bytes` field's bound counts octets, written as the base64 string's
+            // derived length beside the octet bound in `x-bynk-refinements`.
+            None if f.octets => {
+                // A named `Bytes` type is a `$ref`, which takes no keywords of its own.
+                if fs.contains_key("$ref") {
+                    let reference = Value::Object(std::mem::take(fs));
+                    fs.insert("type".into(), json!("string"));
+                    fs.insert("allOf".into(), json!([reference]));
+                }
+                refine_counted(fs, &f.predicates, self.flavour, Counted::Octets);
+            }
             None => refine(fs, &f.predicates, self.flavour),
         }
     }
@@ -317,10 +333,21 @@ impl Deriver<'_> {
                         };
                         if let Some(f) =
                             declared_fields.and_then(|fs| fs.iter().find(|f| f.name.name == *fname))
-                            && let Some(collection) = wire::collection_of_type(ty, self.types)
                         {
                             let preds = wire::field_predicates(f);
-                            self.refine_collection_field(&mut fs, &preds, &collection);
+                            if let Some(collection) = wire::collection_of_type(ty, self.types) {
+                                self.refine_collection_field(&mut fs, &preds, &collection);
+                            } else if f.refinement.is_some() && wire::bytes_of_type(ty, self.types)
+                            {
+                                // #3806, slice 5: a bounded `Bytes` field counts octets at every
+                                // instantiation.
+                                if fs.contains_key("$ref") {
+                                    let reference = Value::Object(std::mem::take(&mut fs));
+                                    fs.insert("type".into(), json!("string"));
+                                    fs.insert("allOf".into(), json!([reference]));
+                                }
+                                refine_counted(&mut fs, &preds, self.flavour, Counted::Octets);
+                            }
                         }
                         props.insert(key.clone(), Value::Object(fs));
                         if !defaulted.contains(fname.as_str()) {
@@ -415,13 +442,19 @@ enum Counted {
     Chars,
     Elements,
     Entries,
+    /// #3806, slice 5: a `Bytes`'s octets. The schema is the base64 string, so the keywords are the
+    /// string's `minLength` and `maxLength`, and what they carry is derived: `n` octets are exactly
+    /// `4 * ceil(n / 3)` characters. That is a necessary condition only (eight characters can encode
+    /// six octets, past a bound of four), so the octet bound itself is stated in
+    /// `x-bynk-refinements` and the check enforces it.
+    Octets,
 }
 
 impl Counted {
     /// The keywords a lower and an upper length bound are written under on `s`.
     fn keywords(self, s: &Map<String, Value>) -> (&'static str, &'static str) {
         match self {
-            Self::Chars => ("minLength", "maxLength"),
+            Self::Chars | Self::Octets => ("minLength", "maxLength"),
             Self::Elements => ("minItems", "maxItems"),
             Self::Entries if s.get("type").and_then(Value::as_str) == Some("object") => {
                 ("minProperties", "maxProperties")
@@ -430,10 +463,20 @@ impl Counted {
         }
     }
 
+    /// The keyword value a bound of `n` of this unit writes: `n` itself, but for octets the length
+    /// of the base64 string that carries `n` of them.
+    fn keyword_value(self, n: i64) -> f64 {
+        match self {
+            Self::Octets => (4 * ((n + 2) / 3)) as f64,
+            Self::Chars | Self::Elements | Self::Entries => n as f64,
+        }
+    }
+
     /// How the unit is named in prose.
     fn unit(self) -> &'static str {
         match self {
             Self::Chars => "characters",
+            Self::Octets => "octets",
             Self::Elements => "elements",
             Self::Entries => "entries",
         }
@@ -469,7 +512,7 @@ fn refine_counted(
                 tighten_min(s, "minimum", a.millis as f64);
                 tighten_max(s, "maximum", b.millis as f64);
             }
-            PredKind::NonEmpty => tighten_min(s, min_key, 1.0),
+            PredKind::NonEmpty => tighten_min(s, min_key, counted.keyword_value(1)),
             // #2867: JSON Schema's `date` is RFC 3339 `full-date`, the rule
             // `IsoDate` enforces; validators that ignore `format` still see
             // the ten-character bound.
@@ -486,11 +529,11 @@ fn refine_counted(
                 s.insert("x-bynk-format".into(), Value::String("cron".into()));
                 tighten_min(s, "minLength", 9.0);
             }
-            PredKind::MinLength(n) => tighten_min(s, min_key, *n as f64),
-            PredKind::MaxLength(n) => tighten_max(s, max_key, *n as f64),
+            PredKind::MinLength(n) => tighten_min(s, min_key, counted.keyword_value(*n)),
+            PredKind::MaxLength(n) => tighten_max(s, max_key, counted.keyword_value(*n)),
             PredKind::Length(n) => {
-                tighten_min(s, min_key, *n as f64);
-                tighten_max(s, max_key, *n as f64);
+                tighten_min(s, min_key, counted.keyword_value(*n));
+                tighten_max(s, max_key, counted.keyword_value(*n));
             }
             PredKind::Positive => tighten_min(s, "exclusiveMinimum", 0.0),
             PredKind::NonNegative => tighten_min(s, "minimum", 0.0),
@@ -527,6 +570,23 @@ fn refine_counted(
     let prose: Vec<String> = preds.iter().map(|p| pred_prose(p, counted)).collect();
     s.insert("x-bynk-refinements".into(), json!(written));
     let mut note = format!("Re-validated at the boundary: {}.", prose.join("; "));
+    // #3806, slice 5: the schema keywords of a `Bytes` bound are derived from its octet bound, and
+    // are necessary conditions only, so say where the exact one is enforced.
+    if counted == Counted::Octets
+        && preds.iter().any(|p| {
+            matches!(
+                p,
+                PredKind::NonEmpty
+                    | PredKind::MinLength(_)
+                    | PredKind::MaxLength(_)
+                    | PredKind::Length(_)
+            )
+        })
+    {
+        note.push_str(
+            " The octet bound is exact and enforced at the boundary; `minLength` and `maxLength` are the base64 string lengths it implies, necessary but not sufficient.",
+        );
+    }
     for why in &omitted {
         note.push_str(&format!(" Note: {why}."));
     }

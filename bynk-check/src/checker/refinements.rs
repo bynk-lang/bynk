@@ -2305,12 +2305,36 @@ mod collection_refinement_tests {
     }
 
     #[test]
-    fn bytes_stays_a_predicate_base_mismatch() {
-        let body = "type Order = { blob: Bytes where MaxLength(3) }";
-        let found = categories(body);
+    fn bytes_takes_the_length_predicates_and_no_others() {
+        // #3806, slice 5: the four length predicates count octets.
+        for decl in [
+            "type Avatar = Bytes where MaxLength(1048576)",
+            "type Digest = Bytes where Length(32)",
+            "type Nonce = Bytes where NonEmpty && MaxLength(16)",
+            "type Order = { blob: Bytes where MinLength(1) && MaxLength(3) }",
+            "type Avatar = Bytes where MaxLength(8)\ntype Order = { pic: Avatar where MinLength(1) }",
+        ] {
+            assert_clean(decl);
+        }
+        // Nothing else applies to a `Bytes`.
+        for body in [
+            "type Order = { blob: Bytes where Positive }",
+            "type Order = { blob: Bytes where Matches(\"a\") }",
+            "type Order = { blob: Bytes where AtLeast(1) }",
+        ] {
+            let found = categories(body);
+            assert!(
+                found.contains(&"bynk.types.predicate_base_mismatch"),
+                "{body}: {found:?}"
+            );
+        }
+        // The range rules are a string's: a bound no length satisfies, and a negative one.
+        let empty = categories("type Order = { blob: Bytes where MinLength(5) && MaxLength(2) }");
+        assert!(empty.contains(&"bynk.types.empty_refinement"), "{empty:?}");
+        let negative = categories("type Order = { blob: Bytes where MaxLength(-1) }");
         assert!(
-            found.contains(&"bynk.types.predicate_base_mismatch"),
-            "{found:?}"
+            negative.contains(&"bynk.types.negative_length"),
+            "{negative:?}"
         );
     }
 

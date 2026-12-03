@@ -63,7 +63,11 @@ fn unbounded(
     seen: &mut HashSet<String>,
 ) -> Option<String> {
     match t {
-        TypeRef::Base(BaseType::Bytes, _) if refinement.is_none() => Some("`Bytes`".into()),
+        // #3806, slice 5: a `Bytes` is bounded by an upper bound on its octets, as a collection is;
+        // `Bytes where MinLength(1)` still warns.
+        TypeRef::Base(BaseType::Bytes, _) if !refinement.is_some_and(has_upper_bound) => {
+            Some("`Bytes`".into())
+        }
         TypeRef::Base(..) => None,
         TypeRef::Option(inner, _) => unbounded(inner, refinement, types, seen),
         // #3806: only an upper bound (`MaxLength(n)` or `Length(n)`) bounds a collection; a lower
@@ -98,7 +102,9 @@ fn unbounded(
                     base: BaseType::Bytes,
                     refinement: r,
                     ..
-                } if r.is_none() && refinement.is_none() => {
+                } if !r.as_ref().is_some_and(has_upper_bound)
+                    && !refinement.is_some_and(has_upper_bound) =>
+                {
                     Some(format!("`{}` (`Bytes`)", id.name))
                 }
                 TypeBody::Refined { .. } | TypeBody::Opaque { .. } => None,
@@ -124,7 +130,8 @@ fn unbounded(
     }
 }
 
-/// #3806: whether `r` bounds a count from above: a `MaxLength` or a `Length`. A lower bound alone
+/// #3806: whether `r` bounds a count (a collection's, or a `Bytes`'s octets) from above: a
+/// `MaxLength` or a `Length`. A lower bound alone
 /// (`NonEmpty`, `MinLength(1)`) does not.
 fn has_upper_bound(r: &Refinement) -> bool {
     r.predicates
@@ -255,6 +262,26 @@ mod tests {
     #[test]
     fn bytes_and_collections_of_records_warn_however_they_are_reached() {
         assert_eq!(warnings("event E = { data: Bytes }"), 1);
+        // #3806, slice 5: only an upper bound on the octets bounds a `Bytes`.
+        assert_eq!(
+            warnings("event E = { data: Bytes where MaxLength(1024) }"),
+            0
+        );
+        assert_eq!(warnings("event E = { data: Bytes where Length(16) }"), 0);
+        assert_eq!(warnings("event E = { data: Bytes where MinLength(1) }"), 1);
+        assert_eq!(warnings("event E = { data: Bytes where NonEmpty }"), 1);
+        assert_eq!(
+            warnings("type Blob = Bytes where MaxLength(1024)\n\nevent E = { blob: Blob }"),
+            0
+        );
+        assert_eq!(
+            warnings("type Blob = Bytes where MinLength(1)\n\nevent E = { blob: Blob }"),
+            1
+        );
+        assert_eq!(
+            warnings("type Blob = Bytes\n\nevent E = { blob: Blob where MaxLength(1024) }"),
+            0
+        );
         assert_eq!(warnings("event E = { data: Option[Bytes] }"), 1);
         assert_eq!(warnings("type Blob = Bytes\n\nevent E = { blob: Blob }"), 1);
         assert_eq!(
