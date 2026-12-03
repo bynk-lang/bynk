@@ -12,10 +12,14 @@
 //! - The workflows' pre-warm steps, which read the version from the manifest through
 //!   `scripts/ci/wrangler-spec.sh` and so hold no copy. [`drift`] reports one that does.
 //!
+//! The feature's `version` also moves with its content, not only with a pin: see
+//! [`crate::feature_lock`] (S4.3).
+//!
 //! `cargo xtask sync --check` fails on any difference. `tests/wrangler_pin_sync.rs` runs the same
 //! check over the real tree, and a simulated Dependabot bump (edit the manifest, run [`apply`])
 //! leaves nothing else to do by hand.
 
+use crate::feature_lock;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -29,6 +33,13 @@ pub const PINS_RS: &str = "bynk-driver/src/tools/pins.rs";
 /// `version`, and the manifest that holds it.
 pub const FEATURE_SCRIPT: &str = "features/src/bynk/install.sh";
 pub const FEATURE_JSON: &str = "features/src/bynk/devcontainer-feature.json";
+pub use crate::feature_lock::LOCK;
+
+/// The manifest that pins the TypeScript the runtime is type-checked with: the one source of the
+/// feature's `TYPESCRIPT_SPEC` (S4.3). Dependabot bumps it; the feature follows within the major
+/// `bynk-emit` has tested, and a new major is raised deliberately there.
+pub const TYPESCRIPT_MANIFEST: &str = "bynk-emit/runtime/package.json";
+pub const TYPESCRIPT_MAJOR_FILE: &str = "bynk-emit/src/lib.rs";
 
 /// The files, relative to the repository root, that print the pinned Wrangler in an install
 /// command: the goldens of `bynk doctor` and `bynk dev`'s preflight, the editor contract snapshot
@@ -81,6 +92,61 @@ pub fn pinned_version(root: &Path) -> Result<String, String> {
         ));
     }
     Ok(version)
+}
+
+/// The `typescript` version the runtime manifest pins, which must be an exact version inside the
+/// major `bynk-emit` has tested (`TYPESCRIPT_MAJOR_TESTED`). A different major is refused, so the
+/// feature never installs a TypeScript the compiler has not been verified against.
+pub fn typescript_version(root: &Path) -> Result<String, String> {
+    let text = read(root, TYPESCRIPT_MANIFEST)?;
+    let key = "\"typescript\": \"";
+    let at = text
+        .find(key)
+        .ok_or_else(|| format!("{TYPESCRIPT_MANIFEST} has no `typescript` dependency"))?
+        + key.len();
+    let version = text[at..].split('"').next().unwrap_or_default().to_string();
+    if !is_exact(&version) {
+        return Err(format!(
+            "{TYPESCRIPT_MANIFEST} pins typescript `{version}`: an exact version (`7.0.2`), not a range or a tag"
+        ));
+    }
+    let lib = read(root, TYPESCRIPT_MAJOR_FILE)?;
+    let head = "pub const TYPESCRIPT_MAJOR_TESTED: u32 = ";
+    let tested = lib
+        .find(head)
+        .map(|i| {
+            lib[i + head.len()..]
+                .split(';')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_string()
+        })
+        .ok_or_else(|| format!("{TYPESCRIPT_MAJOR_FILE} has no `TYPESCRIPT_MAJOR_TESTED`"))?;
+    let major = version.split('.').next().unwrap_or_default();
+    if major != tested {
+        return Err(format!(
+            "{TYPESCRIPT_MANIFEST} pins typescript {version}, but bynk-emit has tested major {tested} \
+             (TYPESCRIPT_MAJOR_TESTED in {TYPESCRIPT_MAJOR_FILE}): raise TYPESCRIPT_MAJOR_TESTED \
+             deliberately, with the tests that go with it, or keep the manifest on {tested}.x; the \
+             Dev Container feature is not rewritten to a major that has not been tested"
+        ));
+    }
+    Ok(version)
+}
+
+/// `script` with the string in `TYPESCRIPT_SPEC="…"` made `spec`.
+pub fn with_typescript_spec(script: &str, spec: &str) -> Result<String, String> {
+    let head = "TYPESCRIPT_SPEC=\"";
+    let from = script
+        .find(head)
+        .ok_or_else(|| format!("{FEATURE_SCRIPT} has no `TYPESCRIPT_SPEC`"))?
+        + head.len();
+    let to = from
+        + script[from..].find('"').ok_or_else(|| {
+            format!("{FEATURE_SCRIPT}: the `TYPESCRIPT_SPEC` string is not closed")
+        })?;
+    Ok(format!("{}{spec}{}", &script[..from], &script[to..]))
 }
 
 /// Three numbers and no range: `4.169.1`, never `4`, `^4.169.1` or `latest`.
@@ -199,6 +265,18 @@ pub fn plan(root: &Path) -> Result<Vec<Edit>, String> {
         push(relative, &text, with_spec_tokens(&text, &want));
     }
 
+    // The feature's TypeScript follows the runtime manifest, within the tested major (S4.3).
+    let typescript = format!("typescript@{}", typescript_version(root)?);
+    let script = text_after(root, &edits, FEATURE_SCRIPT)?;
+    let followed = with_typescript_spec(&script, &typescript)?;
+    if followed != script {
+        edits.retain(|e| e.path != FEATURE_SCRIPT);
+        edits.push(Edit {
+            path: FEATURE_SCRIPT,
+            text: followed,
+        });
+    }
+
     // The feature publishes only a version GHCR does not have yet, so a changed install script
     // with the same `version` would reach nobody: the version moves with the script.
     if edits.iter().any(|e| e.path == FEATURE_SCRIPT) {
@@ -214,7 +292,59 @@ pub fn plan(root: &Path) -> Result<Vec<Edit>, String> {
             text: with_bumped_patch(&synced)?,
         });
     }
+    // S4.3 (#4945): the feature's version moves with its content, not only with a pin. Against the
+    // pair `features/bynk.lock` records, a script or manifest a person edited by hand gets its
+    // patch raised here too, and the lock is written with the pair that results.
+    let script = text_after(root, &edits, FEATURE_SCRIPT)?;
+    let manifest = text_after(root, &edits, FEATURE_JSON)?;
+    let lock_text = read_lock(root)?;
+    let lock = lock_text.as_deref().map(feature_lock::parse).transpose()?;
+    let (settled, recorded) = feature_lock::settle(&script, &manifest, lock.as_ref())?;
+    if settled != manifest {
+        edits.retain(|e| e.path != FEATURE_JSON);
+        edits.push(Edit {
+            path: FEATURE_JSON,
+            text: settled,
+        });
+    }
+    let recorded_text = feature_lock::render(&recorded);
+    if lock_text.as_deref() != Some(recorded_text.as_str()) {
+        edits.push(Edit {
+            path: LOCK,
+            text: recorded_text,
+        });
+    }
     Ok(edits)
+}
+
+/// A file's text once `edits` are applied: the edit's, or what is on disk.
+fn text_after(root: &Path, edits: &[Edit], relative: &str) -> Result<String, String> {
+    match edits.iter().find(|e| e.path == relative) {
+        Some(e) => Ok(e.text.clone()),
+        None => read(root, relative),
+    }
+}
+
+/// The lock's text, or `None` when there is no lock. Only a missing file is no lock: a lock that cannot
+/// be read is an error, not a licence to record whatever is there as published.
+fn read_lock(root: &Path) -> Result<Option<String>, String> {
+    match fs::read_to_string(root.join(LOCK)) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("read {LOCK}: {e}")),
+    }
+}
+
+/// Where the feature on disk stands against its lock (S4.3).
+pub fn feature_state(root: &Path) -> Result<feature_lock::State, String> {
+    let lock = read_lock(root)?
+        .map(|text| feature_lock::parse(&text))
+        .transpose()?;
+    feature_lock::state(
+        &read(root, FEATURE_SCRIPT)?,
+        &read(root, FEATURE_JSON)?,
+        lock.as_ref(),
+    )
 }
 
 /// What is out of step with the manifest, one line each: a file [`plan`] would change, and a
@@ -222,8 +352,12 @@ pub fn plan(root: &Path) -> Result<Vec<Edit>, String> {
 pub fn drift(root: &Path) -> Result<Vec<String>, String> {
     let mut out: Vec<String> = plan(root)?
         .iter()
+        .filter(|e| e.path != LOCK)
         .map(|e| format!("{} is not what the manifest's version makes it", e.path))
         .collect();
+    if let Some(reason) = feature_state(root)?.reason() {
+        out.push(format!("{LOCK}: {reason}"));
+    }
     for name in PIN_WORKFLOWS {
         let yaml = read(root, &format!(".github/workflows/{name}"))?;
         if !yaml.contains(&format!("run: {PREWARM_COMMAND}")) {

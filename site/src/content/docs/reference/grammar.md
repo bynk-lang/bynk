@@ -571,6 +571,13 @@ type Quantity = Int where InRange(1, 100)
 
 **See also.** [Refined-type API](/reference/refined-types/) · [Define and validate untrusted input](/book/guides/type-system/define-and-validate/).
 
+### refined_collection_type {#rule-refined_collection_type}
+
+{{#grammar refined_collection_type}}
+
+A `List`, `Set` or `Map` narrowed by a length refinement, e.g. `List[Line]
+where MaxLength(100)`. The checker requires the `where`.
+
 ### record_type {#rule-record_type}
 
 {{#grammar record_type}}

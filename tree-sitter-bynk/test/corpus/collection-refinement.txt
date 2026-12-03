@@ -1,0 +1,46 @@
+==========================
+a collection base carries length predicates (#3806)
+==========================
+
+commons app.orders
+
+type Line = { sku: String }
+type Lines = List[Line] where MaxLength(100)
+type Attrs = Map[String, String] where NonEmpty && Length(2)
+
+--------------------------
+
+(source_file
+  (commons_decl
+    name: (qualified_name
+      (identifier)
+      (identifier))
+    (type_decl
+      name: (identifier)
+      body: (record_type
+        (record_field
+          name: (identifier)
+          type: (base_type))))
+    (type_decl
+      name: (identifier)
+      body: (refined_collection_type
+        shape: (generic_type_ref
+          name: (builtin_type)
+          arg: (identifier))
+        refinement: (refinement
+          (pred_call
+            name: (predicate_name)
+            (number_literal)))))
+    (type_decl
+      name: (identifier)
+      body: (refined_collection_type
+        shape: (generic_type_ref
+          name: (builtin_type)
+          arg: (base_type)
+          arg: (base_type))
+        refinement: (refinement
+          (pred_atom
+            (predicate_name))
+          (pred_call
+            name: (predicate_name)
+            (number_literal)))))))

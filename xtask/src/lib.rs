@@ -21,6 +21,7 @@ pub mod bench;
 pub mod ci_health;
 pub mod delivery_isolation;
 pub mod editor_contract;
+pub mod feature_lock;
 pub mod fn_length;
 pub mod gates;
 pub mod grammar;

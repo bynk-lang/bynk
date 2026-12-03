@@ -1,0 +1,78 @@
+# The `/ci` command (S3.3, #4944; D9 of design/tracks/ci-cd-redesign.md). A repository writer comments `/ci`
+# on a pull request whose CI event GitHub dropped (the 2 December incident: #4928's push event never started
+# a run) and `ci.yml` is started on the head with `workflow_dispatch`, the one start a GITHUB_TOKEN can make
+# that still starts a run. Never an empty commit, never a close and reopen.
+#
+# Safety, because a token that can write runs on `issue_comment` (which runs from the DEFAULT branch):
+#   * the pull request is never checked out; only the default branch's own scripts run;
+#   * no event value is interpolated into a `run:`; every one arrives through `env:`;
+#   * `created` only (an edited comment never starts anything), and scripts/ci/ci-command.sh re-reads the
+#     comment from the API and requires exactly `/ci` from a repository writer, failing closed on any error;
+#   * `actions: write` is held by the `dispatch` job alone, which runs only after `check` approved.
+# Tested by xtask/tests/ci_command_auth.rs and xtask/tests/ci_command_workflow.rs.
+name: CI command
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  check:
+    # A cheap pre-filter only; the script decides.
+    if: github.event.issue.pull_request != null && contains(github.event.comment.body, '/ci')
+    # On the job, not the workflow: GitHub keeps one pending run per group, and a workflow-level group would
+    # count every comment run, the ones the `if:` skips included, so any later comment could cancel a
+    # second `/ci` that is still pending.
+    concurrency:
+      group: ci-command-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      issues: write
+    outputs:
+      ok: ${{ steps.check.outputs.ok }}
+      pr: ${{ steps.check.outputs.pr }}
+      sha: ${{ steps.check.outputs.sha }}
+      ref: ${{ steps.check.outputs.ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Decide whether this is a valid /ci from a writer
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+          ACTOR: ${{ github.event.comment.user.login }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: bash scripts/ci/ci-command.sh check
+
+  dispatch:
+    needs: check
+    if: needs.check.outputs.ok == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start ci.yml on the approved head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          PR: ${{ needs.check.outputs.pr }}
+          SHA: ${{ needs.check.outputs.sha }}
+          REF: ${{ needs.check.outputs.ref }}
+        run: bash scripts/ci/ci-command.sh dispatch

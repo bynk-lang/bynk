@@ -104,7 +104,7 @@ cadence = "per-merge"
 blocking = false
 alerts = "ci-health"
 workflow = ".github/workflows/due.yml"
-jobs = ["scan", "report-overdue", "report-recovered", "report-scan-failure", "dispatch", "report-dispatch-failure", "report-dispatch-recovered"]
+jobs = ["scan", "report-overdue", "report-recovered", "report-scan-failure", "dispatch", "report-dispatch-failure", "report-dispatch-recovered", "sweep"]
 
 # Reports a periodic run that FAILS (and its recovery) to the CI-health issue (#4919): the other half of `due`.
 [gate."ci-health-runs"]
@@ -123,6 +123,16 @@ blocking = false
 alerts = "ci-health"
 workflow = ".github/workflows/ci-sweep.yml"
 jobs = ["sweep"]
+
+# The `/ci` command (S3.3): a writer's comment starts `ci.yml` on a pull request whose event was dropped.
+# Starts a run; a refused or ignored comment is silent by design, so it has no alert of its own.
+[gate."ci-command"]
+owner = "accuser"
+cadence = "on-dispatch"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/ci-command.yml"
+jobs = ["check", "dispatch"]
 
 # Records one row per completed CI run on the `ci-metrics` branch (S0.1). Observes only; it gates nothing.
 [gate."ci-metrics"]

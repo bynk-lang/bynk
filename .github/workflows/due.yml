@@ -156,6 +156,34 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: python3 -I scripts/ci/due-check.py --compare
 
+  # The sweep on event (S3.3, #4944; D9): every push to `main` looks for open pull requests and queue groups
+  # whose `ci.yml` event was dropped (#4928, 2 December), so one is found within one merge instead of waiting
+  # for a cron GitHub runs late. REPORT-ONLY, like ci-sweep.yml (which keeps its cron until S3.5): it opens or
+  # comments on the one "CI runs missing" issue, once per SHA, and points at `/ci`. It starts, pushes, toggles
+  # and dequeues nothing, so it holds no `actions: write`. A pull request's run never reaches it.
+  sweep:
+    name: Find PRs and queue groups with no CI run
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read # the CI runs of each head
+      contents: read
+      pull-requests: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PR_GRACE_MIN: "45"
+      GROUP_GRACE_MIN: "20"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - name: Look for heads with no CI run
+        run: bash scripts/ci/ci-sweep-scan.sh | bash scripts/ci/ci-sweep-report.sh
+
   # The lazy trigger must not break unseen: a failed dispatch (token scope, an API change, a renamed workflow) is
   # reported as the `due` gate failing, and a dispatch that works again clears it. After S3.5 removes the crons,
   # nothing else would notice that, say, the audit had stopped running. Only a push to `main` reaches these.
