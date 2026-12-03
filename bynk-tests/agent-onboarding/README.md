@@ -15,6 +15,8 @@ This directory has two parts, landed in two changes (the task set first):
 | Task set and search golden set | `tasks/`, `golden-queries.toml` |
 | Harness (see [`harness/README.md`](harness/README.md)) | `harness/`: the agent brief, the friction-log template, the stdio MCP wrapper, the release-download script, and the 0.884.8 baseline |
 
+**Baseline on 0.884.8: pending** (the sonnet runs were stopped by model safeguards on 3 Dec; the maintainer will decide how to run it).
+
 ## The task set
 
 Six tasks, each in `tasks/<name>/`:
