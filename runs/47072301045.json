@@ -1,147 +1,147 @@
 {
   "schema": 1,
   "run_id": 47072301045,
-  "run_attempt": 1,
+  "run_attempt": 2,
   "event": "pull_request",
-  "conclusion": "failure",
+  "conclusion": "success",
   "head_branch": "claude/l12-4945",
   "head_sha": "8704a0975491d85364c230aef0fd51b484cffa28",
   "fork": false,
   "created_at": "2026-12-03T09:03:45Z",
-  "run_started_at": "2026-12-03T09:03:45Z",
-  "updated_at": "2026-12-03T09:18:57Z",
-  "duration_s": 912,
+  "run_started_at": "2026-12-03T09:19:18Z",
+  "updated_at": "2026-12-03T09:52:18Z",
+  "duration_s": 1980,
   "pr": 4948,
   "jobs": [
     {
-      "name": "Dependency review (PRs)",
-      "conclusion": "success",
-      "os": "linux",
-      "queue_s": 2,
-      "duration_s": 14
-    },
-    {
-      "name": "Detect changed paths",
-      "conclusion": "success",
-      "os": "linux",
-      "queue_s": 2,
-      "duration_s": 15
-    },
-    {
-      "name": "API docs (cargo doc)",
-      "conclusion": "success",
-      "os": "linux",
-      "queue_s": 3,
-      "duration_s": 82
-    },
-    {
-      "name": "Lint (clippy -D warnings)",
-      "conclusion": "success",
-      "os": "linux",
-      "queue_s": 4,
-      "duration_s": 81
-    },
-    {
-      "name": "Lints (fmt, audit, deny, npm, installers)",
-      "conclusion": "success",
-      "os": "linux",
-      "queue_s": 3,
-      "duration_s": 33
-    },
-    {
-      "name": "Test suite (ubuntu-latest)",
-      "conclusion": "success",
-      "os": "linux",
-      "queue_s": 3,
-      "duration_s": 844
-    },
-    {
-      "name": "Browser artefacts (package)",
-      "conclusion": "success",
-      "os": "linux",
-      "queue_s": 39,
-      "duration_s": 498
-    },
-    {
       "name": "tree-sitter grammar (corpus)",
-      "conclusion": "failure",
+      "conclusion": "success",
       "os": "linux",
-      "queue_s": 53,
-      "duration_s": 423
+      "queue_s": 3,
+      "duration_s": 25
     },
     {
       "name": "wasm32 build (bynk-wasm)",
       "conclusion": "success",
       "os": "linux",
-      "queue_s": 3,
+      "queue_s": -882,
       "duration_s": 55
     },
     {
       "name": "Docs site (astro build)",
       "conclusion": "success",
       "os": "linux",
-      "queue_s": 61,
+      "queue_s": -824,
       "duration_s": 75
     },
     {
-      "name": "Runtime package (@bynk/runtime)",
+      "name": "Test suite (ubuntu-latest)",
       "conclusion": "success",
       "os": "linux",
-      "queue_s": 45,
-      "duration_s": 43
+      "queue_s": -882,
+      "duration_s": 844
     },
     {
-      "name": "Dev Container feature (test)",
+      "name": "Browser artefacts (package)",
       "conclusion": "success",
       "os": "linux",
-      "queue_s": 67,
-      "duration_s": 153
+      "queue_s": -846,
+      "duration_s": 498
     },
     {
-      "name": "Registry core wasm (build, size, parity)",
+      "name": "API docs (cargo doc)",
       "conclusion": "success",
       "os": "linux",
-      "queue_s": 73,
-      "duration_s": 71
+      "queue_s": -882,
+      "duration_s": 82
     },
     {
-      "name": "Installers (PSScriptAnalyzer)",
+      "name": "Lint (clippy -D warnings)",
       "conclusion": "success",
-      "os": "windows",
-      "queue_s": 3,
-      "duration_s": 39
+      "os": "linux",
+      "queue_s": -881,
+      "duration_s": 81
     },
     {
       "name": "Cross-component drift guards",
       "conclusion": "skipped",
       "os": "linux",
       "queue_s": 0,
-      "duration_s": 0
+      "duration_s": -885
     },
     {
-      "name": "Installer smoke (${{ matrix.os }})",
-      "conclusion": "skipped",
-      "os": "other",
-      "queue_s": 0,
-      "duration_s": 0
+      "name": "Lints (fmt, audit, deny, npm, installers)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -882,
+      "duration_s": 33
     },
     {
-      "name": "Apple targets (cross-build)",
-      "conclusion": "skipped",
-      "os": "macos",
-      "queue_s": 0,
-      "duration_s": 0
+      "name": "Runtime package (@bynk/runtime)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -840,
+      "duration_s": 43
     },
     {
       "name": "Coverage (report-only)",
       "conclusion": "skipped",
       "os": "linux",
       "queue_s": 0,
-      "duration_s": 0
+      "duration_s": -885
+    },
+    {
+      "name": "Registry core wasm (build, size, parity)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -812,
+      "duration_s": 71
+    },
+    {
+      "name": "Installers (PSScriptAnalyzer)",
+      "conclusion": "success",
+      "os": "windows",
+      "queue_s": -888,
+      "duration_s": 39
+    },
+    {
+      "name": "Installer smoke (${{ matrix.os }})",
+      "conclusion": "skipped",
+      "os": "other",
+      "queue_s": 0,
+      "duration_s": -892
+    },
+    {
+      "name": "Detect changed paths",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -907,
+      "duration_s": 15
+    },
+    {
+      "name": "Dev Container feature (test)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -826,
+      "duration_s": 153
+    },
+    {
+      "name": "Apple targets (cross-build)",
+      "conclusion": "skipped",
+      "os": "macos",
+      "queue_s": 0,
+      "duration_s": -894
+    },
+    {
+      "name": "Dependency review (PRs)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -909,
+      "duration_s": 14
     },
     {
       "name": "CI fast gates",
-      "conclusion": "failure",
+      "conclusion": "success",
       "os": "linux",
       "queue_s": 3,
       "duration_s": 3
@@ -151,56 +151,49 @@
       "conclusion": "success",
       "os": "linux",
       "queue_s": 3,
-      "duration_s": 3
+      "duration_s": 4
     },
     {
       "name": "Mark green draft ready for review",
       "conclusion": "skipped",
       "os": "linux",
       "queue_s": 0,
-      "duration_s": 0
+      "duration_s": -1
     },
     {
-      "name": "Test suite (${{ matrix.os }})",
-      "conclusion": "skipped",
-      "os": "other",
-      "queue_s": 0,
-      "duration_s": 0
+      "name": "Test suite (windows-latest)",
+      "conclusion": "success",
+      "os": "windows",
+      "queue_s": 10,
+      "duration_s": 1912
     },
     {
       "name": "Node floor (oldest supported Node)",
-      "conclusion": "skipped",
+      "conclusion": "success",
       "os": "linux",
-      "queue_s": 0,
-      "duration_s": 0
+      "queue_s": 3,
+      "duration_s": 420
     },
     {
       "name": "MSRV (cargo check on declared rust-version)",
-      "conclusion": "skipped",
+      "conclusion": "success",
       "os": "linux",
-      "queue_s": 0,
-      "duration_s": 0
+      "queue_s": 3,
+      "duration_s": 91
     },
     {
       "name": "System tests (Linux)",
-      "conclusion": "skipped",
+      "conclusion": "success",
       "os": "linux",
-      "queue_s": 0,
-      "duration_s": 0
+      "queue_s": 3,
+      "duration_s": 1235
     },
     {
       "name": "CI green",
-      "conclusion": "failure",
+      "conclusion": "success",
       "os": "linux",
       "queue_s": 3,
-      "duration_s": 12
-    },
-    {
-      "name": "Report a failed nightly",
-      "conclusion": "skipped",
-      "os": "linux",
-      "queue_s": 0,
-      "duration_s": 0
+      "duration_s": 11
     },
     {
       "name": "Record the suite result",
@@ -208,30 +201,52 @@
       "os": "linux",
       "queue_s": 0,
       "duration_s": 0
+    },
+    {
+      "name": "Report a failed nightly",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
     }
   ],
-  "failed_jobs": [
-    "tree-sitter grammar (corpus)",
-    "CI fast gates",
-    "CI green"
-  ],
+  "failed_jobs": [],
   "runner_s": {
-    "linux": 2405,
-    "windows": 39
+    "linux": 3753,
+    "windows": 1951
   },
   "ejection": false,
   "merge": null,
   "junit": {
     "available": true,
     "artifacts": [
+      "nextest-junit-system",
+      "nextest-junit-windows-latest",
       "nextest-junit-ubuntu-latest"
     ],
     "unreadable": [],
-    "testcases": 6756,
+    "testcases": 15998,
     "flaky_tests": 0,
     "flaky": [],
     "failed_tests": 0,
     "failed": [],
-    "os_tier": []
+    "os_tier": [
+      {
+        "artifact": "nextest-junit-windows-latest",
+        "tier_tests": 11,
+        "tier_failed": [],
+        "tier_failed_count": 0,
+        "full_tests": 7789,
+        "full_failed": [],
+        "full_failed_count": 0,
+        "tier_passed": true,
+        "full_passed": true,
+        "full_failed_outside_tier": [],
+        "full_failed_outside_tier_count": 0,
+        "full_failed_in_tier_but_passed_there": [],
+        "full_failed_in_tier_but_passed_there_count": 0,
+        "gap": false
+      }
+    ]
   }
 }
