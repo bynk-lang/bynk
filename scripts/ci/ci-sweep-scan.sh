@@ -19,6 +19,13 @@ set -euo pipefail
 now=${SWEEP_NOW:-$(date +%s)}
 findings=""
 
+# Seconds since the epoch of a GitHub timestamp (`2026-12-03T09:00:00Z`, fractional seconds allowed). jq, not
+# `date -d`: that is GNU only, and the tests of this script also run on macOS, whose BSD `date` has no `-d`. A
+# timestamp jq cannot read fails the scan (set -e), never a silent age of zero.
+epoch() {
+  jq -rn --arg t "$1" '$t | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601'
+}
+
 # Count of ci.yml runs on a SHA, any event and any status.
 runs_on() {
   gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$1&per_page=1" --jq .total_count
@@ -27,7 +34,7 @@ runs_on() {
 # 1. Open PRs. Fork PRs are skipped: their runs wait for approval and also show no run, which is not a lost
 # event (and `/ci` refuses a fork).
 while IFS=$'\t' read -r number sha updated; do
-  age=$(((now - $(date -d "$updated" +%s)) / 60))
+  age=$(((now - $(epoch "$updated")) / 60))
   [ "$age" -ge "$PR_GRACE_MIN" ] || continue
   [ "$(runs_on "$sha")" = "0" ] || continue
   findings="$findings- PR #$number: head \`$sha\` has no \`ci.yml\` run (idle ${age} min). A repository writer can comment \`/ci\` on it to start one. <!-- ci-sweep:$sha -->"$'\n'
@@ -45,7 +52,7 @@ while IFS=$'\t' read -r ref sha; do
   number=${number%%-*}
   case "$number" in '' | *[!0-9]*) continue ;; esac
   created=$(gh api "repos/$GH_REPO/commits/$sha" --jq .commit.committer.date)
-  age=$(((now - $(date -d "$created" +%s)) / 60))
+  age=$(((now - $(epoch "$created")) / 60))
   [ "$age" -ge "$GROUP_GRACE_MIN" ] || continue
   current=$(gh api graphql -F owner="$owner" -F repo="$repo" -F number="$number" -f query='
     query($owner:String!,$repo:String!,$number:Int!){
