@@ -33,7 +33,7 @@ pub const KEYS: [&str; 5] = [
     "wrangler-deploy",
 ];
 
-/// The `tool:` names an install step may not give a version for, because `tools.toml` (nextest) or
+/// The `tool:` names an install step may not give a version for, because `tools.toml` (nextest, cargo-deny) or
 /// `Cargo.lock` (wasm-bindgen) owns it.
 const OWNED_TOOLS: [&str; 5] = [
     "cargo-deny",
@@ -246,7 +246,7 @@ pub fn drift(root: &Path) -> Result<Vec<String>, String> {
                 && OWNED_TOOLS.contains(&name)
             {
                 out.push(format!(
-                    "{file}:{at} names a version for `{name}`: it is `tools.toml`'s (nextest) or Cargo.lock's (wasm-bindgen), so install it as `tool: {name}`"
+                    "{file}:{at} names a version for `{name}`: it is `tools.toml`'s (nextest, cargo-deny) or Cargo.lock's (wasm-bindgen), so install it as `tool: {name}`"
                 ));
             }
             // The container action's toolchain install broke on rust-toolchain.toml (1.98.0): cargo-deny
