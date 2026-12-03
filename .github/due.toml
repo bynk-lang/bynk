@@ -20,3 +20,12 @@ workflows = [
   "greenfield-trends.yml",
   "ci-flaky.yml",
 ]
+
+# The comparison `--compare` records (S3.2, #4902): runs are compared from when the lazy trigger went live (#4903
+# merged on 2 December 2026, 11:26 UTC); a workflow added to the list later is compared from its own start
+# (ci-flaky.yml, #4916). The two-week review reads the result as Markdown with `due-check.py --compare --markdown`.
+[compare]
+since = "2026-12-02T11:26:36Z"
+
+[compare.workflow_since]
+"ci-flaky.yml" = "2026-12-02T12:43:22Z"
