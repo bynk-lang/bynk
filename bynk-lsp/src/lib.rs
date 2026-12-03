@@ -3689,7 +3689,9 @@ impl LanguageServer for Backend {
                             "{value}\n\n---\n\n{}",
                             refined_request::hover_section(&model)
                         );
-                        if self.state.read().await.supports_refined_explorer_command {
+                        if model.explorable()
+                            && self.state.read().await.supports_refined_explorer_command
+                        {
                             value.push_str(&format!(
                                 "\n\n{}",
                                 refined_request::hover_link(uri.as_str(), pos)
@@ -10808,6 +10810,168 @@ mod tests {
             .await
             .unwrap();
         assert!(none.is_none());
+    }
+
+    /// #3806, slice 6: a refined collection or `Bytes` hovers with its bound in words, at
+    /// the declaration and at a use, with the unit it counts, and offers no values to try.
+    #[tokio::test]
+    async fn collection_hover_shows_its_bound() {
+        let src = "commons demo.a\n\ntype Lines = List[Int] where NonEmpty && MaxLength(3)\n\ntype Avatar = Bytes where Length(32)\n\nfn f(l: Lines, a: Avatar) -> Int {\n  1\n}\n";
+        let s = scratch_project(
+            "refined_collection_hover",
+            &[
+                ("bynk.toml", "[project]\nname=\"demo\"\n"),
+                ("src/demo/a.bynk", src),
+            ],
+        );
+        let backend = backend_at(&s.0).await;
+        let uri = file_uri(&s.0, "src/demo/a.bynk");
+        backend.run_round().await;
+        let at =
+            |needle: &str| crate::position::offset_to_position(src, src.rfind(needle).unwrap() + 1);
+        let hover = |pos: Position| {
+            let backend = &backend;
+            let uri = uri.clone();
+            async move {
+                let h = backend
+                    .hover(HoverParams {
+                        text_document_position_params: TextDocumentPositionParams {
+                            text_document: TextDocumentIdentifier { uri },
+                            position: pos,
+                        },
+                        work_done_progress_params: Default::default(),
+                    })
+                    .await
+                    .unwrap()
+                    .expect("hover");
+                let HoverContents::Markup(m) = h.contents else {
+                    panic!("markup")
+                };
+                m.value
+            }
+        };
+        // At a use and at the declaration, the bound is in words with the unit it counts.
+        for needle in ["Lines,", "Lines ="] {
+            let text = hover(at(needle)).await;
+            assert!(text.contains("**Refined type** over `List`"), "{text}");
+            assert!(text.contains("`NonEmpty` — at least 1 element"), "{text}");
+            assert!(
+                text.contains("`MaxLength(3)` — at most 3 elements"),
+                "{text}"
+            );
+            assert!(!text.contains("length ≥"), "{text}");
+        }
+        // A refined `Bytes` reads in octets, the same way.
+        for needle in ["Avatar)", "Avatar ="] {
+            let text = hover(at(needle)).await;
+            assert!(text.contains("**Refined type** over `Bytes`"), "{text}");
+            assert!(text.contains("`Length(32)` — exactly 32 octets"), "{text}");
+        }
+        // A collection offers no values to try, so the link is never added, even to a client that
+        // runs the command.
+        backend
+            .state
+            .write()
+            .await
+            .supports_refined_explorer_command = true;
+        let with = hover(at("Lines,")).await;
+        assert!(!with.contains("Try values"), "{with}");
+        let with = hover(at("Avatar)")).await;
+        assert!(!with.contains("Try values"), "{with}");
+        let model = backend
+            .refined_type_model(refined_request::RefinedParams {
+                text_document: TextDocumentIdentifier { uri },
+                position: at("Lines,"),
+            })
+            .await
+            .unwrap()
+            .expect("a model");
+        assert_eq!(model.base, "List");
+        assert!(model.examples.is_empty() && model.examples_note.is_some());
+    }
+
+    /// #3806, slice 6: a record field with an inline length bound hovers with the bound in words,
+    /// counted in what its type holds; a field with no bound, or a scalar's, hovers as it did.
+    #[tokio::test]
+    async fn a_field_with_a_length_bound_hovers_with_it() {
+        let src = "commons demo.a\n\ntype Lines = List[Int] where MaxLength(9)\n\ntype Avatar = Bytes where MaxLength(9)\n\ntype Order = {\n  blob: Bytes where NonEmpty && MaxLength(5),\n  pic: Avatar where MinLength(1),\n  id: String where MaxLength(8),\n  items: List[Int] where NonEmpty && MaxLength(3),\n  tags: Map[String, Int] where Length(2),\n  named: Lines where MinLength(1),\n  plain: List[Int],\n}\n\nfn f(o: Order) -> Int {\n  o.items.length() + o.plain.length()\n}\n";
+        let s = scratch_project(
+            "field_length_hover",
+            &[
+                ("bynk.toml", "[project]\nname=\"demo\"\n"),
+                ("src/demo/a.bynk", src),
+            ],
+        );
+        let backend = backend_at(&s.0).await;
+        let uri = file_uri(&s.0, "src/demo/a.bynk");
+        backend.run_round().await;
+        let hover = |needle: &'static str| {
+            let backend = &backend;
+            let uri = uri.clone();
+            async move {
+                let pos = crate::position::offset_to_position(src, src.find(needle).unwrap() + 1);
+                let h = backend
+                    .hover(HoverParams {
+                        text_document_position_params: TextDocumentPositionParams {
+                            text_document: TextDocumentIdentifier { uri },
+                            position: pos,
+                        },
+                        work_done_progress_params: Default::default(),
+                    })
+                    .await
+                    .unwrap();
+                match h.map(|h| h.contents) {
+                    Some(HoverContents::Markup(m)) => m.value,
+                    other => panic!("markup, got {other:?}"),
+                }
+            }
+        };
+        let items = hover("items:").await;
+        assert!(
+            items.contains("**Length bound** on this field, counted in elements"),
+            "{items}"
+        );
+        assert!(
+            items.contains("- `NonEmpty` — at least 1 element"),
+            "{items}"
+        );
+        assert!(
+            items.contains("- `MaxLength(3)` — at most 3 elements"),
+            "{items}"
+        );
+        let tags = hover("tags:").await;
+        assert!(tags.contains("counted in entries"), "{tags}");
+        assert!(tags.contains("- `Length(2)` — exactly 2 entries"), "{tags}");
+        // At a use of the field in a body, which answers through the declaring file's text.
+        let used = hover("items.length").await;
+        assert!(
+            used.contains("**Length bound** on this field, counted in elements"),
+            "{used}"
+        );
+        assert!(
+            used.contains("- `MaxLength(3)` — at most 3 elements"),
+            "{used}"
+        );
+        // Through a named collection.
+        let named = hover("named:").await;
+        assert!(
+            named.contains("- `MinLength(1)` — at least 1 element"),
+            "{named}"
+        );
+        // A `Bytes` counts octets, written or through a named type.
+        let blob = hover("blob:").await;
+        assert!(blob.contains("counted in octets"), "{blob}");
+        assert!(
+            blob.contains("- `MaxLength(5)` — at most 5 octets"),
+            "{blob}"
+        );
+        let pic = hover("pic:").await;
+        assert!(pic.contains("- `MinLength(1)` — at least 1 octet"), "{pic}");
+        // No bound, or a string's bound: no section.
+        for needle in ["plain:", "id:"] {
+            let text = hover(needle).await;
+            assert!(!text.contains("Length bound"), "{needle}: {text}");
+        }
     }
 
     /// Slice 5: completion advertises `.` triggers and lazy doc resolution.

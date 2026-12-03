@@ -173,8 +173,13 @@ fn with_kind_appendix(
             let column = split.and_then(|(ty, field)| {
                 crate::analytics_tooling::column_section(ty, field, a.analytics)
             });
+            // #3806, slice 6: an inline length bound on a collection or `Bytes` field.
+            let bound = split.and_then(|(ty, field)| {
+                crate::length_bound::field_section(ty, field, def_text, a.boundary_info)
+            });
             format!(
-                "{content}{}{}",
+                "{content}{}{}{}",
+                bound.unwrap_or_default(),
                 plain.unwrap_or_default(),
                 column.unwrap_or_default()
             )
