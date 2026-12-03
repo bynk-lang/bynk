@@ -2,7 +2,7 @@
 //! Book bundle as `bynk` embeds it, so a change to a tier weight, the bundle or the
 //! ranking cannot quietly lose a good answer.
 //!
-//! The queries are in `golden/book-golden-queries.toml` (the S0 set, #4994). The
+//! The queries are in `bynk-tests/agent-onboarding/golden-queries.toml` (the S0 set, #4994). The
 //! bundle is built the way a release builds it: the diagnostic index, then
 //! `site/scripts/build-llms-full.mjs`, written to a temporary file. A machine
 //! without `node` skips; `BYNK_REQUIRE_BOOK=1` (set it wherever the Book should be
@@ -14,7 +14,7 @@ use std::sync::OnceLock;
 
 use bynk::book::{Book, Detail, Tier, parse, search, section, tier};
 
-const QUERIES: &str = include_str!("golden/book-golden-queries.toml");
+const QUERIES: &str = include_str!("../../bynk-tests/agent-onboarding/golden-queries.toml");
 
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")

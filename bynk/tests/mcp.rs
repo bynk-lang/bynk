@@ -668,11 +668,13 @@ fn search_book_takes_a_query_or_a_section_and_round_trips_an_id() {
     assert!(section.contains(&id), "{section}");
 }
 
-/// The editor contract records `bynk_search_book`'s inputs for the VS Code
-/// language-model tool; the MCP tool's own schema must say the same.
+/// ADR 0637: this test pins the tool's input schema. `bynk_search_book` takes the
+/// optional `query`, `section`, `detail` and `releases`, and requires none of them
+/// (the call itself needs exactly one of `query` and `section`). The VS Code
+/// language-model tool needs matching fields (a vscode-bynk follow-up).
 #[test]
-fn search_book_schema_matches_the_editor_contract() {
-    let p = Project::new("book-contract");
+fn search_book_input_schema_is_pinned() {
+    let p = Project::new("book-schema");
     let replies = session(
         &p.0,
         &[json!({"jsonrpc":"2.0","id":1,"method":"tools/list"})],
@@ -682,29 +684,15 @@ fn search_book_schema_matches_the_editor_contract() {
         .iter()
         .find(|t| t["name"] == "bynk_search_book")
         .expect("the tool is listed");
-    let contract: Value = serde_json::from_str(
-        &std::fs::read_to_string(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../bynk-lsp/editor-contract.json"),
-        )
-        .unwrap(),
-    )
-    .unwrap();
-    let want = &contract["languageModelTools"]["bynk_search_book"];
     let schema = &tool["inputSchema"];
     let props = schema["properties"].as_object().unwrap();
-    for (name, shape) in want["properties"].as_object().unwrap() {
-        let got = props
-            .get(name)
-            .unwrap_or_else(|| panic!("`{name}` is in the contract but not the tool"));
-        assert_eq!(got["type"], shape["type"], "{name}");
-        if shape.get("enum").is_some() {
-            assert_eq!(got["enum"], shape["enum"], "{name}");
-        }
-    }
-    assert_eq!(
-        props.len(),
-        want["properties"].as_object().unwrap().len(),
-        "the tool has a field the contract lacks"
-    );
-    assert_eq!(schema["required"], want["required"]);
+    let mut names: Vec<&str> = props.keys().map(String::as_str).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["detail", "query", "releases", "section"]);
+    assert_eq!(props["query"]["type"], "string");
+    assert_eq!(props["section"]["type"], "string");
+    assert_eq!(props["detail"]["type"], "string");
+    assert_eq!(props["detail"]["enum"], json!(["full", "titles"]));
+    assert_eq!(props["releases"]["type"], "boolean");
+    assert_eq!(schema["required"], json!([]));
 }

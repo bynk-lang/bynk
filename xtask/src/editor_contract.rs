@@ -15,11 +15,6 @@
 //! its fixtures equal the released ones, so a change to either output shape
 //! fails there instead of surfacing as a runtime parse error in the editor.
 //!
-//! It also records the input contract of the language-model tools the extension
-//! registers over `bynk` (today `bynk_search_book`): the extension's tool
-//! schema must accept the fields the toolchain's does. `bynk/tests/mcp.rs`
-//! holds the MCP tool's own schema to this record, so the two cannot drift.
-//!
 //! Two forms:
 //! - the **snapshot**, committed at [`SNAPSHOT_PATH`]. It omits the version, so
 //!   a release bump never makes it stale; a change to the keywords or legend
@@ -65,20 +60,6 @@ pub fn generate() -> Value {
         "goldens": {
             "doctor": golden("doctor", DOCTOR_GOLDEN),
             "migrateStatus": golden("migrate-status", MIGRATE_STATUS_GOLDEN),
-        },
-        // The inputs of `bynk_search_book` (S1, #4995), as `bynk mcp` declares them. Exactly
-        // one of `query` and `section` is given; `detail` and `releases` go with `query`.
-        "languageModelTools": {
-            "bynk_search_book": {
-                "properties": {
-                    "detail": { "enum": ["full", "titles"], "type": "string" },
-                    "query": { "type": "string" },
-                    "releases": { "type": "boolean" },
-                    "section": { "type": "string" },
-                },
-                "oneOf": [["query"], ["section"]],
-                "required": [],
-            },
         },
         "reservedKeywords": KEYWORDS.iter().map(|k| k.word).collect::<Vec<_>>(),
         "semanticTokens": {
