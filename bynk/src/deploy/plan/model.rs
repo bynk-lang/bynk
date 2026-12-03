@@ -119,6 +119,60 @@ pub(crate) struct PlanTriggers {
     pub(crate) queue_consumers: Vec<String>,
 }
 
+/// #4965: the static assets a Worker uploads with its code, from the build's staged directory.
+///
+/// `directory` is relative to the build output (`workers/<worker>/assets`), the folder
+/// `bynk build --target workers` stages from the project's `asset` declarations and the emitted
+/// `wrangler.toml`'s `[assets]` block points at. `files` and `bytes` count the files Cloudflare
+/// serves: the emitted `_headers` is not one (Cloudflare: "this file will not itself be served as a
+/// static asset, but will instead be parsed by Workers",
+/// <https://developers.cloudflare.com/workers/static-assets/headers/>), so it is left out of both.
+///
+/// `action` is `create` only where the plan can know it offline: the Worker is not yet deployed in
+/// this environment, so every file uploads. Otherwise it is left out. The ledger records no asset
+/// hashes (#3072) and Cloudflare decides per file at upload time, through its assets-upload
+/// session, which of them are new, so a dry run cannot tell an update from no change, and never
+/// says either.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub(crate) struct PlanAssets {
+    pub(crate) directory: String,
+    pub(crate) files: u64,
+    pub(crate) bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) action: Option<&'static str>,
+}
+
+/// The files directly under a Worker's assets directory that configure serving rather than being
+/// served (see [`PlanAssets`]); a file of that name deeper down is an ordinary asset.
+const ASSET_CONFIG_FILES: [&str; 2] = ["_headers", "_redirects"];
+
+/// Count the served files under `dir` and their bytes: regular files, at any depth, minus the
+/// root's [`ASSET_CONFIG_FILES`]. `None` when the directory is absent.
+fn count_assets(dir: &std::path::Path) -> std::io::Result<Option<(u64, u64)>> {
+    if !dir.is_dir() {
+        return Ok(None);
+    }
+    let (mut files, mut bytes) = (0, 0);
+    let mut pending = vec![(dir.to_path_buf(), true)];
+    while let Some((folder, is_root)) = pending.pop() {
+        for entry in std::fs::read_dir(&folder)? {
+            let entry = entry?;
+            let meta = entry.metadata()?;
+            if meta.is_dir() {
+                pending.push((entry.path(), false));
+            } else if meta.is_file() {
+                let name = entry.file_name();
+                let config = is_root && ASSET_CONFIG_FILES.iter().any(|c| name == *c);
+                if !config {
+                    files += 1;
+                    bytes += meta.len();
+                }
+            }
+        }
+    }
+    Ok(Some((files, bytes)))
+}
+
 #[derive(Debug, Serialize)]
 pub(crate) struct ContextPlan<'a> {
     /// The Worker this context deploys as: its [`deployed_worker_name`] in
@@ -136,6 +190,9 @@ pub(crate) struct ContextPlan<'a> {
     /// Size of the bundle Wrangler would upload for this Worker.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) size: Option<crate::bundle_size::BundleSize>,
+    /// #4965: the static assets the Worker uploads with its code; left out when it has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) assets: Option<PlanAssets>,
     /// One line per KV namespace the Worker binds: the bare `KV` first, then
     /// each derived instance in binding order (S4b, #1967). Empty for a
     /// context with no KV. Filled by [`Kv`](crate::deploy::kind::Kv) (1D.1a, #3929).
@@ -1110,7 +1167,8 @@ fn consumer_detaches(
 
 impl<'a> Plan<'a> {
     /// What the plan says about each Worker beyond its resources: the routes and custom domains
-    /// it is attached to (#3786) and, for a JSON dry run, its bundle size.
+    /// it is attached to (#3786), its static assets (#4965) and, for a JSON dry run, its bundle
+    /// size.
     pub(crate) fn with_worker_facts(
         self,
         tb: &dyn crate::probe::Toolbox,
@@ -1121,6 +1179,45 @@ impl<'a> Plan<'a> {
     ) -> Self {
         self.with_attachments(project_root, workers)
             .with_worker_sizes(tb, opts, project_root, workers_dir, workers)
+            .with_worker_assets(workers_dir, workers)
+    }
+
+    /// #4965: the static assets each Worker uploads, counted from the directory the build staged
+    /// (a local read: no Wrangler, no account). A Worker with none gets no entry. A directory
+    /// that cannot be read leaves the entry out with a warning on stderr, never a zero count.
+    pub(crate) fn with_worker_assets(
+        mut self,
+        workers_dir: &std::path::Path,
+        workers: &[String],
+    ) -> Self {
+        for context in &mut self.contexts {
+            let Some(worker) = workers.iter().find(|name| {
+                crate::deploy::deployed_worker_name(self.environment, name) == context.worker
+            }) else {
+                continue;
+            };
+            let dir = workers_dir
+                .join(worker)
+                .join(bynk_emit::emit_model::WORKER_ASSETS_DIR);
+            match count_assets(&dir) {
+                Ok(Some((files, bytes))) if files > 0 => {
+                    context.assets = Some(PlanAssets {
+                        directory: format!(
+                            "workers/{worker}/{}",
+                            bynk_emit::emit_model::WORKER_ASSETS_DIR
+                        ),
+                        files,
+                        bytes,
+                        action: (context.action == "deploy").then_some("create"),
+                    });
+                }
+                Ok(_) => {}
+                Err(why) => {
+                    eprintln!("bynk: warning: no static assets listed for Worker `{worker}`: {why}")
+                }
+            }
+        }
+        self
     }
 
     /// #3786: the routes and custom domains a `[deploy.workers.<key>]` group attaches its Worker
@@ -1424,6 +1521,7 @@ pub(crate) fn derive_plan<'a>(
                             .collect(),
                     },
                     size: None,
+                    assets: None,
                     kv: Vec::new(),
                     r2: Vec::new(),
                     vectorize: Vec::new(),
@@ -1674,4 +1772,45 @@ pub(crate) fn free_plan_event_note() -> String {
     format!(
         "bynk: note: {FREE_PLAN_EVENT_LIMIT}, so production event workloads need Workers Paid; the deploy creates every event queue with a 14-day message retention, or 1 day where Workers Free refuses 14"
     )
+}
+
+#[cfg(test)]
+mod asset_count_tests {
+    use super::count_assets;
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("bynk-4965-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn put(dir: &std::path::Path, rel: &str, bytes: &[u8]) {
+        let path = dir.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    /// #4965: files at any depth count, with their bytes; the root's `_headers` and `_redirects`
+    /// configure serving and are not served, but a file of that name in a folder is an asset.
+    #[test]
+    fn served_files_count_at_any_depth_and_the_roots_config_files_do_not() {
+        let dir = scratch("count");
+        put(&dir, "a.css", b"1234");
+        put(&dir, "img/b.png", b"123456");
+        put(&dir, "img/deep/c.png", b"1");
+        put(&dir, "_headers", b"/*\n  X: y\n");
+        put(&dir, "_redirects", b"/a /b\n");
+        put(&dir, "docs/_headers", b"12");
+        assert_eq!(count_assets(&dir).unwrap(), Some((4, 13)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_missing_directory_is_no_assets_and_an_empty_one_counts_nothing() {
+        let dir = scratch("none");
+        assert_eq!(count_assets(&dir.join("absent")).unwrap(), None);
+        assert_eq!(count_assets(&dir).unwrap(), Some((0, 0)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
