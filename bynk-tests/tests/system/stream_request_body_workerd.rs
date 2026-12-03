@@ -231,7 +231,7 @@ fn request(
         && let Some((chunks, delay)) = chunks
     {
         let mut open = true;
-        for chunk in chunks {
+        for (i, chunk) in chunks.iter().enumerate() {
             let mut framed = format!("{:x}\r\n", chunk.len()).into_bytes();
             framed.extend_from_slice(chunk);
             framed.extend_from_slice(b"\r\n");
@@ -239,7 +239,9 @@ fn request(
                 open = false;
                 break;
             }
-            if !delay.is_zero() {
+            // No pause after the last chunk: the terminator goes out right behind it, so a body that
+            // ends where the cap trips has nothing left to send when the 413 comes (#4578).
+            if !delay.is_zero() && i + 1 < chunks.len() {
                 std::thread::sleep(delay);
             }
         }
