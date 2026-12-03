@@ -18,6 +18,11 @@ fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
+/// Runs cargo with `--locked` and no `--offline`: `cargo tree` resolves the whole lockfile,
+/// including crates only some targets build (which a host build never downloads), so `--offline`
+/// fails after any lockfile bump that changes one. `--locked` still refuses a lockfile change, and
+/// the cargo cache serves every crate already fetched, so this reaches the network only for a crate
+/// that is not cached.
 fn cargo(args: &[&str]) -> (bool, String) {
     let out = Command::new(env!("CARGO"))
         .args(args)
@@ -35,15 +40,7 @@ fn cargo(args: &[&str]) -> (bool, String) {
 #[test]
 fn the_release_build_graph_does_not_contain_the_feature() {
     let (ok, text) = cargo(&[
-        "tree",
-        "--locked",
-        "--offline",
-        "-p",
-        "bynk",
-        "-p",
-        "bynk-lsp",
-        "-e",
-        "features",
+        "tree", "--locked", "-p", "bynk", "-p", "bynk-lsp", "-e", "features",
     ]);
     assert!(ok, "cargo tree failed:\n{text}");
     assert!(
@@ -60,15 +57,7 @@ fn the_release_build_graph_does_not_contain_the_feature() {
 fn the_corpus_graph_does_contain_the_feature() {
     // The other half of the claim: the corpus is what enables it, so a graph that includes the corpus
     // does show it. Without this the test above would pass for an empty reason.
-    let (ok, text) = cargo(&[
-        "tree",
-        "--locked",
-        "--offline",
-        "-p",
-        "bynk-tests",
-        "-e",
-        "features",
-    ]);
+    let (ok, text) = cargo(&["tree", "--locked", "-p", "bynk-tests", "-e", "features"]);
     assert!(ok, "cargo tree failed:\n{text}");
     assert!(
         text.contains(FEATURE),
@@ -83,7 +72,6 @@ fn with_the_feature_off_the_variable_changes_nothing() {
         .args([
             "test",
             "--locked",
-            "--offline",
             "-p",
             "bynk-check",
             "--lib",
