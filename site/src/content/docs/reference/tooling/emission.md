@@ -346,8 +346,10 @@ If D1's Free-plan daily limit refuses the claim, the message is retried at the
 next 00:00 UTC, and `EventDelivery deferred: D1 daily limit` is logged once per
 isolate. It is never handled without a claim.
 
-Nothing sends to the event queues yet. Events are still delivered through the
-`/_bynk/event/` route, which every subscriber keeps.
+Publishers send to the event queues, and only to the queues of subscribers whose
+pattern and `via schema` guard admit the event. The `/_bynk/event/` route is gone:
+a publisher built before durable event delivery must be deployed again before it
+can deliver to a current subscriber.
 
 ## The cross-Worker boundary
 

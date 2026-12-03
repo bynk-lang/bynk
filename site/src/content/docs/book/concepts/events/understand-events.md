@@ -72,7 +72,8 @@ flowchart LR
 
   With no pattern on the header, every emission of `PaymentConfirmed` reaches
   every subscriber of `PaymentConfirmed`. A subscriber that wants only some
-  of them can filter — see the next section.
+  of them names them with a pattern, and on Workers the others are never sent
+  to it — see the next section.
 
 ## Filtering delivery with a pattern
 
@@ -451,7 +452,8 @@ service OnAny from Events(PaymentConfirmed) via schema(_) {
   every case of a family of subscribers explicitly; the envelope is still
   threaded to the handler.
 - As with a literal, sibling subscribers whose ranges overlap, or leave a gap, are
-  **not** flagged: delivery is still deliver-and-filter.
+  **not** flagged: each subscriber's range is its own filter, checked by the
+  publisher on Workers and again by the subscriber.
 
 ## Only the declaring context may emit
 
@@ -557,7 +559,7 @@ nothing is lost. Two warnings find the events that would come near it:
 - **At run time, `EventNearLimit`.** `Events.emit` measures the message each
   emission will be sent as, on every target, and logs `EventNearLimit` with the
   event type, its size and the budget once an emission reaches 96,000 bytes,
-  three quarters of the budget. It is logged once per event type in each isolate
+  about three quarters of the budget. It is logged once per event type in each isolate
   (or process), so run the project as usual, or under `bynk test`, and search the
   logs for it.
 - **At compile time, `bynk.event.unbounded_payload`.** An `event` whose payload
@@ -622,8 +624,10 @@ store.
 
 The delivery substrate differs by target, but the emit/subscribe surface above
 does not — the same source compiles and runs the same way on every platform.
-A subscription pattern's guard runs as the first line of the generated
-handler on every target too — deliver-and-filter, not a routing difference:
+A subscription's pattern and `via schema` guard decide delivery the same way
+everywhere: on Workers the publisher evaluates them before it sends, so an
+excluded event never reaches the subscriber's queue, and on every target the
+subscriber's generated handler evaluates them again as its first line:
 
 | Target | Mechanism |
 |---|---|
@@ -632,7 +636,8 @@ handler on every target too — deliver-and-filter, not a routing difference:
 | **Delivery guarantee (Workers), agent emitters** | **At least once, from the commit.** An agent handler that writes its state writes each emission to the agent's **outbox** in the same storage transaction as the state, so a committed emission survives a crash or a failed send; the agent flushes the outbox to the subscribers' queues after the commit, and the Durable Object's alarm flushes what that did not. A handler that emits without writing state writes its outbox rows in a transaction of their own just before the flush. A handler that erases the agent (`self.erase()`) is covered too: the erase deletes the instance's state and keeps the outbox rows (its own emissions and any still pending from earlier handlers, which hold their event payloads until they are delivered, as at-least-once delivery needs), and the instance is emptied for good once the last row is delivered. A `from websocket` handler of the agent (`on message` or `on close`) that emits directly is covered the same way: it writes its rows in a transaction of its own and flushes after the reply. (A websocket handler that calls an agent handler which emits was always covered, by that handler's own commit.) |
 | **Order (Workers)** | **Best effort.** Each event is its own message, and the queue does not promise order across messages, so a subscriber that needs a total order carries its own sequence number in the payload. |
 | **Publisher wait (Workers)** | A service handler waits only for the hand-off to the queues, never for a subscriber to run; an agent handler does not wait for the queues at all: its emissions are committed with its state, and it replies before the flush that sends them. After the reply, delivery is best-effort-immediate: the flush normally runs a moment later, and if it did not finish the Durable Object's alarm, set in the same commit, retries what is left, normally within about 30 seconds (later while an earlier send is failing and the alarm is backed off, up to an hour; and a retry while a queue is down is an attempt, not a delivery). Code that relied on a subscriber's side effects being visible when the publisher returned no longer can. |
-| **Size (Workers, Bundle)** | An event over about 127 KB as a queue message (127,000 bytes of the signed message) faults the emitting handler with `EventTooLarge` **before** it commits, on every target. Within a quarter of the limit, `EventNearLimit` is logged once per event type. |
+| **Filtering (Workers)** | **At the publisher.** The publishing Worker evaluates each subscriber's pattern and `via schema` guard before it sends, so an event a subscriber excludes costs it no queue operation and no invocation. The publisher filters by the guards it was built with: after a `--context` deploy that changes a subscriber's guard, `bynk deploy` warns and names the publishers to deploy again. |
+| **Size (Workers, Bundle)** | An event whose signed queue message (wrapper, envelope and payload) is over **127,000 bytes** faults the emitting handler with `EventTooLarge` **before** it commits, on every target. From 96,000 bytes, about three quarters of the budget, `EventNearLimit` is logged once per event type per isolate. |
 | **Bundle** (node, browser) | Dispatch is in-process — no queue, no wire. The composed program calls directly into each subscriber's handler, runs a faulting one again up to its `retries` and logs it as dead-lettered when they are spent ([Delivery settings](#delivery-settings)). Not durable: nothing survives a restart. |
 
 On Workers a publisher binds no subscriber: it sends to the subscriber's queue,

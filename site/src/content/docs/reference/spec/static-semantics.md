@@ -2881,8 +2881,8 @@ audit/logging belongs *after* resolution.
 ## §5.7b Events (v0.238–v0.244) {#events}
 
 An **event** is a typed fact one context emits and any number of contexts
-receive. On Workers each event is sent as a signed message to every subscriber's
-event queue, and a subscriber's handler runs once per `eventId`. A service's emission is
+receive. On Workers each event is sent as a signed message to the event queue of
+every subscriber whose pattern and `via schema` guard admit it, and a subscriber's handler runs once per `eventId`. A service's emission is
 delivered at least once from the handler's completion: a send that fails is retried twice,
 then faults the handler with `EventSendFailed`. An agent's emission is written to its
 outbox in the same transaction as its state and flushed to the queues after the commit,
@@ -3013,7 +3013,8 @@ renaming one resolves it.
 the payload, as UTF-8) has a budget of 127,000 bytes. `Events.emit` measures each
 emission on every target and logs `EventNearLimit` (the event type, the size and
 the budget) once per event type per isolate when the message is 96,000 bytes or
-more; it does not fault yet. An `event` whose payload reaches a `Bytes`, or a
+more, and faults the emitting handler with `EventTooLarge`, before it commits, when
+the message is over the budget. An `event` whose payload reaches a `Bytes`, or a
 `List`, `Map` or `Set` of a non-scalar type that no refinement (such as
 `MaxLength(n)`) bounds, draws the warning `bynk.event.unbounded_payload`
 ([Keeping an event small](/book/concepts/events/understand-events/#keeping-an-event-small)).
