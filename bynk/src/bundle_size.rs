@@ -173,7 +173,8 @@ fn collect_bundle_files(dir: &Path, files: &mut Vec<PathBuf>) {
 
 /// The bundle Wrangler would upload for the Worker in `worker_dir`. `raw_bytes` is the size of
 /// every file it writes (modules, Wasm, data) and `gzip_bytes` the gzip of those same files
-/// joined in name order, an approximation of the compressed upload that Cloudflare limits.
+/// joined in name order, for reference: Cloudflare limits the uncompressed bundle, not the
+/// compressed one (#4966). `limit_bytes` is not set: nothing here knows a limit.
 /// `Err` says why it could not be measured.
 pub fn measure(
     tb: &dyn Toolbox,
