@@ -142,6 +142,11 @@ impl Matcher<'_> {
             Shape::Named(name) | Shape::Refined { name, .. } | Shape::Opaque { name, .. } => {
                 hit(name, out)
             }
+            // #3806: a named collection is a use of the type, and of what its elements name.
+            Shape::Bounded { name, inner, .. } => {
+                hit(name, out);
+                self.walk(inner, path, cur, out);
+            }
             Shape::Record { name, fields } => {
                 hit(name, out);
                 let inner = self.enter(cur, name);

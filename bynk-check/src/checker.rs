@@ -7278,6 +7278,29 @@ fn structurally_compatible_inner(
             },
             Ty::Base(target),
         ) => b == target,
+        // #3806: a bounded collection is accepted where the bare collection of the same elements is
+        // expected (the weaker), as a refined string is accepted where a `String` is. The reverse,
+        // an unbounded value where a bounded one is expected, falls through to the refusal below.
+        (
+            Ty::Named {
+                kind: NamedKind::RefinedCollection,
+                name,
+                args,
+            },
+            Ty::List(_) | Ty::Set(_) | Ty::Map(..),
+        ) => {
+            let Some(TypeBody::RefinedCollection { shape, .. }) =
+                arg_types.get(name).map(|d| &d.body)
+            else {
+                return false;
+            };
+            let Some(decl) = arg_types.get(name) else {
+                return false;
+            };
+            instantiate_field_ty(decl, args, shape, arg_types, tys).is_some_and(|inner| {
+                structurally_compatible_inner(inner, param, arg_types, param_types, tys, visited)
+            })
+        }
         // Everything else cannot cross a context boundary: cross-variant
         // pairs, and the non-boundary types (`Effect` payloads are unwrapped
         // before this check; `Query`/`Stream`/`Connection`/`Fn`/`Var` and the
@@ -7425,6 +7448,29 @@ fn structural_compare_named(
             }
             refinements_match(*ab, ar.as_ref(), br.as_ref())
         }
+        // #3806: two named collections are compatible when their collections are and the sender's
+        // bound entails the receiver's (a stronger bound is accepted where a weaker is expected, by
+        // interval containment, as for strings; `NonEmpty` is `MinLength(1)`).
+        (
+            TypeBody::RefinedCollection {
+                shape: ashape,
+                refinement: ar,
+                ..
+            },
+            TypeBody::RefinedCollection {
+                shape: bshape,
+                refinement: br,
+                ..
+            },
+        ) => {
+            let at = instantiate_field_ty(arg_decl, arg_args, ashape, arg_types, tys);
+            let bt = instantiate_field_ty(param_decl, param_args, bshape, param_types, tys);
+            let (Some(at), Some(bt)) = (at, bt) else {
+                return false;
+            };
+            structurally_compatible_inner(at, bt, arg_types, param_types, tys, visited)
+                && refinements_entail("Length", ar.as_ref(), br.as_ref())
+        }
         (TypeBody::Record(a), TypeBody::Record(b)) => {
             if a.fields.len() != b.fields.len() {
                 return false;
@@ -7501,11 +7547,17 @@ fn structural_compare_named(
 /// contract, not the caller's argument type, so admitting a stronger sender
 /// does not change it. `Matches` is entailed only by an identical `Matches`.
 fn refinements_match(base: BaseType, a: Option<&Refinement>, b: Option<&Refinement>) -> bool {
+    refinements_entail(base.name(), a, b)
+}
+
+/// [`refinements_match`] over a base named as text: `"Length"` for a collection, whose bounds are
+/// the length interval whatever the elements (#3806).
+fn refinements_entail(base: &str, a: Option<&Refinement>, b: Option<&Refinement>) -> bool {
     match (a, b) {
         (_, None) => true,
         (None, Some(_)) => false,
         (Some(a), Some(b)) => crate::entailment::unmet(
-            base.name(),
+            base,
             &crate::contract::canon_pred_set(a),
             &crate::contract::canon_pred_set(b),
         )

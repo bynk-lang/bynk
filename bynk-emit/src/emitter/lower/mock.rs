@@ -346,9 +346,9 @@ fn mock_value_of(
         Ty::Named { name, .. } => {
             let decl = cx.commons().types.get(name.as_str())?;
             match &decl.body {
-                TypeBody::RefinedCollection { .. } => {
-                    crate::emitter::refined_collection_not_emitted("a `Val`")
-                }
+                // #3806: a `List` has no mock value and neither has a refined collection; the
+                // checker refuses `Val[Lines]` (`bynk.val.unsupported_kind`) before this is asked.
+                TypeBody::RefinedCollection { .. } => return None,
                 TypeBody::Refined { .. } => {
                     let d = refined_default(decl).unwrap_or_else(|| num_lit("0".to_string()));
                     unchecked_construct_test_node(name, d, false)

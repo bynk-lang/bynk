@@ -334,7 +334,10 @@ mod tests {
         );
         // No length is ever a character count.
         let text = serde_json::to_string(&v).unwrap();
-        assert!(!text.contains("minLength") && !text.contains("maxLength"), "{text}");
+        assert!(
+            !text.contains("minLength") && !text.contains("maxLength"),
+            "{text}"
+        );
     }
 
     #[test]

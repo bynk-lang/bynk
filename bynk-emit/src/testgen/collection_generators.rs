@@ -9,7 +9,7 @@
 use super::*;
 use crate::emitter::internal_fault::FaultSite;
 use bynk_check::checker::Types;
-use bynk_syntax::ast::{BaseType, TypeBody, TypeDecl};
+use bynk_syntax::ast::{BaseType, Refinement, TypeBody, TypeDecl};
 use bynk_ts::{TsArrowBody, TsExpr, TsParam};
 use std::sync::Arc;
 
@@ -118,6 +118,157 @@ pub(super) fn collection_gen_ts(
     })
 }
 
+/// #3806: the element counts `(lo, hi)` a refined collection's length predicates allow. A bound
+/// with no upper end draws up to eight more than its lower end, as an unbounded list draws up to
+/// eight.
+pub(super) fn count_bounds(refinement: Option<&Refinement>) -> (i64, i64) {
+    use bynk_syntax::ast::PredKind;
+    let (mut lo, mut hi) = (0_i64, None::<i64>);
+    let cap = |h: &mut Option<i64>, n: i64| *h = Some(h.map_or(n, |c| c.min(n)));
+    for p in refinement.into_iter().flat_map(|r| &r.predicates) {
+        match &p.kind {
+            PredKind::NonEmpty => lo = lo.max(1),
+            PredKind::MinLength(n) => lo = lo.max(*n as i64),
+            PredKind::MaxLength(n) => cap(&mut hi, *n as i64),
+            PredKind::Length(n) => {
+                lo = lo.max(*n as i64);
+                cap(&mut hi, *n as i64);
+            }
+            _ => {}
+        }
+    }
+    (lo, hi.unwrap_or(lo.max(8)).max(lo))
+}
+
+/// #3806: the draw of a refined collection: its elements as an unbounded collection's, in a count
+/// within the bound. A `List` is drawn at a count in range; a `Set` or `Map` is drawn the same way
+/// and again if duplicates took it below the lower bound (`rng.bounded`). `ty` is the collection
+/// the type is a refinement of.
+pub(super) fn bounded_gen_ts(
+    ty: checker::TyId,
+    refinement: Option<&Refinement>,
+    types: &HashMap<String, Arc<TypeDecl>>,
+    depth: u32,
+    tys: &Arc<Types>,
+    site: FaultSite<'_>,
+) -> Option<TsExpr> {
+    let sh = shape(ty, tys)?;
+    let (lo, hi) = count_bounds(refinement);
+    let elem_depth = depth.saturating_sub(1).min(COLLECTION_ELEM_DEPTH);
+    let elem = |t: checker::TyId| {
+        coerce_int_field(
+            t,
+            types,
+            tys,
+            gen_ts_for_ty(t, types, elem_depth, tys, site),
+        )
+    };
+    let between = |body: TsExpr| {
+        method_call(
+            ident("rng"),
+            "listBetween",
+            vec![
+                num_lit(lo.to_string()),
+                num_lit(hi.to_string()),
+                arrow(&[], body),
+            ],
+        )
+    };
+    let bounded = |draw: TsExpr| {
+        method_call(
+            ident("rng"),
+            "bounded",
+            vec![
+                num_lit(lo.to_string()),
+                num_lit(hi.to_string()),
+                arrow(&[], draw),
+            ],
+        )
+    };
+    Some(match sh {
+        Shape::List(t) => between(elem(t)),
+        Shape::Set(t) => bounded(call(ident("__bynkSetOf"), vec![between(elem(t))])),
+        Shape::Map(k, v) => bounded(call(
+            ident("__bynkMapOf"),
+            vec![between(entry(elem(k), elem(v)))],
+        )),
+        Shape::Option(_) => return None,
+    })
+}
+
+/// #3806: the canonical value of a refined collection: the fewest elements its bound allows, each
+/// canonical. A `Set` or `Map` cannot repeat one canonical element, so with a lower bound above
+/// nothing it is the generator's draw at a fixed seed.
+pub(super) fn bounded_canon_ts(
+    ty: checker::TyId,
+    refinement: Option<&Refinement>,
+    types: &HashMap<String, Arc<TypeDecl>>,
+    tys: &Arc<Types>,
+    site: FaultSite<'_>,
+) -> Option<TsExpr> {
+    let (lo, _) = count_bounds(refinement);
+    let sh = shape(ty, tys)?;
+    match sh {
+        Shape::List(t) => {
+            let canon = coerce_int_field(
+                t,
+                types,
+                tys,
+                canon_ts_for_ty(t, types, test_suites::PROP_GEN_DEPTH, tys, site),
+            );
+            Some(TsExpr::array(vec![canon; lo as usize]))
+        }
+        Shape::Set(_) | Shape::Map(..) if lo == 0 => collection_canon_ts(ty, tys),
+        Shape::Set(_) | Shape::Map(..) => {
+            let draw = bounded_gen_ts(
+                ty,
+                refinement,
+                types,
+                test_suites::PROP_GEN_DEPTH,
+                tys,
+                site,
+            )?;
+            Some(call(
+                arrow(&["rng"], draw),
+                vec![call(ident("__bynkRng"), vec![num_lit("0")])],
+            ))
+        }
+        Shape::Option(_) => None,
+    }
+}
+
+/// #3806: the boundary values and shrinker of a refined collection: the smallest and the largest
+/// count its bound allows (a `Set` or `Map`, which cannot repeat an element, has its canonical
+/// value), and the unbounded collection's shrinker kept inside the bound.
+pub(super) fn bounded_boundaries_shrink(
+    ty: checker::TyId,
+    refinement: Option<&Refinement>,
+    types: &HashMap<String, Arc<TypeDecl>>,
+    tys: &Arc<Types>,
+    site: FaultSite<'_>,
+) -> Option<(Vec<TsExpr>, TsExpr)> {
+    let (lo, hi) = count_bounds(refinement);
+    let (_, shrink) = collection_boundaries_shrink(ty, types, tys, site)?;
+    let smallest = bounded_canon_ts(ty, refinement, types, tys, site)?;
+    let mut boundaries = vec![smallest];
+    if let Shape::List(t) = shape(ty, tys)?
+        && hi > lo
+    {
+        let canon = coerce_int_field(
+            t,
+            types,
+            tys,
+            canon_ts_for_ty(t, types, test_suites::PROP_GEN_DEPTH, tys, site),
+        );
+        boundaries.push(TsExpr::array(vec![canon; hi as usize]));
+    }
+    let within = call(
+        ident("__bynkWithinCount"),
+        vec![shrink, num_lit(lo.to_string()), num_lit(hi.to_string())],
+    );
+    Some((boundaries, within))
+}
+
 /// The canonical value of a collection or option: empty, or `None`.
 pub(super) fn collection_canon_ts(ty: checker::TyId, tys: &Arc<Types>) -> Option<TsExpr> {
     Some(match shape(ty, tys)? {
@@ -186,7 +337,10 @@ pub(super) fn collection_boundaries_shrink(
                         "map",
                         vec![arrow(
                             &["__e"],
-                            entry(member(ident("__e"), "0"), member(ident("__e"), "1")),
+                            entry(
+                                crate::ts_build::index(ident("__e"), num_lit("0")),
+                                crate::ts_build::index(ident("__e"), num_lit("1")),
+                            ),
                         )],
                     ),
                     arrow(
@@ -263,9 +417,8 @@ fn elem_shrink_ts(
             ),
         ),
         checker::Ty::Named { name, .. } => match types.get(name).map(|d| &d.body) {
-            Some(TypeBody::RefinedCollection { .. }) => {
-                crate::emitter::refined_collection_not_emitted("the collection generators")
-            }
+            // #3806: a nested refined collection keeps its value, as a nested set or map does.
+            Some(TypeBody::RefinedCollection { .. }) => none(),
             Some(TypeBody::Refined {
                 base, refinement, ..
             })

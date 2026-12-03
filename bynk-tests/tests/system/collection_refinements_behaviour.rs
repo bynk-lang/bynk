@@ -59,7 +59,7 @@ fn a_collection_bound_is_enforced_at_runtime() {
     let mut report = String::from_utf8_lossy(&out.stdout).into_owned();
     report.push_str(&String::from_utf8_lossy(&out.stderr));
     assert!(
-        out.status.success() && report.contains("15 passed, 0 failed"),
+        out.status.success() && report.contains("17 passed, 0 failed"),
         "expected every case to pass, got:\n{report}"
     );
 }

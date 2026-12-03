@@ -877,3 +877,139 @@ mod pattern_tests {
         assert!(json_schema_pattern("(?i)[a-Z]").is_err());
     }
 }
+
+#[cfg(test)]
+mod collection_tests {
+    use super::*;
+    use serde_json::json;
+
+    /// The published (non-plain) schema of the type `root` in `src`, with the definitions it needs.
+    fn published(
+        src: &str,
+        root: &str,
+        plain: bool,
+    ) -> (Value, std::collections::BTreeMap<String, Value>) {
+        let source = format!("commons demo\n\n{src}\n");
+        let tokens = bynk_syntax::lexer::tokenize(&source).expect("lexes");
+        let (unit, errors) = bynk_syntax::parser::parse_unit_with_recovery(&tokens, &source);
+        assert!(errors.is_empty(), "{errors:?}");
+        let Some(bynk_syntax::ast::SourceUnit::Commons(c)) = unit else {
+            panic!("a commons");
+        };
+        let types: HashMap<String, Arc<TypeDecl>> = c
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                bynk_syntax::ast::CommonsItem::Type(t) => {
+                    Some((t.name.name.clone(), Arc::new(t.clone())))
+                }
+                _ => None,
+            })
+            .collect();
+        let t = TypeRef::Named(bynk_syntax::ast::Ident {
+            name: root.to_string(),
+            span: bynk_syntax::span::Span::default(),
+        });
+        let (services, agents) = (HashMap::new(), HashMap::new());
+        let roots = [t.clone()];
+        let names = wire::collect_boundary_types(&types, &services, &agents, &roots);
+        let insts =
+            wire::collect_generic_instantiations(&services, &agents, &names, &types, &roots);
+        let model = wire::boundary_model(&names, &types, insts, |_| wire::Provenance::Owned);
+        let deriver = Deriver {
+            types: &types,
+            model: &model,
+            names: &Identity,
+            ref_prefix: "#/components/schemas/",
+            plain,
+            flavour: Flavour::Published,
+        };
+        let mut defs = DefMap::default();
+        let root = deriver.ref_schema(&mut defs, &wire::wire_ref(&t, &types));
+        (root, defs.0)
+    }
+
+    /// #3806: a published schema counts a collection in its own unit and names the unit; a string's
+    /// length keywords are never used for one.
+    #[test]
+    fn a_collection_bound_is_item_counts_with_its_unit_in_the_description() {
+        let (_, ldefs) = published(
+            "type Lines = List[Int] where NonEmpty && MaxLength(3)\ntype Cart = { lines: Lines }",
+            "Cart",
+            false,
+        );
+        let lines = &ldefs["Lines"];
+        assert_eq!(lines["type"], "array");
+        assert_eq!(lines["minItems"], 1);
+        assert_eq!(lines["maxItems"], 3);
+        assert_eq!(
+            lines["x-bynk-refinements"],
+            json!(["NonEmpty", "MaxLength(3)"])
+        );
+        let note = lines["description"].as_str().expect("a description");
+        assert!(note.contains("must have at most 3 elements"), "{note}");
+        assert!(lines.get("minLength").is_none() && lines.get("maxLength").is_none());
+
+        let (_, ndefs) = published(
+            "type Names = Set[String] where Length(2)\ntype Cart = { names: Names }",
+            "Cart",
+            false,
+        );
+        let names = &ndefs["Names"];
+        assert_eq!(names["uniqueItems"], true);
+        assert_eq!(
+            (&names["minItems"], &names["maxItems"]),
+            (&json!(2), &json!(2))
+        );
+
+        // A `Map` is an entries array on a published document and an object on a plain route.
+        let counts_src = "type Counts = Map[String, Int] where MinLength(1) && MaxLength(4)\ntype Cart = { counts: Counts }";
+        let (_, cdefs) = published(counts_src, "Cart", false);
+        let counts = &cdefs["Counts"];
+        assert_eq!(counts["type"], "array");
+        assert_eq!(
+            (&counts["minItems"], &counts["maxItems"]),
+            (&json!(1), &json!(4))
+        );
+        assert!(
+            counts["description"]
+                .as_str()
+                .unwrap()
+                .contains("at most 4 entries")
+        );
+        let (_, pdefs) = published(counts_src, "Cart", true);
+        let plain = &pdefs["Counts"];
+        assert_eq!(plain["type"], "object");
+        assert_eq!(
+            (&plain["minProperties"], &plain["maxProperties"]),
+            (&json!(1), &json!(4))
+        );
+        assert!(plain.get("minItems").is_none());
+    }
+
+    /// #3806: an inline bound on a field sits beside the field's schema; on a named collection it
+    /// sits beside the `$ref`; an unbounded collection is written exactly as before.
+    #[test]
+    fn an_inline_bound_sits_beside_the_field_and_an_unbounded_list_is_unchanged() {
+        let (_, defs) = published(
+            "type Lines = List[Int]\n\
+             type Named = List[Int] where MaxLength(9)\n\
+             type Cart = { xs: List[Int] where MinLength(1), named: Named where MinLength(2), free: List[Int] }",
+            "Cart",
+            false,
+        );
+        let cart = &defs["Cart"]["properties"];
+        assert_eq!(cart["xs"]["minItems"], 1);
+        assert_eq!(cart["xs"]["type"], "array");
+        // A named collection is a `$ref`; the field's own bound is beside it, in `allOf`.
+        assert_eq!(cart["named"]["minItems"], 2);
+        assert_eq!(
+            cart["named"]["allOf"],
+            json!([{ "$ref": "#/components/schemas/Named" }])
+        );
+        assert_eq!(
+            cart["free"],
+            json!({"type": "array", "items": {"type": "integer"}})
+        );
+    }
+}

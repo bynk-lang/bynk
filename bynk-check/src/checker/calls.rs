@@ -8409,6 +8409,63 @@ mod tests {
         .assert_reports("bynk.boundary.structural_mismatch");
     }
 
+    // ---- #3806: a bound on a collection across a context boundary ----------------------
+
+    /// A provider whose `check` takes a `Lines` of `elem` bounded by `bound`, and a caller whose
+    /// own `Lines` is `mine` and that passes it through. The compiler's collection gate is open.
+    fn lines_boundary(provider_bound: &str, caller_decl: &str) -> crate::testkit::Analysed {
+        let provider = format!(
+            "context shop\n\ntype Lines = List[Int] where {provider_bound}\n\n\
+             service check {{\n  on call(xs: Lines) -> Effect[Int] by Caller {{\n    Effect.pure(0)\n  }}\n}}\n"
+        );
+        let caller = format!(
+            "context till\n\nconsumes shop\n\n{caller_decl}\n\n\
+             service total {{\n  on call(xs: Lines) -> Effect[Int] by Caller {{\n    shop.check(xs)\n  }}\n}}\n"
+        );
+        let policy = crate::stability::StabilityPolicy::permissive().with_collection_refinements();
+        crate::testkit::analyse_with(
+            &[("shop.bynk", &provider), ("till.bynk", &caller)],
+            Some(policy),
+        )
+    }
+
+    #[test]
+    fn a_stronger_collection_bound_is_admitted_across_a_boundary_and_a_weaker_one_refused() {
+        // Equal, stronger (4 <= 8), and `NonEmpty` against `MinLength(1)`: admitted.
+        lines_boundary("MaxLength(8)", "type Lines = List[Int] where MaxLength(8)").assert_clean();
+        lines_boundary("MaxLength(8)", "type Lines = List[Int] where MaxLength(4)").assert_clean();
+        lines_boundary("MinLength(1)", "type Lines = List[Int] where NonEmpty").assert_clean();
+        // Weaker, or no bound at all where one is expected: refused.
+        lines_boundary("MaxLength(4)", "type Lines = List[Int] where MaxLength(8)")
+            .assert_reports("bynk.boundary.structural_mismatch");
+        lines_boundary("MaxLength(4)", "type Lines = List[Int]\ntype Unused = Int")
+            .assert_reports("bynk.boundary.structural_mismatch");
+        // Different elements under the same bound: refused.
+        lines_boundary(
+            "MaxLength(8)",
+            "type Lines = List[String] where MaxLength(8)",
+        )
+        .assert_reports("bynk.boundary.structural_mismatch");
+    }
+
+    #[test]
+    fn a_bounded_collection_is_admitted_where_the_bare_collection_is_expected() {
+        let provider = "context shop\n\nservice check {\n  on call(xs: List[Int]) -> Effect[Int] by Caller {\n    Effect.pure(0)\n  }\n}\n";
+        let caller = |param: &str| {
+            format!(
+                "context till\n\nconsumes shop\n\ntype Lines = List[Int] where MaxLength(4)\n\n\
+                 service total {{\n  on call(xs: {param}) -> Effect[Int] by Caller {{\n    shop.check(xs)\n  }}\n}}\n"
+            )
+        };
+        let policy = crate::stability::StabilityPolicy::permissive().with_collection_refinements();
+        // The bounded value is the weaker thing's subtype, so it crosses.
+        crate::testkit::analyse_with(
+            &[("shop.bynk", provider), ("till.bynk", &caller("Lines"))],
+            Some(policy),
+        )
+        .assert_clean();
+    }
+
     /// #2802: two consumed contexts that declare one unexported type name agree
     /// when each entails the other, so `Positive` and `Positive && NonNegative`
     /// (equivalent, but different canonical sets) no longer make the name

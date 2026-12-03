@@ -185,7 +185,8 @@ impl Predicate {
 #[serde(rename_all = "camelCase")]
 pub struct RefinedModel {
     pub name: String,
-    /// `Int`, `Float` or `String` — how the panel reads a candidate.
+    /// `Int`, `Float` or `String` — how the panel reads a candidate; `List`, `Set` or `Map` for a
+    /// refined collection (#3806), which has no examples.
     pub base: &'static str,
     pub opaque: bool,
     /// `type Age = Int where InRange(0, 150)`.
@@ -220,6 +221,15 @@ pub fn find_type_decl(source: &str, name: &str) -> Option<TypeDecl> {
 /// `with_examples` is false on the hover path, which reads only the clauses:
 /// drawing examples there would be work done on every hover for nothing.
 pub fn model_for(decl: &TypeDecl, with_examples: bool) -> Option<RefinedModel> {
+    // #3806: a refined collection reports its predicates and offers no examples in v1.
+    if let TypeBody::RefinedCollection {
+        shape,
+        refinement: Some(r),
+        ..
+    } = &decl.body
+    {
+        return collection_model(decl, shape, r, with_examples);
+    }
     let (base, refinement, opaque) = match &decl.body {
         TypeBody::Refined {
             base,
@@ -265,6 +275,46 @@ pub fn model_for(decl: &TypeDecl, with_examples: bool) -> Option<RefinedModel> {
         clauses,
         examples,
         examples_note,
+        seed: SEED,
+    })
+}
+
+/// #3806: the model of a refined collection: its predicates in check order, over the collection it
+/// is, and no example values, which the panel is told rather than left to wonder at.
+fn collection_model(
+    decl: &TypeDecl,
+    shape: &bynk_syntax::ast::TypeRef,
+    refinement: &Refinement,
+    with_examples: bool,
+) -> Option<RefinedModel> {
+    use bynk_syntax::ast::TypeRef;
+    let base = match shape {
+        TypeRef::List(..) => "List",
+        TypeRef::Set(..) => "Set",
+        TypeRef::Map(..) => "Map",
+        _ => return None,
+    };
+    if refinement.predicates.is_empty() {
+        return None;
+    }
+    let clauses = bynk_syntax::ast::in_check_order(&refinement.predicates, |p| &p.kind)
+        .into_iter()
+        .map(|p| clause(&p.kind))
+        .collect();
+    Some(RefinedModel {
+        name: decl.name.name.clone(),
+        base,
+        opaque: false,
+        declaration: format!(
+            "type {} = {} where {}",
+            decl.name.name,
+            bynk_syntax::print::type_ref_to_string(shape),
+            bynk_fmt::refinement_to_string(refinement)
+        ),
+        clauses,
+        examples: Vec::new(),
+        examples_note: with_examples
+            .then(|| "example values are not offered for a collection".to_string()),
         seed: SEED,
     })
 }
@@ -599,6 +649,30 @@ mod tests {
 
     fn checks(m: &RefinedModel) -> Vec<&str> {
         m.clauses.iter().map(|c| c.check.as_str()).collect()
+    }
+
+    /// #3806: a refined collection reports its predicates, on the collection it is, and offers no
+    /// example values (the panel is told so rather than shown an empty list).
+    #[test]
+    fn a_refined_collection_reports_its_predicates_and_offers_no_examples() {
+        let src = "commons demo\n\ntype Lines = List[Int] where NonEmpty && MaxLength(3)\ntype Names = Set[String] where Length(2)\ntype Counts = Map[String, Int] where MaxLength(5)\n";
+        let m = model(src, "Lines");
+        assert_eq!(m.base, "List");
+        assert!(!m.opaque);
+        assert_eq!(
+            m.declaration,
+            "type Lines = List[Int] where NonEmpty && MaxLength(3)"
+        );
+        assert_eq!(m.clauses.len(), 2);
+        assert!(m.examples.is_empty());
+        assert!(m.examples_note.is_some());
+        assert_eq!(model(src, "Names").base, "Set");
+        assert_eq!(model(src, "Counts").base, "Map");
+        // The hover path asks for no examples and so has no note either.
+        let decl = find_type_decl(src, "Lines").expect("declaration");
+        let hover = model_for(&decl, false).expect("model");
+        assert!(hover.examples.is_empty() && hover.examples_note.is_none());
+        assert_eq!(hover.clauses.len(), 2);
     }
 
     #[test]

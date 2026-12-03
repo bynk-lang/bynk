@@ -717,9 +717,14 @@ pub(super) fn gen_ts_for_ty(
                 return missing_fact_named(site, "a declaration of the type", name);
             };
             match &decl.body {
-                TypeBody::RefinedCollection { .. } => {
-                    crate::emitter::refined_collection_not_emitted("the property generators")
-                }
+                // #3806: a refined collection draws the collection it refines, in its bound.
+                TypeBody::RefinedCollection {
+                    shape, refinement, ..
+                } => checker::resolve_type_ref(shape, types, tys)
+                    .and_then(|c| {
+                        bounded_gen_ts(c, refinement.as_ref(), types, depth - 1, tys, site)
+                    })
+                    .unwrap_or_else(|| site.missing_fact("a generator for a refined collection")),
                 TypeBody::Refined {
                     base, refinement, ..
                 }
@@ -789,6 +794,20 @@ pub(super) fn gen_ts_for_ty(
                                         // declared refined type over that base does.
                                         (checker::Ty::Base(b), Some(r)) => {
                                             base_draw_ts(*b, Some(r))
+                                        }
+                                        // #3806: a bound on a collection field draws in its count.
+                                        (
+                                            checker::Ty::List(_)
+                                            | checker::Ty::Set(_)
+                                            | checker::Ty::Map(..),
+                                            Some(r),
+                                        ) => {
+                                            bounded_gen_ts(t, Some(r), types, depth - 1, tys, site)
+                                                .unwrap_or_else(|| {
+                                                    site.missing_fact(
+                                                        "a generator for a bounded field",
+                                                    )
+                                                })
                                         }
                                         _ => gen_ts_for_ty(t, types, depth - 1, tys, site),
                                     };
@@ -868,9 +887,13 @@ pub(super) fn canon_ts_for_ty(
                 return missing_fact_named(site, "a declaration of the type", name);
             };
             match &decl.body {
-                TypeBody::RefinedCollection { .. } => {
-                    crate::emitter::refined_collection_not_emitted("the property generators")
-                }
+                TypeBody::RefinedCollection {
+                    shape, refinement, ..
+                } => checker::resolve_type_ref(shape, types, tys)
+                    .and_then(|c| bounded_canon_ts(c, refinement.as_ref(), types, tys, site))
+                    .unwrap_or_else(|| {
+                        site.missing_fact("a canonical value for a refined collection")
+                    }),
                 TypeBody::Refined {
                     base, refinement, ..
                 }
@@ -925,6 +948,17 @@ pub(super) fn canon_ts_for_ty(
                                         (checker::Ty::Base(b), Some(r)) => {
                                             base_canon_ts(*b, Some(r))
                                         }
+                                        (
+                                            checker::Ty::List(_)
+                                            | checker::Ty::Set(_)
+                                            | checker::Ty::Map(..),
+                                            Some(r),
+                                        ) => bounded_canon_ts(t, Some(r), types, tys, site)
+                                            .unwrap_or_else(|| {
+                                                site.missing_fact(
+                                                    "a canonical value for a bounded field",
+                                                )
+                                            }),
                                         _ => canon_ts_for_ty(t, types, depth - 1, tys, site),
                                     };
                                     coerce_int_field(t, types, tys, v)
@@ -1069,9 +1103,12 @@ pub(super) fn binding_gen(
             ))),
         ),
         checker::Ty::Named { name, .. } => match types.get(name).map(|d| &d.body) {
-            Some(TypeBody::RefinedCollection { .. }) => {
-                crate::emitter::refined_collection_not_emitted("the property generators")
-            }
+            // #3806: the smallest and largest count the bound allows; a shrink stays inside it.
+            Some(TypeBody::RefinedCollection {
+                shape, refinement, ..
+            }) => checker::resolve_type_ref(shape, types, tys)
+                .and_then(|c| bounded_boundaries_shrink(c, refinement.as_ref(), types, tys, site))
+                .unwrap_or_else(|| (Vec::new(), TsExpr::array(vec![]))),
             Some(TypeBody::Refined {
                 base, refinement, ..
             })

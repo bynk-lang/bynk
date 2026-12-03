@@ -87,6 +87,13 @@ pub enum Shape {
         base: String,
         preds: Vec<String>,
     },
+    /// #3806: a named, length-refined collection: the collection's own shape (its elements are
+    /// compared as any collection's are) under the type's length predicates, as a sorted set.
+    Bounded {
+        name: String,
+        inner: Box<Shape>,
+        preds: Vec<String>,
+    },
     Opaque {
         name: String,
         base: String,
@@ -505,14 +512,14 @@ fn named_shape(
             base: base.name().to_string(),
             preds: refinement.as_ref().map(canon_pred_set).unwrap_or_default(),
         },
-        // #3806: a collection's shape is the named type with its collection as the base and
-        // its predicates, so a changed bound or a changed element is a changed shape. The
-        // compatibility class of a tightened or loosened bound is slice 3's.
+        // #3806: a collection's shape is the named type over its collection's shape, with its
+        // predicates, so a changed bound or a changed element is a changed shape and each is
+        // classified: the elements as a collection's are, the bound by the length interval.
         TypeBody::RefinedCollection {
             shape, refinement, ..
-        } => Shape::Refined {
+        } => Shape::Bounded {
             name: name.to_string(),
-            base: bynk_syntax::print::type_ref_to_string(shape),
+            inner: Box::new(shape_of(shape, types, seen, subst)),
             preds: refinement.as_ref().map(canon_pred_set).unwrap_or_default(),
         },
         TypeBody::Opaque { base, .. } => Shape::Opaque {
@@ -580,6 +587,13 @@ fn render(s: &Shape) -> String {
                 format!("{name}{base} ")
             } else {
                 format!("{name}{base} where {}", preds.join(", "))
+            }
+        }
+        Shape::Bounded { name, inner, preds } => {
+            if preds.is_empty() {
+                format!("{name}{} ", render(inner))
+            } else {
+                format!("{name}{} where {}", render(inner), preds.join(", "))
             }
         }
         Shape::Opaque { name, base } => format!("{name}{base} opaque"),
@@ -777,6 +791,11 @@ fn shape_node(s: &Shape) -> Node {
             args.extend(strs(preds));
             Node::call("Rf", args)
         }
+        Shape::Bounded { name, inner, preds } => {
+            let mut args = vec![Node::Str(name.clone()), shape_node(inner)];
+            args.extend(strs(preds));
+            Node::call("Bd", args)
+        }
         Shape::Opaque { name, base } => {
             Node::call("Op", vec![Node::Str(name.clone()), Node::Str(base.clone())])
         }
@@ -810,6 +829,12 @@ fn node_shape(n: &Node) -> Option<Shape> {
         "L" => {
             arity(1)?;
             Shape::List(sub(0)?)
+        }
+        // The text of a `Set` (`St`) was written and never read back, so a shape holding one read
+        // as absent from the ledger; #3806 bounds sets, so it is read here.
+        "St" => {
+            arity(1)?;
+            Shape::Set(sub(0)?)
         }
         "O" => {
             arity(1)?;
@@ -874,6 +899,16 @@ fn node_shape(n: &Node) -> Option<Shape> {
             Shape::Refined {
                 name: string(&args[0])?,
                 base: string(&args[1])?,
+                preds: args[2..].iter().map(string).collect::<Option<_>>()?,
+            }
+        }
+        "Bd" => {
+            if args.len() < 2 {
+                return None;
+            }
+            Shape::Bounded {
+                name: string(&args[0])?,
+                inner: sub(1)?,
                 preds: args[2..].iter().map(string).collect::<Option<_>>()?,
             }
         }
@@ -1130,6 +1165,46 @@ impl Cx {
             );
             return self.flows(s, sp, ri, rp, path);
         }
+        // #3806: a collection under a length bound, written on its named type or on the field.
+        // The elements are compared as a collection's always are; the bound by the length
+        // interval, so a bound added to what a caller may send is breaking and one added to what
+        // a callee answers is not.
+        let bounded = |x: &Shape, p: &[String]| matches!(x, Shape::Bounded { .. }) || !p.is_empty();
+        if (bounded(s, sp) || bounded(r, rp))
+            && let (Some((sc, sset)), Some((rc, rset))) =
+                (collection_view(s, sp), collection_view(r, rp))
+        {
+            match (sc, rc) {
+                (Shape::List(a), Shape::List(b)) => {
+                    self.flows(a, &[], b, &[], &format!("{path}[]"))
+                }
+                (Shape::Set(a), Shape::Set(b)) => {
+                    if render(a) != render(b) {
+                        return self.note(
+                            path,
+                            true,
+                            format!(
+                                "the elements of the set change from `{}` to `{}`",
+                                render(a),
+                                render(b)
+                            ),
+                        );
+                    }
+                }
+                (Shape::Map(ak, av), Shape::Map(bk, bv)) => {
+                    self.flows(ak, &[], bk, &[], &format!("{path}.key"));
+                    self.flows(av, &[], bv, &[], &format!("{path}[]"));
+                }
+                (a, b) => {
+                    return self.note(
+                        path,
+                        true,
+                        format!("the type changes from `{}` to `{}`", render(a), render(b)),
+                    );
+                }
+            }
+            return self.refinements("Length", &sset, &rset, path);
+        }
         if let (Some((sb, sset)), Some((rb, rset))) = (leaf(s, sp), leaf(r, rp)) {
             if sb != rb {
                 return self.note(
@@ -1346,6 +1421,21 @@ fn payload_names(v: &Variant) -> Vec<&str> {
 /// stored shape marks which fields have one (#2689), so only an `Option` or a
 /// defaulted field may be absent.
 const DEFAULT_HINT: &str = " (only an `Option` or a field with a default may be absent)";
+
+/// #3806: a collection (`List`, `Set` or `Map`) seen through its length bound: the bare collection
+/// shape, and the predicates on it from its named type and from the field (a sorted set). `None`
+/// for anything that is not a collection.
+fn collection_view<'a>(s: &'a Shape, field_preds: &[String]) -> Option<(&'a Shape, Vec<String>)> {
+    let (inner, mut preds) = match s {
+        Shape::Bounded { inner, preds, .. } => (&**inner, preds.clone()),
+        Shape::List(_) | Shape::Set(_) | Shape::Map(..) => (s, Vec::new()),
+        _ => return None,
+    };
+    preds.extend(field_preds.iter().cloned());
+    preds.sort();
+    preds.dedup();
+    Some((inner, preds))
+}
 
 /// A base type with its predicates, whether it is written as a base, an inline
 /// refinement on a base, or a named refined type. `None` for anything with
@@ -1914,6 +2004,126 @@ mod tests {
             &format!("{REQ}type Req = {{ p: Decimal where NonNegative }}\n"),
             &format!("{REQ}type Req = {{ p: Decimal where Positive }}\n"),
         );
+    }
+
+    // ---- #3806: a length bound on a collection ----------------------------------------
+
+    #[test]
+    fn a_bound_added_to_a_request_collection_is_breaking() {
+        // An existing caller may send more than the callee now takes.
+        let c = breaking(
+            &format!("{REQ}type Req = {{ xs: List[Int] }}\n"),
+            &format!("{REQ}type Req = {{ xs: List[Int] where MaxLength(10) }}\n"),
+        );
+        only(&c, Direction::Request, "request.xs");
+        breaking(
+            &format!("{REQ}type Lines = List[Int]\ntype Req = {{ xs: Set[Int] }}\n"),
+            &format!("{REQ}type Lines = Set[Int] where NonEmpty\ntype Req = {{ xs: Lines }}\n"),
+        );
+    }
+
+    #[test]
+    fn a_bound_added_to_a_response_collection_is_compatible() {
+        // The callee now answers with fewer than before; the caller reads everything it did.
+        compatible(
+            &format!("{RESP}type Resp = {{ xs: List[Int] }}\n"),
+            &format!("{RESP}type Resp = {{ xs: List[Int] where MaxLength(10) }}\n"),
+        );
+    }
+
+    #[test]
+    fn a_tightened_request_bound_is_breaking_and_a_loosened_one_is_not() {
+        for (loose, tight) in [
+            ("MaxLength(10)", "MaxLength(4)"),
+            ("MinLength(1)", "MinLength(3)"),
+            ("MaxLength(10)", "Length(2)"),
+        ] {
+            breaking(
+                &format!("{REQ}type Req = {{ xs: List[Int] where {loose} }}\n"),
+                &format!("{REQ}type Req = {{ xs: List[Int] where {tight} }}\n"),
+            );
+            compatible(
+                &format!("{REQ}type Req = {{ xs: List[Int] where {tight} }}\n"),
+                &format!("{REQ}type Req = {{ xs: List[Int] where {loose} }}\n"),
+            );
+        }
+        // The response direction is the reverse.
+        compatible(
+            &format!("{RESP}type Resp = {{ xs: List[Int] where MaxLength(10) }}\n"),
+            &format!("{RESP}type Resp = {{ xs: List[Int] where MaxLength(4) }}\n"),
+        );
+        let c = breaking(
+            &format!("{RESP}type Resp = {{ xs: List[Int] where MaxLength(4) }}\n"),
+            &format!("{RESP}type Resp = {{ xs: List[Int] where MaxLength(10) }}\n"),
+        );
+        only(&c, Direction::Response, "response.xs");
+    }
+
+    #[test]
+    fn a_named_collection_follows_the_same_rules_and_nonempty_is_minlength_one() {
+        let named = |bound: &str| {
+            format!("{REQ}type Lines = List[Int] where {bound}\ntype Req = {{ xs: Lines }}\n")
+        };
+        breaking(&named("MaxLength(10)"), &named("MaxLength(4)"));
+        compatible(&named("MaxLength(4)"), &named("MaxLength(10)"));
+        // `NonEmpty` is `MinLength(1)`: the two spellings are one bound, in both directions.
+        for (a, b) in [("NonEmpty", "MinLength(1)"), ("MinLength(1)", "NonEmpty")] {
+            assert_ne!(verdict(&named(a), &named(b)).verdict, Verdict::Breaking);
+        }
+        // A named bound and the same bound written on the field are one bound: nothing is
+        // breaking either way, and a tighter one on either side is classified as before.
+        let on_field = format!("{REQ}type Req = {{ xs: List[Int] where MaxLength(4) }}\n");
+        assert_ne!(
+            verdict(&named("MaxLength(4)"), &on_field).verdict,
+            Verdict::Breaking
+        );
+        assert_ne!(
+            verdict(&on_field, &named("MaxLength(4)")).verdict,
+            Verdict::Breaking
+        );
+        breaking(&named("MaxLength(10)"), &on_field);
+    }
+
+    #[test]
+    fn the_elements_of_a_bounded_collection_are_still_compared() {
+        breaking(
+            &format!("{REQ}type Req = {{ xs: List[Int] where MaxLength(4) }}\n"),
+            &format!("{REQ}type Req = {{ xs: List[String] where MaxLength(4) }}\n"),
+        );
+        // A refined element is compared by its refinement, under an unchanged bound.
+        breaking(
+            &format!(
+                "{REQ}type Pos = Int where NonNegative\ntype Lines = List[Pos] where MaxLength(4)\ntype Req = {{ xs: Lines }}\n"
+            ),
+            &format!(
+                "{REQ}type Pos = Int where Positive\ntype Lines = List[Pos] where MaxLength(4)\ntype Req = {{ xs: Lines }}\n"
+            ),
+        );
+        // A set's elements must match exactly, bounded or not.
+        breaking(
+            &format!("{REQ}type Req = {{ xs: Set[Int] where MaxLength(4) }}\n"),
+            &format!("{REQ}type Req = {{ xs: Set[String] where MaxLength(4) }}\n"),
+        );
+    }
+
+    #[test]
+    fn a_bounded_collection_round_trips_through_its_shape_text() {
+        let types = types_of(
+            "commons x\n\n\
+             type Lines = List[Int] where MaxLength(4)\n\
+             type Tags = Set[String] where NonEmpty\n\
+             type Counts = Map[String, Int] where Length(2)\n\
+             type Req = { l: Lines, t: Tags, c: Counts, e: List[Int] where MinLength(1) }\n",
+        );
+        let svc = service(vec![("a", named("Req"))], named("Req"));
+        let s = ServiceShape::of(&svc, &types);
+        assert_eq!(s.normal_form(), service_normal_form(&svc, &types));
+        assert_eq!(
+            s.hash(),
+            crate::contract::service_contract_hash(&svc, &types)
+        );
+        let again = ServiceShape::from_text(&s.to_text()).expect("the text parses");
+        assert_eq!(again, s);
     }
 
     #[test]

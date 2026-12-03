@@ -93,3 +93,20 @@ case "a generic record's bounded collection fields are counted before they are d
 	expect crateIntPath("{\"items\":[{\"sku\":\"ab\",\"qty\":1}],\"tag\":1,\"more\":[1,2]}") == "RefinementViolation at $.more"
 	expect crateIntPath("{\"items\":[{\"sku\":\"ab\",\"qty\":1}],\"tag\":1,\"more\":[1]}") == "ok"
 }
+
+property "a drawn collection is inside its bound" {
+	for all pair: Pair, tags: Tags, counts: Counts, lines: Lines {
+		expect pair.length() == 2
+		expect tags.length() >= 1
+		expect counts.length() <= 2
+		expect lines.length() <= 2
+	}
+}
+
+property "a bounded field of a drawn record is inside its bound" {
+	for all b: Bounded {
+		expect b.items.length() >= 2
+		expect b.items.length() <= 4
+		expect b.tags.length() >= 1
+	}
+}
