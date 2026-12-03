@@ -1,10 +1,10 @@
 {
-  "blurb": null,
+  "blurb": "An `embed` (and a `template`, which reads its HTML the same way) reads a file from the project's `embeds/` folder and compiles its text into the program. A single file built on its own (`bynk compile page.bynk`) has no project root to find `embeds/` under, so building one that declares an embed is refused. Checking the file accepts it, so the refusal appears only at the build. Build the project instead, with the file in its `embeds/` folder.",
   "category": "Embedded text",
   "categoryAnchor": "embedded-text",
   "code": "bynk.embed.needs_project",
   "constructs": [],
-  "example": null,
+  "example": "embed shell = \"embeds/page.html\"   // ✗ built from a single file: `bynk compile page.bynk`\n\nembed shell = \"embeds/page.html\"   // ✓ built in a project, the file in its `embeds/`",
   "severity": "error",
   "summary": "A single-file build met an `embed` declaration, which needs a project's `embeds/` folder."
 }

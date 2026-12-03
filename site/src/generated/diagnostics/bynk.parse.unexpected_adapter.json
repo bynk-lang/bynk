@@ -1,10 +1,10 @@
 {
-  "blurb": null,
+  "blurb": "An `adapter` is the host boundary of a project: it names the binding file that supplies its capabilities, and that file is found beside it in the project. The single-file build (`bynk compile host.bynk`) accepts only a `commons`, so an adapter built on its own is refused. Compile the project, passing its source directory.",
   "category": "Parser",
   "categoryAnchor": "parser",
   "code": "bynk.parse.unexpected_adapter",
   "constructs": [],
-  "example": null,
+  "example": "adapter app.host   // ✗ built on its own: `bynk compile host.bynk`\n\nbinding \"./host.binding.ts\"\n\nadapter app.host   // ✓ built in a project: `bynk compile src`\n\nbinding \"./host.binding.ts\"",
   "severity": "error",
   "summary": "An `adapter` appeared where it is not allowed."
 }

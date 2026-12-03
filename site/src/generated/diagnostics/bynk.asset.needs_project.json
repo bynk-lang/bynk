@@ -1,10 +1,10 @@
 {
-  "blurb": null,
+  "blurb": "An `asset` is a file served beside a Worker, read from the project's `assets/` folder. A single file built on its own (`bynk compile page.bynk`) emits one module and no Worker, and has no project root to find `assets/` under, so building one that declares an asset is refused. Checking the file (`bynk check page.bynk`) accepts it, so the refusal appears only at the build. Build the project instead, with the file in its `assets/` folder.",
   "category": "Static assets",
   "categoryAnchor": "static-assets",
   "code": "bynk.asset.needs_project",
   "constructs": [],
-  "example": null,
+  "example": "asset style = \"assets/board.css\"   // ✗ built from a single file: `bynk compile page.bynk`\n\nasset style = \"assets/board.css\"   // ✓ built in a project, the file in its `assets/`",
   "severity": "error",
   "summary": "A single-file build met an `asset` declaration; assets need a project build."
 }

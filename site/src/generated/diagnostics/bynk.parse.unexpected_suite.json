@@ -1,12 +1,12 @@
 {
-  "blurb": null,
+  "blurb": "A `suite` tests a unit of the project it is in, so it cannot stand alone. The single-file build (`bynk compile api.test.bynk`) accepts only a `commons`, so a suite built on its own is refused. Compile the project, passing its source directory.",
   "category": "Parser",
   "categoryAnchor": "parser",
   "code": "bynk.parse.unexpected_suite",
   "constructs": [
     "suite_decl"
   ],
-  "example": null,
+  "example": "suite demo.api {   // ✗ built on its own: `bynk compile api.test.bynk`\n  case \"one n\" {\n    expect 3 matches snapshot \"n\"\n  }\n}\n\nsuite demo.api {   // ✓ built in a project: `bynk compile src`\n  case \"one n\" {\n    expect 3 matches snapshot \"n\"\n  }\n}",
   "severity": "error",
   "summary": "A `suite` appeared where it is not allowed."
 }

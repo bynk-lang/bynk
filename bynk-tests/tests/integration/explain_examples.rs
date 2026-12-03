@@ -16,6 +16,15 @@
 //!   negative fixtures are (`src/…`, with an optional `bynk.toml`) and compiled
 //!   as they are (`e2e.rs`'s `compile_fixture`).
 //!
+//! - **lone form** (#3853), for a rule that fires only when a file is built on
+//!   its own: `bad.bynk`, built as a single file whatever its header (so a
+//!   `context`, `suite` or `adapter` file, or a file that declares an asset or an
+//!   embed, is refused as `bynk compile file.bynk` refuses it), and `good.bynk`
+//!   or a `good/` project tree, built as above, which is the fix: the same file
+//!   built in a project. A `lone.txt` at the fixture's root (its text is a reason
+//!   for the reader) chooses it. It needs `bad.bynk`, so it is refused beside a
+//!   `bad/`, and it takes no file labels, since the bad side has one file.
+//!
 //! The snippet is tied to the pair line by line. A line marked `✗` must appear
 //! in the bad program, a line marked `✓` in the good one, and an unmarked line
 //! in either, compared without the trailing comment and the indentation; a line
@@ -404,8 +413,10 @@ struct Side {
     errors: Vec<Reported>,
 }
 
-/// Compile one single-file program.
-fn errors_of(source: &str, tag: &str) -> Vec<Reported> {
+/// Compile one single-file program. `alone` builds it as one file whatever its
+/// header, as `bynk compile file.bynk` does (the lone form); otherwise a
+/// `context` file is compiled as a one-file project.
+fn errors_of(source: &str, tag: &str, alone: bool) -> Vec<Reported> {
     let located = |errors: &[bynk_syntax::error::CompileError]| {
         errors
             .iter()
@@ -422,7 +433,7 @@ fn errors_of(source: &str, tag: &str) -> Vec<Reported> {
         .map(str::trim)
         .find(|l| !l.is_empty() && !l.starts_with("//"))
         .unwrap_or("");
-    if let Some(name) = header.strip_prefix("context ") {
+    if let Some(name) = header.strip_prefix("context ").filter(|_| !alone) {
         let name = name.trim_end_matches('{').trim();
         let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("explain-{tag}"));
         let _ = fs::remove_dir_all(&root);
@@ -569,12 +580,35 @@ fn fixture_form(dir: &Path) -> Result<bool, String> {
     }
 }
 
+/// The lone form (#3853), chosen by a `lone.txt` at the fixture's root: whether the good side
+/// is a project tree (`good/`) rather than a file (`good.bynk`). The bad side is always the
+/// file `bad.bynk`, built on its own, so a `bad/` beside the marker is refused, and so is a
+/// good side that is neither or both.
+fn lone_form(dir: &Path) -> Result<bool, String> {
+    if !dir.join("bad.bynk").is_file() || dir.join("bad").is_dir() {
+        return Err("has a `lone.txt`, which builds `bad.bynk` on its own: it needs `bad.bynk` and no `bad/`".to_string());
+    }
+    match (dir.join("good.bynk").is_file(), dir.join("good").is_dir()) {
+        (true, false) => Ok(false),
+        (false, true) => Ok(true),
+        _ => Err(
+            "has a `lone.txt`: its good side is `good.bynk` or `good/`, one of them".to_string(),
+        ),
+    }
+}
+
 /// Load and compile one side of a fixture: `which` is `bad` or `good`.
-fn load_side(dir: &Path, project: bool, which: &str, tag: &str) -> Result<Side, String> {
+fn load_side(
+    dir: &Path,
+    project: bool,
+    which: &str,
+    tag: &str,
+    alone: bool,
+) -> Result<Side, String> {
     if !project {
         let name = format!("{which}.bynk");
         let source = fs::read_to_string(dir.join(&name)).map_err(|e| format!("{name}: {e}"))?;
-        let errors = errors_of(&source, &format!("{tag}-{which}"));
+        let errors = errors_of(&source, &format!("{tag}-{which}"), alone);
         return Ok(Side {
             name,
             files: vec![(format!("{which}.bynk"), source)],
@@ -899,14 +933,29 @@ fn fixture_failures(code: &str, example: &str) -> Vec<String> {
         .map(|why| format!("{code}: {why}"))
         .collect();
     let dir = fixtures_root().join(code);
-    let project = match fixture_form(&dir) {
-        Ok(project) => project,
+    let lone = dir.join("lone.txt").is_file();
+    let forms = if lone {
+        lone_form(&dir).map(|good| (false, good))
+    } else {
+        fixture_form(&dir).map(|project| (project, project))
+    };
+    let (bad_project, good_project) = match forms {
+        Ok(forms) => forms,
         Err(why) => {
             out.push(format!("{code}: {} {why}", dir.display()));
             return out;
         }
     };
-    let load = |which| load_side(&dir, project, which, code);
+    // The lone form's bad side is one file: there is no project to label a file of.
+    let project = bad_project && good_project;
+    let load = |which| {
+        let (project, alone) = if which == "bad" {
+            (bad_project, lone)
+        } else {
+            (good_project, false)
+        };
+        load_side(&dir, project, which, code, alone)
+    };
     let (bad, good) = match (load("bad"), load("good")) {
         (Ok(bad), Ok(good)) => (bad, good),
         (Err(why), _) | (_, Err(why)) => {
@@ -1287,5 +1336,58 @@ fn a_side_is_compiled_as_its_own_files_say() {
     let (target, schema) = side_settings(&root);
     assert!(matches!(target, BuildTarget::Workers));
     assert!(matches!(schema, Some(SchemaLock::On { .. })));
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// #3853: the lone form builds `bad.bynk` as one file whatever its header, so a `context` is
+/// refused as `bynk compile file.bynk` refuses it, where the plain file form would compile it
+/// as a one-file project; and the marker is refused on the shapes it does not fit.
+#[test]
+fn the_lone_form_builds_the_bad_file_on_its_own() {
+    let source = "context shop\n\nfn double(n: Int) -> Int {\n  n * 2\n}\n";
+    let codes =
+        |errors: Vec<Reported>| -> Vec<String> { errors.into_iter().map(|e| e.code).collect() };
+    assert!(errors_of(source, "lone-test-project", false).is_empty());
+    assert_eq!(
+        codes(errors_of(source, "lone-test-alone", true)),
+        vec!["bynk.parse.unexpected_context".to_string()]
+    );
+
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("explain-lone-test");
+    let _ = fs::remove_dir_all(&root);
+    let make = |name: &str, entries: &[&str]| {
+        let dir = root.join(name);
+        fs::create_dir_all(&dir).unwrap();
+        for entry in entries {
+            match entry.strip_suffix('/') {
+                Some(d) => fs::create_dir_all(dir.join(d)).unwrap(),
+                None => fs::write(dir.join(entry), "").unwrap(),
+            }
+        }
+        dir
+    };
+    assert_eq!(
+        lone_form(&make("file", &["bad.bynk", "good.bynk"])),
+        Ok(false)
+    );
+    assert_eq!(lone_form(&make("tree", &["bad.bynk", "good/"])), Ok(true));
+    for (name, entries) in [
+        ("bad-tree", &["bad/", "good.bynk"][..]),
+        ("both-bad", &["bad.bynk", "bad/", "good.bynk"][..]),
+        ("no-bad", &["good.bynk"][..]),
+    ] {
+        let why = lone_form(&make(name, entries)).unwrap_err();
+        assert!(
+            why.contains("needs `bad.bynk` and no `bad/`"),
+            "{name}: {why}"
+        );
+    }
+    for (name, entries) in [
+        ("no-good", &["bad.bynk"][..]),
+        ("both-good", &["bad.bynk", "good.bynk", "good/"][..]),
+    ] {
+        let why = lone_form(&make(name, entries)).unwrap_err();
+        assert!(why.contains("`good.bynk` or `good/`"), "{name}: {why}");
+    }
     let _ = fs::remove_dir_all(&root);
 }

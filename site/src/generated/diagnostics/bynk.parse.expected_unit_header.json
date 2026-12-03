@@ -1,10 +1,10 @@
 {
-  "blurb": null,
+  "blurb": "Every `.bynk` file begins with one declaration that says what kind of unit it is: `commons`, `context` or `suite` (an adapter starts `adapter`, and the compiler reads it in a project). A file that starts with anything else, a function or a type, say, has no unit to belong to, so the parser stops at its first token. Put the unit's header first.",
   "category": "Parser",
   "categoryAnchor": "parser",
   "code": "bynk.parse.expected_unit_header",
   "constructs": [],
-  "example": null,
+  "example": "fn double(n: Int) -> Int {   // ✗ no unit header before it\n  n * 2\n}\n\ncommons shop.math   // ✓\n\nfn double(n: Int) -> Int {\n  n * 2\n}",
   "severity": "error",
   "summary": "Expected a `commons` or `context` header."
 }
