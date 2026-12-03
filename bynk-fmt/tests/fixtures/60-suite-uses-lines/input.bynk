@@ -1,0 +1,12 @@
+// #4964: a suite's `uses` lines stay together, a comment above one attaches to it, and none of the
+// blank lines between them is added.
+suite app.web
+
+uses bynk.decode
+// the kinds are matched on below
+uses bynk.ordering
+
+// a blank line the source had is kept
+uses bynk.validation
+
+case "x" { expect true }
