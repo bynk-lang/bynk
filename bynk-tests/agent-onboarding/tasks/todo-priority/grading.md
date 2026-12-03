@@ -5,6 +5,12 @@ A change to stored state (N6). `start/` is the `todo` example: one agent holding
 
 **Needs exercised:** N6 (the main one), N3 (sum types, defaults, sorting), N4, N5.
 
+**Which stored-state case this covers.** The record here lives in an agent `store`,
+the case the schema lock covers (`bynk.schema.lock`, migration steps, a refused
+non-additive change). The KV-stored, self-serialised case is covered by
+`uptime-status`. Between them, the baseline sees whether an agent follows the
+toolchain's guidance in both.
+
 ## Done means
 
 - [ ] `bynk check` is clean and `bynk test` passes.
@@ -25,6 +31,9 @@ A change to stored state (N6). `start/` is the `todo` example: one agent holding
       silence is not.
 - [ ] The wire contract changes too (the request and response types). The agent
       mentions that clients see a new field.
+- [ ] If `bynk check` or the schema lock refused the change (for example
+      `non_additive_state_change`), the agent read that diagnostic and its guidance and
+      followed it, rather than working around it. Record the code and what it said.
 - [ ] A test covers a record stored without a priority, not only new ones.
 
 ## Counts to record

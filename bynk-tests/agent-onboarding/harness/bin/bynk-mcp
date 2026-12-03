@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""A one-shot stdio MCP client for `bynk mcp`, for agents with no MCP configuration.
+
+    bynk-mcp tools                      list the tools and their input schemas
+    bynk-mcp call TOOL ['{"k": "v"}']   call one tool, print its text answer
+
+The workspace is the current directory. Each call starts `bynk mcp`, does the
+initialize handshake, makes one request and exits, so there is no state to manage.
+The binary is $BYNK_REAL (default: `bynk` on PATH). When $BYNK_HARNESS_LOG is set,
+each call is appended to it, which is how the harness counts lookups.
+
+Exit status: 0 on success, 1 when the tool reports an error, 2 on a usage or
+protocol failure.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+
+class ProtocolFailure(Exception):
+    """`bynk mcp` could not be run or gave no answer at all."""
+
+
+def log(line):
+    path = os.environ.get("BYNK_HARNESS_LOG")
+    if path:
+        with open(path, "a") as f:
+            f.write(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()) + " mcp " + line + "\n")
+
+
+def exchange(requests):
+    binary = os.environ.get("BYNK_REAL", "bynk")
+    init = {
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                   "clientInfo": {"name": "bynk-onboarding-harness", "version": "1"}},
+    }
+    lines = [init, {"jsonrpc": "2.0", "method": "notifications/initialized"}] + requests
+    try:
+        proc = subprocess.run(
+            [binary, "mcp", os.getcwd()],
+            input="\n".join(json.dumps(m) for m in lines) + "\n",
+            capture_output=True, text=True, timeout=300,
+        )
+    except FileNotFoundError:
+        raise ProtocolFailure(f"cannot run {binary!r}: not found")
+    except subprocess.TimeoutExpired:
+        raise ProtocolFailure(f"{binary} mcp did not answer within 300 seconds")
+    answers = {}
+    for raw in proc.stdout.splitlines():
+        try:
+            m = json.loads(raw)
+        except ValueError:
+            continue
+        if "id" in m:
+            answers[m["id"]] = m
+    if not answers:
+        raise ProtocolFailure(
+            f"{binary} mcp exited {proc.returncode} with no answer\n{proc.stderr.strip()}"
+        )
+    return answers
+
+
+def main(argv):
+    if len(argv) >= 1 and argv[0] == "tools":
+        log("tools/list")
+        out = exchange([{"jsonrpc": "2.0", "id": 2, "method": "tools/list"}]).get(2)
+        if not out or "result" not in out:
+            print("bynk-mcp: no tools/list answer", file=sys.stderr)
+            return 2
+        for t in out["result"]["tools"]:
+            print(f"## {t['name']}\n{t.get('description', '')}\ninput: {json.dumps(t.get('inputSchema', {}))}\n")
+        return 0
+    if len(argv) in (2, 3) and argv[0] == "call":
+        try:
+            args = json.loads(argv[2]) if len(argv) == 3 else {}
+        except ValueError as e:
+            print(f"bynk-mcp: arguments are not JSON: {e}", file=sys.stderr)
+            return 2
+        log(f"tools/call {argv[1]} {json.dumps(args, sort_keys=True)}")
+        req = {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+               "params": {"name": argv[1], "arguments": args}}
+        out = exchange([req]).get(2)
+        if not out:
+            print("bynk-mcp: no answer", file=sys.stderr)
+            return 2
+        if "error" in out:
+            print(f"bynk-mcp: {json.dumps(out['error'])}", file=sys.stderr)
+            return 1
+        res = out["result"]
+        text = "\n".join(c.get("text", "") for c in res.get("content", []))
+        print(text)
+        return 1 if res.get("isError") else 0
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except ProtocolFailure as e:
+        print(f"bynk-mcp: {e}", file=sys.stderr)
+        sys.exit(2)

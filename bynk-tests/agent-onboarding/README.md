@@ -8,12 +8,14 @@ only a released `bynk`, finish a typical task without wrong guesses and dead end
 It is run by hand. It costs tokens and isn't deterministic, so there is no CI job
 (track §5.1 Q7).
 
-This directory has two parts, landed in two changes:
+This directory has two parts, landed in two changes (the task set first):
 
 | Part | Contents |
 |---|---|
-| Task set and search golden set (this change) | `tasks/`, `golden-queries.toml` |
-| Harness (the next change) | `harness/`: the agent brief, the friction-log template, the stdio MCP wrapper, the release-download script, and the 0.884.8 baseline |
+| Task set and search golden set | `tasks/`, `golden-queries.toml` |
+| Harness (see [`harness/README.md`](harness/README.md)) | `harness/`: the agent brief, the friction-log template, the stdio MCP wrapper, the release-download script, and per-run setup |
+
+**Baseline on 0.884.8: pending** (the sonnet runs were stopped by model safeguards on 3 December 2026; the maintainer will decide how to run it).
 
 ## The task set
 
@@ -73,7 +75,7 @@ weight can't regress a good answer.
 
 ## Running it
 
-This part has no runner. The harness change adds one. In outline, per run:
+The harness in [`harness/`](harness/README.md) does steps 1 to 3. In outline, per run:
 
 1. Download `bynk` 0.884.8 and verify it against `SHA256SUMS`.
 2. Copy `tasks/<name>/start/` into a scratch directory outside any checkout.
