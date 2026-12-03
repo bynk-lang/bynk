@@ -1,0 +1,60 @@
+context shop
+
+// #3806, slice 2b: a length bound on a collection is enforced at runtime: by `.of`, by `is`, and
+// by every decoder, which counts before it decodes a single element.
+
+type Sku = String where MinLength(2)
+
+type Line = { sku: Sku, qty: Int }
+
+type Lines = List[Line] where MaxLength(2)
+type Tags = Set[String] where NonEmpty
+type Counts = Map[String, Int] where MaxLength(2)
+type Pair = List[Int] where Length(2)
+
+type Order = {
+	id: String,
+	lines: Lines,
+	extra: List[Int] where MaxLength(1),
+}
+
+type Basket = { tags: Tags, counts: Counts }
+
+fn mkLines(xs: List[Line]) -> Result[Lines, ValidationError] { Lines.of(xs) }
+
+fn mkTags(xs: Set[String]) -> Result[Tags, ValidationError] { Tags.of(xs) }
+
+fn mkCounts(m: Map[String, Int]) -> Result[Counts, ValidationError] { Counts.of(m) }
+
+fn mkPair(xs: List[Int]) -> Result[Pair, ValidationError] { Pair.of(xs) }
+
+fn countIfBounded(xs: List[Line]) -> Int {
+	if xs is Lines { xs.length() } else { -1 }
+}
+
+fn orderOf(s: String) -> Result[Order, DecodeError] { Json.decode[Order](s) }
+
+fn basketOf(s: String) -> Result[Basket, DecodeError] { Json.decode[Basket](s) }
+
+fn linesOf(s: String) -> Result[Lines, DecodeError] { Json.decode[Lines](s) }
+
+fn pathOf(r: Result[Lines, DecodeError]) -> String {
+	match r {
+		Ok(_) => "ok"
+		Err(e) => "\(e.kind) at \(e.path)"
+	}
+}
+
+fn orderPath(r: Result[Order, DecodeError]) -> String {
+	match r {
+		Ok(_) => "ok"
+		Err(e) => "\(e.kind) at \(e.path)"
+	}
+}
+
+fn basketPath(r: Result[Basket, DecodeError]) -> String {
+	match r {
+		Ok(_) => "ok"
+		Err(e) => "\(e.kind) at \(e.path)"
+	}
+}

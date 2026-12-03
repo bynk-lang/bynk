@@ -174,9 +174,12 @@ fn wire_in(
                         id.name
                     ))),
                 },
-                // #3806: a default for a refined collection is a later slice's.
+                // #3806: a refined collection has no literal form (ADR `collection-length-predicates`,
+                // decision 6: no literal admission in v1), and `Lines.of(...)` is no closed-form
+                // value, so no initialiser can be a default of one.
                 TypeBody::RefinedCollection { .. } => Err(DefaultReason::from(
-                    "a default of a refined collection type is not supported yet".to_string(),
+                    "a refined collection has no literal form, so it cannot be a field default"
+                        .to_string(),
                 )),
                 TypeBody::Sum(s) => lower_sum_default(&id.name, &body_variants(s), init, types, cx),
                 TypeBody::Record(r) => lower_record_default(&body_fields(r), init, types, cx),
@@ -658,7 +661,8 @@ fn value_in(
                 },
                 // #3806: see `wire_in`.
                 TypeBody::RefinedCollection { .. } => Err(DefaultReason::from(
-                    "a default of a refined collection type is not supported yet".to_string(),
+                    "a refined collection has no literal form, so it cannot be a field default"
+                        .to_string(),
                 )),
                 TypeBody::Sum(s) => value_sum(&id.name, &body_variants(s), init, types, cx),
                 TypeBody::Record(r) => value_record(&body_fields(r), init, types, cx),

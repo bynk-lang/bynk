@@ -201,9 +201,12 @@ impl<'a> CmpGen<'a> {
             used: false,
         });
         let body = match &decl.body {
-            TypeBody::RefinedCollection { .. } => {
-                crate::emitter::refined_collection_not_emitted("the comparison emitter")
-            }
+            // #3806: a refined collection cannot declare `derives Ord`, and the checker refuses `<`
+            // and `sort` on one (`bynk.types.not_orderable`), so no comparator is asked for it.
+            TypeBody::RefinedCollection { .. } => unreachable!(
+                "bynk internal error (#3806): a comparator was asked for a refined collection, \
+                 which is never orderable"
+            ),
             TypeBody::Record(r) => {
                 let fields: Vec<(String, &TypeRef)> = r
                     .fields
