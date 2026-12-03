@@ -13,9 +13,14 @@
 //! then gone from the source, and that is exactly the name to ask about.
 //!
 //! The lock is read on request, read-only and not cached, the way `bynk/contractDiff` reads the deploy
-//! ledger, so a lock a build has written since the last round is seen. The lookup is the checker's own:
-//! an agent's field is recorded when the class's current shape holds it, an event's when its entry
-//! does, and `renamedFrom` is the history the lock keeps for it, most recent first.
+//! ledger, so a lock a build has written since the last round is seen. `recorded` means the lock
+//! records the name as a live one: an agent's field when the class's current shape holds it, an
+//! event's when its entry does, a position inside a value when some recorded path has these names
+//! (container and sum markers such as `[]`, `?`, `{}`, `|Ok` and `#1` are not names). The checker
+//! also accepts a `replaces old` the lock has already applied (the new name's `renamedFrom` holds
+//! `old`); that old name is history, not a live name, so it is not `recorded` here, and a client asks
+//! the new name and reads `renamedFrom` for it. `renamedFrom` is the history the lock keeps, most
+//! recent first.
 
 use std::path::Path;
 
@@ -59,7 +64,8 @@ pub struct WireLockedSymbol {
     /// `unreadable` (a lock that does not parse). `recorded` is `false` for the last two, which a
     /// client must not take for an unknown name.
     pub lock: LockWire,
-    /// Whether a readable lock records the symbol.
+    /// Whether a readable lock records the symbol as a live name. A name the lock already renamed
+    /// away is not live: it appears in the new name's `renamed_from`.
     pub recorded: bool,
     /// What the name resolved to, when the lock has the owner: an agent class or an event, and for a
     /// name beneath one, what was asked about even when that field is not recorded. Absent when no
@@ -171,23 +177,46 @@ pub fn locate(registry: &SchemaRegistry, symbol: &str) -> Located {
     Located::unrecorded()
 }
 
-/// A position inside a recorded value: the recorded paths are rooted at the field's name
-/// (`field.inner`), and a path's own history is the one name it was renamed from, if any.
+/// A path's name segments: the lock roots a position inside a list, option, map, result, sum or
+/// multi-argument kind with markers on the segment (`items[]`, `maybe?`, `by{}`, `res|Ok`,
+/// `prefs#1`), which carry no name, so they are cut off.
+fn name_segments(path: &str) -> Vec<&str> {
+    path.split('.')
+        .map(|segment| {
+            segment
+                .split(['#', '[', '?', '{', '|'])
+                .next()
+                .unwrap_or(segment)
+        })
+        .collect()
+}
+
+/// A position inside a recorded value: the recorded paths are rooted at the field's name, with
+/// container and sum markers between the names (`items[].name`), so a position is recorded when some
+/// path has exactly these name segments. A path's own history is the one name it was renamed from, if
+/// any; positions reached through different markers share the name, so their histories are joined.
 fn nested(paths: &[PathShape], field: &str, inner: &[&str]) -> Located {
-    let path = std::iter::once(field)
+    let wanted: Vec<&str> = std::iter::once(field)
         .chain(inner.iter().copied())
-        .collect::<Vec<_>>()
-        .join(".");
-    match paths.iter().find(|p| p.path == path) {
-        Some(p) => {
-            let history: Vec<String> = p.renamed_from.iter().cloned().collect();
-            Located::found(
-                SymbolKindWire::NestedField,
-                inner.last().copied().unwrap_or(field),
-                &history,
-            )
+        .collect();
+    let mut history: Vec<String> = Vec::new();
+    let mut recorded = false;
+    for p in paths.iter().filter(|p| name_segments(&p.path) == wanted) {
+        recorded = true;
+        for old in p.renamed_from.iter() {
+            if !history.contains(old) {
+                history.push(old.clone());
+            }
         }
-        None => Located::asked(SymbolKindWire::NestedField),
+    }
+    if recorded {
+        Located::found(
+            SymbolKindWire::NestedField,
+            inner.last().copied().unwrap_or(field),
+            &history,
+        )
+    } else {
+        Located::asked(SymbolKindWire::NestedField)
     }
 }
 
@@ -381,6 +410,51 @@ pub(crate) mod tests {
         assert_eq!(
             unknown,
             serde_json::json!({ "lock": "absent", "recorded": false, "renamedFrom": [] })
+        );
+    }
+
+    /// A lock whose agent store has a `Map` and a `List` of records, the way `storage_paths` roots
+    /// their positions (`prefs{}.size`, `items[].name`, a multi-argument kind's `#1`).
+    const CONTAINER_LOCK: &str = "version = 2\n\n\
+        [agents.\"shop.cart.Cart\"]\nversion = 1\nfloor = 1\n\n\
+        [[agents.\"shop.cart.Cart\".shapes]]\nversion = 1\nadditive = false\n\n\
+        [[agents.\"shop.cart.Cart\".shapes.fields]]\nname = \"prefs\"\nkind = \"Map\"\n\
+        type = \"{}\"\nrefinement = \"{}\"\n\n\
+        [[agents.\"shop.cart.Cart\".shapes.fields.paths]]\npath = \"prefs#1{}.size\"\ntype = \"Int\"\n\
+        renamed_from = \"big\"\n\n\
+        [[agents.\"shop.cart.Cart\".shapes.fields]]\nname = \"items\"\nkind = \"Cell\"\n\
+        type = \"{}\"\nrefinement = \"{}\"\n\n\
+        [[agents.\"shop.cart.Cart\".shapes.fields.paths]]\npath = \"items[].name\"\ntype = \"String\"\n";
+
+    #[test]
+    fn positions_inside_maps_lists_and_numbered_kinds_are_recorded_by_their_names() {
+        let registry =
+            bynk_check::schema_registry::parse_lock(Some(CONTAINER_LOCK), Path::new("/p"))
+                .expect("a lock");
+        let size = locate(&registry, "shop.cart.Cart.prefs.size");
+        assert!(size.recorded, "{size:?}");
+        assert_eq!(size.kind, Some(SymbolKindWire::NestedField));
+        assert_eq!(size.renamed_from, ["big"]);
+        assert!(locate(&registry, "shop.cart.Cart.items.name").recorded);
+        assert!(!locate(&registry, "shop.cart.Cart.items.nope").recorded);
+        assert!(!locate(&registry, "shop.cart.Cart.prefs.name").recorded);
+    }
+
+    #[test]
+    fn a_name_the_lock_already_renamed_away_is_history_not_a_live_name() {
+        // The checker accepts `total replaces amount` once the lock has applied it; the request
+        // answers for live names, and the history is on the new name.
+        assert!(!at("shop.cart.Cart.amount").recorded);
+        assert!(
+            at("shop.cart.Cart.total")
+                .renamed_from
+                .contains(&"amount".to_string())
+        );
+        assert!(!at("shop.cart.Basket").recorded);
+        assert!(
+            at("shop.cart.Cart")
+                .renamed_from
+                .contains(&"Basket".to_string())
         );
     }
 }

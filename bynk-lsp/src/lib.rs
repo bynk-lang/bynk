@@ -3135,6 +3135,7 @@ impl Backend {
         let Some(root) = self.root_for_uri(&uri).await else {
             return Ok(None);
         };
+        let by_position = params.symbol.is_none();
         let symbol = match params.symbol {
             Some(name) => name,
             None => {
@@ -3159,11 +3160,13 @@ impl Backend {
             }
         };
         let (lock, registry) = locked_symbol_request::read_registry(&root);
-        Ok(Some(locked_symbol_request::answer(
-            lock,
-            registry.as_ref(),
-            &symbol,
-        )))
+        let answer = locked_symbol_request::answer(lock, registry.as_ref(), &symbol);
+        // A position that no recorded agent or event owns (a stored record type, a field of one) is
+        // not what this request is about.
+        if by_position && answer.kind.is_none() {
+            return Ok(None);
+        }
+        Ok(Some(answer))
     }
 
     /// #3688: `bynk/boundaryUses` — every locked event, agent class and provided `on call` service
@@ -8019,13 +8022,17 @@ mod tests {
         const LOCK: &str = "version = 2\n\n\
             [events.\"commerce.order.Paid\"]\nschema = 1\n\n\
             [[events.\"commerce.order.Paid\".fields]]\nname = \"orderId\"\ntype = \"String\"\ndefault = false\n\n\
+            [agents.\"shop.tab.Ledger\"]\nversion = 1\nfloor = 1\n\n\
+            [[agents.\"shop.tab.Ledger\".shapes]]\nversion = 1\nadditive = false\n\n\
+            [[agents.\"shop.tab.Ledger\".shapes.fields]]\nname = \"n\"\nkind = \"Cell\"\n\
+            type = \"Int\"\nrefinement = \"Int\"\n\n\
             [agents.\"shop.cart.Cart\"]\nversion = 1\nfloor = 1\n\n\
             [[agents.\"shop.cart.Cart\".shapes]]\nversion = 1\nadditive = false\n\n\
             [[agents.\"shop.cart.Cart\".shapes.fields]]\nname = \"amount\"\nkind = \"Cell\"\n\
             type = \"Int\"\nrefinement = \"Int\"\n";
         let order = |old: &str| {
             format!(
-                "context commerce.order\n\nevent Paid = {{\n  identifier: String replaces {old},\n}}\n"
+                "context commerce.order\n\nexports transparent {{ Paid }}\n\nevent Paid = {{\n  identifier: String replaces {old},\n}}\n"
             )
         };
         let cart = |old: &str| {
@@ -8033,21 +8040,28 @@ mod tests {
                 "context shop.cart\n\nagent Cart {{\n  key id: String\n\n  store total: Cell[Int] replaces {old}\n\n  on call ping() -> Effect[Int] {{\n    1\n  }}\n}}\n"
             )
         };
-        for (old_event, old_store, recorded) in
-            [("orderId", "amount", true), ("bogus", "bogus", false)]
-        {
+        let tab = |old: &str| {
+            format!(
+                "context shop.tab\n\nagent Tab replaces {old} {{\n  key id: String\n\n  store n: Cell[Int]\n\n  on call ping() -> Effect[Int] {{\n    1\n  }}\n}}\n"
+            )
+        };
+        for (old_event, old_store, old_class, recorded) in [
+            ("orderId", "amount", "Ledger", true),
+            ("bogus", "bogus", "Gone", false),
+        ] {
             let s = scratch_project(
                 &format!("locked_symbol_agrees_{recorded}"),
                 &[
                     ("bynk.toml", "[project]\nname = \"shop\"\n"),
                     ("src/commerce/order.bynk", &order(old_event)),
                     ("src/shop/cart.bynk", &cart(old_store)),
+                    ("src/shop/tab.bynk", &tab(old_class)),
                     ("bynk.schema.lock", LOCK),
                 ],
             );
             let canonical = s.0.canonicalize().unwrap();
             // The checker's verdict on the same source and lock.
-            let roots = bynk_ide::AnalysisRoots::SingleTree(canonical.clone());
+            let roots = bynk_ide::AnalysisRoots::Project(canonical.clone());
             let content = bynk_testkit::read_project_sources(&roots);
             let result = bynk_ide::diagnose_project_with(
                 &roots,
@@ -8056,12 +8070,21 @@ mod tests {
                     existing: Some(LOCK.to_string()),
                 },
             );
-            let codes: Vec<&str> = result
+            let diagnostics: Vec<(&str, &str)> = result
                 .files
                 .iter()
-                .flat_map(|f| f.diagnostics.iter().map(|d| d.error.category))
+                .flat_map(|f| f.diagnostics.iter())
+                // An event's `replaces` is reconciled project-wide, so its diagnostic has no file.
+                .chain(result.unattributed.iter())
+                .map(|d| (d.error.category, d.error.message.as_str()))
                 .collect();
-            let unknown = |code: &str| codes.contains(&code);
+            // How many `replaces_unknown` diagnostics of one category name this owner.
+            let unknown = |code: &str, owner: &str| {
+                diagnostics
+                    .iter()
+                    .filter(|(c, m)| *c == code && m.contains(owner))
+                    .count()
+            };
 
             // The request's answer for the old names.
             let backend = backend_at(&s.0).await;
@@ -8094,13 +8117,36 @@ mod tests {
                 "shop.cart.Cart.bogus"
             })
             .await;
-            assert_eq!(event_field.recorded, recorded, "{codes:?}");
-            assert_eq!(store_field.recorded, recorded, "{codes:?}");
-            assert_eq!(
-                unknown("bynk.field.replaces_unknown"),
-                !recorded,
-                "the checker and the request disagree about a `replaces` onto a field: {codes:?}"
-            );
+            let class = ask(if recorded {
+                "shop.tab.Ledger"
+            } else {
+                "shop.tab.Gone"
+            })
+            .await;
+            // Each clause on its own: the request and the checker agree about the event field, the
+            // store field and the renamed class.
+            for (what, answer, category, owner) in [
+                (
+                    "event field",
+                    &event_field,
+                    "bynk.field.replaces_unknown",
+                    "Paid",
+                ),
+                (
+                    "store field",
+                    &store_field,
+                    "bynk.field.replaces_unknown",
+                    "Cart",
+                ),
+                ("class", &class, "bynk.agent.replaces_unknown", "Tab"),
+            ] {
+                assert_eq!(answer.recorded, recorded, "{what}: {diagnostics:?}");
+                assert_eq!(
+                    unknown(category, owner),
+                    usize::from(!recorded),
+                    "{what}: the checker and the request disagree about a `replaces`: {diagnostics:?}"
+                );
+            }
         }
     }
 
