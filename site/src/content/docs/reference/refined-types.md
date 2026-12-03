@@ -212,15 +212,18 @@ check it too. On the wire a `Bytes` is a standard padded base64 string, and `n` 
 trailing `=` count with no decoding: `3 * (length / 4) - padding`. The decoder reads that count first,
 so an oversized upload is refused with the same `400 RefinementViolation` as a collection (the rule
 `MaxLength` with its `limit`, the message `must have at most 1048576 octets`, the value never echoed)
-without decoding a single octet. A string whose length is no multiple of four is not countable and is
-refused as the invalid base64 it is (`StructuralMismatch`).
+without decoding a single octet. A string the decoder would refuse, such as one whose length is no
+multiple of four, one with a character outside the standard alphabet (the URL-safe `-` and `_`
+included) or one with misplaced padding, has no octet count, so no bound is broken: it is refused as
+the invalid base64 it is (`StructuralMismatch`), however long it is.
 
 The contract states the octet bound, and derives the string limit it implies. A published schema
 writes `x-bynk-refinements: ["MaxLength(1048576)"]` beside `contentEncoding: base64`, and
 `maxLength` of `4 * ceil(1048576 / 3)` (`minLength` likewise for a lower bound). The derived keyword is
 necessary, not sufficient: `MaxLength(4)` derives `maxLength: 8`, but eight characters can encode six
 octets, so a validator that reads only the keyword admits what the check refuses, and the schema's
-`description` says so. The octet bound is the exact one, and is what the compatibility check compares:
+`description` says so. `x-bynk-refinements` is the source of truth: the octet bound is the exact one, and
+is what the compatibility check compares:
 a bound added to a request is a breaking change and one added to a response is not.
 
 An `event` carrying a `Bytes` is warned of (`bynk.event.unbounded_payload`) unless it is bounded above

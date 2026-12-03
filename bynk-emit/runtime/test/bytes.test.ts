@@ -146,10 +146,26 @@ test("__bynkBase64OctetCount: 4 * ceil(n / 3) characters carry n octets, at 0 to
   }
 });
 
-test("__bynkBase64OctetCount: a length that is no multiple of four is not counted", () => {
+test("__bynkBase64OctetCount: what the decoder refuses is not counted", () => {
+  // A length that is no multiple of four (an unpadded string).
   assert.equal(__bynkBase64OctetCount("A"), null);
   assert.equal(__bynkBase64OctetCount("AAA"), null);
   assert.equal(__bynkBase64OctetCount("AAAAA"), null);
+  assert.equal(__bynkBase64OctetCount("YWJjZA"), null);
+  // A stray character, however long the string, and the URL-safe alphabet.
+  assert.equal(__bynkBase64OctetCount("!!!!"), null);
+  assert.equal(__bynkBase64OctetCount("!".repeat(1024)), null);
+  assert.equal(__bynkBase64OctetCount("ab-_"), null);
+  // Padding anywhere but the end, or too much of it.
+  assert.equal(__bynkBase64OctetCount("YW=j"), null);
+  assert.equal(__bynkBase64OctetCount("Y==="), null);
+  // Every string it counts, the decoder accepts, with that many octets.
+  for (const text of ["", "YQ==", "YWI=", "YWJj", "YWJjZA==", "YWJjZGVm"]) {
+    const counted = __bynkBase64OctetCount(text);
+    const decoded = __bynkBytesFromBase64(text);
+    assert.equal(decoded.tag, "Some", text);
+    assert.equal(counted, decoded.tag === "Some" ? decoded.value.length : -1, text);
+  }
 });
 
 test("__bynkBase64OctetCount: the derived string length is necessary, not sufficient", () => {

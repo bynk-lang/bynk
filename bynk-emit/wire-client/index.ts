@@ -71,10 +71,13 @@ export function __bynkBytesFromBase64(s: string): Option<Uint8Array> {
 // base64 string encodes, read from its length and trailing `=` count with no decoding, so a
 // `Bytes` length bound is checked on the wire string before a single octet is decoded. `n`
 // octets are exactly `4 * ceil(n / 3)` characters, so a valid string has `3 * (len / 4) -
-// padding` of them. `null` for a length that is not a multiple of four: that string is no valid
-// base64 and the decoder is what refuses it.
+// padding` of them. `null` for anything `__bynkBytesFromBase64` would refuse (a length that is no
+// multiple of four, a character outside the standard alphabet, misplaced padding): such a string
+// has no octet count, so no bound can be said to be broken, and the decoder is what reports it as
+// the structural mismatch it is. The check is the decoder's own up-front one, over the string, and
+// allocates nothing.
 export function __bynkBase64OctetCount(s: string): number | null {
-  if (s.length % 4 !== 0) return null;
+  if (s.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(s)) return null;
   const padding = s.endsWith("==") ? 2 : s.endsWith("=") ? 1 : 0;
   return (s.length / 4) * 3 - padding;
 }

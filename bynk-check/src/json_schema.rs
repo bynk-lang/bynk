@@ -584,7 +584,7 @@ fn refine_counted(
         })
     {
         note.push_str(
-            " The octet bound is exact and enforced at the boundary; `minLength` and `maxLength` are the base64 string lengths it implies, necessary but not sufficient.",
+            " The octet bound in `x-bynk-refinements` is exact, is the source of truth and is what the boundary enforces; `minLength` and `maxLength` are only the base64 string lengths it implies, necessary but not sufficient (a string within them can still encode more, or fewer, octets than the bound allows).",
         );
     }
     for why in &omitted {

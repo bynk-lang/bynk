@@ -150,9 +150,15 @@ async function main(): Promise<void> {
   b = await violation({ avatar: "YWJjZGVm", raw: "YWJj" }, upload);
   assert(b.path === "$.avatar" && b.violation.rule.limit === 4, `six octets in eight characters (got ${JSON.stringify(b)})`);
 
-  // The count comes before the decode: a long string of no valid base64 reports the count.
-  b = await violation({ avatar: "!".repeat(1024), raw: "YWJj" }, upload);
+  // The count comes from the string, before any decode: a long well-formed string is refused as the
+  // count, and a long string that is no base64 has no count and is a structural mismatch.
+  b = await violation({ avatar: "A".repeat(4096), raw: "YWJj" }, upload);
   assert(b.path === "$.avatar" && b.violation.rule.kind === "MaxLength", `the count is reported (got ${JSON.stringify(b)})`);
+  for (const stray of ["!".repeat(1024), "YWJjZ", "ab-_ab-_", "YW=jYW=j"]) {
+    r = await upload({ avatar: stray, raw: "YWJj" });
+    b = (await r.json()) as Record<string, any>;
+    assert(r.status === 400 && b.kind === "StructuralMismatch" && b.path === "$.avatar", `${stray.slice(0, 8)} is a mismatch (got ${JSON.stringify(b)})`);
+  }
 
   // An inline field bound is the same shape at the field's own path, both ends of it.
   b = await violation({ avatar: "YQ==", raw: "" }, upload);

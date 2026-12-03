@@ -141,10 +141,15 @@ case "a decode counts the octets a base64 string encodes" {
 	expect avatarPath(avatarOf("\"YWJjZGVm\"")) == "RefinementViolation at $"
 }
 
-case "the count comes before the base64 is decoded" {
-	expect avatarPath(avatarOf("\"!!!!!!!!!!!!\"")) == "RefinementViolation at $"
-	// A length that is no multiple of four is not countable, so the decoder says what is wrong.
+case "only a well-formed base64 string has a count; anything else is a mismatch" {
+	// Well-formed and over the bound: the count refuses it.
+	expect avatarPath(avatarOf("\"AAAAAAAAAAAA\"")) == "RefinementViolation at $"
+	// A stray character, a length that is no multiple of four, the URL-safe alphabet and misplaced
+	// padding have no octet count, so the decoder says what is wrong, however long they are.
+	expect avatarPath(avatarOf("\"!!!!!!!!!!!!\"")) == "StructuralMismatch at $"
 	expect avatarPath(avatarOf("\"YWJjZ\"")) == "StructuralMismatch at $"
+	expect avatarPath(avatarOf("\"ab-_ab-_\"")) == "StructuralMismatch at $"
+	expect avatarPath(avatarOf("\"YW=jYW=j\"")) == "StructuralMismatch at $"
 }
 
 case "an inline Bytes bound counts at the field's own path" {
