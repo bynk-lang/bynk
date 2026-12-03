@@ -5434,7 +5434,10 @@ pub fn unacknowledged_report(moves: &[UnacknowledgedMove]) -> (String, String) {
          increment's `probes:` so its move is reviewed.\n\n| Probe | Committed | Live |\n|---|---|---|\n",
     );
     for m in moves {
-        md.push_str(&format!("| `{}` | {} | {} |\n", m.name, m.committed, m.live));
+        md.push_str(&format!(
+            "| `{}` | {} | {} |\n",
+            m.name, m.committed, m.live
+        ));
     }
     let names = moves
         .iter()
@@ -6538,7 +6541,10 @@ mod tests {
         assert!(out.contains("| `ts_writes` | yes | 851 |"));
         assert!(out.contains("| `ts_any` | yes | 26 |"));
         assert!(moved.is_empty(), "{moved:?}");
-        assert_eq!(unacknowledged_report(&moved), (String::new(), String::new()));
+        assert_eq!(
+            unacknowledged_report(&moved),
+            (String::new(), String::new())
+        );
     }
 
     #[test]

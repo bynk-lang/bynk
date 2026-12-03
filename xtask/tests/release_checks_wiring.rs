@@ -215,10 +215,16 @@ fn a_stale_greenfield_table_fails_the_release_check_unless_a_pending_file_names_
             .map(|n| (*n, if *n == GATED_PROBES[0] { moved } else { "1" }))
             .collect()
     }
-    let current = scratch("gf-ok", &[("design/greenfield-status.md", &table(&rows("1")))]);
+    let current = scratch(
+        "gf-ok",
+        &[("design/greenfield-status.md", &table(&rows("1")))],
+    );
     assert!(greenfield_table_problems(&probes("1"), &current).is_empty());
 
-    let stale = scratch("gf-stale", &[("design/greenfield-status.md", &table(&rows("2")))]);
+    let stale = scratch(
+        "gf-stale",
+        &[("design/greenfield-status.md", &table(&rows("2")))],
+    );
     let problems = greenfield_table_problems(&probes("1"), &stale);
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(
