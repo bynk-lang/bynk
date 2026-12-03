@@ -10,8 +10,9 @@ Your task is in `prompt.md`. Your project is your current working directory, `wo
 
 These are the point of the exercise, so please keep to them exactly.
 
-1. **Work only inside `work/`.** Do not read, list or search any path outside it. In
-   particular, if you can see a source checkout of Bynk, a website copy or a docs
+1. **Work only inside `work/`.** Do not read, list or search any other path, with one
+   exception: the three files you were given next to it (`../brief.md`, `../prompt.md` and
+   `../friction-log.md`, which is your log). In particular, if you can see a source checkout of Bynk, a website copy or a docs
    directory anywhere on this machine, do not open it.
 2. **No network.** Don't use web search, web fetch, `curl`, `wget`, a package manager or
    anything else that reaches the internet. Don't look for Bynk online from memory either.
@@ -29,7 +30,7 @@ These are the point of the exercise, so please keep to them exactly.
 
 1. Do the task in `prompt.md`. Use the project's own checks (`bynk check`, `bynk test`)
    to know whether your work is right, and write tests for what you add.
-2. **Keep a friction log** as you go, in `friction-log.md`, following its template. Write
+2. **Keep a friction log** as you go, in `../friction-log.md`, following its template. Write
    an entry when you get something wrong, when you look something up, and when you
    can't find an answer. Record what you actually did and thought at the time, not a tidy
    story afterwards. A wrong guess you recovered from is exactly what the log is for.

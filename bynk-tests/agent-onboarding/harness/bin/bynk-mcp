@@ -19,6 +19,10 @@ import sys
 import time
 
 
+class ProtocolFailure(Exception):
+    """`bynk mcp` could not be run or gave no answer at all."""
+
+
 def log(line):
     path = os.environ.get("BYNK_HARNESS_LOG")
     if path:
@@ -34,11 +38,16 @@ def exchange(requests):
                    "clientInfo": {"name": "bynk-onboarding-harness", "version": "1"}},
     }
     lines = [init, {"jsonrpc": "2.0", "method": "notifications/initialized"}] + requests
-    proc = subprocess.run(
-        [binary, "mcp", os.getcwd()],
-        input="\n".join(json.dumps(m) for m in lines) + "\n",
-        capture_output=True, text=True, timeout=300,
-    )
+    try:
+        proc = subprocess.run(
+            [binary, "mcp", os.getcwd()],
+            input="\n".join(json.dumps(m) for m in lines) + "\n",
+            capture_output=True, text=True, timeout=300,
+        )
+    except FileNotFoundError:
+        raise ProtocolFailure(f"cannot run {binary!r}: not found")
+    except subprocess.TimeoutExpired:
+        raise ProtocolFailure(f"{binary} mcp did not answer within 300 seconds")
     answers = {}
     for raw in proc.stdout.splitlines():
         try:
@@ -47,6 +56,10 @@ def exchange(requests):
             continue
         if "id" in m:
             answers[m["id"]] = m
+    if not answers:
+        raise ProtocolFailure(
+            f"{binary} mcp exited {proc.returncode} with no answer\n{proc.stderr.strip()}"
+        )
     return answers
 
 
@@ -85,4 +98,8 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except ProtocolFailure as e:
+        print(f"bynk-mcp: {e}", file=sys.stderr)
+        sys.exit(2)

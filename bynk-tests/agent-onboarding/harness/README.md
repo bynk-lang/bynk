@@ -39,8 +39,10 @@ agent with a shell can still run `curl` or read a checkout if it ignores them. S
 
 - Run in a directory outside any checkout, and with no checkout on the machine where you can.
 - Ask for the **Outcome** section's statement of which sources it used.
-- Read the log and `harness.log` for a `curl`, a web fetch or a path outside `work/`.
-  A run that broke the rules is discarded and redone, and the breach is itself a finding.
+- Read the agent's friction log and its transcript for a `curl`, a web fetch or a path outside
+  `work/` (and the brief's three named files). `harness.log` records only `bynk` and `bynk-mcp`
+  calls, so it cannot show those breaches. A run that broke the rules is discarded and redone,
+  and the breach is itself a finding.
 
 ## The counts
 
