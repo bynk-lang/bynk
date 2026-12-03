@@ -7,7 +7,7 @@
 #   install-tool.sh <tool>[@<version>]
 #
 # <version> is exact (0.2.127), a line (0.9 = newest 0.9.x), or absent. Absent means the pin, for a
-# tool CI pins (nextest: tools.toml; wasm-bindgen: the crate's version in Cargo.lock, both through
+# tool CI pins (nextest and cargo-deny: tools.toml; wasm-bindgen: the crate's version in Cargo.lock, both through
 # read-pin.sh, S4.2), and the newest release for one it does not (cargo-audit, cargo-llvm-cov). So a
 # workflow names `nextest` and not its version, and a bump is one edit to tools.toml. A version
 # given here still works; `cargo xtask sync --check` fails a workflow that gives one for a pinned tool.
@@ -24,6 +24,7 @@ if [[ -z "$want" ]]; then
   case "$tool" in
     nextest|cargo-nextest) want="$("$(dirname "$0")/read-pin.sh" nextest)" ;;
     wasm-bindgen|wasm-bindgen-cli) want="$("$(dirname "$0")/read-pin.sh" wasm-bindgen-cli)" ;;
+    cargo-deny) want="$("$(dirname "$0")/read-pin.sh" cargo-deny)" ;;
   esac
 fi
 
@@ -57,6 +58,15 @@ case "$tool" in
       *) die "cargo-audit has no $os build" ;;
     esac
     asset_of() { [[ "$os" == windows ]] && echo "cargo-audit-$target-v$1.zip" || echo "cargo-audit-$target-v$1.tgz"; } ;;
+  cargo-deny)
+    # The tag is the bare version (`0.22.2`); the archive has one top-level directory, which the
+    # find below looks through. Pinned in tools.toml, so the version is always exact.
+    repo=EmbarkStudios/cargo-deny; prefix=""; bins=(cargo-deny)
+    case "$os" in
+      linux) target=x86_64-unknown-linux-musl ;;
+      *) die "cargo-deny has no $os build here (CI runs it on Linux)" ;;
+    esac
+    asset_of() { echo "cargo-deny-$1-$target.tar.gz"; } ;;
   cargo-llvm-cov)
     repo=taiki-e/cargo-llvm-cov; prefix="v"; bins=(cargo-llvm-cov)
     case "$os" in

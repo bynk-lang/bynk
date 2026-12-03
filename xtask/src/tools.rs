@@ -25,16 +25,18 @@ pub const INSTALL_BINARYEN: &str = "scripts/ci/install-binaryen.sh";
 pub const DEPLOY_WORKFLOW: &str = ".github/workflows/deploy-site.yml";
 
 /// The keys of `tools.toml`, and no others.
-pub const KEYS: [&str; 4] = [
+pub const KEYS: [&str; 5] = [
     "binaryen",
     "binaryen-sha256-linux-x64",
+    "cargo-deny",
     "nextest",
     "wrangler-deploy",
 ];
 
-/// The `tool:` names an install step may not give a version for, because `tools.toml` (nextest) or
+/// The `tool:` names an install step may not give a version for, because `tools.toml` (nextest, cargo-deny) or
 /// `Cargo.lock` (wasm-bindgen) owns it.
-const OWNED_TOOLS: [&str; 4] = [
+const OWNED_TOOLS: [&str; 5] = [
+    "cargo-deny",
     "nextest",
     "cargo-nextest",
     "wasm-bindgen",
@@ -131,6 +133,12 @@ pub fn shape_problems(map: &BTreeMap<String, String>) -> Vec<String> {
         "binaryen-sha256-linux-x64",
         &|v| v.len() == 64 && v.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
         "64 lowercase hex digits",
+        &mut out,
+    );
+    shape(
+        "cargo-deny",
+        &|v| numbers(v, 3..=3),
+        "an exact version (`0.22.2`)",
         &mut out,
     );
     shape(
@@ -238,7 +246,14 @@ pub fn drift(root: &Path) -> Result<Vec<String>, String> {
                 && OWNED_TOOLS.contains(&name)
             {
                 out.push(format!(
-                    "{file}:{at} names a version for `{name}`: it is `tools.toml`'s (nextest) or Cargo.lock's (wasm-bindgen), so install it as `tool: {name}`"
+                    "{file}:{at} names a version for `{name}`: it is `tools.toml`'s (nextest, cargo-deny) or Cargo.lock's (wasm-bindgen), so install it as `tool: {name}`"
+                ));
+            }
+            // The container action's toolchain install broke on rust-toolchain.toml (1.98.0): cargo-deny
+            // is installed through install-tool and run on the runner.
+            if line.contains("EmbarkStudios/cargo-deny-action") {
+                out.push(format!(
+                    "{file}:{at} uses EmbarkStudios/cargo-deny-action: install it as `tool: cargo-deny` (pinned in tools.toml) and run `cargo deny` on the runner"
                 ));
             }
             // An exact version (`wrangler@4.112.0`). A floating line such as the registry canary's
@@ -330,7 +345,7 @@ mod tests {
     #[test]
     fn a_key_is_present_known_and_shaped() {
         let good = parse(
-            "nextest = \"0.9\"\nbinaryen = \"120\"\nbinaryen-sha256-linux-x64 = \"ddb097af51d1bdb17300d986b0de7d97422f1933dedb4c9eda3510e0bf4076cc\"\nwrangler-deploy = \"4.112.0\"\n",
+            "nextest = \"0.9\"\nbinaryen = \"120\"\nbinaryen-sha256-linux-x64 = \"ddb097af51d1bdb17300d986b0de7d97422f1933dedb4c9eda3510e0bf4076cc\"\ncargo-deny = \"0.22.2\"\nwrangler-deploy = \"4.112.0\"\n",
         )
         .unwrap();
         assert_eq!(shape_problems(&good), Vec::<String>::new());
@@ -339,9 +354,10 @@ mod tests {
         bad.insert("extra".into(), "1".into());
         bad.insert("binaryen".into(), "v120".into());
         bad.insert("wrangler-deploy".into(), "4".into());
+        bad.insert("cargo-deny".into(), "0.22".into());
         bad.insert("binaryen-sha256-linux-x64".into(), "ABC".into());
         let p = shape_problems(&bad);
-        assert_eq!(p.len(), 5, "{p:?}");
+        assert_eq!(p.len(), 6, "{p:?}");
     }
 
     #[test]

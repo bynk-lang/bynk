@@ -714,11 +714,15 @@ jobs:
       - name: Audit dependencies (cargo audit)
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.all == 'true') }}
         run: cargo audit
+      # Prebuilt binary, pinned in tools.toml, run on the runner with the repository's toolchain: the
+      # container action's run-time toolchain install refused rust-toolchain.toml's 1.98.0 (#4824).
+      - uses: ./.github/actions/install-tool
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.all == 'true') }}
+        with:
+          tool: cargo-deny
       - name: Supply chain (cargo-deny)
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.all == 'true') }}
-        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
-        with:
-          command: check
+        run: cargo deny --manifest-path ./Cargo.toml --all-features --log-level warn check
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.changes.outputs.grammar == 'true' || needs.changes.outputs.runtime == 'true' || needs.changes.outputs.site == 'true' || needs.changes.outputs.npm_audit == 'true' || needs.changes.outputs.all == 'true') }}
         with:
