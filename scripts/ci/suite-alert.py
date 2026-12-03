@@ -67,7 +67,12 @@ def main():
     # The head of main, as the API says it now: a run whose commit is no longer it is superseded.
     ref = due.gh([f"repos/{repo}/git/ref/heads/main"])
     head = ((ref or {}).get("object") or {}).get("sha", "")
-    # The sink is read only for a green record, to know whether there is a failure of ours to clear.
+    # Fail closed: an unreadable head must not read as "superseded" (that says nothing, and a red newest head
+    # would go unreported). A failed job in the push run is the louder, honest answer.
+    if not SHA_RE.match(head or ""):
+        raise RuntimeError("cannot read the head of main")
+    # The sink is read only for a green record, to know whether there is a failure of ours to clear. A failed
+    # read fails the job as well (it raises): it must not skip the clear.
     reports = due.quiet_reports(repo) if env.get("CONCLUSION") == "success" else {}
     result = decide(env, head, reports)
     values = dict(zip(("gate", "state", "url", "note"), result or ("", "", "", "")))

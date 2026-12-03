@@ -87,6 +87,17 @@ impl Fx {
     }
 
     fn run_with(&self, env: &[(&str, &str)]) -> BTreeMap<String, String> {
+        let out = self.command(env);
+        assert!(
+            out.0.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.0.stderr)
+        );
+        out.1
+    }
+
+    /// Runs the script; returns its output and the `$GITHUB_OUTPUT` pairs (empty when it wrote none).
+    fn command(&self, env: &[(&str, &str)]) -> (std::process::Output, BTreeMap<String, String>) {
         let out_file = self.dir.join("github_output");
         let _ = std::fs::remove_file(&out_file);
         let mut c = Command::new("python3");
@@ -103,17 +114,13 @@ impl Fx {
             c.env(k, v);
         }
         let out = c.output().expect("run suite-alert.py");
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        std::fs::read_to_string(&out_file)
+        let pairs = std::fs::read_to_string(&out_file)
             .unwrap_or_default()
             .lines()
             .filter_map(|l| l.split_once('='))
             .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect()
+            .collect();
+        (out, pairs)
     }
 }
 
@@ -211,6 +218,58 @@ fn a_newer_push_just_after_an_alert_clears_it_with_its_own_green_record() {
     fx.issue(&[(BOT, &own_failure(&alert["note"]))]);
     let out = fx.run(B, "success", "");
     assert_eq!(out["state"], "passing", "{out:?}");
+}
+
+/// A run that must fail: nothing is reported, and the job shows red.
+fn fails(fx: &Fx, conclusion: &str, wants: &str) {
+    let (out, pairs) = fx.command(&[("SHA", A), ("CONCLUSION", conclusion), ("LEGS", "x")]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success(),
+        "it must fail, not report nothing: {err}"
+    );
+    assert!(
+        err.contains("::error::suite-alert:") && err.contains(wants),
+        "{err}"
+    );
+    assert!(pairs.is_empty(), "no output on a failed read: {pairs:?}");
+}
+
+#[test]
+fn an_unreadable_head_of_main_fails_the_job_instead_of_reading_as_superseded() {
+    // If the head cannot be read, "not the head" would silence a red newest head. It must fail loudly.
+    let missing = Fx::new("head-missing", A);
+    std::fs::remove_file(
+        missing
+            .dir
+            .join(format!("{}.json", slug("repos/o/r/git/ref/heads/main"))),
+    )
+    .unwrap();
+    fails(&missing, "failure", "");
+    let no_sha = Fx::new("head-no-sha", A);
+    no_sha.put("repos/o/r/git/ref/heads/main", r#"{"object":{}}"#);
+    fails(&no_sha, "failure", "cannot read the head of main");
+    let junk = Fx::new("head-junk", A);
+    junk.put(
+        "repos/o/r/git/ref/heads/main",
+        r#"{"object":{"sha":"not-a-sha"}}"#,
+    );
+    fails(&junk, "failure", "cannot read the head of main");
+}
+
+#[test]
+fn an_unreadable_sink_fails_a_green_record_instead_of_skipping_the_clear() {
+    let fx = Fx::new("sink-missing", A);
+    std::fs::remove_file(fx.dir.join(format!("{}.json", slug(SINK)))).unwrap();
+    fails(&fx, "success", "");
+    // A red record never reads the sink, so an unreadable sink does not stop an alert.
+    let (out, pairs) = fx.command(&[("SHA", A), ("CONCLUSION", "failure"), ("LEGS", "x")]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(pairs["state"], "failing");
 }
 
 #[test]
