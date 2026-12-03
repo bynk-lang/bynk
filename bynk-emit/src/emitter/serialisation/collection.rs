@@ -145,10 +145,11 @@ pub(super) fn count_check_stmts(
     target: &CountTarget<'_>,
     array_known: bool,
 ) -> Vec<TsStmt> {
-    let (noun, object_form) = match shape {
-        TypeRef::List(..) | TypeRef::Set(..) => ("elements", false),
-        TypeRef::Map(key, _, ..) => ("entries", is_string_key_ref(key, types)),
-        _ => unreachable!("a refined collection's base is a List, Map or Set"),
+    // A `List` or `Set` is an array; a `Map` has entries, and an object form for a `String` key.
+    let (noun, object_form) = if let TypeRef::Map(key, ..) = shape {
+        ("entries", is_string_key_ref(key, types))
+    } else {
+        ("elements", false)
     };
     let checks_over = |count: TsExpr| -> Vec<TsStmt> {
         preds

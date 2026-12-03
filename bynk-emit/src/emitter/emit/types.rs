@@ -434,10 +434,12 @@ pub(in crate::emitter) fn collection_count_of(
     receiver: bynk_ts::TsExpr,
 ) -> (bynk_ts::TsExpr, &'static str) {
     use bynk_syntax::ast::TypeRef;
-    let (property, noun) = match shape {
-        TypeRef::List(..) => ("length", "elements"),
-        TypeRef::Set(..) => ("size", "elements"),
-        _ => ("size", "entries"),
+    let (property, noun) = if matches!(shape, TypeRef::List(..)) {
+        ("length", "elements")
+    } else if matches!(shape, TypeRef::Set(..)) {
+        ("size", "elements")
+    } else {
+        ("size", "entries")
     };
     (
         bynk_ts::TsExpr::Member {
