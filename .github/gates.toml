@@ -86,7 +86,7 @@ cadence = "per-merge"
 blocking = false
 alerts = "ci-health"
 workflow = ".github/workflows/ci.yml"
-jobs = ["suite-record"]
+jobs = ["suite-record", "suite-alert", "suite-alert-report"]
 
 # The dependency and advisory audit (cargo audit, cargo-deny, npm), started by `due.yml` (S3.2).
 [gate."audit"]
