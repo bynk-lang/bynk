@@ -137,19 +137,93 @@ fn a_collection_bound_that_changes_warns_and_bumps_the_version_as_a_strings_does
     assert_eq!(p.version(), "4", "{}", p.lock());
 }
 
+/// The `refinement` the lock records at the position `path` of the agent's *current* stored state
+/// (the lock lists each version's shape in order, the newest last), `None` when the position
+/// records none (or does not exist).
+fn refinement_at(lock: &str, path: &str) -> Option<String> {
+    let header = format!("path = \"{path}\"");
+    let at = lock.rfind(&header)?;
+    let block = &lock[at..];
+    let end = block.find("\n[[").unwrap_or(block.len());
+    block[..end]
+        .lines()
+        .find_map(|l| l.strip_prefix("refinement = "))
+        .map(|r| r.trim_matches('"').to_string())
+}
+
 #[test]
 fn a_bound_is_read_where_it_sits_and_leaves_the_other_fields_alone() {
     let p = Project::new("positions");
     p.build_ok(&cart("MaxLength(10)", "MaxLength(8)"));
+    let before = p.lock();
     // Only the collection's bound moves: the string beside it is not reported.
     let warnings = p.build_ok(&cart("MaxLength(5)", "MaxLength(8)"));
     assert!(warnings.contains("Cart.tagged"), "{warnings}");
     assert!(!warnings.contains("Cart.named"), "{warnings}");
-    // The lock records the bound at the collection's own position.
-    let lock = p.lock();
+    // The lock records the new bound at the collection's own positions, in the map and in the
+    // record, and the string's positions are untouched.
+    let after = p.lock();
+    for path in ["tagged#1", "prefs.labels"] {
+        assert_eq!(
+            refinement_at(&after, path).as_deref(),
+            Some("List where MaxLength(5)"),
+            "{path}:\n{after}"
+        );
+    }
+    for path in ["named#1", "prefs.nick"] {
+        assert_eq!(
+            refinement_at(&after, path),
+            refinement_at(&before, path),
+            "{path} must not change"
+        );
+        assert_eq!(
+            refinement_at(&after, path).as_deref(),
+            Some("String where MaxLength(8)"),
+            "{path}:\n{after}"
+        );
+    }
+}
+
+/// A field whose type is a named collection and that carries a bound of its own: the decoder
+/// enforces both, so the stored position records both and either one moving is a change.
+#[test]
+fn a_field_bound_beside_its_named_collections_bound_is_recorded_and_read() {
+    let p = Project::new("named-and-inline");
+    let source = |field_bound: &str| {
+        let b = if field_bound.is_empty() {
+            String::new()
+        } else {
+            format!(" where {field_bound}")
+        };
+        format!(
+            "context shop\n\ntype Tags = List[String] where MaxLength(10)\n\ntype Prefs = {{ tags: Tags{b} }}\n\nagent Cart {{\n  key id: String\n\n  store prefs: Map[String, Prefs]\n\n  on call ping() -> Effect[Int] {{\n    1\n  }}\n}}\n"
+        )
+    };
+    p.build_ok(&source("MinLength(1)"));
+    assert_eq!(
+        refinement_at(&p.lock(), "prefs#1.tags").as_deref(),
+        Some("List where MaxLength(10), MinLength(1)"),
+        "{}",
+        p.lock()
+    );
+    assert_eq!(p.version(), "1");
+    // Only the field's own bound changes: a change, recorded, bumping the version.
+    let tightened = p.build_ok(&source("MinLength(2)"));
     assert!(
-        lock.contains("refinement = \"List where MaxLength(5)\""),
-        "{lock}"
+        tightened.contains("bynk.agent.refinement_changed"),
+        "{tightened}"
+    );
+    assert_eq!(p.version(), "2", "{}", p.lock());
+    // And removing it is one too.
+    let removed = p.build_ok(&source(""));
+    assert!(
+        removed.contains("bynk.agent.refinement_changed"),
+        "{removed}"
+    );
+    assert_eq!(p.version(), "3", "{}", p.lock());
+    assert_eq!(
+        refinement_at(&p.lock(), "prefs#1.tags").as_deref(),
+        Some("List where MaxLength(10)")
     );
 }
 

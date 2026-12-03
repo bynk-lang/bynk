@@ -501,10 +501,23 @@ fn paths_in(
                     sum_paths(name, &variants, path, default, types, seen, out);
                 }
                 // #3806: a refined collection is the collection it names on disk, its bound on
-                // that node (as a record field's inline refinement is).
+                // that node (as a record field's inline refinement is). A field of this type may
+                // carry a bound of its own (`lines: Lines where MinLength(1)`); the decoder enforces
+                // both, so the node records both, as one sorted set.
                 TypeBody::RefinedCollection {
                     shape, refinement, ..
-                } => paths_in(shape, path, default, refinement.as_ref(), types, seen, out),
+                } => {
+                    let merged = match (refinement, inline) {
+                        (Some(own), Some(field)) => {
+                            let mut both = own.clone();
+                            both.predicates.extend(field.predicates.iter().cloned());
+                            Some(both)
+                        }
+                        (Some(r), None) | (None, Some(r)) => Some(r.clone()),
+                        (None, None) => None,
+                    };
+                    paths_in(shape, path, default, merged.as_ref(), types, seen, out)
+                }
                 // A refined or opaque type is its base on disk.
                 TypeBody::Refined { .. } | TypeBody::Opaque { .. } => leaf(out),
             }
