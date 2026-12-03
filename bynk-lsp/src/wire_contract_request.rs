@@ -818,6 +818,45 @@ mod tests {
         assert_eq!(params.position.character, 7);
     }
 
+    /// #3806, slice 6: the contract a client (the extension's "Show Wire Contract" view) reads
+    /// carries a collection field's bound, in declaration order; a field with no bound, and one whose
+    /// bound is a scalar's, report exactly what they did before, with no `predicates` key at all.
+    #[test]
+    fn a_field_reports_its_collection_bound_and_a_scalar_field_does_not() {
+        use bynk_check::wire::{BaseGuard, Expected, JsonKind, WireField, WireRef};
+        use bynk_syntax::ast::{BaseType, TypeRef};
+        let span = bynk_syntax::span::Span::default();
+        let int = || WireRef::Base {
+            base: BaseType::Int,
+            json: JsonKind::Number,
+            guards: vec![BaseGuard::Integral],
+            expected: Expected::Json(JsonKind::Number),
+        };
+        let field =
+            |name: &str, predicates: Vec<PredKind>, collection: Option<TypeRef>| WireField {
+                name: name.into(),
+                key: name.into(),
+                shape: int(),
+                path_segment: name.into(),
+                default: None,
+                predicates,
+                collection,
+                renamed_from: Vec::new(),
+            };
+        let list = TypeRef::List(Box::new(TypeRef::Base(BaseType::Int, span)), span);
+        let bounded = wc_field(&field(
+            "items",
+            vec![PredKind::NonEmpty, PredKind::MaxLength(3)],
+            Some(list),
+        ));
+        assert_eq!(bounded.predicates, ["NonEmpty", "MaxLength(3)"]);
+        // A scalar's inline bound is not reported here, as before.
+        let scalar = wc_field(&field("id", vec![PredKind::MaxLength(8)], None));
+        assert!(scalar.predicates.is_empty());
+        let json = serde_json::to_value(&scalar).unwrap();
+        assert!(json.get("predicates").is_none(), "{json}");
+    }
+
     #[test]
     fn pred_kind_str_renders_predicate_arguments_not_just_the_bare_name() {
         assert_eq!(pred_kind_str(&PredKind::NonEmpty), "NonEmpty");

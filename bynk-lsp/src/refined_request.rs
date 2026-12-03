@@ -311,9 +311,16 @@ fn collection_model(
     if refinement.predicates.is_empty() {
         return None;
     }
+    let unit = if base == "Map" { "entries" } else { "elements" };
     let clauses = bynk_syntax::ast::in_check_order(&refinement.predicates, |p| &p.kind)
         .into_iter()
-        .map(|p| clause(&p.kind))
+        .map(|p| {
+            // A collection counts its elements or entries, not a string's characters.
+            let mut c = clause(&p.kind);
+            c.description = bynk_ide::length_bound::describe_length_predicate(&p.kind, unit)
+                .unwrap_or(c.description);
+            c
+        })
         .collect();
     Some(RefinedModel {
         name: decl.name.name.clone(),
@@ -418,6 +425,14 @@ fn clause(kind: &PredKind) -> Clause {
             .replace("__bynkCodePointLength(value)", "Array.from(value).length")
             .replace("__bynkRegExp(", "new globalThis.RegExp("),
         message,
+    }
+}
+
+impl RefinedModel {
+    /// Whether the explorer can draw example values for this type: only an `Int`, `Float` or `String`
+    /// (#3806: a collection or a `Bytes` offers none, so the hover offers no **Try values…** link).
+    pub fn explorable(&self) -> bool {
+        matches!(self.base, "Int" | "Float" | "String")
     }
 }
 

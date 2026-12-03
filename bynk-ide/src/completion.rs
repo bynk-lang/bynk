@@ -413,6 +413,10 @@ fn complete_base(
     // arbitrary `Bool` expression, not the predicate catalogue — that case
     // falls through to expression-position candidates below.
     if after_clause_keyword(line_prefix, "where") && !is_for_all_where(line_prefix) {
+        // #3806, slice 6: after a `List`, `Set`, `Map` or `Bytes` only the length predicates apply.
+        if let Some(unit) = length_only_base(line_prefix) {
+            return length_predicate_candidates(unit);
+        }
         return predicate_name_candidates();
     }
     // 4i. #2842: `expect <value> <cursor>` — the snapshot claim.
@@ -2625,6 +2629,44 @@ fn predicate_name_candidates() -> Vec<Completion> {
         )
     })
     .collect()
+}
+
+/// #3806, slice 6: the unit a length predicate counts when the `where` on this line follows a
+/// `List`, `Set`, `Map` or `Bytes` (a declaration's base, `type X = List[T] where`, or a record
+/// field's type, `xs: List[T] where`, either possibly `opaque`), and `None` for any other base,
+/// which keeps the whole vocabulary. A `Bytes` counts octets, a `Map` entries, the rest elements.
+fn length_only_base(line_prefix: &str) -> Option<&'static str> {
+    let head = line_prefix[..line_prefix.rfind("where")?].trim_end();
+    // The type as written: after the last `=` (a declaration) or `:` (a field).
+    let ty = head.rsplit(['=', ':']).next()?.trim();
+    let ty = ty.strip_prefix("opaque ").unwrap_or(ty).trim_start();
+    if ty == "Bytes" {
+        return Some("octets");
+    }
+    if !ty.ends_with(']') {
+        return None;
+    }
+    if ty.starts_with("List[") || ty.starts_with("Set[") {
+        Some("elements")
+    } else if ty.starts_with("Map[") {
+        Some("entries")
+    } else {
+        None
+    }
+}
+
+/// #3806, slice 6: the four length predicates, saying what they count.
+fn length_predicate_candidates(unit: &str) -> Vec<Completion> {
+    ["NonEmpty", "MinLength", "MaxLength", "Length"]
+        .into_iter()
+        .map(|k| {
+            Completion::item(
+                k,
+                CompletionKind::Keyword,
+                Some(format!("length predicate, counts {unit}")),
+            )
+        })
+        .collect()
 }
 
 /// The project's `actor` names, offerable after `by`.
@@ -6218,6 +6260,47 @@ fn Box.size(self) -> Int { 1 }
         let got = labels("      _ where ", "context a.b\n");
         assert!(got.contains(&"Matches".to_string()), "{got:?}");
         assert!(got.contains(&"NonEmpty".to_string()));
+    }
+
+    /// #3806, slice 6: after a collection or `Bytes` base only the length predicates are offered,
+    /// saying what they count; every other base keeps the whole vocabulary.
+    #[test]
+    fn where_after_a_collection_or_bytes_offers_only_the_length_predicates() {
+        let length = ["Length", "MaxLength", "MinLength", "NonEmpty"];
+        for (line, unit) in [
+            ("type Lines = List[Line] where ", "elements"),
+            ("type Tags = Set[String] where ", "elements"),
+            ("type Attrs = Map[String, Int] where ", "entries"),
+            ("type Avatar = Bytes where ", "octets"),
+            ("type Key = opaque Bytes where ", "octets"),
+            ("  lines: List[Line] where ", "elements"),
+            ("  blob: Bytes where ", "octets"),
+            ("type Grid = List[List[Int]] where ", "elements"),
+            ("type Lines = List[Line] where Non", "elements"),
+        ] {
+            let got = complete(line, "context a.b\n", None);
+            let mut labels: Vec<&str> = got.iter().map(|c| c.label.as_str()).collect();
+            labels.sort();
+            assert_eq!(labels, length, "{line}: {labels:?}");
+            assert!(
+                got.iter()
+                    .all(|c| c.detail.as_deref()
+                        == Some(&format!("length predicate, counts {unit}"))),
+                "{line}: {:?}",
+                got.iter().map(|c| c.detail.clone()).collect::<Vec<_>>()
+            );
+        }
+        // Another base, an `Option` of a collection, and a plain `String` keep the whole list.
+        for line in [
+            "type Code = Int where ",
+            "type Name = String where ",
+            "  maybe: Option[List[Int]] where ",
+            "      _ where ",
+        ] {
+            let got = labels(line, "context a.b\n");
+            assert!(got.contains(&"InRange".to_string()), "{line}: {got:?}");
+            assert!(got.contains(&"Matches".to_string()), "{line}: {got:?}");
+        }
     }
 
     #[test]

@@ -81,6 +81,7 @@ pub mod first_party_docs;
 pub mod header_completion;
 pub mod hover;
 pub mod index_queries;
+pub mod length_bound;
 pub mod locals_nav;
 pub mod packages;
 mod plain_shape;
