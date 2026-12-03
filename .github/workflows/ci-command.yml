@@ -32,9 +32,9 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      pull-requests: read
       actions: read
       issues: write
+      pull-requests: write # a reply on a pull request; the issues endpoint may need this rather than issues: write
     outputs:
       ok: ${{ steps.check.outputs.ok }}
       pr: ${{ steps.check.outputs.pr }}
@@ -63,6 +63,7 @@ jobs:
       contents: read
       actions: write
       issues: write
+      pull-requests: write # a reply on a pull request, as in `check`
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

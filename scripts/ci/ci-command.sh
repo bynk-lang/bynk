@@ -39,10 +39,24 @@ deny() {
   exit 0
 }
 reply() {
-  gh api "repos/$REPO/issues/$ISSUE_NUMBER/comments" -f body="$1
+  gh_get "reply on the pull request" api "repos/$REPO/issues/$ISSUE_NUMBER/comments" -f body="$1
 $FOOTER" >/dev/null
 }
 FOOTER="<sub>Started by \`/ci\` (scripts/ci/ci-command.sh). Only repository writers can use it.</sub>"
+
+# Every GitHub call names itself when it fails, so a refused token (HTTP 403) says WHICH call it was, in the
+# job log and as an annotation, instead of one anonymous error. gh's own message goes to stderr as before; the
+# call still fails CLOSED: nothing is started.
+#   gh_get STEP gh-args...   prints the call's output, or fails the job
+gh_get() {
+  local step=$1 out
+  shift
+  out=$(gh "$@") || {
+    echo "::error::ci-command: $step failed" >&2 # stderr: stdout is the caller's `$(...)`
+    exit 1
+  }
+  printf '%s' "$out"
+}
 
 case "$mode" in
 check)
@@ -52,7 +66,7 @@ check)
   [[ "$ACTOR" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,38})$ ]] || deny "the commenter's login is not a valid login"
 
   # The comment as it is NOW, not as the payload said. A failed read exits non-zero (fail closed).
-  comment=$(gh api "repos/$REPO/issues/comments/$COMMENT_ID")
+  comment=$(gh_get "read the comment" api "repos/$REPO/issues/comments/$COMMENT_ID")
   body=$(jq -r '.body // ""' <<<"$comment")
   trimmed=$(printf '%s' "$body" | jq -Rrs 'gsub("\\r";"") | gsub("^\\s+|\\s+$";"")')
   [ "$trimmed" = "/ci" ] || deny "the comment is not exactly /ci"
@@ -65,14 +79,14 @@ check)
 
   # Who may. Fail closed: an error from the API, a role that is not one of the three, and an unknown user
   # all deny. No reply: nothing is said to someone who may not.
-  perm=$(gh api "repos/$REPO/collaborators/$ACTOR/permission")
+  perm=$(gh_get "read the commenter's repository permission" api "repos/$REPO/collaborators/$ACTOR/permission")
   role=$(jq -r '.role_name // ""' <<<"$perm")
   case "$role" in
   admin | maintain | write) ;;
   *) deny "the commenter does not hold a write role (it holds '${role:-none}')" ;;
   esac
 
-  pr=$(gh api "repos/$REPO/pulls/$ISSUE_NUMBER")
+  pr=$(gh_get "read the pull request" api "repos/$REPO/pulls/$ISSUE_NUMBER")
   [ "$(jq -r .state <<<"$pr")" = "open" ] || { reply "\`/ci\`: this pull request is not open."; deny "the pull request is not open"; }
   if [ "$(jq -r '.head.repo.full_name // ""' <<<"$pr")" != "$REPO" ]; then
     reply "\`/ci\` works for pull requests from this repository only: a fork's head is not a branch here, so a run cannot be started on it. Push a commit to the fork's branch to start CI."
@@ -89,7 +103,7 @@ check)
   # A dispatched run that FAILED or was cancelled does not count: it may be one the guard refused (the branch
   # moved between `check` and `dispatch`), and re-running it replays the old `sha` and fails again, which
   # would leave a pull request with no way out but the empty commit this command exists to avoid.
-  runs=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$sha&per_page=100" \
+  runs=$(gh_get "list the head's ci.yml runs" api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$sha&per_page=100" \
     --jq '[.workflow_runs[] | select(((.event == "workflow_dispatch") and (.conclusion == "failure" or .conclusion == "cancelled")) | not)] | length')
   [[ "$runs" =~ ^[0-9]+$ ]] || deny "cannot tell whether the head already has a run"
   if [ "$runs" != "0" ]; then
@@ -113,6 +127,7 @@ dispatch)
   # The dispatched run executes the BRANCH's ci.yml, not main's. A branch cut before `workflow_dispatch`
   # existed in ci.yml answers 422: say so on the pull request rather than failing where nobody looks.
   if ! gh workflow run ci.yml --repo "$REPO" --ref "$REF" -f "pr=$PR" -f "sha=$SHA"; then
+    echo "::error::ci-command: start ci.yml failed"
     reply "\`/ci\`: could not start \`ci.yml\` on \`$REF\`. If the branch predates \`/ci\`, its \`ci.yml\` has no \`workflow_dispatch\` trigger: merge \`main\` into it or push a commit."
     echo "::error::ci-command: workflow dispatch failed"
     exit 1

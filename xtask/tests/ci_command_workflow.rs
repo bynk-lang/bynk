@@ -191,3 +191,21 @@ fn due_sweep_job_is_report_only_and_never_runs_for_a_pull_request() {
         assert!(!l.contains("${{"), "a `run:` interpolates: {l}");
     }
 }
+
+#[test]
+fn command_workflow_jobs_that_reply_can_write_comments_on_a_pull_request() {
+    // Both jobs reply on the pull request through the issues endpoint. The first live run (#4954) was
+    // refused with HTTP 403 (S3.3, #4944); which call it was is unproven, so the jobs hold both scopes a
+    // comment could need until a named failure says otherwise.
+    let text = read(".github/workflows/ci-command.yml");
+    let code = code_lines(&text).join("\n");
+    for job in ["check", "dispatch"] {
+        let block = code
+            .split(&format!("\n  {job}:"))
+            .nth(1)
+            .unwrap_or_else(|| panic!("a {job} job"));
+        let block = block.split("\n    steps:").next().unwrap();
+        assert!(block.contains("issues: write"), "{job}");
+        assert!(block.contains("pull-requests: write"), "{job}");
+    }
+}

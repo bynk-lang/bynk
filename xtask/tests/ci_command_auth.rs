@@ -63,6 +63,8 @@ struct Outcome {
     success: bool,
     output: String,
     calls: String,
+    /// What the script printed (stdout and stderr): the job log.
+    log: String,
     dir: PathBuf,
 }
 
@@ -162,7 +164,7 @@ case "$2" in
   repos/o/r/collaborators/*/permission) f=perm ;;
   repos/o/r/pulls/*) f=pr ;;
   repos/o/r/actions/workflows/ci.yml/runs*) f=runs ;;
-  repos/o/r/issues/*/comments) printf 'comment %s\n' "$*" >> "$STUB_DIR/calls.log"; exit 0 ;;
+  repos/o/r/issues/*/comments) [ -e "$STUB_DIR/err_reply" ] && { echo "boom" >&2; exit 1; }; printf 'comment %s\n' "$*" >> "$STUB_DIR/calls.log"; exit 0 ;;
   *) echo "unexpected: $*" >&2; exit 9 ;;
 esac
 [ -e "$STUB_DIR/err_$f" ] && { echo "boom" >&2; exit 1; }
@@ -197,6 +199,11 @@ fn exec(dir: PathBuf, args: &[&str], envs: &[(&str, &str)]) -> Outcome {
         success: out.status.success(),
         output: std::fs::read_to_string(&output).unwrap(),
         calls: std::fs::read_to_string(dir.join("calls.log")).unwrap_or_default(),
+        log: format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ),
         dir,
     }
 }
@@ -344,7 +351,38 @@ fn an_api_error_fails_closed() {
         };
         assert!(!o.success, "{e}: an API error must fail the job");
         assert!(!approved(&o), "{e}: must not approve");
+        // A refused token must say WHICH call it was, as an annotation, so the next 403 is unambiguous.
+        let named = match e {
+            "comment" => "read the comment",
+            "perm" => "read the commenter's repository permission",
+            "pr" => "read the pull request",
+            _ => "list the head's ci.yml runs",
+        };
+        assert!(
+            o.log
+                .contains(&format!("::error::ci-command: {named} failed")),
+            "{e}: the failing call is named: {}",
+            o.log
+        );
     }
+}
+
+#[test]
+fn a_failed_reply_names_itself_and_fails_closed() {
+    // A fork gets a reply; the reply call is refused (as a token without the right scope would be).
+    let mut c = Case::ok();
+    c.head_repo = Some("fork/r".into());
+    c.errors = vec!["reply"];
+    let Some(o) = check("replyerr", &c) else {
+        return;
+    };
+    assert!(!o.success && !approved(&o), "{}", o.log);
+    assert!(
+        o.log
+            .contains("::error::ci-command: reply on the pull request failed"),
+        "{}",
+        o.log
+    );
 }
 
 #[test]
