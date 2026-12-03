@@ -5275,9 +5275,13 @@ impl LanguageServer for Backend {
                 placeholder: name,
             }));
         }
-        // Refuse (None) for anything the index does not cover — locals,
-        // methods, record fields, capability ops, unit names — rather than
-        // falling through to a partial or name-matched rename.
+        // Refuse (None) for anything the index does not cover rather than falling through to a
+        // partial or name-matched rename: a local binding (a `let`, a parameter, a pattern
+        // binding) and a name with no declaration the project owns. Whatever the index does cover
+        // is accepted, and `plan_rename` agrees: types, fns, methods, record fields, capability
+        // operations, capabilities, services, agents, providers and unit (context or commons)
+        // names, each renamed with every use. (#4970; pinned by
+        // `prepare_rename_accepts_members_and_units_and_refuses_locals`.)
         let Some((analysis, rel, offset)) = self.index_position(&uri, pos).await else {
             return Ok(None);
         };
@@ -5978,7 +5982,14 @@ macro_rules! custom_requests {
         /// request — the only feature-detection surface a client has, since
         /// `ServerCapabilities` has no field for a custom request.
         fn custom_request_capabilities() -> serde_json::Value {
-            serde_json::json!({ $($flag: true,)* })
+            let mut flags = serde_json::json!({ $($flag: true,)* });
+            // #4967: the language-feature flags ride in the same block.
+            if let Some(map) = flags.as_object_mut() {
+                for feature in LANGUAGE_FEATURE_FLAGS {
+                    map.insert((*feature).to_string(), serde_json::Value::Bool(true));
+                }
+            }
+            flags
         }
 
         /// Register every custom request on the service builder (they have no
@@ -5990,6 +6001,19 @@ macro_rules! custom_requests {
         }
     };
 }
+
+/// #4967: the `experimental` flags that say what the language the server checks can say, as opposed
+/// to a request it answers. A client that writes a construct only an up-to-date server parses (the
+/// extension's contract-aware rename writes `name: T replaces old`) detects it here, rather than by
+/// comparing `serverInfo.version`, which for a server the user supplies is the `bynk-lsp` crate's
+/// version and need not match the compiler's.
+///
+/// `fieldReplaces` is `name: T replaces old` (v0.791.0) on a record field and on a `store` field. It is
+/// one flag for every later extension of `replaces` (a nested record in a stored value, a `Map` or
+/// `Set` store field, a `Cache`, a `Log` or an indexed `Map` store field, a record an event carries:
+/// v0.793.0 to v0.813.0), because the flag first appears in a server that has all of them, so no server
+/// that advertises it supports only some. A flag per extension could never tell two such servers apart.
+const LANGUAGE_FEATURE_FLAGS: &[&str] = &["fieldReplaces"];
 
 custom_requests! {
     "sequenceModel" => "bynk/sequenceModel", Backend::sequence_model;
@@ -9004,6 +9028,49 @@ mod tests {
         );
     }
 
+    /// #4970: what `prepareRename` accepts and refuses, pinned, since the extension's rename design
+    /// relies on it: a method, a record field, a capability operation, a unit's name and the
+    /// declarations of every other indexed kind are accepted; a local binding is refused.
+    #[tokio::test]
+    async fn prepare_rename_accepts_members_and_units_and_refuses_locals() {
+        let src = "commons demo.a\n\ntype Order = { total: Int }\n\nfn Order.double(self) -> Int {\n  self.total * 2\n}\n\nfn use(o: Order) -> Int {\n  let n = o.double()\n  n\n}\n";
+        let s = scratch_project(
+            "prepare_rename_scope",
+            &[
+                ("bynk.toml", "[project]\nname=\"demo\"\n"),
+                ("src/demo/a.bynk", src),
+            ],
+        );
+        let backend = backend_at(&s.0).await;
+        let uri = file_uri(&s.0, "src/demo/a.bynk");
+        backend.run_round().await;
+        let prepare = |needle: &'static str| {
+            let backend = &backend;
+            let uri = uri.clone();
+            async move {
+                let pos = crate::position::offset_to_position(src, src.find(needle).unwrap() + 1);
+                backend
+                    .prepare_rename(TextDocumentPositionParams {
+                        text_document: TextDocumentIdentifier { uri },
+                        position: pos,
+                    })
+                    .await
+                    .unwrap()
+                    .map(|r| match r {
+                        PrepareRenameResponse::RangeWithPlaceholder { placeholder, .. } => {
+                            placeholder
+                        }
+                        other => panic!("expected a placeholder, got {other:?}"),
+                    })
+            }
+        };
+        for needle in ["Order = {", "total: Int", "double(self)", "demo.a", "use(o"] {
+            assert!(prepare(needle).await.is_some(), "{needle} is renameable");
+        }
+        // A local binding is refused, not renamed as a name match.
+        assert_eq!(prepare("n = o").await, None);
+    }
+
     /// #3941: the variable name in an `env(NAME)` constant renames with every
     /// constant that reads it and every `bynk.toml` table that sets it; a name
     /// already in use is refused.
@@ -10682,6 +10749,40 @@ mod tests {
                 .is_none()
         );
         assert!(backend.explain(ask("nonsense")).await.unwrap().is_none());
+    }
+
+    /// #4967: `experimental.fieldReplaces` tells a client the server parses `name: T replaces old`,
+    /// so it need not compare `serverInfo.version`. It is a language-feature flag, not a request: no
+    /// `bynk/…` method answers to it, and no request flag is shadowed by one.
+    #[test]
+    fn field_replaces_is_advertised_as_a_language_feature_flag() {
+        let caps = server_capabilities();
+        let experimental = caps.experimental.expect("experimental advertised");
+        assert_eq!(
+            experimental.get("fieldReplaces"),
+            Some(&serde_json::json!(true))
+        );
+        // Every request flag is still there beside it.
+        for request in [
+            "sequenceModel",
+            "wireContract",
+            "explain",
+            "refinedTypeModel",
+        ] {
+            assert_eq!(experimental.get(request), Some(&serde_json::json!(true)));
+        }
+        // A feature flag never has the name of a request's.
+        let requests = custom_request_capabilities();
+        let requests = requests.as_object().expect("an object");
+        let mut seen = std::collections::HashSet::new();
+        for feature in LANGUAGE_FEATURE_FLAGS {
+            assert!(seen.insert(*feature), "{feature} is listed twice");
+        }
+        assert!(
+            requests.len() > LANGUAGE_FEATURE_FLAGS.len(),
+            "the block carries the requests too"
+        );
+        assert!(requests.values().all(|v| v == &serde_json::json!(true)));
     }
 
     /// #2470: `bynk/refinedTypeModel` is advertised under `experimental`.
