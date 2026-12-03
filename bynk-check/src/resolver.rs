@@ -5184,7 +5184,9 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                 let is_of_constructor = method.name == "of"
                     && matches!(
                         decl.body,
-                        TypeBody::Refined { .. } | TypeBody::Opaque { .. }
+                        TypeBody::Refined { .. }
+                            | TypeBody::RefinedCollection { .. }
+                            | TypeBody::Opaque { .. }
                     );
                 let is_unsafe_constructor =
                     method.name == "unsafe" && matches!(decl.body, TypeBody::Opaque { .. });
