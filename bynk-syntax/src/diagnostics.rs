@@ -965,6 +965,11 @@ pub const EXPLANATIONS: &[Explain] = &[
                 asset style = \"assets/board.css\"        // ✓ once assets/board.css exists",
     },
     Explain {
+        code: "bynk.asset.needs_project",
+        blurb: "An `asset` is a file served beside a Worker, read from the project's `assets/` folder. A single file built on its own (`bynk compile page.bynk`) emits one module and no Worker, and has no project root to find `assets/` under, so building one that declares an asset is refused. Checking the file (`bynk check page.bynk`) accepts it, so the refusal appears only at the build. Build the project instead, with the file in its `assets/` folder.",
+        example: "asset style = \"assets/board.css\"   // ✗ built from a single file: `bynk compile page.bynk`\n\nasset style = \"assets/board.css\"   // ✓ built in a project, the file in its `assets/`",
+    },
+    Explain {
         code: "bynk.asset.outside_assets_dir",
         blurb: "An asset is served to anyone who asks, without the Worker running, so it may come \
                 only from the project's `assets/` folder. If any path were allowed, a declaration \
@@ -2027,6 +2032,11 @@ fn wait() -> Duration { 5.hours }     // ✓",
                 exists but cannot be read is `bynk.embed.unreadable_file`.",
         example: "embed shell = \"embeds/page.html\"        // ✗ no such file in the project\n\
                 embed shell = \"embeds/page.html\"        // ✓ once embeds/page.html exists",
+    },
+    Explain {
+        code: "bynk.embed.needs_project",
+        blurb: "An `embed` (and a `template`, which reads its HTML the same way) reads a file from the project's `embeds/` folder and compiles its text into the program. A single file built on its own (`bynk compile page.bynk`) has no project root to find `embeds/` under, so building one that declares an embed is refused. Checking the file accepts it, so the refusal appears only at the build. Build the project instead, with the file in its `embeds/` folder.",
+        example: "embed shell = \"embeds/page.html\"   // ✗ built from a single file: `bynk compile page.bynk`\n\nembed shell = \"embeds/page.html\"   // ✓ built in a project, the file in its `embeds/`",
     },
     Explain {
         code: "bynk.embed.outside_context_or_commons",
@@ -4053,6 +4063,11 @@ agent Cart {
         example: "fn double(n: Int) -> {                    // ✗ no return type after `->`\n    n * 2\n}\n\nfn double(n: Int) -> Int {                // ✓\n    n * 2\n}",
     },
     Explain {
+        code: "bynk.parse.expected_unit_header",
+        blurb: "Every `.bynk` file begins with one declaration that says what kind of unit it is: `commons`, `context` or `suite` (an adapter starts `adapter`, and the compiler reads it in a project). A file that starts with anything else, a function or a type, say, has no unit to belong to, so the parser stops at its first token. Put the unit's header first.",
+        example: "fn double(n: Int) -> Int {   // ✗ no unit header before it\n  n * 2\n}\n\ncommons shop.math   // ✓\n\nfn double(n: Int) -> Int {\n  n * 2\n}",
+    },
+    Explain {
         code: "bynk.parse.expected_visibility",
         blurb: "An `exports` clause says how consumers may use what it lists, so it needs a visibility: `exports opaque { … }` keeps a type's shape private to its context, `exports transparent { … }` shows it, and `exports capability { … }` offers a capability. A bare `exports { … }` is refused: the choice decides what other units can rely on, so it is written out. Pick one.",
         example: "exports { P }                           // ✗ no visibility\n\nexports transparent { P }               // ✓",
@@ -4441,9 +4456,24 @@ agent Cart {
         example: "agent Counter {\n    key id: String\n    store n: Cell[Int]\n\n    on call get() -> Effect[Int] { … }\n\n    transition up:                        // ✗ after a handler\n        new.n >= old.n\n}\n\nagent Counter {\n    key id: String\n    store n: Cell[Int]\n\n    transition up:                        // ✓ before the handlers\n        new.n >= old.n\n\n    on call get() -> Effect[Int] { … }\n}",
     },
     Explain {
+        code: "bynk.parse.unexpected_adapter",
+        blurb: "An `adapter` is the host boundary of a project: it names the binding file that supplies its capabilities, and that file is found beside it in the project. The single-file build (`bynk compile host.bynk`) accepts only a `commons`, so an adapter built on its own is refused. Compile the project, passing its source directory.",
+        example: "adapter app.host   // ✗ built on its own: `bynk compile host.bynk`\n\nbinding \"./host.binding.ts\"\n\nadapter app.host   // ✓ built in a project: `bynk compile src`\n\nbinding \"./host.binding.ts\"",
+    },
+    Explain {
+        code: "bynk.parse.unexpected_context",
+        blurb: "A `context` is a deployable unit: it takes its target, its manifest and the other units it consumes from a project. The single-file build (`bynk compile shop.bynk`) accepts only a `commons`, so a context built on its own is refused. Compile the project, passing its source directory.",
+        example: "context shop   // ✗ built on its own: `bynk compile shop.bynk`\n\nfn double(n: Int) -> Int {\n  n * 2\n}\n\ncontext shop   // ✓ built in a project: `bynk compile src`\n\nfn double(n: Int) -> Int {\n  n * 2\n}",
+    },
+    Explain {
         code: "bynk.parse.unexpected_eof",
         blurb: "The file ended while the parser still needed something: usually a closing `}`, `)` or `]`, or an expression after an operator or a `,`. The message says what it expected, and the position is the end of the file. The commonest cause is a `}` missing at the end of a braced unit or function. A missing brace with further declarations after it is reported as `bynk.parse.expected_token`, at the next `fn` or `type`, so it may be well above the end: check the nesting from the last declaration you edited.",
         example: "commons demo {\n    fn one() -> Int { 1 }                 // ✗ the file ends with the unit still open\n\ncommons demo {\n    fn one() -> Int { 1 }\n}                                         // ✓ closed",
+    },
+    Explain {
+        code: "bynk.parse.unexpected_suite",
+        blurb: "A `suite` tests a unit of the project it is in, so it cannot stand alone. The single-file build (`bynk compile api.test.bynk`) accepts only a `commons`, so a suite built on its own is refused. Compile the project, passing its source directory.",
+        example: "suite demo.api {   // ✗ built on its own: `bynk compile api.test.bynk`\n  case \"one n\" {\n    expect 3 matches snapshot \"n\"\n  }\n}\n\nsuite demo.api {   // ✓ built in a project: `bynk compile src`\n  case \"one n\" {\n    expect 3 matches snapshot \"n\"\n  }\n}",
     },
     Explain {
         code: "bynk.parse.unknown_effect_method",

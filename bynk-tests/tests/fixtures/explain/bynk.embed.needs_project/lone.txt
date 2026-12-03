@@ -1,0 +1,1 @@
+the file is built on its own, as `bynk compile page.bynk` does; the good side builds it in a project

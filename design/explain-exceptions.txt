@@ -12,12 +12,6 @@ bynk.agent.class_removed: reported with no source position (the class is gone fr
 bynk.event.non_additive_schema_change: reported with no source file (the registry check is not attributed to the file that declares the event), so the example gate cannot tell which line it is on
 bynk.event.schema_version_mismatch: reported with no source file (the registry check is not attributed to the file that declares the event), so the example gate cannot tell which line it is on
 bynk.project.no_root: a manifest- or project-level diagnostic with no source line, which the example gate cannot mark
-bynk.asset.needs_project: fires only for a single-file build of something that needs a project; the example gate compiles projects
-bynk.embed.needs_project: fires only for a single-file build of something that needs a project; the example gate compiles projects
-bynk.parse.unexpected_adapter: fires only for a single-file build of something that needs a project; the example gate compiles projects
-bynk.parse.unexpected_context: fires only for a single-file build of something that needs a project; the example gate compiles projects
-bynk.parse.unexpected_suite: fires only for a single-file build of something that needs a project; the example gate compiles projects
-bynk.parse.expected_unit_header: fires only for a single-file build of something that needs a project; the example gate compiles projects
 bynk.index.unknown_key: always arrives with a second diagnostic, so the example gate cannot isolate it
 bynk.locale.multiple_message_bundles: always arrives with a second diagnostic, so the example gate cannot isolate it
 bynk.test.credential_needs_system: always arrives with a second diagnostic, so the example gate cannot isolate it

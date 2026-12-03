@@ -1,0 +1,5 @@
+commons shop.math
+
+fn double(n: Int) -> Int {
+  n * 2
+}

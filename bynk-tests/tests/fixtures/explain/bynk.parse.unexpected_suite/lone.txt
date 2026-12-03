@@ -1,0 +1,1 @@
+the suite is built on its own; the good side builds it in a project, with the unit it tests
