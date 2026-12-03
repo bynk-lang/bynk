@@ -1046,7 +1046,7 @@ pub fn plan_rename(
     new_name: &str,
 ) -> Result<RenamePlan, String> {
     let (key, _) = index.symbol_at(path, offset).ok_or_else(|| {
-        "no renameable symbol at the cursor — types, fns, methods, record fields, \
+        "no renameable symbol at the cursor — types, fns, methods, record and store fields, \
          capability ops, capabilities, services, agents, providers and context or \
          commons names rename; local bindings are not yet supported"
             .to_string()

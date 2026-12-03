@@ -2217,6 +2217,8 @@ pub struct HandlerBodyCheck<'a> {
     /// can resolve their target. Empty for service/test bodies and `state {
     /// }` agents.
     pub store_fields: HashMap<String, StoreField>,
+    /// #4980: the agent and its `store` field names, for recording uses of them.
+    pub store_names: Option<StoreNames>,
     /// v0.106 (slice 3b-iii): held params that are **borrowed**, not owned —
     /// the firing `connection` of a `from websocket` `on message`/`on close`.
     /// Borrowed bindings admit non-consuming ops (`send`) but carry no disposal
@@ -2261,6 +2263,7 @@ impl<'a> HandlerBodyCheck<'a> {
             agent_self_scope: None,
             actor_binding: None,
             store_fields: HashMap::new(),
+            store_names: None,
             borrowed_held: HashSet::new(),
             claims_binder: None,
             claims_sum_arms: Vec::new(),
@@ -2290,6 +2293,7 @@ pub fn check_handler_body(
         agent_self_scope,
         actor_binding,
         store_fields,
+        store_names,
         borrowed_held,
         claims_binder,
         claims_sum_arms,
@@ -2398,6 +2402,7 @@ pub fn check_handler_body(
         eq: EqScope::default(),
         last_witness: None,
         store_fields,
+        store_names,
         in_agent_handler: agent_state_ty.is_some(),
         in_service_handler,
         http_non_get,
@@ -2577,6 +2582,7 @@ pub fn check_body(
         eq: EqScope::default(),
         last_witness: None,
         store_fields: HashMap::new(),
+        store_names: None,
         in_agent_handler: false,
         in_service_handler: false,
         http_non_get: false,
@@ -2959,6 +2965,12 @@ pub fn check_invariants(
             eq: EqScope::default(),
             last_witness: None,
             store_fields: collections.sized.clone(),
+            // #4980: an invariant's bare `Cell` names are uses of the agent's `store` fields.
+            store_names: Some(StoreNames {
+                agent: agent_name.to_string(),
+                cells: field_scope.keys().cloned().collect(),
+                collections: HashSet::new(),
+            }),
             in_agent_handler: false,
             in_service_handler: false,
             http_non_get: false,
@@ -3120,6 +3132,7 @@ pub(crate) fn check_contracts(
             eq: eq.clone(),
             last_witness: None,
             store_fields: HashMap::new(),
+            store_names: None,
             in_agent_handler: false,
             in_service_handler: false,
             http_non_get: false,
@@ -3366,6 +3379,12 @@ pub fn check_transitions(
             eq: EqScope::default(),
             last_witness: None,
             store_fields: collections.sized.clone(),
+            // #4980: `old.field` / `new.field` read the agent's `<Agent>State` record.
+            store_names: Some(StoreNames {
+                agent: agent_name.to_string(),
+                cells: HashSet::new(),
+                collections: HashSet::new(),
+            }),
             in_agent_handler: false,
             in_service_handler: false,
             http_non_get: false,
@@ -3564,6 +3583,7 @@ pub fn check_migrations(
             eq: EqScope::default(),
             last_witness: None,
             store_fields: HashMap::new(),
+            store_names: Some(StoreNames::of(agent)),
             in_agent_handler: false,
             in_service_handler: false,
             http_non_get: false,
@@ -3586,6 +3606,7 @@ pub fn check_migrations(
                         .as_ref()
                         .and_then(|t| resolve_type_ref(t, types, tys))
                         .unwrap_or_else(|| tys.intern(Ty::Error));
+                    ctx.shadow_store_name(&l.name.name);
                     if let Some(top) = ctx.scopes.last_mut() {
                         top.insert(l.name.name.clone(), ty);
                     }
@@ -3635,6 +3656,7 @@ pub fn check_migrations(
                         .as_ref()
                         .and_then(|t| resolve_type_ref(t, types, tys));
                     let ty = type_of(&l.value, annot, &mut ctx);
+                    ctx.shadow_store_name(&l.name.name);
                     if let Some(ty) = annot.or(ty)
                         && let Some(top) = ctx.scopes.last_mut()
                     {
@@ -3643,6 +3665,7 @@ pub fn check_migrations(
                 }
                 MigrateItem::Assign(a) => {
                     let target = a.target.name.as_str();
+                    ctx.record_store_target(&a.target);
                     if assigned.insert(target.to_string(), ()).is_some() {
                         ctx.errors.push(
                             CompileError::new(
@@ -3681,7 +3704,7 @@ pub fn check_migrations(
                         }
                     }
                 }
-                MigrateItem::Drop(_) => {}
+                MigrateItem::Drop(d) => ctx.record_store_target(&d.field),
             }
         }
     }
@@ -3790,6 +3813,7 @@ pub(crate) fn check_admission_predicate(
         eq: EqScope::default(),
         last_witness: None,
         store_fields: HashMap::new(),
+        store_names: None,
         in_agent_handler: false,
         in_service_handler: false,
         http_non_get: false,
@@ -4055,6 +4079,44 @@ impl TestServiceSig {
     }
 }
 
+impl StoreNames {
+    /// The agent's name and its `store` fields, split by whether a bare name reads them from a scope.
+    pub fn of(agent: &AgentDecl) -> Self {
+        let (cells, collections) = agent
+            .store_fields
+            .iter()
+            .map(|f| (f.kind.head.name == "Cell", f.name.name.clone()))
+            .fold(
+                (HashSet::new(), HashSet::new()),
+                |(mut c, mut o), (cell, n)| {
+                    if cell {
+                        c.insert(n);
+                    } else {
+                        o.insert(n);
+                    }
+                    (c, o)
+                },
+            );
+        Self {
+            agent: agent.name.name.clone(),
+            cells,
+            collections,
+        }
+    }
+}
+
+/// #4980: an agent's name and its `store` field names, so a use of a field is recorded as a use of its
+/// declaration, keyed `Agent.field` like an event's fields.
+#[derive(Debug, Clone)]
+pub struct StoreNames {
+    pub agent: String,
+    /// The `Cell` fields: in the handler's outermost scope, where a bare name reads them (and wins
+    /// over a parameter of the same name).
+    pub cells: HashSet<String>,
+    /// The `Map`, `Set`, `Cache` and `Log` fields: in no scope, so any binding of the name shadows.
+    pub collections: HashSet<String>,
+}
+
 /// One agent `store` field's kind and shape (finding #36) — the checker's
 /// dispatch keys off this instead of five separate per-kind maps, so a new
 /// storage kind is one new variant rather than a sixth map threaded through
@@ -4214,6 +4276,9 @@ pub(crate) struct Ctx<'a> {
     /// here, by receiver provenance. Empty outside `store`-bearing agent
     /// handlers.
     pub store_fields: HashMap<String, StoreField>,
+    /// #4980: the enclosing agent and every one of its `store` field names, so a use of a field is
+    /// recorded against its declaration. `None` outside agent handlers and predicates.
+    pub store_names: Option<StoreNames>,
     /// #2017: true while checking an agent handler body, lambdas included.
     /// Unlike [`agent_state_ty`](Self::agent_state_ty), a lambda frame does
     /// not clear it: a `detach` inside a closure still runs in the agent's
@@ -4287,6 +4352,58 @@ pub fn call_record_type_name(cap: &str, op: &str) -> String {
 }
 
 impl<'a> Ctx<'a> {
+    /// #4980: record `id` as a use of the agent's `store` field it names, when it does. A name a
+    /// handler's own binding shadows (a `let`, a pattern or a lambda parameter, anything in an inner
+    /// scope) is that binding's, not the field's. The agent's fields live in the outermost scope, and
+    /// a collection field (`Map`, `Set`, `Cache`, `Log`) is in no scope at all.
+    pub fn record_store_use(&mut self, id: &Ident) {
+        let Some(owner) = &self.store_names else {
+            return;
+        };
+        let name = id.name.as_str();
+        // A `Cell` lives in the outermost scope, so only an inner binding shadows it; a collection is
+        // in no scope, so any binding does.
+        let skip = if owner.cells.contains(name) {
+            1
+        } else if owner.collections.contains(name) {
+            0
+        } else {
+            return;
+        };
+        if self.scopes.iter().skip(skip).any(|s| s.contains_key(name)) {
+            return;
+        }
+        let key = format!("{}.{name}", owner.agent);
+        self.refs.record(id.span, SymbolKind::Field, &key);
+    }
+
+    /// #4980: record `id` as a use of the `store` field it names whatever is in scope, for a place
+    /// that can only mean the field (a `migrate` step's `:=` target and `drop` item).
+    pub fn record_store_target(&mut self, id: &Ident) {
+        let Some(owner) = &self.store_names else {
+            return;
+        };
+        if owner.cells.contains(&id.name) || owner.collections.contains(&id.name) {
+            let key = format!("{}.{}", owner.agent, id.name);
+            self.refs.record(id.span, SymbolKind::Field, &key);
+        }
+    }
+
+    /// #4980: a `migrate` step's `let` binds in the outermost scope, where it hides the field of the
+    /// same name from the step's later items.
+    pub fn shadow_store_name(&mut self, name: &str) {
+        if let Some(owner) = &mut self.store_names {
+            owner.cells.remove(name);
+            owner.collections.remove(name);
+        }
+    }
+
+    /// The agent `store` field `id` names, if it names one, recording the use ([`Self::record_store_use`]).
+    pub fn store_field_use(&mut self, id: &Ident) -> Option<StoreField> {
+        self.record_store_use(id);
+        self.store_fields.get(&id.name).cloned()
+    }
+
     pub fn lookup(&self, name: &str) -> Option<TyId> {
         for scope in self.scopes.iter().rev() {
             if let Some(t) = scope.get(name) {
@@ -5883,7 +6000,7 @@ pub(crate) fn type_of_block(block: &Block, expected: Option<TyId>, ctx: &mut Ctx
                 // write. The target must be a `store Cell` field; the value must
                 // match the cell's element type; and (the §10 read-modify-write
                 // rule) the RHS must not read the cell being written.
-                match ctx.store_fields.get(&a.target.name).cloned() {
+                match ctx.store_field_use(&a.target) {
                     // A name that isn't a store field at all, or is one of a
                     // different kind, is the same "not a Cell" diagnostic.
                     None
@@ -6179,7 +6296,7 @@ pub(crate) fn type_of(expr: &Expr, expected: Option<TyId>, ctx: &mut Ctx) -> Opt
             // `Query[V]` over the whole map (e.g. the `other` side of a join). It
             // is not in the value scope, so it never shadows a local.
             if ctx.lookup(id.name.as_str()).is_none()
-                && let Some(StoreField::Map(_, v)) = ctx.store_fields.get(&id.name).cloned()
+                && let Some(StoreField::Map(_, v)) = ctx.store_field_use(id)
             {
                 Some(tys.intern(Ty::Query(v)))
             }
@@ -6399,7 +6516,7 @@ pub(crate) fn type_of(expr: &Expr, expected: Option<TyId>, ctx: &mut Ctx) -> Opt
             // local that happens to share a store field's name is not
             // shadowed by the store dispatch.
             if let ExprKind::Ident(id) = &receiver.kind
-                && let Some(field) = ctx.store_fields.get(&id.name).cloned()
+                && let Some(field) = ctx.store_field_use(id)
                 && (matches!(field, StoreField::Cell(_)) || ctx.lookup(id.name.as_str()).is_none())
             {
                 match field {

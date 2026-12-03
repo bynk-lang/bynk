@@ -254,7 +254,14 @@ fn with_used_name_note(
 fn used_name_note(a: &HoverAnalysis<'_>, key: &bynk_check::index::SymbolKey) -> Option<String> {
     let (at, site) = a.index.symbol_at(a.rel, a.offset)?;
     let written = a.snapshots.get(a.rel)?.get(site.span.range())?;
-    (at == key && written != key.name)
+    // A member's key is the compound `Type.member` but it is written as its own name, which is not a
+    // rename (#4980: a `store` field's use hovered "`f` is `Agent.f`").
+    let spelled = if key.kind == bynk_check::index::SymbolKind::Unit {
+        key.name.as_str()
+    } else {
+        crate::index_queries::key_segment(&key.name)
+    };
+    (at == key && written != key.name && written != spelled)
         .then(|| format!("`{written}` is `{}` of `{}`", key.name, key.unit))
 }
 

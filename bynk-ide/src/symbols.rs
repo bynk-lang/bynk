@@ -203,8 +203,9 @@ pub fn describe_keyword_at(source: &str, offset: usize) -> Option<&'static str> 
 /// #611 (gap A): a *reference* to a state field inside the agent's body — a
 /// bare read (`lastSeq + 1`), a `:=` write target, an invariant subject, a store
 /// op's receiver (`items.put(…)`) — renders the same hover as its declaration.
-/// State fields are absent from the project index and are not `let`/param
-/// locals, so a reference resolved nowhere before this. The hover handler tries
+/// State fields were absent from the project index until #4980 (a `store` field is
+/// now a `Field` keyed `"Agent.field"`, which hover reaches first); this still
+/// serves a position the index does not resolve. The hover handler tries
 /// the locals path first, so a local shadowing a field name still hovers as the
 /// local — matching the checker, which dispatches a store op only on a bare
 /// ident that is *not* in the value scope.
@@ -3231,6 +3232,13 @@ fn describe_item(item: &CommonsItem, name: &str) -> Option<String> {
                 .iter()
                 .find(|h| h.method_name.as_ref().is_some_and(|n| n.name == handler))
                 .map(|h| describe_agent_handler(a, h, handler))
+                // #4980: a `store` field, keyed `"Agent.field"`, renders as its declaration does.
+                .or_else(|| {
+                    a.store_fields
+                        .iter()
+                        .find(|f| f.name.name == handler)
+                        .map(store_field_hover)
+                })
         }
         _ => None,
     }
