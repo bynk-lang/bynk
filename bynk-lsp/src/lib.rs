@@ -28,6 +28,7 @@
 //! stable API — `bynk-lsp` is a language-server binary and makes no library
 //! compatibility promise.
 
+pub mod agent_shape_request;
 pub mod agent_state_request;
 pub mod architecture_request;
 pub mod capability_fixes;
@@ -3169,6 +3170,78 @@ impl Backend {
         Ok(Some(answer))
     }
 
+    /// #4984: `bynk/agentShape` — an agent's declared `store` shape (`agent_snapshot`: what the lock
+    /// would record now) beside the shape `bynk.schema.lock` records at its current version, so a client
+    /// can show what a `migrate from N` step must carry without re-deriving either. The agent is named
+    /// by qualified name or by a position anywhere in its declaration; a name wins. Served from the
+    /// committed round; the lock is read on the request, read-only. No project, a name or position that
+    /// is no agent of the project, or a unit `boundary_info` has no entry for → `None`.
+    async fn agent_shape(
+        &self,
+        params: agent_shape_request::AgentShapeParams,
+    ) -> JsonRpcResult<Option<agent_shape_request::WireAgentShape>> {
+        let uri = params.text_document.uri;
+        let Some(analysis) = self.committed_analysis(&uri).await else {
+            return Ok(None);
+        };
+        let (unit, agent) = match params.agent {
+            Some(name) => {
+                let Some((unit, agent_name)) = agent_shape_request::split_qualified(&name, |u| {
+                    analysis.boundary_info.contains_key(u)
+                }) else {
+                    return Ok(None);
+                };
+                let found = analysis
+                    .unit_sources
+                    .get(&unit)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|rel| analysis.snapshots.get(rel))
+                    .flat_map(|text| agent_state_request::agents(text))
+                    .find(|a| a.name.name == agent_name);
+                let Some(agent) = found else {
+                    return Ok(None);
+                };
+                (unit, agent)
+            }
+            None => {
+                let Some(pos) = params.position else {
+                    return Ok(None);
+                };
+                let Some(rel) = Self::uri_to_rel(&analysis, &uri) else {
+                    return Ok(None);
+                };
+                let Some(text) = analysis.snapshots.get(&rel) else {
+                    return Ok(None);
+                };
+                let Some(offset) = crate::position::position_to_offset(text, pos) else {
+                    return Ok(None);
+                };
+                let Some((unit, _)) = bynk_ide::symbols::own_declaration_name(text) else {
+                    return Ok(None);
+                };
+                let Some(agent) = agent_state_request::agents(text)
+                    .into_iter()
+                    .find(|a| a.span.start <= offset && offset < a.span.end)
+                else {
+                    return Ok(None);
+                };
+                (unit, agent)
+            }
+        };
+        let Some(info) = analysis.boundary_info.get(&unit) else {
+            return Ok(None);
+        };
+        let (lock, registry) = locked_symbol_request::read_registry(&analysis.project_root);
+        Ok(Some(agent_shape_request::answer(
+            &unit,
+            &agent,
+            &info.types,
+            lock,
+            registry.as_ref(),
+        )))
+    }
+
     /// #3688: `bynk/boundaryUses` — every locked event, agent class and provided `on call` service
     /// whose shape reaches one declared type, with its standing against the lock and the deploy
     /// ledger. The type is named by position (resolved through the index) or by qualified name.
@@ -6090,6 +6163,7 @@ custom_requests! {
     "explain" => "bynk/explain", Backend::explain;
     "refinedTypeModel" => "bynk/refinedTypeModel", Backend::refined_type_model;
     "lockedSymbol" => "bynk/lockedSymbol", Backend::locked_symbol;
+    "agentShape" => "bynk/agentShape", Backend::agent_shape;
 }
 
 /// Index symbol kind → LSP symbol kind, aligned with the document-symbol
@@ -8049,6 +8123,200 @@ mod tests {
             std::fs::read_to_string(canonical.join("bynk.schema.lock")).unwrap(),
             "not a lock"
         );
+    }
+
+    /// #4984: `bynk/agentShape` returns the agent's declared `store` shape (`agent_snapshot`) beside
+    /// the lock's shape at its current version, by qualified name and by position, and the two are
+    /// the same form: a build's own lock compares equal to the declared shape until the source
+    /// changes. A lock that is absent or unreadable is said so, an unknown agent or a position
+    /// outside every agent answers nothing, and the lock is never written.
+    #[tokio::test]
+    async fn agent_shape_returns_the_declared_and_the_locked_shape_like_for_like() {
+        use crate::agent_shape_request::AgentShapeParams;
+        use crate::contract_diff_request::LockWire;
+        use bynk_driver::project::{BuildTarget, SchemaLock};
+
+        let header = "context shop.cart\n\ntype Age = Int where Positive\n\ntype Line = { sku: String, qty: Age }\n\nagent Cart {\n  key id: String\n\n";
+        let footer = "\n\n  on call ping() -> Effect[Int] {\n    1\n  }\n}\n";
+        let v1 = format!(
+            "{header}  store count: Cell[Int]\n  store seen: Map[String, Age]\n  store lines: Cell[Option[Line]]\n  store customer: Cell[String]{footer}"
+        );
+        let v2 = format!(
+            "{header}  store count: Cell[Int]\n  store seen: Map[String, Age]\n  store lines: Cell[Option[Line]]\n  store owner: Cell[String] replaces customer{footer}"
+        );
+        let s = scratch_project(
+            "agent_shape",
+            &[
+                ("bynk.toml", "[project]\nname = \"shop\"\n"),
+                ("src/shop/cart.bynk", &v1),
+            ],
+        );
+        let canonical = s.0.canonicalize().unwrap();
+        // The lock a build writes, as `bynk build` writes it: v1, then v2 (the rename).
+        let build = |source: &str| {
+            std::fs::write(canonical.join("src/shop/cart.bynk"), source).unwrap();
+            let existing = bynk_driver::schema_lock::read(&canonical).unwrap();
+            let options = bynk_testkit::compile_options_single(canonical.join("src"))
+                .target(BuildTarget::Bundle)
+                .schema_registry(SchemaLock::On { existing });
+            let out = bynk_driver::project::compile_project(&options).unwrap_or_else(|failure| {
+                panic!(
+                    "the project builds:\n{}",
+                    bynk_driver::render::render_project_errors(&failure.flatten())
+                )
+            });
+            if let Some(content) = &out.schema_lock {
+                bynk_driver::schema_lock::write(&canonical, content).unwrap();
+            }
+        };
+        build(&v1);
+        let backend = backend_at(&s.0).await;
+        backend.run_project_diagnostics(canonical.clone()).await;
+        let uri = Url::from_file_path(canonical.join("src/shop/cart.bynk")).unwrap();
+        let ask = |agent: Option<&str>, position: Option<Position>| {
+            let backend = &backend;
+            let uri = uri.clone();
+            let agent = agent.map(str::to_string);
+            async move {
+                backend
+                    .agent_shape(AgentShapeParams {
+                        text_document: TextDocumentIdentifier { uri },
+                        position,
+                        agent,
+                    })
+                    .await
+                    .unwrap()
+            }
+        };
+
+        // v1 is locked and declared: every field compares equal, name by name and path by path.
+        let one = ask(Some("shop.cart.Cart"), None).await.expect("an answer");
+        assert_eq!(one.agent, "shop.cart.Cart");
+        assert_eq!(one.lock, LockWire::Read);
+        let locked = one.locked.clone().expect("the lock records the class");
+        assert_eq!((locked.version, locked.floor), (1, 1));
+        assert_eq!(one.declared, locked.fields, "declared == locked at rest");
+        let names: Vec<&str> = one.declared.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["count", "customer", "lines", "seen"],
+            "sorted by name"
+        );
+
+        // The declared shape is the lock's form: kind, structural type (a record's names erased),
+        // the type with its refinements, and the paths inside a stored value.
+        let by_name = |shape: &crate::agent_shape_request::WireAgentShape, n: &str| {
+            shape
+                .declared
+                .iter()
+                .find(|f| f.name == n)
+                .unwrap_or_else(|| panic!("no field {n}"))
+                .clone()
+        };
+        let seen = by_name(&one, "seen");
+        assert_eq!(
+            (seen.kind.as_str(), seen.ty.as_str()),
+            ("Map", "String, Int")
+        );
+        assert_eq!(seen.refinement, "String, Int where Positive");
+        let lines = by_name(&one, "lines");
+        assert_eq!(lines.kind, "Cell");
+        assert!(
+            !lines.ty.contains("Line"),
+            "a record is recorded with its name erased: {}",
+            lines.ty
+        );
+        assert!(
+            lines.paths.iter().any(|p| p.path == "lines?.qty"),
+            "{:?}",
+            lines.paths
+        );
+
+        // v2 renames `customer` to `owner`: the lock moves to version 2 and records the history, the
+        // declared shape carries the `replaces` clause, and the two still compare equal.
+        build(&v2);
+        std::fs::write(canonical.join("src/shop/cart.bynk"), &v2).unwrap();
+        backend.run_project_diagnostics(canonical.clone()).await;
+        let two = ask(Some("shop.cart.Cart"), None).await.expect("an answer");
+        let locked = two.locked.clone().expect("the lock records the class");
+        assert_eq!((locked.version, locked.floor), (2, 1));
+        let owner = by_name(&two, "owner");
+        assert_eq!(owner.renamed_from, ["customer"]);
+        assert_eq!(
+            two.declared, locked.fields,
+            "declared == locked after the rename"
+        );
+
+        // By position, anywhere in the declaration; a name wins over a position.
+        let on_key = crate::position::offset_to_position(&v2, v2.find("key id").unwrap() + 1);
+        assert_eq!(ask(None, Some(on_key)).await, Some(two.clone()));
+        let on_type = crate::position::offset_to_position(&v2, v2.find("type Age").unwrap() + 1);
+        assert!(
+            ask(None, Some(on_type)).await.is_none(),
+            "outside every agent"
+        );
+        assert_eq!(
+            ask(Some("shop.cart.Cart"), Some(on_type)).await,
+            Some(two.clone())
+        );
+        // No agent of that name, an unknown unit, no position and no name: nothing.
+        assert!(ask(Some("shop.cart.Basket"), None).await.is_none());
+        assert!(ask(Some("shop.other.Cart"), None).await.is_none());
+        assert!(ask(Some("Cart"), None).await.is_none());
+        assert!(ask(None, None).await.is_none());
+
+        // The source changes (a retyped and a new field): the declared half moves, the locked half
+        // stays at the lock's version, which is what a `migrate from` step has to carry across.
+        let v3 = v2
+            .replace("store count: Cell[Int]", "store count: Cell[String]")
+            .replace("  store owner", "  store added: Cell[Int]\n  store owner");
+        std::fs::write(canonical.join("src/shop/cart.bynk"), &v3).unwrap();
+        backend.run_project_diagnostics(canonical.clone()).await;
+        let three = ask(Some("shop.cart.Cart"), None).await.expect("an answer");
+        assert_eq!(three.locked, two.locked, "the lock is untouched");
+        assert_eq!(by_name(&three, "count").ty, "String");
+        assert_eq!(by_name(&three, "added").kind, "Cell");
+        assert_ne!(three.declared, three.locked.unwrap().fields);
+
+        // A second rename (`owner` becomes `holder`): the lock keeps the whole history, `owner` then
+        // `customer`, while the clause names only `owner`. The declared history is brought in line
+        // with the lock's, as the reconcile does, so the unchanged field still compares equal.
+        let v2b = v2.replace(
+            "store owner: Cell[String] replaces customer",
+            "store holder: Cell[String] replaces owner",
+        );
+        build(&v2b);
+        backend.run_project_diagnostics(canonical.clone()).await;
+        let twice = ask(Some("shop.cart.Cart"), None).await.expect("an answer");
+        let locked = twice.locked.clone().expect("the lock records the class");
+        assert_eq!(locked.version, 3);
+        let holder = |fields: &[crate::agent_shape_request::WireStoreField]| {
+            fields
+                .iter()
+                .find(|f| f.name == "holder")
+                .expect("a holder field")
+                .renamed_from
+                .clone()
+        };
+        assert_eq!(holder(&locked.fields), ["owner", "customer"]);
+        assert_eq!(holder(&twice.declared), ["owner", "customer"]);
+        assert_eq!(
+            twice.declared, locked.fields,
+            "declared == locked after two renames"
+        );
+        // A lock that does not parse, and one that is not there: said so, with no locked shape.
+        let lock_path = canonical.join("bynk.schema.lock");
+        std::fs::write(&lock_path, "not a lock").unwrap();
+        let corrupt = ask(Some("shop.cart.Cart"), None).await.expect("an answer");
+        assert_eq!(corrupt.lock, LockWire::Unreadable);
+        assert!(corrupt.locked.is_none());
+        assert_eq!(corrupt.declared.len(), twice.declared.len());
+        assert_eq!(std::fs::read_to_string(&lock_path).unwrap(), "not a lock");
+        std::fs::remove_file(&lock_path).unwrap();
+        let absent = ask(Some("shop.cart.Cart"), None).await.expect("an answer");
+        assert_eq!(absent.lock, LockWire::Absent);
+        assert!(absent.locked.is_none());
+        assert!(!lock_path.exists(), "the request never writes the lock");
     }
 
     /// #4968: the request and the checker agree. A `replaces old` the request says the lock records

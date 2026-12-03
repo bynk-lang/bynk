@@ -93,6 +93,8 @@ pub mod icu;
 mod implicit_uses;
 pub mod json_schema;
 pub use implicit_uses::inline_prelude_units;
+/// #4984: the reconcile's rename-history alignment for a `store` shape, for `bynk/agentShape`.
+pub use rename_plan::align_store_history;
 pub mod index;
 pub mod kernel_methods;
 pub mod kernel_op;

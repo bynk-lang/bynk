@@ -144,6 +144,16 @@ pub(crate) fn inherit<T: Renamable>(current: &mut [T], stored: &[T], plan: &Rena
     }
 }
 
+/// #4984: bring the live `store` fields' rename history in line with the lock's, as the reconcile
+/// does before it compares (`store_view`), for a client that shows the two shapes side by side
+/// (`bynk/agentShape`). A field renamed by this build takes the old field's whole history, and a
+/// field with no clause keeps the history it was recorded with, so a field the source has not
+/// changed compares equal to its locked self even after its `replaces` clause was deleted or it was
+/// renamed twice. `stored` is the recorded fields it is aligned with; they are not changed.
+pub fn align_store_history(current: &mut [StoreShape], stored: &[StoreShape]) {
+    let _ = store_view(current, stored);
+}
+
 /// An event's recorded entry with the live fields' renames applied, and the live fields' history
 /// brought in line with it. The plan comes back for [`event_errors`].
 pub(crate) fn event_view(

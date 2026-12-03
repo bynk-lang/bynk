@@ -37,7 +37,7 @@ pub struct AgentStateModelParams {
 
 /// The agents of `text`, re-parsed. Empty for a commons, a suite, or a file
 /// that doesn't tokenize.
-fn agents(text: &str) -> Vec<AgentDecl> {
+pub(crate) fn agents(text: &str) -> Vec<AgentDecl> {
     let Ok(tokens) = bynk_syntax::lexer::tokenize(text) else {
         return Vec::new();
     };
