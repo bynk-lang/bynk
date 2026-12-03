@@ -4142,8 +4142,9 @@ mod tests {
         assert_eq!(format_source(&out, &FormatOptions::default()).unwrap(), out);
     }
 
-    /// #3536: a suite file's `consumes` clauses follow its `uses`, stay together
-    /// as a unit's header lines do, and survive a second format.
+    /// #4964: a suite's `uses` lines stay together, as in a unit's header; a
+    /// comment attaches to the `uses` below it, a source blank before it is kept
+    /// and none is added, and a second format changes nothing.
     #[test]
     fn a_suite_keeps_its_uses_lines_together() {
         let src = "suite app.web\nuses bynk.decode\n// why\nuses bynk.ordering\nuses bynk.validation\ncase \"c\" { expect true }\n";
@@ -4160,6 +4161,8 @@ mod tests {
         assert_eq!(format_source(&out, &FormatOptions::default()).unwrap(), out);
     }
 
+    /// #3536: a suite file's `consumes` clauses follow its `uses`, stay together
+    /// as a unit's header lines do, and survive a second format.
     #[test]
     fn a_suite_keeps_its_consumes_clauses_together() {
         let src = "suite shop as unit\nconsumes bynk { Claim }\nconsumes bynk.cloudflare { D1 }\ncase \"c\" { expect true }\n";
