@@ -64,7 +64,7 @@ pub(super) fn emit_refined_collection(
     }
     serialise_body.push(ret(serialise_field_expr(shape, &ident("value"), depth, ru)));
     let serialise = TsDecl::Export(Box::new(TsDecl::Function {
-        name: format!("__serialise_{name}"),
+        name: ["__serialise_", name].concat(),
         generics: Vec::new(),
         params: serialise_params(TsType::named(ty.clone()), depth),
         return_type: Some(TsType::named("__JsonValue")),
@@ -90,10 +90,13 @@ pub(super) fn emit_refined_collection(
         vec![as_expr(ident("__c"), TsType::named(ty.clone()))],
     )));
     let deserialise = TsDecl::Export(Box::new(TsDecl::Function {
-        name: format!("__deserialise_{name}"),
+        name: ["__deserialise_", name].concat(),
         generics: Vec::new(),
         params: deserialise_params(depth),
-        return_type: Some(TsType::named(format!("Result<{ty}, __BoundaryError>"))),
+        return_type: Some(TsType::named_with_args(
+            "Result",
+            vec![TsType::named(ty.clone()), TsType::named("__BoundaryError")],
+        )),
         body,
         is_async: false,
         inline: false,
@@ -214,7 +217,7 @@ fn violation(target: &CountTarget<'_>, msg: &str, pred: &PredKind) -> TsStmt {
                     ("field".to_string(), str_lit(target.field)),
                     (
                         "message".to_string(),
-                        TsExpr::Lit(bynk_ts::TsLit::Raw(format!("\"{msg}\""))),
+                        TsExpr::Lit(bynk_ts::TsLit::Str(msg.to_string())),
                     ),
                     ("rule".to_string(), bynk_ts::pred_rule_expr(pred)),
                     ("value".to_string(), target.json.clone()),

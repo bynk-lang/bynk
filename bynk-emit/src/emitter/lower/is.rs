@@ -17,6 +17,7 @@ use super::pattern::{
 };
 use super::{Lowered, Pre, cond_contains_is, lower_expr, member_node};
 use crate::ts_build::{bool_lit, const_, ident, str_lit};
+use bynk_check::checker::{NamedKind, Ty};
 
 /// When we encounter `lhs && rhs`, see if lhs is an `is` (possibly wrapped
 /// in parens or nested `&&`) and if so collect the bindings to inject into
@@ -571,6 +572,35 @@ pub(super) fn lower_is(value: &Expr, pattern: &Pattern, cx: &mut LowerCtx) -> Lo
         });
     }
     pre.finish(tested)
+}
+
+/// Whether `value is name` is a refinement check (v0.13): `name` is a refined scalar and the value
+/// a base or refined scalar, or (#3806) a refined collection and the value a `List`, `Set` or
+/// `Map` (or a refined collection, which it narrows further). The check is then the predicates
+/// over the value, not a sum tag.
+pub(in crate::emitter) fn refined_is_check(cx: &LowerCtx, value: &Expr, name: &str) -> bool {
+    let value_ty = cx.commons().expr_ty(value.id);
+    match cx.commons().types.get(name).map(|d| &d.body) {
+        Some(TypeBody::Refined { .. }) => matches!(
+            value_ty.as_deref(),
+            Some(Ty::Base(_))
+                | Some(Ty::Named {
+                    kind: NamedKind::Refined(_),
+                    ..
+                })
+        ),
+        Some(TypeBody::RefinedCollection { .. }) => matches!(
+            value_ty.as_deref(),
+            Some(Ty::List(_))
+                | Some(Ty::Set(_))
+                | Some(Ty::Map(..))
+                | Some(Ty::Named {
+                    kind: NamedKind::RefinedCollection,
+                    ..
+                })
+        ),
+        _ => false,
+    }
 }
 
 /// #3806: a refined collection's length predicates as one boolean expression over `recv`, for
