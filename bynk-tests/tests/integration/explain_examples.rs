@@ -822,8 +822,10 @@ fn unplaced_codes(
     code: &str,
     also: &BTreeSet<String>,
 ) -> Result<BTreeSet<String>, String> {
-    let Ok(text) = fs::read_to_string(dir.join("unplaced.txt")) else {
-        return Ok(BTreeSet::new());
+    let text = match fs::read_to_string(dir.join("unplaced.txt")) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
+        Err(e) => return Err(format!("`unplaced.txt` cannot be read: {e}")),
     };
     let mut out = BTreeSet::new();
     for line in text
@@ -1664,6 +1666,13 @@ fn an_unplaced_code_is_waived_only_while_it_has_no_file() {
         unplaced_codes(&root, "bynk.index.unknown_key", &also)
             .unwrap_err()
             .contains("twice")
+    );
+    // A file that exists but cannot be read is named, not taken for a missing one.
+    fs::write(root.join("unplaced.txt"), [0xff, 0xfe, 0xfd]).unwrap();
+    assert!(
+        unplaced_codes(&root, "bynk.index.unknown_key", &also)
+            .unwrap_err()
+            .contains("cannot be read")
     );
     let _ = fs::remove_dir_all(&root);
 }
