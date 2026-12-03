@@ -303,3 +303,43 @@ fn a_version_written_for_a_tool_in_tools_toml_fails_the_sync_check() {
     );
     let _ = fs::remove_dir_all(root);
 }
+
+/// `--root` runs the tool built from one tree over another checkout, which is how
+/// `dependabot-sync.yml` syncs a pull request without running anything from it: the other tree is
+/// changed, and this one is not.
+#[test]
+fn sync_runs_over_another_checkout_with_root() {
+    let other = scratch_copy("root");
+    dependabot_bump(&other, "99.88.77");
+    let own_pins = read(&real_root(), PINS_RS);
+    let run = |extra: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_xtask"))
+            .arg("sync")
+            .args(extra)
+            .arg("--root")
+            .arg(&other)
+            .output()
+            .expect("run xtask")
+    };
+    assert!(
+        !run(&["--check"]).status.success(),
+        "the bumped tree is behind"
+    );
+    let out = run(&[]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        run(&["--check"]).status.success(),
+        "the bumped tree is in step after sync"
+    );
+    assert!(read(&other, PINS_RS).contains("wrangler@99.88.77"));
+    assert_eq!(
+        read(&real_root(), PINS_RS),
+        own_pins,
+        "the tree the tool is in is untouched"
+    );
+    let _ = fs::remove_dir_all(other);
+}
