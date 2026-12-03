@@ -29,6 +29,50 @@ export const last = {
   },
 };
 
+export const lastOneArmed = {
+  async call(verbose: boolean, deps: { Logger: Logger }): globalThis.Promise<void> {
+    const __r0 = await deps.Logger.info("first");
+    if (verbose) {
+      await deps.Logger.info("hi");
+      return undefined;
+    } else {
+      return undefined;
+    }
+  },
+};
+
+export const boundMatch = {
+  async call(verbose: boolean, deps: { Logger: Logger }): globalThis.Promise<number> {
+    const __r0 = await ((__d) => {
+      switch (__d) {
+        case true: {
+          return deps.Logger.info("hi");
+        }
+        case false: {
+          return globalThis.Promise.resolve(undefined);
+        }
+      }
+      throw new globalThis.Error("non-exhaustive match");
+    })(verbose);
+    return 1;
+  },
+};
+
+export const lastMatch = {
+  async call(verbose: boolean, deps: { Logger: Logger }): globalThis.Promise<void> {
+    const __r0 = await deps.Logger.info("first");
+    switch (verbose) {
+      case true: {
+        return deps.Logger.info("hi");
+      }
+      case false: {
+        return undefined;
+      }
+    }
+    throw new globalThis.Error("non-exhaustive match");
+  },
+};
+
 export interface __DemoDeps {
   readonly Logger: Logger;
 }
@@ -40,6 +84,15 @@ export function __makeSurface(deps: __DemoDeps) {
     },
     async last(verbose: boolean): globalThis.Promise<void> {
       return last.call(verbose, deps);
+    },
+    async lastOneArmed(verbose: boolean): globalThis.Promise<void> {
+      return lastOneArmed.call(verbose, deps);
+    },
+    async boundMatch(verbose: boolean): globalThis.Promise<number> {
+      return boundMatch.call(verbose, deps);
+    },
+    async lastMatch(verbose: boolean): globalThis.Promise<void> {
+      return lastMatch.call(verbose, deps);
     },
   };
 }

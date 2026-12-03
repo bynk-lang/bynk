@@ -22,3 +22,30 @@ service last {
     if verbose { Logger.info("hi") } else { Effect.pure(()) }
   }
 }
+
+service lastOneArmed {
+  on call(verbose: Bool) -> Effect[()] by Caller given Logger {
+    let _ <- Logger.info("first")
+    if verbose { do Logger.info("hi") }
+  }
+}
+
+service boundMatch {
+  on call(verbose: Bool) -> Effect[Int] by Caller given Logger {
+    let _ <- match verbose {
+      true => Logger.info("hi")
+      false => Effect.pure(())
+    }
+    Effect.pure(1)
+  }
+}
+
+service lastMatch {
+  on call(verbose: Bool) -> Effect[()] by Caller given Logger {
+    let _ <- Logger.info("first")
+    match verbose {
+      true => Logger.info("hi")
+      false => Effect.pure(())
+    }
+  }
+}
