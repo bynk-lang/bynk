@@ -18,6 +18,11 @@ fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
+/// Runs cargo with `--locked` and no `--offline`: `cargo tree` resolves the whole lockfile,
+/// including crates only some targets build (which a host build never downloads), so `--offline`
+/// fails after any lockfile bump that changes one. `--locked` still refuses a lockfile change, and
+/// the cargo cache serves every crate already fetched, so this reaches the network only for a crate
+/// that is not cached.
 fn cargo(args: &[&str]) -> (bool, String) {
     let out = Command::new(env!("CARGO"))
         .args(args)
@@ -37,7 +42,6 @@ fn the_release_build_graph_does_not_contain_the_feature() {
     let (ok, text) = cargo(&[
         "tree",
         "--locked",
-        "--offline",
         "-p",
         "bynk",
         "-p",
@@ -63,7 +67,6 @@ fn the_corpus_graph_does_contain_the_feature() {
     let (ok, text) = cargo(&[
         "tree",
         "--locked",
-        "--offline",
         "-p",
         "bynk-tests",
         "-e",
@@ -83,7 +86,6 @@ fn with_the_feature_off_the_variable_changes_nothing() {
         .args([
             "test",
             "--locked",
-            "--offline",
             "-p",
             "bynk-check",
             "--lib",
