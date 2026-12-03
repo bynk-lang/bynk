@@ -108,6 +108,9 @@ triage = true
 [files."bynk-lsp/src/lib.rs"]
 triage = true
 
+[files."bynk-lsp/src/locked_symbol_request.rs"]
+exempt = "reads one project file with `std::fs::read_to_string` and tells `NotFound` from any other error by `ErrorKind`: no path-separator logic, process, signal or `cfg` on the platform; the path is `Path::join`"
+
 [files."bynk-lsp/src/main.rs"]
 triage = true
 
