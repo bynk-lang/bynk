@@ -222,6 +222,14 @@ pub enum WcBody {
         base_guards: Vec<&'static str>,
         revalidation: &'static str,
     },
+    /// #3806: a named, length-refined collection: which collection it is, its instantiation
+    /// (the elements' codec) and its length predicates in declaration order, which the decoder
+    /// counts against the wire array before it decodes an element.
+    Collection {
+        collection: &'static str,
+        shape: WcRef,
+        predicates: Vec<String>,
+    },
     Record {
         fields: Vec<WcField>,
     },
@@ -245,6 +253,11 @@ pub struct WcField {
     /// The default initialiser's source rendering (`bynk_fmt::expr_to_string`),
     /// `null` when the field has none.
     pub default: Option<String>,
+    /// #3806: the length bound on a collection field (`extra: List[Int] where MaxLength(1)`),
+    /// in declaration order. Omitted when the field carries none, so a program with no bound
+    /// reports exactly what it did before.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub predicates: Vec<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -463,6 +476,11 @@ fn wc_field(f: &WireField) -> WcField {
             .default
             .as_ref()
             .map(|(e, _ty)| bynk_fmt::expr_to_string(e)),
+        predicates: if f.collection.is_some() {
+            f.predicates.iter().map(pred_kind_str).collect()
+        } else {
+            Vec::new()
+        },
     }
 }
 
@@ -482,6 +500,15 @@ fn wc_body(b: &WireBody) -> WcBody {
             predicates: predicates.iter().map(pred_kind_str).collect(),
             base_guards: base_guards.iter().map(|g| base_guard_str(*g)).collect(),
             revalidation: revalidation_str(*revalidation),
+        },
+        WireBody::Collection(c) => WcBody::Collection {
+            collection: match c.kind {
+                bynk_check::wire::CollectionKind::List => "List",
+                bynk_check::wire::CollectionKind::Set => "Set",
+                bynk_check::wire::CollectionKind::Map => "Map",
+            },
+            shape: wc_ref(&c.shape),
+            predicates: c.predicates.iter().map(pred_kind_str).collect(),
         },
         WireBody::Record { fields } => WcBody::Record {
             fields: fields.iter().map(wc_field).collect(),

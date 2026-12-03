@@ -11,7 +11,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::wire::{self, WireBody, WireInst, WireModel, WireRef, WireType};
+use crate::wire::{
+    self, CollectionKind, WireBody, WireField, WireInst, WireModel, WireRef, WireType,
+};
 use bynk_syntax::ast::{BaseType, PredBound, PredKind, TypeDecl, TypeRef};
 use serde_json::{Map, Value, json};
 
@@ -118,6 +120,20 @@ impl Deriver<'_> {
                 refine(&mut s, &sc.predicates, self.flavour);
                 s
             }
+            // #3806: the collection's instantiation under the bound, counted in its own unit.
+            WireBody::Collection(c) => {
+                let mut s = match self.ref_schema(defs, &c.shape) {
+                    Value::Object(m) => m,
+                    other => Map::from_iter([("allOf".to_string(), json!([other]))]),
+                };
+                refine_counted(
+                    &mut s,
+                    &c.predicates,
+                    self.flavour,
+                    counted_of(Some(c.kind)),
+                );
+                s
+            }
             WireBody::Record { fields } => {
                 let mut props = Map::new();
                 let mut required = Vec::new();
@@ -126,7 +142,7 @@ impl Deriver<'_> {
                         Value::Object(m) => m,
                         other => Map::from_iter([("allOf".to_string(), json!([other]))]),
                     };
-                    refine(&mut fs, &f.predicates, self.flavour);
+                    self.refine_field(&mut fs, f);
                     props.insert(f.key.clone(), Value::Object(fs));
                     if f.default.is_none() {
                         required.push(json!(f.key));
@@ -175,6 +191,27 @@ impl Deriver<'_> {
             s.insert("description".into(), json!(d));
         }
         Value::Object(s)
+    }
+
+    /// #1969, #3806: a record field's inline refinement on its schema. A bound on a collection
+    /// counts the wire array (or, on a plain route, the object's keys), in the collection's own unit.
+    fn refine_field(&self, fs: &mut Map<String, Value>, f: &WireField) {
+        let Some(shape) = &f.collection else {
+            return refine(fs, &f.predicates, self.flavour);
+        };
+        let kind = CollectionKind::of(shape);
+        // A named collection is a `$ref`, which takes no keywords of its own: the bound sits beside it.
+        if fs.contains_key("$ref") {
+            let reference = Value::Object(std::mem::take(fs));
+            let plain_object = self.plain
+                && matches!(shape, TypeRef::Map(k, ..) if plain::is_string_key(self.types, k));
+            fs.insert(
+                "type".into(),
+                json!(if plain_object { "object" } else { "array" }),
+            );
+            fs.insert("allOf".into(), json!([reference]));
+        }
+        refine_counted(fs, &f.predicates, self.flavour, counted_of(kind));
     }
 
     fn inst_schema(&self, defs: &mut dyn Defs, key: &str) -> Value {
@@ -331,9 +368,61 @@ fn base_schema(b: BaseType) -> Map<String, Value> {
 /// Apply `preds` to a schema (Decision A): the JSON Schema equivalent of each,
 /// the predicates as written in `x-bynk-refinements`, and a description.
 fn refine(s: &mut Map<String, Value>, preds: &[PredKind], flavour: Flavour) {
+    refine_counted(s, preds, flavour, Counted::Chars);
+}
+
+/// What a collection of `kind` counts: a `Map`'s entries, a `List`'s or `Set`'s elements.
+fn counted_of(kind: Option<CollectionKind>) -> Counted {
+    match kind {
+        Some(CollectionKind::Map) => Counted::Entries,
+        _ => Counted::Elements,
+    }
+}
+
+/// #3806: what a length predicate counts, which decides its JSON Schema keywords and its prose: a
+/// `String`'s characters (`minLength`), a `List`'s or `Set`'s elements (`minItems`), a `Map`'s
+/// entries (`minItems` on the entries array, `minProperties` on a plain route's object).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Counted {
+    Chars,
+    Elements,
+    Entries,
+}
+
+impl Counted {
+    /// The keywords a lower and an upper length bound are written under on `s`.
+    fn keywords(self, s: &Map<String, Value>) -> (&'static str, &'static str) {
+        match self {
+            Self::Chars => ("minLength", "maxLength"),
+            Self::Elements => ("minItems", "maxItems"),
+            Self::Entries if s.get("type").and_then(Value::as_str) == Some("object") => {
+                ("minProperties", "maxProperties")
+            }
+            Self::Entries => ("minItems", "maxItems"),
+        }
+    }
+
+    /// How the unit is named in prose.
+    fn unit(self) -> &'static str {
+        match self {
+            Self::Chars => "characters",
+            Self::Elements => "elements",
+            Self::Entries => "entries",
+        }
+    }
+}
+
+/// [`refine`] for a value whose length predicates count `counted`.
+fn refine_counted(
+    s: &mut Map<String, Value>,
+    preds: &[PredKind],
+    flavour: Flavour,
+    counted: Counted,
+) {
     if preds.is_empty() {
         return;
     }
+    let (min_key, max_key) = counted.keywords(s);
     let mut patterns: Vec<String> = Vec::new();
     let mut omitted: Vec<String> = Vec::new();
     // #2622: a `Decimal` schema is a string, so its numeric predicates have no
@@ -352,7 +441,7 @@ fn refine(s: &mut Map<String, Value>, preds: &[PredKind], flavour: Flavour) {
                 tighten_min(s, "minimum", a.millis as f64);
                 tighten_max(s, "maximum", b.millis as f64);
             }
-            PredKind::NonEmpty => tighten_min(s, "minLength", 1.0),
+            PredKind::NonEmpty => tighten_min(s, min_key, 1.0),
             // #2867: JSON Schema's `date` is RFC 3339 `full-date`, the rule
             // `IsoDate` enforces; validators that ignore `format` still see
             // the ten-character bound.
@@ -369,11 +458,11 @@ fn refine(s: &mut Map<String, Value>, preds: &[PredKind], flavour: Flavour) {
                 s.insert("x-bynk-format".into(), Value::String("cron".into()));
                 tighten_min(s, "minLength", 9.0);
             }
-            PredKind::MinLength(n) => tighten_min(s, "minLength", *n as f64),
-            PredKind::MaxLength(n) => tighten_max(s, "maxLength", *n as f64),
+            PredKind::MinLength(n) => tighten_min(s, min_key, *n as f64),
+            PredKind::MaxLength(n) => tighten_max(s, max_key, *n as f64),
             PredKind::Length(n) => {
-                tighten_min(s, "minLength", *n as f64);
-                tighten_max(s, "maxLength", *n as f64);
+                tighten_min(s, min_key, *n as f64);
+                tighten_max(s, max_key, *n as f64);
             }
             PredKind::Positive => tighten_min(s, "exclusiveMinimum", 0.0),
             PredKind::NonNegative => tighten_min(s, "minimum", 0.0),
@@ -407,7 +496,7 @@ fn refine(s: &mut Map<String, Value>, preds: &[PredKind], flavour: Flavour) {
     }
 
     let written: Vec<String> = preds.iter().map(render_pred).collect();
-    let prose: Vec<String> = preds.iter().map(pred_prose).collect();
+    let prose: Vec<String> = preds.iter().map(|p| pred_prose(p, counted)).collect();
     s.insert("x-bynk-refinements".into(), json!(written));
     let mut note = format!("Re-validated at the boundary: {}.", prose.join("; "));
     for why in &omitted {
@@ -570,7 +659,7 @@ fn render_pred(p: &PredKind) -> String {
 /// The codec's own wording for the predicate's failure
 /// (`pred_condition_and_message`), so the prose matches what a rejected
 /// request says.
-fn pred_prose(p: &PredKind) -> String {
+fn pred_prose(p: &PredKind, counted: Counted) -> String {
     match p {
         PredKind::Matches(re) => format!("must match `{re}`"),
         PredKind::InRange(a, b) => format!("must be in range [{}, {}]", a.value, b.value),
@@ -579,6 +668,16 @@ fn pred_prose(p: &PredKind) -> String {
         PredKind::InRangeDur(a, b) => format!("must be in range [{}, {}]", a.lexeme, b.lexeme),
         PredKind::AtLeast(b) => format!("must be at least {}", b.lexeme()),
         PredKind::AtMost(b) => format!("must be at most {}", b.lexeme()),
+        // A string's prose is the original; a collection names what it counts.
+        PredKind::MinLength(n) if counted != Counted::Chars => {
+            format!("must have at least {n} {}", counted.unit())
+        }
+        PredKind::MaxLength(n) if counted != Counted::Chars => {
+            format!("must have at most {n} {}", counted.unit())
+        }
+        PredKind::Length(n) if counted != Counted::Chars => {
+            format!("must have exactly {n} {}", counted.unit())
+        }
         PredKind::MinLength(n) => format!("length must be at least {n}"),
         PredKind::MaxLength(n) => format!("length must be at most {n}"),
         PredKind::Length(n) => format!("length must be exactly {n}"),
