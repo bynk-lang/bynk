@@ -9,7 +9,7 @@ use bynk_syntax::parser::parse_unit_with_recovery;
 use bynk_syntax::span::Span;
 
 /// What the clause's hover says, whichever field it is on.
-pub const REPLACES_DOC: &str = "Renames this field from the old name after `replaces`. A `store` field's stored value, a locked event's recorded field and an incoming wire key under the old name are all read as this field; the field is written under its new name only. `bynk.schema.lock` records the rename, and the clause can be deleted once no stored version it still holds uses the old name (`bynk.field.replaces_settled`). Not for a `Map`, `Set`, `Cache` or `Log`.";
+pub const REPLACES_DOC: &str = "Renames this field from the old name after `replaces`. A `store` field's stored value, a locked event's recorded field and an incoming wire key under the old name are all read as this field; the field is written under its new name only. `bynk.schema.lock` records the rename, and the clause can be deleted once no stored version it still holds uses the old name (`bynk.field.replaces_settled`). A `store` field of any kind can carry it: a `Cell`, a `Map` (indexed or not), a `Set`, a `Cache` or a `Log`.";
 
 /// Every `replaces old` clause of the unit's fields: the `replaces` token and the old name.
 fn clauses(source: &str) -> Vec<(Span, Ident)> {
@@ -119,6 +119,17 @@ mod tests {
     use super::*;
 
     const AGENT: &str = "context shop\n\nagent Cart {\n  key id: String\n  store owner: Cell[String] replaces customer\n\n  on call ping() -> Effect[Int] {\n    1\n  }\n}\n";
+
+    /// #4969: the hover once said a `Map`, `Set`, `Cache` or `Log` could not carry `replaces`;
+    /// the checker accepts every store kind (`field_rename_lock.rs` builds each one against the
+    /// lock), so the text must not rule one out, and the clause hovers on each kind's field.
+    #[test]
+    fn the_hover_does_not_rule_out_a_store_kind() {
+        assert!(!REPLACES_DOC.contains("Not for"), "{REPLACES_DOC}");
+        for kind in ["Cell", "Map", "Set", "Cache", "Log"] {
+            assert!(REPLACES_DOC.contains(&format!("`{kind}`")), "{kind}");
+        }
+    }
 
     #[test]
     fn the_keyword_is_found_on_a_record_field_and_a_store_field() {
