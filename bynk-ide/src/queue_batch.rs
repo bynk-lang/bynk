@@ -178,6 +178,30 @@ fn consumes_in_batches(
     found
 }
 
+/// Whether `text` is a suite: its first token that is not a comment is `suite`. The test
+/// addresses exist only in a case, and a lexical cell must not answer in a handler, where the same
+/// name is a parameter or a local whose own members the typed completion offers.
+fn in_suite(text: &str) -> bool {
+    tokenize(text).ok().is_some_and(|toks| {
+        toks.iter()
+            .find(|t| !matches!(t.kind, TokenKind::Comment))
+            .is_some_and(|t| t.kind == TokenKind::Suite)
+    })
+}
+
+/// Whether `name` is bound as a local of the case in `text`: `let name =`, `let name <-`, a
+/// lambda parameter `(name) =>` or `name =>`. Such a name is a value, not the service.
+fn bound_as_local(text: &str, name: &str) -> bool {
+    [
+        format!("let {name} ="),
+        format!("let {name} <-"),
+        format!("({name}) =>"),
+        format!("{name} =>"),
+    ]
+    .iter()
+    .any(|pat| text.contains(pat.as_str()))
+}
+
 /// `svc.<cursor>` where `svc` is a queue consumer of the project: the test address its handler
 /// kind gives, `batch` for an `on batch` consumer and `message` for an `on message` one, never
 /// the other. `None` when the receiver is not a queue service.
@@ -195,6 +219,9 @@ pub fn address_candidates(
         .map_or(0, |(i, c)| i + c.len_utf8());
     let receiver = &head[start..];
     if receiver.is_empty() || head[..start].ends_with('.') {
+        return None;
+    }
+    if !in_suite(doc_text) || bound_as_local(doc_text, receiver) {
         return None;
     }
     let batch = consumes_in_batches(receiver, doc_text, files)?;
@@ -228,6 +255,9 @@ pub fn outcome_member_candidates(
     let head = line_prefix
         .trim_end_matches(|c: char| c.is_alphanumeric() || c == '_')
         .strip_suffix('.')?;
+    if !in_suite(doc_text) {
+        return None;
+    }
     let dotted = format!("{head}.");
     let receiver = receiver_before_dot(&dotted)?;
     let service = batch_binding_service(doc_text, receiver)?;
@@ -453,10 +483,18 @@ mod tests {
         );
     }
 
+    /// The project's other file, holding the services a suite addresses.
+    fn project() -> HashMap<PathBuf, String> {
+        HashMap::from([(PathBuf::from("ops/jobs.bynk"), SRC.to_string())])
+    }
+
+    const CASE: &str = "suite ops.jobs {\n  case \"c\" {\n    let r <- sweep.batch([Job { id: \"a\" }])\n    expect r. == [0]\n  }\n}\n";
+
     #[test]
     fn the_address_completes_by_the_consumers_handler_kind() {
+        let files = project();
         let labels = |prefix: &str| {
-            address_candidates(prefix, SRC, None)
+            address_candidates(prefix, CASE, Some(&files))
                 .map(|v| v.into_iter().map(|c| c.label).collect::<Vec<_>>())
         };
         assert_eq!(
@@ -477,10 +515,9 @@ mod tests {
 
     #[test]
     fn the_outcome_completes_its_fields_after_a_batch_binding() {
-        let suite = "suite ops.jobs {\n  case \"c\" {\n    let r <- sweep.batch([Job { id: \"a\" }])\n    let n = 1\n    expect r. == [0]\n  }\n}\n";
-        let both = format!("{SRC}\n{suite}");
+        let files = project();
         let labels = |prefix: &str| {
-            outcome_member_candidates(prefix, &both, None)
+            outcome_member_candidates(prefix, CASE, Some(&files))
                 .map(|v| v.into_iter().map(|c| c.label).collect::<Vec<_>>())
         };
         assert_eq!(
@@ -488,7 +525,7 @@ mod tests {
             Some(vec!["acked".into(), "retried".into(), "skipped".into()])
         );
         // And through the whole completion entry.
-        let all: Vec<String> = crate::completion::complete("    expect r.", &both, None)
+        let all: Vec<String> = crate::completion::complete("    expect r.", CASE, Some(&files))
             .into_iter()
             .map(|c| c.label)
             .collect();
@@ -497,6 +534,29 @@ mod tests {
         assert_eq!(labels("    expect n."), None);
         assert_eq!(labels("    expect r.retried."), None);
         assert_eq!(labels("    expect sweep."), None);
+    }
+
+    /// The cells answer in a case only. In a handler, a parameter named like a queue service
+    /// keeps its own (typed) members, and so does a local of a case.
+    #[test]
+    fn the_cells_leave_a_handler_parameter_and_a_case_local_alone() {
+        let handler = "context ops.jobs\n\nconsumes bynk.cloudflare { Queued, BatchResult }\n\ntype Job = { id: String }\n\nservice jobs from queue(\"jobs\") {\n  on batch(jobs: List[Queued[Job]]) -> Effect[BatchResult] by Producer {\n    BatchResult { retry: jobs.map((j) => j.handle) }\n  }\n}\n";
+        // In a handler (a context file), `jobs.` is the list parameter's.
+        assert!(address_candidates("    BatchResult { retry: jobs.", handler, None).is_none());
+        assert!(outcome_member_candidates("    expect r.", handler, None).is_none());
+        // Through the whole entry, `jobs.` is not answered as the address either.
+        let all: Vec<String> = crate::completion::complete("    jobs.", handler, None)
+            .into_iter()
+            .map(|c| c.label)
+            .collect();
+        assert!(!all.contains(&"batch".to_string()), "{all:?}");
+        // In a case, a local named like the service is a value.
+        let suite = "suite ops.jobs {\n  case \"c\" {\n    let jobs = [Job { id: \"a\" }]\n    expect jobs.\n  }\n}\n";
+        let files = project();
+        assert!(address_candidates("    expect jobs.", suite, Some(&files)).is_none());
+        // And the same name as the service, unbound, is still the address.
+        let plain = "suite ops.jobs {\n  case \"c\" {\n    let r <- sweep.\n  }\n}\n";
+        assert!(address_candidates("    let r <- sweep.", plain, Some(&files)).is_some());
     }
 
     #[test]
