@@ -852,6 +852,14 @@ fn replay_lists_the_last_runs_and_audit_compares_with_the_audits_figures() {
 
     // `audit` over one day: the stub answers every window with the same two runs, so the counts
     // differ from the audit's, and the table says by how much rather than hiding the category.
+    // `wc -l` here pads its count the way BSD's does (macOS), which broke the count line after #4937:
+    // the script must strip the padding.
+    std::fs::write(
+        stub.dir.join("wc"),
+        "#!/bin/sh\nn=$(grep -c '')\nprintf '%8d\\n' \"$n\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(stub.dir.join("wc"), std::fs::Permissions::from_mode(0o755)).unwrap();
     let out = stub
         .command()
         .arg("audit")

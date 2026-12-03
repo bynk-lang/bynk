@@ -402,7 +402,8 @@ audit() {
     done
     [ -z "${AUDIT_ROWS:-}" ] || cp "$out" "$AUDIT_ROWS"
   fi
-  echo "CI runs created $AUDIT_FROM to $AUDIT_TO: $(wc -l <"$out") (the audit counted 5,716)"
+  # BSD `wc -l` (macOS) pads the count with spaces, which `tr` removes.
+  echo "CI runs created $AUDIT_FROM to $AUDIT_TO: $(wc -l <"$out" | tr -d ' ') (the audit counted 5,716)"
   jq -r -s --arg expected "$AUDIT_EXPECTED" '
     # The audit used the element at index floor(n / 2) of the sorted durations, so an even
     # count takes the upper of the two middle values (it reads 28.2, not 25.5, for the eight failed
