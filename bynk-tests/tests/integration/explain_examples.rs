@@ -35,6 +35,16 @@
 //! It is read in every form, applies to the bad side only, and a code listed in it must be a
 //! real one, and not the example's own.
 //!
+//! **Errors with no source file (#3853).** A few errors are reported with no file to read a
+//! line from (the schema registry's checks and the platform check, which are not attributed to
+//! the file that causes them), so the gate cannot tell which line they are on. An `unplaced.txt`
+//! at the fixture's root, in the format of `also.txt`, names the codes among the example's own
+//! and its companions that arrive that way. For the example's own code the check that the error
+//! is on a `✗` line is then waived, since there is no line to check, and the example still marks
+//! its `✗` line. The waiver is only for an error that really has no file: a listed code the
+//! compiler attributes to a file fails, so the entry is removed the day the attribution is fixed,
+//! and cannot hide a regression in it.
+//!
 //! The snippet is tied to the pair line by line. A line marked `✗` must appear
 //! in the bad program, a line marked `✓` in the good one, and an unmarked line
 //! in either, compared without the trailing comment and the indentation; a line
@@ -805,6 +815,34 @@ fn compile_failures(code: &str, also: &BTreeSet<String>, bad: &Side, good: &Side
     out
 }
 
+/// The codes an `unplaced.txt` at the fixture's root names (none without one): each is the
+/// example's own code or one of its companions, and a code is listed once.
+fn unplaced_codes(
+    dir: &Path,
+    code: &str,
+    also: &BTreeSet<String>,
+) -> Result<BTreeSet<String>, String> {
+    let Ok(text) = fs::read_to_string(dir.join("unplaced.txt")) else {
+        return Ok(BTreeSet::new());
+    };
+    let mut out = BTreeSet::new();
+    for line in text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+    {
+        if line != code && !also.contains(line) {
+            return Err(format!(
+                "`unplaced.txt` lists `{line}`, which is neither the example's code nor one `also.txt` names"
+            ));
+        }
+        if !out.insert(line.to_string()) {
+            return Err(format!("`unplaced.txt` lists `{line}` twice"));
+        }
+    }
+    Ok(out)
+}
+
 /// The companion codes an `also.txt` at the fixture's root names (none without one).
 fn also_codes(dir: &Path, code: &str) -> Result<BTreeSet<String>, String> {
     let text = match fs::read_to_string(dir.join("also.txt")) {
@@ -840,7 +878,12 @@ fn also_codes(dir: &Path, code: &str) -> Result<BTreeSet<String>, String> {
 /// bad program's error reported, in its own file, on a line marked `✗`, so the
 /// marked line is the cause and not merely a line of a program that fails
 /// somewhere else.
-fn mark_failures(code: &str, lines: &[(&str, Option<bool>)], bad: &Side) -> Vec<String> {
+fn mark_failures(
+    code: &str,
+    unplaced: &BTreeSet<String>,
+    lines: &[(&str, Option<bool>)],
+    bad: &Side,
+) -> Vec<String> {
     let mut out = Vec::new();
     for want_bad in [true, false] {
         if !lines.iter().any(|(_, mark)| *mark == Some(want_bad)) {
@@ -857,7 +900,19 @@ fn mark_failures(code: &str, lines: &[(&str, Option<bool>)], bad: &Side) -> Vec<
     };
     // Only the example's own code: a companion is reported where it is, and need not be marked.
     let own: Vec<&Reported> = bad.errors.iter().filter(|e| e.code == code).collect();
-    if let Some(e) = own.iter().find(|e| e.text.is_none()) {
+    // A code `unplaced.txt` names has no file: it must really have none, and there is no line
+    // to check. Any other code with no file is a failure, below.
+    let waived = unplaced.contains(code);
+    for e in own.iter().filter(|e| waived && e.text.is_some()) {
+        out.push(format!(
+            "{code}: {} lists `{code}` in `unplaced.txt`, but it is reported in a source file (line {}): \
+             remove the entry, and the example's `✗` line is checked as usual",
+            bad.name, e.line
+        ));
+    }
+    if waived {
+        // Nothing more to check: the error has no line.
+    } else if let Some(e) = own.iter().find(|e| e.text.is_none()) {
         // Nothing to read a line from: say so, rather than blame the marks.
         out.push(format!(
             "{code}: {} reports `{}` with no source file to read its line from (no path, or \
@@ -1022,9 +1077,16 @@ fn fixture_failures(code: &str, example: &str) -> Vec<String> {
             return out;
         }
     };
+    let unplaced = match unplaced_codes(&dir, code, &also) {
+        Ok(unplaced) => unplaced,
+        Err(why) => {
+            out.push(format!("{code}: {} {why}", dir.display()));
+            return out;
+        }
+    };
     let lines = example_lines(example);
     out.extend(compile_failures(code, &also, &bad, &good));
-    out.extend(mark_failures(code, &lines, &bad));
+    out.extend(mark_failures(code, &unplaced, &lines, &bad));
     out.extend(line_failures(
         code,
         &lines,
@@ -1254,16 +1316,19 @@ fn the_error_line_is_read_in_the_file_it_is_reported_in() {
     let example = [("lineTotal(1)", Some(true)), ("x", Some(false))];
     let reported = |line, text| side("bad/", &[], &[("c", line, text)]);
     // Line 3 of `shop` is the marked line.
-    assert!(mark_failures("c", &example, &reported(3, shop)).is_empty());
+    assert!(mark_failures("c", &BTreeSet::new(), &example, &reported(3, shop)).is_empty());
     // The same line number in the other file is not: the marked text is not there.
-    let wrong = mark_failures("c", &example, &reported(3, pricing));
+    let wrong = mark_failures("c", &BTreeSet::new(), &example, &reported(3, pricing));
     assert_eq!(wrong.len(), 1);
     assert!(
         wrong[0].contains("on no line the example marks"),
         "{wrong:?}"
     );
     // Nor is another line of the right file.
-    assert_eq!(mark_failures("c", &example, &reported(1, shop)).len(), 1);
+    assert_eq!(
+        mark_failures("c", &BTreeSet::new(), &example, &reported(1, shop)).len(),
+        1
+    );
 }
 
 #[test]
@@ -1373,7 +1438,7 @@ fn an_error_with_no_source_file_is_reported_as_such() {
     let mut bad = side("bad/", &[], &[("c", 1, "x")]);
     bad.errors[0].text = None;
     let lines = [("x", Some(true)), ("y", Some(false))];
-    let out = mark_failures("c", &lines, &bad);
+    let out = mark_failures("c", &BTreeSet::new(), &lines, &bad);
     assert_eq!(out.len(), 1, "{out:?}");
     assert!(out[0].contains("no source file to read"), "{out:?}");
     assert!(!out[0].contains("marks `✗`"), "{out:?}");
@@ -1490,13 +1555,13 @@ fn companion_codes_are_declared_and_exact() {
 
     // The ✗ mark is about the example's own code, not a companion's.
     let lines = [("x", Some(true)), ("x", Some(false))];
-    assert!(mark_failures("bynk.a.one", &lines, &bad).is_empty());
+    assert!(mark_failures("bynk.a.one", &codes(&[]), &lines, &bad).is_empty());
     let elsewhere = side(
         "bad.bynk",
         &[("bad.bynk", "x\ny\n")],
         &[("bynk.a.one", 2, "y"), ("bynk.a.two", 1, "x")],
     );
-    let marked = mark_failures("bynk.a.one", &lines, &elsewhere);
+    let marked = mark_failures("bynk.a.one", &codes(&[]), &lines, &elsewhere);
     assert!(
         marked
             .iter()
@@ -1530,6 +1595,73 @@ fn companion_codes_are_declared_and_exact() {
     write("bynk.index.unused\nbynk.index.unused\n");
     assert!(
         also_codes(&root, "bynk.index.unknown_key")
+            .unwrap_err()
+            .contains("twice")
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// #3853: an `unplaced.txt` waives the check that the example's code is on a `✗` line, for a code
+/// that really has no source file; a listed code that is attributed to a file fails, and so does
+/// an unlisted one with no file.
+#[test]
+fn an_unplaced_code_is_waived_only_while_it_has_no_file() {
+    let codes =
+        |names: &[&str]| -> BTreeSet<String> { names.iter().map(|n| n.to_string()).collect() };
+    let lines = [("x", Some(true)), ("x", Some(false))];
+    let no_file = |code: &str| Reported {
+        code: code.to_string(),
+        line: 0,
+        text: None,
+    };
+    let unplaced = Side {
+        name: "bad/".into(),
+        files: vec![("src/a.bynk".into(), "x\n".into())],
+        errors: vec![no_file("bynk.a.one")],
+    };
+    // Without the entry, an error with no file is the failure it always was.
+    let refused = mark_failures("bynk.a.one", &codes(&[]), &lines, &unplaced);
+    assert!(
+        refused.iter().any(|f| f.contains("no source file")),
+        "{refused:?}"
+    );
+    // With it, there is nothing to check.
+    assert!(mark_failures("bynk.a.one", &codes(&["bynk.a.one"]), &lines, &unplaced).is_empty());
+    // The waiver does not excuse a missing mark.
+    let unmarked = [("x", Some(true))];
+    assert!(!mark_failures("bynk.a.one", &codes(&["bynk.a.one"]), &unmarked, &unplaced).is_empty());
+    // A listed code that is attributed to a file is refused, so the entry cannot hide that.
+    let placed = side("bad/", &[("src/a.bynk", "x\n")], &[("bynk.a.one", 1, "x")]);
+    let stale = mark_failures("bynk.a.one", &codes(&["bynk.a.one"]), &lines, &placed);
+    assert!(
+        stale.iter().any(|f| f.contains("remove the entry")),
+        "{stale:?}"
+    );
+
+    // The file: the example's code or a companion, once each.
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("explain-unplaced-test");
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+    let also = codes(&["bynk.index.unused"]);
+    assert_eq!(
+        unplaced_codes(&root, "bynk.index.unknown_key", &also),
+        Ok(codes(&[]))
+    );
+    let write = |text: &str| fs::write(root.join("unplaced.txt"), text).unwrap();
+    write("# why\nbynk.index.unknown_key\nbynk.index.unused\n");
+    assert_eq!(
+        unplaced_codes(&root, "bynk.index.unknown_key", &also),
+        Ok(codes(&["bynk.index.unknown_key", "bynk.index.unused"]))
+    );
+    write("bynk.lex.multiline_open\n");
+    assert!(
+        unplaced_codes(&root, "bynk.index.unknown_key", &also)
+            .unwrap_err()
+            .contains("neither the example's code")
+    );
+    write("bynk.index.unknown_key\nbynk.index.unknown_key\n");
+    assert!(
+        unplaced_codes(&root, "bynk.index.unknown_key", &also)
             .unwrap_err()
             .contains("twice")
     );

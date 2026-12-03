@@ -1,10 +1,10 @@
 {
-  "blurb": null,
+  "blurb": "bynk.schema.lock records every agent class a deployment may hold instances of. A class still in the lock but gone from the source would orphan those instances, so the build is refused until the source says what became of it: `agent New replaces Wishlist` renames it (its data moves), `removed agent Wishlist` deletes its data. If it was never deployed, delete its `[agents.\"…\"]` entry from the lock instead. The error is about a declaration that is no longer there, so it has no line and no file; the example marks the context the class left.",
   "category": "Agents",
   "categoryAnchor": "agents",
   "code": "bynk.agent.class_removed",
   "constructs": [],
-  "example": null,
+  "example": "context shop.carts   // ✗ `Wishlist` was declared here; the lock still records it\n\nagent Cart {\n  key owner: String\n  store n: Cell[Int]\n}\n\ncontext shop.carts\n\nagent Cart {\n  key owner: String\n  store n: Cell[Int]\n}\n\nremoved agent Wishlist   // ✓ say what became of it",
   "severity": "error",
   "summary": "An agent class recorded in `bynk.schema.lock` is no longer declared, so a deployment's stored instances of it would be orphaned. If the class was never deployed, delete its `[agents]` entry from the lock; renaming or removing a deployed class gets its own declaration in a later state-migrations slice."
 }

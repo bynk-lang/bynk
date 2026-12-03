@@ -1,0 +1,9 @@
+version = 2
+
+[events."commerce.order.PaymentConfirmed"]
+schema = 1
+
+[[events."commerce.order.PaymentConfirmed".fields]]
+name = "orderId"
+type = "String"
+default = false

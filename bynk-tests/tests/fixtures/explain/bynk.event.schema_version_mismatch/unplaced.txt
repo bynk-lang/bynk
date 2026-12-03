@@ -1,0 +1,2 @@
+# the registry check is not attributed to the file that declares the event
+bynk.event.schema_version_mismatch

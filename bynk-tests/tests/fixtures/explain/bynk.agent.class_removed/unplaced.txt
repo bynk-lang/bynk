@@ -1,0 +1,2 @@
+# the class is gone from source, so the error has no line and no file
+bynk.agent.class_removed

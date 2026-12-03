@@ -1,0 +1,12 @@
+context shop.carts
+
+agent Cart {
+  key owner: String
+  store n: Cell[Int]
+
+  on call count() -> Effect[Int] {
+    Effect.pure(1)
+  }
+}
+
+removed agent Wishlist

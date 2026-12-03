@@ -1,12 +1,12 @@
 {
-  "blurb": null,
+  "blurb": "A context that consumes a platform's native capabilities (`bynk.cloudflare`'s `Kv`, say) can run only on that platform. When the build selects a different `--platform` (`cloudflare`, `node` or `browser`; `cloudflare` by default), the capability would have nothing to run against, so the build is refused. Build with the matching `--platform`, or drop the platform-native dependency to keep the context portable. The check runs over the whole project and reports no source file, so the line the example marks is the clause that names the capability.",
   "category": "Other",
   "categoryAnchor": "other",
   "code": "bynk.target.vendor_required",
   "constructs": [
     "consumes_decl"
   ],
-  "example": null,
+  "example": "consumes bynk.cloudflare { Kv }   // ✗ built with `--platform browser`\n\nconsumes bynk.cloudflare { Kv }   // ✓ built with `--platform cloudflare`, the default",
   "severity": "error",
   "summary": "A deployment unit uses a platform-native capability but the build selects another `--platform`."
 }
