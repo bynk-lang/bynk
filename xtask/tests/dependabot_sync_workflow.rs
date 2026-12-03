@@ -188,6 +188,13 @@ fn problems(yaml: &str) -> Vec<String> {
             perms_of(&report)
         ));
     }
+    let recovered = job_block(&lines, "report-recovered");
+    if perms_of(&recovered) != ["contents: read", "issues: write"] {
+        out.push(format!(
+            "job `report-recovered` permissions must be contents: read and issues: write, found {:?}",
+            perms_of(&recovered)
+        ));
+    }
     let job_text = text(&sync_job);
     if !job_text.contains("github.event.pull_request.user.login == 'dependabot[bot]'")
         || !job_text.contains("github.event.pull_request.head.repo.full_name == github.repository")
@@ -324,6 +331,20 @@ fn problems(yaml: &str) -> Vec<String> {
         let t = text(step);
         if t.contains("Swatinem/rust-cache@") && !t.contains("save-if: \"false\"") {
             out.push("the rust cache must be restore-only (`save-if: \"false\"`)".into());
+        }
+    }
+
+    // A secret is named in two places only: the credentials check (its `env`) and the mint (its `with`).
+    for step in &steps {
+        let t = text(step);
+        if t.contains("secrets.")
+            && !t.contains("name: Check the App credentials")
+            && !t.contains("actions/create-github-app-token@")
+        {
+            out.push(format!(
+                "step `{}` names a secret; only the credentials check and the mint may",
+                name_of(step)
+            ));
         }
     }
 
@@ -496,6 +517,22 @@ fn an_edit_that_breaks_a_rule_is_caught() {
                 "          set -euo pipefail\n          echo ${{ github.event.pull_request.head.ref }}\n          uid=",
             ),
             "puts an expression in a script",
+        ),
+        (
+            "a secret passed to the push step",
+            edit(
+                "          HEAD_REF: ${{ github.event.pull_request.head.ref }}",
+                "          HEAD_REF: ${{ github.event.pull_request.head.ref }}\n          LEAK: ${{ secrets.SYNC_APP_KEY }}",
+            ),
+            "names a secret",
+        ),
+        (
+            "a recovery job with more permissions",
+            edit(
+                "  report-recovered:\n    name: Report a sync that works again\n    needs: sync\n    if: needs.sync.result == 'success' && needs.sync.outputs.pushed == 'true'\n    permissions:\n      contents: read\n      issues: write",
+                "  report-recovered:\n    name: Report a sync that works again\n    needs: sync\n    if: needs.sync.result == 'success' && needs.sync.outputs.pushed == 'true'\n    permissions:\n      contents: write\n      issues: write",
+            ),
+            "job `report-recovered` permissions",
         ),
         (
             "a cache that saves",

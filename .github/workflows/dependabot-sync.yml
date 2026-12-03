@@ -16,8 +16,13 @@ name: Dependabot sync
 #   - every commit on it is by `dependabot[bot]`;
 #   - its changed files are EXACTLY bynk-tests/tests/wrangler/package.json, modified.
 # A pull request that fails a gate is skipped, not failed. After the push the branch has more files
-# than that, so the run it triggers skips too: no loop. When Dependabot rebases the branch the sync
-# commit goes, and the next run puts it back.
+# than that, so the run it triggers skips too: no loop.
+#
+# WHAT A MAINTAINER NEEDS TO KNOW AFTER A SYNC. Once a commit by someone other than Dependabot is on
+# its branch, Dependabot stops updating that pull request: it will not rebase it, and
+# `@dependabot rebase` answers that it was edited by someone else. If the branch falls behind `main`
+# or a newer Wrangler release comes out, comment `@dependabot recreate`: Dependabot rebuilds the
+# branch from scratch (the sync commit goes) and this workflow puts it back.
 #
 # The push uses a GitHub App token, not the GITHUB_TOKEN, because a push made with the GITHUB_TOKEN
 # starts no workflow runs and the synced head would never get CI. As in stamp-batch.yml, the token is
@@ -28,12 +33,15 @@ name: Dependabot sync
 # SETUP (a maintainer's, once; nothing in this repository makes it):
 #   1. A GitHub App (say `bynk-sync`) with ONE repository permission, Contents: Read and write,
 #      installed on this repository only.
-#   2. Its ID and a private key as Dependabot secrets SYNC_APP_ID and SYNC_APP_KEY (Settings >
-#      Secrets and variables > Dependabot): a run of Dependabot's own pull request is given
-#      Dependabot secrets, not Actions secrets. Add the same two as Actions secrets too if a run
-#      reports them empty.
-# Until then the "Mint the token" step fails, the run is red on the Dependabot pull request, and the
-# pull request waits for `cargo xtask sync` by hand, as before.
+#   2. Its ID and a private key as SYNC_APP_ID and SYNC_APP_KEY. Which secret store a
+#      `pull_request_target` run on Dependabot's pull request reads (Actions secrets or Dependabot
+#      secrets) is NOT settled by anything here, so put both in BOTH stores; the "Check the App
+#      credentials" step fails first, cheaply and by name, if the run sees neither.
+#   3. The `report-*` jobs below need the run's token to be allowed `issues: write`. If GitHub gives a
+#      Dependabot-triggered run a read-only token whatever `permissions:` says, they fail and the red
+#      run on the pull request is the only signal; confirm on the first live run.
+# Until then the run is red on the Dependabot pull request, and the pull request waits for
+# `cargo xtask sync` by hand, as before.
 on:
   pull_request_target:
     types: [opened, synchronize, reopened]
@@ -53,6 +61,8 @@ jobs:
     name: Sync the Wrangler pin
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      pushed: ${{ steps.push.outputs.pushed }}
     # Cheap checks first; the steps below re-check through the API.
     if: >-
       github.event.pull_request.user.login == 'dependabot[bot]'
@@ -79,6 +89,22 @@ jobs:
           files="$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | "\(.status) \(.filename)"')"
           [ "$files" = "modified bynk-tests/tests/wrangler/package.json" ] || skip "the changed files are not exactly bynk-tests/tests/wrangler/package.json ($(echo $files))."
           echo "eligible=true" >> "$GITHUB_OUTPUT"
+
+      # Fail first, cheaply and by name, if the credentials the push needs are not visible to this
+      # run (see SETUP), rather than after a 20-minute build. The values are only tested, never shown.
+      - name: Check the App credentials
+        if: steps.gate.outputs.eligible == 'true'
+        env:
+          SYNC_APP_ID: ${{ secrets.SYNC_APP_ID }}
+          SYNC_APP_KEY: ${{ secrets.SYNC_APP_KEY }}
+        run: |
+          missing=""
+          [ -n "$SYNC_APP_ID" ] || missing="$missing SYNC_APP_ID"
+          [ -n "$SYNC_APP_KEY" ] || missing="$missing SYNC_APP_KEY"
+          if [ -n "$missing" ]; then
+            echo "::error::This run cannot see:$missing. Add them as Dependabot secrets and as Actions secrets (see the setup note at the top of dependabot-sync.yml)."
+            exit 1
+          fi
 
       # The tooling: `main`, as reviewed. Never the pull request.
       - name: Check out the tooling from the default branch
@@ -143,6 +169,7 @@ jobs:
           permission-contents: write
 
       - name: Push the sync to the pull request
+        id: push
         if: steps.sync.outputs.changed == 'true'
         working-directory: pr
         env:
@@ -161,6 +188,7 @@ jobs:
             -m "cargo xtask sync, run by .github/workflows/dependabot-sync.yml: pins.rs, the goldens, the docs and the Dev Container feature follow the manifest."
           # Not a force: it fails if Dependabot moved the branch since the head this run checked.
           git push "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:refs/heads/${HEAD_REF}"
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
           echo "Pushed the sync to ${HEAD_REF}." | tee -a "$GITHUB_STEP_SUMMARY"
 
   # A failed sync (the App token is missing, the push was refused) is seen on the CI health issue as
@@ -178,3 +206,19 @@ jobs:
       state: failing
       url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       note: "The Wrangler pin sync for a Dependabot pull request failed (dependabot-sync.yml): the pull request needs `cargo xtask sync` by hand. If the App token step failed, SYNC_APP_ID and SYNC_APP_KEY are missing as Dependabot secrets."
+
+  # A later sync that pushed clears the entry a failure made, so it does not stay open until someone
+  # does by hand.
+  report-recovered:
+    name: Report a sync that works again
+    needs: sync
+    if: needs.sync.result == 'success' && needs.sync.outputs.pushed == 'true'
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/ci-health.yml
+    with:
+      gate: dependabot-sync
+      state: passing
+      url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      note: "A Dependabot Wrangler pull request was synced and pushed (dependabot-sync.yml)."
