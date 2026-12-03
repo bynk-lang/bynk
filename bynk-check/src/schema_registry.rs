@@ -1977,13 +1977,23 @@ fn non_additive_state_data(
     let find =
         |fields: &'_ [StoreShape], name: &str| fields.iter().find(|f| f.name == name).cloned();
     // A retyped entry may carry the paths that broke after its name (`prefs (prefs.size added
-    // without a default)`); the name is what comes before.
-    let split = |entry: &str| match entry.split_once(" (") {
-        Some((name, rest)) => (
-            name.to_string(),
-            Some(rest.trim_end_matches(')').to_string()),
-        ),
-        None => (entry.to_string(), None),
+    // without a default)`); the name is what comes before. A #4037 key-hazard entry names a path
+    // beneath the field instead (`items#0.sku (added beneath a key: ...)`): the field is its first
+    // segment, and the path stays in the detail.
+    let split = |entry: &str| {
+        let (path, rest) = match entry.split_once(" (") {
+            Some((path, rest)) => (path, Some(rest.strip_suffix(')').unwrap_or(rest))),
+            None => (entry, None),
+        };
+        let name = path
+            .find(['.', '#', '[', '?', '{', '|'])
+            .map_or(path, |i| &path[..i]);
+        let detail = match rest {
+            Some(rest) if name != path => Some(format!("{path} {rest}")),
+            Some(rest) => Some(rest.to_string()),
+            None => None,
+        };
+        (name.to_string(), detail)
     };
     let removed: Vec<serde_json::Value> = removed
         .iter()
@@ -2919,6 +2929,39 @@ mod non_additive_data_tests {
         assert_eq!(
             data["retyped"][0]["detail"],
             "prefs.size added without a default"
+        );
+    }
+
+    #[test]
+    fn a_key_hazard_entry_names_its_field_and_keeps_the_path_in_the_detail() {
+        // #4037: a defaulted field added to a `Map` key's record is reported by the path beneath
+        // the key, not by a store field; and a `)` inside the detail is not stripped.
+        let stored = vec![field("items", "Map", "String, {}")];
+        let current = stored.clone();
+        let data = non_additive_state_data(
+            "a.B",
+            1,
+            (&stored, &current),
+            (
+                &[],
+                &names(&[
+                    "items#0.sku (added beneath a key: a defaulted field (sku) changes how keys are stored)",
+                    "tags.x (added beneath a key: y)",
+                ]),
+                &[],
+            ),
+            &RenameHint::None,
+        );
+        assert_eq!(data["retyped"][0]["name"], "items");
+        assert_eq!(
+            data["retyped"][0]["detail"],
+            "items#0.sku added beneath a key: a defaulted field (sku) changes how keys are stored"
+        );
+        assert_eq!(data["retyped"][0]["oldType"], "String, {}");
+        assert_eq!(data["retyped"][1]["name"], "tags");
+        assert_eq!(
+            data["retyped"][1]["detail"],
+            "tags.x added beneath a key: y"
         );
     }
 
