@@ -5314,9 +5314,18 @@ impl LanguageServer for Backend {
                 crate::index_queries::key_segment(&key.name),
             )
         };
+        // The placeholder is the text the range covers: a member's key is the compound
+        // `Type.member`, but the range is the member's own name, and a client that pre-fills the
+        // rename box with the placeholder would offer a name `rename` refuses. A unit's whole dotted
+        // name is both.
+        let placeholder = if key.kind == bynk_check::index::SymbolKind::Unit {
+            key.name.clone()
+        } else {
+            crate::index_queries::key_segment(&key.name).to_string()
+        };
         Ok(Some(PrepareRenameResponse::RangeWithPlaceholder {
             range: crate::position::span_to_range(text, span),
-            placeholder: key.name.clone(),
+            placeholder,
         }))
     }
 
@@ -9044,6 +9053,8 @@ mod tests {
         let backend = backend_at(&s.0).await;
         let uri = file_uri(&s.0, "src/demo/a.bynk");
         backend.run_round().await;
+        // The range and the placeholder, for a position: the placeholder must be the text the range
+        // covers (#4970), so a client's pre-filled rename box is a name `rename` accepts.
         let prepare = |needle: &'static str| {
             let backend = &backend;
             let uri = uri.clone();
@@ -9057,18 +9068,32 @@ mod tests {
                     .await
                     .unwrap()
                     .map(|r| match r {
-                        PrepareRenameResponse::RangeWithPlaceholder { placeholder, .. } => {
-                            placeholder
+                        PrepareRenameResponse::RangeWithPlaceholder { range, placeholder } => {
+                            let start = crate::position::position_to_offset(src, range.start)
+                                .expect("a start");
+                            let end = crate::position::position_to_offset(src, range.end)
+                                .expect("an end");
+                            (src[start..end].to_string(), placeholder)
                         }
                         other => panic!("expected a placeholder, got {other:?}"),
                     })
             }
         };
         for needle in ["Order = {", "total: Int", "double(self)", "demo.a", "use(o"] {
-            assert!(prepare(needle).await.is_some(), "{needle} is renameable");
+            let (covered, placeholder) = prepare(needle).await.expect("renameable");
+            assert_eq!(
+                covered, placeholder,
+                "{needle}: the range covers the placeholder"
+            );
+            assert!(!placeholder.is_empty(), "{needle}");
         }
+        // A member's placeholder is its own name, not `Type.member`.
+        assert_eq!(prepare("total: Int").await.unwrap().1, "total");
+        assert_eq!(prepare("double(self)").await.unwrap().1, "double");
+        // A unit's is its whole dotted name.
+        assert_eq!(prepare("demo.a").await.unwrap().1, "demo.a");
         // A local binding is refused, not renamed as a name match.
-        assert_eq!(prepare("n = o").await, None);
+        assert!(prepare("n = o").await.is_none());
     }
 
     /// #3941: the variable name in an `env(NAME)` constant renames with every
