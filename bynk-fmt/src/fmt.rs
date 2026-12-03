@@ -399,6 +399,7 @@ fn roundtrip_error(what: &str) -> CompileError {
                 .to_string(),
         ],
         suggestions: Vec::new(),
+        data: None,
     }
 }
 
@@ -460,6 +461,7 @@ fn comment_loss(source: &str, tokens: &[Token], output: &str) -> Option<CompileE
                 .to_string(),
         ],
         suggestions: Vec::new(),
+        data: None,
     })
 }
 
@@ -552,6 +554,7 @@ fn doc_block_loss(source: &str, tokens: &[Token], output: &str) -> Option<Compil
                 .to_string(),
         ],
         suggestions: Vec::new(),
+        data: None,
     })
 }
 

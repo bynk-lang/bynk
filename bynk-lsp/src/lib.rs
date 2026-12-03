@@ -7370,7 +7370,8 @@ fn make_diagnostic(
             Some(related_information)
         },
         tags: None,
-        data: None,
+        // #4983: a diagnostic's machine-readable detail, where it carries some.
+        data: d.error.data.as_deref().cloned(),
     }
 }
 
@@ -8480,6 +8481,70 @@ mod tests {
             .unwrap()
             .expect("a committed round answers");
         assert_eq!(model.lock, contract_diff_request::LockWire::Unreadable);
+    }
+
+    /// #4983: `bynk.agent.non_additive_state_change` reaches the editor with structured `data`: the
+    /// qualified agent, the locked version, what was removed, retyped or re-kinded, and the rename
+    /// hint, while the message stays as it was.
+    #[test]
+    fn a_non_additive_state_change_carries_structured_data() {
+        let s = scratch_project(
+            "non_additive_data",
+            &[
+                ("bynk.toml", "[project]\nname = \"shop\"\n"),
+                (
+                    "src/shop/cart.bynk",
+                    "context shop.cart\n\nagent Cart {\n  key id: String\n\n  store ownerName: Cell[String]\n\n  on call ping() -> Effect[Int] {\n    1\n  }\n}\n",
+                ),
+            ],
+        );
+        const LOCK: &str = "version = 2\n\n[events]\n\n\
+            [agents.\"shop.cart.Cart\"]\nversion = 4\nfloor = 4\n\n\
+            [[agents.\"shop.cart.Cart\".shapes]]\nversion = 4\nadditive = false\n\n\
+            [[agents.\"shop.cart.Cart\".shapes.fields]]\n\
+            name = \"owner\"\nkind = \"Cell\"\ntype = \"String\"\nrefinement = \"String\"\n";
+        let canonical = s.0.canonicalize().unwrap();
+        let roots = bynk_ide::AnalysisRoots::Project(canonical.clone());
+        let content = bynk_testkit::read_project_sources(&roots);
+        let result = bynk_ide::diagnose_project_with(
+            &roots,
+            &content,
+            &bynk_ide::SchemaLock::On {
+                existing: Some(LOCK.to_string()),
+            },
+        );
+        let file = result
+            .files
+            .iter()
+            .find(|f| f.source_path.ends_with("cart.bynk"))
+            .expect("the agent's file");
+        let d = file
+            .diagnostics
+            .iter()
+            .find(|d| d.error.category == "bynk.agent.non_additive_state_change")
+            .unwrap_or_else(|| panic!("the refusal: {:?}", file.diagnostics));
+        let positions = crate::position::PositionMap::new(&file.text);
+        let uri = Url::parse("file:///cart.bynk").unwrap();
+        let diagnostic = make_diagnostic(d, &positions, &uri, &ProjectFiles::new());
+        assert!(
+            diagnostic.message.starts_with(
+                "agent `Cart`'s stored state changed in a way deployed data cannot be read through"
+            ),
+            "the message is unchanged: {}",
+            diagnostic.message
+        );
+        assert_eq!(
+            diagnostic.data,
+            Some(serde_json::json!({
+                "agent": "shop.cart.Cart",
+                "lockedVersion": 4,
+                "removed": [{ "name": "owner", "kind": "Cell", "type": "String" }],
+                "retyped": [],
+                "rekinded": [],
+                "renameHints": [{ "from": "owner", "to": "ownerName" }],
+                "renameAmbiguous": false,
+            }))
+        );
     }
 
     /// #2838: a hint-severity diagnostic reaches the editor as an LSP hint.
