@@ -8278,13 +8278,39 @@ mod tests {
         assert_eq!(by_name(&three, "added").kind, "Cell");
         assert_ne!(three.declared, three.locked.unwrap().fields);
 
+        // A second rename (`owner` becomes `holder`): the lock keeps the whole history, `owner` then
+        // `customer`, while the clause names only `owner`. The declared history is brought in line
+        // with the lock's, as the reconcile does, so the unchanged field still compares equal.
+        let v2b = v2.replace(
+            "store owner: Cell[String] replaces customer",
+            "store holder: Cell[String] replaces owner",
+        );
+        build(&v2b);
+        backend.run_project_diagnostics(canonical.clone()).await;
+        let twice = ask(Some("shop.cart.Cart"), None).await.expect("an answer");
+        let locked = twice.locked.clone().expect("the lock records the class");
+        assert_eq!(locked.version, 3);
+        let holder = |fields: &[crate::agent_shape_request::WireStoreField]| {
+            fields
+                .iter()
+                .find(|f| f.name == "holder")
+                .expect("a holder field")
+                .renamed_from
+                .clone()
+        };
+        assert_eq!(holder(&locked.fields), ["owner", "customer"]);
+        assert_eq!(holder(&twice.declared), ["owner", "customer"]);
+        assert_eq!(
+            twice.declared, locked.fields,
+            "declared == locked after two renames"
+        );
         // A lock that does not parse, and one that is not there: said so, with no locked shape.
         let lock_path = canonical.join("bynk.schema.lock");
         std::fs::write(&lock_path, "not a lock").unwrap();
         let corrupt = ask(Some("shop.cart.Cart"), None).await.expect("an answer");
         assert_eq!(corrupt.lock, LockWire::Unreadable);
         assert!(corrupt.locked.is_none());
-        assert_eq!(corrupt.declared.len(), three.declared.len());
+        assert_eq!(corrupt.declared.len(), twice.declared.len());
         assert_eq!(std::fs::read_to_string(&lock_path).unwrap(), "not a lock");
         std::fs::remove_file(&lock_path).unwrap();
         let absent = ask(Some("shop.cart.Cart"), None).await.expect("an answer");

@@ -15,7 +15,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use bynk_check::schema_registry::{PathShape, SchemaRegistry, StoreShape, agent_snapshot};
+use bynk_check::rename_plan::align_store_history;
+use bynk_check::schema_registry::{
+    AgentEntry, PathShape, SchemaRegistry, StoreShape, agent_snapshot,
+};
 use bynk_syntax::ast::{AgentDecl, TypeDecl};
 use serde::{Deserialize, Serialize};
 
@@ -57,7 +60,7 @@ pub struct WirePath {
 #[serde(rename_all = "camelCase")]
 pub struct WireStoreField {
     pub name: String,
-    /// The storage kind: `Cell`, `Map`, `Set`, `List`, `Log`, `Cache`, …
+    /// The storage kind: `Cell`, `Map`, `Set`, `Log`, `Cache`, …
     pub kind: String,
     /// The type as the lock records it: structural, with every refinement predicate stripped and a
     /// record or sum's names erased. Several arguments (`Map[K, V]`) are joined with `, `.
@@ -65,8 +68,10 @@ pub struct WireStoreField {
     pub ty: String,
     /// The same walk with predicates kept; equal to `type` for a field with none.
     pub refinement: String,
-    /// The names the field was renamed from, most recent first. For the declared shape that is the
-    /// field's own `replaces` clause; for the locked shape, the history the lock keeps.
+    /// The names the field was renamed from, most recent first: the `replaces` clause's old name,
+    /// then the names that field was itself renamed from. The declared shape's history is brought in
+    /// line with the lock's (as the reconcile does before it compares), so it survives the clause
+    /// being deleted and an unchanged field equals its locked self.
     pub renamed_from: Vec<String>,
     pub paths: Vec<WirePath>,
 }
@@ -119,23 +124,42 @@ fn wire_field(f: &StoreShape) -> WireStoreField {
     }
 }
 
-/// The shape of `agent` as declared now: `agent_snapshot` against the unit's combined type table.
-pub fn declared(agent: &AgentDecl, types: &HashMap<String, Arc<TypeDecl>>) -> Vec<WireStoreField> {
-    agent_snapshot(agent, types)
-        .iter()
-        .map(wire_field)
-        .collect()
+/// The shape of `agent` as declared now: `agent_snapshot` against the unit's combined type table,
+/// its rename history brought in line with `locked`'s (the lock's fields at the current version),
+/// as the reconcile does before it compares, so a field the source has not changed is equal to its
+/// locked self whatever happened to its `replaces` clause since.
+pub fn declared(
+    agent: &AgentDecl,
+    types: &HashMap<String, Arc<TypeDecl>>,
+    locked: Option<&[StoreShape]>,
+) -> Vec<WireStoreField> {
+    let mut shapes = agent_snapshot(agent, types);
+    if let Some(locked) = locked {
+        align_store_history(&mut shapes, locked);
+    }
+    shapes.iter().map(wire_field).collect()
+}
+
+/// The lock's entry for `key` (`unit.Agent`) at its current version: the shape, and the fields it
+/// records. `None` when the lock does not record the class (or, defensively, holds no snapshot for
+/// its current version).
+fn locked_fields<'a>(
+    registry: &'a SchemaRegistry,
+    key: &str,
+) -> Option<(&'a AgentEntry, &'a [StoreShape])> {
+    let entry = registry.get_agent(key)?;
+    let shape = entry.shapes.iter().find(|s| s.version == entry.version)?;
+    Some((entry, &shape.fields))
 }
 
 /// The lock's shape of `key` (`unit.Agent`) at the entry's current version, or `None` when the lock
-/// does not record the class (or, defensively, holds no snapshot for its current version).
+/// does not record the class.
 pub fn locked(registry: &SchemaRegistry, key: &str) -> Option<WireLockedShape> {
-    let entry = registry.get_agent(key)?;
-    let shape = entry.shapes.iter().find(|s| s.version == entry.version)?;
+    let (entry, fields) = locked_fields(registry, key)?;
     Some(WireLockedShape {
         version: entry.version,
         floor: entry.floor,
-        fields: shape.fields.iter().map(wire_field).collect(),
+        fields: fields.iter().map(wire_field).collect(),
     })
 }
 
@@ -149,11 +173,12 @@ pub fn answer(
     registry: Option<&SchemaRegistry>,
 ) -> WireAgentShape {
     let key = format!("{unit}.{}", agent.name.name);
+    let recorded = registry.and_then(|r| locked_fields(r, &key));
     WireAgentShape {
+        declared: declared(agent, types, recorded.map(|(_, fields)| fields)),
         locked: registry.and_then(|r| locked(r, &key)),
         agent: key,
         lock,
-        declared: declared(agent, types),
     }
 }
 
@@ -168,6 +193,49 @@ pub fn split_qualified(name: &str, is_unit: impl Fn(&str) -> bool) -> Option<(St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A lock whose agent is at version 2 with the floor raised to it (so no older version needs the
+    /// old name), recording `owner` renamed from `customer`.
+    const SETTLED: &str = "version = 2\n\n[events]\n\n[agents.\"shop.Cart\"]\nversion = 2\nfloor = 2\n\n\
+        [[agents.\"shop.Cart\".shapes]]\nversion = 2\nadditive = true\n\n\
+        [[agents.\"shop.Cart\".shapes.fields]]\nname = \"owner\"\nkind = \"Cell\"\ntype = \"String\"\n\
+        refinement = \"String\"\nrenamed_from = [\"customer\"]\n\n\
+        [[agents.\"shop.Cart\".shapes.fields.paths]]\npath = \"owner\"\ntype = \"String\"\n";
+
+    fn cart(store: &str) -> AgentDecl {
+        let src = format!(
+            "context shop\n\nagent Cart {{\n  key id: String\n\n  {store}\n\n  on call ping() -> Effect[Int] {{\n    1\n  }}\n}}\n"
+        );
+        crate::agent_state_request::agents(&src)
+            .into_iter()
+            .next()
+            .expect("an agent")
+    }
+
+    /// The reconcile aligns the live fields' rename history with the lock's before it compares
+    /// (`deleting a clause never forgets a rename`), so a field whose `replaces` clause was deleted
+    /// once the lock no longer needed it still equals its locked self; the request does the same.
+    #[test]
+    fn a_deleted_replaces_clause_does_not_make_an_unchanged_field_differ_from_the_lock() {
+        let registry =
+            bynk_check::schema_registry::parse_lock(Some(SETTLED), std::path::Path::new("/p"))
+                .expect("a lock");
+        let locked = locked(&registry, "shop.Cart").expect("the class is recorded");
+        assert_eq!(locked.fields[0].renamed_from, ["customer"]);
+        let (_, fields) = locked_fields(&registry, "shop.Cart").expect("recorded");
+        let no_clause = cart("store owner: Cell[String]");
+        let types = HashMap::new();
+        assert_eq!(declared(&no_clause, &types, Some(fields)), locked.fields);
+        // Without the lock to align with, the declared field has no history of its own.
+        assert!(
+            declared(&no_clause, &types, None)[0]
+                .renamed_from
+                .is_empty()
+        );
+        // A field the lock does not hold, or one that really changed, still differs.
+        let retyped = cart("store owner: Cell[Int]");
+        assert_ne!(declared(&retyped, &types, Some(fields)), locked.fields);
+    }
 
     #[test]
     fn a_qualified_name_splits_at_the_last_dot() {

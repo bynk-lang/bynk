@@ -117,7 +117,7 @@ pub mod recovery;
 pub mod refinement_consts;
 pub mod regex_groups;
 pub mod regex_walk;
-mod rename_plan;
+pub mod rename_plan;
 pub mod requirements;
 pub mod resolver;
 pub mod route_order;
