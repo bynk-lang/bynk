@@ -400,6 +400,10 @@
       "summary": "A test addresses an `on batch` queue consumer with `svc.message(...)` or an `on message` one with `svc.batch(...)`, or pairs `svc.batch` messages with a different number of deliveries."
     },
     {
+      "code": "bynk.test.queue_type_shadowed",
+      "summary": "A test addresses an `on batch` consumer with `svc.batch(...)` in a unit that declares its own `BatchOutcome`, or its own `QueueDelivery` for the two-argument form, which the address would read in the prelude's place."
+    },
+    {
       "code": "bynk.test.remote_clock_dependent",
       "summary": "Under `bynk test --against`, a `system` case's `expect` compares an `Instant` that isn't derived from the run (a constant such as `Instant.fromEpochMillis(0)`); in process the clock starts at the epoch, but a real runtime's Workers read wall-clock time."
     },

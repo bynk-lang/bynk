@@ -5612,6 +5612,52 @@ fn check_batch_address(
         return None;
     };
     let span = method.span;
+    // `svc.batch` yields the prelude's `BatchOutcome` and takes its `QueueDelivery`. Types are
+    // named by their declared name, so an own type of either name would be read in their place.
+    let shadowed = ["BatchOutcome"]
+        .into_iter()
+        .chain((args.len() > 1).then_some("QueueDelivery"))
+        .find(|n| {
+            ctx.input.types.contains_key(*n)
+                && !crate::queue_batch::is_cloudflare_decl(n, &ctx.input.types)
+        });
+    if let Some(name) = shadowed {
+        ctx.errors.push(
+            CompileError::new(
+                "bynk.test.queue_type_shadowed",
+                method.span,
+                format!(
+                    "`{}.batch` uses `bynk.cloudflare`'s `{name}`, but this unit declares its own `{name}`",
+                    id.name
+                ),
+            )
+            .with_note(format!(
+                "rename your `{name}`: a type is known by its name, so the address would read yours in its place"
+            )),
+        );
+        for a in args {
+            let _ = type_of(a, None, ctx);
+        }
+        return None;
+    }
+    // A `system` suite names only the types it consumes: the outcome type must be in scope.
+    if !ctx.input.types.contains_key("BatchOutcome") {
+        ctx.errors.push(
+            CompileError::new(
+                "bynk.resolve.unknown_type",
+                method.span,
+                format!(
+                    "`{}.batch` answers with `BatchOutcome`, which is not in scope",
+                    id.name
+                ),
+            )
+            .with_note("add `consumes bynk.cloudflare { BatchOutcome }` to this suite"),
+        );
+        for a in args {
+            let _ = type_of(a, None, ctx);
+        }
+        return None;
+    }
     let list = |t: bynk_syntax::ast::TypeRef| bynk_syntax::ast::TypeRef::List(Box::new(t), span);
     let name = |n: &str| bynk_syntax::ast::Ident {
         name: n.to_string(),

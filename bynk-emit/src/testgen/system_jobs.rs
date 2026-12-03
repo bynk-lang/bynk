@@ -110,12 +110,35 @@ pub(super) fn emit_system_job_support(
                 services.cron.insert(sname.clone(), exprs);
             }
             ServiceProtocol::Queue { name } => {
-                if decl
+                if let Some(h) = decl
                     .handlers
                     .iter()
-                    .any(|h| matches!(lower_handler_kind_ir(&h.kind), IrHandlerKind::Batch))
+                    .find(|h| matches!(lower_handler_kind_ir(&h.kind), IrHandlerKind::Batch))
                 {
                     services.batch.insert(sname.clone());
+                    // A signed batch consumer is driven as `q.message` drives one: the case's
+                    // actor signs each message (#3899).
+                    let signed =
+                        bynk_check::actors::queue_admission_for(h, &decl.protocol, &table.actors);
+                    if signed.is_some() {
+                        services.signed_queue.insert(sname.clone());
+                    }
+                    if let Some(driver) = batch_driver(
+                        BatchDriverSite {
+                            service: sname,
+                            queue: name,
+                            handler: h,
+                            signed: signed.as_ref(),
+                            worker: &worker,
+                            env: &env,
+                            type_ns: &type_ns,
+                            sends: target_sends,
+                        },
+                        table,
+                        runtime_use,
+                    ) {
+                        drivers.push(driver);
+                    }
                     continue;
                 }
                 let Some(h) = decl
@@ -279,6 +302,105 @@ pub(super) fn emit_system_job_support(
         code.extend(drivers);
     }
     SystemJobSupport { code, services }
+}
+
+/// Where a batch consumer's driver is built, and what it reads from its handler.
+struct BatchDriverSite<'a> {
+    service: &'a str,
+    queue: &'a str,
+    handler: &'a bynk_syntax::ast::Handler,
+    signed: Option<&'a bynk_check::actors::QueueAdmission>,
+    worker: &'a str,
+    env: &'a TsExpr,
+    type_ns: &'a str,
+    sends: bool,
+}
+
+/// Queue-batch-handler track, slice 5: `__sysdrive_message_<q>(messages, deliveries?, as?, identity?)`
+/// serialises each message as the producer does (signing it as the case's actor for a signed
+/// consumer), calls the Worker's `queue` entry with one batch of them, and yields the
+/// `BatchOutcome` read from what the batch double recorded (`__bynkDeliverBatch`).
+fn batch_driver(
+    site: BatchDriverSite<'_>,
+    table: &UnitTable,
+    runtime_use: &RuntimeUse,
+) -> Option<TsStmt> {
+    let element = bynk_check::queue_batch::batch_message_type(
+        &site.handler.params.first()?.type_ref,
+        &table.types,
+    )?;
+    let body = crate::emitter::serialisation::serialise_expr_via(
+        element,
+        &TsExpr::Ident("m".to_string()),
+        site.type_ns,
+        runtime_use,
+    );
+    let body = match site.signed {
+        Some(admission) => call(
+            ident("__bynkSysQueueBody"),
+            vec![
+                site.env.clone(),
+                TsExpr::object(
+                    admission
+                        .foreign
+                        .iter()
+                        .map(|f| (f.actor.clone(), str_lit(f.secret.clone())))
+                        .collect(),
+                ),
+                ident("as"),
+                str_lit(site.queue.to_string()),
+                body,
+                ident("identity"),
+            ],
+        ),
+        None => body,
+    };
+    let mut forward_args = vec![ident("batch"), site.env.clone()];
+    if site.sends {
+        forward_args.push(ident("exec"));
+    }
+    let bodies = call(
+        member(ident("globalThis.Promise"), "all"),
+        vec![method_call(
+            ident("messages"),
+            "map",
+            vec![crate::ts_build::arrow_with(
+                vec![TsParam::new("m", None)],
+                true,
+                body,
+            )],
+        )],
+    );
+    let delivered = call(
+        ident("__bynkDeliverBatch"),
+        vec![
+            str_lit(site.queue.to_string()),
+            await_expr(bodies),
+            ident("deliveries"),
+            arrow(
+                vec![TsParam::new("batch", None), TsParam::new("exec", None)],
+                method_call(ident(site.worker.to_string()), "queue", forward_args),
+            ),
+        ],
+    );
+    let mut params = vec![
+        TsParam::new("messages", Some(TsType::array(driver_param_type(element)))),
+        TsParam::optional(
+            "deliveries",
+            Some(TsType::array(TsType::named(
+                "{ attempts: number; sentAt: number }",
+            ))),
+        ),
+    ];
+    if site.signed.is_some() {
+        params.push(TsParam::optional("as", Some(TsType::named("string"))));
+        params.push(TsParam::optional("identity", Some(any_type())));
+    }
+    Some(async_driver(
+        ["__sysdrive_message_", site.service].concat(),
+        params,
+        vec![harness_const(), ret(delivered)],
+    ))
 }
 
 /// `async function <name>(<params>) { <body> }`: a driver the harness calls.

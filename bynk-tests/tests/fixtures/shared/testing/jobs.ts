@@ -75,3 +75,54 @@ async function __bynkDeliver<T>(queue: string, body: unknown, delivery: { attemp
   if (undecodable && (verdict as { tag: string } | undefined)?.tag === "Ack") return { tag: "Undecodable" } as T;
   return (verdict ?? { tag: "Retry", reason: "the consumer neither acked nor retried the message" }) as T;
 }
+/**
+ * Queue-batch-handler track, slice 5: a `system` case's `svc.batch(messages)`. Calls the Worker's real `queue` entry with one
+ * message double per body, recording each `ack()`/`retry()` and the batch's `ackAll()`/`retryAll()`, and reads each position's
+ * settlement as Cloudflare does: a message's own call beats the batch-wide one, and the first call of either wins. A message the
+ * entry settled before the handler ran (an undecodable body, or one the consumer's `by` refused) is `skipped`, not `acked`.
+ */
+async function __bynkDeliverBatch(queue: string, bodies: ReadonlyArray<unknown>, deliveries: ReadonlyArray<{ attempts: number; sentAt: number }> | undefined, run: (batch: __BynkQueueBatch, exec: __BynkJobExec) => Promise<void>): Promise<{ acked: number[]; retried: number[]; skipped: number[] }> {
+  if (deliveries !== undefined && deliveries.length !== bodies.length) {
+    throw new globalThis.Error(`svc.batch pairs each message with its delivery, but ${bodies.length} message(s) were given with ${deliveries.length} deliver${deliveries.length === 1 ? "y" : "ies"}`);
+  }
+  const own: Array<"ack" | "retry" | undefined> = bodies.map(() => undefined);
+  const skipped = new globalThis.Set<number>();
+  let wide: "ack" | "retry" | undefined;
+  // The entry reports a message it settles itself, then acks it: the next settlement is that message's.
+  let entrySettled = false;
+  const settle = (i: number, verdict: "ack" | "retry"): void => {
+    own[i] ??= verdict;
+    if (entrySettled && verdict === "ack") skipped.add(i);
+    entrySettled = false;
+  };
+  const messages: ReadonlyArray<__BynkQueueMessage> = bodies.map((body, i) => ({
+    id: `bynk-test-message-${i + 1}`, timestamp: new globalThis.Date(deliveries?.[i]?.sentAt ?? 0), attempts: deliveries?.[i]?.attempts ?? 1,
+    body: globalThis.JSON.parse(globalThis.JSON.stringify(body ?? null)) as unknown,
+    ack(): void { settle(i, "ack"); },
+    retry(): void { settle(i, "retry"); },
+  }));
+  const batch: __BynkQueueBatch = { queue, messages, ackAll(): void { wide ??= "ack"; }, retryAll(): void { wide ??= "retry"; } };
+  const exec = __bynkJobExec();
+  const log = globalThis.console.error;
+  const prefix = `queue ${queue} `;
+  globalThis.console.error = (...args: unknown[]): void => {
+    const label = args[0];
+    if (typeof label !== "string" || !label.startsWith(prefix)) { log(...args); return; }
+    const what = label.slice(prefix.length);
+    if (what === "undecodable" || what === "refused") entrySettled = true;
+  };
+  try {
+    await __bynkJobSettle(exec, run(batch, exec));
+  } catch (e) {
+    throw __bynkFault(`the consumer of queue "${queue}"`, e);
+  } finally {
+    globalThis.console.error = log;
+  }
+  const outcome: { acked: number[]; retried: number[]; skipped: number[] } = { acked: [], retried: [], skipped: [] };
+  own.forEach((verdict, i) => {
+    const settled = verdict ?? wide;
+    if (settled === undefined) throw new globalThis.Error(`the consumer of queue "${queue}" left message ${i} neither acked nor retried`);
+    (skipped.has(i) ? outcome.skipped : settled === "ack" ? outcome.acked : outcome.retried).push(i);
+  });
+  return outcome;
+}

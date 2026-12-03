@@ -1,8 +1,0 @@
-suite ops.jobs as system {
-
-  // The system tier's batch double is slice 5 (#4839); until then the address fails the case.
-  case "a system case cannot yet address on batch" {
-    let r <- sweep.batch([Job { id: "a", fail: true }])
-    expect r.retried == [0]
-  }
-}
