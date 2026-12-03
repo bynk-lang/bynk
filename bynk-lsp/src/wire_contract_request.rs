@@ -253,8 +253,8 @@ pub struct WcField {
     /// The default initialiser's source rendering (`bynk_fmt::expr_to_string`),
     /// `null` when the field has none.
     pub default: Option<String>,
-    /// #3806: the length bound on a collection field (`extra: List[Int] where MaxLength(1)`),
-    /// in declaration order. Omitted when the field carries none, so a program with no bound
+    /// #3806: the length bound on a collection field (`extra: List[Int] where MaxLength(1)`) or a
+    /// `Bytes` field (counted in octets), in declaration order. Omitted when the field carries none, so a program with no bound
     /// reports exactly what it did before.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub predicates: Vec<String>,
@@ -476,7 +476,7 @@ fn wc_field(f: &WireField) -> WcField {
             .default
             .as_ref()
             .map(|(e, _ty)| bynk_fmt::expr_to_string(e)),
-        predicates: if f.collection.is_some() {
+        predicates: if f.collection.is_some() || f.octets {
             f.predicates.iter().map(pred_kind_str).collect()
         } else {
             Vec::new()

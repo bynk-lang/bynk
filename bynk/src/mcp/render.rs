@@ -498,9 +498,10 @@ fn field_text(f: &WireField) -> String {
         .as_ref()
         .map(|(e, _)| format!(" = {}", bynk_fmt::expr_to_string(e)))
         .unwrap_or_default();
-    // #3806: a length bound on a collection field, which counts the wire array. A scalar field's
+    // #3806: a length bound on a collection field, which counts the wire array, or on a `Bytes`
+    // field, which counts octets. A scalar field's
     // inline predicates are not shown here, as before.
-    let bound = if f.collection.is_some() && !f.predicates.is_empty() {
+    let bound = if (f.collection.is_some() || f.octets) && !f.predicates.is_empty() {
         format!(
             " where {}",
             f.predicates

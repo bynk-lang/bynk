@@ -1017,6 +1017,68 @@ mod collection_tests {
         (root, defs.0)
     }
 
+    /// #3806, slice 5: a `Bytes` bound is stated in octets in `x-bynk-refinements` and the prose, and
+    /// the string keywords carry the base64 length it implies, `4 * ceil(n / 3)`: a necessary condition
+    /// only, which the description says.
+    #[test]
+    fn a_bytes_bound_states_octets_and_derives_the_base64_length() {
+        // 0, 1, 2, 3 and 4 octets are 0, 4, 4, 4 and 8 base64 characters.
+        for (octets, chars) in [(0, 0), (1, 4), (2, 4), (3, 4), (4, 8), (6, 8), (7, 12)] {
+            let (_, defs) = published(
+                &format!(
+                    "type Avatar = Bytes where MaxLength({octets})\ntype Card = {{ pic: Avatar }}"
+                ),
+                "Card",
+                false,
+            );
+            let avatar = &defs["Avatar"];
+            assert_eq!(avatar["type"], "string");
+            assert_eq!(avatar["contentEncoding"], "base64");
+            assert_eq!(avatar["maxLength"], chars, "{octets} octets");
+            assert_eq!(
+                avatar["x-bynk-refinements"],
+                json!([format!("MaxLength({octets})")])
+            );
+            let note = avatar["description"].as_str().expect("a description");
+            assert!(
+                note.contains(&format!("must have at most {octets} octets")),
+                "{note}"
+            );
+            assert!(note.contains("necessary but not sufficient"), "{note}");
+        }
+        let (_, defs) = published(
+            "type Key = Bytes where Length(32)\ntype Floor = Bytes where NonEmpty\ntype Card = { key: Key, floor: Floor }",
+            "Card",
+            false,
+        );
+        let key = &defs["Key"];
+        assert_eq!(
+            (&key["minLength"], &key["maxLength"]),
+            (&json!(44), &json!(44))
+        );
+        assert_eq!(defs["Floor"]["minLength"], 4);
+        assert!(defs["Floor"].get("maxLength").is_none());
+    }
+
+    /// #3806, slice 5: an inline `Bytes` bound, through a named `Bytes` type or written directly.
+    #[test]
+    fn an_inline_bytes_bound_is_octets_too() {
+        let (_, defs) = published(
+            "type Blob = Bytes\ntype Card = { raw: Bytes where MaxLength(3), named: Blob where MaxLength(6) }",
+            "Card",
+            false,
+        );
+        let card = &defs["Card"]["properties"];
+        assert_eq!(card["raw"]["maxLength"], 4);
+        assert_eq!(card["raw"]["x-bynk-refinements"], json!(["MaxLength(3)"]));
+        assert_eq!(card["named"]["type"], "string");
+        assert_eq!(card["named"]["maxLength"], 8);
+        assert_eq!(
+            card["named"]["allOf"][0]["$ref"],
+            "#/components/schemas/Blob"
+        );
+    }
+
     /// #3806: a published schema counts a collection in its own unit and names the unit; a string's
     /// length keywords are never used for one.
     #[test]
