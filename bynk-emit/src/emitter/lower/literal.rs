@@ -313,10 +313,21 @@ pub(super) fn lower_record_construction(
         }
     }
     let built = object_built(false, slots, children);
+    // #4921: the inline field bounds of what the literal writes, checked as it is built.
+    // A test case's own construction is checked as a handler's is (it can observe the fault).
+    let what = super::super::lower_call::record_bounds::kind_of(&type_name.name, cx);
+    let built = super::super::lower_call::record_bounds::check_record(
+        what,
+        &type_name.name,
+        built,
+        Some(fields),
+        cx,
+    );
     pre.finish(built)
 }
 
 pub(super) fn lower_record_spread(
+    e: &Expr,
     base: &Expr,
     overrides: &[FieldInit],
     cx: &mut LowerCtx,
@@ -326,5 +337,23 @@ pub(super) fn lower_record_spread(
     let (slots, field_children) = field_inits(overrides, &mut pre, cx);
     children.extend(field_children);
     let built = object_built(true, slots, children);
+    // #4921: an override of a field with an inline bound is checked, the base being valid already.
+    let record = match cx.commons().expr_ty(e.id).as_deref() {
+        Some(bynk_check::checker::Ty::Named { name, .. }) => Some(name.clone()),
+        _ => None,
+    };
+    let built = match record {
+        Some(name) => {
+            let what = super::super::lower_call::record_bounds::kind_of(&name, cx);
+            super::super::lower_call::record_bounds::check_record(
+                what,
+                &name,
+                built,
+                Some(overrides),
+                cx,
+            )
+        }
+        None => built,
+    };
     pre.finish(built)
 }

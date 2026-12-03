@@ -97,7 +97,14 @@ export const orders = {
    * maps the domain outcome to an HTTP result.
    */
   async http_POST_orders(body: CreateOrderRequest, deps: { env: { COMMERCE_PAYMENT: __ServiceBinding } }): globalThis.Promise<HttpResult<OrderView>> {
-    const total = { minorUnits: body.amountMinor, currency: body.currency };
+    const total = (() => {
+      const __p = { minorUnits: body.amountMinor, currency: body.currency };
+      const __f_minorUnits = __p.minorUnits;
+      if (!(__f_minorUnits >= 0)) {
+        throw globalThis.Object.assign(new globalThis.Error("bynk: record Money: field `minorUnits` must be non-negative"), { kind: "RefinementViolation", path: ".minorUnits", violation: { field: "minorUnits", message: "must be non-negative", rule: { tag: "NonNegative" }, value: __f_minorUnits } });
+      }
+      return __p;
+    })();
     const auth = await __callService(deps.env.COMMERCE_PAYMENT, "authorise", __serialise_Money((total as unknown as commerce_payment.Money)), __deserialise_Result_AuthId_PaymentError, "commerce.orders", "d7dff23f6fd4c9e4", deps.env, "commerce.payment");
     switch (auth.tag) {
       case "Ok": {

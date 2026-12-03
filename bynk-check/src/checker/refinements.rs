@@ -369,6 +369,78 @@ pub(crate) fn check_embeds(
     }
 }
 
+/// #4921: what an inline field refinement means for a value written into the field when its record
+/// is built. The one function the checker (to refuse a literal) and the emitter (to decide which
+/// fields still need a run-time check) both ask, so the two cannot disagree: the emitter discharges
+/// a field only when this says [`FieldBound::Satisfied`], and every other answer that has a bound is
+/// checked at run time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FieldBound {
+    /// The field has no inline refinement on a scalar: nothing to check. A bound on a collection
+    /// field is left to the #3806 gate, so it answers this too.
+    Unbounded,
+    /// The value is a literal that satisfies every predicate: checked now, nothing at run time.
+    Satisfied,
+    /// The value is a literal that fails `predicate`: a compile-time refusal.
+    Violated { predicate: String, literal: String },
+    /// The value is not a literal (or has no value here, as a shorthand): checked at run time.
+    Runtime,
+}
+
+/// [`FieldBound`] for `value` written into `field` of a record declared against `types`.
+pub fn field_bound(
+    field: &RecordField,
+    value: Option<&Expr>,
+    types: &HashMap<String, Arc<TypeDecl>>,
+) -> FieldBound {
+    let Some(refinement) = field.refinement.as_ref() else {
+        return FieldBound::Unbounded;
+    };
+    if refinement.predicates.is_empty() {
+        return FieldBound::Unbounded;
+    }
+    let Some(base) = field_base_type(&field.type_ref, types) else {
+        return FieldBound::Unbounded;
+    };
+    let Some(lit) = value.and_then(const_literal) else {
+        return FieldBound::Runtime;
+    };
+    if !literal_matches_base(&lit, base) {
+        return FieldBound::Runtime;
+    }
+    match first_failed_predicate(refinement, &lit) {
+        Some(failed) => FieldBound::Violated {
+            predicate: failed.name().to_string(),
+            literal: lit.display(),
+        },
+        None => FieldBound::Satisfied,
+    }
+}
+
+/// #4921: refuse a literal written into a record field whose inline refinement it fails, with the
+/// code a literal in a refined position draws.
+pub(crate) fn check_field_literal(
+    record: &str,
+    field: &RecordField,
+    value: &Expr,
+    types: &HashMap<String, Arc<TypeDecl>>,
+    errors: &mut Vec<CompileError>,
+) {
+    if let FieldBound::Violated { predicate, literal } = field_bound(field, Some(value), types) {
+        errors.push(
+            CompileError::new(
+                "bynk.refine.literal_violates",
+                value.span,
+                format!(
+                    "literal {literal} does not satisfy `{predicate}` required by field `{}` of `{record}`",
+                    field.name.name
+                ),
+            )
+            .with_label(field.name.span, "field declared here"),
+        );
+    }
+}
+
 /// The base type of a field's type-ref (chasing through named refined types).
 fn field_base_type(r: &TypeRef, types: &HashMap<String, Arc<TypeDecl>>) -> Option<BaseType> {
     match r {
@@ -2644,5 +2716,106 @@ mod event_refinement_tests {
         let got =
             found("event E = { lines: List[Line] where MaxLength(10), s: String where Positive }");
         assert_eq!(got, ["bynk.types.predicate_base_mismatch"], "{got:?}");
+    }
+}
+
+/// #4921: a record literal holds its inline field refinements. A literal written into a bounded
+/// field is checked now, with the code a literal in a refined position draws; anything else is
+/// checked as the record is built (the emitter), which `field_bound` tells apart.
+#[cfg(test)]
+mod record_literal_bound_tests {
+    use crate::testkit::analyse;
+
+    const CODE: &str = "bynk.refine.literal_violates";
+
+    fn found(body: &str) -> Vec<&'static str> {
+        let src = format!("context t.c\n\n{body}\n");
+        analyse(&[("t/c.bynk", &src)]).categories()
+    }
+
+    fn clean(body: &str) {
+        let src = format!("context t.c\n\n{body}\n");
+        analyse(&[("t/c.bynk", &src)]).assert_clean();
+    }
+
+    fn found_with(decls: &str, body: &str) -> Vec<&'static str> {
+        found(&format!("{decls}{body}"))
+    }
+
+    #[test]
+    fn a_literal_outside_an_inline_bound_is_refused_for_each_base() {
+        for body in [
+            "type R = { q: Int where Positive }\nfn f() -> R { R { q: 0 } }",
+            "type R = { q: Int where InRange(1, 10) }\nfn f() -> R { R { q: 11 } }",
+            "type R = { s: String where MaxLength(2) }\nfn f() -> R { R { s: \"abc\" } }",
+            "type R = { s: String where NonEmpty }\nfn f() -> R { R { s: \"\" } }",
+            "type R = { x: Float where Positive }\nfn f() -> R { R { x: 0.0 } }",
+            "type R = { d: Decimal where Positive }\nfn f() -> R { R { d: -1.00d } }",
+        ] {
+            let got = found(body);
+            assert_eq!(got, [CODE], "{body}: {got:?}");
+        }
+    }
+
+    #[test]
+    fn a_literal_inside_the_bound_is_accepted() {
+        clean(
+            "type R = { q: Int where Positive, s: String where MaxLength(2) }\nfn f() -> R { R { q: 1, s: \"ab\" } }",
+        );
+    }
+
+    #[test]
+    fn a_value_that_is_not_a_literal_is_left_to_the_run_time_check() {
+        clean("type R = { q: Int where Positive }\nfn f(n: Int) -> R { R { q: n } }");
+        clean("type R = { q: Int where Positive }\nfn f(q: Int) -> R { R { q } }");
+        clean("type R = { q: Int where Positive }\nfn f() -> R { R { q: 2 - 1 } }");
+    }
+
+    #[test]
+    fn a_spread_override_is_checked_and_the_base_is_not() {
+        let found = found(
+            "type R = { q: Int where Positive, n: Int }\nfn f(r: R) -> R { R { ...r, q: 0 } }",
+        );
+        assert_eq!(found, [CODE], "{found:?}");
+        clean("type R = { q: Int where Positive, n: Int }\nfn f(r: R) -> R { R { ...r, n: 0 } }");
+    }
+
+    #[test]
+    fn a_named_refined_field_with_an_inline_bound_on_top_is_checked_for_the_inline_one() {
+        let found = found(
+            "type Sku = String where MinLength(2)\ntype R = { sku: Sku where MaxLength(4) }\nfn f() -> R { R { sku: \"abcde\" } }",
+        );
+        assert!(found.contains(&CODE), "{found:?}");
+    }
+
+    #[test]
+    fn a_record_nested_in_an_event_is_checked_where_it_is_built() {
+        let found = found(
+            "type R = { q: Int where Positive }\nevent E = { r: R }\nfn f() -> E { E { r: R { q: 0 } } }",
+        );
+        assert_eq!(found, [CODE], "{found:?}");
+    }
+
+    #[test]
+    fn a_generic_record_s_scalar_bound_is_checked_like_any_other() {
+        let generic = "type Page[T] = { items: List[T], n: Int where Positive }\n";
+        let found = found(&format!(
+            "{generic}fn f() -> Page[Int] {{ Page {{ items: [], n: 0 }} }}"
+        ));
+        assert_eq!(found, [CODE], "{found:?}");
+        let found = found_with(
+            generic,
+            "fn f(r: Page[Int]) -> Page[Int] { Page { ...r, n: 0 } }",
+        );
+        assert_eq!(found, [CODE], "{found:?}");
+        clean(&format!(
+            "{generic}fn f(k: Int) -> Page[Int] {{ Page {{ items: [], n: k }} }}\nfn g() -> Page[Int] {{ Page {{ items: [], n: 1 }} }}"
+        ));
+    }
+
+    #[test]
+    fn a_collection_bound_and_a_record_without_a_bound_are_untouched() {
+        clean("type L = { xs: List[Int] }\nfn f() -> L { L { xs: [] } }");
+        clean("type P = { a: Int, b: String }\nfn f() -> P { P { a: 0, b: \"\" } }");
     }
 }

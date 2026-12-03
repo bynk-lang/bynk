@@ -470,7 +470,7 @@ pub(crate) fn lower_expr(e: &Expr, cx: &mut LowerCtx) -> Lowered {
             base,
             overrides,
             ..
-        } => pre.finish_with(lower_record_spread(base, overrides, cx)),
+        } => pre.finish_with(lower_record_spread(e, base, overrides, cx)),
         ExprKind::Expect(inner) => {
             let built = expect_built(inner, &mut pre, cx);
             pre.finish(built)

@@ -101,6 +101,7 @@ mod template_calls;
 pub(crate) use expressions::empty_range_error;
 pub use refinements::refinement_example;
 pub use refinements::split_regex_flags;
+pub use refinements::{FieldBound, field_bound};
 pub(crate) use refinements::{refinement_needs_pin, refinement_needs_pin_without_example};
 
 /// #2869: the first predicate of a refined or opaque `String` type that `value`

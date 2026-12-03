@@ -1,0 +1,9 @@
+context demo.lines
+
+type Line = { p: Int where Positive, note: String }
+
+service ping {
+  on call() -> Effect[Int] by Caller {
+    1
+  }
+}

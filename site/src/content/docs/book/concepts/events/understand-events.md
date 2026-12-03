@@ -539,6 +539,10 @@ refined type (`sku: Sku`) is valid by construction. A bound on an event's `List`
 `Map` or `Set` field is part of the collection refinement track
 ([#3806](https://github.com/bynk-lang/bynk/issues/3806)) and is not enforced yet.
 
+A record nested in an event (`event E = { line: Line }`) is checked where that record
+is built: a record's own bounds hold wherever it is constructed (see
+[refined literal admission](/book/concepts/type-system/refined-literal-admission/)).
+
 ## Keeping an event small
 
 Durable event delivery ([#3898](https://github.com/bynk-lang/bynk/issues/3898))

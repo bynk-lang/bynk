@@ -4849,7 +4849,10 @@ agent Cart {
                 literal that breaks the rule can never be a valid value, so the \
                 compiler rejects it instead of admitting it. Use a value that \
                 satisfies the predicate, or loosen the type. A value known only at \
-                run time goes through `.of`, which returns a `Result`.",
+                run time goes through `.of`, which returns a `Result`. The same holds \
+                for a literal written into a record field that carries its own \
+                refinement (`qty: Int where Positive`): a value that is not a literal \
+                is checked when the record is built.",
         example: "type Age = Int where InRange(0, 150)\n\n\
                   fn limit() -> Age { 200 }   // ✗ 200 is outside InRange(0, 150)\n\
                   fn limit() -> Age { 150 }   // ✓ admitted at compile time",

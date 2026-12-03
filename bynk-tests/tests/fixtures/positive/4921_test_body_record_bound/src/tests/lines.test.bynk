@@ -1,0 +1,13 @@
+suite demo.lines {
+  case "a value outside a field's bound faults the construction" {
+    let n = 1 - 1
+    let line = Line { p: n, note: "x" }
+    expect line.p == 0
+  }
+
+  case "a value inside the bound is built" {
+    let n = 1 + 1
+    let line = Line { p: n, note: "x" }
+    expect line.p == 2
+  }
+}

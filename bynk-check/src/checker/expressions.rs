@@ -3756,6 +3756,16 @@ pub(crate) fn check_record_spread(
             Some(v) => type_of(v, expected_ty, ctx),
             None => ctx.lookup(&f.name.name),
         };
+        // #4921: an overriding literal is checked against the field's inline refinement.
+        if let Some(v) = &f.value {
+            check_field_literal(
+                &record_name,
+                declared_field,
+                v,
+                &ctx.input.types,
+                ctx.errors,
+            );
+        }
         if let (Some(actual), Some(expected_ty)) = (value_ty, expected_ty)
             && !compatible(actual, expected_ty, tys)
         {
@@ -3897,6 +3907,16 @@ pub(crate) fn check_record_construction(
                     Some(v) => type_of(v, expected, ctx),
                     None => ctx.lookup(&f.name.name),
                 };
+                // #4921: a literal in a field with an inline refinement is checked here.
+                if let Some(v) = &f.value {
+                    check_field_literal(
+                        &type_name.name,
+                        declared_field,
+                        v,
+                        &ctx.input.types,
+                        ctx.errors,
+                    );
+                }
                 if let (Some(actual), Some(expected)) = (value_ty, expected)
                     && !compatible(actual, expected, tys)
                 {
@@ -3962,6 +3982,16 @@ pub(crate) fn check_record_construction(
                 Some(v) => type_of(v, expected_now, ctx),
                 None => ctx.lookup(&f.name.name),
             };
+            // #4921: a literal in a field with an inline refinement, as for a non-generic record.
+            if let Some(v) = &f.value {
+                check_field_literal(
+                    &type_name.name,
+                    declared_field,
+                    v,
+                    &ctx.input.types,
+                    ctx.errors,
+                );
+            }
             // #594: bind type parameters from an actual that is ground *up to the
             // enclosing generic method's rigid vars* — inside `fn Box.map[U](self,
             // …) -> Box[U]`, constructing `Box { value: <U> }` legitimately infers

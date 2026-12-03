@@ -942,7 +942,13 @@ pub(in crate::emitter) fn lower_events_emit_call(
         };
         let payload = pre.lower_node(&args[0], cx);
         // #4905: the event's own field bounds hold on publish, on every target.
-        let payload = super::event_bounds::check_event_payload(&event_name, payload, cx);
+        // A literal construction of the event is already checked where it is built (#4921).
+        let built_here = matches!(&args[0].kind, ExprKind::RecordConstruction { type_name, .. } if type_name.name == event_name);
+        let payload = if built_here {
+            payload
+        } else {
+            super::record_bounds::check_record("event", &event_name, payload, None, cx)
+        };
         // #4632: on `workers` the batch crosses a Durable Object's `fetch` as JSON, so the payload goes
         // out in the wire form the subscriber's `__deserialise_<E>` reads: a `Map`, a `Set`, `Bytes`, an
         // `Option` and a `Decimal` have no other JSON form. The bundle dispatches in-process, with the
