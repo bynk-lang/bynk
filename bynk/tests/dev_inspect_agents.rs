@@ -309,15 +309,28 @@ fn wait_answers(port: u16, log: &Path, child: &mut Group) {
 const ROUNDS: usize = 4;
 const BATCH: usize = 8;
 
+/// Waits for `ready`, or fails naming what never happened. A bound, not a pace: it is long enough for the
+/// slowest runner, so reaching it means the thing is stuck.
+fn wait_for(what: &str, ready: impl Fn() -> bool) {
+    let until = Instant::now() + Duration::from_secs(60);
+    while !ready() {
+        assert!(Instant::now() < until, "{what} within 60s");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
 /// The same requests against one Worker: a sequence on one instance, then
 /// concurrent batches on another, then the totals. Returns every body, the
 /// concurrent ones sorted (their order is the scheduler's).
 ///
-/// `reads` is called in a loop on its own thread for as long as the batches run,
-/// and starts at the same moment the first batch is released (a barrier), so it
-/// is in flight while handlers load and commit. It never runs for the Worker
-/// that is built without inspection.
+/// `reads` is called in a loop on its own thread for as long as the batches run. #4578: it must be IN
+/// FLIGHT while handlers load and commit, in every round, not just somewhere in the run: a read is two
+/// `bynk` process starts, the batches are tens of milliseconds, and on a loaded runner fewer than two reads
+/// finished inside them (`answered >= 2` failed, 5 retried runs in two days). So each round is released only
+/// when a read has just begun, and the next round waits for that read to finish. The same adds are sent
+/// either way, so the Worker built without inspection (whose `reads` does nothing) sees the same traffic.
 fn exercise(port: u16, reads: impl Fn() + Sync) -> Vec<String> {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
     let mut bodies: Vec<String> = [
         "/add/u1/apple",
         "/add/u1/pear",
@@ -327,26 +340,37 @@ fn exercise(port: u16, reads: impl Fn() + Sync) -> Vec<String> {
     .iter()
     .map(|p| body_of(&get(port, p)))
     .collect();
-    let done = std::sync::atomic::AtomicBool::new(false);
-    let start = std::sync::Barrier::new(2);
+    let done = AtomicBool::new(false);
+    let began = AtomicUsize::new(0);
+    let finished = AtomicUsize::new(0);
     let mut batch: Vec<String> = std::thread::scope(|scope| {
         let reader = scope.spawn(|| {
-            start.wait();
-            while !done.load(std::sync::atomic::Ordering::SeqCst) {
+            while !done.load(SeqCst) {
+                began.fetch_add(1, SeqCst);
                 reads();
+                finished.fetch_add(1, SeqCst);
+                // Yields the core: with nothing to read this would otherwise spin.
+                std::thread::sleep(Duration::from_millis(1));
             }
         });
-        start.wait();
         let mut out = Vec::new();
         for round in 0..ROUNDS {
+            // Release the adds as a read begins, so it is in flight while they commit...
+            let seen = began.load(SeqCst);
+            wait_for("a read began", || began.load(SeqCst) > seen);
+            let in_flight = began.load(SeqCst);
             let adds: Vec<_> = (0..BATCH)
                 .map(|i| {
                     scope.spawn(move || body_of(&get(port, &format!("/add/c/sku{round}-{i}"))))
                 })
                 .collect();
             out.extend(adds.into_iter().map(|h| h.join().unwrap()));
+            // ...and let that read finish before the next round.
+            wait_for("the read in flight finished", || {
+                finished.load(SeqCst) >= in_flight
+            });
         }
-        done.store(true, std::sync::atomic::Ordering::SeqCst);
+        done.store(true, SeqCst);
         reader.join().unwrap();
         out
     });
@@ -433,9 +457,10 @@ fn a_dev_session_behaves_as_a_deploy_build_does() {
         }
     });
     drop(dev);
+    let answered = answered.load(std::sync::atomic::Ordering::SeqCst);
     assert!(
-        answered.load(std::sync::atomic::Ordering::SeqCst) >= 2,
-        "`bynk dev inspect` answered in the documented shape while the batches ran"
+        answered >= 2,
+        "`bynk dev inspect` answered in the documented shape while the batches ran (it answered {answered} times)"
     );
 
     assert_eq!(

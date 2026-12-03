@@ -423,7 +423,17 @@ fn a_streamed_raw_body_is_counted_left_unread_and_sent_to_r2_on_workerd() {
         String::from_utf8_lossy(&r.body),
         log()
     );
-    let over = chunks_of(300_000, 8 * 1024);
+    // The upload ends where the cap trips: 100 001 bytes, the cap and one more, so the last chunk is the one that
+    // crosses it and the client has nothing left to send when the 413 comes. #4578: with a 300 000 byte body
+    // (the route's cap is 100 000) this step failed twice in two days, both times on the Windows runner (runs
+    // 46814232296 and 46866096379): the Worker answered 413 (its own log says so) while the client was still
+    // uploading, and `wrangler dev`'s local proxy then either reset the connection before the response was
+    // delivered (os error 10054, "no header end in 0 bytes") or lost its upstream hop and answered 500
+    // ("Error inside ProxyWorker ... Network connection lost"). That early-response reset in the proxy is
+    // AVOIDED here, not fixed: nothing is left unread when the answer comes. The cut-off mid-stream
+    // is unchanged (the counted read faults the write on the chunk that crosses the cap), and step 2's `/capped`
+    // still sends 300 000 bytes into an early answer.
+    let over = chunks_of(100_001, 8 * 1024);
     let r = request(
         port,
         "PUT",
