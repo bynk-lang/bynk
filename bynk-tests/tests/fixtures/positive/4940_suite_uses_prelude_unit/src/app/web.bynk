@@ -2,6 +2,12 @@ context app.web
 
 type Signup = { age: Int }
 
+type Age = Int where AtLeast(0)
+
 fn read(raw: String) -> Result[Signup, DecodeError] {
 	Json.decode[Signup](raw)
+}
+
+fn age(n: Int) -> Result[Age, ValidationError] {
+	Age.of(n)
 }
