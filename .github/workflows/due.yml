@@ -164,6 +164,13 @@ jobs:
   sweep:
     name: Find PRs and queue groups with no CI run
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    # One at a time with the cron's sweep (ci-sweep.yml, until S3.5): the report script checks the issue
+    # before it writes, so two sweeps at once could both post the same SHA.
+    concurrency:
+      group: ci-sweep
+      cancel-in-progress: false
+    outputs:
+      recovered: ${{ steps.recovered.outputs.recovered }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -182,7 +189,50 @@ jobs:
           persist-credentials: false
           sparse-checkout: scripts/ci
       - name: Look for heads with no CI run
-        run: bash scripts/ci/ci-sweep-scan.sh | bash scripts/ci/ci-sweep-report.sh
+        run: |
+          set -euo pipefail
+          # The scan runs first and alone: a scan that dies partway must fail the job, not feed the report
+          # an empty list that reads as "every head has a run".
+          findings=$(bash scripts/ci/ci-sweep-scan.sh)
+          printf '%s' "$findings" | bash scripts/ci/ci-sweep-report.sh
+      # Only after a sweep that succeeded: does the `due` gate still carry this sweep's own failure report?
+      - name: Does an earlier sweep failure need clearing
+        id: recovered
+        run: python3 -I scripts/ci/due-check.py --sweep-recovered
+
+  # The sweep must not break unseen either: once S3.5 removes the crons, a sweep that fails on every push (token
+  # scope, an API change) would show only in the Actions tab. Reported as the `due` gate failing, like the scan.
+  report-sweep-failure:
+    name: Report a failed sweep
+    needs: sweep
+    if: always() && needs.sweep.result == 'failure'
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/ci-health.yml
+    with:
+      gate: due
+      state: failing
+      url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      note: "Sweep failed (due.yml): the look for pull requests with no CI run did not complete, so a dropped event would go unseen. Fix the run linked above."
+
+  # Clears the sweep's own failure report (and only that: a scan or dispatch failure keeps its own tag).
+  report-sweep-recovered:
+    name: Report a sweep that works again
+    needs: sweep
+    if: needs.sweep.result == 'success' && needs.sweep.outputs.recovered != '[]' && needs.sweep.outputs.recovered != ''
+    strategy:
+      matrix:
+        report: ${{ fromJSON(needs.sweep.outputs.recovered) }}
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/ci-health.yml
+    with:
+      gate: due
+      state: passing
+      url: ${{ matrix.report.url }}
+      note: ${{ matrix.report.note }}
 
   # The lazy trigger must not break unseen: a failed dispatch (token scope, an API change, a renamed workflow) is
   # reported as the `due` gate failing, and a dispatch that works again clears it. After S3.5 removes the crons,

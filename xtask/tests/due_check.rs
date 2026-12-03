@@ -481,7 +481,7 @@ fn due_yml_permissions_are_least_privilege() {
         .lines()
         .filter(|l| l.trim().ends_with(": write") || l.contains(": write #"))
         .collect();
-    // `issues: write` only on the five jobs that call the sink, which needs it, plus the sweep job (S3.3),
+    // `issues: write` only on the seven jobs that call the sink, which needs it, plus the sweep job (S3.3),
     // which opens or comments on the "CI runs missing" issue; and `actions: write` on the dispatch job
     // alone (checked below), never on the sweep, which only reports.
     let issues = writes
@@ -492,7 +492,7 @@ fn due_yml_permissions_are_least_privilege() {
         .iter()
         .filter(|l| l.trim().starts_with("actions: write"))
         .count();
-    assert_eq!((issues, actions, writes.len()), (6, 1, 7), "{writes:?}");
+    assert_eq!((issues, actions, writes.len()), (8, 1, 9), "{writes:?}");
 }
 
 #[test]
@@ -914,4 +914,55 @@ fn the_flaky_digest_is_started_weekly_by_due_with_least_privilege() {
         !report.contains("actions: write") && !report.contains("contents: write"),
         "the report job writes issues and nothing else:\n{report}"
     );
+}
+
+#[test]
+fn the_sweep_reports_its_own_failure_and_clears_only_its_own_report() {
+    let t = due_yml();
+    assert!(
+        t.contains("report-sweep-failure:") && t.contains("report-sweep-recovered:"),
+        "{t}"
+    );
+    assert!(t.contains("needs.sweep.result == 'failure'"), "{t}");
+    assert!(t.contains("needs.sweep.result == 'success'"), "{t}");
+    assert!(
+        t.contains("note: \"Sweep failed (due.yml):"),
+        "the failure note carries the tag its recovery looks for"
+    );
+    assert!(
+        t.contains("python3 -I scripts/ci/due-check.py --sweep-recovered"),
+        "{t}"
+    );
+
+    // A sweep failure report on `due` is cleared by a sweep that works again.
+    let fx = Fx::new("sweep-recover");
+    let body = format!(
+        "{}\n**`due` is failing**\n\nSweep failed (due.yml): the look did not complete",
+        marker("due", "failing")
+    );
+    fx.issue(&[(BOT, &body)]);
+    assert_eq!(
+        names(&due_mode(&fx, "--sweep-recovered"), "recovered"),
+        ["due"]
+    );
+
+    // A scan or dispatch failure on the same gate is not the sweep's to clear.
+    for other in [
+        "Scan failed (due.yml): the scan did not complete",
+        "Dispatch failed (due.yml): starting did not complete",
+    ] {
+        let fx = Fx::new("sweep-recover-other");
+        let body = format!(
+            "{}\n**`due` is failing**\n\n{other}",
+            marker("due", "failing")
+        );
+        fx.issue(&[(BOT, &body)]);
+        assert!(names(&due_mode(&fx, "--sweep-recovered"), "recovered").is_empty());
+    }
+
+    // A passing `due` gate has nothing to clear.
+    let fx = Fx::new("sweep-recover-passing");
+    let body = format!("{}\n**`due` is passing**", marker("due", "passing"));
+    fx.issue(&[(BOT, &body)]);
+    assert!(names(&due_mode(&fx, "--sweep-recovered"), "recovered").is_empty());
 }
