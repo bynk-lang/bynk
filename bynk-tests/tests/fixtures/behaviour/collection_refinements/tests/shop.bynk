@@ -52,3 +52,16 @@ case "a set and a map are counted on the wire" {
 	expect basketPath(basketOf("{\"tags\":[\"a\"],\"counts\":[[\"a\",1],[\"b\",2],[\"c\",3]]}")) == "RefinementViolation at $.counts"
 	expect basketPath(basketOf("{\"tags\":[\"a\"],\"counts\":[[\"a\",1]]}")) == "ok"
 }
+
+case "a refined collection compares by value" {
+	expect eqPair([1, 2], [1, 2])
+	expect !eqPair([1, 2], [2, 1])
+	expect eqTags(Set.of(["a", "b"]), Set.of(["b", "a"]))
+	expect !eqTags(Set.of(["a"]), Set.of(["b"]))
+	expect eqCounts(Map.empty().insert("a", 1), Map.empty().insert("a", 1))
+	expect !eqCounts(Map.empty().insert("a", 1), Map.empty().insert("a", 2))
+}
+
+case "a read through the kernel leaves the refined type" {
+	expect viaKernel([1, 2]) == 2
+}

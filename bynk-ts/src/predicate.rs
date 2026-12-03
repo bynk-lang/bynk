@@ -464,6 +464,54 @@ mod tests {
         crate::print_expr(&cond)
     }
 
+    /// #3806: a collection's length predicates compare its count (`.length`, `.size`), never the
+    /// code-point count of a string, and name their unit.
+    #[test]
+    fn a_collection_count_predicate_reads_the_count_and_names_the_unit() {
+        let count = crate::TsExpr::Member {
+            object: Box::new(crate::TsExpr::Ident("value".to_string())),
+            property: "size".to_string(),
+        };
+        let print = |pred: &PredKind, noun: &str| {
+            let (cond, msg) =
+                super::collection_count_condition_and_message(pred, &count, noun).expect("length");
+            (crate::print_expr(&cond), msg)
+        };
+        assert_eq!(
+            print(&PredKind::MaxLength(3), "entries"),
+            (
+                "value.size <= 3".to_string(),
+                "must have at most 3 entries".to_string()
+            )
+        );
+        assert_eq!(
+            print(&PredKind::MinLength(2), "elements"),
+            (
+                "value.size >= 2".to_string(),
+                "must have at least 2 elements".to_string()
+            )
+        );
+        assert_eq!(
+            print(&PredKind::Length(2), "elements"),
+            (
+                "value.size === 2".to_string(),
+                "must have exactly 2 elements".to_string()
+            )
+        );
+        assert_eq!(
+            print(&PredKind::NonEmpty, "elements"),
+            (
+                "value.size > 0".to_string(),
+                "must be non-empty".to_string()
+            )
+        );
+        // A predicate that is not a length predicate has no count condition.
+        assert!(
+            super::collection_count_condition_and_message(&PredKind::Positive, &count, "elements")
+                .is_none()
+        );
+    }
+
     #[test]
     fn decimal_sign_predicates_print_the_legacy_text() {
         for recv in ["value", "json", "__v"] {

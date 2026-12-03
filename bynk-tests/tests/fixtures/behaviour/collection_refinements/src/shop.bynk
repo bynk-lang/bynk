@@ -58,3 +58,40 @@ fn basketPath(r: Result[Basket, DecodeError]) -> String {
 		Err(e) => "\(e.kind) at \(e.path)"
 	}
 }
+
+fn eqPair(a: List[Int], b: List[Int]) -> Bool {
+	match mkPair(a) {
+		Ok(x) => match mkPair(b) {
+			Ok(y) => x == y
+			Err(_) => false
+		}
+		Err(_) => false
+	}
+}
+
+fn eqTags(a: Set[String], b: Set[String]) -> Bool {
+	match mkTags(a) {
+		Ok(x) => match mkTags(b) {
+			Ok(y) => x == y
+			Err(_) => false
+		}
+		Err(_) => false
+	}
+}
+
+fn eqCounts(a: Map[String, Int], b: Map[String, Int]) -> Bool {
+	match mkCounts(a) {
+		Ok(x) => match mkCounts(b) {
+			Ok(y) => x == y
+			Err(_) => false
+		}
+		Err(_) => false
+	}
+}
+
+fn viaKernel(xs: List[Int]) -> Int {
+	match mkPair(xs) {
+		Ok(p) => p.map((n) => n + 1).length()
+		Err(_) => -1
+	}
+}
