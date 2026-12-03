@@ -1,0 +1,13 @@
+context commerce.order
+
+consumes bynk { Events }
+
+event PaymentConfirmed @schema(3) = {
+  orderId: String,
+}
+
+service markPaid {
+  on call(orderId: String) -> Effect[()] by Caller given Events {
+    Events.emit[PaymentConfirmed](PaymentConfirmed { orderId: orderId })
+  }
+}

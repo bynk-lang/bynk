@@ -1,0 +1,14 @@
+context commerce.order
+
+consumes bynk { Events }
+
+event PaymentConfirmed = {
+  orderId: String,
+  region: String = "US",
+}
+
+service markPaid {
+  on call(orderId: String) -> Effect[()] by Caller given Events {
+    Events.emit[PaymentConfirmed](PaymentConfirmed { orderId: orderId, region: "US" })
+  }
+}

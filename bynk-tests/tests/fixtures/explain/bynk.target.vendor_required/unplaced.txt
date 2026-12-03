@@ -1,0 +1,2 @@
+# the platform check is not attributed to the file of the `consumes` clause
+bynk.target.vendor_required

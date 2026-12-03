@@ -678,6 +678,11 @@ pub const EXPLANATIONS: &[Explain] = &[
                   agent Trolley {                 // ✓ a class of its own",
     },
     Explain {
+        code: "bynk.agent.class_removed",
+        blurb: "bynk.schema.lock records every agent class a deployment may hold instances of. A class still in the lock but gone from the source would orphan those instances, so the build is refused until the source says what became of it: `agent New replaces Wishlist` renames it (its data moves), `removed agent Wishlist` deletes its data. If it was never deployed, delete its `[agents.\"…\"]` entry from the lock instead. The error is about a declaration that is no longer there, so it has no line and no file; the example marks the context the class left.",
+        example: "context shop.carts   // ✗ `Wishlist` was declared here; the lock still records it\n\nagent Cart {\n  key owner: String\n  store n: Cell[Int]\n}\n\ncontext shop.carts\n\nagent Cart {\n  key owner: String\n  store n: Cell[Int]\n}\n\nremoved agent Wishlist   // ✓ say what became of it",
+    },
+    Explain {
         code: "bynk.agent.construction_arity",
         blurb: "An agent is addressed by its key, so constructing one takes exactly one \
                 argument: the value of its single `key` field. `Counter(\"a\")` names the \
@@ -2132,6 +2137,11 @@ fn wait() -> Duration { 5.hours }     // ✓",
         example: "event Paid = { id: String }\nevent Refunded = { id: String }\n\nservice onPaid from Events(Paid) {\n    on event(e: Refunded) -> Effect[()] { … }   // ✗ the header says `Paid`\n    on event(e: Paid) -> Effect[()] { … }       // ✓\n}",
     },
     Explain {
+        code: "bynk.event.non_additive_schema_change",
+        blurb: "An event's schema is versioned by bynk.schema.lock, which compares each build's fields with the last. A change has to be additive: a new field that carries a default. Removing a field, changing its type, adding one with no default or taking a default away is refused. Give the new field a default, or, for a breaking change, give the event a new name. The check runs on the registry and reports no source file, so the line the example marks is the field that changed.",
+        example: "region: String,   // ✗ a new field with no default\n\nregion: String = \"US\",   // ✓",
+    },
+    Explain {
         code: "bynk.event.outside_context",
         blurb: "An `event` is declared in a context, and only that context may emit it, so an event belongs to its owner. A `commons` is shared code that other units `uses`, with no owner to emit from, so one may not declare an event. Declare the event in the context that raises it. Other contexts subscribe by consuming that context.",
         example: "commons shop\n\nevent Paid = { id: String }   // ✗ a commons has no owner to emit it\n\ncontext shop\n\nevent Paid = { id: String }   // ✓ declared where it is emitted",
@@ -2170,6 +2180,11 @@ fn wait() -> Duration { 5.hours }     // ✓",
         code: "bynk.event.return_not_effect_unit",
         blurb: "Emission is fire-and-forget: nothing receives a subscriber's result, so an `on event` handler returns `Effect[()]` and anything else is refused. Return `Effect.pure(())` once its work is done, and move a value it computes into an effect the handler performs, such as a write. A handler that does not return an `Effect` at all is `bynk.service.return_not_effect`.",
         example: "service onPaid from Events(Paid) {\n    on event(e: Paid) -> Effect[Int] { … }   // ✗ the result has nowhere to go\n    on event(e: Paid) -> Effect[()] { … }    // ✓\n}",
+    },
+    Explain {
+        code: "bynk.event.schema_version_mismatch",
+        blurb: "An event's schema version is computed from its build history in bynk.schema.lock, and an `@schema(N)` annotation states the version the author expects. When the two disagree the build is refused, since the registry is the one that knows the history. Update the annotation to the version the error names, or remove it and let the compiler track the version. The check runs on the registry and reports no source file, so the line the example marks is the event.",
+        example: "event PaymentConfirmed @schema(3) = {   // ✗ the registry computes version 1\n  orderId: String,\n}\n\nevent PaymentConfirmed @schema(1) = {   // ✓\n  orderId: String,\n}",
     },
     Explain {
         code: "bynk.event.unbounded_payload",
@@ -5690,6 +5705,11 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         code: "bynk.target.browser_bundle_only",
         blurb: "The `browser` platform builds a module that runs in a web page: one in-process bundle, with nothing to deploy. The `workers` target lays a project out as one Cloudflare Worker per context, joined by Service Bindings, which a browser cannot run. So the two do not combine. Build for the browser with the `bundle` target, which is the default, or build Workers for the `cloudflare` platform.",
         example: "bynk build --target workers --platform browser   // ✗ Workers are not a browser build\n\nbynk build --target bundle --platform browser    // ✓",
+    },
+    Explain {
+        code: "bynk.target.vendor_required",
+        blurb: "A context that consumes a platform's native capabilities (`bynk.cloudflare`'s `Kv`, say) can run only on that platform. When the build selects a different `--platform` (`cloudflare`, `node` or `browser`; `cloudflare` by default), the capability would have nothing to run against, so the build is refused. Build with the matching `--platform`, or drop the platform-native dependency to keep the context portable. The check runs over the whole project and reports no source file, so the line the example marks is the clause that names the capability.",
+        example: "consumes bynk.cloudflare { Kv }   // ✗ built with `--platform browser`\n\nconsumes bynk.cloudflare { Kv }   // ✓ built with `--platform cloudflare`, the default",
     },
     Explain {
         code: "bynk.template.ambiguous_placeholder",
