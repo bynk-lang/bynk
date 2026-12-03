@@ -559,7 +559,7 @@ nothing is lost. Two warnings find the events that would come near it:
 - **At run time, `EventNearLimit`.** `Events.emit` measures the message each
   emission will be sent as, on every target, and logs `EventNearLimit` with the
   event type, its size and the budget once an emission reaches 96,000 bytes,
-  three quarters of the budget. It is logged once per event type in each isolate
+  about three quarters of the budget. It is logged once per event type in each isolate
   (or process), so run the project as usual, or under `bynk test`, and search the
   logs for it.
 - **At compile time, `bynk.event.unbounded_payload`.** An `event` whose payload
@@ -637,7 +637,7 @@ subscriber's generated handler evaluates them again as its first line:
 | **Order (Workers)** | **Best effort.** Each event is its own message, and the queue does not promise order across messages, so a subscriber that needs a total order carries its own sequence number in the payload. |
 | **Publisher wait (Workers)** | A service handler waits only for the hand-off to the queues, never for a subscriber to run; an agent handler does not wait for the queues at all: its emissions are committed with its state, and it replies before the flush that sends them. After the reply, delivery is best-effort-immediate: the flush normally runs a moment later, and if it did not finish the Durable Object's alarm, set in the same commit, retries what is left, normally within about 30 seconds (later while an earlier send is failing and the alarm is backed off, up to an hour; and a retry while a queue is down is an attempt, not a delivery). Code that relied on a subscriber's side effects being visible when the publisher returned no longer can. |
 | **Filtering (Workers)** | **At the publisher.** The publishing Worker evaluates each subscriber's pattern and `via schema` guard before it sends, so an event a subscriber excludes costs it no queue operation and no invocation. The publisher filters by the guards it was built with: after a `--context` deploy that changes a subscriber's guard, `bynk deploy` warns and names the publishers to deploy again. |
-| **Size (Workers, Bundle)** | An event whose signed queue message (wrapper, envelope and payload) is over **127,000 bytes** faults the emitting handler with `EventTooLarge` **before** it commits, on every target. From 96,000 bytes, three quarters of the budget, `EventNearLimit` is logged once per event type. |
+| **Size (Workers, Bundle)** | An event whose signed queue message (wrapper, envelope and payload) is over **127,000 bytes** faults the emitting handler with `EventTooLarge` **before** it commits, on every target. From 96,000 bytes, about three quarters of the budget, `EventNearLimit` is logged once per event type per isolate. |
 | **Bundle** (node, browser) | Dispatch is in-process — no queue, no wire. The composed program calls directly into each subscriber's handler, runs a faulting one again up to its `retries` and logs it as dead-lettered when they are spent ([Delivery settings](#delivery-settings)). Not durable: nothing survives a restart. |
 
 On Workers a publisher binds no subscriber: it sends to the subscriber's queue,
