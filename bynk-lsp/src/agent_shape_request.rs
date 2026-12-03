@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use bynk_check::rename_plan::align_store_history;
+use bynk_check::align_store_history;
 use bynk_check::schema_registry::{
     AgentEntry, PathShape, SchemaRegistry, StoreShape, agent_snapshot,
 };
