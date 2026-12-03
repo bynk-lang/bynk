@@ -25,7 +25,7 @@ use crate::symbols::UnitTable;
 type TypeTable = HashMap<String, Arc<TypeDecl>>;
 
 /// Whether `name`, in the type table, is the `bynk.cloudflare` declaration called `name`.
-fn is_cloudflare_decl(name: &str, types: &TypeTable) -> bool {
+pub fn is_cloudflare_decl(name: &str, types: &TypeTable) -> bool {
     types.get(name).is_some_and(|decl| {
         crate::firstparty::unit(bynk_std::CLOUDFLARE_UNIT)
             .is_some_and(|unit| decl.span.file == crate::project_model::firstparty_file_id(unit))

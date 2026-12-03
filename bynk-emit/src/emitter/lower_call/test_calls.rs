@@ -20,7 +20,7 @@ use super::super::lower::{Pre, settle_helper, settle_with};
 use super::super::lower_ctx::LowerCtx;
 use super::super::lower_list::{any_ty, take};
 use super::super::{Expr, ExprKind, Ident, TypeRef};
-use crate::ts_build::{arrow, bool_lit, call, ident, member, method_call, num_lit, paren, str_lit};
+use crate::ts_build::{arrow, bool_lit, call, ident, member, num_lit, paren, str_lit};
 use bynk_ts::TsParam;
 
 /// #2135, #4385: the bad-credential principal a `system` call drives: the driver's name (`"forged"`,
@@ -336,33 +336,15 @@ pub(in crate::emitter) fn lower_system_schedule_call(
 ) -> Option<bynk_ts::TsExpr> {
     if let ExprKind::Ident(id) = &receiver.kind {
         let address = test_address(cx, e);
-        // Queue-batch-handler track: the `system` tier's batch double is slice 5; until it
-        // lands a case that addresses `svc.batch` fails saying so, rather than driving nothing.
-        if matches!(address, Some(HandlerAddress::Batch)) && is_system_batch_service(cx, &id.name) {
-            let refused = method_call(
-                ident("globalThis.Promise"),
-                "reject",
-                vec![crate::ts_build::new(
-                    ident("globalThis.Error"),
-                    vec![str_lit(
-                        "a `system` case cannot yet address `on batch` with `batch(...)`"
-                            .to_string(),
-                    )],
-                )],
-            );
-            // Typed so the case's reads of the outcome still check; the case fails first.
-            return Some(crate::ts_build::as_expr(
-                refused,
-                bynk_ts::TsType::named(
-                    "globalThis.Promise<{ acked: number[]; retried: number[]; skipped: number[] }>",
-                ),
-            ));
-        }
         let driver = match &address {
             Some(HandlerAddress::Schedule {
                 expr: Some(expr), ..
             }) => cx.system_schedule_driver(&id.name, expr),
             Some(HandlerAddress::Message { .. }) => cx.system_message_driver(&id.name),
+            // Queue-batch-handler track, slice 5: the batch double's driver.
+            Some(HandlerAddress::Batch) if is_system_batch_service(cx, &id.name) => {
+                Some(["__sysdrive_message_", id.name.as_str()].concat())
+            }
             // #3898 (3b): an event is delivered through the subscriber's event queue.
             Some(HandlerAddress::Event) => system_event_driver(cx, &id.name),
             _ => None,
@@ -372,8 +354,10 @@ pub(in crate::emitter) fn lower_system_schedule_call(
             let mut rest = lower_args(&args[skip..], cx, pre);
             // #3899: a signed consumer's driver takes the foreign actor the case acts as, after
             // the (optional) delivery metadata.
-            if matches!(address, Some(HandlerAddress::Message { .. }))
-                && cx.system_queue_signed(&id.name)
+            if matches!(
+                address,
+                Some(HandlerAddress::Message { .. } | HandlerAddress::Batch)
+            ) && cx.system_queue_signed(&id.name)
                 && let Some(actor) = cx.call_site_actor.clone()
             {
                 if rest.len() < 2 {

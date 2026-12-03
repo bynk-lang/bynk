@@ -6123,6 +6123,11 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         example: "let r <- single.batch([Job { id: \"a\" }])   // ✗ `single` consumes with `on message`\n\nlet r <- bulk.batch([Job { id: \"a\" }])   // ✓ `bulk` consumes with `on batch`",
     },
     Explain {
+        code: "bynk.test.queue_type_shadowed",
+        blurb: "`svc.batch(messages)` answers with `bynk.cloudflare`'s `BatchOutcome`, and `svc.batch(messages, deliveries)` takes its `QueueDelivery`. A type is known by its name, so a unit that declares its own `BatchOutcome` (or, for the two-argument form, its own `QueueDelivery`) would have the address read its type in the prelude's place: `r.acked` would be looked up on a record that has no such field. The case is refused instead. Rename your own type.",
+        example: "type BatchOutcome = { done: Int }\n\nlet r <- bulk.batch([Job { id: \"a\" }])   // ✗ `BatchOutcome` is the unit's own\n\ntype Outcome = { done: Int }\n\nlet r <- bulk.batch([Job { id: \"a\" }])   // ✓ the prelude's `BatchOutcome`",
+    },
+    Explain {
         code: "bynk.test.rest_argument",
         blurb: "A test case addresses a rest route by its pattern and then the rest, which the case gives as the router would bind it: `\"\"`, or text that starts with `/`, as a request carries it. At the `system` tier the rest is sent as written after the prefix, so a rest without its leading `/` would request another path (`/raw/*path` with `\"a/b\"` asks for `/rawa/b`), and the case would mean one thing at one tier and another at the next. So a literal rest is refused when it is neither `\"\"` nor starts with `/`, when it is `\"\"` under a root rest (which always holds at least `/`), or when it holds `?`, `#` or a `.` or `..` segment, which a path never brings to a rest. Write the rest as the request would.",
         example: "let r <- api.GET(\"/raw/*path\", \"a/b\") by Visitor   // ✗\n\nlet r <- api.GET(\"/raw/*path\", \"/a/b\") by Visitor   // ✓",
@@ -11999,6 +12004,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     dg(
         "bynk.test.queue_address_mismatch",
         "A test addresses an `on batch` queue consumer with `svc.message(...)` or an `on message` one with `svc.batch(...)`, or pairs `svc.batch` messages with a different number of deliveries.",
+        &["case"],
+    ),
+    dg(
+        "bynk.test.queue_type_shadowed",
+        "A test addresses an `on batch` consumer with `svc.batch(...)` in a unit that declares its own `BatchOutcome`, or its own `QueueDelivery` for the two-argument form, which the address would read in the prelude's place.",
         &["case"],
     ),
     warn(dg(

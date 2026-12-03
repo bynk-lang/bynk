@@ -44,7 +44,9 @@ toml.workspace = true
 # `xtask::site_page` (the generated-page transform `wire_reference` uses).
 xtask = { path = "../xtask" }
 bynk-syntax.workspace = true
-bynk-check.workspace = true
+# #3806: lets the corpus build a collection length refinement, which the shipped compiler refuses until the
+# enforcement lands (see `bynk-check`'s `corpus-collection-refinements`).
+bynk-check = { workspace = true, features = ["corpus-collection-refinements"] }
 regex.workspace = true
 # #3927: the WHATWG URL parser and generated strings, for `Href.of`'s property test.
 url.workspace = true

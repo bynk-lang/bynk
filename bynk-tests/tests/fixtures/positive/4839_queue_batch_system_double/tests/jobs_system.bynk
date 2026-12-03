@@ -1,0 +1,119 @@
+suite ops.jobs as system {
+  uses ops.codes
+
+  consumes bynk.cloudflare { BatchOutcome, QueueDelivery }
+
+  case "a partial retry is read by position" {
+    let r <- sweep.batch([
+      Job { id: "a", fail: false, code: goodCode() },
+      Job { id: "b", fail: true, code: goodCode() },
+      Job { id: "c", fail: false, code: goodCode() }
+    ])
+    expect r.acked == [0, 2]
+    expect r.retried == [1]
+    expect r.skipped == []
+  }
+
+  case "an undecodable body is skipped and never reaches the handler" {
+    let r <- sweep.batch([
+      Job { id: "a", fail: true, code: goodCode() },
+      Job { id: "b", fail: true, code: badCode() },
+      Job { id: "c", fail: false, code: goodCode() }
+    ])
+    expect r.retried == [0]
+    expect r.skipped == [1]
+    expect r.acked == [2]
+  }
+
+  case "a batch that retries nothing is acknowledged whole" {
+    let r <- calm.batch([
+      Job { id: "a", fail: false, code: goodCode() },
+      Job { id: "b", fail: false, code: goodCode() }
+    ])
+    expect r.acked == [0, 1]
+    expect r.retried == []
+  }
+
+  case "a handler that faults has every message retried" {
+    let r <- broken.batch([
+      Job { id: "a", fail: false, code: goodCode() },
+      Job { id: "b", fail: false, code: goodCode() }
+    ])
+    expect r.retried == [0, 1]
+    expect r.acked == []
+  }
+
+  case "a fault leaves a skipped message skipped" {
+    let r <- broken.batch([
+      Job { id: "a", fail: false, code: badCode() },
+      Job { id: "b", fail: false, code: goodCode() },
+      Job { id: "c", fail: false, code: goodCode() }
+    ])
+    expect r.skipped == [0]
+    expect r.retried == [1, 2]
+  }
+
+  case "each message is given its own delivery" {
+    let r <- patient.batch(
+      [
+        Job { id: "a", fail: false, code: goodCode() },
+        Job { id: "b", fail: false, code: goodCode() },
+        Job { id: "c", fail: false, code: goodCode() }
+      ],
+      [
+        QueueDelivery { attempts: 1, sentAt: Instant.fromEpochMillis(0) },
+        QueueDelivery { attempts: 3, sentAt: Instant.fromEpochMillis(0) },
+        QueueDelivery { attempts: 1, sentAt: Instant.fromEpochMillis(0) }
+      ]
+    )
+    expect r.retried == [0, 2]
+    expect r.acked == [1]
+  }
+
+  case "without deliveries every message is a first attempt" {
+    let r <- patient.batch([
+      Job { id: "a", fail: false, code: goodCode() },
+      Job { id: "b", fail: false, code: goodCode() }
+    ])
+    expect r.retried == [0, 1]
+  }
+
+  case "a signed consumer admits what its producer signs" {
+    let r <- signed.batch([
+      Job { id: "a", fail: false, code: goodCode() },
+      Job { id: "b", fail: true, code: goodCode() }
+    ]) by Legacy
+    expect r.acked == [0]
+    expect r.retried == [1]
+  }
+
+  case "a signed consumer refuses an unsigned message and skips it" {
+    let r <- signed.batch([Job { id: "u", fail: false, code: goodCode() }])
+    expect r.skipped == [0]
+  }
+
+  // The test producer gives a message the id of its content, so the same message again is a
+  // replay. Once a batch has handled it, the id is held: the next batch refuses it (acknowledged
+  // and never handled), and the outcome lists it as skipped.
+  case "a message replayed in a later batch is refused and skipped" {
+    let first <- signed.batch([Job { id: "r", fail: false, code: goodCode() }]) by Legacy
+    let again <- signed.batch([
+      Job { id: "r", fail: false, code: goodCode() },
+      Job { id: "s", fail: false, code: goodCode() }
+    ]) by Legacy
+    expect first.acked == [0]
+    expect again.skipped == [0]
+    expect again.acked == [1]
+  }
+
+  // Inside one batch the first copy's id is still held while the second is admitted: it is deferred,
+  // not dropped (a retry, as `in_flight` is for `on message`), so it comes back and is handled.
+  case "a duplicate inside one batch is deferred, not dropped" {
+    let r <- signed.batch([
+      Job { id: "d", fail: false, code: goodCode() },
+      Job { id: "d", fail: false, code: goodCode() }
+    ]) by Legacy
+    expect r.acked == [0]
+    expect r.retried == [1]
+  }
+}

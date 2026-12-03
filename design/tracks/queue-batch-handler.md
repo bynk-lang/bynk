@@ -345,8 +345,10 @@ case "one bad row is retried and the rest saved" {
   that the entry `ackAll`s reads as every position acked. This is what ties the generated entry to
   the language-level verdict.
 - **Signed consumers at `system`** keep `by`: `rollup.batch(ms) by Legacy`, signing each as
-  `q.message ... by` does; a replay inside one batch is refused (acknowledged and reported) and shows
-  in the outcome's list of unhandled positions (§11 Q6).
+  `q.message ... by` does; a message replayed from an earlier batch is refused (acknowledged and reported) and shows
+  in the outcome's `skipped` positions (§11 Q6). A duplicate inside one batch is not a replay: the
+  first copy's id is still held while the second is admitted, so the entry defers it (`in_flight`, a
+  retry), as it does for `on message`, and the outcome lists it as `retried`.
 
 ## 7. The four tooling surfaces (ADR 0156: silence is an oversight)
 

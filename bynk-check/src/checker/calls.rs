@@ -1917,6 +1917,40 @@ pub(super) fn record_capability_ref(span: Span, name: &str, ctx: &mut Ctx) {
     }
 }
 
+/// The type of a method call's receiver. #3806: a refined collection reads with the kernel of the
+/// collection it names, after any method it declares itself; its results are that collection's own,
+/// never the refined type.
+fn type_of_receiver(
+    receiver: &Expr,
+    expected: Option<TyId>,
+    method: &str,
+    ctx: &mut Ctx,
+) -> Option<TyId> {
+    let recv_ty = type_of(receiver, expected, ctx)?;
+    Some(if refined_collection_declares(recv_ty, method, ctx) {
+        recv_ty
+    } else {
+        super::widen_refined_collection(recv_ty, ctx.tys)
+    })
+}
+
+/// #3806: whether `recv_ty` is a refined collection that declares an instance method called `name`,
+/// which then wins over the collection's kernel (as a refined scalar's declared method does).
+fn refined_collection_declares(recv_ty: TyId, name: &str, ctx: &Ctx) -> bool {
+    let Ty::Named {
+        name: type_name,
+        kind: NamedKind::RefinedCollection,
+        ..
+    } = &*ctx.tys.get(recv_ty)
+    else {
+        return false;
+    };
+    ctx.input
+        .methods
+        .get(type_name)
+        .is_some_and(|table| table.instance.contains_key(name))
+}
+
 /// The type of `T.of(value)`: `Result[T, ValidationError]`, except on a named
 /// type with no predicate (#3946), where nothing can fail and it is `T`.
 /// Compile-time literal admission (v0.9.4) happens instead wherever an expected
@@ -2399,11 +2433,11 @@ pub(crate) fn check_static_call(
         return r;
     }
 
-    // 2) Built-in `of` constructor on refined or opaque types.
+    // 2) Built-in `of` constructor on refined, opaque or refined-collection types.
     if method.name == OF
-        && let Some(base) = type_decl_base(decl)
+        && let Some(result) = check_builtin_of(decl, type_name, args, span, expr_id, ctx)
     {
-        return check_of_constructor(decl, base, type_name, args, span, expr_id, ctx);
+        return result;
     }
 
     // 2b) Built-in `unsafe` constructor on opaque types — only available
@@ -2531,6 +2565,76 @@ fn check_of_constructor(
         return None;
     }
     Some(of_result_ty(decl, base, tys))
+}
+
+/// The built-in `of` on a refined, opaque or (#3806) refined-collection type, or `None` for a type
+/// that has none. A collection type always carries a predicate, so its `of` can always fail.
+fn check_builtin_of(
+    decl: &Arc<TypeDecl>,
+    type_name: &Ident,
+    args: &[Expr],
+    span: Span,
+    expr_id: ExprId,
+    ctx: &mut Ctx,
+) -> Option<Option<TyId>> {
+    if let Some(base) = type_decl_base(decl) {
+        return Some(check_of_constructor(
+            decl, base, type_name, args, span, expr_id, ctx,
+        ));
+    }
+    if let TypeBody::RefinedCollection { shape, .. } = &decl.body {
+        return Some(check_collection_of_constructor(
+            decl, shape, type_name, args, span, expr_id, ctx,
+        ));
+    }
+    None
+}
+
+/// #3806: `T.of(value)` on a refined collection (the checker half of [`Callee::Refine`]): one
+/// argument of the collection `T` names, answering `Result[T, ValidationError]`.
+fn check_collection_of_constructor(
+    decl: &Arc<TypeDecl>,
+    shape: &TypeRef,
+    type_name: &Ident,
+    args: &[Expr],
+    span: Span,
+    expr_id: ExprId,
+    ctx: &mut Ctx,
+) -> Option<TyId> {
+    let tys = ctx.tys;
+    ctx.callees
+        .insert(expr_id, Callee::Refine(Arc::clone(decl)));
+    if args.len() != 1 {
+        ctx.errors.push(CompileError::new(
+            "bynk.types.constructor_arity",
+            span,
+            format!(
+                "constructor `{}.of` expects 1 argument, but {} given",
+                type_name.name,
+                crate::arity_text::count_given(args.len())
+            ),
+        ));
+        return None;
+    }
+    register_refined_collection(decl, &ctx.input.types, tys);
+    let expected = resolve_type_ref(shape, &ctx.input.types, tys)?;
+    let arg = &args[0];
+    let arg_ty = type_of(arg, Some(expected), ctx)?;
+    if !compatible(arg_ty, expected, tys) {
+        ctx.errors.push(CompileError::new(
+            "bynk.types.constructor_base_mismatch",
+            arg.span,
+            format!(
+                "constructor `{}.of` expects a `{}` argument, but got `{}`",
+                type_name.name,
+                expected.display(tys),
+                arg_ty.display(tys)
+            ),
+        ));
+        return None;
+    }
+    let named = named_ty(decl, tys);
+    Some(tys.intern(Ty::Result(named, tys.intern(Ty::ValidationError))))
 }
 
 fn check_method_args(
@@ -3712,7 +3816,7 @@ fn check_method_call_inner(
         }
         _ => None,
     };
-    let recv_ty = type_of(receiver, recv_expected, ctx)?;
+    let recv_ty = type_of_receiver(receiver, recv_expected, &method.name, ctx)?;
     // #4193: a `fold`'s result is its accumulator, so what the call is expected to
     // produce is what an empty `init` (`Set.empty()`) should take its type from.
     ctx.fold_init_expected = if method.name == "fold" {
@@ -5612,6 +5716,52 @@ fn check_batch_address(
         return None;
     };
     let span = method.span;
+    // `svc.batch` yields the prelude's `BatchOutcome` and takes its `QueueDelivery`. Types are
+    // named by their declared name, so an own type of either name would be read in their place.
+    let shadowed = ["BatchOutcome"]
+        .into_iter()
+        .chain((args.len() > 1).then_some("QueueDelivery"))
+        .find(|n| {
+            ctx.input.types.contains_key(*n)
+                && !crate::queue_batch::is_cloudflare_decl(n, &ctx.input.types)
+        });
+    if let Some(name) = shadowed {
+        ctx.errors.push(
+            CompileError::new(
+                "bynk.test.queue_type_shadowed",
+                method.span,
+                format!(
+                    "`{}.batch` uses `bynk.cloudflare`'s `{name}`, but this unit declares its own `{name}`",
+                    id.name
+                ),
+            )
+            .with_note(format!(
+                "rename your `{name}`: a type is known by its name, so the address would read yours in its place"
+            )),
+        );
+        for a in args {
+            let _ = type_of(a, None, ctx);
+        }
+        return None;
+    }
+    // A `system` suite names only the types it consumes: the outcome type must be in scope.
+    if !ctx.input.types.contains_key("BatchOutcome") {
+        ctx.errors.push(
+            CompileError::new(
+                "bynk.resolve.unknown_type",
+                method.span,
+                format!(
+                    "`{}.batch` answers with `BatchOutcome`, which is not in scope",
+                    id.name
+                ),
+            )
+            .with_note("add `consumes bynk.cloudflare { BatchOutcome }` to this suite"),
+        );
+        for a in args {
+            let _ = type_of(a, None, ctx);
+        }
+        return None;
+    }
     let list = |t: bynk_syntax::ast::TypeRef| bynk_syntax::ast::TypeRef::List(Box::new(t), span);
     let name = |n: &str| bynk_syntax::ast::Ident {
         name: n.to_string(),

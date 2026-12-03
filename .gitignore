@@ -30,3 +30,7 @@ examples/**/bynk.schema.lock
 # The Dev Container feature's CI-only release cache
 # (scripts/ci/devcontainer-feature-prefetch.sh); never committed or published.
 features/src/bynk/ci-release-cache/
+
+# Python bytecode, which the CI scripts write beside themselves when run locally (#4926)
+__pycache__/
+*.pyc
