@@ -10,7 +10,7 @@ export function identity<T>(x: T): T {
 }
 
 export function transform(n: number): number {
-  const f = (x: number) => identity(x);
+  const f = (x: number) => identity<number>(x);
   return f(n);
 }
 

@@ -73,7 +73,7 @@ export const __FixedOrdersProvider = { token: __OrdersToken, factory: () => new 
 
 export const api = {
   async call(sku: string, deps: { Logger: Logger; Orders: Orders }): globalThis.Promise<number> {
-    const n = await countOr(sku, 0, (c: number) => c * 2, deps);
+    const n = await countOr<number>(sku, 0, (c: number) => c * 2, deps);
     const __r0 = await warnAll(["a", "b"], deps);
     const __r1 = await countdown(2, deps);
     const p = await ping(3, deps);

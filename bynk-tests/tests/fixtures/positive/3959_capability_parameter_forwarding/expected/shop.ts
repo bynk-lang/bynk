@@ -17,7 +17,7 @@ export const __ArchiveToken: symbol = globalThis.Symbol("Archive");
 
 export const api = {
   async call(key: string, deps: { Sessions: Sessions }): globalThis.Promise<number> {
-    return top(key, [3, 1, 2], __bynkCmpInt, { Store: deps.Sessions });
+    return top<number>(key, [3, 1, 2], __bynkCmpInt, { Store: deps.Sessions });
   },
 };
 
