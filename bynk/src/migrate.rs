@@ -15,7 +15,7 @@ use std::process::ExitCode;
 use bynk_driver::project::AgentVersions;
 use bynk_project::schema_registry::SchemaRegistry;
 use bynk_project::worker_layout::WorkerLayout;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub(crate) mod duplicates;
 pub(crate) mod live;
@@ -45,6 +45,92 @@ pub struct ClassStatus {
     /// The environments `bynk.deploy.lock` records this class's Worker in. A
     /// floor-raising sweep must cover every one.
     pub deployed_to: Vec<String>,
+    /// The non-additive change to this class's stored state the source holds
+    /// and no step yet carries (`bynk.agent.non_additive_state_change`, #4985);
+    /// `None` when the source's shape is readable from the locked one.
+    pub pending: Option<PendingChange>,
+}
+
+/// What the source changed in a class's stored state that deployed data cannot
+/// be read through (#4985). Read from the `data` of
+/// `bynk.agent.non_additive_state_change` (#5000).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingChange {
+    /// The version the lock records; the `N` of the `migrate from N` step.
+    #[serde(alias = "lockedVersion")]
+    pub locked_version: i64,
+    pub removed: Vec<serde_json::Value>,
+    pub retyped: Vec<serde_json::Value>,
+    pub rekinded: Vec<serde_json::Value>,
+    #[serde(alias = "renameHints")]
+    pub rename_hints: Vec<serde_json::Value>,
+    #[serde(alias = "renameAmbiguous")]
+    pub rename_ambiguous: bool,
+    /// Whether a valid `migrate from <locked_version>` step exists. Any declared
+    /// step for the version clears the pending error, so today this is always
+    /// `false` on a pending change (a step that fails its check shows under the
+    /// report's `errors`); kept so a reader need not infer it.
+    #[serde(default)]
+    pub step_exists: bool,
+}
+
+impl PendingChange {
+    /// Read the `data` of `bynk.agent.non_additive_state_change` (camelCase), re-keyed to the
+    /// document's snake_case.
+    fn from_diagnostic(data: &serde_json::Value) -> Option<Self> {
+        let mut p: Self = serde_json::from_value(data.clone()).ok()?;
+        snake_keys(&mut p.removed);
+        snake_keys(&mut p.retyped);
+        snake_keys(&mut p.rekinded);
+        Some(p)
+    }
+}
+
+/// `oldType` → `old_type`: the status document's keys are all snake_case.
+fn snake_keys(items: &mut [serde_json::Value]) {
+    for item in items {
+        if let Some(obj) = item.as_object_mut() {
+            let renamed: serde_json::Map<String, serde_json::Value> = std::mem::take(obj)
+                .into_iter()
+                .map(|(k, v)| {
+                    let mut key = String::new();
+                    for c in k.chars() {
+                        if c.is_ascii_uppercase() {
+                            key.push('_');
+                        }
+                        key.push(c.to_ascii_lowercase());
+                    }
+                    (key, v)
+                })
+                .collect();
+            *obj = renamed;
+        }
+    }
+}
+
+/// An error the check found other than a pending state change (#4985).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StatusError {
+    pub code: String,
+    pub message: String,
+    /// The `path:line:col` the error points at, when it has a source file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location: Option<String>,
+}
+
+/// `status`'s whole report: every class, and the errors besides pending changes.
+#[derive(Debug, PartialEq, Eq)]
+pub struct StatusReport {
+    pub classes: Vec<ClassStatus>,
+    pub errors: Vec<StatusError>,
+}
+
+impl StatusReport {
+    /// Whether the source has any compile error, pending changes included: they
+    /// still block `bynk build` and `bynk deploy`.
+    pub fn has_errors(&self) -> bool {
+        !self.errors.is_empty() || self.classes.iter().any(|c| c.pending.is_some())
+    }
 }
 
 /// One valid `migrate from N` step and the stored versions it covers.
@@ -118,22 +204,66 @@ pub fn class_statuses(
                     .get(&worker_of(layout, class))
                     .cloned()
                     .unwrap_or_default(),
+                pending: None,
             }
         })
         .collect()
 }
 
-/// `status`'s short form: one block per class.
-pub fn render_short(classes: &[ClassStatus]) -> String {
-    if classes.is_empty() {
-        return "no agent classes recorded in bynk.schema.lock\n".to_string();
-    }
+/// The names (and details) a pending change lists under one heading.
+fn change_names(items: &[serde_json::Value]) -> String {
+    items
+        .iter()
+        .filter_map(|v| v.get("name").and_then(|n| n.as_str()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// `status`'s short form: one block per class, then the errors besides pending
+/// changes.
+pub fn render_short(report: &StatusReport) -> String {
     let mut out = String::new();
-    for c in classes {
+    if report.classes.is_empty() {
+        out.push_str("no agent classes recorded in bynk.schema.lock\n");
+    }
+    for c in &report.classes {
         out.push_str(&format!(
             "{}  version {}, floor {}\n",
             c.class, c.version, c.floor
         ));
+        if let Some(p) = &c.pending {
+            let mut parts = Vec::new();
+            if !p.removed.is_empty() {
+                parts.push(format!("removed: {}", change_names(&p.removed)));
+            }
+            if !p.retyped.is_empty() {
+                parts.push(format!("retyped: {}", change_names(&p.retyped)));
+            }
+            if !p.rekinded.is_empty() {
+                parts.push(format!(
+                    "storage kind changed: {}",
+                    change_names(&p.rekinded)
+                ));
+            }
+            out.push_str(&format!(
+                "  PENDING: stored state changed since version {} ({}); {}\n",
+                p.locked_version,
+                parts.join("; "),
+                if p.step_exists {
+                    format!("a `migrate from {}` step exists", p.locked_version)
+                } else {
+                    format!("no `migrate from {}` step yet", p.locked_version)
+                }
+            ));
+            for h in &p.rename_hints {
+                if let (Some(from), Some(to)) = (
+                    h.get("from").and_then(|v| v.as_str()),
+                    h.get("to").and_then(|v| v.as_str()),
+                ) {
+                    out.push_str(&format!("  `{from}` may have been renamed to `{to}`\n"));
+                }
+            }
+        }
         for s in &c.steps {
             let range = if s.covers_from == s.from {
                 s.from.to_string()
@@ -173,27 +303,46 @@ pub fn render_short(classes: &[ClassStatus]) -> String {
             ));
         }
     }
+    if !report.errors.is_empty() {
+        out.push_str("errors:\n");
+        for e in &report.errors {
+            match &e.location {
+                Some(l) => out.push_str(&format!("  {l}: error[{}]: {}\n", e.code, e.message)),
+                None => out.push_str(&format!("  error[{}]: {}\n", e.code, e.message)),
+            }
+        }
+    }
     out
 }
 
-/// `status`'s JSON form: `{ "classes": [...] }`, one entry per [`ClassStatus`].
-/// The editor's State Migrations view reads this document
+/// `status`'s JSON form: `{ "classes": [...], "errors": [...] }`, one class
+/// entry per [`ClassStatus`] (its `pending` key always present, `null` when
+/// nothing is pending). The editor's State Migrations view reads this document
 /// (`tests/golden/migrate-status.json` pins it; the extension, in
 /// bynk-lang/vscode-bynk, keeps a copy as its parser's fixture).
-pub fn render_json(classes: &[ClassStatus]) -> String {
-    serde_json::to_string_pretty(&serde_json::json!({ "classes": classes }))
-        .expect("a status report always serializes")
+pub fn render_json(report: &StatusReport) -> String {
+    serde_json::to_string_pretty(
+        &serde_json::json!({ "classes": report.classes, "errors": report.errors }),
+    )
+    .expect("a status report always serializes")
 }
 
-/// Run `bynk migrate status` on the project at `root`.
+/// Run `bynk migrate status` on the project at `root`. Exit `0` when the source
+/// has no error; `1` when it has any (a pending state change included, since it
+/// still blocks `bynk build` and `bynk deploy`) or the project cannot be read.
+/// The report prints in full either way.
 pub fn status(root: &Path, format: StatusFormat) -> ExitCode {
     match status_report(root) {
-        Ok(classes) => {
+        Ok(report) => {
             match format {
-                StatusFormat::Short => print!("{}", render_short(&classes)),
-                StatusFormat::Json => println!("{}", render_json(&classes)),
+                StatusFormat::Short => print!("{}", render_short(&report)),
+                StatusFormat::Json => println!("{}", render_json(&report)),
             }
-            ExitCode::SUCCESS
+            if report.has_errors() {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            }
         }
         Err(e) => {
             emsg!("bynk migrate status: error: {e}");
@@ -202,10 +351,11 @@ pub fn status(root: &Path, format: StatusFormat) -> ExitCode {
     }
 }
 
-/// The lock, the source checked against it, and the ledger, as statuses. A
-/// source with errors is refused: a step that fails its check covers nothing,
-/// so the report would understate what the next build does.
-fn status_report(root: &Path) -> Result<Vec<ClassStatus>, String> {
+/// The lock, the source checked against it, and the ledger, as a report. Only a
+/// project that cannot be read at all is refused; compile errors are listed (#4985).
+/// A step that fails its check covers nothing, so `errors` says why a class's
+/// steps are fewer than the source declares.
+fn status_report(root: &Path) -> Result<StatusReport, String> {
     let existing = bynk_driver::schema_lock::read(root).map_err(|e| {
         format!(
             "could not read {}: {e}",
@@ -216,22 +366,50 @@ fn status_report(root: &Path) -> Result<Vec<ClassStatus>, String> {
     let options = bynk_driver::try_project_options(root).map_err(|e| e.to_string())?;
     let options = options.schema_registry(bynk_driver::project::SchemaLock::On { existing });
     let check = bynk_driver::project::check_project(&options);
-    if check.has_errors() {
-        bynk_driver::print_project_check_short(&check);
-        return Err("the project has errors; fix them first (`bynk check`)".to_string());
-    }
     let layout = WorkerLayout::for_project(root, &std::collections::HashMap::new());
     let workers: Vec<String> = lock
         .agents()
         .map(|(class, _)| worker_of(&layout, class))
         .collect();
     let deployed = crate::deploy::deployed_environments(root, &workers)?;
-    Ok(class_statuses(
-        &lock,
-        &check.agent_versions,
-        &deployed,
-        &layout,
-    ))
+    let mut classes = class_statuses(&lock, &check.agent_versions, &deployed, &layout);
+    let mut errors = Vec::new();
+    // Recovery drops a declaration that fails to parse, so the reconcile reports the recorded class
+    // as removed. While any file fails to parse that claim cannot be trusted: leave it out and let the
+    // parse error show. (Narrow this to the class's own file once bynk-lang/bynk#4987's predicate lands.)
+    let any_parse_error = check
+        .errors
+        .iter()
+        .any(|ae| ae.error.category.starts_with("bynk.parse."));
+    for ae in &check.errors {
+        if bynk_syntax::Severity::for_error(&ae.error) != bynk_syntax::Severity::Error {
+            continue;
+        }
+        if any_parse_error && ae.error.category == "bynk.agent.class_removed" {
+            continue;
+        }
+        if ae.error.category == "bynk.agent.non_additive_state_change"
+            && let Some(data) = ae.error.data.as_deref()
+            && let Some(mut pending) = PendingChange::from_diagnostic(data)
+            && let Some(agent) = data.get("agent").and_then(|a| a.as_str())
+            && let Some(class) = classes.iter_mut().find(|c| c.class == agent)
+        {
+            pending.step_exists = class.steps.iter().any(|s| s.from == pending.locked_version);
+            class.pending = Some(pending);
+            continue;
+        }
+        let line = bynk_driver::project_error_short_line(&check, ae);
+        // `path:line:col: error[code]: message` → the location is what precedes
+        // the severity word, when the error has a file.
+        let marker = format!(": error[{}]: ", ae.error.category);
+        let location = line.find(&marker).map(|i| line[..i].to_string());
+        errors.push(StatusError {
+            code: ae.error.category.to_string(),
+            message: ae.error.message.clone(),
+            location,
+        });
+    }
+    Ok(StatusReport { classes, errors })
 }
 
 /// `bynk migrate sweep`'s options.
@@ -493,9 +671,10 @@ mod tests {
                 }],
                 without_path: vec![1, 2],
                 deployed_to: vec!["default".to_string(), "staging".to_string()],
+                pending: None,
             }]
         );
-        let text = render_short(&classes);
+        let text = render_short(&report(classes));
         assert!(text.contains("shop.Cart  version 4, floor 1"), "{text}");
         assert!(text.contains("migrate from 3  covers 3;"), "{text}");
         assert!(text.contains("version 1 has no path"), "{text}");
@@ -545,7 +724,7 @@ mod tests {
         );
         assert_eq!(classes[0].oldest_readable, 1);
         assert!(classes[0].without_path.is_empty());
-        assert!(render_short(&classes).contains("nothing recorded in bynk.deploy.lock"));
+        assert!(render_short(&report(classes)).contains("nothing recorded in bynk.deploy.lock"));
     }
 
     /// The document the editor reads: pinned against the extension's fixture, so
@@ -564,6 +743,7 @@ mod tests {
                 }],
                 without_path: vec![1, 2],
                 deployed_to: vec!["default".to_string(), "staging".to_string()],
+                pending: None,
             },
             ClassStatus {
                 class: "shop.Order".to_string(),
@@ -573,14 +753,97 @@ mod tests {
                 steps: Vec::new(),
                 without_path: Vec::new(),
                 deployed_to: Vec::new(),
+                pending: Some(pending()),
             },
         ];
-        let produced: serde_json::Value = serde_json::from_str(&render_json(&classes)).unwrap();
+        let errors = vec![StatusError {
+            code: "bynk.agent.migrate_incomplete".to_string(),
+            message: "expected Int, found String".to_string(),
+            location: Some("src/shop/cart.bynk:4:3".to_string()),
+        }];
+        let produced: serde_json::Value =
+            serde_json::from_str(&render_json(&StatusReport { classes, errors })).unwrap();
         let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/golden/migrate-status.json");
         let pinned: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&fixture).unwrap()).unwrap();
         assert_eq!(produced, pinned);
-        assert_eq!(render_json(&[]), "{\n  \"classes\": []\n}");
+        assert_eq!(
+            render_json(&report(Vec::new())),
+            "{\n  \"classes\": [],\n  \"errors\": []\n}"
+        );
+    }
+
+    fn report(classes: Vec<ClassStatus>) -> StatusReport {
+        StatusReport {
+            classes,
+            errors: Vec::new(),
+        }
+    }
+
+    /// A pending change as `bynk.agent.non_additive_state_change`'s `data` (#5000) spells it.
+    fn pending() -> PendingChange {
+        PendingChange::from_diagnostic(&serde_json::json!({
+            "agent": "shop.Order",
+            "lockedVersion": 3,
+            "removed": [{ "name": "owner", "kind": "Cell", "type": "String" }],
+            "retyped": [{ "name": "total", "oldType": "Int", "newType": "String", "detail": "" }],
+            "rekinded": [],
+            "renameHints": [{ "from": "owner", "to": "ownerName" }],
+            "renameAmbiguous": false,
+        }))
+        .expect("the diagnostic's data reads as a pending change")
+    }
+
+    /// #4985: a pending class says what changed and that no step exists; other errors list
+    /// after the classes; both make the report an error, and an error-free one is unchanged.
+    #[test]
+    fn a_pending_class_and_other_errors_render_in_the_short_form() {
+        let class = ClassStatus {
+            class: "shop.Order".to_string(),
+            version: 3,
+            floor: 3,
+            oldest_readable: 3,
+            steps: Vec::new(),
+            without_path: Vec::new(),
+            deployed_to: Vec::new(),
+            pending: Some(pending()),
+        };
+        let r = StatusReport {
+            classes: vec![class],
+            errors: vec![StatusError {
+                code: "bynk.agent.migrate_incomplete".to_string(),
+                message: "expected Int".to_string(),
+                location: Some("src/a.bynk:1:1".to_string()),
+            }],
+        };
+        let text = render_short(&r);
+        assert!(
+            text.contains(
+                "  PENDING: stored state changed since version 3 (removed: owner; retyped: total); no `migrate from 3` step yet\n"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains("`owner` may have been renamed to `ownerName`"),
+            "{text}"
+        );
+        assert!(
+            text.ends_with(
+                "errors:\n  src/a.bynk:1:1: error[bynk.agent.migrate_incomplete]: expected Int\n"
+            ),
+            "{text}"
+        );
+        assert!(r.has_errors());
+        assert!(!report(Vec::new()).has_errors());
+        let only_pending = StatusReport {
+            classes: r.classes,
+            errors: Vec::new(),
+        };
+        assert!(
+            only_pending.has_errors(),
+            "a pending change still blocks the build"
+        );
+        assert!(!render_short(&only_pending).contains("errors:"));
     }
 }

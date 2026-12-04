@@ -744,18 +744,25 @@ pub fn project_check_short_lines(check: &project::ProjectCheck) -> Vec<String> {
         .errors
         .iter()
         .filter(|ae| !is_hint(ae))
-        .map(
-            |ae| match attributed_snapshot(ae, &check.snapshots, &check.display_root) {
-                Some((label, text)) => crate::render::short_line(&label, text, &ae.error),
-                None => format!(
-                    "{}[{}]: {}",
-                    crate::render::severity_word(&ae.error),
-                    ae.error.category,
-                    ae.error.message
-                ),
-            },
-        )
+        .map(|ae| project_error_short_line(check, ae))
         .collect()
+}
+
+/// One error of `check` as a `path:line:col: severity[category]: message` line
+/// (the message alone when the error has no source file).
+pub fn project_error_short_line(
+    check: &project::ProjectCheck,
+    ae: &project::AttributedError,
+) -> String {
+    match attributed_snapshot(ae, &check.snapshots, &check.display_root) {
+        Some((label, text)) => crate::render::short_line(&label, text, &ae.error),
+        None => format!(
+            "{}[{}]: {}",
+            crate::render::severity_word(&ae.error),
+            ae.error.category,
+            ae.error.message
+        ),
+    }
 }
 
 /// #4123: record that an input could not be checked (see

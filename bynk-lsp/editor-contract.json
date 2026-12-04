@@ -99,6 +99,7 @@
           ],
           "floor": 1,
           "oldest_readable": 4,
+          "pending": null,
           "steps": [
             {
               "covers_from": 3,
@@ -116,9 +117,43 @@
           "deployed_to": [],
           "floor": 2,
           "oldest_readable": 2,
+          "pending": {
+            "locked_version": 3,
+            "rekinded": [],
+            "removed": [
+              {
+                "kind": "Cell",
+                "name": "owner",
+                "type": "String"
+              }
+            ],
+            "rename_ambiguous": false,
+            "rename_hints": [
+              {
+                "from": "owner",
+                "to": "ownerName"
+              }
+            ],
+            "retyped": [
+              {
+                "detail": "",
+                "name": "total",
+                "new_type": "String",
+                "old_type": "Int"
+              }
+            ],
+            "step_exists": false
+          },
           "steps": [],
           "version": 3,
           "without_path": []
+        }
+      ],
+      "errors": [
+        {
+          "code": "bynk.agent.migrate_incomplete",
+          "location": "src/shop/cart.bynk:4:3",
+          "message": "expected Int, found String"
         }
       ]
     }
