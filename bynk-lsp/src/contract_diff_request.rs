@@ -84,7 +84,7 @@ pub struct CdChange {
     pub kind: &'static str,
     pub unit: String,
     pub name: String,
-    /// `compatible` or `breaking`.
+    /// `compatible`, `breaking` or `unknown` ([`CHANGE_CLASSES`]).
     pub class: &'static str,
     pub locked_version: i64,
     pub detail: String,
@@ -373,7 +373,13 @@ fn service_rows(
                 if !current.hashes.contains_key(service) {
                     // #5022: a service in a declaration, or a file, that does not parse is not
                     // known to be removed.
-                    let hidden = diff.unparsed.hides(&format!("{context}.{service}"));
+                    // Another member of a `[deploy.workers]` group whose unit header does not parse
+                    // shares this Worker, and the service may be its: the Worker's files that could
+                    // be it are the fallback.
+                    let hidden = diff
+                        .unparsed
+                        .hides(&format!("{context}.{service}"))
+                        .or_else(|| diff.unparsed_workers.get(&current.worker).cloned());
                     rows.push(gone_row(environment, context, service, l, hidden, file_loc));
                 }
             }

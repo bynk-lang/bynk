@@ -37,11 +37,20 @@ impl Project {
     /// The same project with the `shop.cart` unit's files at `cart_files` (project-relative path →
     /// source), for a unit that spans several files.
     fn with_cart_files(tag: &str, cart_files: &[(&str, &str)]) -> Self {
+        Self::with_manifest(tag, cart_files, "")
+    }
+
+    /// [`Self::with_cart_files`] with `extra` appended to `bynk.toml`.
+    fn with_manifest(tag: &str, cart_files: &[(&str, &str)], extra: &str) -> Self {
         let dir = std::env::temp_dir().join(format!("bynk-4987-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("src/shop")).unwrap();
         std::fs::create_dir_all(dir.join("src/billing")).unwrap();
-        std::fs::write(dir.join("bynk.toml"), "[project]\nname = \"shop\"\n").unwrap();
+        std::fs::write(
+            dir.join("bynk.toml"),
+            format!("[project]\nname = \"shop\"\n{extra}"),
+        )
+        .unwrap();
         for (path, src) in cart_files {
             let file = dir.join("src").join(path);
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -489,4 +498,60 @@ fn an_agent_no_parse_failure_accounts_for_has_no_unknown_answer() {
     let broken = cart("  store owner: Cell[String]\n  store n: Cell[Int]", "1 +");
     let r = p.round(&[("shop/cart.bynk", &broken), ("shop/other.bynk", OTHER)]);
     assert!(r.unparsed_shape("shop.cart.Missing").is_none());
+}
+
+#[test]
+fn a_worker_group_member_with_a_broken_header_hides_its_services_from_its_siblings_rows() {
+    // `shop.cart` and `shop.pricing` share one Worker, `core`. Cart's unit header does not parse and
+    // pricing still does, so cart's recorded `quote` is judged in pricing's loop: the file that could
+    // be cart still makes it `unknown`, not `removed`.
+    let pricing = "context shop.pricing\n\nservice price {\n  on call(x: Int) -> Effect[Int] by Caller {\n    Effect.pure(x)\n  }\n}\n";
+    let p = Project::with_manifest(
+        "svc-group",
+        &[
+            ("shop/cart.bynk", &quoting("Effect.pure(x)")),
+            ("shop/pricing.bynk", pricing),
+        ],
+        "\n[deploy.workers.core]\ncontexts = [\"shop.cart\", \"shop.pricing\"]\n",
+    );
+    let ledger = "version = 1\n[environments.default.workers.core]\ndeployed = true\n\
+        [environments.default.workers.core.contracts]\nquote = \"aaaa\"\nprice = \"bbbb\"\n";
+    let broken = quoting("Effect.pure(x)").replace("context shop.cart", "context shop.");
+    let r = p.round_with_ledger(
+        &[
+            ("shop/cart.bynk", &broken),
+            ("shop/pricing.bynk", pricing),
+            ("shop/other.bynk", OTHER),
+        ],
+        Some(ledger),
+    );
+    let row = r.quote_row().expect("a row for `quote`");
+    assert_eq!(row.status, "unknown", "{row:?}");
+    let loc = row.loc.as_ref().expect("the one file that could be cart");
+    assert!(
+        loc.uri.path().ends_with("src/shop/cart.bynk"),
+        "{:?}",
+        loc.uri
+    );
+
+    // Without the broken header, `quote` really is gone from the group.
+    let none = "context shop.cart\n\nfn ping() -> Int { 1 }\n";
+    let r = p.round_with_ledger(
+        &[
+            ("shop/cart.bynk", none),
+            ("shop/pricing.bynk", pricing),
+            ("shop/other.bynk", OTHER),
+        ],
+        Some(ledger),
+    );
+    // (Every member of a group judges the Worker's whole live record against its own services, so a
+    // sibling's service is reported once per member: an existing limit of the rows, not this
+    // change's. Each of those rows is a removal.)
+    let rows: Vec<_> = r
+        .model
+        .services
+        .iter()
+        .filter(|s| s.service == "quote")
+        .collect();
+    assert!(!rows.is_empty() && rows.iter().all(|s| s.status == "removed"));
 }
