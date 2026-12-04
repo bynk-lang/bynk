@@ -1216,7 +1216,7 @@ fn method_scope(
 }
 
 /// Each unit's `uses` commons, by unit name.
-type UsesMap = HashMap<String, Vec<String>>;
+pub(super) type UsesMap = HashMap<String, Vec<String>>;
 
 /// The `uses` commons a stub method binds ahead of its values: every one the target `uses` and,
 /// for a consumed service, every one its own context `uses`, as the case runner binds them

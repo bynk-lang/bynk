@@ -66,7 +66,7 @@ fn stub_signature_imports(
         &HashMap<String, ResolvedStub>,
         &str,
         &HashMap<String, UnitTable>,
-        &HashMap<String, Vec<String>>,
+        &super::stubs::UsesMap,
     ),
 ) {
     for rp in stubs.values() {
