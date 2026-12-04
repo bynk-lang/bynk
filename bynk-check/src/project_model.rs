@@ -5662,24 +5662,27 @@ pub fn phase_platform_lock(
             Some(key) => format!("Worker group `{key}`"),
             None => format!("context `{}`", members[0]),
         };
-        let span_for = |unit: &str| {
-            members
-                .iter()
-                .find_map(|m| {
-                    groups
-                        .get(m)
-                        .and_then(|idx| consumes_span_of(parsed, idx, unit))
-                })
-                .map(|(_, s)| s)
-                .unwrap_or_default()
+        // The file holding the `consumes` clause, and the clause's span, so the
+        // diagnostic lands on the line that pulled the platform-native unit in.
+        let site_for = |unit: &str| {
+            let site = members.iter().find_map(|m| {
+                groups
+                    .get(m)
+                    .and_then(|idx| consumes_span_of(parsed, idx, unit))
+            });
+            (
+                site.map(|(i, _)| parsed[i].identity_path()),
+                site.map(|(_, s)| s).unwrap_or_default(),
+            )
         };
         match violation {
             LockViolation::Required { needed, unit } => {
+                let (file, span) = site_for(&unit);
                 errors.push_for(
-                    None,
+                    file.as_deref(),
                     CompileError::new(
                         "bynk.target.vendor_required",
-                        span_for(&unit),
+                        span,
                         format!(
                             "{ctx} uses the platform-native capabilities of `{unit}`, which run only on the `{}` platform, but the build selects `--platform {}`",
                             needed.as_str(),
@@ -5692,11 +5695,12 @@ pub fn phase_platform_lock(
                 );
             }
             LockViolation::Conflict { a, b } => {
+                let (file, span) = site_for(&a.1);
                 errors.push_for(
-                    None,
+                    file.as_deref(),
                     CompileError::new(
                         "bynk.target.vendor_conflict",
-                        span_for(&a.1),
+                        span,
                         format!(
                             "one deployment unit (via {ctx}) uses platform-native capabilities from two mutually-exclusive platforms: `{}` (from `{}`) and `{}` (from `{}`)",
                             a.0.as_str(),

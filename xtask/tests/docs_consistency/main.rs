@@ -8,9 +8,8 @@
 //! cost (see `bynk-tests/tests/it.rs`).
 //!
 //! A test's name gains its file's stem as a prefix. Run one file's with
-//! `cargo test -p xtask --test docs_consistency decisions_index::`.
+//! `cargo test -p xtask --test docs_consistency sorted_lists::`.
 
-mod decisions_index;
 mod diagnostics_registry;
 mod doc_version;
 mod generated_grammar_json;

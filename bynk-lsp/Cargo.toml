@@ -23,6 +23,7 @@ categories = ["development-tools", "compilers"]
 #   #848:              document_link_fixture → ../examples/rate-limiter
 #   #851:              architecture_request  → ../examples/rate-limiter
 #   #2462:             documentation_links   → ../examples/rate-limiter
+#   #4979:             registry_errors_attributed → ../bynk-tests explain fixtures
 exclude = [
     "tests/hover_references.rs",
     "tests/suite_helpers.rs",
@@ -33,6 +34,7 @@ exclude = [
     "tests/architecture_request.rs",
     "tests/documentation_links.rs",
     "tests/wire_contract_request.rs",
+    "tests/registry_errors_attributed.rs",
 ]
 
 [lib]

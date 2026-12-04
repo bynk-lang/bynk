@@ -135,9 +135,12 @@ jobs:
       # prepends the changelog row(s), writes the ADR file(s) + index row(s), and
       # deletes the consumed pending file(s) — the delete happens only after the
       # bump succeeds, so a failure in this or the next step leaves nothing to push.
-      # It also rewrites the gated rows of design/greenfield-status.md, so a PR
+      # It also derives the gated rows of design/greenfield-status.md (S1.2, #4946), so a PR
       # that moves a gated probe acknowledges it in its pending file (`probes:`)
-      # instead of editing the shared table.
+      # instead of editing the shared table, and a move nobody named is absorbed and listed
+      # in this run's step summary. The CI health report of such a move is the routine
+      # stamp's (stamp-batch.yml, gate `greenfield-unacknowledged`); this manual recovery
+      # run has the summary only.
       - name: Stamp
         if: steps.pending.outputs.any == 'true'
         run: cargo run --quiet --package xtask -- stamp --apply
@@ -150,7 +153,7 @@ jobs:
         if: steps.pending.outputs.any == 'true'
         run: |
           cargo build --workspace --locked
-          # Includes the docs and index guards (`doc_version`, `decisions_index`, ...),
+          # Includes the docs and index guards (`doc_version`, `sorted_lists`, ...),
           # which moved into xtask's `docs_consistency` binary (C4b, #2940).
           cargo test --package xtask
 

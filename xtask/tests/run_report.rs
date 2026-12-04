@@ -470,9 +470,16 @@ fn the_trigger_list_is_exactly_the_periodic_single_gate_workflows() {
     let gates = xtask::gates::load(&root()).expect("gates.toml");
     let mut expected: Vec<String> = Vec::new();
     for (id, g) in &gates {
-        let same = gates.values().filter(|o| o.workflow == g.workflow).count();
+        // A gate that a job of the workflow reports itself is not the run's gate.
+        let same = gates
+            .values()
+            .filter(|o| o.workflow == g.workflow && !o.self_reported)
+            .count();
         let _ = id;
-        if same == 1 && matches!(g.cadence.as_str(), "daily" | "weekly") && g.alerts == "ci-health"
+        if same == 1
+            && !g.self_reported
+            && matches!(g.cadence.as_str(), "daily" | "weekly")
+            && g.alerts == "ci-health"
         {
             let text = std::fs::read_to_string(root().join(&g.workflow)).unwrap();
             let name = text

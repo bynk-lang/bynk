@@ -1644,6 +1644,8 @@ pub fn reconcile_agents(
         errors.push(
             CompileError::new(
                 "bynk.agent.class_removed",
+                // Spanless on purpose (#4979): the class is gone from source, so
+                // there is no declaration or lock line to point at.
                 Span::default(),
                 format!(
                     "agent class `{key}` is recorded in `bynk.schema.lock` but no longer \

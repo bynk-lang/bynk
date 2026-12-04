@@ -23,7 +23,7 @@ run as `cargo xtask <command>`.
 - `greenfield-status` — runs the compiler-architecture probes
   (`design/greenfield-status.md`) against the tree and prints the report,
   exiting non-zero if a gated probe disagrees with the committed table — the
-  same diff CI runs (`greenfield_status_table_is_current`). `--apply` writes the
+  same diff the release checks (`greenfield_status_table_is_current`, a release-time check since S1.2). `--apply` writes the
   committed table.
 - `ci` — runs the same gates CI runs, locally, in CI's own cheapest-first
   order; `--fast` runs formatting, clippy and the strict `cargo doc` (broken

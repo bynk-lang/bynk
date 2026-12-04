@@ -41,6 +41,11 @@ pub struct Gate {
     /// The workflow file the jobs are in, relative to the repository root.
     pub workflow: String,
     pub jobs: Vec<String>,
+    /// A gate that a job of its own workflow reports to the CI health issue (S1.2, #4946), so a
+    /// failed run of that workflow is not this gate's failure: the run reporter
+    /// (`scripts/ci/run-report.py`) ignores it when it looks for a workflow's one periodic gate.
+    #[serde(default)]
+    pub self_reported: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -246,6 +251,7 @@ mod tests {
             alerts: "ci-health".into(),
             workflow: workflow.into(),
             jobs: jobs.iter().map(|j| (*j).to_string()).collect(),
+            self_reported: false,
         }
     }
 
