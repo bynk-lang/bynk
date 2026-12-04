@@ -1857,3 +1857,61 @@ claude-l3-ev-4799 e0cfb74718182f04 0.884.5 adr:1196
 claude-l11-feature-pin d53bc370d6537dd0 0.884.6 adr:1197
 claude-l25-4809-fuzz-marker-collision 7eee0cfdfb76ed3a 0.884.7 adr:1198
 claude-l11-release-plan 7e4118307087d7a6 0.884.8 adr:1199
+queue-batch-handler-adr 021d120a261def80 0.884.9 adr:1200
+l26-4845 fefab67e92fe560b 0.884.10 adr:1201,1202
+l12-4815-snapshot-read-window e197474fdaec6fbf 0.884.11
+claude-l25-4827-gate-registry 846314292c57463d 0.884.12
+queue-batch-handler-syntax 821dccd5ad8201a9 0.885.0
+l33-envelope-refinement-adrs 4cc0ab81466b2085 0.885.1 adr:1203,1204,1205,1206,1207,1208,1209,1210,1211,1212
+l12-release-notes-mentions 21722fbc7b041323 0.885.2
+l34-first-party-registry-trust cabc55912380450d 0.885.3 adr:1213
+claude-l25-4873-formatting-clone b610d1194460324d 0.885.4 adr:1214
+l26-4846 75e97f93c3063d5c 0.886.0
+l34-b-first-party-unavailable-wording 1a3b591aa0b93a93 0.886.1 adr:1215
+l33-envelope-refinement-s1 21136fb49edd58bc 0.887.0
+claude-l3-ev-8 7b9df88cdf09f351 0.888.0 adr:1216
+claude-l25-4889-release-cut 58f42c52b137b5dc 0.888.1
+l5-4890-wrangler-sync d9778f8caf0b3a06 0.888.2
+queue-batch-handler-checker c49bfdea4322ea0e 0.889.0
+claude-l25-4897-scan-cadence dce7c94e859b1453 0.889.1 adr:1217
+l33-envelope-refinement-s2 008200284e7390e5 0.890.0
+l12-4879-event-field-refinements e64bb760a2dc11aa 0.890.1
+claude-l25-4908-release-dry-run 478e06154c8c8c1d 0.890.2 adr:1218
+queue-batch-handler-emitter c482f926ee341b84 0.891.0
+l33-envelope-refinement-s3 a32444afcbd30239 0.892.0
+l12-4905-event-bounds-on-publish 2511732fca4d83b6 0.893.0
+claude-l25-4910-tool-pins 2573f174d3663f23 0.893.1 adr:1219
+queue-batch-handler-test-address 0e783f7311d84457 0.894.0
+claude-l25-4909-os-probe dace41755c7accb4 0.894.1 adr:1220
+queue-batch-handler-system-double 8f15f917975c322e 0.895.0
+l26-4847a 3a0efbbed2e9d360 0.896.0
+l12-4921-record-literal-bounds b75bf1870bf34959 0.897.0
+queue-batch-handler-editor 8e47df178fe0bb50 0.898.0
+l26-4847b 3680d3818ee322b6 0.899.0
+queue-batch-handler-docs 75c41ce9bd8ae181 0.899.1
+l26-4848 fd21923c2eaee4bd 0.900.0
+l26-4849 1b1da503d05f5b1c 0.900.1
+claude-l32-4944-ci-command 561139ab9785256c 0.900.2
+l12-4945-feature-lock 00186b0870f0a07e 0.900.3
+claude-l32-4944-sweep-on-event c4ce3a5153e4ea03 0.900.4
+l26-lift-gate 0cb04ccf7b907628 0.901.0
+claude-l32-4944-sweep-fixes cdfbd5d857d4e15e 0.901.1
+l26-4850 92cf3597ee1e5691 0.902.0
+claude-l32-4944-ci-command-403 b0f8c98d309c59f7 0.902.1
+claude-l32-4902-due-compare e0fd2edb1f7e9d28 0.902.2
+l26-4851 9948d89dfb9bdfc0 0.902.3
+claude-l25-3853-explain-lone-form 1b900de46b20b517 0.902.4
+l12-4940-suite-uses-first-party-unit c7e608f9a7e5b6df 0.902.5
+claude-l32-3855-docs-nits 49d00c67f1c0cf2d 0.902.6
+l12-4964-suite-uses-lines-together b41b2858086f7933 0.902.7
+claude-l32-4966-limit-bytes 11220e58a2a62f97 0.902.8
+claude-l25-3853-explain-companions 208b813a6b4e889a 0.902.9
+l26-lsp-4970-4967 3f1cb71a3b5326d8 0.902.10
+l12-4969-replaces-hover 0bebd7bd9b7a23b3 0.902.11
+l12-4965-deploy-plan-assets 3f42dc54c990f5ff 0.902.12
+l26-lsp-4968 8f27b91579600d82 0.902.13
+l5-4890-dependabot-sync c9429fc4fc33ae64 0.902.14
+claude-l25-3853-explain-unplaced 50d660430ade5f5a 0.902.15
+l26-lsp-4980 199e28fbcf289158 0.902.16
+l12-4984-lsp-agent-shape f8a53d4646142bde 0.902.17
+l26-diag-4983 4997d05bc86a61b7 0.902.18

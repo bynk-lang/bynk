@@ -1,5 +1,0 @@
----
-level: minor
-changelog: A record's inline field refinements hold wherever it is built, not only where it is decoded: a literal written into a bounded field is checked at compile time (`bynk.refine.literal_violates`), any other value is checked as the record is built and a violation faults the handler with a `RefinementViolation` (field, rule and value, the decode's path format), a spread checks only the fields it overrides, and a nested record is checked where it is built; the event publish check now reports the same path format (#4921)
-breaking: A record literal (or a spread override) that writes a literal outside a field's inline refinement (`Line { qty: 0 }` for `qty: Int where Positive`) is now refused with `bynk.refine.literal_violates`, where it used to compile; and a record built from a value outside the bound now faults with a `RefinementViolation` at the construction, where it used to be built and rejected only by a wire decode. Use a value inside the bound, or loosen the field's refinement.
----

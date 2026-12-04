@@ -64,7 +64,7 @@ playground's `bynk-wasm` module uses it too, for completion.
 
 ```toml
 [dependencies]
-bynk-ide = "0.884"
+bynk-ide = "0.902"
 ```
 
 ```rust,no_run
