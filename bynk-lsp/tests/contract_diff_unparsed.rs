@@ -30,13 +30,23 @@ struct Project {
 impl Project {
     /// A project with `shop/cart.bynk` (an agent `Cart`) and `shop/other.bynk`, built once for its lock.
     fn new(tag: &str) -> Self {
+        let good = cart("  store owner: Cell[String]\n  store n: Cell[Int]", "1");
+        Self::with_cart_files(tag, &[("shop/cart.bynk", &good)])
+    }
+
+    /// The same project with the `shop.cart` unit's files at `cart_files` (project-relative path →
+    /// source), for a unit that spans several files.
+    fn with_cart_files(tag: &str, cart_files: &[(&str, &str)]) -> Self {
         let dir = std::env::temp_dir().join(format!("bynk-4987-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("src/shop")).unwrap();
         std::fs::create_dir_all(dir.join("src/billing")).unwrap();
         std::fs::write(dir.join("bynk.toml"), "[project]\nname = \"shop\"\n").unwrap();
-        let good = cart("  store owner: Cell[String]\n  store n: Cell[Int]", "1");
-        std::fs::write(dir.join("src/shop/cart.bynk"), &good).unwrap();
+        for (path, src) in cart_files {
+            let file = dir.join("src").join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, src).unwrap();
+        }
         std::fs::write(dir.join("src/shop/other.bynk"), OTHER).unwrap();
         std::fs::write(dir.join("src/billing/invoices.bynk"), INVOICES).unwrap();
         let options = bynk_testkit::compile_options_single(dir.join("src"))
@@ -250,21 +260,30 @@ fn a_class_removed_from_a_unit_with_an_unrelated_syntax_error_stays_removed() {
 
 #[test]
 fn a_multi_file_unit_points_at_its_broken_file() {
-    let p = Project::new("two-files");
-    // `shop.cart` is declared by two files; only `cart.bynk` is broken, so only it can hold the
-    // declaration recovery skipped, and the row points there.
+    // `shop.cart` is a directory unit: `shop/cart/agent.bynk` declares `Cart`, `shop/cart/helpers.bynk`
+    // is its second file.
+    let agent = cart("  store owner: Cell[String]\n  store n: Cell[Int]", "1");
+    let helpers = "context shop.cart\n\nfn helper() -> Int { 1 }\n";
+    let p = Project::with_cart_files(
+        "two-files",
+        &[
+            ("shop/cart/agent.bynk", &agent),
+            ("shop/cart/helpers.bynk", helpers),
+        ],
+    );
+    // Only `agent.bynk` is broken, so only it can hold the declaration recovery skipped, and the row
+    // points there.
     let broken = cart("  store owner: Cell[\n  store n: Cell[Int]", "1");
-    let sibling = "context shop.cart\n\nfn helper() -> Int { 1 }\n";
     let r = p.round(&[
-        ("shop/cart.bynk", &broken),
-        ("shop/cart_more.bynk", sibling),
-        ("shop/other.bynk", OTHER),
+        ("shop/cart/agent.bynk", &broken),
+        ("shop/cart/helpers.bynk", helpers),
     ]);
     assert_eq!(r.cart_row(), Some(("unknown", UNKNOWN.to_string())));
+    assert!(!r.removed_diagnostic(), "{:?}", r.categories);
     let row = r.model.changes.iter().find(|c| c.name == "Cart").unwrap();
     let loc = row.loc.as_ref().expect("the broken file");
     assert!(
-        loc.uri.path().ends_with("src/shop/cart.bynk"),
+        loc.uri.path().ends_with("src/shop/cart/agent.bynk"),
         "{:?}",
         loc.uri
     );
