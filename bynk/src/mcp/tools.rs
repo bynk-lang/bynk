@@ -157,16 +157,35 @@ pub fn definitions() -> Vec<Value> {
         tool(
             "bynk_search_book",
             "Search the Bynk Book",
-            "Searches the Bynk Book (the language guide, reference and specification) and returns \
-             the best-matching sections with their page links. The text is embedded in the \
-             installed toolchain, so it matches the compiler the user runs, and every result \
-             names the Book version. Use it before writing Bynk you are not sure of, and to look \
-             up a concept or keyword (such as `refined types`, `agent`, `given`).",
-            json!({ "query": {
-                "type": "string",
-                "description": "The words to look for, e.g. `refined types` or `service handler`.",
-            } }),
-            &["query"],
+            "Searches the Bynk Book (the language guide, Bynk by Example, the reference and \
+             the specification) and returns the best-matching sections with their page links. \
+             The text is embedded in the installed toolchain, so it matches the compiler the \
+             user runs, and every result names the Book version. Use it before writing Bynk you \
+             are not sure of, to look up a concept or keyword (such as `refined types`, \
+             `agent`, `given`), or to find how to do a task. Recipes, where the Book has them, rank a \
+             little higher; release notes are left out unless `releases` is true. Give exactly one of \
+             `query` and `section`: set `detail` to `titles` for a cheap list of matches with \
+             ids, then fetch the one you want with `section`.",
+            json!({
+                "query": {
+                    "type": "string",
+                    "description": "The words to look for, e.g. `refined types` or `current time`. Give this or `section`, not both.",
+                },
+                "section": {
+                    "type": "string",
+                    "description": "A section id from a `detail: \"titles\"` search, `<page path>#<anchor>` (for example `reference/agents#erase`): returns that section and the headings under it. Give this or `query`, not both.",
+                },
+                "detail": {
+                    "type": "string",
+                    "enum": ["full", "titles"],
+                    "description": "With `query`: `full` (the default) returns an excerpt of each of the best five sections; `titles` returns up to ten lines of ``heading — `section id` — first sentence``.",
+                },
+                "releases": {
+                    "type": "boolean",
+                    "description": "With `query`: also search release notes, which are left out by default. Use it for \"when did X change?\".",
+                },
+            }),
+            &[],
         ),
         tool(
             "bynk_get_wire_contract",
@@ -525,18 +544,44 @@ fn describe_symbol(ws: &Workspace, args: &Value) -> Result<String, String> {
 /// fallback: this server never reaches the network, so a build made without the
 /// bundle says so and points at the hosted Book.
 fn search_book(args: &Value) -> Result<String, String> {
-    let query = req_str(args, "query")?;
+    let query = opt_str(args, "query")?;
+    let section = opt_str(args, "section")?;
+    let detail = match opt_str(args, "detail")? {
+        None => crate::book::Detail::Full,
+        Some(word) => crate::book::Detail::parse(word.trim())
+            .ok_or_else(|| "`detail` must be \"full\" or \"titles\".".to_string())?,
+    };
+    let releases = match args.get("releases") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err("`releases` must be true or false.".to_string()),
+    };
+    if section.is_some() && (args.get("detail").is_some_and(|v| !v.is_null()) || releases) {
+        return Err("`detail` and `releases` go with `query`, not `section`.".to_string());
+    }
+    if query.is_some() == section.is_some() {
+        return Err(if query.is_some() {
+            "Give `query` or `section`, not both: one lookup per call.".to_string()
+        } else {
+            "Give `query` (words to search for) or `section` (an id from a `detail: \"titles\"` \
+             search)."
+                .to_string()
+        });
+    }
     let Some(book) = crate::book::embedded() else {
         return Err(format!(
             "No Book is bundled in this build of `bynk`. Read it at {BOOK_URL}/book/ (or \
              {BOOK_URL}/llms-full.txt).\n"
         ));
     };
-    Ok(render::cap_text(
-        &crate::book::render_markdown(&book, query.trim()),
-        MAX_CHARS,
-        None,
-    ))
+    let text = match (&query, &section) {
+        (Some(q), _) => crate::book::render_markdown(&book, q.trim(), detail, releases),
+        // `render_section` caps its body itself, closing any open code fence, so a
+        // second cut here would undo that.
+        (None, Some(id)) => return crate::book::render_section(&book, id.trim()),
+        (None, None) => unreachable!("one of the two was checked above"),
+    };
+    Ok(render::cap_text(&text, MAX_CHARS, None))
 }
 
 fn get_documentation(ws: &Workspace, args: &Value) -> Result<String, String> {

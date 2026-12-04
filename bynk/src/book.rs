@@ -10,7 +10,8 @@
 //!   version;
 //! - `bynk book --search <query>` returns the best-matching sections, as
 //!   Markdown or (`--format json`) as data. [`search`] is the ranking, shared
-//!   by every caller inside the driver.
+//!   by every caller inside the driver. `--detail titles` lists them one line
+//!   each, and `--section <id>` fetches one by the id such a line carries.
 //!
 //! A build made without the bundle (a plain `cargo build`) carries none: both
 //! forms then say "no Book bundled in this build" and exit non-zero, so a source
@@ -29,6 +30,16 @@ const BUNDLE: &str = include_str!(concat!(env!("OUT_DIR"), "/book.txt"));
 /// How many sections a search returns.
 pub const RESULTS: usize = 5;
 
+/// How many lines a `titles` search returns.
+pub const TITLE_RESULTS: usize = 10;
+
+/// The longest first sentence a `titles` line carries, in characters.
+const SUMMARY_CHARS: usize = 140;
+
+/// The most characters `section` returns (the MCP tools' own cap, so a fetch
+/// reads the same on every surface).
+pub const SECTION_CHARS: usize = 12_000;
+
 /// The longest excerpt of one section, in characters.
 const EXCERPT_CHARS: usize = 1_800;
 
@@ -41,17 +52,27 @@ pub struct Section {
     pub trail: Vec<String>,
     /// The section's text, headings excluded.
     pub text: String,
+    /// The depth of the section's own heading (`#` is 1); 0 before any heading.
+    pub depth: usize,
+    /// The section's stable id, `<page path>#<slug>` (see `Slugs`): what a
+    /// `titles` search prints and `section` takes.
+    pub id: String,
 }
 
 /// A Book text, split for searching.
 #[derive(Debug, PartialEq)]
 pub struct Book {
     pub sections: Vec<Section>,
+    /// Headings with no text of their own before their first sub-heading, each
+    /// with the index in `sections` of the section that follows it. They are not
+    /// searched (they say nothing), but their ids are real anchors, so [`section`]
+    /// resolves them.
+    pub bare: Vec<(usize, Section)>,
 }
 
 /// The trees `llms-full.txt` bundles, each served under a path of the same
-/// name: the Book, then the Reference (web presence slice 5).
-const TREES: [&str; 2] = ["book", "reference"];
+/// name: the Book, the Reference (web presence slice 5), then Bynk by Example.
+const TREES: [&str; 3] = ["book", "reference", "by-example"];
 
 /// The tree and page of a bundle marker's source, `reference/types.md` →
 /// `("reference", "types.md")`, or `None` for a source in no known tree.
@@ -80,18 +101,95 @@ fn page_url(source: &str) -> String {
     }
 }
 
-/// An ATX heading (`#` to `####`) line's depth and text, with a trailing
-/// `{#anchor}` dropped.
-fn heading(line: &str) -> Option<(usize, String)> {
+/// A page's path as ids and the CLI write it: its hosted URL without the host,
+/// `https://…/reference/agents/` → `reference/agents`.
+fn page_path(url: &str) -> &str {
+    url.strip_prefix(BOOK_BASE_URL)
+        .unwrap_or(url)
+        .trim_matches('/')
+}
+
+/// An ATX heading (`#` to `####`) line: its depth, its text with a trailing
+/// `{#anchor}` dropped, and that explicit anchor if it had one.
+struct Heading {
+    depth: usize,
+    text: String,
+    anchor: Option<String>,
+}
+
+fn heading(line: &str) -> Option<Heading> {
     let depth = line.bytes().take_while(|b| *b == b'#').count();
     if !(1..=4).contains(&depth) || !line[depth..].starts_with(' ') {
         return None;
     }
     let mut text = line[depth..].trim();
+    let mut anchor = None;
     if let Some(at) = text.rfind(" {#").filter(|_| text.ends_with('}')) {
+        let name = &text[at + 3..text.len() - 1];
+        if !name.is_empty() && !name.contains(char::is_whitespace) {
+            anchor = Some(name.to_string());
+        }
         text = text[..at].trim_end();
     }
-    (!text.is_empty()).then(|| (depth, text.to_string()))
+    (!text.is_empty()).then(|| Heading {
+        depth,
+        text: text.to_string(),
+        anchor,
+    })
+}
+
+/// The anchor Starlight gives a heading without an explicit one: the rendered
+/// text (inline code and link markup dropped), lower-cased, every character that
+/// is not a letter, digit, `_` or `-` removed, and each space a `-`.
+fn slugify(text: &str) -> String {
+    let mut plain = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '`' | '*' => {}
+            // `[label](target)` reads as its label.
+            '[' => {}
+            ']' if chars.peek() == Some(&'(') => {
+                for d in chars.by_ref() {
+                    if d == ')' {
+                        break;
+                    }
+                }
+            }
+            _ => plain.push(c),
+        }
+    }
+    plain
+        .to_lowercase()
+        .chars()
+        .filter_map(|c| match c {
+            ' ' => Some('-'),
+            c if c.is_alphanumeric() || c == '_' || c == '-' => Some(c),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The slugs a page has handed out, as `github-slugger` (which Starlight uses)
+/// does: a slug already taken gets `-1`, `-2`, … until it is not, so `Notes`,
+/// `Notes` and `Notes 1` are `notes`, `notes-1` and `notes-1-1`.
+#[derive(Default)]
+struct Slugs(std::collections::HashMap<String, usize>);
+
+impl Slugs {
+    /// The anchor for a heading: its explicit `{#anchor}`, else its slug, made
+    /// unique on the page.
+    fn anchor(&mut self, h: &Heading) -> String {
+        let base = h.anchor.clone().unwrap_or_else(|| slugify(&h.text));
+        let mut out = base.clone();
+        while self.0.contains_key(&out) {
+            let n = self.0.entry(base.clone()).or_insert(0);
+            *n += 1;
+            out = format!("{base}-{n}");
+        }
+        self.0.insert(out.clone(), 0);
+        out
+    }
 }
 
 /// Split a Book text (the layout `site/scripts/build-llms-full.mjs` writes: each
@@ -99,23 +197,36 @@ fn heading(line: &str) -> Option<(usize, String)> {
 pub fn parse(text: &str) -> Book {
     let lines: Vec<&str> = text.lines().collect();
     let mut sections = Vec::new();
+    let mut bare: Vec<(usize, Section)> = Vec::new();
     let mut url: Option<String> = None;
     // The open headings, shallowest first, each with its depth.
     let mut trail: Vec<(usize, String)> = Vec::new();
+    // The anchor of the heading the open section sits under, and the page's slugs.
+    let mut anchor = String::new();
+    let mut slugs = Slugs::default();
     let mut body: Vec<&str> = Vec::new();
     let mut in_fence = false;
     let flush = |url: &Option<String>,
                  trail: &[(usize, String)],
+                 anchor: &str,
                  body: &mut Vec<&str>,
-                 out: &mut Vec<Section>| {
+                 out: &mut Vec<Section>,
+                 bare: &mut Vec<(usize, Section)>| {
         let joined = body.join("\n");
         let joined = joined.trim();
-        if let (Some(url), false) = (url, joined.is_empty()) {
-            out.push(Section {
+        if let (Some(url), false) = (url, trail.is_empty()) {
+            let section = Section {
+                id: format!("{}#{anchor}", page_path(url)),
                 url: url.clone(),
                 trail: trail.iter().map(|(_, t)| t.clone()).collect(),
+                depth: trail.last().map_or(0, |(d, _)| *d),
                 text: joined.to_string(),
-            });
+            };
+            if joined.is_empty() {
+                bare.push((out.len(), section));
+            } else {
+                out.push(section);
+            }
         }
         body.clear();
     };
@@ -129,9 +240,11 @@ pub fn parse(text: &str) -> Book {
                 .is_some_and(|source| split_source(source).is_some())
             && lines.get(i + 2).is_some_and(|l| l.starts_with("# ─"));
         if is_marker {
-            flush(&url, &trail, &mut body, &mut sections);
+            flush(&url, &trail, &anchor, &mut body, &mut sections, &mut bare);
             url = Some(page_url(&lines[i + 1]["# Source: ".len()..]));
             trail.clear();
+            anchor.clear();
+            slugs = Slugs::default();
             in_fence = false;
             i += 3;
             continue;
@@ -145,8 +258,10 @@ pub fn parse(text: &str) -> Book {
         }
         match if in_fence { None } else { heading(line) } {
             None => body.push(line),
-            Some((depth, title)) => {
-                flush(&url, &trail, &mut body, &mut sections);
+            Some(h) => {
+                flush(&url, &trail, &anchor, &mut body, &mut sections, &mut bare);
+                anchor = slugs.anchor(&h);
+                let (depth, title) = (h.depth, h.text);
                 // A heading closes every open one at its depth or deeper, so a
                 // skipped level (`##` then `####`) nests under what is open.
                 while trail.last().is_some_and(|(d, _)| *d >= depth) {
@@ -156,8 +271,8 @@ pub fn parse(text: &str) -> Book {
             }
         }
     }
-    flush(&url, &trail, &mut body, &mut sections);
-    Book { sections }
+    flush(&url, &trail, &anchor, &mut body, &mut sections, &mut bare);
+    Book { sections, bare }
 }
 
 /// The query's words, lower-cased and de-duplicated.
@@ -172,10 +287,58 @@ fn terms(query: &str) -> Vec<String> {
     out
 }
 
+/// What a section's origin does to its score (design/tracks/agent-onboarding.md, D1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tier {
+    /// The score is multiplied by this.
+    Weight(f64),
+    /// Never returned by a search, unless the caller asks for it.
+    Excluded,
+}
+
+/// The tiers, by the hosted path they cover. The longest prefix that matches a
+/// page wins, so the rows inside `/reference/` and `/by-example/` override them;
+/// a page no row covers has weight 1. The weights are starting values, held in
+/// place by `golden_queries_keep_their_answers`.
+const TIERS: [(&str, Tier); 7] = [
+    ("/book/", Tier::Weight(1.0)),
+    ("/reference/", Tier::Weight(1.0)),
+    ("/by-example/", Tier::Weight(1.0)),
+    // The compiled, task-shaped answer: it should win a near-tie.
+    ("/by-example/recipes/", Tier::Weight(1.5)),
+    // They restate the Reference in normative prose, and should lose a near-tie.
+    ("/reference/spec/", Tier::Weight(0.7)),
+    ("/reference/diagnostics/", Tier::Weight(0.7)),
+    // One long section per release: asked for, never stumbled on.
+    ("/reference/releases/", Tier::Excluded),
+];
+
+/// The tier of the page at `url`.
+pub fn tier(url: &str) -> Tier {
+    let path = url.strip_prefix(BOOK_BASE_URL).unwrap_or(url);
+    TIERS
+        .iter()
+        .filter(|(prefix, _)| path.starts_with(prefix))
+        .max_by_key(|(prefix, _)| prefix.len())
+        .map_or(Tier::Weight(1.0), |(_, t)| *t)
+}
+
+/// How many pinned sections may lead a result (D2).
+const PIN_LIMIT: usize = 2;
+
+/// The ids of the sections a hand-kept alias table pins to `query`. D2's table
+/// ships with S4; until then nothing is pinned, and [`search`] already puts
+/// whatever this returns first, at most [`PIN_LIMIT`] of them.
+fn pinned(_query: &str) -> &'static [&'static str] {
+    &[]
+}
+
 /// The best `limit` sections for `query`: a word in a heading counts more than
 /// one in the body, a section holding every word beats one holding some, and a
-/// verbatim phrase beats both. Ties keep the Book's reading order.
-pub fn search<'a>(book: &'a Book, query: &str, limit: usize) -> Vec<&'a Section> {
+/// verbatim phrase beats both; the score is then scaled by the page's [`Tier`].
+/// Release notes are left out unless `releases`. Ties keep the Book's reading
+/// order.
+pub fn search<'a>(book: &'a Book, query: &str, limit: usize, releases: bool) -> Vec<&'a Section> {
     let terms = terms(query);
     if terms.is_empty() {
         return Vec::new();
@@ -183,6 +346,11 @@ pub fn search<'a>(book: &'a Book, query: &str, limit: usize) -> Vec<&'a Section>
     let phrase = query.trim().to_lowercase();
     let mut scored: Vec<(f64, usize, &Section)> = Vec::new();
     for (order, section) in book.sections.iter().enumerate() {
+        let weight = match tier(&section.url) {
+            Tier::Excluded if !releases => continue,
+            Tier::Excluded => 1.0,
+            Tier::Weight(w) => w,
+        };
         let head = section.trail.join(" ").to_lowercase();
         let body = section.text.to_lowercase();
         let mut matched = 0usize;
@@ -204,10 +372,46 @@ pub fn search<'a>(book: &'a Book, query: &str, limit: usize) -> Vec<&'a Section>
         if terms.len() > 1 && (head.contains(&phrase) || body.contains(&phrase)) {
             score += 10.0;
         }
-        scored.push((score, order, section));
+        scored.push((score * weight, order, section));
     }
     scored.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-    scored.into_iter().take(limit).map(|s| s.2).collect()
+    let mut out: Vec<&Section> = pinned(query)
+        .iter()
+        .take(PIN_LIMIT)
+        .filter_map(|id| book.sections.iter().find(|s| s.id == *id))
+        .collect();
+    for (_, _, section) in scored {
+        if out.len() >= limit {
+            break;
+        }
+        if !out.iter().any(|s| s.id == section.id) {
+            out.push(section);
+        }
+    }
+    out.truncate(limit);
+    out
+}
+
+/// The section with this id, and the sections nested under it on the same page
+/// (those that follow it with a longer trail, up to the next heading at its depth
+/// or shallower). A heading with no text of its own leads with an empty section.
+/// `None` for an unknown id.
+pub fn section<'a>(book: &'a Book, id: &str) -> Option<Vec<&'a Section>> {
+    let (head, from) = match book.sections.iter().position(|s| s.id == id) {
+        Some(at) => (&book.sections[at], at + 1),
+        None => {
+            let (next, head) = book.bare.iter().find(|(_, s)| s.id == id)?;
+            (head, *next)
+        }
+    };
+    let mut out = vec![head];
+    for s in &book.sections[from..] {
+        if s.url != head.url || s.depth <= head.depth || !s.trail.starts_with(&head.trail) {
+            break;
+        }
+        out.push(s);
+    }
+    Some(out)
 }
 
 /// At most `max` characters of `text`, from the first line holding one of
@@ -267,15 +471,112 @@ fn source_note() -> String {
     )
 }
 
+/// How much of each hit a search prints.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Detail {
+    /// An excerpt of each of the best [`RESULTS`] sections.
+    #[default]
+    Full,
+    /// One line for each of the best [`TITLE_RESULTS`]: heading, id, first sentence.
+    Titles,
+}
+
+impl Detail {
+    /// The word the `detail` argument and `--detail` take.
+    pub fn parse(word: &str) -> Option<Detail> {
+        match word {
+            "full" => Some(Detail::Full),
+            "titles" => Some(Detail::Titles),
+            _ => None,
+        }
+    }
+
+    fn limit(self) -> usize {
+        match self {
+            Detail::Full => RESULTS,
+            Detail::Titles => TITLE_RESULTS,
+        }
+    }
+}
+
+/// The first sentence of a section's prose (code fences and tables skipped), cut
+/// to [`SUMMARY_CHARS`]; what a `titles` line says about its section.
+fn first_sentence(text: &str) -> String {
+    let mut in_fence = false;
+    let mut words: Vec<&str> = Vec::new();
+    for line in text.lines() {
+        let t = line.trim();
+        if t.starts_with("```") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence || t.starts_with('|') {
+            continue;
+        }
+        if t.is_empty() {
+            if words.is_empty() {
+                continue;
+            }
+            break;
+        }
+        words.extend(t.split_whitespace());
+    }
+    if words.is_empty() {
+        return "(code example)".to_string();
+    }
+    let joined = words.join(" ");
+    let end = [". ", "? ", "! "]
+        .iter()
+        .filter_map(|p| joined.find(p).map(|i| i + 1))
+        .min()
+        .unwrap_or(joined.len());
+    let sentence = &joined[..end];
+    if sentence.chars().count() > SUMMARY_CHARS {
+        let cut: String = sentence.chars().take(SUMMARY_CHARS).collect();
+        format!("{}…", cut.trim_end())
+    } else {
+        sentence.to_string()
+    }
+}
+
+/// The text a `titles` search prints for each hit: ``n. Page › Heading — `<id>` — first
+/// sentence``. The id is in backticks because headings contain ` — ` themselves.
+fn title_line(n: usize, h: &Section) -> String {
+    format!(
+        "{n}. {} — `{}` — {}",
+        short_trail(&h.trail),
+        h.id,
+        first_sentence(&h.text)
+    )
+}
+
 /// `bynk book --search` as Markdown. Also what the MCP server's
 /// `bynk_search_book` returns, so both surfaces print one text.
-pub fn render_markdown(book: &Book, query: &str) -> String {
+pub fn render_markdown(book: &Book, query: &str, detail: Detail, releases: bool) -> String {
     let note = source_note();
-    let hits = search(book, query, RESULTS);
+    let hits = search(book, query, detail.limit(), releases);
     if hits.is_empty() {
+        let also = if releases {
+            ""
+        } else {
+            " Release notes are left out unless you ask for them (`releases`)."
+        };
         return format!(
             "# Bynk Book: no match for \"{query}\"\n\n{note}\n\n\
-             Try other words, or browse {BOOK_BASE_URL}/book/.\n"
+             Try other words, or browse {BOOK_BASE_URL}/book/.{also}\n"
+        );
+    }
+    if detail == Detail::Titles {
+        let lines: Vec<String> = hits
+            .iter()
+            .enumerate()
+            .map(|(i, h)| title_line(i + 1, h))
+            .collect();
+        return format!(
+            "# Bynk Book: {} title(s) for \"{query}\"\n\n{note}\n\n{}\n\n\
+             Fetch one with `section` (`--section <ID>`), using the id in backticks.\n",
+            hits.len(),
+            lines.join("\n")
         );
     }
     let terms = terms(query);
@@ -299,25 +600,111 @@ pub fn render_markdown(book: &Book, query: &str) -> String {
     )
 }
 
+/// A section and the sections under it as one Markdown text, with each
+/// sub-heading restored, cut to [`SECTION_CHARS`].
+fn section_text(parts: &[&Section]) -> String {
+    let mut out = String::new();
+    for (i, s) in parts.iter().enumerate() {
+        if i > 0 {
+            let title = s.trail.last().map_or("", String::as_str);
+            out.push_str(&format!("\n\n{} {title}\n\n", "#".repeat(s.depth.max(1))));
+        }
+        out.push_str(&s.text);
+    }
+    cap(&out, SECTION_CHARS)
+}
+
+/// At most `max` characters of `text`, cut at a line, with any code fence the
+/// cut left open closed and a note saying so.
+fn cap(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let limit = text.char_indices().nth(max).map_or(text.len(), |(i, _)| i);
+    let cut = text[..limit]
+        .rfind('\n')
+        .filter(|i| *i > 0)
+        .unwrap_or(limit);
+    let kept = &text[..cut];
+    let open = kept
+        .lines()
+        .filter(|l| l.trim_start().starts_with("```"))
+        .count()
+        % 2
+        == 1;
+    format!(
+        "{kept}{}\n\n…(truncated: {} more characters.)",
+        if open { "\n```" } else { "" },
+        text.chars().count() - kept.chars().count()
+    )
+}
+
+/// The error for an id the Book has no section for.
+fn unknown_section(id: &str) -> String {
+    format!(
+        "No section `{id}` in the Bynk Book. Find ids with a search at `detail: \"titles\"` \
+         (`bynk book --search <QUERY> --detail titles`): each line names its id."
+    )
+}
+
+/// `bynk book --section <id>` as Markdown, and what `bynk_search_book` returns
+/// for `section`. An unknown id is an error that points at a titles search.
+pub fn render_section(book: &Book, id: &str) -> Result<String, String> {
+    let parts = section(book, id).ok_or_else(|| unknown_section(id))?;
+    let head = parts[0];
+    Ok(format!(
+        "# Bynk Book: {}\n\n{}\n\nSource: the Bynk Book v{}, from the installed toolchain; {}\n\n{}\n",
+        short_trail(&head.trail),
+        head.id,
+        env!("CARGO_PKG_VERSION"),
+        head.url,
+        section_text(&parts)
+    ))
+}
+
 /// `bynk book --search --format json`.
-fn render_json(book: &Book, query: &str) -> String {
+fn render_json(book: &Book, query: &str, detail: Detail, releases: bool) -> String {
     let terms = terms(query);
-    let results: Vec<serde_json::Value> = search(book, query, RESULTS)
+    let results: Vec<serde_json::Value> = search(book, query, detail.limit(), releases)
         .into_iter()
-        .map(|h| {
-            serde_json::json!({
+        .map(|h| match detail {
+            Detail::Full => serde_json::json!({
                 "trail": h.trail,
+                "id": h.id,
                 "url": h.url,
                 "text": excerpt(&h.text, &terms, EXCERPT_CHARS),
-            })
+            }),
+            Detail::Titles => serde_json::json!({
+                "trail": h.trail,
+                "id": h.id,
+                "url": h.url,
+                "summary": first_sentence(&h.text),
+            }),
         })
         .collect();
     let doc = serde_json::json!({
         "version": env!("CARGO_PKG_VERSION"),
         "query": query,
+        "detail": match detail { Detail::Full => "full", Detail::Titles => "titles" },
         "results": results,
     });
     format!("{doc}\n")
+}
+
+/// `bynk book --section --format json`.
+fn render_section_json(book: &Book, id: &str) -> Result<String, String> {
+    let parts = section(book, id).ok_or_else(|| unknown_section(id))?;
+    let doc = serde_json::json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "section": id,
+        "results": [{
+            "trail": parts[0].trail,
+            "id": parts[0].id,
+            "url": parts[0].url,
+            "text": section_text(&parts),
+        }],
+    });
+    Ok(format!("{doc}\n"))
 }
 
 /// How `bynk book --search` prints.
@@ -332,10 +719,25 @@ pub fn embedded() -> Option<Book> {
     (!BUNDLE.trim().is_empty()).then(|| parse(BUNDLE))
 }
 
-/// Run `bynk book`: print the whole Book, or with a `query` the matching
-/// sections. Exits `0` on success (including a search with no match) and `1`
-/// when this build carries no Book.
-pub fn run(query: Option<&str>, format: Format) -> ExitCode {
+/// What `bynk book` was asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ask<'a> {
+    /// The whole Book.
+    Everything,
+    /// The best sections for these words.
+    Search {
+        query: &'a str,
+        detail: Detail,
+        releases: bool,
+    },
+    /// One section, by id.
+    Section(&'a str),
+}
+
+/// Run `bynk book`: print the whole Book, the sections matching a query, or one
+/// section by id. Exits `0` on success (including a search with no match) and `1`
+/// when this build carries no Book or the id names no section.
+pub fn run(ask: Ask, format: Format) -> ExitCode {
     if BUNDLE.trim().is_empty() {
         emsg!(
             "error: no Book bundled in this build of `bynk`. Read it at \
@@ -343,13 +745,31 @@ pub fn run(query: Option<&str>, format: Format) -> ExitCode {
         );
         return ExitCode::FAILURE;
     }
-    let text = match query {
-        None => format!("Bynk Book v{}\n\n{BUNDLE}", env!("CARGO_PKG_VERSION")),
-        Some(q) => {
+    let text = match ask {
+        Ask::Everything => format!("Bynk Book v{}\n\n{BUNDLE}", env!("CARGO_PKG_VERSION")),
+        Ask::Search {
+            query,
+            detail,
+            releases,
+        } => {
             let book = parse(BUNDLE);
             match format {
-                Format::Text => render_markdown(&book, q),
-                Format::Json => render_json(&book, q),
+                Format::Text => render_markdown(&book, query, detail, releases),
+                Format::Json => render_json(&book, query, detail, releases),
+            }
+        }
+        Ask::Section(id) => {
+            let book = parse(BUNDLE);
+            let out = match format {
+                Format::Text => render_section(&book, id),
+                Format::Json => render_section_json(&book, id),
+            };
+            match out {
+                Ok(text) => text,
+                Err(e) => {
+                    emsg!("error: {e}");
+                    return ExitCode::FAILURE;
+                }
             }
         }
     };
@@ -449,7 +869,7 @@ mod tests {
     fn ranks_a_heading_match_above_a_body_mention() {
         let book = parse(&bundle());
         assert_eq!(
-            trails(&search(&book, "refined types", 5))[0],
+            trails(&search(&book, "refined types", 5, false))[0],
             "Types > Refined types"
         );
     }
@@ -458,7 +878,7 @@ mod tests {
     fn prefers_a_section_holding_every_word() {
         let book = parse(&bundle());
         assert_eq!(
-            trails(&search(&book, "agent handlers", 5))[0],
+            trails(&search(&book, "agent handlers", 5, false))[0],
             "Agents > Handlers"
         );
     }
@@ -466,14 +886,14 @@ mod tests {
     #[test]
     fn finds_nothing_for_words_the_book_lacks_or_an_empty_query() {
         let book = parse(&bundle());
-        assert!(search(&book, "zebra", 5).is_empty());
-        assert!(search(&book, "  ", 5).is_empty());
+        assert!(search(&book, "zebra", 5, false).is_empty());
+        assert!(search(&book, "  ", 5, false).is_empty());
     }
 
     #[test]
     fn labels_results_with_the_toolchain_version() {
         let book = parse(&bundle());
-        let out = render_markdown(&book, "refined types");
+        let out = render_markdown(&book, "refined types", Detail::Full, false);
         assert!(out.starts_with("# Bynk Book: "), "{out}");
         assert!(out.contains(&format!(
             "Source: the Bynk Book v{}, from the installed toolchain.",
@@ -482,7 +902,7 @@ mod tests {
         assert!(
             out.contains("**1. Types › Refined types** — https://bynk-lang.org/reference/types/")
         );
-        let none = render_markdown(&book, "zebra");
+        let none = render_markdown(&book, "zebra", Detail::Full, false);
         assert!(none.starts_with("# Bynk Book: no match for \"zebra\""));
         assert!(none.contains(env!("CARGO_PKG_VERSION")));
     }
@@ -491,7 +911,8 @@ mod tests {
     fn json_carries_the_version_and_results() {
         let book = parse(&bundle());
         let doc: serde_json::Value =
-            serde_json::from_str(&render_json(&book, "refined types")).unwrap();
+            serde_json::from_str(&render_json(&book, "refined types", Detail::Full, false))
+                .unwrap();
         assert_eq!(doc["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(doc["results"][0]["trail"][1], "Refined types");
     }
@@ -516,9 +937,324 @@ mod tests {
 
     fn render_markdown_with(book: &Book, query: &str, max: usize) -> String {
         let terms = terms(query);
-        search(book, query, 1)
+        search(book, query, 1, false)
             .iter()
             .map(|h| excerpt(&h.text, &terms, max))
             .collect()
+    }
+
+    // -- S1 (#4995): tiers, ids, and the two new ways to ask.
+
+    fn tiered() -> Book {
+        let recipe = "# Get the current time\n\nCall `Clock.now()` for the time.\n\n## Time again\n\nclock time";
+        let spec = "# Time\n\nThe time of day.";
+        let release = "# v1.0\n\nCurrent time time time time time time.";
+        let guide = "# Time guide\n\nA guide to the time.";
+        parse(&format!(
+            "{}{}{}{}",
+            page("by-example/recipes/current-time.md", recipe),
+            page("reference/spec/time.md", spec),
+            page("reference/releases/v1-0.md", release),
+            page("book/guides/time.md", guide),
+        ))
+    }
+
+    #[test]
+    fn a_page_s_tier_is_its_longest_matching_prefix() {
+        let at = |path: &str| tier(&format!("{BOOK_BASE_URL}{path}"));
+        assert_eq!(at("/book/guides/x/"), Tier::Weight(1.0));
+        assert_eq!(at("/reference/agents/"), Tier::Weight(1.0));
+        assert_eq!(at("/by-example/snippets/refined-type/"), Tier::Weight(1.0));
+        assert_eq!(at("/by-example/recipes/clock/"), Tier::Weight(1.5));
+        assert_eq!(at("/reference/spec/scope/"), Tier::Weight(0.7));
+        assert_eq!(at("/reference/diagnostics/"), Tier::Weight(0.7));
+        assert_eq!(at("/reference/releases/v0-1-0/"), Tier::Excluded);
+        assert_eq!(at("/blog/x/"), Tier::Weight(1.0));
+    }
+
+    #[test]
+    fn a_recipe_beats_the_spec_for_the_same_words() {
+        let book = tiered();
+        let hits = search(&book, "time", 5, false);
+        assert_eq!(
+            hits[0].url,
+            format!("{BOOK_BASE_URL}/by-example/recipes/current-time/")
+        );
+        // The specification page and the guide score alike raw, and the spec
+        // comes first in reading order; the demotion puts it below the guide.
+        let urls: Vec<&str> = hits.iter().map(|s| s.url.as_str()).collect();
+        let guide = urls
+            .iter()
+            .position(|u| u.contains("/book/guides/"))
+            .unwrap();
+        let spec = urls
+            .iter()
+            .position(|u| u.contains("/reference/spec/"))
+            .unwrap();
+        assert!(guide < spec, "{urls:?}");
+    }
+
+    #[test]
+    fn release_notes_are_left_out_unless_asked_for() {
+        let book = tiered();
+        let off = search(&book, "current time", 10, false);
+        assert!(off.iter().all(|s| !s.url.contains("/releases/")));
+        let on = search(&book, "current time", 10, true);
+        assert!(on.iter().any(|s| s.url.contains("/releases/")));
+        // Left out even when it is the only match.
+        assert!(search(&book, "v1.0", 10, false).is_empty());
+        assert!(!search(&book, "v1.0", 10, true).is_empty());
+        assert!(
+            render_markdown(&book, "v1.0", Detail::Full, false).contains("`releases`"),
+            "a no-match note should say release notes are off"
+        );
+    }
+
+    #[test]
+    fn a_section_id_is_the_page_path_and_the_slug() {
+        let book = parse(&bundle());
+        let ids: Vec<&str> = book.sections.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "reference/types#types",
+                "reference/types#refined-types",
+                "reference/types#aliases",
+                "book/guides/agents#agents",
+                // An explicit `{#anchor}` wins over the heading's own slug.
+                "book/guides/agents#handlers",
+                "book#the-bynk-book",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_explicit_anchor_wins_over_the_slug() {
+        let book = parse(&page(
+            "book/a.md",
+            "# A\n\n## Erasing an instance {#erase}\n\ntext",
+        ));
+        assert_eq!(book.sections[0].id, "book/a#erase");
+        assert_eq!(book.sections[0].trail, ["A", "Erasing an instance"]);
+    }
+
+    #[test]
+    fn starlight_slugs_drop_punctuation_and_inline_markup() {
+        assert_eq!(
+            slugify("The portable surface — `bynk`"),
+            "the-portable-surface--bynk"
+        );
+        assert_eq!(
+            slugify("Opaque types, in one minute"),
+            "opaque-types-in-one-minute"
+        );
+        assert_eq!(
+            slugify("`do`: run a [unit](/x/) effect"),
+            "do-run-a-unit-effect"
+        );
+        assert_eq!(slugify("§7.3.6 Adapters"), "736-adapters");
+        assert_eq!(slugify("snake_case & Co"), "snake_case--co");
+    }
+
+    #[test]
+    fn a_repeated_heading_gets_a_numeric_suffix() {
+        let book = parse(&page(
+            "book/a.md",
+            "# A\n\nintro\n\n## Notes\n\none\n\n## Notes\n\ntwo\n\n## Notes\n\nthree",
+        ));
+        let ids: Vec<&str> = book.sections.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "book/a#a",
+                "book/a#notes",
+                "book/a#notes-1",
+                "book/a#notes-2"
+            ]
+        );
+        // The same slug on another page starts again.
+        let two = parse(&format!(
+            "{}{}",
+            page("book/a.md", "# A\n\n## Notes\n\none"),
+            page("book/b.md", "# B\n\n## Notes\n\ntwo")
+        ));
+        assert_eq!(two.sections[0].id, "book/a#notes");
+        assert_eq!(two.sections[1].id, "book/b#notes");
+    }
+
+    #[test]
+    fn the_id_a_titles_search_prints_fetches_the_same_section() {
+        let book = parse(&bundle());
+        let titles = render_markdown(&book, "refined types", Detail::Titles, false);
+        assert!(
+            titles.contains(
+                "1. Types › Refined types — `reference/types#refined-types` — A refined type adds a `where` predicate."
+            ),
+            "{titles}"
+        );
+        for hit in search(&book, "types", TITLE_RESULTS, false) {
+            let fetched = section(&book, &hit.id).expect("every printed id resolves");
+            assert_eq!(fetched[0].id, hit.id);
+            assert_eq!(fetched[0].text, hit.text);
+        }
+        let out = render_section(&book, "reference/types#refined-types").unwrap();
+        assert!(out.contains("# not a heading"), "{out}");
+        assert!(out.contains("reference/types#refined-types"), "{out}");
+    }
+
+    #[test]
+    fn titles_are_one_line_each_and_at_most_ten() {
+        let mut body = String::from("# Many\n\n");
+        for i in 0..14 {
+            body.push_str(&format!(
+                "## Item {i}\n\nThe item {i} needle. More text here.\n\n"
+            ));
+        }
+        let book = parse(&page("book/m.md", &body));
+        let out = render_markdown(&book, "needle", Detail::Titles, false);
+        let lines: Vec<&str> = out
+            .lines()
+            .filter(|l| l.starts_with(|c: char| c.is_ascii_digit()))
+            .collect();
+        assert_eq!(lines.len(), TITLE_RESULTS, "{out}");
+        assert!(
+            lines[0].starts_with("1. Many › Item 0 — `book/m#item-0` — The item 0 needle."),
+            "{}",
+            lines[0]
+        );
+    }
+
+    #[test]
+    fn a_first_sentence_skips_code_and_stops_at_the_full_stop() {
+        assert_eq!(
+            first_sentence("```bynk\nx\n```\n\nFirst one. Second one."),
+            "First one."
+        );
+        assert_eq!(first_sentence("```bynk\nx\n```"), "(code example)");
+        assert_eq!(
+            first_sentence("A line that\nwraps. Then more"),
+            "A line that wraps."
+        );
+        let long = "word ".repeat(80);
+        assert!(first_sentence(&long).chars().count() <= SUMMARY_CHARS + 1);
+    }
+
+    #[test]
+    fn a_section_fetch_carries_its_sub_headings_and_stops_at_a_sibling() {
+        let book = parse(&page(
+            "book/a.md",
+            "# A\n\nintro\n\n## B\n\nb text\n\n### C\n\nc text\n\n#### D\n\nd text\n\n## E\n\ne text",
+        ));
+        let b = section(&book, "book/a#b").unwrap();
+        let trails: Vec<String> = b.iter().map(|s| s.trail.join(" > ")).collect();
+        assert_eq!(trails, ["A > B", "A > B > C", "A > B > C > D"]);
+        let out = render_section(&book, "book/a#b").unwrap();
+        assert!(out.contains("### C\n\nc text"), "{out}");
+        assert!(out.contains("#### D\n\nd text"), "{out}");
+        assert!(!out.contains("e text"), "{out}");
+    }
+
+    #[test]
+    fn an_unknown_section_id_suggests_a_titles_search() {
+        let book = parse(&bundle());
+        let err = render_section(&book, "reference/types#nope").unwrap_err();
+        assert!(
+            err.contains("reference/types#nope") && err.contains("titles"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn a_fetch_can_reach_a_release_note_by_id() {
+        let book = tiered();
+        let id = &book
+            .sections
+            .iter()
+            .find(|s| s.url.contains("/releases/"))
+            .unwrap()
+            .id;
+        assert!(render_section(&book, id).is_ok());
+    }
+
+    #[test]
+    fn a_long_section_is_cut_with_its_fence_closed() {
+        let body = format!("# A\n\n## Big\n\n```bynk\n{}```\n", "x\n".repeat(20_000));
+        let book = parse(&page("book/a.md", &body));
+        let out = render_section(&book, "book/a#big").unwrap();
+        assert!(out.chars().count() < SECTION_CHARS + 600);
+        assert!(out.contains("…(truncated: "), "{}", &out[out.len() - 200..]);
+        assert_eq!(out.lines().filter(|l| l.starts_with("```")).count() % 2, 0);
+    }
+
+    #[test]
+    fn json_carries_ids_and_the_detail() {
+        let book = parse(&bundle());
+        let doc: serde_json::Value =
+            serde_json::from_str(&render_json(&book, "refined types", Detail::Titles, false))
+                .unwrap();
+        assert_eq!(doc["detail"], "titles");
+        assert_eq!(doc["results"][0]["id"], "reference/types#refined-types");
+        assert!(doc["results"][0]["summary"].is_string());
+        let one: serde_json::Value = serde_json::from_str(
+            &render_section_json(&book, "reference/types#refined-types").unwrap(),
+        )
+        .unwrap();
+        assert_eq!(one["section"], "reference/types#refined-types");
+    }
+
+    #[test]
+    fn a_by_example_page_maps_to_its_hosted_url() {
+        assert_eq!(
+            page_url("by-example/recipes/clock.mdx"),
+            "https://bynk-lang.org/by-example/recipes/clock/"
+        );
+        assert_eq!(
+            page_url("by-example/index.mdx"),
+            "https://bynk-lang.org/by-example/"
+        );
+    }
+
+    #[test]
+    fn a_slug_taken_by_a_suffix_is_not_handed_out_twice() {
+        let book = parse(&page(
+            "book/a.md",
+            "# A\n\nintro\n\n## Notes\n\none\n\n## Notes\n\ntwo\n\n## Notes 1\n\nthree",
+        ));
+        let ids: Vec<&str> = book.sections.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "book/a#a",
+                "book/a#notes",
+                "book/a#notes-1",
+                "book/a#notes-1-1"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_heading_with_no_text_of_its_own_still_resolves_and_carries_its_children() {
+        let book = parse(&page(
+            "book/a.md",
+            "# A\n\nintro\n\n## Agents\n\n### Declaration\n\ndecl text\n\n### Keys\n\nkeys text\n\n## Other\n\nother",
+        ));
+        // Not searchable (it says nothing), but a real anchor.
+        assert!(book.sections.iter().all(|s| s.id != "book/a#agents"));
+        let parts = section(&book, "book/a#agents").expect("a bare heading is an id");
+        let trails: Vec<String> = parts.iter().map(|s| s.trail.join(" > ")).collect();
+        assert_eq!(
+            trails,
+            [
+                "A > Agents",
+                "A > Agents > Declaration",
+                "A > Agents > Keys"
+            ]
+        );
+        let out = render_section(&book, "book/a#agents").unwrap();
+        assert!(
+            out.contains("decl text") && out.contains("keys text"),
+            "{out}"
+        );
+        assert!(!out.contains("other"), "{out}");
     }
 }

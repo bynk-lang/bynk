@@ -96,7 +96,11 @@ export function renderIndex(/** @type {Entry[]} */ entries, /** @type {Retired[]
 
 function main() {
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
-  fs.writeFileSync(OUT, renderIndex(readEntries(DIR), readRetired(DIR)));
+  // Write beside the target and rename into place, so a reader running at the same
+  // time (the Book bundle's tests do, in parallel processes) never sees half a page.
+  const tmp = `${OUT}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, renderIndex(readEntries(DIR), readRetired(DIR)));
+  fs.renameSync(tmp, OUT);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

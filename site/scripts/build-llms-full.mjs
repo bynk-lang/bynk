@@ -9,6 +9,7 @@
 //!
 //!   node scripts/build-llms-full.mjs            regenerate site/public/llms-full.txt
 //!   node scripts/build-llms-full.mjs --check     fail (non-zero) if out of date
+//!   node scripts/build-llms-full.mjs --out FILE  write the bundle to FILE instead (tests)
 //!
 //! The `site` CI job runs `--check`. Served at bynk-lang.org/llms-full.txt.
 
@@ -25,6 +26,9 @@ const OUT = path.join(HERE, "../public/llms-full.txt");
 // The Book, then the Reference (web presence slice 5), each in its sidebar's order.
 const SIDEBARS = ["sidebar.json", "reference-sidebar.json"].map((f) => path.join(GENERATED, f));
 const CARGO_TOML = path.join(HERE, "../../Cargo.toml");
+// Bynk by Example has no sidebar file (its sidebar is `autogenerate`d in astro.config.mjs),
+// so it is walked from the content folder, after the Book and the Reference.
+const BY_EXAMPLE = path.join(DOCS, "by-example");
 
 const GRAMMAR = JSON.parse(fs.readFileSync(path.join(GENERATED, "grammar.json"), "utf8"));
 const SEMANTICS = JSON.parse(fs.readFileSync(path.join(GENERATED, "grammar-semantics.json"), "utf8"));
@@ -34,8 +38,13 @@ const INCLUDE = /\{\{#include\s+(\S+)\}\}/g;
 // MDX-only lines in a `.mdx` Book page: a component import (not content, dropped)
 // and a self-closing `<Example src="…" />` (inlined as a fenced block, since the
 // rendered page shows that source and the LLM index should carry it too).
-const MDX_IMPORT = /^import\s+\w+\s+from\s+["'][^"']+["'];?\s*$/;
+const MDX_IMPORT = /^import\s+(?:\w+|\{[^}]*\})\s+from\s+["'][^"']+["'];?\s*$/;
+// `[^>]` spans newlines, so a tag split over several lines (`<Example\n  src={[…]}\n  project="x"\n/>`)
+// is one match once its lines are joined.
 const EXAMPLE = /<Example\b([^>]*?)\/>/g;
+// A Starlight card in a by-example index page: rendered as a link list item.
+const LINK_CARD = /^\s*<LinkCard\b[^>]*?\btitle="([^"]+)"[^>]*?\bhref="([^"]+)"(?:[^>]*?\bdescription="([^"]*)")?[^>]*\/>\s*$/;
+const CARD_GRID = /^\s*<\/?CardGrid>\s*$/;
 
 /** Flatten the sidebars into routes in reading order (deduped). */
 function routesInOrder() {
@@ -73,18 +82,32 @@ function pageForRoute(route) {
   return null;
 }
 
-/** Inline every self-closing `<Example src="…" />` on a line as a ```bynk fence of
- *  its source — the same source the component renders — so the LLM index shows the
- *  code, not the tag. Fails loud on a tag it can't resolve (never a silent drop). */
+/** The `src` of an `<Example>` tag's attributes: `src="a"` or `src={["a", "b"]}`. */
+function exampleSources(attrs) {
+  const one = /\bsrc=["']([^"']+)["']/.exec(attrs)?.[1];
+  if (one) return [one];
+  const list = /\bsrc=\{\s*\[([^\]]*)\]\s*\}/.exec(attrs)?.[1];
+  const many = [...(list ?? "").matchAll(/["']([^"']+)["']/g)].map((m) => m[1]);
+  return many;
+}
+
+/** Inline every self-closing `<Example src="…" />` (or `src={["…", "…"]}`) as a
+ *  ```bynk fence of its source — the same source the component renders — so the LLM
+ *  index shows the code, not the tag. A tag with several sources gets one fence per
+ *  file, each under its path. Fails loud on a tag it can't resolve (never a silent drop).
+ *  `line` may hold a whole tag joined from several lines. */
 function inlineExamples(line, where) {
   const replaced = line.replace(EXAMPLE, (_m, attrs) => {
-    const src = /\bsrc=["']([^"']+)["']/.exec(attrs)?.[1];
-    if (!src) throw new Error(`${where}: <Example> without a string src= — cannot inline`);
-    const code = fs.readFileSync(path.join(REPO_ROOT, src), "utf8").replace(/\n+$/, "");
-    return "```bynk\n" + code + "\n```";
+    const sources = exampleSources(attrs);
+    if (sources.length === 0) throw new Error(`${where}: <Example> without a string src= — cannot inline`);
+    const fences = sources.map((src) => {
+      const code = fs.readFileSync(path.join(REPO_ROOT, src), "utf8").replace(/\n+$/, "");
+      return (sources.length > 1 ? `\`${src}\`:\n\n` : "") + "```bynk\n" + code + "\n```";
+    });
+    return fences.join("\n\n");
   });
   if (replaced.includes("<Example")) {
-    throw new Error(`${where}: could not inline a <Example> tag (multi-line or malformed?)`);
+    throw new Error(`${where}: could not inline a <Example> tag (malformed?)`);
   }
   return replaced;
 }
@@ -100,7 +123,16 @@ function expand(markdown, where) {
   const body = markdown.replace(/^---\n[\s\S]*?\n---\n/, "");
   const out = [];
   let inFence = false;
-  for (const line of body.split("\n")) {
+  const lines = body.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i];
+    // An `<Example` tag split over lines: join up to the line that closes it.
+    if (!inFence && line.includes("<Example") && !line.includes("/>")) {
+      let j = i;
+      while (j + 1 < lines.length && !lines[j].includes("/>")) j++;
+      line = lines.slice(i, j + 1).join("\n");
+      i = j;
+    }
     if (/^\s*```/.test(line)) {
       inFence = !inFence;
       out.push(line);
@@ -110,6 +142,11 @@ function expand(markdown, where) {
       // MDX component import — machinery, not content; drop it.
     } else if (line.includes("<Example")) {
       out.push(inlineExamples(line, where));
+    } else if (CARD_GRID.test(line)) {
+      // A by-example index's card wrapper: layout, not content.
+    } else if (LINK_CARD.test(line)) {
+      const [, title, href, description] = LINK_CARD.exec(line);
+      out.push(`- [${title}](${href})${description ? ` — ${description}` : ""}`);
     } else {
       const m = RULE.exec(line.trim());
       out.push(m ? (m[1] === "grammar" ? grammarBlock(m[2], where) : semanticsText(m[2])) : line);
@@ -131,6 +168,23 @@ function withTitle(lines, frontmatter) {
     else if (!inFence && /^# \S/.test(line)) return lines;
   }
   return [`# ${title}`, "", ...lines.filter((l, i) => i > 0 || l !== "")];
+}
+
+/** The by-example pages in a stable order: the index, then every other page by
+ *  path (so `projects/` precedes `recipes/` precedes `snippets/`, each sorted by name). */
+function byExamplePages() {
+  const found = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(file);
+      else if (/\.mdx?$/.test(entry.name)) found.push(path.relative(BY_EXAMPLE, file).split(path.sep).join("/"));
+    }
+  };
+  if (fs.existsSync(BY_EXAMPLE)) walk(BY_EXAMPLE);
+  const isIndex = (rel) => /^index\.mdx?$/.test(rel);
+  found.sort((a, b) => Number(isIndex(b)) - Number(isIndex(a)) || (a < b ? -1 : a > b ? 1 : 0));
+  return found.map((rel) => ({ file: path.join(BY_EXAMPLE, rel), rel, tree: "by-example" }));
 }
 
 function grammarBlock(name, where) {
@@ -174,11 +228,12 @@ function build() {
 > TypeScript and targets Cloudflare Workers. It is pre-1.0 (currently v${mm}).
 
 This file inlines the complete Bynk Book — every tutorial, concept and guide —
-and then the Reference — the language and tooling reference and the normative
-specification — concatenated in reading order, with the mdBook authoring
+then the Reference — the language and tooling reference and the normative
+specification — and then Bynk by Example, concatenated in reading order, with the mdBook authoring
 directives expanded. It is the expanded companion to \`llms.txt\` (the curated
 index). Each page below is preceded by a \`# ──\` marker giving its source, under
-\`book/\` (served at \`/book/\`) or \`reference/\` (served at \`/reference/\`). The
+\`book/\` (served at \`/book/\`), \`reference/\` (served at \`/reference/\`) or \`by-example/\`
+(served at \`/by-example/\`). The
 documentation describes what compiles today; features marked "planned" are
 deferred.
 
@@ -189,9 +244,13 @@ curated index with a shorter primer, see \`llms.txt\`.
 `;
 
   const sections = [];
+  const pages = [];
   for (const route of routesInOrder()) {
     const page = pageForRoute(route);
-    if (!page) continue;
+    if (page) pages.push(page);
+  }
+  pages.push(...byExamplePages());
+  for (const page of pages) {
     const raw = fs.readFileSync(page.file, "utf8");
     const expanded = expand(raw, page.rel).replace(/^\n+/, "").replace(/\n+$/, "");
     sections.push(`${RULE_LINE}\n# Source: ${page.tree}/${page.rel}\n${RULE_LINE}\n\n${expanded}\n`);
@@ -201,6 +260,14 @@ curated index with a shorter primer, see \`llms.txt\`.
 
 function main(argv) {
   const rendered = build();
+  const to = argv.indexOf("--out");
+  if (to !== -1) {
+    const file = argv[to + 1];
+    if (!file) throw new Error("--out needs a file");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, rendered);
+    return;
+  }
   if (argv.includes("--check")) {
     const current = fs.existsSync(OUT) ? fs.readFileSync(OUT, "utf8") : "";
     if (current !== rendered) {
