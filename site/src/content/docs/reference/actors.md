@@ -766,25 +766,24 @@ by <binder>: <A> | <B> | …      // an ordered sum of peer actors, first-wins
   identity (`401`), evaluate the predicate (`403`) — and projects the identity only when the
   handler has a binder or the predicate reads `identity`; so a token that fails both the
   predicate and the identity's own refinement is `401`, where the predicate used to run
-  first and answer `403`. The closed `hasClaim("n")` and `claimEquals("n","v")` forms still
-  compile for now but are **deprecated** (`bynk.actor.claim_predicate_deprecated`, a warning; they
-  are removed in a later release). `claimEquals("n","v")` is exactly
-  `claims.get("n") == Some("v")`, and the fix writes that, each rewritten operand in brackets, for a
-  predicate made only of `claimEquals`, `&&`, `||` and `!`. `hasClaim("n")` is JavaScript truthiness
-  over any JSON value (`true`, a non-empty string, a non-zero number, and every array and object,
-  `[]` included), so **no single rewrite means the same and none is applied for you, in any
-  predicate that contains one**: write the test for the claim's actual type
-  (`claims.getBool("n") == Some(true)`, `claims.getList("n") is Some(_)`,
+  first and answer `403`. The closed `hasClaim("n")` and `claimEquals("n","v")` forms are **retired**: a call to
+  either, in any form (bare, qualified or as a method, with a literal argument or not, anywhere in the
+  predicate), is the error `bynk.actor.claim_predicate_retired`, so nothing is built from it.
+  `claimEquals("n","v")` is exactly `claims.get("n") == Some("v")`, and the fix writes that, each
+  rewritten operand in brackets, for a predicate made only of `claimEquals`, `&&`, `||` and `!`.
+  `hasClaim("n")` was JavaScript truthiness over any JSON value (`true`, a non-empty string, a
+  non-zero number, and every array and object, `[]` included), so **no single rewrite means the same
+  and none is applied for you, in any predicate that contains one**: write the test for the claim's
+  actual type (`claims.getBool("n") == Some(true)`, `claims.getList("n") is Some(_)`,
   `claims.has("n")` for presence alone), and check the tokens your identity provider issues first.
-  A refinement of an `Oidc` actor takes the same open predicate over the token's `identity` and
-  `claims`; the claim catalogue is not accepted there. An `Admin` is usable wherever its base is.
+  A refinement of an `Oidc` actor takes the same predicate over the token's `identity` and `claims`. An `Admin` is usable wherever its base is.
   `Caller` is a refinement base too, with its own predicate (next bullet).
 - **Refinements over `Caller`** (`actor Admin = Caller where IsContext(shop.admin)`)
   name the contexts that may call a service. `IsContext(<context>, …)` takes one
   or more qualified context names, written as names rather than strings; each
   must be a context of the project (`bynk.actor.unknown_context`). The
-  predicate is admissible only over `Caller` (`hasClaim` and `claimEquals` stay
-  `Bearer`'s, and `IsContext` over a `Bearer` actor is
+  predicate is admissible only over `Caller` or `Producer` (claim
+  expressions belong to a `Bearer` or `Oidc` actor, and `IsContext` over one of those is
   `bynk.actor.refinement_predicate_unsupported`), and composes with `&&`, `||`
   and `!`, so `!IsContext(shop.legacy)` is a deny-list. The refinement inherits
   `Caller`'s scheme, its identity (`CallerId`) and its admissibility (`on call`

@@ -1,10 +1,10 @@
 {
-  "blurb": "A refinement actor's `where` may be the closed claim vocabulary, `hasClaim(\"name\")` and `claimEquals(\"name\", \"value\")`, each taking string literals and composed with `&&`, `||` and `!`. A use of one of those names with anything else as an argument, or with the wrong number of arguments, is refused here. Write the name as a string literal, or write the condition as an ordinary expression over `claims`, such as `claims.get(\"role\") == Some(\"admin\")`.",
+  "blurb": "A refinement actor's `where` uses the vocabulary of its base. Over a `Bearer` or an `Oidc` actor it is an ordinary expression over `identity` and `claims`, such as `claims.get(\"role\") == Some(\"admin\")`. Over `Caller` or `Producer` it is the closed descriptor `IsContext(<context>, …)`, and over `Sender` it is `Dmarc(…)`, each composed with `&&`, `||` and `!`. Using one base's vocabulary on another, or writing something other than the base's own form, is refused here. Write the condition in the form its base takes.",
   "category": "Actors",
   "categoryAnchor": "actors",
   "code": "bynk.actor.refinement_predicate_unsupported",
   "constructs": [],
-  "example": "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nactor Admin = User where hasClaim(isAdmin)   // ✗ the claim name must be a string literal\n\nactor Admin = User where hasClaim(\"admin\")   // ✓",
+  "example": "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nactor Admin = User where IsContext(shop.admin)   // ✗ `IsContext` is a descriptor of `Caller`\n\nactor Admin = User where claims.get(\"role\") == Some(\"admin\")   // ✓ an expression over `claims`",
   "severity": "error",
-  "summary": "A refinement actor's `where` names `hasClaim` or `claimEquals` with arguments outside the closed claim-predicate form."
+  "summary": "A refinement actor's `where` uses a form its base does not take (a descriptor of another base, or something other than `IsContext(…)` over `Caller` or `Producer`, `Dmarc(…)` over `Sender`)."
 }

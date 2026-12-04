@@ -654,8 +654,9 @@ expressions.
 >    built-in `predicate_name`s joined by `&&`. No user expressions.
 > 2. **Actor claim** — `actor A = Base where <predicate>`
 >    ([`actor_decl`](#rule-actor_decl)). A full expression that a static-semantics
->    rule restricts to the closed **actor-claim catalogue** (`hasClaim` /
->    `claimEquals` composed with `&&` / `||` / `!`).
+>    rule restricts by the base: over `Bearer` or `Oidc` an ordinary pure `Bool`
+>    expression over `identity` and `claims`; over `Caller`, `Producer` or `Sender`
+>    a closed descriptor (`IsContext`, `Dmarc`) composed with `&&` / `||` / `!`.
 > 3. **Boolean contracts & tests** — a function `requires` / `ensures`, an agent
 >    `invariant` / `transition`, a test `expect` (ADR 0144's "one predicate
 >    surface"). The *open* tier: any pure `Bool` expression over `is` / `implies`
@@ -1115,11 +1116,12 @@ before the body runs.
 A boundary contract: `actor Name { auth = <Scheme> }`, optionally
 `, identity = <Type>` (a context-ownable, sealed identity type). The **refinement
 form** `actor Admin = Base where <predicate>` narrows a base actor by an
-authorisation claim — e.g. `actor Admin = User where hasClaim("admin")`. The
+admission predicate — e.g. `actor Admin = User where claims.getBool("admin") == Some(true)`. The
 predicate is a full expression (like a function contract), restricted by a
-static-semantics rule to the closed **actor-claim catalogue** — `hasClaim(…)` /
-`claimEquals(…, …)` composed with `&&` / `||` / `!` — over a `Bearer` base
-(`bynk.actor.refinement_predicate_unsupported` / `…refinement_base_unsupported`).
+static-semantics rule to the vocabulary of its base: an ordinary pure `Bool` expression over
+`identity` and `claims` over a `Bearer` or `Oidc` base, a closed descriptor over `Caller`, `Producer` or
+`Sender` (`bynk.actor.refinement_predicate_unsupported` / `…refinement_base_unsupported`). The retired
+claim catalogue is `bynk.actor.claim_predicate_retired`.
 This is one of the three `where` predicate tiers (see
 [refinement](#rule-refinement)). Actors are context-only.
 

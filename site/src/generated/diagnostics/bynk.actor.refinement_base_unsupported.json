@@ -4,7 +4,7 @@
   "categoryAnchor": "actors",
   "code": "bynk.actor.refinement_base_unsupported",
   "constructs": [],
-  "example": "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nactor Admin = Visitor where hasClaim(\"admin\")   // ✗ `Visitor` carries no claims\n\nactor Admin = User where hasClaim(\"admin\")   // ✓ a `Bearer` actor",
+  "example": "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nactor Admin = Visitor where claims.has(\"admin\")   // ✗ `Visitor` carries no claims\n\nactor Admin = User where claims.has(\"admin\")   // ✓ a `Bearer` actor",
   "severity": "error",
   "summary": "A refinement actor's base is not a `Bearer` actor (no claims to authorise against)."
 }

@@ -1,0 +1,10 @@
+{
+  "blurb": "`hasClaim` and `claimEquals` were the closed claim vocabulary a refinement actor's `where` used before it became an ordinary expression over `identity` and `claims`. They have been removed, and a call to either, in any form, is refused here so that nothing is built that admits on a guess. `claimEquals(\"role\", \"admin\")` is exactly `claims.get(\"role\") == Some(\"admin\")`, and the fix writes that for a predicate made only of `claimEquals`, `&&`, `||` and `!`. `hasClaim(\"n\")` was JavaScript truthiness over any JSON value (`true`, a non-empty string, a non-zero number, and every array and object, an empty one included), so no single rewrite means the same and none is applied for you: write the test for the claim's actual type, `claims.getBool(\"n\") == Some(true)` for a boolean, `claims.getList(\"n\") is Some(_)` for an array, `claims.has(\"n\")` for presence alone. Check the tokens your identity provider issues first: a wrong guess either locks out every caller whose claim is an array or admits `false`.",
+  "category": "Actors",
+  "categoryAnchor": "actors",
+  "code": "bynk.actor.claim_predicate_retired",
+  "constructs": [],
+  "example": "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nactor Admin = User where claimEquals(\"role\", \"admin\")   // ✗ retired\n\nactor Admin = User where claims.get(\"role\") == Some(\"admin\")   // ✓",
+  "severity": "error",
+  "summary": "A refinement actor's `where` calls the retired claim catalogue (`hasClaim`, `claimEquals`) instead of using an ordinary expression over `claims` (the fix is offered only for `claimEquals`, never for `hasClaim`)."
+}

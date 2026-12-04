@@ -26,7 +26,7 @@ same type into its path parameters.
 
 The `context flags` consumes `bynk.cloudflare { Kv }`, which locks the unit to
 Cloudflare. Two actors sit over one service: `User` is a `Bearer` actor whose
-identity is a non-empty `UserId`, and `Editor` is `User where hasClaim("editor")`.
+identity is a non-empty `UserId`, and `Editor` is `User where claims.getBool("editor") == Some(true)`.
 Authentication and authorisation stay distinct — a missing token is a `401`, a
 non-editor token a `403`, both enforced at the boundary before any handler runs.
 
