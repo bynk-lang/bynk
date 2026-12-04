@@ -1,0 +1,1 @@
+Note: add a `consumes shop.payment` clause at the top of the context, or use an alias and call it through the alias
