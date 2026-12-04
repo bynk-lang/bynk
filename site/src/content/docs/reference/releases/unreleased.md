@@ -7,6 +7,13 @@ the next one. Each increment's row is added here when it merges.
 
 | Version | Highlights |
 |---|---|
+| **v0.908.7** | The `bynk.resolve.unconsumed_context` note names the context to add to `consumes` instead of printing a literal `{chain}` (#5053) |
+| **v0.908.6** | A stub that answers with a variant of a type a used commons declares (Err(Closed) for a PollError) no longer fails bynk test with Cannot find name in the generated TypeScript, including for a consumer that does not use that commons itself; the stub class binds the commons the target uses and, for a consumed service, the ones its context uses, and the test module imports them (#5033) |
+| **v0.908.5** | The `bynk/typeModel` response marks declared event types with `event: true` while keeping their kind as `record`. |
+| **v0.908.4** | A field default on an `@name` enum or sum is written in its wire form, so a record that lacks the field decodes to the default, in an agent store, an HTTP body, `Json.decode` and an event (#5032) |
+| **v0.908.3** | A call to a generic function keeps its explicit type argument in the emitted TypeScript, so `failure[Board](error)` in the `else` arm of a `let … else match` in an HTTP handler with `given Events` no longer infers `unknown` and fails `tsc` |
+| **v0.908.2** | bynk/contractDiff no longer reports a Worker group's services as removed from each other member, and a Worker group's ledger records which member provides each service so a real removal is attributed to it (#5025) |
+| **v0.908.1** | The install.sh and install.ps1 attached to a release install that release, not the latest, so releases/download/vX/install.sh installs vX; the latest URL still installs the latest and BYNK_VERSION still overrides both (#5024) |
 | **v0.908.0** | bynk/agentShape reports an agent whose file does not parse as an unknown declared shape (declaredStatus, with the file), and bynk/contractDiff reports a service in a file that does not parse as unknown, not removed; the editor contract records the wire enums these requests use (lspWire) (#5021, #5022) |
 | **v0.907.1** | `bynk check`, `bynk build` and `bynk migrate status` no longer report `bynk.agent.class_removed` for a class that a file which fails to parse could be hiding; the parse error is still reported, and a real removal beside an unrelated parse error is still reported |
 | **v0.907.0** | The claim catalogue (`hasClaim`, `claimEquals`) is retired: a refinement actor's `where` is an ordinary expression over `identity` and `claims`, and a call to either old name is the error `bynk.actor.claim_predicate_retired`, with an exact fix for `claimEquals` |
