@@ -97,6 +97,47 @@ pub fn read_registry(project_root: &Path) -> (LockWire, Option<SchemaRegistry>) 
     }
 }
 
+/// #4986: whether `initializationOptions` set `contractAwareRename`, as `{ "bynk": {
+/// "contractAwareRename": true } }` or the section itself: the client writes `replaces` when it
+/// renames a locked field, so the server need not warn about the lost value.
+pub fn contract_aware_rename(settings: &serde_json::Value) -> bool {
+    settings
+        .get("bynk")
+        .unwrap_or(settings)
+        .get("contractAwareRename")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
+}
+
+/// #4986: the warning for renaming the index symbol `key` (a record, event or agent `store` field is
+/// a `Field` keyed `Owner.field` in its unit) when the lock records it as a live field: the stored
+/// value does not follow the new name without `replaces <old>`. `None` for any other symbol, an
+/// unrecorded field, or no registry (no lock, or one that does not read). It only warns; the rename
+/// goes ahead.
+pub fn lost_value_warning(
+    registry: Option<&SchemaRegistry>,
+    key: &bynk_check::index::SymbolKey,
+    new_name: &str,
+) -> Option<String> {
+    if key.kind != bynk_check::index::SymbolKind::Field {
+        return None;
+    }
+    let found = locate(registry?, &format!("{}.{}", key.unit, key.name));
+    if !found.recorded
+        || !matches!(
+            found.kind,
+            Some(SymbolKindWire::StoreField | SymbolKindWire::EventField)
+        )
+    {
+        return None;
+    }
+    let old = found.name?;
+    Some(format!(
+        "`{old}` is recorded in bynk.schema.lock, so write `replaces {old}` on the field renamed to \
+         `{new_name}`, or its stored value is lost on deploy."
+    ))
+}
+
 /// The answer for `symbol` against `lock`, and the registry it was read from.
 pub fn answer(lock: LockWire, registry: Option<&SchemaRegistry>, symbol: &str) -> WireLockedSymbol {
     let found = registry.map_or_else(Located::unrecorded, |r| locate(r, symbol));
@@ -456,5 +497,39 @@ pub(crate) mod tests {
                 .renamed_from
                 .contains(&"Basket".to_string())
         );
+    }
+
+    fn key(
+        kind: bynk_check::index::SymbolKind,
+        unit: &str,
+        name: &str,
+    ) -> bynk_check::index::SymbolKey {
+        bynk_check::index::SymbolKey {
+            unit: unit.to_string(),
+            kind,
+            name: name.to_string(),
+        }
+    }
+
+    #[test]
+    fn renaming_a_recorded_store_or_event_field_warns_and_anything_else_does_not() {
+        use bynk_check::index::SymbolKind::{Field, Fn};
+        let registry = registry();
+        let warn = |k| lost_value_warning(Some(&registry), &k, "renamed");
+        // A store field the current shape records, and an event field the entry records.
+        let store = warn(key(Field, "shop.cart", "Cart.total")).expect("a store field warns");
+        assert!(
+            store.contains("`replaces total`") && store.contains("`renamed`"),
+            "{store}"
+        );
+        assert!(warn(key(Field, "commerce.order", "Paid.orderId")).is_some());
+        // A field only an older shape held, an unknown field, a record field of no recorded owner.
+        assert!(warn(key(Field, "shop.cart", "Cart.owner")).is_none());
+        assert!(warn(key(Field, "shop.cart", "Cart.nowhere")).is_none());
+        assert!(warn(key(Field, "shop.cart", "Order.total")).is_none());
+        // Not a field at all.
+        assert!(warn(key(Fn, "shop.cart", "Cart.total")).is_none());
+        // No lock, or one that did not read, has no registry and so no warning.
+        assert!(lost_value_warning(None, &key(Field, "shop.cart", "Cart.total"), "x").is_none());
     }
 }

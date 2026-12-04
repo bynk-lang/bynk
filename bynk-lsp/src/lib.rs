@@ -89,6 +89,9 @@ use crate::project::ProjectConfig;
 const SERVER_NAME: &str = "bynk-lsp";
 const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// #4986: the id of the change annotation that carries a rename's lost-stored-value warning.
+const LOST_VALUE_ANNOTATION: &str = "bynk.lostStoredValue";
+
 /// In-memory document state.
 #[derive(Debug, Clone)]
 struct DocumentState {
@@ -344,6 +347,12 @@ struct State {
     /// reason (`codeAction.disabledSupport`) — extract-function tells the user
     /// why a capability-using selection can't be extracted that way.
     supports_code_action_disabled: bool,
+    /// #4986: the client declared `workspace.workspaceEdit.changeAnnotationSupport`, so a rename's
+    /// warning can ride on the edit as an annotation that asks for confirmation.
+    supports_change_annotations: bool,
+    /// #4986: the `bynk.contractAwareRename` initialization option: the client writes `replaces`
+    /// itself when it renames a locked field, so the server does not warn about the lost value.
+    contract_aware_rename: bool,
     /// #2459: the `bynk.docLinks.reportUnresolved` setting — how an unresolved
     /// doc link is reported. Client-global; `initializationOptions` and
     /// `workspace/didChangeConfiguration` set it.
@@ -3563,6 +3572,17 @@ impl LanguageServer for Backend {
                 .and_then(|t| t.code_action.as_ref())
                 .and_then(|c| c.disabled_support)
                 .unwrap_or(false);
+            state.supports_change_annotations = params
+                .capabilities
+                .workspace
+                .as_ref()
+                .and_then(|w| w.workspace_edit.as_ref())
+                .and_then(|e| e.change_annotation_support.as_ref())
+                .is_some();
+            state.contract_aware_rename = params
+                .initialization_options
+                .as_ref()
+                .is_some_and(locked_symbol_request::contract_aware_rename);
             if let Some(folders) = &params.workspace_folders {
                 state.folders = folders
                     .iter()
@@ -5602,6 +5622,28 @@ impl LanguageServer for Backend {
                 .await;
         }
 
+        // #4986: a locked store or event field renamed without `replaces` loses its stored value.
+        // Only a warning: the rename goes ahead. A client that writes the clause itself opts out.
+        let (annotate, warn_loss) = {
+            let state = self.state.read().await;
+            (
+                state.supports_change_annotations,
+                !state.contract_aware_rename,
+            )
+        };
+        let loss = if warn_loss && plan.key.kind == bynk_check::index::SymbolKind::Field {
+            let (_, registry) = locked_symbol_request::read_registry(&analysis.project_root);
+            locked_symbol_request::lost_value_warning(registry.as_ref(), &plan.key, &plan.new_name)
+        } else {
+            None
+        };
+        if let Some(message) = loss.as_ref().filter(|_| !annotate) {
+            self.client
+                .show_message(MessageType::WARNING, message.clone())
+                .await;
+        }
+        let annotation = loss.filter(|_| annotate);
+
         // Versioned edits: the client rejects the rename if a buffer drifted
         // past the analysed version rather than mis-applying it.
         let mut document_edits: Vec<TextDocumentEdit> = Vec::new();
@@ -5616,10 +5658,17 @@ impl LanguageServer for Backend {
             let edits: Vec<OneOf<TextEdit, AnnotatedTextEdit>> = spans
                 .iter()
                 .map(|span| {
-                    OneOf::Left(TextEdit {
+                    let text_edit = TextEdit {
                         range: crate::position::span_to_range(text, *span),
                         new_text: plan.new_name.clone(),
-                    })
+                    };
+                    match &annotation {
+                        Some(_) => OneOf::Right(AnnotatedTextEdit {
+                            text_edit,
+                            annotation_id: LOST_VALUE_ANNOTATION.to_string(),
+                        }),
+                        None => OneOf::Left(text_edit),
+                    }
                 })
                 .collect();
             document_edits.push(TextDocumentEdit {
@@ -5633,7 +5682,16 @@ impl LanguageServer for Backend {
         Ok(Some(WorkspaceEdit {
             changes: None,
             document_changes: Some(DocumentChanges::Edits(document_edits)),
-            change_annotations: None,
+            change_annotations: annotation.map(|description| {
+                std::collections::HashMap::from([(
+                    LOST_VALUE_ANNOTATION.to_string(),
+                    ChangeAnnotation {
+                        label: "Stored value is not carried over".to_string(),
+                        needs_confirmation: Some(true),
+                        description: Some(description),
+                    },
+                )])
+            }),
         }))
     }
 
@@ -9809,6 +9867,237 @@ mod tests {
             })
             .await;
         assert!(clash.is_err(), "a clash is refused: {clash:?}");
+    }
+
+    const LOST_VALUE_SRC: &str = "context shop.cart\n\nevent Paid = {\n  orderId: String,\n}\n\nagent Cart {\n  key id: String\n  store total: Cell[Int] = 0\n  store note: Cell[String] = \"\"\n\n  on call bump(n: Int) -> Effect[Int] {\n    total := n\n    Effect.pure(total)\n  }\n}\n";
+    const LOST_VALUE_LOCK: &str = "version = 2\n\n[events.\"shop.cart.Paid\"]\nschema = 1\n\n[[events.\"shop.cart.Paid\".fields]]\nname = \"orderId\"\ntype = \"String\"\ndefault = false\n\n[agents.\"shop.cart.Cart\"]\nversion = 1\nfloor = 1\n\n[[agents.\"shop.cart.Cart\".shapes]]\nversion = 1\nadditive = false\n\n[[agents.\"shop.cart.Cart\".shapes.fields]]\nname = \"total\"\nkind = \"Cell\"\ntype = \"Int\"\nrefinement = \"Int\"\n";
+
+    /// Renames the symbol at `needle` in [`LOST_VALUE_SRC`] to `new_name` for a client with the
+    /// given capabilities, returning the edit and every `window/showMessage` it was sent.
+    async fn rename_for_client(
+        lock: Option<&str>,
+        (annotations, opt_out): (bool, bool),
+        needle: &str,
+        new_name: &str,
+    ) -> (WorkspaceEdit, Vec<ShowMessageParams>) {
+        use futures::StreamExt;
+        use tower::{Service, ServiceExt};
+
+        let mut files = vec![
+            ("bynk.toml", "[project]\nname = \"shop\"\n"),
+            ("src/shop/cart.bynk", LOST_VALUE_SRC),
+        ];
+        if let Some(lock) = lock {
+            files.push(("bynk.schema.lock", lock));
+        }
+        let s = scratch_project("rename_lost_value", &files);
+        let (mut service, socket) = tower_lsp::LspService::new(Backend::new);
+        for request in [
+            tower_lsp::jsonrpc::Request::build("initialize")
+                .params(serde_json::json!({ "capabilities": {} }))
+                .id(1)
+                .finish(),
+            tower_lsp::jsonrpc::Request::build("initialized")
+                .params(serde_json::json!({}))
+                .finish(),
+        ] {
+            service.ready().await.unwrap().call(request).await.unwrap();
+        }
+        let messages = Arc::new(std::sync::Mutex::new(Vec::<ShowMessageParams>::new()));
+        let drain = {
+            let messages = Arc::clone(&messages);
+            tokio::spawn(socket.for_each(move |message| {
+                if message.method() == "window/showMessage"
+                    && let Some(params) = message.params()
+                {
+                    messages
+                        .lock()
+                        .unwrap()
+                        .push(serde_json::from_value(params.clone()).unwrap());
+                }
+                async {}
+            }))
+        };
+        let backend = service.inner().clone();
+        let canonical = s.0.canonicalize().unwrap();
+        {
+            let mut state = backend.state.write().await;
+            state.folders.push(canonical.clone());
+            state
+                .projects
+                .insert(canonical.clone(), ProjectState::default());
+            state.supports_change_annotations = annotations;
+            state.contract_aware_rename = opt_out;
+        }
+        backend.run_round().await;
+        let uri = Url::from_file_path(canonical.join("src/shop/cart.bynk")).unwrap();
+        let at = LOST_VALUE_SRC.find(needle).unwrap();
+        let edit = backend
+            .rename(RenameParams {
+                text_document_position: TextDocumentPositionParams {
+                    text_document: TextDocumentIdentifier { uri },
+                    position: crate::position::offset_to_position(LOST_VALUE_SRC, at + 1),
+                },
+                new_name: new_name.into(),
+                work_done_progress_params: Default::default(),
+            })
+            .await
+            .unwrap()
+            .expect("the field renames");
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        drain.abort();
+        let sent = messages.lock().unwrap().clone();
+        (edit, sent)
+    }
+
+    fn all_annotated(edit: &WorkspaceEdit) -> bool {
+        let Some(DocumentChanges::Edits(edits)) = &edit.document_changes else {
+            panic!("expected document-change edits");
+        };
+        edits
+            .iter()
+            .flat_map(|e| e.edits.iter())
+            .all(|e| matches!(e, OneOf::Right(a) if a.annotation_id == LOST_VALUE_ANNOTATION))
+    }
+
+    fn none_annotated(edit: &WorkspaceEdit) -> bool {
+        let Some(DocumentChanges::Edits(edits)) = &edit.document_changes else {
+            panic!("expected document-change edits");
+        };
+        edits
+            .iter()
+            .flat_map(|e| e.edits.iter())
+            .all(|e| matches!(e, OneOf::Left(_)))
+    }
+
+    /// #4986: renaming a store field the lock records warns that its stored value is lost without
+    /// `replaces`. A client that supports change annotations gets the warning on the edit, asking
+    /// for confirmation; any other client gets a `window/showMessage` warning.
+    #[tokio::test]
+    async fn renaming_a_locked_store_field_warns_through_an_annotation_or_a_message() {
+        // Annotation support: every edit is annotated, the annotation asks for confirmation and
+        // says what to write, and no message is sent.
+        let (edit, sent) =
+            rename_for_client(Some(LOST_VALUE_LOCK), (true, false), "total: Cell", "sum").await;
+        assert!(all_annotated(&edit), "{edit:?}");
+        let annotations = edit.change_annotations.expect("an annotation");
+        let note = &annotations[LOST_VALUE_ANNOTATION];
+        assert_eq!(note.needs_confirmation, Some(true));
+        let description = note.description.as_deref().unwrap();
+        assert!(
+            description.contains("replaces total") && description.contains("lost on deploy"),
+            "{description}"
+        );
+        assert!(sent.is_empty(), "{sent:?}");
+
+        // No annotation support: plain edits and one warning message.
+        let (edit, sent) =
+            rename_for_client(Some(LOST_VALUE_LOCK), (false, false), "total: Cell", "sum").await;
+        assert!(none_annotated(&edit) && edit.change_annotations.is_none());
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert_eq!(sent[0].typ, MessageType::WARNING);
+        assert!(sent[0].message.contains("replaces total"), "{sent:?}");
+    }
+
+    /// #4986: an event field the lock records warns too.
+    #[tokio::test]
+    async fn renaming_a_locked_event_field_warns() {
+        let (edit, _) =
+            rename_for_client(Some(LOST_VALUE_LOCK), (true, false), "orderId", "paymentId").await;
+        let note = &edit.change_annotations.expect("an annotation")[LOST_VALUE_ANNOTATION];
+        assert!(
+            note.description
+                .as_deref()
+                .unwrap()
+                .contains("replaces orderId")
+        );
+    }
+
+    /// #4986: no warning when there is nothing recorded to lose: a field the lock does not record,
+    /// and a project with no lock.
+    #[tokio::test]
+    async fn renaming_an_unlocked_field_or_with_no_lock_does_not_warn() {
+        // `note` is not in the lock.
+        let (edit, sent) =
+            rename_for_client(Some(LOST_VALUE_LOCK), (true, false), "note:", "memo").await;
+        assert!(none_annotated(&edit) && edit.change_annotations.is_none());
+        assert!(sent.is_empty(), "{sent:?}");
+        // No lock at all.
+        let (edit, sent) = rename_for_client(None, (true, false), "total: Cell", "sum").await;
+        assert!(none_annotated(&edit) && edit.change_annotations.is_none());
+        assert!(sent.is_empty(), "{sent:?}");
+        let (edit, sent) = rename_for_client(None, (false, false), "total: Cell", "sum").await;
+        assert!(none_annotated(&edit));
+        assert!(sent.is_empty(), "{sent:?}");
+    }
+
+    /// #4986: a client that writes `replaces` itself opts out with `contractAwareRename`, and
+    /// gets neither an annotation nor a message, whatever it supports.
+    #[tokio::test]
+    async fn a_contract_aware_client_gets_no_lost_value_warning() {
+        for annotations in [true, false] {
+            let (edit, sent) = rename_for_client(
+                Some(LOST_VALUE_LOCK),
+                (annotations, true),
+                "total: Cell",
+                "sum",
+            )
+            .await;
+            assert!(none_annotated(&edit) && edit.change_annotations.is_none());
+            assert!(sent.is_empty(), "{sent:?}");
+        }
+    }
+
+    /// #4986: `initialize` records the opt-out and the client's change-annotation support.
+    #[tokio::test]
+    async fn initialize_reads_the_contract_aware_option_and_annotation_support() {
+        let backend = bare_backend().await;
+        {
+            let state = backend.state.read().await;
+            assert!(!state.contract_aware_rename && !state.supports_change_annotations);
+        }
+        backend
+            .initialize(InitializeParams {
+                initialization_options: Some(serde_json::json!({
+                    "bynk": { "contractAwareRename": true }
+                })),
+                capabilities: ClientCapabilities {
+                    workspace: Some(WorkspaceClientCapabilities {
+                        workspace_edit: Some(WorkspaceEditClientCapabilities {
+                            change_annotation_support: Some(
+                                ChangeAnnotationWorkspaceEditClientCapabilities {
+                                    groups_on_label: None,
+                                },
+                            ),
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .await
+            .expect("initialize");
+        let state = backend.state.read().await;
+        assert!(state.contract_aware_rename && state.supports_change_annotations);
+    }
+
+    /// #4986: the opt-out and the annotation support are read from `initialize`.
+    #[test]
+    fn the_contract_aware_rename_option_is_read_from_initialization_options() {
+        use crate::locked_symbol_request::contract_aware_rename;
+        assert!(contract_aware_rename(
+            &serde_json::json!({ "bynk": { "contractAwareRename": true } })
+        ));
+        assert!(contract_aware_rename(
+            &serde_json::json!({ "contractAwareRename": true })
+        ));
+        assert!(!contract_aware_rename(
+            &serde_json::json!({ "bynk": { "contractAwareRename": false } })
+        ));
+        assert!(!contract_aware_rename(&serde_json::json!({ "bynk": {} })));
+        assert!(!contract_aware_rename(&serde_json::json!(null)));
     }
 
     /// #4980: a `store` field, a record field and an event field of the same name in one unit are three
