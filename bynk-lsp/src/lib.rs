@@ -3146,6 +3146,8 @@ impl Backend {
             return Ok(None);
         };
         let by_position = params.symbol.is_none();
+        // #4981: the carriers of a record's field, when a position names one.
+        let mut record_field: Option<(String, Vec<bynk_ide::boundary_uses::FieldCarrier>)> = None;
         let symbol = match params.symbol {
             Some(name) => name,
             None => {
@@ -3159,6 +3161,18 @@ impl Backend {
                 else {
                     return Ok(None);
                 };
+                if key.kind == bynk_check::index::SymbolKind::Field
+                    && let Some((owner, field)) = key.name.rsplit_once('.')
+                    && let Some(carriers) = bynk_ide::boundary_uses::record_field_carriers(
+                        (&format!("{}.{owner}", key.unit), field),
+                        &analysis.type_info,
+                        &analysis.boundary_info,
+                        &analysis.contract_diff,
+                    )
+                    && !carriers.is_empty()
+                {
+                    record_field = Some((field.to_string(), carriers));
+                }
                 match key.kind {
                     bynk_check::index::SymbolKind::Agent
                     | bynk_check::index::SymbolKind::Type
@@ -3171,8 +3185,21 @@ impl Backend {
         };
         let (lock, registry) = locked_symbol_request::read_registry(&root);
         let answer = locked_symbol_request::answer(lock, registry.as_ref(), &symbol);
-        // A position that no recorded agent or event owns (a stored record type, a field of one) is
-        // not what this request is about.
+        // #4981: a field of a record type that locked entries carry is answered per carrier. An
+        // event's or agent's own field was answered above, from the lock's owner.
+        if by_position
+            && answer.kind.is_none()
+            && let Some((field, carriers)) = record_field
+        {
+            return Ok(Some(locked_symbol_request::answer_record_field(
+                lock,
+                registry.as_ref(),
+                &field,
+                &carriers,
+            )));
+        }
+        // A position that no recorded agent or event owns, and no locked entry carries (a record
+        // type no locked entry reaches), is not what this request is about.
         if by_position && answer.kind.is_none() {
             return Ok(None);
         }
@@ -5634,6 +5661,21 @@ impl LanguageServer for Backend {
         let loss = if warn_loss && plan.key.kind == bynk_check::index::SymbolKind::Field {
             let (_, registry) = locked_symbol_request::read_registry(&analysis.project_root);
             locked_symbol_request::lost_value_warning(registry.as_ref(), &plan.key, &plan.new_name)
+                .or_else(|| {
+                    // #5006: a field of a record type that locked entries carry.
+                    let (owner, field) = plan.key.name.rsplit_once('.')?;
+                    let carriers = bynk_ide::boundary_uses::record_field_carriers(
+                        (&format!("{}.{owner}", plan.key.unit), field),
+                        &analysis.type_info,
+                        &analysis.boundary_info,
+                        &analysis.contract_diff,
+                    )?;
+                    locked_symbol_request::record_lost_value_warning(
+                        registry.as_ref(),
+                        &carriers,
+                        (field, &plan.new_name),
+                    )
+                })
         } else {
             None
         };
@@ -10122,6 +10164,207 @@ mod tests {
         ));
         assert!(!contract_aware_rename(&serde_json::json!({ "bynk": {} })));
         assert!(!contract_aware_rename(&serde_json::json!(null)));
+    }
+
+    const CARRIER_SRC: &str = "context shop.cart\n\ntype Item = { sku: String, qty: Int }\ntype Loose = { note: String }\n\nevent Ordered = {\n  primary: Item,\n  extras: Option[Item],\n}\n\nagent Cart {\n  key id: String\n  store lines: Map[String, Item]\n  store pending: Cell[Option[Item]]\n\n  on call ping() -> Effect[Int] {\n    1\n  }\n}\n\nfn describe(l: Loose) -> String {\n  l.note\n}\n";
+    const CARRIER_LOCK: &str = "version = 2\n\n[events.\"shop.cart.Ordered\"]\nschema = 1\n\n[[events.\"shop.cart.Ordered\".fields]]\nname = \"extras\"\ntype = \"Option[Item]\"\ndefault = false\n\n[[events.\"shop.cart.Ordered\".fields.paths]]\npath = \"extras\"\ntype = \"Option\"\n\n[[events.\"shop.cart.Ordered\".fields.paths]]\npath = \"extras?\"\ntype = \"{}\"\n\n[[events.\"shop.cart.Ordered\".fields.paths]]\npath = \"extras?.qty\"\ntype = \"Int\"\n\n[[events.\"shop.cart.Ordered\".fields.paths]]\npath = \"extras?.sku\"\ntype = \"String\"\n\n[[events.\"shop.cart.Ordered\".fields]]\nname = \"primary\"\ntype = \"Item\"\ndefault = false\n\n[[events.\"shop.cart.Ordered\".fields.paths]]\npath = \"primary\"\ntype = \"{}\"\n\n[[events.\"shop.cart.Ordered\".fields.paths]]\npath = \"primary.qty\"\ntype = \"Int\"\n\n[[events.\"shop.cart.Ordered\".fields.paths]]\npath = \"primary.sku\"\ntype = \"String\"\n\n[agents.\"shop.cart.Cart\"]\nversion = 1\nfloor = 1\n\n[[agents.\"shop.cart.Cart\".shapes]]\nversion = 1\nadditive = false\n\n[[agents.\"shop.cart.Cart\".shapes.fields]]\nname = \"lines\"\nkind = \"Map\"\ntype = \"String, {qty: Int, sku: String}\"\nrefinement = \"String, {qty: Int, sku: String}\"\n\n[[agents.\"shop.cart.Cart\".shapes.fields.paths]]\npath = \"lines#0\"\ntype = \"String\"\n\n[[agents.\"shop.cart.Cart\".shapes.fields.paths]]\npath = \"lines#1\"\ntype = \"{}\"\n\n[[agents.\"shop.cart.Cart\".shapes.fields.paths]]\npath = \"lines#1.qty\"\ntype = \"Int\"\n\n[[agents.\"shop.cart.Cart\".shapes.fields.paths]]\npath = \"lines#1.sku\"\ntype = \"String\"\n\n[[agents.\"shop.cart.Cart\".shapes.fields]]\nname = \"pending\"\nkind = \"Cell\"\ntype = \"Option[{qty: Int, sku: String}]\"\nrefinement = \"Option[{qty: Int, sku: String}]\"\n\n[[agents.\"shop.cart.Cart\".shapes.fields.paths]]\npath = \"pending\"\ntype = \"Option\"\n\n[[agents.\"shop.cart.Cart\".shapes.fields.paths]]\npath = \"pending?\"\ntype = \"{}\"\n\n[[agents.\"shop.cart.Cart\".shapes.fields.paths]]\npath = \"pending?.qty\"\ntype = \"Int\"\n\n[[agents.\"shop.cart.Cart\".shapes.fields.paths]]\npath = \"pending?.sku\"\ntype = \"String\"\n";
+
+    /// The `bynk/lockedSymbol` answer for `needle` in [`CARRIER_SRC`], by position.
+    async fn carrier_answer(
+        lock: Option<&str>,
+        needle: &str,
+    ) -> Option<crate::locked_symbol_request::WireLockedSymbol> {
+        let mut files = vec![
+            ("bynk.toml", "[project]\nname = \"shop\"\n"),
+            ("src/shop/cart.bynk", CARRIER_SRC),
+        ];
+        if let Some(lock) = lock {
+            files.push(("bynk.schema.lock", lock));
+        }
+        let s = scratch_project("locked_symbol_carriers", &files);
+        let backend = backend_at(&s.0).await;
+        let canonical = s.0.canonicalize().unwrap();
+        backend.run_project_diagnostics(canonical.clone()).await;
+        let uri = Url::from_file_path(canonical.join("src/shop/cart.bynk")).unwrap();
+        let at = CARRIER_SRC.find(needle).unwrap();
+        backend
+            .locked_symbol(crate::locked_symbol_request::LockedSymbolParams {
+                text_document: TextDocumentIdentifier { uri },
+                position: Some(crate::position::offset_to_position(CARRIER_SRC, at + 1)),
+                symbol: None,
+            })
+            .await
+            .unwrap()
+    }
+
+    /// #4981: asked by position about a field of a record type, `bynk/lockedSymbol` answers for every
+    /// locked entry that carries the record, sorted by entry and then path, and the field is
+    /// recorded only when every carrier records it.
+    #[tokio::test]
+    async fn locked_symbol_answers_a_record_field_per_carrier() {
+        use crate::locked_symbol_request::CarrierKindWire::{Agent, Event};
+        let answer = carrier_answer(Some(CARRIER_LOCK), "sku: String")
+            .await
+            .expect("an answer");
+        assert_eq!(
+            answer.kind,
+            Some(crate::locked_symbol_request::SymbolKindWire::RecordField)
+        );
+        assert!(
+            answer.recorded && answer.name.as_deref() == Some("sku"),
+            "{answer:?}"
+        );
+        assert_eq!(answer.reason, None);
+        let got: Vec<(String, _, String, bool, bool)> = answer
+            .carriers
+            .iter()
+            .map(|c| {
+                (
+                    c.entry.clone(),
+                    c.kind,
+                    c.path.clone(),
+                    c.recorded,
+                    c.replaceable,
+                )
+            })
+            .collect();
+        let want =
+            |entry: &str, kind, path: &str| (entry.to_string(), kind, path.to_string(), true, true);
+        assert_eq!(
+            got,
+            vec![
+                want("shop.cart.Cart", Agent, "lines#1.sku"),
+                want("shop.cart.Cart", Agent, "pending?.sku"),
+                want("shop.cart.Ordered", Event, "extras?.sku"),
+                want("shop.cart.Ordered", Event, "primary.sku"),
+            ]
+        );
+        // The wire shape is camelCase, with the carriers in the answer.
+        let wire = serde_json::to_value(&answer).unwrap();
+        assert_eq!(wire["kind"], "recordField");
+        assert_eq!(wire["carriers"][0]["entry"], "shop.cart.Cart");
+        assert_eq!(wire["carriers"][0]["kind"], "agent");
+        // A record no locked entry reaches answers nothing.
+        assert!(
+            carrier_answer(Some(CARRIER_LOCK), "note: String")
+                .await
+                .is_none()
+        );
+    }
+
+    /// #4981: one carrier that does not record the field makes the answer not recorded, and the
+    /// carriers say which; a lock with no per-path shapes says so; no lock records nothing.
+    #[tokio::test]
+    async fn locked_symbol_record_field_is_recorded_only_when_every_carrier_records_it() {
+        // One carrier's path is missing from the lock.
+        let partial = CARRIER_LOCK.replace("path = \"pending?.sku\"", "path = \"pending?.skuX\"");
+        let answer = carrier_answer(Some(&partial), "sku: String")
+            .await
+            .expect("an answer");
+        assert!(!answer.recorded && answer.name.is_none(), "{answer:?}");
+        assert_eq!(answer.reason, None);
+        let unrecorded: Vec<&str> = answer
+            .carriers
+            .iter()
+            .filter(|c| !c.recorded)
+            .map(|c| c.path.as_str())
+            .collect();
+        assert_eq!(unrecorded, ["pending?.sku"]);
+
+        // A lock that predates per-path shapes: no carrier has a path to match.
+        let old: String = CARRIER_LOCK
+            .split("\n\n")
+            .filter(|block| !block.contains("fields.paths"))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let answer = carrier_answer(Some(&old), "sku: String")
+            .await
+            .expect("an answer");
+        assert!(!answer.recorded, "{answer:?}");
+        assert_eq!(answer.reason.as_deref(), Some("lockPredatesPaths"));
+
+        // No lock: the carriers are listed from the source, none recorded.
+        let answer = carrier_answer(None, "sku: String")
+            .await
+            .expect("an answer");
+        assert_eq!(answer.lock, crate::contract_diff_request::LockWire::Absent);
+        assert!(!answer.recorded && !answer.carriers.is_empty());
+        assert!(answer.carriers.iter().all(|c| !c.recorded));
+    }
+
+    /// #4981: a record beneath a map's key can never be recorded, and the carrier says so.
+    #[test]
+    fn a_carrier_beneath_a_map_key_is_not_replaceable() {
+        use bynk_check::schema_registry::ChangeKind;
+        let carrier = bynk_ide::boundary_uses::FieldCarrier {
+            kind: ChangeKind::Agent,
+            unit: "shop.cart".into(),
+            name: "Cart".into(),
+            path: "by#0{key}.sku".into(),
+            standing: None,
+        };
+        let verdict = crate::locked_symbol_request::judge_carriers(None, &[carrier]);
+        assert!(!verdict.carriers[0].replaceable && !verdict.carriers[0].recorded);
+        assert!(!verdict.all_recorded() && !verdict.any_recorded());
+    }
+
+    /// #5006: renaming a field of a record type that locked entries carry warns when the lock
+    /// records it at one of them, and says nothing for a record no locked entry reaches or one the
+    /// lock does not record.
+    #[tokio::test]
+    async fn renaming_a_carried_record_field_warns_only_when_the_lock_records_it() {
+        let rename_in = |lock: Option<&'static str>, needle: &'static str| async move {
+            let mut files = vec![
+                ("bynk.toml", "[project]\nname = \"shop\"\n"),
+                ("src/shop/cart.bynk", CARRIER_SRC),
+            ];
+            if let Some(lock) = lock {
+                files.push(("bynk.schema.lock", lock));
+            }
+            let s = scratch_project("rename_carried_record_field", &files);
+            let backend = backend_at(&s.0).await;
+            backend.state.write().await.supports_change_annotations = true;
+            backend.run_round().await;
+            let canonical = s.0.canonicalize().unwrap();
+            let uri = Url::from_file_path(canonical.join("src/shop/cart.bynk")).unwrap();
+            let at = CARRIER_SRC.find(needle).unwrap();
+            backend
+                .rename(RenameParams {
+                    text_document_position: TextDocumentPositionParams {
+                        text_document: TextDocumentIdentifier { uri },
+                        position: crate::position::offset_to_position(CARRIER_SRC, at + 1),
+                    },
+                    new_name: "code".into(),
+                    work_done_progress_params: Default::default(),
+                })
+                .await
+                .unwrap()
+                .expect("the field renames")
+        };
+        // Recorded at the carriers: the annotation names the first and counts the rest.
+        let edit = rename_in(Some(CARRIER_LOCK), "sku: String").await;
+        let note = &edit.change_annotations.expect("a warning")[LOST_VALUE_ANNOTATION];
+        let description = note.description.as_deref().unwrap();
+        assert!(
+            description.contains("`sku`")
+                && description.contains("shop.cart.Cart and 3 more")
+                && description.contains("replaces sku"),
+            "{description}"
+        );
+        // A record no locked entry reaches: no warning.
+        assert!(
+            rename_in(Some(CARRIER_LOCK), "note: String")
+                .await
+                .change_annotations
+                .is_none()
+        );
+        // No lock: no warning.
+        assert!(
+            rename_in(None, "sku: String")
+                .await
+                .change_annotations
+                .is_none()
+        );
     }
 
     /// #4980: a `store` field, a record field and an event field of the same name in one unit are three

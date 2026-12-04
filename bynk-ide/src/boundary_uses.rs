@@ -366,3 +366,62 @@ pub fn boundary_uses(
     }
     Some(out)
 }
+
+/// #4981: a locked entry (event or agent class) that carries a record type, at one lock path to one
+/// of the record's fields.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldCarrier {
+    pub kind: ChangeKind,
+    pub unit: String,
+    pub name: String,
+    /// The lock path to the field: the position the record sits at in the entry (`items[]`,
+    /// `payer`, `lines#1{}`), then `.field`, in the lock's own syntax.
+    pub path: String,
+    /// Where the entry stands against the lock, `None` with no readable lock.
+    pub standing: Option<LockStanding>,
+}
+
+impl FieldCarrier {
+    /// The entry's qualified name, as the lock keys it.
+    pub fn entry(&self) -> String {
+        format!("{}.{}", self.unit, self.name)
+    }
+
+    /// Whether a `replaces` clause on the record field could be recorded at this carrier. The lock
+    /// records no position beneath a map's key, so a record there can never be matched.
+    pub fn replaceable(&self) -> bool {
+        !self.path.contains("{key}")
+    }
+}
+
+/// Every event and agent class that carries the declared record `target` (`unit.Name`), with the
+/// lock path to its field `field` at each position the record sits at; sorted by entry, then path,
+/// so a client can diff the answer. `None` when the project declares no such type. The walk is
+/// [`boundary_uses`]'s, so generics, containers, sums and recursion are as the checker sees them.
+pub fn record_field_carriers(
+    (target, field): (&str, &str),
+    type_info: &HashMap<String, UnitTypeInfo>,
+    boundary_info: &HashMap<String, ContextBoundaryInfo>,
+    diff: &ContractDiff,
+) -> Option<Vec<FieldCarrier>> {
+    let uses = boundary_uses(target, type_info, boundary_info, diff)?;
+    let mut out: Vec<FieldCarrier> = Vec::new();
+    for (kind, entries) in [
+        (ChangeKind::Event, &uses.events),
+        (ChangeKind::Agent, &uses.agents),
+    ] {
+        for entry in entries {
+            for position in &entry.paths {
+                out.push(FieldCarrier {
+                    kind,
+                    unit: entry.unit.clone(),
+                    name: entry.name.clone(),
+                    path: format!("{position}.{field}"),
+                    standing: entry.standing,
+                });
+            }
+        }
+    }
+    out.sort_by(|a, b| (a.entry(), &a.path).cmp(&(b.entry(), &b.path)));
+    Some(out)
+}
