@@ -33,7 +33,7 @@
   ],
   "errors": [
     {
-      "code": "bynk.type.mismatch",
+      "code": "bynk.agent.migrate_incomplete",
       "message": "expected Int, found String",
       "location": "src/shop/cart.bynk:4:3"
     }

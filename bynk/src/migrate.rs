@@ -757,7 +757,7 @@ mod tests {
             },
         ];
         let errors = vec![StatusError {
-            code: "bynk.type.mismatch".to_string(),
+            code: "bynk.agent.migrate_incomplete".to_string(),
             message: "expected Int, found String".to_string(),
             location: Some("src/shop/cart.bynk:4:3".to_string()),
         }];
@@ -812,7 +812,7 @@ mod tests {
         let r = StatusReport {
             classes: vec![class],
             errors: vec![StatusError {
-                code: "bynk.type.mismatch".to_string(),
+                code: "bynk.agent.migrate_incomplete".to_string(),
                 message: "expected Int".to_string(),
                 location: Some("src/a.bynk:1:1".to_string()),
             }],
@@ -829,7 +829,9 @@ mod tests {
             "{text}"
         );
         assert!(
-            text.ends_with("errors:\n  src/a.bynk:1:1: error[bynk.type.mismatch]: expected Int\n"),
+            text.ends_with(
+                "errors:\n  src/a.bynk:1:1: error[bynk.agent.migrate_incomplete]: expected Int\n"
+            ),
             "{text}"
         );
         assert!(r.has_errors());
