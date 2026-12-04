@@ -71,6 +71,11 @@ env:
 
 jobs:
   stamp:
+    outputs:
+      # S1.2 (#4946): did the stamp itself run, and which gated greenfield-status probes it
+      # absorbed with no increment naming them (comma-separated; empty when none).
+      ran: ${{ steps.stamp.outputs.ran }}
+      unacknowledged: ${{ steps.stamp.outputs.unacknowledged }}
     name: Stamp a batch
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -159,6 +164,7 @@ jobs:
         run: |
           cargo run --quiet --locked --package xtask -- stamp --apply
           echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "ran=true" >> "$GITHUB_OUTPUT"
 
       # The PR's own CI runs the full suite; this re-checks the stamp's drift
       # surface first, so a broken stamp fails here rather than as a red PR.
@@ -224,3 +230,22 @@ jobs:
           url="$(gh pr create --repo "$REPO" --base main --head "$branch" --title "$title" --body "$body")"
           echo "Opened $url" | tee -a "$GITHUB_STEP_SUMMARY"
           gh pr merge --repo "$REPO" --auto --squash "$url"
+
+  # D7.2 (S1.2, #4946): the stamp derives design/greenfield-status.md and absorbs a gated probe's
+  # move that no increment named, so the move stays visible: the stamp lists it in its step summary,
+  # and this reports it on the CI health issue as the gate `greenfield-unacknowledged`, failing
+  # while the latest stamp absorbed one and passing once a stamp has none. A run that stamped
+  # nothing reports nothing, so the state holds until the next stamp.
+  report-unacknowledged:
+    name: Report unacknowledged greenfield moves
+    needs: stamp
+    if: always() && needs.stamp.outputs.ran == 'true'
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/ci-health.yml
+    with:
+      gate: greenfield-unacknowledged
+      state: ${{ needs.stamp.outputs.unacknowledged != '' && 'failing' || 'passing' }}
+      url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      note: ${{ needs.stamp.outputs.unacknowledged != '' && format('The stamp absorbed gated greenfield-status probe moves that no increment named, {0}. Name each in an increment `probes` list so the move is reviewed.', needs.stamp.outputs.unacknowledged) || 'The latest stamp absorbed no unacknowledged move.' }}

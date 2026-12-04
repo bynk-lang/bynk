@@ -1,35 +1,17 @@
-//! Guard: the editor contract's committed snapshot can't drift from the
-//! compiler. A change to the reserved keywords or the semantic-token legend
-//! fails here until `cargo xtask editor-contract` is run and the diff
-//! committed, which is how a compiler PR learns the VS Code extension needs a
-//! matching change (the extension checks itself against the released contract).
-//!
-//! `BYNK_BLESS=1 cargo test -p xtask --test editor_contract` rewrites it.
+//! The editor contract's shape. That the committed snapshot equals what the compiler renders
+//! (`the_committed_editor_contract_snapshot_is_current`) is a release-time check (S1.2, #4946;
+//! D7.2): it is in `tests/release_checks.rs`, run by the release dry run and the release, and the
+//! release derives the snapshot (`cargo xtask editor-contract`) before it is compared. The
+//! extension checks itself against the released contract.
 
 use std::path::PathBuf;
 
 use bynk_syntax::semantic_tokens::{STANDARD_MODIFIERS, STANDARD_TYPES};
 use serde_json::Value;
-use xtask::editor_contract::{SNAPSHOT_PATH, generate, render, render_release};
+use xtask::editor_contract::{generate, render_release};
 
 fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
-}
-
-#[test]
-fn the_committed_snapshot_is_current() {
-    if std::env::var_os("BYNK_BLESS").is_some() {
-        xtask::editor_contract::write(&repo()).expect("write the snapshot");
-        return;
-    }
-    let committed = std::fs::read_to_string(repo().join(SNAPSHOT_PATH))
-        .unwrap_or_else(|e| panic!("read {SNAPSHOT_PATH}: {e}"));
-    assert!(
-        committed == render(),
-        "{SNAPSHOT_PATH} is stale: run `cargo xtask editor-contract` and commit the result. \
-         The VS Code extension must be updated to match (see \
-         design/vscode-extension-extraction.md)."
-    );
 }
 
 fn strings(v: &Value) -> Vec<String> {

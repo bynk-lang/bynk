@@ -13,7 +13,8 @@ look like a workflow file, the conclusion must be one of a short list, the run i
 the URL and the note are built here from the repository, the run id and the gate id from `gates.toml`, never
 copied from the event. The script acts only on a run of this repository, on `main`, started by the scheduler or
 by a dispatch (so a start by `due.yml` counts), and only for a gate that is `daily` or `weekly`, alerts to
-CI-health and is the only gate of its workflow (a workflow with several gates, `ci.yml`, has its own reports).
+CI-health and is the only gate of its workflow (a workflow with several gates, `ci.yml`, has its own reports; a gate
+marked `self_reported`, which one of the workflow's own jobs reports, does not count).
 
   failing   a run that concluded failure, timed_out or startup_failure
   passing   a run that concluded success, ONLY when the sink shows this gate failing with this reporter's own tag:
@@ -48,7 +49,13 @@ def gate_of(root, run_path):
     """The one periodic gate of a workflow file, or None."""
     with open(os.path.join(root, ".github/gates.toml"), "rb") as f:
         gates = tomllib.load(f)["gate"]
-    mine = [(g, s) for g, s in gates.items() if s["workflow"] == run_path]
+    # A gate that one of the workflow's own jobs reports (`self_reported = true`, as
+    # `greenfield-unacknowledged` in stamp-batch.yml) is not the run's gate and does not count.
+    mine = [
+        (g, s)
+        for g, s in gates.items()
+        if s["workflow"] == run_path and not s.get("self_reported", False)
+    ]
     if len(mine) != 1:
         return None
     gate, spec = mine[0]
