@@ -1,19 +1,24 @@
-//! The envelope-refinement track (S2): the deprecation of the closed claim catalogue
-//! (`hasClaim`, `claimEquals`), `bynk.actor.claim_predicate_deprecated`.
+//! The envelope-refinement track (S4): the retired closed claim catalogue (`hasClaim`,
+//! `claimEquals`), `bynk.actor.claim_predicate_retired`.
 //!
-//! Two guards, both on a security surface (ADR 0087):
+//! Guards on a security surface (ADR 0087):
 //!
-//! 1. **The fix is exact or absent** (`claim_fixes_are_exact_or_absent`). Every `claimEquals` shape
+//! 1. **The old spelling is refused, in every form** (`every_form_of_a_retired_call_is_one_error`):
+//!    bare, qualified, as a method, nested in a `match` or an `if`, with a literal argument or not,
+//!    over a `Bearer` or an `Oidc` base. Each is exactly one `claim_predicate_retired` error, with
+//!    no second, misleading diagnostic and no fix when the form is not an exact `claimEquals`.
+//! 2. **The fix is exact or absent** (`claim_fixes_are_exact_or_absent`). Every `claimEquals` shape
 //!    rewrites to the exact `claims.get("n") == Some("v")` text, each operand parenthesised, and the
-//!    rewritten source compiles with no deprecation left. A predicate containing any `hasClaim` is
-//!    never given a fix, not even for its `claimEquals` operands (ruling Q2 = A: no single rewrite
-//!    preserves what `hasClaim` admits, and a wrong one widens admission).
-//! 2. **The rewrites admit what they claim to** (`claim_rewrites_admit_the_same_tokens`). A Node
-//!    driver signs a grid of tokens and drives the emitted compose surface: each rewritten
-//!    `claimEquals` shape admits exactly the token set of its catalogue twin, and each
-//!    type-specific replacement the diagnostic suggests for `hasClaim` is checked against the claim
-//!    matrix (`true`, `false`, `"yes"`, `1`, `null`, `0`, `""`, `[]`, `["a"]`, `{}`, absent), where
-//!    every difference from `hasClaim` itself is asserted rather than assumed.
+//!    rewritten source compiles clean. A predicate containing any `hasClaim` is never given a fix,
+//!    not even for its `claimEquals` operands (ruling Q2 = A: no single rewrite preserves what
+//!    `hasClaim` admitted, and a wrong one widens admission).
+//! 3. **The rewrites admit what the catalogue admitted** (`claim_rewrites_admit_the_recorded_tokens`).
+//!    A Node driver signs a grid of tokens and drives the emitted compose surface. Each fixed
+//!    `claimEquals` shape must give the outcome the **catalogue's own lowering gave**, recorded in
+//!    `data/claim_catalogue_s2_admission.json` before that lowering was deleted: the comparison is
+//!    against a fixed file, not against the rewrite itself. Each type-specific replacement for
+//!    `hasClaim` is checked against the claim matrix, every difference from the recorded `hasClaim`
+//!    outcomes asserted rather than assumed.
 //!
 //! Skips loudly without a toolchain; `BYNK_REQUIRE_TSC=1` turns the skip into a failure.
 
@@ -147,10 +152,12 @@ const UNESCAPABLE: &[&str] = &[
 ];
 
 fn diagnose(source: &str) -> Vec<bynk_ide::Diagnostic> {
+    // Unique per call: the tests run in parallel, and two sources can have the same length.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let proj = std::env::temp_dir().join(format!(
-        "bynk-claim-deprecation-diag-{}-{}",
+        "bynk-claim-retired-diag-{}-{}",
         std::process::id(),
-        source.len()
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     let _ = fs::remove_dir_all(&proj);
     fs::create_dir_all(&proj).unwrap();
@@ -186,21 +193,21 @@ fn one_actor(pred: &str) -> String {
     format!("{USER}actor X = User where {pred}\n")
 }
 
-/// The deprecation diagnostic of a one-actor source, and the source with its fix applied (`None`
+/// The retired-call diagnostic of a one-actor source, and the source with its fix applied (`None`
 /// when the diagnostic carries no suggestion).
 fn fix_of(pred: &str) -> (bynk_ide::Diagnostic, Option<String>) {
     let source = one_actor(pred);
     let diags = diagnose(&source);
     let hits: Vec<_> = diags
         .into_iter()
-        .filter(|d| d.error.category == "bynk.actor.claim_predicate_deprecated")
+        .filter(|d| d.error.category == "bynk.actor.claim_predicate_retired")
         .collect();
-    assert_eq!(hits.len(), 1, "exactly one deprecation for `{pred}`");
+    assert_eq!(hits.len(), 1, "exactly one retired error for `{pred}`");
     let d = hits.into_iter().next().unwrap();
     assert_eq!(
         d.severity,
-        bynk_syntax::error::Severity::Warning,
-        "the deprecation is a warning, not an error: `{pred}`"
+        bynk_syntax::error::Severity::Error,
+        "the retirement is an error, not a warning: `{pred}`"
     );
     let fixed = match d.error.suggestions.as_slice() {
         [] => None,
@@ -217,47 +224,85 @@ fn fix_of(pred: &str) -> (bynk_ide::Diagnostic, Option<String>) {
     (d, fixed)
 }
 
-/// The claim catalogue over an `Oidc` base is exactly one error, with no deprecation warning and
-/// no base-unsupported error beside it: an `Oidc` refinement takes the open predicate only.
-#[test]
-fn the_catalogue_over_an_oidc_base_is_one_error_and_no_warning() {
-    let oidc = r#"context api
+const OIDC: &str = r#"context api
 
 type UserId = String where NonEmpty
 
 actor Workload { auth = Oidc(issuer = "https://issuer.test", audience = "api", jwks = "https://issuer.test/jwks"), identity = UserId }
 "#;
-    for pred in [
-        r#"claimEquals("role", "admin")"#,
-        r#"hasClaim("admin")"#,
-        r#"claimEquals("a", "b") && hasClaim("c")"#,
-    ] {
-        let diags = diagnose(&format!("{oidc}actor Admin = Workload where {pred}\n"));
-        let cats: Vec<&str> = diags.iter().map(|d| d.error.category).collect();
-        assert_eq!(
-            cats,
-            vec!["bynk.actor.refinement_predicate_unsupported"],
-            "`{pred}` over an Oidc base"
-        );
-        assert!(
-            diags[0]
-                .error
-                .notes
-                .iter()
-                .any(|n| n.contains("claims.get(")),
-            "the note points at `claims`: {:?}",
-            diags[0].error.notes
-        );
+
+/// Every form of a retired call is exactly one `claim_predicate_retired` error over a `Bearer` or an
+/// `Oidc` base: no second diagnostic beside it, so the predicate is never type-checked as an open
+/// admission and never lowered. Qualified and method forms and calls nested in a `match` or an `if`
+/// are refused too (fail closed), and none of those is given a fix.
+#[test]
+fn every_form_of_a_retired_call_is_one_error() {
+    let forms: &[(&str, bool)] = &[
+        // (predicate, an exact fix is expected)
+        (r#"claimEquals("role", "admin")"#, true),
+        (r#"hasClaim("admin")"#, false),
+        (r#"claimEquals("a", "b") && hasClaim("c")"#, false),
+        (r#"claims.hasClaim("admin")"#, false),
+        (r#"claims.claimEquals("role", "admin")"#, false),
+        (r#"lib.hasClaim("admin")"#, false),
+        (r#"hasClaim(isAdmin)"#, false),
+        (r#"hasClaim()"#, false),
+        (r#"claimEquals("a")"#, false),
+        (r#"!(claims.has("a") || hasClaim("b"))"#, false),
+        (
+            r#"match claims.get("a") { Some(s) => hasClaim(s), None => false }"#,
+            false,
+        ),
+        (
+            r#"if claims.has("a") { hasClaim("a") } else { false }"#,
+            false,
+        ),
+        (r#"claims.get("a") is Some(s) && claims.hasClaim(s)"#, false),
+    ];
+    for base in [USER, OIDC] {
+        let actor = if base == USER { "User" } else { "Workload" };
+        for (pred, exact) in forms {
+            let diags = diagnose(&format!("{base}actor Admin = {actor} where {pred}\n"));
+            let cats: Vec<&str> = diags.iter().map(|d| d.error.category).collect();
+            assert_eq!(
+                cats,
+                vec!["bynk.actor.claim_predicate_retired"],
+                "`{pred}` over {actor}: exactly one retired error"
+            );
+            assert_eq!(
+                diags[0].severity,
+                bynk_syntax::error::Severity::Error,
+                "`{pred}`: an error, so nothing is built"
+            );
+            // A fix only for the exact plain-literal `claimEquals` forms, and only over a Bearer base
+            // here: the claim form of a fix is the same over Oidc, so it is offered there too.
+            assert_eq!(
+                !diags[0].error.suggestions.is_empty(),
+                *exact,
+                "`{pred}` over {actor}: fix offered iff exact"
+            );
+        }
     }
-    // The open form over the same base is clean.
-    let ok = diagnose(&format!(
-        "{oidc}actor Admin = Workload where claims.get(\"role\") == Some(\"admin\")\n"
-    ));
-    assert!(
-        ok.is_empty(),
-        "the open form is clean: {:?}",
-        ok.iter().map(|d| d.error.category).collect::<Vec<_>>()
-    );
+    // The replacement spellings are clean over both bases, and an unknown name or method on
+    // `claims` is an error, never silently an open predicate.
+    for base in [USER, OIDC] {
+        let actor = if base == USER { "User" } else { "Workload" };
+        let ok = diagnose(&format!(
+            "{base}actor Admin = {actor} where claims.get(\"role\") == Some(\"admin\")\n"
+        ));
+        assert!(ok.is_empty(), "{actor}: the open form is clean");
+        for bad in ["isAdmin", "claims.nope(\"x\")", "claims.get(\"a\")"] {
+            let diags = diagnose(&format!("{base}actor Admin = {actor} where {bad}\n"));
+            assert!(
+                !diags.is_empty()
+                    && diags
+                        .iter()
+                        .all(|d| d.error.category != "bynk.actor.claim_predicate_retired"),
+                "`{bad}` over {actor} is a checker error of its own: {:?}",
+                diags.iter().map(|d| d.error.category).collect::<Vec<_>>()
+            );
+        }
+    }
 }
 
 #[test]
@@ -331,30 +376,24 @@ fn claim_fixes_are_exact_or_absent() {
     }
 }
 
-/// The catalogue actors (`C<i>`) and the same predicates fixed by the compiler (`N<i>`), one route
-/// each, plus the `hasClaim` replacements.
+/// The catalogue predicates (`N<i>`), one route each, to be fixed by the compiler, plus the `hasClaim`
+/// replacements.
 fn project_source() -> String {
     let mut src = String::from(USER);
     for (i, (pred, _)) in EQUALS_SHAPES.iter().enumerate() {
-        src.push_str(&format!("actor C{i} = User where {pred}\n"));
         src.push_str(&format!("actor N{i} = User where {pred}\n"));
     }
-    src.push_str("actor HCat = User where hasClaim(\"v\")\n");
     src.push_str("actor HBool = User where claims.getBool(\"v\") == Some(true)\n");
     src.push_str("actor HStr = User where claims.get(\"v\") is Some(s) && s != \"\"\n");
     src.push_str("actor HListAny = User where claims.getList(\"v\") is Some(_)\n");
     src.push_str("actor HListNE = User where claims.getList(\"v\") is Some(xs) && !xs.isEmpty()\n");
     src.push_str("actor HPres = User where claims.has(\"v\")\n\nservice api from http {\n");
     for i in 0..EQUALS_SHAPES.len() {
-        for p in ["c", "n"] {
-            let actor = p.to_uppercase();
-            src.push_str(&format!(
-                "  on GET(\"/{p}{i}\") () -> Effect[HttpResult[String]] by {actor}{i} {{ Ok(\"{p}{i}\") }}\n"
-            ));
-        }
+        src.push_str(&format!(
+            "  on GET(\"/n{i}\") () -> Effect[HttpResult[String]] by N{i} {{ Ok(\"n{i}\") }}\n"
+        ));
     }
     for (route, actor) in [
-        ("h_cat", "HCat"),
         ("h_bool", "HBool"),
         ("h_str", "HStr"),
         ("h_list_any", "HListAny"),
@@ -369,12 +408,11 @@ fn project_source() -> String {
     src
 }
 
-/// Apply the compiler's own fix to every `N<i>` actor (and to none of the others), returning the
-/// source to drive.
+/// Apply the compiler's own fix to every `N<i>` actor, returning the source to drive.
 fn fix_the_n_actors(source: &str) -> String {
     let mut edits = Vec::new();
     for d in diagnose(source) {
-        if d.error.category == "bynk.actor.claim_predicate_deprecated"
+        if d.error.category == "bynk.actor.claim_predicate_retired"
             && d.error.message.contains("of `N")
         {
             let s = d
@@ -426,15 +464,18 @@ async function tag(route: string, claims: Record<string, unknown>): Promise<stri
   return r.tag;
 }
 
-// 1. Every rewritten `claimEquals` shape admits exactly the token set of its catalogue twin, over a
+// 1. Every fixed `claimEquals` shape gives the outcome the catalogue's own lowering gave, over a
 //    grid of claim values of every JSON type, including near misses (a different case, an array
-//    holding the value, a number, a boolean, null, an object, absent).
+//    holding the value, a number, a boolean, null, an object, absent). The expected outcomes are
+//    the RECORDED ones (`GOLDEN`), taken from the catalogue before its lowering was removed.
 const SHAPES = __SHAPES__;
+const GOLDEN: Record<string, string> = __GOLDEN__;
 const roles: unknown[] = [undefined, "ops", "admin", "user", "OPS", 1, true, null, ["ops"], {}, ""];
 const tiers: unknown[] = [undefined, "gold", "silver", 0];
 const statuses: unknown[] = [undefined, "banned", "ok", 1];
 let admitted = 0;
 let refused = 0;
+let compared = 0;
 for (let i = 0; i < SHAPES; i++) {
   for (const role of roles) for (const tier of tiers) for (const status of statuses) {
     const claims: Record<string, unknown> = {};
@@ -442,13 +483,17 @@ for (let i = 0; i < SHAPES; i++) {
     if (tier !== undefined) claims.tier = tier;
     if (status !== undefined) claims.status = status;
     claims["org unit"] = role === "ops" ? "a b" : undefined;
-    const a = await tag("c" + i, claims);
     const b = await tag("n" + i, claims);
-    assert(a === b, `shape ${i}, claims ${JSON.stringify(claims)}: catalogue ${a}, rewrite ${b}`);
-    assert(a === "Ok" || a === "Forbidden", `shape ${i}: ${a}`);
-    if (a === "Ok") admitted++; else refused++;
+    const key = i + "|" + JSON.stringify(claims);
+    const want = GOLDEN[key];
+    assert(want !== undefined, `no recorded outcome for ${key}`);
+    assert(b === want, `shape ${i}, claims ${JSON.stringify(claims)}: recorded ${want}, rewrite ${b}`);
+    compared++;
+    assert(b === "Ok" || b === "Forbidden", `shape ${i}: ${b}`);
+    if (b === "Ok") admitted++; else refused++;
   }
 }
+assert(compared === SHAPES * roles.length * tiers.length * statuses.length, "every recorded outcome was compared");
 assert(admitted > 50 && refused > 50, `the grid must exercise both outcomes (${admitted} admitted, ${refused} refused)`);
 // An unverified token is 401 on a rewritten route, whatever its claims.
 const bad = await surface.http_GET_n0(new Request("https://x/n0", { headers: { Authorization: "Bearer not.a.jwt" } }));
@@ -457,7 +502,7 @@ assert(bad.tag === "Unauthorized", "an invalid token is 401 on a rewritten route
 // 2. The type-specific replacements the diagnostic suggests for `hasClaim`, across the claim matrix.
 //    What each admits is asserted, including every way it differs from `hasClaim` itself.
 const MATRIX: [string, unknown, boolean][] = [
-  // [label, claim value (undefined = absent), "hasClaim truthiness"]
+  // [label, claim value (undefined = absent), what the retired `hasClaim` admitted (recorded, below)]
   ["true", true, true],
   ["false", false, false],
   ['"yes"', "yes", true],
@@ -471,8 +516,6 @@ const MATRIX: [string, unknown, boolean][] = [
   ["absent", undefined, false],
 ];
 const ADMITS: Record<string, string[]> = {
-  // `hasClaim` itself: JavaScript truthiness over any value, `[]` and `{}` included.
-  h_cat: ["true", '"yes"', "1", "[]", '["a"]', "{}"],
   // A boolean test is narrower: it locks out a string, a number, an array and an object.
   h_bool: ["true"],
   // A non-empty string.
@@ -491,13 +534,18 @@ for (const [route, want] of Object.entries(ADMITS)) {
     const got = await tag(route, claims);
     const expected = want.includes(label) ? "Ok" : "Forbidden";
     assert(got === expected, `${route}, v = ${label}: expected ${expected}, got ${got}`);
-    if (route === "h_cat") assert((got === "Ok") === truthy, `hasClaim is truthiness: v = ${label}`);
   }
 }
 // The differences from `hasClaim` are real, which is why no rewrite is applied for you.
-const cat = new Set(ADMITS.h_cat);
+// What the retired `hasClaim` admitted, recorded from its own lowering: JavaScript truthiness over any
+// value, `[]` and `{}` included.
+const cat = new Set(MATRIX.filter(([label]) => GOLDEN["HCAT|" + label] === "Ok").map(([label]) => label));
+assert(
+  [...cat].sort().join(",") === ["true", '"yes"', "1", "[]", '["a"]', "{}"].sort().join(","),
+  "the recorded hasClaim outcomes are the truthiness set",
+);
 assert(ADMITS.h_bool.every((l) => cat.has(l)) && ADMITS.h_bool.length < cat.size, "a boolean test is strictly narrower than hasClaim");
-assert(ADMITS.h_pres.some((l) => !cat.has(l)), "presence alone admits what hasClaim refuses");
+assert(ADMITS.h_pres.some((l) => !cat.has(l)), "presence alone admits what hasClaim refused");
 
 console.log("ALL OK");
 "#;
@@ -518,12 +566,12 @@ const TSCONFIG_JSON: &str = r#"{
 "#;
 
 #[test]
-fn claim_rewrites_admit_the_same_tokens() {
+fn claim_rewrites_admit_the_recorded_tokens() {
     let runner = match discover_tsc() {
         Some(r) => r,
         None => {
             eprintln!(
-                "\n!!! CLAIM CATALOGUE DEPRECATION VERIFICATION SKIPPED !!!\nno tsc runner on PATH.\n"
+                "\n!!! CLAIM CATALOGUE RETIREMENT VERIFICATION SKIPPED !!!\nno tsc runner on PATH.\n"
             );
             if std::env::var(REQUIRE_ENV).is_ok() {
                 panic!("{REQUIRE_ENV} is set but no tsc runner was found");
@@ -533,7 +581,7 @@ fn claim_rewrites_admit_the_same_tokens() {
     };
     if !tool_exists("node") {
         eprintln!(
-            "\n!!! CLAIM CATALOGUE DEPRECATION VERIFICATION SKIPPED !!!\n`node` is not on PATH.\n"
+            "\n!!! CLAIM CATALOGUE RETIREMENT VERIFICATION SKIPPED !!!\n`node` is not on PATH.\n"
         );
         if std::env::var(REQUIRE_ENV).is_ok() {
             panic!("{REQUIRE_ENV} is set but `node` was not found");
@@ -542,23 +590,17 @@ fn claim_rewrites_admit_the_same_tokens() {
     }
 
     let fixed = fix_the_n_actors(&project_source());
-    // The fix removed every deprecation from the N actors and left the C and H actors alone.
-    let warnings: Vec<String> = diagnose(&fixed)
+    // The fix left no retired error and no diagnostic of any kind.
+    let left: Vec<String> = diagnose(&fixed)
         .into_iter()
-        .filter(|d| d.error.category == "bynk.actor.claim_predicate_deprecated")
-        .map(|d| d.error.message)
+        .map(|d| format!("{}: {}", d.error.category, d.error.message))
         .collect();
     assert!(
-        warnings.iter().all(|m| !m.contains("of `N")),
-        "a fixed actor still warns: {warnings:?}"
-    );
-    assert_eq!(
-        warnings.len(),
-        EQUALS_SHAPES.len() + 1,
-        "the C actors and HCat still warn: {warnings:?}"
+        left.is_empty(),
+        "the fixed source must compile clean: {left:?}"
     );
 
-    let tmp = std::env::temp_dir().join(format!("bynk-claim-deprecation-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("bynk-claim-retired-{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     let proj = tmp.join("proj");
     fs::create_dir_all(&proj).unwrap();
@@ -583,7 +625,12 @@ fn claim_rewrites_admit_the_same_tokens() {
     bynk_testkit::write_runtime_modules(&run_dir).unwrap();
     fs::write(
         run_dir.join("driver.ts"),
-        DRIVER_TS.replace("__SHAPES__", &EQUALS_SHAPES.len().to_string()),
+        DRIVER_TS
+            .replace("__SHAPES__", &EQUALS_SHAPES.len().to_string())
+            .replace(
+                "__GOLDEN__",
+                include_str!("data/claim_catalogue_s2_admission.json").trim(),
+            ),
     )
     .unwrap();
     fs::write(run_dir.join("tsconfig.json"), TSCONFIG_JSON).unwrap();
@@ -596,7 +643,62 @@ fn claim_rewrites_admit_the_same_tokens() {
     let (ok, msg) = run("node", &[], &["js/driver.js"], &run_dir);
     assert!(
         ok && msg.contains("ALL OK"),
-        "claim-deprecation driver did not pass:\n{msg}"
+        "claim-retirement driver did not pass:\n{msg}"
+    );
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+/// The emitted seam of a `Bearer` and an `Oidc` refinement holds none of the catalogue's lowering:
+/// the old shapes (`globalThis.Boolean(<claims>["n"])` for `hasClaim`, `<claims>["n"] === "v"` for
+/// `claimEquals`, an index into the claims object at the seam at all) are gone, and each refined
+/// route is guarded by the fail-closed `__admits` instead. A guard against the lowering coming back.
+#[test]
+fn the_emitted_seam_holds_no_catalogue_lowering() {
+    let source = format!(
+        "{}\nactor Admin = User where claims.get(\"role\") == Some(\"admin\")\nactor Flag = User where claims.getBool(\"flag\") == Some(true)\n\nactor Workload {{ auth = Oidc(issuer = \"https://issuer.test\", audience = \"api\", jwks = \"https://issuer.test/jwks\"), identity = UserId }}\nactor Ops = Workload where claims.get(\"role\") == Some(\"ops\")\n\nservice api from http {{\n  on GET(\"/admin\") () -> Effect[HttpResult[String]] by Admin {{ Ok(\"a\") }}\n  on GET(\"/flag\") () -> Effect[HttpResult[String]] by Flag {{ Ok(\"f\") }}\n  on GET(\"/ops\") () -> Effect[HttpResult[String]] by Ops {{ Ok(\"o\") }}\n}}\n",
+        USER
+    );
+    let tmp = std::env::temp_dir().join(format!("bynk-claim-retired-seam-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+    fs::write(tmp.join("api.bynk"), &source).unwrap();
+    let out = match bynk_driver::project::compile_project(
+        &bynk_testkit::compile_options_single(&tmp).target(BuildTarget::Workers),
+    ) {
+        Ok(o) => o,
+        Err(failure) => panic!(
+            "compile the project to Workers:\n{}",
+            bynk_driver::render::render_project_errors(&failure.flatten())
+        ),
+    };
+    let mut all = String::new();
+    for (path, doc) in &out.artefacts.docs {
+        let text = doc.text();
+        for old in [
+            "globalThis.Boolean(",
+            "claims[\"",
+            "claims.value.claims[",
+            "__claims.value.claims[",
+        ] {
+            assert!(
+                !text.contains(old),
+                "`{}` holds the catalogue's lowering `{old}`",
+                path.display()
+            );
+        }
+        all.push_str(&text);
+    }
+    // One admission function per refinement, called through the fail-closed `__admits`, and the
+    // verified claims reach it only as a `TokenClaims`.
+    for actor in ["Admin", "Flag", "Ops"] {
+        assert!(
+            all.contains(&format!("__admit_{actor}")),
+            "the admission function of `{actor}` is emitted"
+        );
+    }
+    assert!(
+        all.matches("__admits(").count() >= 3,
+        "each refined route is guarded by `__admits`"
     );
     let _ = fs::remove_dir_all(&tmp);
 }

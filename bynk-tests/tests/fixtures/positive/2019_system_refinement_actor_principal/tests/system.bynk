@@ -12,7 +12,7 @@ suite r as system {
 		expect r == Ok("ada")
 	}
 
-	// A negated `claimEquals` excludes one value, so `Staff` signs a `role`
+	// A negated string test excludes one value, so `Staff` signs a `role`
 	// that is present but not "banned".
 	case "a staff member is answered by the Worker" {
 		let r <- api.GET("/staff") by Staff("bo")

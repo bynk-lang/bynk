@@ -3,7 +3,7 @@
 
 import { __wireRefusal } from "../../__bynk_runtime/boundary.js";
 import { __serialiseAgentKey } from "../../__bynk_runtime/agent.js";
-import { __verifyBearerJwtHs256 } from "../../__bynk_runtime/auth.js";
+import { __verifyBearerJwtHs256, __tokenClaims, __admits } from "../../__bynk_runtime/auth.js";
 import { __webSocketBearerOffer, __webSocketBearerRefusal } from "../../__bynk_runtime/connection.js";
 import * as handlers from "./handlers.js";
 
@@ -28,7 +28,7 @@ export function compose(env: Env) {
       if (__claims.tag === "Err") return new globalThis.Response("Unauthorized", { status: 401 });
       const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return new globalThis.Response("Unauthorized", { status: 401 });
-      if (!(globalThis.Boolean(__claims.value.claims["admin"]))) return new globalThis.Response("Forbidden", { status: 403 });
+      if (!__admits(() => handlers.__admit_Admin((undefined as never), __tokenClaims(__claims.value.claims)))) return new globalThis.Response("Forbidden", { status: 403 });
       const __r_room = handlers.RoomKey.__bynkCheck(room);
       if (__r_room.tag === "Err") return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "RefinementViolation", path: "param.room", violation: __r_room.error })), { status: 400, headers: { "content-type": "application/json" } });
       const __ns = deps.env.ROOMS;

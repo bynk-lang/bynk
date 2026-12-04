@@ -1,7 +1,7 @@
 context demo
 
-actor A = B where hasClaim("x")
-actor B = A where hasClaim("y")
+actor A = B where claims.getBool("x") == Some(true)
+actor B = A where claims.getBool("y") == Some(true)
 
 service api from http {
   on GET("/x") () -> Effect[HttpResult[String]] by a: A {

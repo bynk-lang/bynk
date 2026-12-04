@@ -1,2 +1,2 @@
-bynk.actor.refinement_predicate_unsupported
-an ordinary expression over `identity` and `claims`
+bynk.actor.claim_predicate_retired
+claims.get

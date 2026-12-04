@@ -2,7 +2,7 @@
 // composition root for `r` Worker.
 
 import { HttpResult } from "../../__bynk_runtime/httpresult.js";
-import { __verifyBearerJwtHs256, __tokenClaims } from "../../__bynk_runtime/auth.js";
+import { __verifyBearerJwtHs256, __tokenClaims, __admits } from "../../__bynk_runtime/auth.js";
 import * as handlers from "./handlers.js";
 
 export interface Env {
@@ -20,7 +20,7 @@ export function compose(env: Env) {
       if (__claims.tag === "Err") return HttpResult.Unauthorized;
       const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
-      if (!(globalThis.Boolean(__claims.value.claims["admin"]))) return HttpResult.Forbidden;
+      if (!__admits(() => handlers.__admit_Admin((undefined as never), __tokenClaims(__claims.value.claims)))) return HttpResult.Forbidden;
       return handlers.api.http_GET_admin({ ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },
     async http_GET_ops(request: globalThis.Request) {
@@ -32,7 +32,7 @@ export function compose(env: Env) {
       if (__claims.tag === "Err") return HttpResult.Unauthorized;
       const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
-      if (!(((__claims.value.claims["role"] === "ops") && (!globalThis.Boolean(__claims.value.claims["suspended"]))))) return HttpResult.Forbidden;
+      if (!__admits(() => handlers.__admit_Operator((undefined as never), __tokenClaims(__claims.value.claims)))) return HttpResult.Forbidden;
       return handlers.api.http_GET_ops({ ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },
     async http_GET_staff(request: globalThis.Request) {
@@ -44,7 +44,7 @@ export function compose(env: Env) {
       if (__claims.tag === "Err") return HttpResult.Unauthorized;
       const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
-      if (!((globalThis.Boolean(__claims.value.claims["role"]) && (!(__claims.value.claims["role"] === "banned"))))) return HttpResult.Forbidden;
+      if (!__admits(() => handlers.__admit_Staff((undefined as never), __tokenClaims(__claims.value.claims)))) return HttpResult.Forbidden;
       return handlers.api.http_GET_staff({ ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },
     async http_GET_gate(request: globalThis.Request) {
@@ -54,7 +54,7 @@ export function compose(env: Env) {
       if (typeof __secret !== "string") return HttpResult.Unauthorized;
       const __claims = await __verifyBearerJwtHs256(__authz.slice(7), __secret);
       if (__claims.tag === "Err") return HttpResult.Unauthorized;
-      if (!(globalThis.Boolean(__claims.value.claims["admin"]))) return HttpResult.Forbidden;
+      if (!__admits(() => handlers.__admit_Admin((undefined as never), __tokenClaims(__claims.value.claims)))) return HttpResult.Forbidden;
       return handlers.api.http_GET_gate(deps);
     },
   };

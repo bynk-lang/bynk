@@ -1547,16 +1547,17 @@ module.exports = grammar({
     // v0.45: an actor declaration — a boundary contract. Normal form
     // `actor Name { auth = Scheme (, identity = Type)? }`. The refinement form
     // `actor Admin = Base where <predicate>` narrows a base actor by an
-    // authorisation claim (`actor Admin = User where hasClaim("admin")`).
+    // admission predicate (`actor Admin = User where claims.getBool("admin") == Some(true)`).
     //
     // #548: the predicate is a full `_expression`, matching what the compiler
     // parses (a general expression). It is *not* the type-refinement catalogue
-    // (`Matches`/`InRange`/…, rule `refinement`) — that mis-modelled `hasClaim`
-    // as an ERROR. As with function contracts, the grammar parses the broad
-    // expression and a static-semantics rule restricts it to the closed
-    // actor-claim catalogue (`hasClaim`/`claimEquals` composed with `&&`/`||`/`!`;
-    // `bynk.actor.refinement_predicate_unsupported`). See spec §5 / grammar
-    // reference for the three `where` predicate tiers.
+    // (`Matches`/`InRange`/…, rule `refinement`). As with function contracts, the
+    // grammar parses the broad expression and a static-semantics rule restricts it:
+    // over a `Bearer` or `Oidc` actor it is an ordinary pure `Bool` expression over
+    // `identity` and `claims`; over `Caller`, `Producer` or `Sender` it is a closed
+    // descriptor (`IsContext(…)`, `Dmarc(…)`); the retired claim catalogue is
+    // `bynk.actor.claim_predicate_retired`. See spec §5 / grammar reference for the
+    // three `where` predicate tiers.
     actor_decl: ($) =>
       seq(
         "actor",

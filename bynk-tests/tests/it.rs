@@ -359,8 +359,8 @@ mod system {
     mod check_reports_past_structural_error_behaviour;
     #[path = "check_warning_reporting_behaviour.rs"]
     mod check_warning_reporting_behaviour;
-    #[path = "claim_catalogue_deprecation.rs"]
-    mod claim_catalogue_deprecation;
+    #[path = "claim_catalogue_retired.rs"]
+    mod claim_catalogue_retired;
     #[path = "cli_rooting.rs"]
     mod cli_rooting;
     #[path = "collection_refinements_behaviour.rs"]

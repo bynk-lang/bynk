@@ -695,7 +695,7 @@ pub enum Command {
     /// and an `Oidc` actor's tokens come from the identity provider. With no
     /// actor, lists the project's Bearer actors and the secret each reads.
     ///
-    /// A refinement actor (`actor Moderator = Reader where hasClaim("mod")`)
+    /// A refinement actor (`actor Moderator = Reader where claims.getBool("mod") == Some(true)`)
     /// signs with its base's secret and carries the claims its predicate needs,
     /// as the `system` test harness does for `by Moderator("x")`. A predicate
     /// that no claims satisfy is refused. `--claim name[=value]` (repeatable)

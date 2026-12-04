@@ -6,7 +6,7 @@ type UserId = String where NonEmpty
 // invariant (an `admin` claim). `by a: Admin` verifies the scheme (401) then
 // the claim (403); an Admin is-a User, so `a.identity` is the UserId.
 actor User { auth = Bearer(secret = "AUTH_JWT_SECRET"), identity = UserId }
-actor Admin = User where hasClaim("admin")
+actor Admin = User where claims.getBool("admin") == Some(true)
 
 service api from http {
   on GET("/admin") () -> Effect[HttpResult[UserId]] by a: Admin {

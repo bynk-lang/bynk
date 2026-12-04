@@ -845,7 +845,7 @@ service web from http {
 
 type UserId = String where NonEmpty
 actor User { auth = Bearer(secret = "S"), identity = UserId }
-actor Admin = User where hasClaim("admin")
+actor Admin = User where claims.getBool("admin") == Some(true)
 
 service web from http {
   on GET("/admin") () -> Effect[HttpResult[String]] by a: Admin {
