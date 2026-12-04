@@ -1,0 +1,13 @@
+context demo
+
+// #4996: the Book's one-armed `if` around a capability call, written as a statement.
+capability Logger { fn info(message: String) -> Effect[()] }
+
+service hello {
+  on call(verbose: Bool) -> Effect[Int] by Caller given Logger {
+    if verbose {
+      Logger.info("hi")
+    }
+    1
+  }
+}

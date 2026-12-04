@@ -163,30 +163,52 @@ impl<'a> Parser<'a> {
             ("let _ = ", "let _ <- ")
         };
         let at = Span::new_in(expr.span.file, expr.span.start, expr.span.start);
+        let is_branch = matches!(expr.kind, ExprKind::If { .. } | ExprKind::Match { .. });
+        let text = {
+            let text = self.slice(expr.span);
+            match text.split_once('\n') {
+                Some((first, _)) => format!("{first} …"),
+                None => text.to_string(),
+            }
+        };
+        // #4996: the parser cannot tell whether an `if` or `match` is pure or an effect, so its
+        // note offers the pure form and the next note gives the effect forms.
+        let first_note = if is_branch {
+            format!("for a pure value, bind it: `let _ = {text}`")
+        } else {
+            format!(
+                "bind it: `{binder}{text}`; use `{other}` instead if the value is {}",
+                if effectful {
+                    "not an effect"
+                } else {
+                    "an effect to run"
+                },
+            )
+        };
         let mut err = CompileError::new(
             "bynk.parse.bare_expression_statement",
             expr.span,
             "an expression cannot stand alone as a statement; its value would be discarded",
         )
         .with_label(next.span, "the block carries on here")
-        .with_note(format!(
-            "bind it: `{binder}{}`; use `{other}` instead if the value is {}",
-            {
-                let text = self.slice(expr.span);
-                match text.split_once('\n') {
-                    Some((first, _)) => format!("{first} …"),
-                    None => text.to_string(),
-                }
-            },
-            if effectful {
-                "not an effect"
-            } else {
-                "an effect to run"
-            },
-        ));
+        .with_note(first_note);
         if effectful {
             err = err
                 .with_note("`do <call>` is the shorter form for a call that returns `Effect[()]`");
+        }
+        // #4996: an `if` or `match` is the one-armed form the Book shows around a
+        // capability call. The parser cannot see types, so name both cases: the
+        // pure value, and the effect (whose `if` needs an `else` to bind).
+        if is_branch {
+            let effect_form = if matches!(expr.kind, ExprKind::If { .. }) {
+                "`let _ <- if c { … } else { Effect.pure(()) }`, or end the block with the `if`"
+            } else {
+                "`let _ <- match … { … }` with an effect in every arm, or end the block with the `match`"
+            };
+            err = err.with_note(format!(
+                "for an effect, such as a capability call in a branch, use {effect_form}; \
+                 `let _ =` would discard the effect without running it"
+            ));
         }
         // #3537: `let _ <-` runs an effect and fails to type-check on a pure
         // value, so it is safe to apply mechanically. `let _ =` is only a guess

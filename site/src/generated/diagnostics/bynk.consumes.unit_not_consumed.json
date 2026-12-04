@@ -1,5 +1,5 @@
 {
-  "blurb": "Imports are per file. A call to another unit's service (`pay.charge(…)`, or through the alias of `consumes pay as P`) is in scope only in a file that itself `consumes` that unit, in any form, even when another file of the same context does. A call from a file that does not is an error; `bynk check --fix=bynk.consumes.unit_not_consumed` adds `consumes <unit>` to this file. The unit's wiring and deploy order still follow the union of its files' `consumes`.",
+  "blurb": "Imports are per file. A call to another unit's service (`pay.charge(…)`, or through the alias of `consumes pay as P`) is in scope only in a file that itself `consumes` that unit, in any form, even when another file of the same context does. A call from a file that does not is an error; `bynk check --fix=bynk.consumes.unit_not_consumed` adds `consumes <unit>` to this file. In a test file the clause goes after the `suite` header, inside the braces of a braced suite, not as the file's first line. The unit's wiring and deploy order still follow the union of its files' `consumes`.",
   "category": "Consumes",
   "categoryAnchor": "consumes",
   "code": "bynk.consumes.unit_not_consumed",

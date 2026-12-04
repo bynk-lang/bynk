@@ -329,3 +329,96 @@ fn a_seam_named_after_a_capability_parameter_says_what_to_name() {
         );
     }
 }
+
+/// #4996: five hints that named a form which did not compile, or left out the one fact needed.
+/// Each negative fixture pins the message; the notes are pinned here, and each form a note names
+/// is the body of the positive fixture of the same name, which compiles.
+#[test]
+fn the_five_hints_name_forms_that_compile() {
+    for (fixture, code, wants) in [
+        (
+            "4996_bare_if_effect",
+            "bynk.parse.bare_expression_statement",
+            &[
+                "for a pure value, bind it: `let _ = if verbose { …`",
+                "`let _ <- if c { … } else { Effect.pure(()) }`, or end the block with the `if`",
+            ][..],
+        ),
+        (
+            "4996_unknown_name_agent_key",
+            "bynk.resolve.unknown_name",
+            &[
+                "declared in this unit are in scope",
+                "`id` is this agent's `key`: read it as `self.id`",
+            ][..],
+        ),
+        (
+            "4996_service_route_params",
+            "bynk.test.service_unknown_route",
+            &["`api.GET(\"/polls/:id\", <id>, …)`"][..],
+        ),
+        (
+            "4996_suite_consumes",
+            "bynk.consumes.unit_not_consumed",
+            &["Add `consumes pay` to this file, inside the braces after the `suite` header."][..],
+        ),
+        (
+            "4996_none_in_lambda",
+            "bynk.types.cannot_infer_option_type_param",
+            &[
+                "`let none: Option[T] = None` on its own line",
+                "tracked in #4991",
+            ][..],
+        ),
+    ] {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/negative")
+            .join(fixture);
+        let target = bynk_driver::project::BuildTarget::Bundle;
+        let Err(failure) = super::e2e::compile_fixture(&dir, target) else {
+            panic!("{fixture}: expected a compile failure");
+        };
+        let e = failure
+            .errors
+            .iter()
+            .map(|a| &a.error)
+            .find(|e| e.category == code)
+            .unwrap_or_else(|| panic!("{fixture}: a `{code}` error"));
+        for want in wants {
+            assert!(
+                e.notes.iter().any(|n| n.contains(want)),
+                "{fixture}: a note should say {want}: {:?}",
+                e.notes
+            );
+        }
+    }
+}
+
+/// #4996: a bare `if` or `match` is never given a machine-applicable fix. The parser cannot see
+/// whether it holds an effect, `let _ <- if c { … }` does not compile without an `else`
+/// (`bind_on_non_effect`), and `let _ =` on an effect stops it running, so the only fix on offer
+/// is the `let _ =` guess, `MaybeIncorrect`.
+#[test]
+fn a_bare_if_has_no_machine_applicable_fix() {
+    let dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/negative/4996_bare_if_effect");
+    let target = bynk_driver::project::BuildTarget::Bundle;
+    let Err(failure) = super::e2e::compile_fixture(&dir, target) else {
+        panic!("expected a compile failure");
+    };
+    let e = failure
+        .errors
+        .iter()
+        .map(|a| &a.error)
+        .find(|e| e.category == "bynk.parse.bare_expression_statement")
+        .expect("a `bare_expression_statement` error");
+    assert!(
+        !e.suggestions.is_empty(),
+        "the `let _ =` fix is still offered"
+    );
+    for s in &e.suggestions {
+        assert_eq!(s.applicability, Applicability::MaybeIncorrect, "{s:?}");
+        assert_eq!(s.edits.len(), 1);
+        assert_eq!(s.edits[0].1, "let _ = ");
+    }
+}

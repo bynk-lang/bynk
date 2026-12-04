@@ -4665,6 +4665,62 @@ fn check_generic_method_call(
     super::nested_effect::instantiated(ret_pattern, &subst, args, &var_params, method.span, ctx)
 }
 
+/// `bynk.test.service_unknown_route`: the path no handler of `sig` declares. #4996: a path with
+/// `:params` is addressed by its pattern, the values passed as arguments, so a declared pattern
+/// this path has the shape of is named, with the call form that reaches it.
+fn unknown_route_error(
+    sig: &TestServiceSig,
+    id: &Ident,
+    method: &Ident,
+    path: &str,
+) -> CompileError {
+    use bynk_syntax::ast::HandlerKind;
+    let mut err = CompileError::new(
+        "bynk.test.service_unknown_route",
+        method.span,
+        format!(
+            "`{}` declares no route at `\"{}\"` (no handler for any method)",
+            id.name, path
+        ),
+    )
+    .with_note("the path must match a declared route; drive a wrong method against an existing path to test the `405` fall-through");
+    let shaped = |pattern: &str| {
+        let given: Vec<&str> = path.split('/').collect();
+        let declared: Vec<&str> = pattern.split('/').collect();
+        declared.len() == given.len()
+            && declared.iter().any(|s| s.starts_with(':'))
+            && declared
+                .iter()
+                .zip(&given)
+                .all(|(d, g)| d.starts_with(':') || d == g)
+    };
+    let pattern = sig
+        .handlers
+        .iter()
+        .filter_map(|h| match &h.kind {
+            HandlerKind::Http { method: m, path: p } if shaped(p) => {
+                Some((m.as_str() != method.name, p.clone()))
+            }
+            _ => None,
+        })
+        .min();
+    if let Some((_, pattern)) = pattern {
+        let params: Vec<String> = pattern
+            .split('/')
+            .filter_map(|s| s.strip_prefix(':'))
+            .map(|p| format!("<{p}>"))
+            .collect();
+        err = err.with_note(format!(
+            "`\"{pattern}\"` is declared with path parameters: address it by that pattern \
+             and pass the values as arguments, `{}.{}(\"{pattern}\", {}, …)`",
+            id.name,
+            method.name,
+            params.join(", ")
+        ));
+    }
+    err
+}
+
 /// v0.178 (#662) / v0.182 (#664): resolve a test-body service invocation against
 /// the target's declared handlers and check its arity and argument types. The
 /// address form depends on the method name:
@@ -4890,17 +4946,7 @@ fn check_test_service_address(
                 let unit = ctx.tys.intern(Ty::Unit);
                 return Some(effect_of(ctx.tys.intern(Ty::HttpOutcome(unit)), ctx));
             }
-            ctx.errors.push(
-                CompileError::new(
-                    "bynk.test.service_unknown_route",
-                    method.span,
-                    format!(
-                        "`{}` declares no route at `\"{}\"` (no handler for any method)",
-                        id.name, path
-                    ),
-                )
-                .with_note("the path must match a declared route; drive a wrong method against an existing path to test the `405` fall-through"),
-            );
+            ctx.errors.push(unknown_route_error(sig, id, method, path));
             for a in args {
                 let _ = type_of(a, None, ctx);
             }

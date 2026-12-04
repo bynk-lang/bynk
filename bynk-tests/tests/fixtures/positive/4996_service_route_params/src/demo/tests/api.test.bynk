@@ -1,0 +1,7 @@
+suite demo.api {
+  // #4996: the form the `service_unknown_route` note shows.
+  case "the pattern, with the value as an argument" {
+    let r <- api.GET("/polls/:id", "nope") by Visitor
+    expect r is Ok(_)
+  }
+}

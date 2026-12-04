@@ -1,0 +1,9 @@
+suite shop {
+  consumes pay
+
+  // #4996: the form the `unit_not_consumed` note names: `consumes` after the `suite` header,
+  // inside the braces of a braced suite.
+  case "the suite consumes pay" {
+    expect 1 == 1
+  }
+}

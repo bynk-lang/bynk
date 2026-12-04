@@ -1,0 +1,10 @@
+context a
+
+// #4996: the form the `unknown_name` note names for an agent's key.
+agent Box {
+  key id: String
+  store n: Cell[Int] = 0
+  on call name() -> Effect[String] {
+    self.id
+  }
+}

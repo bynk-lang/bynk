@@ -1,0 +1,9 @@
+commons demo
+
+// #4996: `None` in a lambda's match arm has nothing to infer its type from.
+fn pick(xs: List[Int]) -> List[Option[Int]] {
+  xs.map((x) => match x {
+    0 => None
+    _ => Some(x)
+  })
+}
