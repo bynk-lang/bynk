@@ -1,5 +1,6 @@
 ---
 level: patch
+probes: ts_writes
 changelog: A value of a commons type that crosses between two contexts that both use it, such as an event's field read into an agent key, no longer fails bynk test with a TS2345 in the generated TypeScript; every context's view of a commons type is now the one type, as it is to the checker (#5033)
 ---
 
