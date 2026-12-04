@@ -26,7 +26,7 @@ use crate::project_model::BrokenDeclNames;
 use bynk_project::ParsedFile;
 
 /// The recorded names a project's parse failures could be hiding.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UnparsedAttribution {
     /// Unit → the declarations recovery skipped in it.
     broken: BrokenDeclNames,
@@ -99,6 +99,21 @@ impl UnparsedAttribution {
                     .nth(1)
                     .is_none_or(|key| self.hides(key).is_none())
         });
+    }
+
+    /// #5022: each unparsed file that yielded no unit, with every unit name its path could declare
+    /// (each prefix of its tree-relative path segments, joined with `.`): what a recorded Worker
+    /// whose context is no longer in the project could belong to.
+    pub fn unitless_candidate_units(&self) -> Vec<(PathBuf, Vec<String>)> {
+        self.unitless
+            .iter()
+            .map(|(path, segments)| {
+                let units = (1..=segments.len())
+                    .map(|n| segments[..n].join("."))
+                    .collect();
+                (path.clone(), units)
+            })
+            .collect()
     }
 
     /// If the recorded agent class `key` (`unit.Agent`) is accounted for by a parse failure, the

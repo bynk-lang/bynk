@@ -20,6 +20,9 @@
 //! tool schemas must accept the fields the toolchain's do. `bynk/tests/mcp.rs`
 //! holds the MCP tool schemas to this record, so the two cannot drift.
 //!
+//! It records the closed sets of strings the `bynk/contractDiff` and `bynk/agentShape` requests put
+//! on the wire (`lspWire`), so the extension's types can be checked to cover every value.
+//!
 //! Two forms:
 //! - the **snapshot**, committed at [`SNAPSHOT_PATH`]. It omits the version, so
 //!   a release bump never makes it stale; a change to the keywords or legend
@@ -67,6 +70,7 @@ pub fn generate() -> Value {
             "migrateStatus": golden("migrate-status", MIGRATE_STATUS_GOLDEN),
         },
         "languageModelTools": language_model_tools(),
+        "lspWire": lsp_wire(),
         "reservedKeywords": KEYWORDS.iter().map(|k| k.word).collect::<Vec<_>>(),
         "semanticTokens": {
             // Full, in wire order (the legend is append-only).
@@ -102,6 +106,20 @@ pub fn render_release(tag: &str) -> String {
 /// Write the snapshot to [`SNAPSHOT_PATH`] under `root`.
 pub fn write(root: &Path) -> std::io::Result<()> {
     std::fs::write(root.join(SNAPSHOT_PATH), render())
+}
+
+/// The closed sets of strings the `bynk/*` custom requests put on the wire, that a client's types
+/// must cover: a value it does not know reads as a bug, or worse, as a different value. In wire
+/// order. `bynk-lsp`'s tests hold each list to the constants its rows are built from, so neither
+/// can drift.
+fn lsp_wire() -> Value {
+    json!({
+        "agentShape": { "declaredStatus": ["known", "unknown"] },
+        "contractDiff": {
+            "changeClass": ["compatible", "breaking", "unknown"],
+            "serviceStatus": ["added", "changed", "removed", "unknown"],
+        },
+    })
 }
 
 /// The inputs of the tools `bynk mcp` and the VS Code language-model tools share, as `bynk mcp`

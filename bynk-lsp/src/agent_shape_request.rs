@@ -9,6 +9,12 @@
 //! `bynk/lockedSymbol` reads it. Both halves are the same [`StoreShape`], mapped one-to-one onto the
 //! wire type here, so a field compares equal to its locked self when nothing changed.
 //!
+//! #5021: when the agent's declaration sits in a file that does not parse, the declaration cannot be
+//! read, but the lock still records the class: the answer says so (`declaredStatus: "unknown"`, no
+//! declared fields, `loc` at the one file that could hold it) and still carries the locked half, so a
+//! client does not read an empty shape as "every recorded field was removed". Only an agent named by
+//! qualified name can be answered this way; a position inside a skipped declaration names nothing.
+//!
 //! The agent is named by position (anywhere in the `agent` declaration) or by qualified name,
 //! `unit.Agent`, where the unit may itself have dots; a name wins over a position.
 
@@ -22,7 +28,12 @@ use bynk_check::schema_registry::{
 use bynk_syntax::ast::{AgentDecl, TypeDecl};
 use serde::{Deserialize, Serialize};
 
-use crate::contract_diff_request::LockWire;
+use crate::contract_diff_request::{CdLoc, LockWire};
+
+/// The wire names of `declaredStatus` (the editor contract's `lspWire.agentShape.declaredStatus`).
+pub const KNOWN: &str = "known";
+pub const UNKNOWN: &str = "unknown";
+pub const DECLARED_STATUSES: [&str; 2] = [KNOWN, UNKNOWN];
 
 /// The `bynk/agentShape` request params. `agent` is a qualified name (`unit.Agent`); a name wins over
 /// a position when both are given, as `bynk/lockedSymbol` does.
@@ -95,8 +106,15 @@ pub struct WireAgentShape {
     /// Without a readable lock there is no locked shape, which is not an agent the lock does not
     /// record (see `locked`).
     pub lock: LockWire,
+    /// Whether `declared` is known: `known`, or `unknown` when the file that would declare the agent
+    /// does not parse (`declared` is then empty, not "no fields"; see `loc`).
+    pub declared_status: &'static str,
     /// The agent's declared `store` fields as the lock would record them now, sorted by name.
     pub declared: Vec<WireStoreField>,
+    /// For an `unknown` declared shape, the start of the one file that does not parse and could
+    /// declare the agent; absent when there are several candidates, and for a `known` shape.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loc: Option<CdLoc>,
     /// The lock's shape at the agent's current version. Absent for an `absent` or `unreadable` lock,
     /// and for an agent a readable lock does not record (a class new in this build).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -175,11 +193,39 @@ pub fn answer(
     let key = format!("{unit}.{}", agent.name.name);
     let recorded = registry.and_then(|r| locked_fields(r, &key));
     WireAgentShape {
+        declared_status: KNOWN,
         declared: declared(agent, types, recorded.map(|(_, fields)| fields)),
+        loc: None,
         locked: registry.and_then(|r| locked(r, &key)),
         agent: key,
         lock,
     }
+}
+
+/// #5021: the answer for the qualified name `key` (`unit.Agent`) when no parsed declaration was found
+/// for it: `unknown` if a parse failure accounts for it (`diff.unparsed`) and a readable lock records
+/// the class, otherwise `None` (a class neither declared nor recorded has no answer, as before).
+pub fn unparsed_answer(
+    key: &str,
+    diff: &bynk_check::analysis::ContractDiff,
+    project_root: &std::path::Path,
+    snapshots: &HashMap<std::path::PathBuf, String>,
+) -> Option<WireAgentShape> {
+    let files = diff.unparsed.hides(key)?;
+    let (lock, registry) = crate::locked_symbol_request::read_registry(project_root);
+    let locked = locked(registry.as_ref()?, key)?;
+    let loc = match files.as_slice() {
+        [file] => crate::contract_diff_request::unparsed_loc(project_root, snapshots, file),
+        _ => None,
+    };
+    Some(WireAgentShape {
+        agent: key.to_string(),
+        lock,
+        declared_status: UNKNOWN,
+        declared: Vec::new(),
+        loc,
+        locked: Some(locked),
+    })
 }
 
 /// Split a qualified agent name into its unit and the agent: an agent's name has no dots, so the

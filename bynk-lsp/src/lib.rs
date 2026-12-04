@@ -3222,23 +3222,32 @@ impl Backend {
         };
         let (unit, agent) = match params.agent {
             Some(name) => {
-                let Some((unit, agent_name)) = agent_shape_request::split_qualified(&name, |u| {
+                let found = agent_shape_request::split_qualified(&name, |u| {
                     analysis.boundary_info.contains_key(u)
-                }) else {
-                    return Ok(None);
-                };
-                let found = analysis
-                    .unit_sources
-                    .get(&unit)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|rel| analysis.snapshots.get(rel))
-                    .flat_map(|text| agent_state_request::agents(text))
-                    .find(|a| a.name.name == agent_name);
-                let Some(agent) = found else {
-                    return Ok(None);
-                };
-                (unit, agent)
+                })
+                .and_then(|(unit, agent_name)| {
+                    analysis
+                        .unit_sources
+                        .get(&unit)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|rel| analysis.snapshots.get(rel))
+                        .flat_map(|text| agent_state_request::agents(text))
+                        .find(|a| a.name.name == agent_name)
+                        .map(|agent| (unit, agent))
+                });
+                match found {
+                    Some(found) => found,
+                    // #5021: not declared in any file that parsed; a parse failure may hide it.
+                    None => {
+                        return Ok(agent_shape_request::unparsed_answer(
+                            &name,
+                            &analysis.contract_diff,
+                            &analysis.project_root,
+                            &analysis.snapshots,
+                        ));
+                    }
+                }
             }
             None => {
                 let Some(pos) = params.position else {

@@ -53,7 +53,7 @@ pub fn architecture_model_for(
 // -- node's members may span several files of a multi-file unit, and two
 // -- nodes almost always live in different files entirely.
 
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct WireLoc {
     pub uri: tower_lsp::lsp_types::Url,
     pub range: tower_lsp::lsp_types::Range,
