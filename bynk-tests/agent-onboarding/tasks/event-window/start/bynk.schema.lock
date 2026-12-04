@@ -1,0 +1,33 @@
+version = 2
+
+[events]
+
+[agents."events.Activity"]
+version = 1
+floor = 1
+
+[[agents."events.Activity".shapes]]
+version = 1
+additive = false
+
+[[agents."events.Activity".shapes.fields]]
+name = "history"
+kind = "Log"
+type = "{id: String, kind: String, who: String}"
+refinement = "{id: String, kind: String, who: String}"
+
+[[agents."events.Activity".shapes.fields.paths]]
+path = "history"
+type = "{}"
+
+[[agents."events.Activity".shapes.fields.paths]]
+path = "history.id"
+type = "String"
+
+[[agents."events.Activity".shapes.fields.paths]]
+path = "history.kind"
+type = "String"
+
+[[agents."events.Activity".shapes.fields.paths]]
+path = "history.who"
+type = "String"

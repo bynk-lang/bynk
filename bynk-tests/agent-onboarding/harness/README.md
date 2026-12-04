@@ -13,6 +13,23 @@ results are reported.
 | `setup-run.sh` | Builds a run directory: the task's `start/`, a `bynk` shim that logs each call, the wrapper, the brief, the prompt and a blank log. |
 | `summarise-log.sh` | Counts what the shim and the wrapper logged, as a cross-check on the agent's own counts. |
 
+## The run machine
+
+It needs **Node 20+ with TypeScript** (`node`, and `tsc` or `tsx`, on `PATH`). `bynk test` compiles to
+TypeScript and runs it under Node; without them every agent stops at a green `bynk check` and its
+tests are never run, which looks like a finished run but is not one. `setup-run.sh` refuses to build
+a run directory unless `node` (major version 20 or later) and one of `tsc` or `tsx` are present.
+
+## Stored-state baselines
+
+A start project that declares an agent with `store` state carries a `bynk.schema.lock` generated with
+bynk 0.884.8 (the baseline version) from the project as it stands: `event-window`, `orders-cancel`
+and `todo-priority`. The lock records the stored shape deployed data would have, so the toolchain can
+answer a task's stored-state question (is this change additive?). Without it a first `bynk build`
+records the agent's *new* shape as the baseline and the question has no answer. The other start
+projects have no agent state and need no lock. Regenerate one only with the baseline binary, from the
+unmodified `start/` (`bynk build` writes the lock), and never from an edited copy.
+
 ## One run
 
 ```sh

@@ -1,0 +1,48 @@
+version = 2
+
+[events]
+
+[agents."todos.Todos"]
+version = 1
+floor = 1
+
+[[agents."todos.Todos".shapes]]
+version = 1
+additive = false
+
+[[agents."todos.Todos".shapes.fields]]
+name = "items"
+kind = "Map"
+type = "String, {done: Bool, seq: Int, title: String}"
+refinement = "String, {done: Bool, seq: Int, title: String where MaxLength(200), MinLength(1)}"
+
+[[agents."todos.Todos".shapes.fields.paths]]
+path = "items#0"
+type = "String"
+
+[[agents."todos.Todos".shapes.fields.paths]]
+path = "items#1"
+type = "{}"
+
+[[agents."todos.Todos".shapes.fields.paths]]
+path = "items#1.done"
+type = "Bool"
+
+[[agents."todos.Todos".shapes.fields.paths]]
+path = "items#1.seq"
+type = "Int"
+
+[[agents."todos.Todos".shapes.fields.paths]]
+path = "items#1.title"
+type = "String"
+refinement = "String where MaxLength(200), MinLength(1)"
+
+[[agents."todos.Todos".shapes.fields]]
+name = "lastSeq"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."todos.Todos".shapes.fields.paths]]
+path = "lastSeq"
+type = "Int"
