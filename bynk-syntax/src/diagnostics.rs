@@ -230,9 +230,9 @@ pub const EXPLANATIONS: &[Explain] = &[
         example: "// shop/billing.bynk\ncontext shop.billing\n\nactor Admin = Caller where IsContext(shop.admin)\n\nservice refunds {\n\x20 on call(id: String) -> Effect[Int] by Admin {\n\x20   Effect.pure(1)\n\x20 }\n}\n\nservice quote {\n\x20 on call(id: String) -> Effect[Int] by Caller {\n\x20   Effect.pure(2)\n\x20 }\n}\n\n// shop/orders.bynk\ncontext shop.orders\n\nconsumes shop.billing\n\nservice place {\n\x20 on call(id: String) -> Effect[Int] by Caller {\n\x20   shop.billing.refunds(id)   // ✗ `shop.orders` is not `shop.admin`\n\x20   shop.billing.quote(id)   // ✓ `quote` admits any consuming context\n\x20 }\n}",
     },
     Explain {
-        code: "bynk.actor.claim_predicate_deprecated",
-        blurb: "`hasClaim` and `claimEquals` are the closed claim vocabulary a refinement actor's `where` used before it became an ordinary expression over `identity` and `claims`. They still work, and this warning marks them for removal. `claimEquals(\"role\", \"admin\")` is exactly `claims.get(\"role\") == Some(\"admin\")`, and the fix writes that for a predicate made only of `claimEquals`, `&&`, `||` and `!`. `hasClaim(\"n\")` is JavaScript truthiness over any JSON value (`true`, a non-empty string, a non-zero number, and every array and object, an empty one included), so no single rewrite means the same and none is applied for you: write the test for the claim's actual type, `claims.getBool(\"n\") == Some(true)` for a boolean, `claims.getList(\"n\") is Some(_)` for an array, `claims.has(\"n\")` for presence alone. Check the tokens your identity provider issues first: a wrong guess either locks out every caller whose claim is an array or admits `false`.",
-        example: "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nactor Admin = User where claimEquals(\"role\", \"admin\")   // warning: deprecated\n\nactor Admin = User where claims.get(\"role\") == Some(\"admin\")   // ✓",
+        code: "bynk.actor.claim_predicate_retired",
+        blurb: "`hasClaim` and `claimEquals` were the closed claim vocabulary a refinement actor's `where` used before it became an ordinary expression over `identity` and `claims`. They have been removed, and a call to either, in any form, is refused here so that nothing is built that admits on a guess. `claimEquals(\"role\", \"admin\")` is exactly `claims.get(\"role\") == Some(\"admin\")`, and the fix writes that for a predicate made only of `claimEquals`, `&&`, `||` and `!`. `hasClaim(\"n\")` was JavaScript truthiness over any JSON value (`true`, a non-empty string, a non-zero number, and every array and object, an empty one included), so no single rewrite means the same and none is applied for you: write the test for the claim's actual type, `claims.getBool(\"n\") == Some(true)` for a boolean, `claims.getList(\"n\") is Some(_)` for an array, `claims.has(\"n\")` for presence alone. Check the tokens your identity provider issues first: a wrong guess either locks out every caller whose claim is an array or admits `false`.",
+        example: "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nactor Admin = User where claimEquals(\"role\", \"admin\")   // ✗ retired\n\nactor Admin = User where claims.get(\"role\") == Some(\"admin\")   // ✓",
     },
     Explain {
         code: "bynk.actor.duplicate_sum_scheme",
@@ -368,7 +368,7 @@ pub const EXPLANATIONS: &[Explain] = &[
     Explain {
         code: "bynk.actor.refinement_base_unsupported",
         blurb: "`actor Admin = User where …` adds an authorisation check on a token's claims, and only a `Bearer` or an `Oidc` actor carries claims. So the base must be a declared `Bearer` or `Oidc` actor: not `Visitor`, `Internal` or `Signature`, and not another refinement. Name a `Bearer` or `Oidc` actor as the base, declaring it if need be.",
-        example: "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nactor Admin = Visitor where hasClaim(\"admin\")   // ✗ `Visitor` carries no claims\n\nactor Admin = User where hasClaim(\"admin\")   // ✓ a `Bearer` actor",
+        example: "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nactor Admin = Visitor where claims.has(\"admin\")   // ✗ `Visitor` carries no claims\n\nactor Admin = User where claims.has(\"admin\")   // ✓ a `Bearer` actor",
     },
     Explain {
         code: "bynk.actor.refinement_in_sum",
@@ -377,8 +377,8 @@ pub const EXPLANATIONS: &[Explain] = &[
     },
     Explain {
         code: "bynk.actor.refinement_predicate_unsupported",
-        blurb: "A refinement actor's `where` may be the closed claim vocabulary, `hasClaim(\"name\")` and `claimEquals(\"name\", \"value\")`, each taking string literals and composed with `&&`, `||` and `!`. A use of one of those names with anything else as an argument, or with the wrong number of arguments, is refused here. Write the name as a string literal, or write the condition as an ordinary expression over `claims`, such as `claims.get(\"role\") == Some(\"admin\")`.",
-        example: "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nactor Admin = User where hasClaim(isAdmin)   // ✗ the claim name must be a string literal\n\nactor Admin = User where hasClaim(\"admin\")   // ✓",
+        blurb: "A refinement actor's `where` uses the vocabulary of its base. Over a `Bearer` or an `Oidc` actor it is an ordinary expression over `identity` and `claims`, such as `claims.get(\"role\") == Some(\"admin\")`. Over `Caller` or `Producer` it is the closed descriptor `IsContext(<context>, …)`, and over `Sender` it is `Dmarc(…)`, each composed with `&&`, `||` and `!`. Using one base's vocabulary on another, or writing something other than the base's own form, is refused here. Write the condition in the form its base takes.",
+        example: "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nactor Admin = User where IsContext(shop.admin)   // ✗ `IsContext` is a descriptor of `Caller`\n\nactor Admin = User where claims.get(\"role\") == Some(\"admin\")   // ✓ an expression over `claims`",
     },
     Explain {
         code: "bynk.actor.reserved_principal_name",
@@ -7952,6 +7952,14 @@ pub struct Retired {
 /// code from [`REGISTRY`].
 pub const RETIRED: &[Retired] = &[
     Retired {
+        code: "bynk.actor.claim_predicate_deprecated",
+        last_release: "0.902.18",
+        why: "The closed claim catalogue (`hasClaim`, `claimEquals`) is removed, so it is no longer a deprecated spelling: a call to either is now an error.",
+        replacement: Some(
+            "`bynk.actor.claim_predicate_retired`, with the exact fix for `claimEquals`: write an ordinary expression over `claims`, such as `claims.get(\"role\") == Some(\"admin\")`",
+        ),
+    },
+    Retired {
         code: "bynk.actor.oidc_not_in_sum",
         last_release: "0.661.1",
         why: "An `Oidc` actor may now be a member of a multi-actor sum (#3936): the sum's seam checks its members in order, asynchronously, so a JWKS fetch fits.",
@@ -8143,10 +8151,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.actor.caller_not_admitted",
         "A call is made from a context the callee's `Caller` refinement does not admit.",
     ),
-    warn(d(
-        "bynk.actor.claim_predicate_deprecated",
-        "A refinement actor's `where` uses the deprecated claim catalogue (`hasClaim`, `claimEquals`) instead of an ordinary expression over `claims` (warning; the fix is offered only for `claimEquals`, never for `hasClaim`).",
-    )),
+    d(
+        "bynk.actor.claim_predicate_retired",
+        "A refinement actor's `where` calls the retired claim catalogue (`hasClaim`, `claimEquals`) instead of using an ordinary expression over `claims` (the fix is offered only for `claimEquals`, never for `hasClaim`).",
+    ),
     d(
         "bynk.actor.duplicate_sum_scheme",
         "Two peers in a multi-actor sum share an authentication scheme.",
@@ -8249,7 +8257,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.actor.refinement_predicate_unsupported",
-        "A refinement actor's `where` names `hasClaim` or `claimEquals` with arguments outside the closed claim-predicate form.",
+        "A refinement actor's `where` uses a form its base does not take (a descriptor of another base, or something other than `IsContext(…)` over `Caller` or `Producer`, `Dmarc(…)` over `Sender`).",
     ),
     d(
         "bynk.actor.reserved_principal_name",

@@ -213,16 +213,13 @@ pub struct BearerSeam {
     pub binder: Option<String>,
     pub secret: String,
     pub identity_type: String,
-    /// v0.53: the authorisation invariant when the `by` actor is a refinement
-    /// (`actor Admin = User where <pred>`). The seam verifies the scheme (401),
-    /// then checks this predicate against the verified claims (403 fail-closed),
-    /// then mints the (base) identity. `None` for a plain Bearer actor.
-    pub authorization: Option<ClaimPredicate>,
-    /// The envelope-refinement track (S1): the open admission predicate when the `by` actor is a
-    /// refinement whose `where` is an ordinary expression over `identity` and `claims` rather than
-    /// the closed catalogue. The seam verifies the scheme (401), projects the identity (401) when
-    /// the handler has a binder or the predicate reads `identity`, then evaluates the predicate
-    /// (403, fail-closed). `None` for a plain Bearer actor and for a catalogue refinement.
+    /// The envelope-refinement track (S1, S4): the admission predicate when the `by` actor is a
+    /// refinement (`actor Admin = User where <pred>`), an ordinary expression over `identity` and
+    /// `claims`. The seam verifies the scheme (401), projects the identity (401) when the handler has
+    /// a binder or the predicate reads `identity`, then evaluates the predicate (403, fail-closed).
+    /// `None` for a plain Bearer actor. Every refinement carries one, so a refinement can never
+    /// reach the emitter as an unguarded seam: a predicate that was refused by the checker has no
+    /// emitted function, and a call to a function that is not there is refused (`403`).
     pub admission: Option<OpenAdmission>,
     /// #3821: the `iss`/`aud` the actor's tokens must carry, and the variable that can replace them.
     pub claims: BearerClaims,
@@ -358,28 +355,25 @@ pub fn admission_fn_name(actor: &str) -> String {
     format!("__admit_{actor}")
 }
 
-/// Whether a `Bearer` refinement's `where` is an open admission predicate (an ordinary expression
-/// over `identity` and `claims`) rather than a closed-catalogue predicate. A predicate that parses
-/// as the catalogue is the catalogue. One that names `hasClaim` or `claimEquals` but is not a
-/// well-formed catalogue predicate, or a closed descriptor of another base (`IsContext`, `Dmarc`:
-/// capitalised heads are never open-predicate names, ADR `predicate-case-rule`), stays
-/// `bynk.actor.refinement_predicate_unsupported`, not an unresolved-name error.
+/// Whether a `Bearer` or `Oidc` refinement's `where` is an open admission predicate (an ordinary
+/// expression over `identity` and `claims`). One that calls a retired catalogue name
+/// (`hasClaim`, `claimEquals`: `bynk.actor.claim_predicate_retired`), or a closed descriptor of
+/// another base (`IsContext`, `Dmarc`: capitalised heads are never open-predicate names, ADR
+/// `predicate-case-rule`; `bynk.actor.refinement_predicate_unsupported`), is not: it is an error, and
+/// is never type-checked or lowered as an admission.
 pub fn is_open_admission(predicate: &Expr) -> bool {
-    parse_claim_predicate(predicate).is_err() && !mentions_catalogue_call(predicate)
+    !crate::claim_retired::mentions_retired_call(predicate) && !mentions_descriptor_call(predicate)
 }
 
-fn mentions_catalogue_call(e: &Expr) -> bool {
+fn mentions_descriptor_call(e: &Expr) -> bool {
     if let ExprKind::Call { name, .. } = &e.kind
-        && matches!(
-            name.name.as_str(),
-            "hasClaim" | "claimEquals" | "IsContext" | "Dmarc"
-        )
+        && matches!(name.name.as_str(), "IsContext" | "Dmarc")
     {
         return true;
     }
     bynk_syntax::ast::expr_children(e)
         .into_iter()
-        .any(mentions_catalogue_call)
+        .any(mentions_descriptor_call)
 }
 
 /// Whether an open admission predicate mentions `identity`.
@@ -400,23 +394,19 @@ pub fn bearer_seam_for(
 ) -> Option<BearerSeam> {
     let by = handler.by_clause.as_ref()?;
     let named = actors.get(&by.primary().name)?;
-    // Follow a refinement to its base; carry the authorisation predicate. The
-    // checker guarantees a refinement's base is Bearer and its predicate parses.
-    let (base, authorization, admission) = match &named.refinement {
-        Some(r) if is_open_admission(&r.predicate) => (
+    // Follow a refinement to its base; carry its admission predicate. EVERY refinement is an
+    // admission here, including one the checker refused (a retired catalogue call): such a build
+    // stops before anything is emitted, and if it did not, the seam would call a predicate function
+    // that does not exist, which is refused. It never falls back to admitting on the token alone.
+    let (base, admission) = match &named.refinement {
+        Some(r) => (
             actors.get(&r.base.name)?,
-            None,
             Some(OpenAdmission {
                 actor: named.name.name.clone(),
                 reads_identity: admission_reads_identity(&r.predicate),
             }),
         ),
-        Some(r) => (
-            actors.get(&r.base.name)?,
-            parse_claim_predicate(&r.predicate).ok(),
-            None,
-        ),
-        None => (named, None, None),
+        None => (named, None),
     };
     if Scheme::from_name(base.auth.as_ref()?.name.as_str()) != Some(Scheme::Bearer) {
         return None;
@@ -429,7 +419,6 @@ pub fn bearer_seam_for(
         binder: by.binder.as_ref().map(|b| b.name.clone()),
         secret,
         identity_type: id.name.clone(),
-        authorization,
         admission,
         claims: BearerClaims::of(base),
     })
@@ -458,7 +447,6 @@ pub fn ws_principal_seam_for(
         binder,
         secret: String::new(),
         identity_type,
-        authorization: None,
         admission: None,
         claims: BearerClaims::default(),
     })
@@ -733,11 +721,8 @@ pub fn oidc_seam_for(handler: &Handler, actors: &HashMap<String, ActorDecl>) -> 
     let actor = actors.get(&by.primary().name)?;
     let binder = by.binder.as_ref().map(|b| b.name.clone());
     if let Some(r) = &actor.refinement {
-        // A refinement of an `Oidc` actor takes the open predicate only: the claim catalogue is
-        // `Bearer`'s (`bynk.actor.refinement_predicate_unsupported` over an `Oidc` base).
-        if !is_open_admission(&r.predicate) {
-            return None;
-        }
+        // Every refinement is an admission (see `bearer_seam_for`): a predicate the checker refused
+        // has no emitted function, and the seam refuses a call to it.
         let mut seam = oidc_seam_of(actors.get(&r.base.name)?, binder)?;
         seam.admission = Some(OpenAdmission {
             actor: actor.name.name.clone(),
