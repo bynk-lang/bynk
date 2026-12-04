@@ -599,7 +599,7 @@ the release dispatch reads. It runs on every push to `main` and on pull request 
 cron remains (CodeQL, Scorecard), the same check is the alert. The check is itself event-driven, so
 a silent scheduler cannot silence it; a repository with no events has nothing to protect.
 
-*A failing run is reported too (#4919).* The check above alerts when a scheduled workflow goes missing; a workflow The reporter reports its own failure too (`report-self-failure`, tag "Reporter failed (ci-health-runs)"), and a later clean run clears only that tag.
+*A failing run is reported too (#4919).* The check above alerts when a scheduled workflow goes missing; a workflow The reporter reports its own failure too (`report-self-failure`, a hidden tag in its note), and a later clean run clears only that tag.
 
 A failing post-merge suite is reported too (#4938). `ci.yml`'s `suite-alert` job reads the push run's `Suite record (full)` conclusion and reports it under `ci-suite-record`: a record that is not green (a failed, cancelled or abandoned leg all count) on a commit that is still the head of `main` alerts, naming the legs; a green record on the head clears an alert of its own tag; a superseded run (a newer push landed, which may be what cancelled its legs) says nothing, because the newer run reports for itself.
 that runs every day and fails every day (the typed-HTML fuzz target, #4914) is the other half. `ci-health-runs.yml`

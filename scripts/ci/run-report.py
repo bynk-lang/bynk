@@ -29,9 +29,14 @@ import re
 import sys
 import tomllib
 
-RUN_TAG = "Run failed (ci-health-runs)"
+# The hidden tags the clear check looks for in the sink's failing comment: an HTML comment, so the note a person
+# reads says what happened and not how it is found. (The visible forms are the earlier tags: a comment raised
+# before this still clears.)
+RUN_TAG = "<!-- ci-health-runs: run failed -->"
 SELF_GATE = "ci-health-runs"
-SELF_TAG = "Reporter failed (ci-health-runs)"
+SELF_TAG = "<!-- ci-health-runs: reporter failed -->"
+LEGACY_RUN_TAG = "Run failed (ci-health-runs)"
+LEGACY_SELF_TAG = "Reporter failed (ci-health-runs)"
 FAILING = {"failure", "timed_out", "startup_failure"}
 PATH_RE = re.compile(r"^\.github/workflows/[A-Za-z0-9._-]+\.ya?ml$")
 
@@ -79,18 +84,18 @@ def decide(env, root, reports):
     conclusion = env.get("RUN_CONCLUSION", "")
     url = f"https://github.com/{env['GH_REPO']}/actions/runs/{run_id}"
     if conclusion in FAILING:
-        return gate, "failing", url, f"{RUN_TAG}: the scheduled run of `{gate}` concluded {conclusion}; the run linked above says why."
+        return gate, "failing", url, f"The scheduled run of `{gate}` concluded {conclusion}; the run linked above says why. {RUN_TAG}"
     if conclusion == "success":
         state, body = reports.get(gate, (None, ""))
-        if state == "failing" and RUN_TAG in body:
-            return gate, "passing", url, f"{RUN_TAG}: the run of `{gate}` passed."
+        if state == "failing" and (RUN_TAG in body or LEGACY_RUN_TAG in body):
+            return gate, "passing", url, f"The run of `{gate}` passed."
     return None
 
 
 def self_failing(reports):
     """True when the sink shows THIS reporter failing with its own tag (the one a successful run clears)."""
     state, body = reports.get(SELF_GATE, (None, ""))
-    return state == "failing" and SELF_TAG in body
+    return state == "failing" and (SELF_TAG in body or LEGACY_SELF_TAG in body)
 
 
 def main():

@@ -167,7 +167,8 @@ fn a_failing_scheduled_run_alerts_and_a_later_pass_clears_it() {
     assert_eq!(out["state"], "failing");
     assert_eq!(out["url"], "https://github.com/o/r/actions/runs/555");
     assert!(
-        out["note"].contains("Run failed (ci-health-runs)"),
+        out["note"].contains("<!-- ci-health-runs: run failed -->")
+            && out["note"].starts_with("The scheduled run of `fuzz` concluded failure"),
         "{out:?}"
     );
     // The sink now shows the failure with this reporter's tag; the next pass clears it.
@@ -180,6 +181,28 @@ fn a_failing_scheduled_run_alerts_and_a_later_pass_clears_it() {
     let out = fx.run(&fuzz_run("success"));
     assert_eq!(out["gate"], "fuzz");
     assert_eq!(out["state"], "passing");
+}
+
+#[test]
+fn the_passing_note_does_not_carry_the_tag_and_an_earlier_visible_tag_still_clears() {
+    let fx = Fx::new("legacy", GATES);
+    // A failure raised before the tag moved into an HTML comment (its note opened with the visible tag).
+    let old = format!(
+        "{}\n**`fuzz` is failing**\n\nRun failed (ci-health-runs): the scheduled run of `fuzz` concluded failure; the run linked above says why.",
+        marker("fuzz", "failing")
+    );
+    fx.issue(&[(BOT, &old)]);
+    let out = fx.run(&fuzz_run("success"));
+    assert_eq!(out["state"], "passing");
+    // What a person reads on the recovered gate: no tag, nothing about how it is found.
+    assert_eq!(out["note"], "The run of `fuzz` passed.");
+    // A comment of the new form clears too (the cycle test covers it with the note as written).
+    let new = format!(
+        "{}\n**`fuzz` is failing**\n\nit failed <!-- ci-health-runs: run failed -->",
+        marker("fuzz", "failing")
+    );
+    fx.issue(&[(BOT, &new)]);
+    assert_eq!(fx.run(&fuzz_run("success"))["state"], "passing");
 }
 
 #[test]
@@ -213,7 +236,10 @@ fn a_failure_this_reporter_did_not_raise_is_never_cleared() {
         assert_eq!(fx.run(&fuzz_run("success"))["gate"], "", "{note}");
     }
     // And a forged marker by anyone but the sink is ignored.
-    let body = format!("{}\nRun failed (ci-health-runs)", marker("fuzz", "failing"));
+    let body = format!(
+        "{}\n<!-- ci-health-runs: run failed -->",
+        marker("fuzz", "failing")
+    );
     fx.issue(&[("mallory", &body)]);
     assert_eq!(fx.run(&fuzz_run("success"))["gate"], "");
 }
@@ -357,7 +383,7 @@ fn the_reporter_reports_its_own_failure_and_recovery_with_its_own_tag() {
         "{failure}"
     );
     assert!(failure.contains("gate: ci-health-runs") && failure.contains("state: failing"));
-    assert!(failure.contains("Reporter failed (ci-health-runs)"));
+    assert!(failure.contains("<!-- ci-health-runs: reporter failed -->"));
     let recovered = t
         .split("\n  report-self-recovered:\n")
         .nth(1)
@@ -375,7 +401,7 @@ fn the_reporter_reports_its_own_failure_and_recovery_with_its_own_tag() {
 fn only_the_reporters_own_failure_is_cleared_by_a_clean_run() {
     let fx = Fx::new("self-clear", GATES);
     let own = format!(
-        "{}\n**`ci-health-runs` is failing**\n\nReporter failed (ci-health-runs): decide failed",
+        "{}\n**`ci-health-runs` is failing**\n\ndecide failed <!-- ci-health-runs: reporter failed -->",
         marker("ci-health-runs", "failing")
     );
     fx.issue(&[(BOT, &own)]);
