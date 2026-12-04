@@ -662,13 +662,26 @@ jobs:
             cat "$RUNNER_TEMP/generated.md"
           } | node scripts/ci/release-notes-mentions.mjs > "$RUNNER_TEMP/release-body.md"
           cat "$RUNNER_TEMP/release-body.md"
+      # The installers attached to a release install THAT release (#5024): the copies uploaded here
+      # carry this tag as their default, so `releases/download/vX/install.sh | sh` installs vX and
+      # `releases/latest/download/install.sh` (the latest release's own copy) the latest. The repo's
+      # scripts/install.* keep `latest`. The stamp script refuses a missing marker or a tag that is not a
+      # release tag, which stops the release before it is published; the tag crosses into the shell
+      # through the environment only.
+      - name: Stamp the installers with this release's tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir "$RUNNER_TEMP/installers"
+          sh scripts/ci/stamp-install.sh "$TAG" scripts/install.sh "$RUNNER_TEMP/installers/install.sh"
+          sh scripts/ci/stamp-install.sh "$TAG" scripts/install.ps1 "$RUNNER_TEMP/installers/install.ps1"
       - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
         with:
           files: |
             dist/*/*
             dist/SHA256SUMS
-            scripts/install.sh
-            scripts/install.ps1
+            ${{ runner.temp }}/installers/install.sh
+            ${{ runner.temp }}/installers/install.ps1
           body_path: ${{ runner.temp }}/release-body.md
           fail_on_unmatched_files: true
 
