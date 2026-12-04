@@ -206,6 +206,7 @@ pub(crate) fn record_pushed_contracts(
     lock.record_script(environment, worker, script);
     if let Ok(m) = &manifest {
         lock.record_expects(environment, worker, m.expects.clone());
+        lock.record_contract_owners(environment, worker, m.provides_owners.clone());
         lock.record_shapes(m.provides_shapes.clone(), m.expects_shapes.clone());
     }
     lock.record_foreign(

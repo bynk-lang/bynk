@@ -155,6 +155,10 @@ pub(crate) struct LedgerWorker {
     /// #2485: the structure behind each hash in `contracts`, by service.
     #[serde(default)]
     shapes: BTreeMap<String, String>,
+    /// #5025: for a group's Worker, the member that provides each service in `contracts`. Absent
+    /// for a Worker of one context and for a ledger written before the field.
+    #[serde(default)]
+    contract_owners: BTreeMap<String, String>,
 }
 
 /// Read `bynk.deploy.lock` for the project, read-only.
@@ -426,14 +430,21 @@ fn worker_rows(
         // #5022: a service in a declaration, or a file, that does not parse is not known to be
         // removed: by the declaration recovery skipped in any member, or, for a member whose unit
         // header does not parse, the files that could be the Worker's.
-        let hidden = members
-            .iter()
-            .find_map(|(context, _)| diff.unparsed.hides(&format!("{context}.{service}")))
-            .or_else(|| diff.unparsed_workers.get(key).cloned());
-        // A Worker of one context says which; a group's record does not (#5025).
-        let context = match members {
-            [(only, _)] => only.as_str(),
-            _ => key,
+        let owner = worker.contract_owners.get(service);
+        let hidden = match owner {
+            // The ledger says whose it was: only that context's own parse failure can hide it.
+            Some(owner) => diff.unparsed.hides(&format!("{owner}.{service}")),
+            None => members
+                .iter()
+                .find_map(|(context, _)| diff.unparsed.hides(&format!("{context}.{service}"))),
+        }
+        .or_else(|| diff.unparsed_workers.get(key).cloned());
+        // A Worker of one context says which; a group's record says it only from #5025 on, and
+        // otherwise the row names the Worker.
+        let context = match (owner, members) {
+            (Some(owner), _) => owner.as_str(),
+            (None, [(only, _)]) => only.as_str(),
+            (None, _) => key,
         };
         rows.push(gone_row(environment, context, service, l, hidden, file_loc));
     }
@@ -717,6 +728,43 @@ price = "bbbb"
                 ("shop.billing", "refund", "added"),
             ]
         );
+    }
+
+    /// #5025: a ledger that records which member provided each service attributes the removal to it,
+    /// and a service another member still provides is not removed at all.
+    #[test]
+    fn a_removal_in_a_worker_group_is_attributed_when_the_ledger_records_the_owner() {
+        let owned = r#"
+version = 1
+[environments.default.workers.core]
+deployed = true
+[environments.default.workers.core.contracts]
+charge = "aaaa"
+price = "bbbb"
+[environments.default.workers.core.contract_owners]
+charge = "shop.billing"
+price = "shop.pricing"
+"#;
+        let diff = group_diff(&[
+            ("shop.billing", &[("charge", "aaaa")]),
+            ("shop.pricing", &[]),
+        ]);
+        let m = model(&diff, owned);
+        assert_eq!(m.services.len(), 1, "{:?}", m.services);
+        assert_eq!(
+            (
+                m.services[0].context.as_str(),
+                m.services[0].service.as_str(),
+                m.services[0].status
+            ),
+            ("shop.pricing", "price", "removed")
+        );
+        // No change: no rows, owners or not.
+        let diff = group_diff(&[
+            ("shop.billing", &[("charge", "aaaa")]),
+            ("shop.pricing", &[("price", "bbbb")]),
+        ]);
+        assert!(model(&diff, owned).services.is_empty());
     }
 
     /// #5021, #5022: the editor contract's `lspWire` section records the closed sets of strings the

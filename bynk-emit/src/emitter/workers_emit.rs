@@ -764,6 +764,7 @@ impl WorkersEmit<'_> {
             provides_shapes: bynk_check::contract_compat::own_contract_shapes(table, own_types),
             expects_shapes,
             accepts: accepted.hashes.clone(),
+            provides_owner: std::collections::BTreeMap::new(),
         };
         // A group's members share one Worker and so one manifest, merged by
         // `finish_worker` (#3562).
