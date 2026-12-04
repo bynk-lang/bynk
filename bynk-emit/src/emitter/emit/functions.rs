@@ -1017,10 +1017,8 @@ mod refused_admission_tests {
             let admin = c
                 .items
                 .iter()
-                .find_map(|i| match i {
-                    CommonsItem::Actor(a) if a.name.name == "Admin" => Some(a),
-                    _ => None,
-                })
+                .filter_map(CommonsItem::as_actor)
+                .find(|a| a.name.name == "Admin")
                 .expect("the refinement");
             assert!(
                 !bynk_check::actors::is_open_admission(
