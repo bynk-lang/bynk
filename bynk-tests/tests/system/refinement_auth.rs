@@ -1,5 +1,5 @@
 //! v0.53: behavioral 401/403/allow trichotomy test for a refinement actor
-//! (`actor Admin = User where hasClaim("admin")`).
+//! (`actor Admin = User where claims.getBool("admin") == Some(true)`).
 //!
 //! The standing guard for the emitted authorisation seam (parallel to
 //! `bearer_auth.rs`): a Node driver signs JWTs and drives the emitted compose
@@ -78,7 +78,7 @@ const SOURCE: &str = r#"context api
 type UserId = String where NonEmpty
 
 actor User { auth = Bearer(secret = "AUTH_JWT_SECRET"), identity = UserId }
-actor Admin = User where hasClaim("admin")
+actor Admin = User where claims.getBool("admin") == Some(true)
 
 service api from http {
   on GET("/admin") () -> Effect[HttpResult[UserId]] by a: Admin {

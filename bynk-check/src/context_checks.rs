@@ -3448,8 +3448,8 @@ fn check_refinement_actor(
                         ),
                     )
                     .with_note(
-                        "the context is the only thing a `Caller` or `Producer` carries; claims such as \
-                         `hasClaim` belong to a `Bearer` actor",
+                        "the context is the only thing a `Caller` or `Producer` carries; the claims of a token \
+                         belong to a `Bearer` or `Oidc` actor, read there as `claims.get(\"role\")`",
                     ),
                 );
         }
@@ -3482,46 +3482,30 @@ fn check_refinement_actor(
                 ),
             );
         }
-        // The envelope-refinement track (S1): an ordinary expression over `identity` and `claims`
-        // is an open admission predicate, type-checked by `check_admission_predicates`; only a
-        // malformed catalogue predicate is still this error.
-        // S2: the closed claim catalogue over a `Bearer` actor still compiles, deprecated.
-        if base_scheme == Some(Scheme::Bearer)
-            && actors::parse_claim_predicate(&r.predicate).is_ok()
-        {
-            errors.push(crate::claim_deprecation::claim_predicate_deprecated(
-                &actor.name.name,
-                &r.predicate,
-            ));
-        }
-        if base_scheme == Some(Scheme::Oidc) && !actors::is_open_admission(&r.predicate) {
-            // The claim catalogue is `Bearer`'s and is being retired: an `Oidc` refinement takes an
-            // ordinary expression over `identity` and `claims` only.
-            errors.push(
-                CompileError::new(
-                    "bynk.actor.refinement_predicate_unsupported",
-                    r.predicate.span,
-                    "a refinement of an `Oidc` actor takes an ordinary expression over `identity` and `claims`, not the closed claim catalogue",
-                )
-                .with_note(
-                    "write `claims.get(\"role\") == Some(\"admin\")` in place of `claimEquals(\"role\", \"admin\")`; the claim catalogue is deprecated",
-                ),
-            );
-        } else if !actors::is_open_admission(&r.predicate)
-            && let Err(span) = actors::parse_claim_predicate(&r.predicate)
-        {
-            errors.push(
+        // The envelope-refinement track (S1, S4): an ordinary expression over `identity` and `claims`
+        // is an open admission predicate, type-checked by `check_admission_predicates`. A call to a
+        // retired catalogue name is `claim_predicate_retired`, with the
+        // exact fix where there is one; a closed descriptor of another base (`IsContext`, `Dmarc`) is
+        // `refinement_predicate_unsupported`. Neither is lowered, so nothing is emitted for it.
+        if base_carries_claims {
+            if crate::claim_retired::mentions_retired_call(&r.predicate) {
+                errors.push(crate::claim_retired::claim_predicate_retired(
+                    &actor.name.name,
+                    &r.predicate,
+                ));
+            } else if !actors::is_open_admission(&r.predicate) {
+                errors.push(
                     CompileError::new(
                         "bynk.actor.refinement_predicate_unsupported",
-                        span,
-                        "a refinement predicate must be `hasClaim(\"…\")` or `claimEquals(\"…\", \"…\")`, composed with `&&`, `||`, `!`",
+                        r.predicate.span,
+                        "a refinement of a `Bearer` or `Oidc` actor takes an ordinary expression over `identity` and `claims`, not a closed descriptor of another base",
                     )
                     .with_note(
-                        "claims are untyped JSON, so the predicate vocabulary is a closed set this \
-                         slice; a general typed-claims surface is a later slice (`IsContext(…)` \
-                         belongs to a refinement over `Caller`)",
+                        "`IsContext(…)` belongs to a refinement over `Caller` or `Producer`, and `Dmarc(…)` to one over `Sender`; \
+                         here, write the condition on the token, such as `claims.get(\"role\") == Some(\"admin\")`",
                     ),
                 );
+            }
         }
     }
 }

@@ -11,7 +11,7 @@
 //! sets. Foundations admits only the two zero-crypto schemes (`None`,
 //! `Internal`); `Bearer`/`Signature` are reserved-and-rejected.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 use bynk_syntax::ast::{
     BinOp, ByClause, Expr, ExprKind, Handler, HandlerKind, ServiceProtocol, TypeRef, UnaryOp,
@@ -213,16 +213,13 @@ pub struct BearerSeam {
     pub binder: Option<String>,
     pub secret: String,
     pub identity_type: String,
-    /// v0.53: the authorisation invariant when the `by` actor is a refinement
-    /// (`actor Admin = User where <pred>`). The seam verifies the scheme (401),
-    /// then checks this predicate against the verified claims (403 fail-closed),
-    /// then mints the (base) identity. `None` for a plain Bearer actor.
-    pub authorization: Option<ClaimPredicate>,
-    /// The envelope-refinement track (S1): the open admission predicate when the `by` actor is a
-    /// refinement whose `where` is an ordinary expression over `identity` and `claims` rather than
-    /// the closed catalogue. The seam verifies the scheme (401), projects the identity (401) when
-    /// the handler has a binder or the predicate reads `identity`, then evaluates the predicate
-    /// (403, fail-closed). `None` for a plain Bearer actor and for a catalogue refinement.
+    /// The envelope-refinement track (S1, S4): the admission predicate when the `by` actor is a
+    /// refinement (`actor Admin = User where <pred>`), an ordinary expression over `identity` and
+    /// `claims`. The seam verifies the scheme (401), projects the identity (401) when the handler has
+    /// a binder or the predicate reads `identity`, then evaluates the predicate (403, fail-closed).
+    /// `None` for a plain Bearer actor. Every refinement carries one, so a refinement can never
+    /// reach the emitter as an unguarded seam: a predicate that was refused by the checker has no
+    /// emitted function, and a call to a function that is not there is refused (`403`).
     pub admission: Option<OpenAdmission>,
     /// #3821: the `iss`/`aud` the actor's tokens must carry, and the variable that can replace them.
     pub claims: BearerClaims,
@@ -358,28 +355,25 @@ pub fn admission_fn_name(actor: &str) -> String {
     format!("__admit_{actor}")
 }
 
-/// Whether a `Bearer` refinement's `where` is an open admission predicate (an ordinary expression
-/// over `identity` and `claims`) rather than a closed-catalogue predicate. A predicate that parses
-/// as the catalogue is the catalogue. One that names `hasClaim` or `claimEquals` but is not a
-/// well-formed catalogue predicate, or a closed descriptor of another base (`IsContext`, `Dmarc`:
-/// capitalised heads are never open-predicate names, ADR `predicate-case-rule`), stays
-/// `bynk.actor.refinement_predicate_unsupported`, not an unresolved-name error.
+/// Whether a `Bearer` or `Oidc` refinement's `where` is an open admission predicate (an ordinary
+/// expression over `identity` and `claims`). One that calls a retired catalogue name
+/// (`bynk.actor.claim_predicate_retired`), or a closed descriptor of
+/// another base (`IsContext`, `Dmarc`: capitalised heads are never open-predicate names, ADR
+/// `predicate-case-rule`; `bynk.actor.refinement_predicate_unsupported`), is not: it is an error, and
+/// is never type-checked or lowered as an admission.
 pub fn is_open_admission(predicate: &Expr) -> bool {
-    parse_claim_predicate(predicate).is_err() && !mentions_catalogue_call(predicate)
+    !crate::claim_retired::mentions_retired_call(predicate) && !mentions_descriptor_call(predicate)
 }
 
-fn mentions_catalogue_call(e: &Expr) -> bool {
+fn mentions_descriptor_call(e: &Expr) -> bool {
     if let ExprKind::Call { name, .. } = &e.kind
-        && matches!(
-            name.name.as_str(),
-            "hasClaim" | "claimEquals" | "IsContext" | "Dmarc"
-        )
+        && matches!(name.name.as_str(), "IsContext" | "Dmarc")
     {
         return true;
     }
     bynk_syntax::ast::expr_children(e)
         .into_iter()
-        .any(mentions_catalogue_call)
+        .any(mentions_descriptor_call)
 }
 
 /// Whether an open admission predicate mentions `identity`.
@@ -400,23 +394,19 @@ pub fn bearer_seam_for(
 ) -> Option<BearerSeam> {
     let by = handler.by_clause.as_ref()?;
     let named = actors.get(&by.primary().name)?;
-    // Follow a refinement to its base; carry the authorisation predicate. The
-    // checker guarantees a refinement's base is Bearer and its predicate parses.
-    let (base, authorization, admission) = match &named.refinement {
-        Some(r) if is_open_admission(&r.predicate) => (
+    // Follow a refinement to its base; carry its admission predicate. EVERY refinement is an
+    // admission here, including one the checker refused (a retired catalogue call): such a build
+    // stops before anything is emitted, and if it did not, the seam would call a predicate function
+    // that does not exist, which is refused. It never falls back to admitting on the token alone.
+    let (base, admission) = match &named.refinement {
+        Some(r) => (
             actors.get(&r.base.name)?,
-            None,
             Some(OpenAdmission {
                 actor: named.name.name.clone(),
                 reads_identity: admission_reads_identity(&r.predicate),
             }),
         ),
-        Some(r) => (
-            actors.get(&r.base.name)?,
-            parse_claim_predicate(&r.predicate).ok(),
-            None,
-        ),
-        None => (named, None, None),
+        None => (named, None),
     };
     if Scheme::from_name(base.auth.as_ref()?.name.as_str()) != Some(Scheme::Bearer) {
         return None;
@@ -429,7 +419,6 @@ pub fn bearer_seam_for(
         binder: by.binder.as_ref().map(|b| b.name.clone()),
         secret,
         identity_type: id.name.clone(),
-        authorization,
         admission,
         claims: BearerClaims::of(base),
     })
@@ -458,7 +447,6 @@ pub fn ws_principal_seam_for(
         binder,
         secret: String::new(),
         identity_type,
-        authorization: None,
         admission: None,
         claims: BearerClaims::default(),
     })
@@ -733,11 +721,8 @@ pub fn oidc_seam_for(handler: &Handler, actors: &HashMap<String, ActorDecl>) -> 
     let actor = actors.get(&by.primary().name)?;
     let binder = by.binder.as_ref().map(|b| b.name.clone());
     if let Some(r) = &actor.refinement {
-        // A refinement of an `Oidc` actor takes the open predicate only: the claim catalogue is
-        // `Bearer`'s (`bynk.actor.refinement_predicate_unsupported` over an `Oidc` base).
-        if !is_open_admission(&r.predicate) {
-            return None;
-        }
+        // Every refinement is an admission (see `bearer_seam_for`): a predicate the checker refused
+        // has no emitted function, and the seam refuses a call to it.
         let mut seam = oidc_seam_of(actors.get(&r.base.name)?, binder)?;
         seam.admission = Some(OpenAdmission {
             actor: actor.name.name.clone(),
@@ -1537,64 +1522,6 @@ pub fn scheme_admissible(protocol: &ServiceProtocol, scheme: Scheme) -> bool {
     }
 }
 
-/// v0.53: the closed claim-predicate vocabulary for a refinement actor's `where`
-/// clause (`actor Admin = User where hasClaim("admin")`). Claims are untyped
-/// JSON, so the predicate is a closed set — `hasClaim`/`claimEquals` composed
-/// with `&&`/`||`/`!` — checked against the *verified* JWT claims at the
-/// boundary. A general typed-claims expression surface is a later slice.
-#[derive(Debug, Clone)]
-pub enum ClaimPredicate {
-    /// `hasClaim("name")` — the claim is present and truthy.
-    HasClaim(String),
-    /// `claimEquals("name", "value")` — the claim string-equals `value`.
-    ClaimEquals(String, String),
-    And(Box<ClaimPredicate>, Box<ClaimPredicate>),
-    Or(Box<ClaimPredicate>, Box<ClaimPredicate>),
-    Not(Box<ClaimPredicate>),
-}
-
-fn claim_str_lit(e: &Expr) -> Option<String> {
-    match &e.kind {
-        ExprKind::StrLit(s) => Some(s.clone()),
-        _ => None,
-    }
-}
-
-/// Recognise the closed claim-predicate vocabulary in a refinement `where`
-/// expression. `Err(span)` points at the first sub-expression outside the set
-/// (for `bynk.actor.refinement_predicate_unsupported`).
-pub fn parse_claim_predicate(e: &Expr) -> Result<ClaimPredicate, Span> {
-    match &e.kind {
-        ExprKind::Paren(inner) => parse_claim_predicate(inner),
-        ExprKind::BinOp(BinOp::And, l, r) => Ok(ClaimPredicate::And(
-            Box::new(parse_claim_predicate(l)?),
-            Box::new(parse_claim_predicate(r)?),
-        )),
-        ExprKind::BinOp(BinOp::Or, l, r) => Ok(ClaimPredicate::Or(
-            Box::new(parse_claim_predicate(l)?),
-            Box::new(parse_claim_predicate(r)?),
-        )),
-        ExprKind::UnaryOp(UnaryOp::Not, inner) => {
-            Ok(ClaimPredicate::Not(Box::new(parse_claim_predicate(inner)?)))
-        }
-        ExprKind::Call {
-            name,
-            type_args,
-            args,
-            ..
-        } if type_args.is_empty() => match (name.name.as_str(), args.as_slice()) {
-            ("hasClaim", [a]) => claim_str_lit(a).map(ClaimPredicate::HasClaim).ok_or(a.span),
-            ("claimEquals", [a, b]) => match (claim_str_lit(a), claim_str_lit(b)) {
-                (Some(n), Some(v)) => Ok(ClaimPredicate::ClaimEquals(n, v)),
-                (None, _) => Err(a.span),
-                (_, None) => Err(b.span),
-            },
-            _ => Err(name.span),
-        },
-        _ => Err(e.span),
-    }
-}
-
 /// #3890: the closed predicate vocabulary for a refinement over `Caller`
 /// (`actor Admin = Caller where IsContext(shop.admin)`). `IsContext` is a
 /// fixed, compiler-known check (capitalised, as `Matches` and `NonEmpty` are),
@@ -1796,272 +1723,15 @@ pub fn producer_refinement(
     parse_caller_predicate(&r.predicate).ok()
 }
 
-fn js_str_escape(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"")
-}
-
-/// #2019: what a witness claim set requires of one claim. Each need is the
-/// exact set of claim values that meets it, so two needs merge exactly when
-/// their sets intersect. The excluded strings carried by `Truthy`, `Falsy`
-/// and `NotEquals` come from negated `claimEquals`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum ClaimNeed {
-    /// String-equal to the value (`claimEquals`).
-    Equals(String),
-    /// Present and truthy (`hasClaim`), and none of these strings.
-    Truthy(BTreeSet<String>),
-    /// Absent or falsy (`!hasClaim`), and none of these strings.
-    Falsy(BTreeSet<String>),
-    /// Anything but these strings (`!claimEquals`), absent included.
-    NotEquals(BTreeSet<String>),
-}
-
-type ClaimSet = std::collections::BTreeMap<String, ClaimNeed>;
-
-/// The intersection of two needs on one claim, or `None` when it is empty.
-fn merge_need(a: &ClaimNeed, b: &ClaimNeed) -> Option<ClaimNeed> {
-    use ClaimNeed::*;
-    let union = |x: &BTreeSet<String>, y: &BTreeSet<String>| x.union(y).cloned().collect();
-    Some(match (a, b) {
-        (Equals(x), Equals(y)) => (x == y).then(|| Equals(x.clone()))?,
-        // A non-empty string is truthy; the empty string is falsy.
-        (Equals(v), Truthy(not)) | (Truthy(not), Equals(v)) => {
-            (!v.is_empty() && !not.contains(v)).then(|| Equals(v.clone()))?
-        }
-        (Equals(v), Falsy(not)) | (Falsy(not), Equals(v)) => {
-            (v.is_empty() && !not.contains(v)).then(|| Equals(v.clone()))?
-        }
-        (Equals(v), NotEquals(not)) | (NotEquals(not), Equals(v)) => {
-            (!not.contains(v)).then(|| Equals(v.clone()))?
-        }
-        (Truthy(_), Falsy(_)) | (Falsy(_), Truthy(_)) => return None,
-        (Truthy(x), Truthy(y) | NotEquals(y)) | (NotEquals(y), Truthy(x)) => Truthy(union(x, y)),
-        (Falsy(x), Falsy(y) | NotEquals(y)) | (NotEquals(y), Falsy(x)) => Falsy(union(x, y)),
-        (NotEquals(x), NotEquals(y)) => NotEquals(union(x, y)),
-    })
-}
-
-/// Merge two claim sets, or `None` when they contradict.
-fn merge_claims(a: &ClaimSet, b: &ClaimSet) -> Option<ClaimSet> {
-    let mut out = a.clone();
-    for (name, need) in b {
-        let merged = match out.get(name) {
-            None => need.clone(),
-            Some(have) => merge_need(have, need)?,
-        };
-        out.insert(name.clone(), merged);
-    }
-    Some(out)
-}
-
-/// Every claim set satisfying `pred` (when `want` is true) or falsifying it,
-/// one per way the `||`/`&&` alternatives can be met. The closed predicate
-/// vocabulary keeps this small.
-fn claim_witnesses(pred: &ClaimPredicate, want: bool) -> Vec<ClaimSet> {
-    let one = |name: &str, need: ClaimNeed| vec![ClaimSet::from([(name.to_string(), need)])];
-    let both = |l: Vec<ClaimSet>, r: Vec<ClaimSet>| {
-        l.iter()
-            .flat_map(|a| r.iter().filter_map(move |b| merge_claims(a, b)))
-            .collect()
-    };
-    let either = |mut l: Vec<ClaimSet>, r: Vec<ClaimSet>| {
-        l.extend(r);
-        l
-    };
-    match (pred, want) {
-        (ClaimPredicate::HasClaim(n), true) => one(n, ClaimNeed::Truthy(BTreeSet::new())),
-        (ClaimPredicate::ClaimEquals(n, v), true) => one(n, ClaimNeed::Equals(v.clone())),
-        (ClaimPredicate::HasClaim(n), false) => one(n, ClaimNeed::Falsy(BTreeSet::new())),
-        (ClaimPredicate::ClaimEquals(n, v), false) => {
-            one(n, ClaimNeed::NotEquals(BTreeSet::from([v.clone()])))
-        }
-        (ClaimPredicate::And(l, r), true) | (ClaimPredicate::Or(l, r), false) => {
-            both(claim_witnesses(l, want), claim_witnesses(r, want))
-        }
-        (ClaimPredicate::Or(l, r), true) | (ClaimPredicate::And(l, r), false) => {
-            either(claim_witnesses(l, want), claim_witnesses(r, want))
-        }
-        (ClaimPredicate::Not(inner), _) => claim_witnesses(inner, !want),
-    }
-}
-
-/// #2019: a JavaScript object literal of JWT claims that satisfies a
-/// refinement actor's predicate, for the `system`-tier test driver to sign
-/// next to `sub` when a case acts as that refinement (`by Admin("root")`):
-/// `hasClaim("admin")` → `{ "admin": true }`, `claimEquals("role", "ops")` →
-/// `{ "role": "ops" }`. The Worker's seam then checks the predicate against
-/// the verified claims exactly as it would a real token's. A `Truthy` need
-/// signs `true`: a boolean is never `===` a string, so it also lies outside
-/// every excluded value. An absent claim meets `Falsy` and `NotEquals`, so
-/// those sign nothing. The search is exact over the closed vocabulary, so
-/// `None` means no claim set satisfies the predicate
-/// (`hasClaim("a") && !hasClaim("a")`).
-pub fn claim_witness_js(pred: &ClaimPredicate) -> Option<String> {
-    let entries = claim_witness(pred)?
-        .into_iter()
-        .map(|(name, value)| {
-            let value = match value {
-                WitnessValue::True => "true".to_string(),
-                WitnessValue::Str(v) => format!("\"{}\"", js_str_escape(&v)),
-                WitnessValue::StrList(xs) => format!(
-                    "[{}]",
-                    xs.iter()
-                        .map(|x| format!("\"{}\"", js_str_escape(x)))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ),
-            };
-            format!("\"{}\": {value}", js_str_escape(&name))
-        })
-        .collect::<Vec<_>>();
-    Some(if entries.is_empty() {
-        "{}".to_string()
-    } else {
-        format!("{{ {} }}", entries.join(", "))
-    })
-}
-
-/// The value a witness claim is signed with.
+/// The value a witness claim is signed with (`claim_witness::refinement_witness`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WitnessValue {
-    /// The JSON boolean `true` (`hasClaim`).
+    /// The JSON boolean `true` (a `getBool` or `has` test).
     True,
-    /// A JSON string (`claimEquals`).
+    /// A JSON string (a `get` test).
     Str(String),
     /// A JSON array of strings (a `getList` test); empty or not as the predicate needs.
     StrList(Vec<String>),
-}
-
-/// The claims, by name, that satisfy `pred` — the data behind
-/// [`claim_witness_js`], shared with `bynk token` so a hand-minted token
-/// carries exactly the claims the `system` harness signs. `None` when no
-/// claim set satisfies the predicate.
-pub fn claim_witness(pred: &ClaimPredicate) -> Option<Vec<(String, WitnessValue)>> {
-    let set = claim_witnesses(pred, true).into_iter().next()?;
-    Some(
-        set.into_iter()
-            .filter_map(|(name, need)| {
-                let value = match need {
-                    ClaimNeed::Truthy(_) => WitnessValue::True,
-                    ClaimNeed::Equals(v) => WitnessValue::Str(v),
-                    ClaimNeed::Falsy(_) | ClaimNeed::NotEquals(_) => return None,
-                };
-                Some((name, value))
-            })
-            .collect(),
-    )
-}
-
-#[cfg(test)]
-mod claim_witness_tests {
-    use super::{ClaimPredicate as P, claim_witness_js};
-
-    fn has(n: &str) -> Box<P> {
-        Box::new(P::HasClaim(n.to_string()))
-    }
-    fn eq(n: &str, v: &str) -> Box<P> {
-        Box::new(P::ClaimEquals(n.to_string(), v.to_string()))
-    }
-
-    #[test]
-    fn a_single_claim_is_signed() {
-        assert_eq!(
-            claim_witness_js(&has("admin")).as_deref(),
-            Some("{ \"admin\": true }")
-        );
-        assert_eq!(
-            claim_witness_js(&eq("role", "ops")).as_deref(),
-            Some("{ \"role\": \"ops\" }")
-        );
-    }
-
-    #[test]
-    fn a_conjunction_signs_both_and_a_disjunction_its_first_arm() {
-        assert_eq!(
-            claim_witness_js(&P::And(has("a"), eq("role", "ops"))).as_deref(),
-            Some("{ \"a\": true, \"role\": \"ops\" }")
-        );
-        assert_eq!(
-            claim_witness_js(&P::Or(has("a"), has("b"))).as_deref(),
-            Some("{ \"a\": true }")
-        );
-    }
-
-    #[test]
-    fn a_negation_leaves_the_claim_out_and_steers_the_disjunction() {
-        assert_eq!(
-            claim_witness_js(&P::Not(has("banned"))).as_deref(),
-            Some("{}")
-        );
-        // `(a || b) && !a` is met only by `b`.
-        assert_eq!(
-            claim_witness_js(&P::And(
-                Box::new(P::Or(has("a"), has("b"))),
-                Box::new(P::Not(has("a")))
-            ))
-            .as_deref(),
-            Some("{ \"b\": true }")
-        );
-        // `!(a && b)` is met by leaving `a` out.
-        assert_eq!(
-            claim_witness_js(&P::Not(Box::new(P::And(has("a"), has("b"))))).as_deref(),
-            Some("{}")
-        );
-    }
-
-    #[test]
-    fn a_negated_equality_excludes_one_value_only() {
-        let not = |p: Box<P>| Box::new(P::Not(p));
-        // `hasClaim("role") && !claimEquals("role", "banned")`: any truthy
-        // non-"banned" value; `true` is never `===` a string.
-        assert_eq!(
-            claim_witness_js(&P::And(has("role"), not(eq("role", "banned")))).as_deref(),
-            Some("{ \"role\": true }")
-        );
-        // `claimEquals("role", "ops") && !claimEquals("role", "admin")`.
-        assert_eq!(
-            claim_witness_js(&P::And(eq("role", "ops"), not(eq("role", "admin")))).as_deref(),
-            Some("{ \"role\": \"ops\" }")
-        );
-        // `!claimEquals("role", "banned")` alone: leave the claim out.
-        assert_eq!(
-            claim_witness_js(&P::Not(eq("role", "banned"))).as_deref(),
-            Some("{}")
-        );
-        // `!claimEquals("r", "x") && !hasClaim("r")`: absent meets both.
-        assert_eq!(
-            claim_witness_js(&P::And(not(eq("r", "x")), not(has("r")))).as_deref(),
-            Some("{}")
-        );
-    }
-
-    #[test]
-    fn an_excluded_value_still_contradicts_its_own_equality() {
-        let not = |p: Box<P>| Box::new(P::Not(p));
-        // `hasClaim("r") && !claimEquals("r", "x") && claimEquals("r", "x")`.
-        assert_eq!(
-            claim_witness_js(&P::And(
-                Box::new(P::And(has("r"), not(eq("r", "x")))),
-                eq("r", "x")
-            )),
-            None
-        );
-        // An empty string is falsy, so it cannot meet `hasClaim`.
-        assert_eq!(claim_witness_js(&P::And(has("r"), eq("r", ""))), None);
-        assert_eq!(
-            claim_witness_js(&P::And(not(has("r")), eq("r", ""))).as_deref(),
-            Some("{ \"r\": \"\" }")
-        );
-    }
-
-    #[test]
-    fn a_contradiction_has_no_witness() {
-        assert_eq!(
-            claim_witness_js(&P::And(has("a"), Box::new(P::Not(has("a"))))),
-            None
-        );
-        assert_eq!(claim_witness_js(&P::And(eq("r", "x"), eq("r", "y"))), None);
-    }
 }
 
 // ---- call-site principals (1A.33) --------------------------------------------

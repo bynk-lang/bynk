@@ -5,7 +5,7 @@ type RoomKey = String where Matches("^[a-z]+$")
 type Frame = { text: String }
 
 actor Member { auth = Bearer(secret = "ROOM_SECRET"), identity = UserId }
-actor Admin = Member where hasClaim("admin")
+actor Admin = Member where claims.getBool("admin") == Some(true)
 
 // #3901: a refinement actor needs the claims its predicate checks, which a `system` case does not present yet: it
 // fails the case at `open` with a message saying so, never a token the Worker answers `403` for the missing claim.

@@ -177,8 +177,8 @@ async function test_a_staff_member_is_answered_by_the_Worker() {
     __bynkHarness = undefined;
     __bynkClockNow = 0;
     const deps = __makeHarness();
-    const r = await __sysdrive_api_http_GET_staff(undefined, ("bo" as any), { "role": true });
-    if (!(__bynkEq(r, HttpResult.Ok("bo")))) { throw __bynkExpectFailure("tests/system.bynk:19:10", 705, 718, "expect r == Ok(\"bo\")\n  expected: r == Ok(\"bo\")\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow((HttpResult.Ok("bo")))); }
+    const r = await __sysdrive_api_http_GET_staff(undefined, ("bo" as any), { "role": "w" });
+    if (!(__bynkEq(r, HttpResult.Ok("bo")))) { throw __bynkExpectFailure("tests/system.bynk:19:10", 703, 716, "expect r == Ok(\"bo\")\n  expected: r == Ok(\"bo\")\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow((HttpResult.Ok("bo")))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -194,7 +194,7 @@ async function test_a_plain_user_is_forbidden_by_the_Worker() {
     __bynkClockNow = 0;
     const deps = __makeHarness();
     const r = await __sysdrive_api_http_GET_admin(undefined, ("root" as any), {});
-    if (!(((__c: boolean) => __c)(r.tag === "Forbidden"))) { throw __bynkExpectFailure("tests/system.bynk:24:10", 827, 841, "expect r is Forbidden", "r", () => __bynkShow(r)); }
+    if (!(((__c: boolean) => __c)(r.tag === "Forbidden"))) { throw __bynkExpectFailure("tests/system.bynk:24:10", 825, 839, "expect r is Forbidden", "r", () => __bynkShow(r)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

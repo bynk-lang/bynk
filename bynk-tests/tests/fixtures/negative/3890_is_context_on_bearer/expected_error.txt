@@ -1,2 +1,2 @@
 bynk.actor.refinement_predicate_unsupported
-a refinement predicate must be
+takes an ordinary expression over `identity` and `claims`

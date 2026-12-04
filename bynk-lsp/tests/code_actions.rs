@@ -599,6 +599,81 @@ fn bynk_list_deprecation_quick_fix_rewrites_to_method() {
     );
 }
 
+/// The envelope-refinement track (S4): the retired claim catalogue is an error, and the editor
+/// offers the quick fix exactly where the compiler's fix is exact: for `claimEquals` (rewritten to
+/// `claims.get(…) == Some(…)`, which the result then compiles clean) and for nothing that contains a
+/// `hasClaim`, a qualified or method call, or a non-literal argument.
+#[test]
+fn retired_claim_catalogue_quick_fix_is_offered_only_where_exact() {
+    let source = |pred: &str| {
+        format!(
+            "context api\n\ntype UserId = String where NonEmpty\n\nactor User {{ auth = Bearer(secret = \"AUTH_JWT_SECRET\"), identity = UserId }}\n\nactor Admin = User where {pred}\n"
+        )
+    };
+    let fixes_for = |name: &str, pred: &str| -> (Vec<String>, String) {
+        let root = setup_project(name, &[("api.bynk", &source(pred))]);
+        let sources =
+            bynk_testkit::read_project_sources(&bynk_ide::AnalysisRoots::SingleTree(root.clone()));
+        let result = bynk_ide::diagnose_project(&root, &sources);
+        let file = result
+            .files
+            .iter()
+            .find(|f| f.source_path == Path::new("api.bynk"))
+            .expect("the file is analysed");
+        let uri = Url::from_file_path(root.join("api.bynk")).unwrap();
+        let retired = file
+            .diagnostics
+            .iter()
+            .find(|d| d.error.category == "bynk.actor.claim_predicate_retired")
+            .unwrap_or_else(|| panic!("`{pred}` is a retired error"));
+        let actions = code_actions::quick_fixes(
+            &file.text,
+            &file.diagnostics,
+            retired.error.span,
+            &uri,
+            Some(1),
+        );
+        let titles = actions
+            .iter()
+            .map(|a| match a {
+                CodeActionOrCommand::CodeAction(c) => c.title.clone(),
+                CodeActionOrCommand::Command(c) => c.title.clone(),
+            })
+            .collect::<Vec<_>>();
+        let fixed = match actions.first() {
+            Some(CodeActionOrCommand::CodeAction(action)) => {
+                let Some(DocumentChanges::Edits(doc_edits)) =
+                    &action.edit.as_ref().unwrap().document_changes
+                else {
+                    panic!("expected versioned document edits");
+                };
+                apply_text_edits(&file.text, &doc_edits[0].edits)
+            }
+            _ => String::new(),
+        };
+        (titles, fixed)
+    };
+
+    let (titles, fixed) = fixes_for("retired_equals", r#"claimEquals("role", "admin")"#);
+    assert_eq!(titles.len(), 1, "one quick fix: {titles:?}");
+    assert!(
+        fixed.contains(r#"actor Admin = User where claims.get("role") == Some("admin")"#),
+        "the fix writes the exact rewrite; got:\n{fixed}"
+    );
+    for (name, pred) in [
+        ("retired_has", r#"hasClaim("admin")"#),
+        ("retired_mixed", r#"claimEquals("a", "b") && hasClaim("c")"#),
+        ("retired_method", r#"claims.claimEquals("a", "b")"#),
+        ("retired_nonliteral", r#"claimEquals(name, "b")"#),
+    ] {
+        let (titles, _) = fixes_for(name, pred);
+        assert!(
+            titles.is_empty(),
+            "`{pred}` is never fixed automatically; got {titles:?}"
+        );
+    }
+}
+
 /// #2839: `let x = headers.get("X")?` in an `HttpResult` handler is flagged,
 /// and the quick fix rewrites it to the `let … else` that answers `400`.
 #[test]

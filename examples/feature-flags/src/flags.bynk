@@ -12,7 +12,7 @@ type UserId = String where NonEmpty
 
 actor User { auth = Bearer(secret = "AUTH_JWT_SECRET"), identity = UserId }
 
-actor Editor = User where hasClaim("editor")
+actor Editor = User where claims.getBool("editor") == Some(true)
 
 ---
 The stored shape of a flag. Persisted as JSON in KV and decoded on read. (The

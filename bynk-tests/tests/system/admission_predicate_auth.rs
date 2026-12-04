@@ -200,7 +200,7 @@ await expectTag("beta absent", "beta", {}, "Forbidden");
 
 // 5. A list claim: `Some` only for an array of strings, `[]` included, and the predicate tests
 //    membership. An empty array, an array without the member, a string, a mixed array, an object
-//    and an absent claim are refused; `hasClaim`'s truthiness is not inherited.
+//    and an absent claim are refused; the retired catalogue's truthiness is not inherited.
 await expectTag("groups with staff", "staff", { groups: ["a", "staff"] }, "Ok");
 for (const [what, v] of [
   ["[]", []], ["[\"a\"]", ["a"]], ["\"staff\"", "staff"], ["[\"staff\", 1]", ["staff", 1]],
@@ -211,7 +211,7 @@ for (const [what, v] of [
 await expectTag("groups absent", "staff", {}, "Forbidden");
 
 // 6. `has` is presence of any type, as documented: it admits `false`, `0`, `""` and `null`, and
-//    refuses only an absent claim. (This is why it is never the automatic rewrite of `hasClaim`.)
+//    refuses only an absent claim. (This is why it was never the automatic rewrite of the retired truthiness test.)
 for (const v of [false, 0, "", null, "x", [], {}]) {
   await expectTag("flag " + JSON.stringify(v), "flagged", { flag: v }, "Ok");
 }

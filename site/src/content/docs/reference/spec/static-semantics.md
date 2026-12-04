@@ -2750,10 +2750,7 @@ The **refinement form** `actor Admin = User where <predicate>` (v0.53) declares
 an **authorisation invariant**: an `Admin` is a `User` who additionally satisfies
 the predicate. Its base MUST be a declared `Bearer` (or `Oidc`) actor — only these carry
 claims to authorise against (`bynk.actor.refinement_base_unsupported`) — and its
-`where` predicate is either the closed claim-predicate set, `hasClaim("name")`
-(the claim is present and truthy) and `claimEquals("name", "value")` (string
-equality) composed with `&&`, `||`, `!` (`bynk.actor.refinement_predicate_unsupported`),
-or an **open admission predicate**: a pure `Bool` expression over `identity` (the
+`where` predicate is an **admission predicate**: a pure `Bool` expression over `identity` (the
 base actor's identity) and `claims` (a `TokenClaims`), which MUST type to `Bool`
 (`bynk.actor.not_bool`) and MUST NOT perform an effect or call a function of the
 program (`bynk.actor.impure_predicate`). The seam evaluates an open predicate
@@ -2762,12 +2759,14 @@ order is verify (401), project the identity (401), evaluate the predicate (403),
 and the identity is projected only when the handler has a binder or the predicate
 reads `identity`; a token that fails both the predicate and the identity's own
 refinement is therefore 401.
-The closed claim catalogue is **deprecated** (`bynk.actor.claim_predicate_deprecated`, a
-warning): it still compiles. The compiler offers a machine-applicable fix only for a predicate made
-entirely of `claimEquals`, `&&`, `||` and `!`, rewriting each `claimEquals("n", "v")` to the exact
+The closed claim catalogue is **retired** (`bynk.actor.claim_predicate_retired`, an error): a call to
+`hasClaim` or `claimEquals`, in any form and anywhere in the predicate, is refused, and nothing is built.
+The compiler offers a machine-applicable fix only for a predicate made entirely of well-formed
+`claimEquals`, `&&`, `||` and `!`, rewriting each `claimEquals("n", "v")` to the exact
 `claims.get("n") == Some("v")`; a predicate containing any `hasClaim` is never fixed automatically,
 because no single rewrite admits the same tokens. A refinement's base may also be a declared
-`Oidc` actor, whose predicate is the open form only.
+`Oidc` actor, whose predicate takes the same form. A closed descriptor of another base (`IsContext`,
+`Dmarc`) over a `Bearer` or `Oidc` base is `bynk.actor.refinement_predicate_unsupported`.
 A refinement actor over a `Bearer` actor is a handler's sole `by` contract,
 never a sum member (`bynk.actor.refinement_in_sum`, §5.7a.1).
 

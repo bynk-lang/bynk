@@ -1,6 +1,6 @@
 context demo
 
-actor Admin = Visitor where hasClaim("admin")
+actor Admin = Visitor where claims.getBool("admin") == Some(true)
 
 service api from http {
   on GET("/x") () -> Effect[HttpResult[String]] by a: Admin {

@@ -2,7 +2,7 @@
 // composition root for `api` Worker.
 
 import { HttpResult } from "../../__bynk_runtime/httpresult.js";
-import { __verifyBearerJwtHs256, __tokenClaims, __bearerTrust } from "../../__bynk_runtime/auth.js";
+import { __verifyBearerJwtHs256, __tokenClaims, __admits, __bearerTrust } from "../../__bynk_runtime/auth.js";
 import * as handlers from "./handlers.js";
 
 export interface Env {
@@ -64,7 +64,7 @@ export function compose(env: Env) {
       if (__claims.tag === "Err") return HttpResult.Unauthorized;
       const __id = handlers.LearnerId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
-      if (!(globalThis.Boolean(__claims.value.claims["admin"]))) return HttpResult.Forbidden;
+      if (!__admits(() => handlers.__admit_Admin((undefined as never), __tokenClaims(__claims.value.claims)))) return HttpResult.Forbidden;
       return handlers.api.http_GET_admin({ ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },
     async http_GET_either(request: globalThis.Request) {

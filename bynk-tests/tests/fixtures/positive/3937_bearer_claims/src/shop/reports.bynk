@@ -4,7 +4,7 @@ type UserId = String where NonEmpty
 
 actor User { auth = Bearer(secret = "AUTH_JWT_SECRET"), identity = UserId }
 
-actor Admin = User where hasClaim("admin")
+actor Admin = User where claims.getBool("admin") == Some(true)
 
 service api from http {
 	// A plain `Bearer` binder reads the verified token's claims, as an `Oidc` one does.

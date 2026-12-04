@@ -902,8 +902,8 @@ clause, since neither a type nor a header is followed by an expression.
 
 `actor <Name> { auth = <Scheme> }`, optionally `, identity = <Type>`. The
 refinement form `actor <Name> = <Base> where <predicate>` (v0.53) declares an
-authorisation invariant over a `Bearer` base; the predicate is a closed set of
-claim predicates (`hasClaim`, `claimEquals`). Well-formedness: §5.
+admission predicate over a `Bearer` or `Oidc` base: a pure `Bool` expression over `identity` and
+`claims`. Well-formedness: §5.
 
 ### §4.4.10 scheme
 

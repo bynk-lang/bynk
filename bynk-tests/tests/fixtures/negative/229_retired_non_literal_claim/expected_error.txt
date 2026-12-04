@@ -1,0 +1,2 @@
+bynk.actor.claim_predicate_retired
+are retired

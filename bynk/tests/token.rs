@@ -379,10 +379,10 @@ fn a_predicate_outside_the_known_forms_says_so_and_asks_for_explicit_claims() {
 
 #[test]
 fn an_unsatisfiable_expression_is_refused_like_an_unsatisfiable_catalogue() {
-    let out = token(&["Never2", "--sub", "ann"], &[]);
+    let out = token(&["Never", "--sub", "ann"], &[]);
     assert!(!out.ok);
     assert!(
-        out.stderr.contains("`Never2`") && out.stderr.contains("no set of claims"),
+        out.stderr.contains("`Never`") && out.stderr.contains("no set of claims"),
         "{}",
         out.stderr
     );

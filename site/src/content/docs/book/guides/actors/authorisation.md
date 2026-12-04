@@ -15,7 +15,7 @@ type UserId = String where NonEmpty
 
 actor User { auth = Bearer(secret = "AUTH_JWT_SECRET"), identity = UserId }
 
-actor Admin = User where hasClaim("admin")
+actor Admin = User where claims.getBool("admin") == Some(true)
 
 service api from http {
 	on GET("/admin") () -> Effect[HttpResult[UserId]] by a: Admin {
@@ -55,17 +55,29 @@ object-level check (is this report this tenant's?) stays in the handler. See
 [Reading claims](/reference/actors/#reading-claims). In an actor sum, a `Bearer` or `Oidc` arm reads them with a
 second binder, `User(u, c)`; see [Several kinds of caller](/book/guides/actors/multiple-callers/).
 
-## The predicate vocabulary
+## The predicate
 
-Token claims are untyped, so the `where` predicate is a closed set:
+The `where` predicate is an ordinary expression over `identity` and `claims`, with the same
+operators and methods as any other `Bool` expression (`&&`, `||`, `!`, `==`, `is`, and the claim
+readers). Claims are untyped JSON, so you read each one as the type you expect:
 
-- `hasClaim("name")` — the claim is present and truthy;
-- `claimEquals("name", "value")` — the claim equals a string;
-- composed with `&&`, `||`, and `!`.
+- `claims.get("n")` is `Some` only for a string, `claims.getBool("n")` only for a boolean, and
+  `claims.getList("n")` only for an array of strings;
+- `claims.has("n")` is presence of any type.
 
 ```bynk,fragment
-actor Admin = User where hasClaim("admin") && claimEquals("tier", "gold")
+actor Admin = User where claims.getBool("admin") == Some(true) && claims.get("tier") == Some("gold")
+actor Staff = User where claims.getList("groups") is Some(gs) && gs.contains("staff")
 ```
+
+The predicate is pure and fails closed: one that throws is a `403`, never an admission.
+
+The old `hasClaim("n")` and `claimEquals("n", "v")` are retired
+(`bynk.actor.claim_predicate_retired`). `claimEquals("n", "v")` is exactly
+`claims.get("n") == Some("v")`, and `bynk check --fix` rewrites it. `hasClaim("n")` was true for any
+truthy JSON value (`true`, a non-empty string, a non-zero number, and every array and object, an empty
+one included), so no single rewrite means the same, and none is applied for you: write the test for
+the claim's actual type, and check the tokens your identity provider issues first.
 
 The claims are an authorisation-time input only: your body still sees just the
 sealed identity (`a.identity` is the base `UserId` — an `Admin` *is* a `User`),
@@ -73,12 +85,11 @@ so you use an `Admin` anywhere a `User` fits.
 
 ## The rules
 
-A refinement narrows a base actor by a predicate drawn from a closed set for
-that base:
+A refinement narrows a base actor by a predicate in the vocabulary of that base:
 
 | Base | Predicate | Narrows by | In a sum |
 |---|---|---|---|
-| a `Bearer` actor | `hasClaim("n")`, `claimEquals("n", "v")` | the verified token's claims | never a member |
+| a `Bearer` or `Oidc` actor | an expression over `identity` and `claims` | the verified token's claims | never a member |
 | `Caller` | `IsContext(a.b, …)` | the calling context | the sum's one `Internal` member |
 
 Both compose with `&&`, `||` and `!`, and a predicate from the other base is

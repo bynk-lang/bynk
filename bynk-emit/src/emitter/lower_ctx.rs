@@ -1261,7 +1261,7 @@ impl<'a> LowerCtx<'a> {
     ///
     /// A node. An actor's witness claims come from the table
     /// (`SystemHttpClaims::actors`) `bynk-driver` builds from
-    /// `bynk_check::actors::claim_witness`, as data, and are built into the object literal
+    /// `bynk_check::claim_witness::refinement_witness`, as data, and are built into the object literal
     /// here (1A.35a part B; they were text before).
     pub(crate) fn system_http_claims_arg(
         &self,

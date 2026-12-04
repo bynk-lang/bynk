@@ -1,2 +1,0 @@
-# The closed claim catalogue still compiles, deprecated (S2).
-bynk.actor.claim_predicate_deprecated

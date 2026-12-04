@@ -28,7 +28,7 @@ actor Open {
 }
 
 // A refinement follows its base: the same `iss`/`aud` check, then the claim (403).
-actor Admin = Learner where hasClaim("admin")
+actor Admin = Learner where claims.getBool("admin") == Some(true)
 
 service api from http {
   on GET("/me") () -> Effect[HttpResult[String]] by user: Learner {

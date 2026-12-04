@@ -1,0 +1,6 @@
+{
+  "code": "bynk.actor.claim_predicate_deprecated",
+  "lastRelease": "0.902.18",
+  "replacement": "`bynk.actor.claim_predicate_retired`, with the exact fix for `claimEquals`: write an ordinary expression over `claims`, such as `claims.get(\"role\") == Some(\"admin\")`",
+  "why": "The closed claim catalogue (`hasClaim`, `claimEquals`) is removed, so it is no longer a deprecated spelling: a call to either is now an error."
+}

@@ -1004,15 +1004,6 @@ fn bearer_seam_stmts(
             refused(failure, "Unauthorized"),
         ));
     }
-    // v0.53: a refinement actor's authorisation invariant — the scheme verified (else 401 above),
-    // so a failed claim predicate is 403, not 401. Checked against the *verified* claims, after
-    // the identity projects and before the body runs.
-    if let Some(pred) = &seam.authorization {
-        stmts.push(if_(
-            super::claim_predicate::claim_predicate_denied(pred),
-            refused(failure, "Forbidden"),
-        ));
-    }
     // An open admission predicate: one emitted pure function over the projected identity and the
     // verified claims, called through the runtime's `__admits`, which answers `false` for a throw
     // or anything but `true`. Not admitted is 403, never allow.

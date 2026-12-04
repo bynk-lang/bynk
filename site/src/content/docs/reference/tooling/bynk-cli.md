@@ -1329,15 +1329,15 @@ an `Oidc` actor's tokens are minted by the identity provider, which holds the
 private key. Both are refused with that explanation.
 
 **Refinement actors.** `bynk token Moderator --sub ann`, for
-`actor Moderator = Reader where hasClaim("mod")`, signs with the base actor's
+`actor Moderator = Reader where claims.getBool("mod") == Some(true)`, signs with the base actor's
 secret and carries the claims the predicate needs — the same ones the
 [`system` test harness](/reference/testing/) signs for
-`by Moderator("ann")`. The predicate may be the closed catalogue or the ordinary
-expressions that replace it (`claims.get("n") == Some("v")`,
+`by Moderator("ann")`. The predicate may be any of these ordinary
+expressions (`claims.get("n") == Some("v")`,
 `claims.getBool("n") == Some(true)`, a non-empty string or list test,
 `claims.has("n")`, joined by `&&`, `||` and `!`): a boolean claim is signed as a
 boolean, a string as a string and a list as an array. A predicate no claims can
-satisfy (`hasClaim("a") && !hasClaim("a")`) is refused. So is a predicate outside
+satisfy (`claims.has("a") && !claims.has("a")`) is refused. So is a predicate outside
 those forms (one over `identity`, say): the error says `bynk token` cannot tell
 which claims satisfy it, and asks you to mint with the base actor and pass the
 claims with `--claim`. To see the seam answer `403`, mint with the base actor, or

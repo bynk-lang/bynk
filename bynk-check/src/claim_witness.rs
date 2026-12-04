@@ -1,10 +1,10 @@
 //! The envelope-refinement track (S3): the claims a test principal or `bynk token` must carry to
 //! pass a refinement actor's seam, for the predicate shapes the track names.
 //!
-//! The closed catalogue (`hasClaim`, `claimEquals`) keeps its exact search
-//! ([`crate::actors::claim_witness`]); this module adds the **ordinary expressions** that replace it:
+//! This module derives the witness for the **ordinary expressions** that replaced the closed
+//! catalogue (see [`crate::claim_retired`]):
 //!
-//! - `claims.get("n") == Some("v")` (the exact rewrite of `claimEquals`),
+//! - `claims.get("n") == Some("v")` (the exact rewrite of the retired string test),
 //! - `claims.getBool("n") == Some(true)`,
 //! - `claims.get("n") is Some(s) && s != ""` (a string that is not empty),
 //! - `claims.getList("n") is Some(_)` and `claims.getList("n") is Some(xs) && !xs.isEmpty()`,
@@ -21,7 +21,7 @@
 //! returned when the predicate holds on it, so a witness cannot be a token the seam refuses, and a
 //! predicate no candidate satisfies is reported unsatisfiable rather than answered with a guess.
 
-use crate::actors::{WitnessValue, claim_witness, parse_claim_predicate};
+use crate::actors::WitnessValue;
 use bynk_syntax::ast::{BinOp, Expr, ExprKind, Pattern, PatternBindingKind, UnaryOp};
 use std::collections::BTreeSet;
 
@@ -55,14 +55,12 @@ fn mentions_claims(e: &Expr) -> bool {
             .any(mentions_claims)
 }
 
-/// The witness for a refinement actor's `where` expression: the closed catalogue by its exact
-/// search, any other predicate by the shapes above.
+/// The witness for a refinement actor's `where` expression, by the shapes above. A predicate that is
+/// not an open admission (a retired catalogue call, a descriptor of another base) has none: it is an
+/// error, never a claim set to sign.
 pub fn refinement_witness(predicate: &Expr) -> Witness {
-    if let Ok(pred) = parse_claim_predicate(predicate) {
-        return match claim_witness(&pred) {
-            Some(claims) => Witness::Claims(claims),
-            None => Witness::Unsatisfiable,
-        };
+    if !crate::actors::is_open_admission(predicate) {
+        return Witness::Unsupported;
     }
     // An open predicate that never reads `claims` (`identity.length() == 8`) is decided by `sub`
     // alone: any claim set, including none, gives the same answer, so the empty set is its witness.

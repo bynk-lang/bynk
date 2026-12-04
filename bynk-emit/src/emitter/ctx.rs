@@ -534,7 +534,7 @@ pub struct SystemWsService {
 }
 
 /// #2019: what a `system`-tier call needs to sign the claims a refinement
-/// actor's predicate checks (`actor Admin = User where hasClaim("admin")`).
+/// actor's predicate checks (`actor Admin = User where claims.getBool("admin") == Some(true)`).
 /// A route guarded by a refinement has drivers that take a trailing claims
 /// object, signed into the JWT next to `sub`; a call acting as a refinement
 /// actor passes that actor's witness claims, and any other call passes `{}`,
@@ -545,7 +545,7 @@ pub struct SystemHttpClaims {
     /// The `(service, method, path)` routes whose `by` actor is a refinement.
     pub routes: HashSet<(String, String, String)>,
     /// Each refinement actor's witness claims, name and value in order
-    /// (`bynk_check::actors::claim_witness`), which the emitter builds into an object literal.
+    /// (`bynk_check::claim_witness::refinement_witness`), which the emitter builds into an object literal.
     pub actors: HashMap<String, Vec<(String, bynk_check::actors::WitnessValue)>>,
     /// S3: each refinement actor no witness could be derived for, and why: its predicate is outside
     /// the supported forms, or nothing satisfies it. A call acting as it with no claims of its own
