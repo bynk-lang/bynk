@@ -95,7 +95,7 @@ fn signature_type_ns(
     // (`consumes U { T as Alias }`) to keep them off a type of its own: those
     // names are `U`'s whatever else the target binds them to.
     let mut sig_type_ns = type_ns.clone();
-    add_service_sig_types(rp, unit_tables, &mut sig_type_ns);
+    add_service_sig_types(rp, unit_tables, unit_uses, &mut sig_type_ns);
     if let Some(owner) = unit_tables
         .get(owning_unit)
         .and_then(|t| t.flattened_caps.get(&rp.cap))
@@ -359,21 +359,13 @@ pub(super) fn emit_stub_class(
 
         let (mut body, mut taken) =
             method_scope(rp, unit_tables, &scope_ns, &scope_names, &scope_type_names);
-        // #2947: a suite helper inlined ahead of a value (#2907) spells its
-        // signature's types unqualified, as in a case runner, so a method with
-        // one binds the same `uses` commons' names `emit_test_scope_setup`
-        // does (assets and embeds included). A method without one is unchanged.
-        if clause_idxs.iter().any(|&i| !rp.clause_fns[i].is_empty()) {
-            for (ns, names, types) in used_commons_destructures(
-                &owning_unit,
-                unit_tables,
-                &base_uses,
-                &mut HashSet::new(),
-            ) {
-                taken.extend(names.iter().chain(types.iter().map(|(n, _)| n)).cloned());
-                body.extend(emit_ns_destructure(&ns, &names, &types));
-            }
-        }
+        // #2947 and #5033: the `uses` commons a stub value may name (see [`bind_used_commons`]).
+        bind_used_commons(
+            &mut body,
+            &mut taken,
+            rp,
+            (&owning_unit, unit_tables, unit_uses, &base_uses),
+        );
         for u in &adapters {
             // #2887: a type this target renames from `u` binds as its alias.
             let renames: HashMap<String, String> = unit_tables
@@ -737,6 +729,13 @@ pub(super) fn lower_stub_value_block(
         unit_consumes_aliases,
     ) {
         let mut resolved = resolved;
+        // #5033: the consumed contexts' commons types, as in the synthetic view above, so the
+        // value's bare variants type and qualify.
+        for (n, d) in
+            consumed_contexts_commons_types(&owning_unit, unit_tables, unit_uses, unit_consumes)
+        {
+            resolved.types.entry(n).or_insert(d);
+        }
         test_suites::add_suite_fns(
             &mut resolved,
             test_suites::SuiteItems {
@@ -872,6 +871,34 @@ pub(super) fn clause_items(
     }
 }
 
+/// #5033: the public types of the commons each consumed *context* of `target_name` `uses`: what a stub
+/// value of that context's service names bare (`Err(Closed)` for a `PollError`) whether or not the
+/// target `uses` the commons itself. The target's own names win where these are added.
+pub(super) fn consumed_contexts_commons_types(
+    target_name: &str,
+    unit_tables: &HashMap<String, UnitTable>,
+    unit_uses: &HashMap<String, Vec<String>>,
+    unit_consumes: &HashMap<String, Vec<String>>,
+) -> Vec<(String, Arc<bynk_syntax::ast::TypeDecl>)> {
+    let mut out = Vec::new();
+    for unit in unit_consumes.get(target_name).into_iter().flatten() {
+        if unit_tables.get(unit).and_then(|t| t.kind) != Some(UnitKind::Context) {
+            continue;
+        }
+        for used in unit_uses.get(unit).into_iter().flatten() {
+            let Some(commons) = unit_tables.get(used) else {
+                continue;
+            };
+            for (n, d) in &commons.types {
+                if d.private.is_none() {
+                    out.push((n.clone(), d.clone()));
+                }
+            }
+        }
+    }
+    out
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn synthetic_typed_commons_for_target(
     target_name: &str,
@@ -917,6 +944,11 @@ pub(super) fn synthetic_typed_commons_for_target(
                 }
             }
         }
+    }
+    for (n, d) in
+        consumed_contexts_commons_types(target_name, unit_tables, unit_uses, unit_consumes)
+    {
+        types.entry(n).or_insert(d);
     }
     for (n, c, _) in platform_seams(target_name, unit_tables) {
         caps.entry(n.clone()).or_insert_with(|| c.clone());
@@ -1133,11 +1165,22 @@ pub(super) fn scopes_test(scopes: &[&StubScope]) -> TsExpr {
 fn add_service_sig_types(
     rp: &ResolvedStub,
     unit_tables: &HashMap<String, UnitTable>,
+    unit_uses: &HashMap<String, Vec<String>>,
     sig_type_ns: &mut HashMap<String, String>,
 ) {
     if let Some(ctx) = &rp.service_context
         && let Some(table) = unit_tables.get(ctx)
     {
+        // #5033: a consumed service's signature names the types of the commons its own context
+        // `uses` (`PollId`), whether or not the target does: qualify them by the namespace that
+        // declares them, as #2994 does for a flattened capability's. The context's own types win.
+        for used in unit_uses.get(ctx).into_iter().flatten() {
+            if let Some(commons) = unit_tables.get(used) {
+                for n in public_types(commons) {
+                    sig_type_ns.insert(n.clone(), test_ns(used));
+                }
+            }
+        }
         for n in public_types(table) {
             sig_type_ns.insert(n.clone(), test_ns(ctx));
         }
@@ -1170,6 +1213,58 @@ fn method_scope(
         body.extend(emit_ns_destructure(&test_ns(ctx), &names, &types));
     }
     (body, taken)
+}
+
+/// Each unit's `uses` commons, by unit name.
+pub(super) type UsesMap = HashMap<String, Vec<String>>;
+
+/// The `uses` commons a stub method binds ahead of its values: every one the target `uses` and,
+/// for a consumed service, every one its own context `uses`, as the case runner binds them
+/// (`emit_test_scope_setup`).
+///
+/// #2947: a suite helper inlined ahead of a value (#2907) spells its signature's types
+/// unqualified, so a method with one binds them.
+///
+/// #5033: so does every stub method. A stub value names the variants of a commons type bare
+/// (`Err(Closed)` for a `PollError`), and the class, which sits outside the case runner, spells
+/// them through the type's name; the value can reach a commons type through the fields of a type
+/// its signature names (`Receipt { status: Open }`) or through a commons builder it calls, so no
+/// reading of the signature alone finds them all.
+fn bind_used_commons(
+    body: &mut Vec<TsStmt>,
+    taken: &mut HashSet<String>,
+    rp: &ResolvedStub,
+    (owning_unit, unit_tables, unit_uses, base_uses): (
+        &str,
+        &HashMap<String, UnitTable>,
+        &UsesMap,
+        &UsesMap,
+    ),
+) {
+    let mut commons_units: Vec<(&str, &UsesMap)> = vec![(owning_unit, base_uses)];
+    if let Some(ctx) = &rp.service_context {
+        commons_units.push((ctx.as_str(), unit_uses));
+    }
+    for (unit, uses) in commons_units {
+        for (ns, names, types) in
+            used_commons_destructures(unit, unit_tables, uses, &mut HashSet::new())
+        {
+            // A name another scope already binds is not bound twice (TS2451). A type's value
+            // and its alias share a name, so both are held against what was bound BEFORE this
+            // commons, not against each other.
+            let before = taken.clone();
+            let names: Vec<String> = names.into_iter().filter(|n| !before.contains(n)).collect();
+            let types: Vec<(String, Vec<String>)> = types
+                .into_iter()
+                .filter(|(n, _)| !before.contains(n))
+                .collect();
+            taken.extend(names.iter().cloned());
+            taken.extend(types.iter().map(|(n, _)| n.clone()));
+            if !names.is_empty() || !types.is_empty() {
+                body.extend(emit_ns_destructure(&ns, &names, &types));
+            }
+        }
+    }
 }
 
 /// The name of a seam's stub class: `__Stub_<Cap>`. A consumed service is
