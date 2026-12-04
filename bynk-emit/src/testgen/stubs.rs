@@ -362,16 +362,41 @@ pub(super) fn emit_stub_class(
         // #2947: a suite helper inlined ahead of a value (#2907) spells its
         // signature's types unqualified, as in a case runner, so a method with
         // one binds the same `uses` commons' names `emit_test_scope_setup`
-        // does (assets and embeds included). A method without one is unchanged.
-        if clause_idxs.iter().any(|&i| !rp.clause_fns[i].is_empty()) {
-            for (ns, names, types) in used_commons_destructures(
-                &owning_unit,
-                unit_tables,
-                &base_uses,
-                &mut HashSet::new(),
-            ) {
-                taken.extend(names.iter().chain(types.iter().map(|(n, _)| n)).cloned());
-                body.extend(emit_ns_destructure(&ns, &names, &types));
+        // does (assets and embeds included).
+        //
+        // #5033: so does a method whose signature names a type a `uses` commons declares, for
+        // the target and, for a consumed service, for its own context: a stub value names that
+        // type's variants bare (`Err(Closed)` for a `PollError`), and the class, which sits
+        // outside the case runner, spells them through the type's name. A method whose
+        // signature names none is unchanged.
+        let helper_inlined = clause_idxs.iter().any(|&i| !rp.clause_fns[i].is_empty());
+        let sig_names = signature_type_names(op);
+        let mut commons_units: Vec<(&str, &HashMap<String, Vec<String>>)> =
+            vec![(owning_unit.as_str(), &base_uses)];
+        if let Some(ctx) = &rp.service_context {
+            commons_units.push((ctx.as_str(), unit_uses));
+        }
+        for (unit, uses) in commons_units {
+            for (ns, names, types) in
+                used_commons_destructures(unit, unit_tables, uses, &mut HashSet::new())
+            {
+                let names_signature_type = names.iter().any(|n| sig_names.contains(n))
+                    || types.iter().any(|(n, _)| sig_names.contains(n));
+                if !helper_inlined && !names_signature_type {
+                    continue;
+                }
+                // A name another scope already binds is not bound twice (TS2451).
+                let names: Vec<String> = names
+                    .into_iter()
+                    .filter(|n| taken.insert(n.clone()))
+                    .collect();
+                let types: Vec<(String, Vec<String>)> = types
+                    .into_iter()
+                    .filter(|(n, _)| taken.insert(n.clone()))
+                    .collect();
+                if !names.is_empty() || !types.is_empty() {
+                    body.extend(emit_ns_destructure(&ns, &names, &types));
+                }
             }
         }
         for u in &adapters {
@@ -1170,6 +1195,17 @@ fn method_scope(
         body.extend(emit_ns_destructure(&test_ns(ctx), &names, &types));
     }
     (body, taken)
+}
+
+/// #5033: the type names an operation's signature spells (its parameters and its reply),
+/// through any generic arguments.
+fn signature_type_names(op: &bynk_syntax::ast::CapabilityOp) -> HashSet<String> {
+    op.params
+        .iter()
+        .map(|p| &p.type_ref)
+        .chain(std::iter::once(&op.return_type))
+        .flat_map(crate::emitter::workers::named_types_in)
+        .collect()
 }
 
 /// The name of a seam's stub class: `__Stub_<Cap>`. A consumed service is

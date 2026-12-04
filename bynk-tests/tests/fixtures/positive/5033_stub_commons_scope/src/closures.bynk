@@ -1,0 +1,24 @@
+context closures
+
+uses model
+consumes polls
+
+capability Registry {
+	fn log(poll: PollId) -> Effect[Result[Int, PollError]]
+}
+
+provides Registry = FixedRegistry {
+	fn log(poll: PollId) -> Effect[Result[Int, PollError]] { Err(closedError()) }
+}
+
+service tryVote {
+	on call(poll: PollId) -> Effect[Result[Int, PollError]] by Caller {
+		polls.castVote(poll, 1)
+	}
+}
+
+service register {
+	on call(poll: PollId) -> Effect[Result[Int, PollError]] by Caller given Registry {
+		Registry.log(poll)
+	}
+}

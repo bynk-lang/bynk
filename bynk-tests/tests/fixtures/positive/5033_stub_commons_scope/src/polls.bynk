@@ -1,0 +1,9 @@
+context polls
+
+uses model
+
+service castVote {
+	on call(poll: PollId, option: Int) -> Effect[Result[Int, PollError]] by Caller {
+		Effect.pure(Err(closedError()))
+	}
+}

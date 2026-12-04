@@ -1,0 +1,9 @@
+commons model
+
+type PollId = String where MinLength(1) && MaxLength(64)
+
+type PollError = enum { NoOptions, NotConfigured, Closed }
+
+fn closedError() -> PollError {
+	Closed
+}
