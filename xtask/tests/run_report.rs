@@ -406,6 +406,14 @@ fn only_the_reporters_own_failure_is_cleared_by_a_clean_run() {
     );
     fx.issue(&[(BOT, &own)]);
     assert_eq!(fx.run(&fuzz_run("cancelled"))["self_clear"], "true");
+    // A failure raised before the tag moved into an HTML comment (its note opened with the visible tag)
+    // still clears: exactly the case of a reporter failure that is open when this merges.
+    let earlier = format!(
+        "{}\n**`ci-health-runs` is failing**\n\nReporter failed (ci-health-runs): decide failed",
+        marker("ci-health-runs", "failing")
+    );
+    fx.issue(&[(BOT, &earlier)]);
+    assert_eq!(fx.run(&fuzz_run("cancelled"))["self_clear"], "true");
     // Another reporter's failure of that gate, or a forged marker, is not cleared.
     let other = format!("{}\nthe job failed", marker("ci-health-runs", "failing"));
     fx.issue(&[(BOT, &other)]);
