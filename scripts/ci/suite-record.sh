@@ -3,7 +3,7 @@
 # run from the post-merge run's own jobs.
 #
 #   suite-record.sh   # env: NEEDS QUEUE_PASSED TEST_LINUX TEST_OTHER [RUN_ID RUN_ATTEMPT SHA]
-#                     # prints one JSON object: {conclusion, title, summary}
+#                     # prints one JSON object: {conclusion, failing, title, summary}
 #
 # NEEDS is `toJSON(needs)` of the `suite-record` job (result per job). The record is GREEN
 # (`success`) only if `CI green` succeeded AND every leg either succeeded in this run or was
@@ -69,8 +69,11 @@ jq -n -c \
   | (if $bad != 0 or $green != "success" then "failure"
      elif $parent > 0 then "neutral"
      else "success" end) as $c
+  | ([$rows[] | select(.state != "passed" and .state != "queue" and .state != "parent") | "\(.label) \(.state)"]
+     + (if $green != "success" then ["CI green \($green)"] else [] end) | join(", ")) as $failing
   | {
       conclusion: $c,
+      failing: $failing,
       title: (if $c == "success" then "Full suite passed"
               elif $c == "neutral" then "Windows and macOS left to the parent commit"
               else "Full suite did not pass" end),

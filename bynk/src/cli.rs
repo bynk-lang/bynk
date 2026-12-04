@@ -1159,8 +1159,12 @@ pub enum LockCommand {
 pub enum MigrateCommand {
     /// Each agent class's recorded version and floor, its `migrate` steps and
     /// the versions they cover, any version with no path forward, and the
-    /// environments a floor-raising sweep must cover. Offline: reads
-    /// `bynk.schema.lock`, the source, and `bynk.deploy.lock`.
+    /// environments a floor-raising sweep must cover. A class whose stored
+    /// state changed in a way no step carries is listed as pending, and the
+    /// source's other errors are listed after the classes. Offline: reads
+    /// `bynk.schema.lock`, the source, and `bynk.deploy.lock`. Exits 1 when the
+    /// source has any error (a pending change included) or the project cannot
+    /// be read, and 0 otherwise; the report always prints.
     Status {
         /// Project directory. Defaults to the current directory.
         #[arg(default_value = ".")]

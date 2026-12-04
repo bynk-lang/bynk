@@ -16,6 +16,8 @@
 # - `blocking` only `ci-green` is a required status check; every other gate is not.
 # - `alerts`   where a failure is seen: `pull-request` (the required check's own red status) or
 #              `ci-health` (the one tracking issue, edited in place: `cargo xtask gates --alert`).
+# - `self_reported` (optional) a job of the gate's own workflow reports it; it does not count as that workflow's gate
+#              for the run reporter.
 # - `workflow` the workflow file the jobs are in, and `jobs` their ids there.
 
 # The pipeline `CI green` aggregates: the only required status check. A failure is the pull request's red status.
@@ -86,7 +88,7 @@ cadence = "per-merge"
 blocking = false
 alerts = "ci-health"
 workflow = ".github/workflows/ci.yml"
-jobs = ["suite-record"]
+jobs = ["suite-record", "suite-alert", "suite-alert-report"]
 
 # The dependency and advisory audit (cargo audit, cargo-deny, npm), started by `due.yml` (S3.2).
 [gate."audit"]
@@ -249,6 +251,7 @@ jobs = [
   "web-assets",
   "registry-core-wasm",
   "editor-contract",
+  "release-checks",
   "release-notes",
   "github-release",
   "canary",
@@ -292,6 +295,19 @@ blocking = false
 alerts = "ci-health"
 workflow = ".github/workflows/stamp-batch.yml"
 jobs = ["stamp"]
+
+# Gated greenfield-status probes the stamp absorbed with no increment naming them (S1.2, D7.2). Failing while the
+# latest stamp absorbed one, passing once a stamp has none; reported by stamp-batch.yml.
+[gate."greenfield-unacknowledged"]
+owner = "accuser"
+# Reported by a job of stamp-batch.yml after each stamp that ran, not by the scheduler: `self_reported` keeps a
+# failed run of stamp-batch.yml the `stamp-batch` gate's alone (scripts/ci/run-report.py).
+cadence = "per-merge"
+self_reported = true
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/stamp-batch.yml"
+jobs = ["report-unacknowledged"]
 
 # The alert sink itself: edits the one `CI health` issue.
 [gate."ci-health"]

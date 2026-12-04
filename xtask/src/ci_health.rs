@@ -514,6 +514,7 @@ mod tests {
             alerts: alerts.into(),
             workflow: "w.yml".into(),
             jobs: vec!["j".into()],
+            self_reported: false,
         };
         BTreeMap::from([
             ("codeql".to_string(), g("ann", "ci-health")),

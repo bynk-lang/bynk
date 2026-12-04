@@ -235,6 +235,8 @@ fn the_platform_lock_names_the_group() {
     let (ok, out) = run(&root, &["build", "--platform", "node"]);
     assert!(!ok, "{out}");
     assert!(out.contains("bynk.target.vendor_required"), "{out}");
+    // #4979: the error is placed in the file holding the `consumes` clause.
+    assert!(out.contains("orders.bynk"), "{out}");
     assert!(
         out.contains("Worker group `core` uses the platform-native capabilities"),
         "{out}"

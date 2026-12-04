@@ -5370,50 +5370,81 @@ pub fn refresh_trend_rows(committed: &str, probes: &[Probe]) -> Result<String, S
     }
 }
 
-/// The stamp's refreshed table: [`refresh_gated_rows`], but only if every gated
-/// probe whose live reading differs from `committed` is named by one of the
-/// increments being stamped (`acknowledged` — the union of their `probes`).
+/// A gated probe that moved without any increment being stamped naming it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnacknowledgedMove {
+    pub name: String,
+    /// The committed reading (`<row missing>` when the table has no row for it).
+    pub committed: String,
+    pub live: String,
+}
+
+/// The stamp's refreshed table, and the moves that no increment being stamped named.
 ///
-/// Rewriting every gated row unconditionally would silently absorb a move that
-/// reached `main` with no acknowledgement (a bypass push, say): after the stamp
-/// the table would match by construction, and nothing downstream could notice.
-/// Refusing instead keeps the invariant the gate enforces on PRs — a gated probe
-/// never moves unacknowledged — true on `main` too. The stamp computes this
-/// before applying, so a refusal leaves nothing written and the pending files
-/// in place.
+/// Every gated row is rewritten from the live reading ([`refresh_gated_rows`]): the table is
+/// *derived* at the stamp (S1.2, #4946; D7.2), so a stale one is no longer a failure on a pull
+/// request, and a move that reached `main` unacknowledged (two pull requests that each moved a
+/// probe, a bypass push) no longer wedges the stamp. The moves the increments being stamped did
+/// name (`acknowledged`, the union of their `probes`) are absorbed silently; every other move is
+/// returned, so the caller can keep it visible (the stamp prints it, writes it to the step
+/// summary and reports it on the CI health issue, gate `greenfield-unacknowledged`). The growth
+/// probes (`--check-growth`) still hold the rising ones on pull requests.
 pub fn refresh_for_stamp(
     committed: &str,
     probes: &[Probe],
     acknowledged: &BTreeSet<String>,
-) -> Result<String, String> {
-    let unnamed: Vec<String> = probes
+) -> Result<(String, Vec<UnacknowledgedMove>), String> {
+    let moved: Vec<UnacknowledgedMove> = probes
         .iter()
         .filter(|p| p.gated && !acknowledged.contains(p.name))
         .filter_map(|p| {
             let prefix = format!("| `{}` | yes | ", p.name);
             let committed_reads = committed
                 .lines()
-                .find(|l| l.starts_with(&prefix))?
-                .strip_prefix(&prefix)?
-                .strip_suffix(" |")?;
-            (committed_reads != p.reads).then(|| {
-                format!(
-                    "  {}: committed {committed_reads:?}, live {:?}",
-                    p.name, p.reads
-                )
+                .find(|l| l.starts_with(&prefix))
+                .and_then(|l| l.strip_prefix(&prefix))
+                .and_then(|l| l.strip_suffix(" |"))
+                .unwrap_or("<row missing>");
+            (committed_reads != p.reads).then(|| UnacknowledgedMove {
+                name: p.name.to_string(),
+                committed: committed_reads.to_string(),
+                live: p.reads.clone(),
             })
         })
         .collect();
-    if !unnamed.is_empty() {
-        return Err(format!(
-            "gated greenfield-status probe(s) moved without being named by any increment being \
-             stamped — refusing to absorb them into the table. Acknowledge them in a pending \
-             file or regenerate the table in a PR:\n{}",
-            unnamed.join("\n")
+    let every_gated: BTreeSet<String> = probes
+        .iter()
+        .filter(|p| p.gated)
+        .map(|p| p.name.to_string())
+        .collect();
+    let seeded = seed_missing_gated_rows(committed, probes, &every_gated)?;
+    Ok((refresh_gated_rows(&seeded, probes)?, moved))
+}
+
+/// What the stamp says about the moves it absorbed without acknowledgement: a Markdown summary
+/// for the step summary (empty when there are none), and the comma-separated probe names for the
+/// workflow's CI-health report (empty when there are none, which reports the gate as passing).
+pub fn unacknowledged_report(moves: &[UnacknowledgedMove]) -> (String, String) {
+    if moves.is_empty() {
+        return (String::new(), String::new());
+    }
+    let mut md = String::from(
+        "### Gated greenfield-status probes that moved without acknowledgement\n\n\
+         The stamp absorbed these into `design/greenfield-status.md`. Name a probe in an \
+         increment's `probes:` so its move is reviewed.\n\n| Probe | Committed | Live |\n|---|---|---|\n",
+    );
+    for m in moves {
+        md.push_str(&format!(
+            "| `{}` | `{}` | `{}` |\n",
+            m.name, m.committed, m.live
         ));
     }
-    let seeded = seed_missing_gated_rows(committed, probes, acknowledged)?;
-    refresh_gated_rows(&seeded, probes)
+    let names = moves
+        .iter()
+        .map(|m| m.name.as_str())
+        .collect::<Vec<_>>()
+        .join(",");
+    (md, names)
 }
 
 /// `committed` with a row appended after the last gated row for every gated probe
@@ -5748,11 +5779,16 @@ mod tests {
                          | `wildcard_arms` | no (trend) | 355 |\n";
         let live = [gated("ts_writes", "850"), gated("ts_raw_sites", "75")];
         let ack: BTreeSet<String> = ["ts_raw_sites".to_string()].into();
-        let out = refresh_for_stamp(committed, &live, &ack).unwrap();
+        let (out, moved) = refresh_for_stamp(committed, &live, &ack).unwrap();
         assert!(out.contains("| `ts_writes` | yes | 850 |\n| `ts_raw_sites` | yes | 75 |\n\n"));
         assert!(out.contains("| `wildcard_arms` | no (trend) | 355 |"));
-        let err = refresh_for_stamp(committed, &live, &BTreeSet::new()).unwrap_err();
-        assert!(err.contains("ts_raw_sites"), "{err}");
+        assert!(moved.is_empty(), "{moved:?}");
+        // Unnamed, the row is still seeded (the table is derived) and the move is reported.
+        let (out, moved) = refresh_for_stamp(committed, &live, &BTreeSet::new()).unwrap();
+        assert!(out.contains("| `ts_raw_sites` | yes | 75 |"));
+        assert_eq!(moved.len(), 1, "{moved:?}");
+        assert_eq!(moved[0].name, "ts_raw_sites");
+        assert_eq!(moved[0].committed, "<row missing>");
     }
 
     /// #3681 review: seeded rows land in probe order (where `render_table` puts them),
@@ -5772,14 +5808,14 @@ mod tests {
             gated("f", "6"),
         ];
         let ack: BTreeSet<String> = ["b", "c", "f"].map(String::from).into();
-        let out = refresh_for_stamp(committed, &live, &ack).unwrap();
+        let (out, _) = refresh_for_stamp(committed, &live, &ack).unwrap();
         let rows: Vec<&str> = out.lines().filter(|l| l.contains("| yes |")).collect();
         let names: Vec<&str> = rows.iter().map(|l| l.split('`').nth(1).unwrap()).collect();
         assert_eq!(names, ["a", "b", "c", "d", "e", "f"]);
         // A missing first row goes before the first existing one.
         let live = [gated("z", "0"), gated("a", "1")];
         let ack: BTreeSet<String> = ["z".to_string()].into();
-        let out = refresh_for_stamp("| `a` | yes | 1 |\n\nx\n", &live, &ack).unwrap();
+        let (out, _) = refresh_for_stamp("| `a` | yes | 1 |\n\nx\n", &live, &ack).unwrap();
         assert!(out.starts_with("| `z` | yes | 0 |\n| `a` | yes | 1 |\n"));
     }
 
@@ -6494,9 +6530,9 @@ mod tests {
                                | `ts_any` | yes | 26 |\n";
 
     #[test]
-    fn stamp_refresh_rewrites_named_moves() {
+    fn an_acknowledged_move_is_absorbed_silently() {
         let ack: BTreeSet<String> = ["ts_writes".to_string()].into();
-        let out = refresh_for_stamp(
+        let (out, moved) = refresh_for_stamp(
             STAMP_TABLE,
             &[gated("ts_writes", "851"), gated("ts_any", "26")],
             &ack,
@@ -6504,19 +6540,59 @@ mod tests {
         .unwrap();
         assert!(out.contains("| `ts_writes` | yes | 851 |"));
         assert!(out.contains("| `ts_any` | yes | 26 |"));
+        assert!(moved.is_empty(), "{moved:?}");
+        assert_eq!(
+            unacknowledged_report(&moved),
+            (String::new(), String::new())
+        );
     }
 
     #[test]
-    fn stamp_refresh_refuses_an_unnamed_move() {
+    fn an_unacknowledged_move_is_absorbed_and_reported() {
         let ack: BTreeSet<String> = ["ts_writes".to_string()].into();
-        let err = refresh_for_stamp(
+        let (out, moved) = refresh_for_stamp(
             STAMP_TABLE,
             &[gated("ts_writes", "851"), gated("ts_any", "27")],
             &ack,
         )
-        .unwrap_err();
-        assert!(err.contains("ts_any"), "{err}");
-        assert!(!err.contains("ts_writes"), "{err}");
+        .unwrap();
+        // Both rows now read the live value: the table is derived.
+        assert!(out.contains("| `ts_writes` | yes | 851 |"));
+        assert!(out.contains("| `ts_any` | yes | 27 |"));
+        // Only the unnamed one is reported.
+        assert_eq!(
+            moved,
+            vec![UnacknowledgedMove {
+                name: "ts_any".into(),
+                committed: "26".into(),
+                live: "27".into()
+            }]
+        );
+        let (md, names) = unacknowledged_report(&moved);
+        assert_eq!(names, "ts_any");
+        assert!(md.contains("| `ts_any` | `26` | `27` |"), "{md}");
+        assert!(!md.contains("ts_writes"), "{md}");
+    }
+
+    #[test]
+    fn a_later_clean_stamp_reports_nothing_so_the_gate_clears() {
+        // The stamp after the one above: the table was absorbed, so nothing is unnamed.
+        let (absorbed, _) = refresh_for_stamp(
+            STAMP_TABLE,
+            &[gated("ts_writes", "850"), gated("ts_any", "27")],
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        let (out, moved) = refresh_for_stamp(
+            &absorbed,
+            &[gated("ts_writes", "850"), gated("ts_any", "27")],
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        assert_eq!(out, absorbed);
+        assert!(moved.is_empty(), "{moved:?}");
+        // An empty names value is what the workflow reports as `passing`.
+        assert_eq!(unacknowledged_report(&moved).1, "");
     }
 
     #[test]

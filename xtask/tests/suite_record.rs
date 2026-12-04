@@ -253,7 +253,7 @@ fn the_record_job_runs_only_on_pushes_to_main_and_alone_holds_checks_write() {
         "`checks: write` belongs to the suite-record job alone"
     );
     assert!(
-        text.contains("EXEMPT=\"coverage promote ci-green nightly-report suite-record\""),
+        text.contains("EXEMPT=\"coverage promote ci-green nightly-report suite-record suite-alert suite-alert-report\""),
         "suite-record must be exempt in ci-green's audit (it reports ci-green)"
     );
 }

@@ -67,10 +67,10 @@ summary: How a case addresses a handler and names its principal
 - **`probes`** — comma-separated **gated** probes from
   `design/greenfield-status.md` whose reading this increment changes, e.g.
   `probes: ts_writes, diagnostic_coverage`. Name them here instead of
-  regenerating the table: `greenfield_status_table_is_current` accepts a
-  disagreement on an acknowledged probe (and prints the move, so review still
-  sees it), and the stamp rewrites the table's gated rows on `main` in merge
-  order. That keeps the shared table out of feature PRs, which is what made it
+  regenerating the table: the stamp rewrites the table's gated rows on `main` in merge
+  order, absorbing an acknowledged move silently and an unacknowledged one visibly
+  (its summary, and the CI health issue's `greenfield-unacknowledged` gate); the
+  table's currency is checked once, at the release (S1.2, #4946). That keeps the shared table out of feature PRs, which is what made it
   the most-conflicted file in the repo. A PR with no increment can still run
   `cargo xtask greenfield-status --apply` and commit the table as before.
   Trend probes aren't gated, so they're never named here: the stamp never

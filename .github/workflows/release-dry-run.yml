@@ -6,7 +6,10 @@ name: Release dry run
 # also writes the sidebar entry and the route), commits that on a local branch, refuses the diff if
 # it touches anything the stamp and the cut do not write (`cargo xtask release-diff`, the allowlist in
 # xtask/src/release_allowlist.rs), and runs the stamp's own validation (`cargo test --package xtask`,
-# the drift guards over the generated tables, pages and ledgers) on the result. A green run means a
+# the drift guards over the pages and ledgers) on the result, then the release-time checks D7.2
+# moved off pull requests (`--test release_checks`: the greenfield table, the editor contract
+# snapshot and the decisions index). The cut derives the first two (`release-page --apply`), the
+# same path the real release takes, and the run shows each check still fails on a stale file. A green run means a
 # hand release from this commit would produce this diff and it would pass.
 #
 # It has no tag step and no push of any kind: no `git push`, no `git tag`, no `gh release`, no
@@ -98,6 +101,29 @@ jobs:
         run: |
           cargo build --workspace --locked
           cargo test --package xtask --locked
+
+      # The checks D7.2 moved off pull requests (xtask/tests/release_checks.rs): on the stamped,
+      # derived tree, exactly as the release runs them.
+      - name: Run the release-time checks
+        run: cargo test --package xtask --locked --test release_checks -- --ignored
+
+      # Each moved check must still catch a deliberate regression, shown here on the throwaway
+      # tree: a stale snapshot and an unindexed ADR each fail it, then the tree is put back.
+      - name: Show the release-time checks still fail on a stale file
+        run: |
+          fail=0
+          printf '\n' >> bynk-lsp/editor-contract.json
+          if cargo test --package xtask --locked --test release_checks -- --ignored the_committed_editor_contract_snapshot_is_current; then
+            echo "::error::the editor contract check passed on a stale snapshot"; fail=1
+          fi
+          git checkout -- bynk-lsp/editor-contract.json
+          printf 'selftest\n' > design/decisions/9999-release-checks-selftest.md
+          if cargo test --package xtask --locked --test release_checks -- --ignored readme_indexes_every_adr_and_every_link_resolves; then
+            echo "::error::the decisions index check passed on an unindexed ADR"; fail=1
+          fi
+          rm design/decisions/9999-release-checks-selftest.md
+          git status --short
+          exit "$fail"
 
       - name: Keep the diff
         if: always()

@@ -2274,13 +2274,27 @@ Offline. For each class `bynk.schema.lock` records, prints:
 - any version with no path forward;
 - the environments `bynk.deploy.lock` records its Worker in.
 
-It checks the source against the lock, read-only, as `bynk check` does, and
-refuses a project with errors. **Exit code:** `0`, or non-zero on errors.
+It checks the source against the lock, read-only, as `bynk check` does. A class
+whose stored state changed in a way deployed data cannot be read through
+(`bynk.agent.non_additive_state_change`) is listed with a `PENDING` line: the
+version the lock records, what was removed, retyped or changed storage kind, any
+rename hint, and whether a `migrate from N` step exists. The source's other
+errors are listed after the classes, under `errors:`, rather than refusing the
+project.
 
-`--format json` prints one document, `{ "classes": [...] }`, with an entry per
-class: `class`, `version`, `floor`, `oldest_readable`, `steps` (`from`,
-`covers_from`), `without_path` and `deployed_to`. VS Code's State Migrations view
-reads it.
+**Exit code:** `0` when the source has no error. `1` when it has any compile
+error, a pending state change included (it still blocks `bynk build` and
+`bynk deploy`), or when the project cannot be read (an unreadable lock, a bad
+`bynk.toml`). The report prints in full whenever the project is readable.
+
+`--format json` prints one document, `{ "classes": [...], "errors": [...] }`.
+Each class has `class`, `version`, `floor`, `oldest_readable`, `steps` (`from`,
+`covers_from`), `without_path`, `deployed_to` and `pending`: `null`, or
+`locked_version`, `removed`, `retyped`, `rekinded`, `rename_hints`,
+`rename_ambiguous` and `step_exists` (any declared step for the locked version clears the
+pending error, so it is `false` today). Entries inside use snake_case keys too. Each entry of `errors` has `code`,
+`message` and, when the error has a source file, `location` (`path:line:col`).
+VS Code's State Migrations view reads it.
 
 ### `bynk migrate sweep`
 

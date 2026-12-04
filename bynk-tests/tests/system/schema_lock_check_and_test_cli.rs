@@ -263,6 +263,11 @@ fn a_schema_annotation_the_lock_disagrees_with_fails_check_and_test() {
             out.contains(MISMATCH),
             "`bynk {what}` must report {MISMATCH}:\n{out}"
         );
+        // #4979: the error is attributed to the file that declares the event.
+        assert!(
+            out.contains("order.bynk"),
+            "`bynk {what}` must place {MISMATCH} in the declaring file:\n{out}"
+        );
         assert_eq!(fs::read(proj.lock()).unwrap(), committed);
     }
 }

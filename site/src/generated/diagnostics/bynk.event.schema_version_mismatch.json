@@ -1,5 +1,5 @@
 {
-  "blurb": "An event's schema version is computed from its build history in bynk.schema.lock, and an `@schema(N)` annotation states the version the author expects. When the two disagree the build is refused, since the registry is the one that knows the history. Update the annotation to the version the error names, or remove it and let the compiler track the version. The check runs on the registry and reports no source file, so the line the example marks is the event.",
+  "blurb": "An event's schema version is computed from its build history in bynk.schema.lock, and an `@schema(N)` annotation states the version the author expects. When the two disagree the build is refused, since the registry is the one that knows the history. Update the annotation to the version the error names, or remove it and let the compiler track the version. The error points at the event's declaration.",
   "category": "Events",
   "categoryAnchor": "events",
   "code": "bynk.event.schema_version_mismatch",
