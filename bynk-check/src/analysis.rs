@@ -1378,7 +1378,7 @@ fn analyse_project_inner(
                     (&unit_tables, &unit_uses),
                     &mut schema_errors,
                 );
-                errors.extend_for(None, schema_errors);
+                errors.extend_attributed_by_span(&parsed, schema_errors);
                 // State-migrations S0 (#2204): agent state shapes, as
                 // `run_checks` reconciles them.
                 let mut agent_errors: Vec<bynk_syntax::error::CompileError> = Vec::new();
