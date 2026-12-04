@@ -9944,9 +9944,33 @@ mod tests {
             .await
             .unwrap()
             .expect("the field renames");
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        // The socket delivers in order, so once a sentinel sent after the rename has arrived,
+        // every message the rename sent has too: nothing here depends on scheduling.
+        const SENTINEL: &str = "__rename_done__";
+        backend
+            .client
+            .show_message(MessageType::LOG, SENTINEL)
+            .await;
+        tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            while !messages
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|m| m.message == SENTINEL)
+            {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the sentinel message arrives");
         drain.abort();
-        let sent = messages.lock().unwrap().clone();
+        let sent = messages
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|m| m.message != SENTINEL)
+            .cloned()
+            .collect();
         (edit, sent)
     }
 
