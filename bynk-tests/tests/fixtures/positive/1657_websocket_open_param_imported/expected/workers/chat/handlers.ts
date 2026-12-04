@@ -13,7 +13,7 @@ import { type Connection, __resolveConnection, __connIdOf, __acceptHibernatableC
 import { RoomId as __CommonsRoomId } from "../../ids.js";
 import { __serialise_RoomId, __deserialise_RoomId } from "../../ids.js";
 
-export type RoomId = __CommonsRoomId & { readonly __ctxBrand?: "chat" };
+export type RoomId = __CommonsRoomId;
 export const RoomId = {
   __bynkCheck(value: string): Result<RoomId, ValidationError> { return __CommonsRoomId.__bynkCheck(value); },
   of(value: string): Result<RoomId, ValidationError> { return __CommonsRoomId.of(value); },

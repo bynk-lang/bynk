@@ -7,7 +7,7 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 
 import { Money as __CommonsMoney } from "./money.js";
 
-export type Money = __CommonsMoney & { readonly __ctxBrand?: "commerce.payment" };
+export type Money = __CommonsMoney;
 
 /**
  * Payment context. Authorises monetary transactions via a Payments capability.

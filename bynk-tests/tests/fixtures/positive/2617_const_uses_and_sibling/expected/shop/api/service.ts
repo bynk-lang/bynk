@@ -9,7 +9,7 @@ import { Welcome } from "./messages.js";
 import { DefaultPage, MaxItems, Preferred, Quantity as __CommonsQuantity, SmallBatch } from "../limits/limits.js";
 import { pages } from "../limits/paging.js";
 
-export type Quantity = __CommonsQuantity & { readonly __ctxBrand?: "shop.api" };
+export type Quantity = __CommonsQuantity;
 export const Quantity = {
   __bynkCheck(value: number): Result<Quantity, ValidationError> { return __CommonsQuantity.__bynkCheck(value); },
   of(value: number): Result<Quantity, ValidationError> { return __CommonsQuantity.of(value); },

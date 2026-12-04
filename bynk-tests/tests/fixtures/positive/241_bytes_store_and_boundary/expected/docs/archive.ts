@@ -10,7 +10,7 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent } from "../
 
 import { Doc as __CommonsDoc } from "./model.js";
 
-export type Doc = __CommonsDoc & { readonly __ctxBrand?: "docs.archive" };
+export type Doc = __CommonsDoc;
 
 export interface Blob {
   readonly label: string;

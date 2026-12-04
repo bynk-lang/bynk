@@ -9,12 +9,12 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 import { Count as __CommonsCount, Speed as __CommonsSpeed } from "../../demo/types.js";
 import { __serialise_Count, __deserialise_Count, __serialise_Speed, __deserialise_Speed } from "../../demo/types.js";
 
-export type Count = __CommonsCount & { readonly __ctxBrand?: "demo.web" };
+export type Count = __CommonsCount;
 export const Count = {
   __bynkCheck(value: number): Result<Count, ValidationError> { return __CommonsCount.__bynkCheck(value); },
   of(value: number): Result<Count, ValidationError> { return __CommonsCount.of(value); },
 };
-export type Speed = __CommonsSpeed & { readonly __ctxBrand?: "demo.web" };
+export type Speed = __CommonsSpeed;
 
 export interface Q {
   readonly n: Count;

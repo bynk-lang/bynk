@@ -8,9 +8,9 @@ import { Line as __CommonsLine, Page as __CommonsPage, Qty as __CommonsQty } fro
 
 import * as cs_store from "./store.js";
 
-export type Line = __CommonsLine & { readonly __ctxBrand?: "cs.client" };
-export type Page<T> = __CommonsPage<T> & { readonly __ctxBrand?: "cs.client" };
-export type Qty = __CommonsQty & { readonly __ctxBrand?: "cs.client" };
+export type Line = __CommonsLine;
+export type Page<T> = __CommonsPage<T>;
+export type Qty = __CommonsQty;
 export const Qty = {
   __bynkCheck(value: number): Result<Qty, ValidationError> { return __CommonsQty.__bynkCheck(value); },
   of(value: number): Result<Qty, ValidationError> { return __CommonsQty.of(value); },

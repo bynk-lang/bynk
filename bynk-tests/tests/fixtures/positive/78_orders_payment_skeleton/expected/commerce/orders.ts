@@ -4,7 +4,7 @@
 import { Money as __CommonsMoney } from "./money.js";
 import { AuthId } from "./payment.js";
 
-export type Money = __CommonsMoney & { readonly __ctxBrand?: "commerce.orders" };
+export type Money = __CommonsMoney;
 
 export interface Order {
   readonly total: Money;

@@ -1,10 +1,10 @@
 ---
-#1703: a suite over a context that rebrands a generic `uses` type. The test
-module aliases `Page<T>` from the `uses` commons' namespace (`pages`), the
-unbranded type; the rebrand (`catalog.Page<T>`, with its optional
-`__ctxBrand`) exists only in emitted code. Feeding the literal to the
-context's own agent operation checks that an unbranded `Page<Item>` is
-accepted where the branded one is expected.
+#1703: a suite over a context that redeclares a generic `uses` type. The test
+module aliases `Page<T>` from the `uses` commons' namespace (`pages`); the
+context's own alias (`catalog.Page<T>`, which carried a per-context brand until
+#5033) exists only in emitted code. Feeding the literal to the context's own
+agent operation checks that a `Page<Item>` is accepted where the context's own is
+expected.
 ---
 suite catalog
 

@@ -7,9 +7,9 @@ import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary
 import { Line as __CommonsLine, Page as __CommonsPage, Pair as __CommonsPair } from "../../cs/values.js";
 import { __serialise_Line, __deserialise_Line, __serialise_Pair, __deserialise_Pair, __serialise_Qty, __deserialise_Qty } from "../../cs/values.js";
 
-export type Line = __CommonsLine & { readonly __ctxBrand?: "cs.store" };
-export type Page<T> = __CommonsPage<T> & { readonly __ctxBrand?: "cs.store" };
-export type Pair = __CommonsPair & { readonly __ctxBrand?: "cs.store" };
+export type Line = __CommonsLine;
+export type Page<T> = __CommonsPage<T>;
+export type Pair = __CommonsPair;
 
 export interface Batch {
   readonly lines: readonly Line[];
