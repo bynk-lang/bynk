@@ -589,6 +589,21 @@ pub(crate) fn emit_admission_fns(
             continue;
         };
         let Some(r) = &actor.refinement else { continue };
+        // A refinement over the prelude `Caller`, `Producer` or `Sender` has no token claims and no
+        // admission function: its closed descriptor is decided elsewhere.
+        let declared_base = |n: &str| {
+            commons
+                .commons
+                .items
+                .iter()
+                .filter_map(CommonsItem::as_actor)
+                .any(|b| b.name.name == n)
+        };
+        if matches!(r.base.name.as_str(), "Caller" | "Producer" | "Sender")
+            && !declared_base(&r.base.name)
+        {
+            continue;
+        }
         // The identity type is the unrefined `Bearer` base's. A base elsewhere, or one that is not
         // a named identity, is a checker error.
         let identity = commons
