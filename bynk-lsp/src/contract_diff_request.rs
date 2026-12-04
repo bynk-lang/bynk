@@ -25,9 +25,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
-#[cfg(test)]
-use bynk_check::analysis::ProvidedContracts;
-use bynk_check::analysis::{ContractDiff, LockState};
+use bynk_check::analysis::{ContractDiff, LockState, ProvidedContracts};
 use bynk_check::contract_compat::{ServiceShape, check_call};
 use bynk_check::index::{ProjectIndex, SymbolKey, SymbolKind};
 use bynk_check::schema_registry::{BoundaryChange, ChangeClass, ChangeKind};
@@ -157,6 +155,14 @@ pub(crate) struct LedgerWorker {
     /// #2485: the structure behind each hash in `contracts`, by service.
     #[serde(default)]
     shapes: BTreeMap<String, String>,
+    /// #5025: for a group's Worker, the member that provides each service in `contracts`. Absent
+    /// for a Worker of one context and for a ledger written before the field.
+    #[serde(default)]
+    contract_owners: BTreeMap<String, String>,
+    /// #3562: the contexts a group's Worker held as of the push that recorded it. Empty for a context
+    /// on a Worker of its own, and for a ledger written before groups.
+    #[serde(default)]
+    contexts: Vec<String>,
 }
 
 /// Read `bynk.deploy.lock` for the project, read-only.
@@ -333,61 +339,40 @@ fn gone_row(
     }
 }
 
-/// Compare each context's provided hashes with each live Worker record. The
-/// Worker for a context is named as the deploy gate names it.
+/// The contexts the project provides services from, by the Worker they deploy to (#5025): a
+/// `[deploy.workers]` group is several contexts in one Worker, whose live record names every member's
+/// services by bare name, so the record is judged against the group, never against one member.
+/// In order of each Worker's first context.
+fn workers_of(diff: &ContractDiff) -> Vec<(&str, Vec<(&String, &ProvidedContracts)>)> {
+    let mut workers: Vec<(&str, Vec<(&String, &ProvidedContracts)>)> = Vec::new();
+    for (context, current) in &diff.services {
+        match workers.iter_mut().find(|(w, _)| *w == current.worker) {
+            Some((_, members)) => members.push((context, current)),
+            None => workers.push((&current.worker, vec![(context, current)])),
+        }
+    }
+    workers
+}
+
+/// Compare what each Worker's contexts provide with the Worker's live record. The Worker for a
+/// context is named as the deploy gate names it.
 fn service_rows(
     diff: &ContractDiff,
     ledger: &Ledger,
-    (loc_of, file_loc): (&SymbolLoc<'_>, &FileLoc<'_>),
+    locs: (&SymbolLoc<'_>, &FileLoc<'_>),
 ) -> Vec<CdService> {
     let mut rows = Vec::new();
+    let workers = workers_of(diff);
     for (environment, env) in &ledger.environments {
-        for (context, current) in &diff.services {
-            let Some(worker) = env.workers.get(&current.worker) else {
-                continue;
-            };
-            let Some(live) = worker.contracts.as_ref() else {
-                continue;
-            };
-            for (service, hash) in &current.hashes {
-                let (status, recorded) = match live.get(service) {
-                    Some(l) if l == hash => continue,
-                    Some(l) => (CHANGED, Some(l.clone())),
-                    None => (ADDED, None),
-                };
-                let compat = recorded
-                    .as_deref()
-                    .and_then(|live_hash| classify(worker, current, service, live_hash, hash));
-                rows.push(CdService {
-                    environment: environment.clone(),
-                    context: context.clone(),
-                    service: service.clone(),
-                    status,
-                    live: recorded,
-                    current: Some(hash.clone()),
-                    compat,
-                    loc: loc_of(context, SymbolKind::Service, service),
-                });
-            }
-            for (service, l) in live {
-                if !current.hashes.contains_key(service) {
-                    // #5022: a service in a declaration, or a file, that does not parse is not
-                    // known to be removed.
-                    // Another member of a `[deploy.workers]` group whose unit header does not parse
-                    // shares this Worker, and the service may be its: the Worker's files that could
-                    // be it are the fallback.
-                    let hidden = diff
-                        .unparsed
-                        .hides(&format!("{context}.{service}"))
-                        .or_else(|| diff.unparsed_workers.get(&current.worker).cloned());
-                    rows.push(gone_row(environment, context, service, l, hidden, file_loc));
-                }
+        for (key, members) in &workers {
+            if let Some(record) = env.workers.get(*key) {
+                worker_rows(&mut rows, (environment, key, record), members, diff, locs);
             }
         }
         // A live Worker no current context maps to: its context was deleted
         // or renamed, so everything it provides is gone.
         for (worker, record) in &env.workers {
-            if diff.services.values().any(|c| &c.worker == worker) {
+            if workers.iter().any(|(w, _)| w == worker) {
                 continue;
             }
             // #5022: a file with a broken unit header could be this Worker's context.
@@ -399,12 +384,76 @@ fn service_rows(
                     service,
                     l,
                     hidden.clone(),
-                    file_loc,
+                    locs.1,
                 ));
             }
         }
     }
     rows
+}
+
+/// One live Worker's rows: each member's own services against the record, then what the record has
+/// that no member provides now. That is judged once for the Worker (#5025): the record holds every
+/// member's services, so a sibling's service is not this member's to have removed.
+fn worker_rows(
+    rows: &mut Vec<CdService>,
+    (environment, key, worker): (&str, &str, &LedgerWorker),
+    members: &[(&String, &ProvidedContracts)],
+    diff: &ContractDiff,
+    (loc_of, file_loc): (&SymbolLoc<'_>, &FileLoc<'_>),
+) {
+    let Some(live) = worker.contracts.as_ref() else {
+        return;
+    };
+    for (context, current) in members {
+        for (service, hash) in &current.hashes {
+            let (status, recorded) = match live.get(service) {
+                Some(l) if l == hash => continue,
+                Some(l) => (CHANGED, Some(l.clone())),
+                None => (ADDED, None),
+            };
+            let compat = recorded
+                .as_deref()
+                .and_then(|live_hash| classify(worker, current, service, live_hash, hash));
+            rows.push(CdService {
+                environment: environment.to_string(),
+                context: (*context).clone(),
+                service: service.clone(),
+                status,
+                live: recorded,
+                current: Some(hash.clone()),
+                compat,
+                loc: loc_of(context, SymbolKind::Service, service),
+            });
+        }
+    }
+    for (service, l) in live {
+        if members.iter().any(|(_, c)| c.hashes.contains_key(service)) {
+            continue;
+        }
+        // #5022: a service in a declaration, or a file, that does not parse is not known to be
+        // removed: by the declaration recovery skipped in any member, or, for a member whose unit
+        // header does not parse, the files that could be the Worker's.
+        let owner = worker.contract_owners.get(service);
+        let hidden = match owner {
+            // The ledger says whose it was: only that context's own parse failure can hide it.
+            Some(owner) => diff.unparsed.hides(&format!("{owner}.{service}")),
+            None => members
+                .iter()
+                .find_map(|(context, _)| diff.unparsed.hides(&format!("{context}.{service}"))),
+        }
+        .or_else(|| diff.unparsed_workers.get(key).cloned());
+        // A Worker of one context says which; a group's record says it only from #5025 on, and
+        // otherwise the row names the Worker.
+        // "One context" is what the record says (it lists a group's members), not how many members
+        // are left in the source: a group that lost a member still has a group's record.
+        let context = match (owner, members) {
+            (Some(owner), _) => owner.as_str(),
+            (None, [(only, _)]) if worker.contexts.len() <= 1 => only.as_str(),
+            (None, _) => key,
+        };
+        rows.push(gone_row(environment, context, service, l, hidden, file_loc));
+    }
 }
 
 #[cfg(test)]
@@ -607,6 +656,201 @@ refund = "bbbb"
         );
         assert_eq!(m.ledger, LedgerState::Unreadable);
         assert!(m.services.is_empty());
+    }
+
+    /// A diff whose contexts all deploy to Worker `core` (a `[deploy.workers.core]` group), each with
+    /// its own services.
+    fn group_diff(members: &[(&str, &[(&str, &str)])]) -> ContractDiff {
+        let mut diff = diff_with("shop.cart", &[]);
+        diff.services.clear();
+        for (context, services) in members {
+            diff.services.insert(
+                (*context).to_string(),
+                ProvidedContracts {
+                    worker: "core".to_string(),
+                    hashes: services
+                        .iter()
+                        .map(|(s, h)| (s.to_string(), h.to_string()))
+                        .collect(),
+                    shapes: BTreeMap::new(),
+                },
+            );
+        }
+        diff
+    }
+
+    const GROUP_LEDGER: &str = r#"
+version = 1
+[environments.default.workers.core]
+deployed = true
+[environments.default.workers.core.contracts]
+charge = "aaaa"
+price = "bbbb"
+"#;
+
+    /// #5025: the Worker's record holds every member's services, so a group with no change shows no
+    /// rows, rather than each member's services as removed from the other.
+    #[test]
+    fn a_worker_group_with_no_change_has_no_removed_rows() {
+        let diff = group_diff(&[
+            ("shop.billing", &[("charge", "aaaa")]),
+            ("shop.pricing", &[("price", "bbbb")]),
+        ]);
+        let m = model(&diff, GROUP_LEDGER);
+        assert!(m.services.is_empty(), "{:?}", m.services);
+    }
+
+    /// #5025: a service really removed from one member is one row, not one per member, and a
+    /// changed or added one is attributed to the member that provides it.
+    #[test]
+    fn a_real_removal_in_a_worker_group_is_one_row() {
+        let diff = group_diff(&[
+            ("shop.billing", &[("charge", "aaaa")]),
+            ("shop.pricing", &[]),
+        ]);
+        let m = model(&diff, GROUP_LEDGER);
+        assert_eq!(m.services.len(), 1, "{:?}", m.services);
+        assert_eq!(
+            (m.services[0].service.as_str(), m.services[0].status),
+            ("price", "removed")
+        );
+        // The group's record does not say which member owned it: the row names the Worker.
+        assert_eq!(m.services[0].context, "core");
+
+        let diff = group_diff(&[
+            ("shop.billing", &[("charge", "cccc"), ("refund", "dddd")]),
+            ("shop.pricing", &[("price", "bbbb")]),
+        ]);
+        let m = model(&diff, GROUP_LEDGER);
+        let rows: Vec<_> = m
+            .services
+            .iter()
+            .map(|s| (s.context.as_str(), s.service.as_str(), s.status))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("shop.billing", "charge", "changed"),
+                ("shop.billing", "refund", "added"),
+            ]
+        );
+    }
+
+    /// #5025: a ledger that records which member provided each service attributes the removal to it,
+    /// and a service another member still provides is not removed at all.
+    #[test]
+    fn a_removal_in_a_worker_group_is_attributed_when_the_ledger_records_the_owner() {
+        let owned = r#"
+version = 1
+[environments.default.workers.core]
+deployed = true
+[environments.default.workers.core.contracts]
+charge = "aaaa"
+price = "bbbb"
+[environments.default.workers.core.contract_owners]
+charge = "shop.billing"
+price = "shop.pricing"
+"#;
+        let diff = group_diff(&[
+            ("shop.billing", &[("charge", "aaaa")]),
+            ("shop.pricing", &[]),
+        ]);
+        let m = model(&diff, owned);
+        assert_eq!(m.services.len(), 1, "{:?}", m.services);
+        assert_eq!(
+            (
+                m.services[0].context.as_str(),
+                m.services[0].service.as_str(),
+                m.services[0].status
+            ),
+            ("shop.pricing", "price", "removed")
+        );
+        // No change: no rows, owners or not.
+        let diff = group_diff(&[
+            ("shop.billing", &[("charge", "aaaa")]),
+            ("shop.pricing", &[("price", "bbbb")]),
+        ]);
+        assert!(model(&diff, owned).services.is_empty());
+    }
+
+    /// #5025: a group that deployed as one Worker and lost a member from the source is still a
+    /// group's record: the one removed service is the Worker's, not the remaining member's.
+    #[test]
+    fn a_group_that_lost_a_member_does_not_blame_the_remaining_one() {
+        let grouped = r#"
+version = 1
+[environments.default.workers.core]
+deployed = true
+contexts = ["shop.billing", "shop.pricing"]
+[environments.default.workers.core.contracts]
+charge = "aaaa"
+price = "bbbb"
+"#;
+        // `shop.pricing` is gone from the source; only `shop.billing` maps to `core` now.
+        let diff = group_diff(&[("shop.billing", &[("charge", "aaaa")])]);
+        let m = model(&diff, grouped);
+        assert_eq!(m.services.len(), 1, "{:?}", m.services);
+        assert_eq!(
+            (
+                m.services[0].context.as_str(),
+                m.services[0].service.as_str()
+            ),
+            ("core", "price")
+        );
+        // A Worker of one context (no members listed) still names that context.
+        let single = grouped.replace("contexts = [\"shop.billing\", \"shop.pricing\"]\n", "");
+        let m = model(&diff, &single);
+        assert_eq!(m.services[0].context, "shop.billing");
+    }
+
+    /// An unparsed declaration of `service` in `unit`.
+    fn unparsed_in(unit: &str, service: &str) -> bynk_check::unparsed::UnparsedAttribution {
+        let broken = HashMap::from([(unit.to_string(), vec![service.to_string()])]);
+        bynk_check::unparsed::UnparsedAttribution::new(&[], &broken, &[], &[])
+    }
+
+    /// #5025 with #5022: when the ledger names the member that provided a service, only that
+    /// member's own parse failure can hide its removal; without owners any member's can.
+    #[test]
+    fn an_unparsed_declaration_hides_a_removal_only_in_the_owner_when_the_owner_is_recorded() {
+        let owned = r#"
+version = 1
+[environments.default.workers.core]
+deployed = true
+contexts = ["shop.billing", "shop.pricing"]
+[environments.default.workers.core.contracts]
+charge = "aaaa"
+price = "bbbb"
+[environments.default.workers.core.contract_owners]
+charge = "shop.billing"
+price = "shop.pricing"
+"#;
+        let unowned = owned
+            .lines()
+            .filter(|l| {
+                !l.contains("contract_owners")
+                    && !l.starts_with("charge = \"shop")
+                    && !l.starts_with("price = \"shop")
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let row = |diff: &ContractDiff, ledger: &str| {
+            let m = model(diff, ledger);
+            assert_eq!(m.services.len(), 1, "{:?}", m.services);
+            (m.services[0].context.clone(), m.services[0].status)
+        };
+        let mut diff = group_diff(&[
+            ("shop.billing", &[("charge", "aaaa")]),
+            ("shop.pricing", &[]),
+        ]);
+        // A declaration named `price` that did not parse in `shop.billing`, which does not own it.
+        diff.unparsed = unparsed_in("shop.billing", "price");
+        assert_eq!(row(&diff, owned), ("shop.pricing".to_string(), "removed"));
+        // Without owners the record cannot say it is not billing's: not known to be removed.
+        assert_eq!(row(&diff, &unowned), ("core".to_string(), "unknown"));
+        // In the owner: unknown, and attributed to it.
+        diff.unparsed = unparsed_in("shop.pricing", "price");
+        assert_eq!(row(&diff, owned), ("shop.pricing".to_string(), "unknown"));
     }
 
     /// #5021, #5022: the editor contract's `lspWire` section records the closed sets of strings the

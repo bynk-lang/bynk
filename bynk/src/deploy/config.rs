@@ -955,6 +955,11 @@ pub(crate) struct ContractsManifest {
     /// own, and from a build by an older compiler.
     #[serde(default)]
     pub(crate) accepts: BTreeMap<String, Vec<String>>,
+    /// #5025: for a `[deploy.workers]` group's merged manifest, the context that provides each
+    /// `provides` service. Additive within version 1: absent for a Worker of one context, and from
+    /// a build by an older compiler.
+    #[serde(default)]
+    pub(crate) provides_owners: BTreeMap<String, String>,
 }
 
 const CONTRACTS_MANIFEST_VERSION: u32 = 1;

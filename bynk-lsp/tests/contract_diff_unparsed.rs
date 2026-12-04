@@ -544,14 +544,22 @@ fn a_worker_group_member_with_a_broken_header_hides_its_services_from_its_siblin
         ],
         Some(ledger),
     );
-    // (Every member of a group judges the Worker's whole live record against its own services, so a
-    // sibling's service is reported once per member: an existing limit of the rows, not this
-    // change's. Each of those rows is a removal.)
+    // The Worker's record is judged once, as the group's: `quote` is one removal, not one per member.
     let rows: Vec<_> = r
         .model
         .services
         .iter()
         .filter(|s| s.service == "quote")
         .collect();
-    assert!(!rows.is_empty() && rows.iter().all(|s| s.status == "removed"));
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].status, "removed");
+    // Its owner is not in the record (a group's contracts are keyed by service name), so the row names
+    // the Worker.
+    assert_eq!(rows[0].context, "core");
+    assert!(
+        r.model
+            .services
+            .iter()
+            .all(|s| s.service != "price" || s.status != "removed")
+    );
 }

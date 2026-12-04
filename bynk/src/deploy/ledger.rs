@@ -582,6 +582,14 @@ struct WorkerRecord {
     /// a ledger written before groups; additive and `default`ed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     contexts: Vec<String>,
+    /// #5025: for a group's Worker (several contexts), which member provides each service in
+    /// [`WorkerRecord::contracts`], as of the push that recorded it. `contracts` itself stays keyed by
+    /// bare service name, which is what the deploy gate looks up; this only says whose each service
+    /// is, so a reader can attribute a removal to the member. Empty (and omitted) for a context on a
+    /// Worker of its own, for a ledger written before this field, and after a `bynk revert` (which
+    /// restores `contracts` from a version's deploy facts, not this); additive and `default`ed.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    contract_owners: BTreeMap<String, String>,
     /// #3562: the Worker's script name on Cloudflare when it is not its key (a
     /// group's `name`), so a report or a `wrangler delete` names the script that
     /// exists. Omitted when the script is named by the key.
@@ -1017,6 +1025,7 @@ impl DeployLock {
                     shapes: BTreeMap::new(),
                     expects_shapes: BTreeMap::new(),
                     contexts: Vec::new(),
+                    contract_owners: BTreeMap::new(),
                     script: None,
                     fresh_agents: BTreeMap::new(),
                     consumes: None,
@@ -1062,6 +1071,23 @@ impl DeployLock {
             .and_then(|env| env.workers.get(worker))
             .and_then(|record| record.script.clone())
             .unwrap_or_else(|| worker.to_string())
+    }
+
+    /// #5025: record which member provides each service ([`WorkerRecord::contract_owners`]). Called
+    /// right after [`DeployLock::record_deployed`]; a Worker not yet recorded is ignored.
+    pub(crate) fn record_contract_owners(
+        &mut self,
+        environment: &str,
+        worker: &str,
+        owners: BTreeMap<String, String>,
+    ) {
+        if let Some(record) = self
+            .environments
+            .get_mut(environment)
+            .and_then(|env| env.workers.get_mut(worker))
+        {
+            record.contract_owners = owners;
+        }
     }
 
     /// #3562: record the contexts a group's Worker holds as of this push
@@ -1110,6 +1136,20 @@ impl DeployLock {
                 .fresh_agents
                 .insert(context.to_string(), classes.to_vec());
         }
+    }
+
+    /// #5025: which member provides each service of a group's Worker, as last pushed.
+    #[cfg(test)]
+    pub(crate) fn contract_owners_of(
+        &self,
+        environment: &str,
+        worker: &str,
+    ) -> BTreeMap<String, String> {
+        self.environments
+            .get(environment)
+            .and_then(|env| env.workers.get(worker))
+            .map(|record| record.contract_owners.clone())
+            .unwrap_or_default()
     }
 
     /// #3562: the contexts a Worker was last pushed with: empty for a context's
@@ -2182,6 +2222,7 @@ pub(crate) mod tests {
                             shapes: BTreeMap::new(),
                             expects_shapes: BTreeMap::new(),
                             contexts: Vec::new(),
+                            contract_owners: BTreeMap::new(),
                             script: None,
                             fresh_agents: BTreeMap::new(),
                             consumes: None,
@@ -3908,6 +3949,116 @@ pub(crate) mod tests {
         assert!(again.members_of("default", "shop-orders").is_empty());
         assert!(again.members_of("default", "unrecorded").is_empty());
         assert_eq!(again, lock);
+    }
+
+    /// #5025: a group's Worker records which member provides each service, beside `contracts`
+    /// (which stays keyed by bare service name); a Worker of one context, and a ledger written
+    /// before the field, record and read nothing of it.
+    #[test]
+    fn a_groups_contract_owners_round_trip_and_a_single_contexts_ledger_is_unchanged() {
+        let before = "version = 1\n\n[environments.default.workers.shop-orders]\ndeployed = true\n\n[environments.default.workers.shop-orders.contracts]\ncharge = \"abc\"\n";
+        let mut lock: DeployLock = toml::from_str(before).unwrap();
+        // A single-context ledger round-trips byte-identically, with the field absent.
+        let single = toml::to_string_pretty(&lock).unwrap();
+        assert!(!single.contains("contract_owners"), "{single}");
+        assert_eq!(
+            single,
+            toml::to_string_pretty(&toml::from_str::<DeployLock>(&single).unwrap()).unwrap()
+        );
+        lock.record_contract_owners("default", "shop-orders", BTreeMap::new());
+        assert_eq!(toml::to_string_pretty(&lock).unwrap(), single);
+
+        let contracts = BTreeMap::from([
+            ("charge".to_string(), "aaaa".to_string()),
+            ("price".to_string(), "bbbb".to_string()),
+        ]);
+        lock.record_deployed("default", "core", Some(contracts));
+        let without = toml::to_string_pretty(&lock).unwrap();
+        lock.record_contract_owners(
+            "default",
+            "core",
+            BTreeMap::from([
+                ("charge".to_string(), "shop.billing".to_string()),
+                ("price".to_string(), "shop.pricing".to_string()),
+            ]),
+        );
+        let with = toml::to_string_pretty(&lock).unwrap();
+        assert!(
+            with.contains("[environments.default.workers.core.contract_owners]"),
+            "{with}"
+        );
+        // `contracts` is byte-identical with and without the owners: they are only added beside it.
+        let lines = |text: &str, drop_owners: bool| -> Vec<String> {
+            text.lines()
+                .filter(|l| !l.is_empty())
+                .filter(|l| {
+                    !drop_owners
+                        || !(l.contains("shop.billing")
+                            || l.contains("shop.pricing")
+                            || l.contains("contract_owners"))
+                })
+                .map(str::to_string)
+                .collect()
+        };
+        assert_eq!(lines(&with, true), lines(&without, false));
+        let again: DeployLock = toml::from_str(&with).unwrap();
+        assert_eq!(again, lock);
+        // A later push of the Worker with no owners (a build by an older compiler, a single
+        // context) replaces them, never carries stale ones.
+        let mut later = again;
+        later.record_deployed("default", "core", Some(BTreeMap::new()));
+        assert!(
+            !toml::to_string_pretty(&later)
+                .unwrap()
+                .contains("contract_owners")
+        );
+    }
+
+    /// #5025: the deploy gate reads `contracts` only, so a ledger that also has `contract_owners`
+    /// finds the same skews as one without.
+    #[test]
+    fn contract_owners_do_not_change_the_deploy_gates_skews() {
+        let ledger = |owners: &str| -> DeployLock {
+            toml::from_str(&format!(
+                "version = 1\n[environments.default.workers.core]\ndeployed = true\n\
+                 contexts = [\"shop.billing\", \"shop.pricing\"]\n\
+                 [environments.default.workers.core.contracts]\ncharge = \"aaaa\"\nprice = \"bbbb\"\n{owners}"
+            ))
+            .unwrap()
+        };
+        let plain = ledger("");
+        let owned = ledger(
+            "[environments.default.workers.core.contract_owners]\ncharge = \"shop.billing\"\nprice = \"shop.pricing\"\n",
+        );
+        let expects = BTreeMap::from([
+            (
+                "shop.billing".to_string(),
+                BTreeMap::from([("charge".to_string(), "zzzz".to_string())]),
+            ),
+            (
+                "shop.pricing".to_string(),
+                BTreeMap::from([
+                    ("price".to_string(), "bbbb".to_string()),
+                    ("gone".to_string(), "cccc".to_string()),
+                ]),
+            ),
+        ]);
+        let skews = |lock: &DeployLock| {
+            crate::deploy::graph::contract_skews(&expects, lock, |_| "core".to_string(), "default")
+                .into_iter()
+                .map(|s| (s.dependency, s.service, s.expected, s.live))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(skews(&plain), skews(&owned));
+        assert_eq!(
+            skews(&plain).len(),
+            2,
+            "charge differs and `gone` is absent"
+        );
+        assert_eq!(
+            plain.live_contracts("default", "core"),
+            owned.live_contracts("default", "core")
+        );
     }
 
     /// #3562: an orphaned Worker the ledger recorded as a group's is reported with

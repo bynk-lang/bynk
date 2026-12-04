@@ -41,6 +41,11 @@ pub struct Shapes {
     /// contracts lock. The driver holds a live caller's recorded hash against
     /// these before it lets a compatible skew through.
     pub accepts: BTreeMap<String, Vec<String>>,
+    /// #5025: service to the context that provides it, in the merged manifest of a
+    /// `[deploy.workers]` group (several contexts, one Worker): the manifest's `provides`
+    /// names services only, so this is what tells a reader whose each one is. Empty for a
+    /// Worker of one context, whose manifest is then byte-identical to before.
+    pub owners: BTreeMap<String, String>,
 }
 
 /// Render a context's contract manifest: what it **provides**, and what it
@@ -106,6 +111,11 @@ pub fn emit_contracts_manifest(
             part.push_str(",\n  \"accepts\": ");
             part.push_str(&accepts_map(&shapes.accepts));
         }
+        // #5025: additive within version 1, and absent for a Worker of one context.
+        if !shapes.owners.is_empty() {
+            part.push_str(",\n  \"provides_owners\": ");
+            part.push_str(&json_map(&shapes.owners, 2));
+        }
         part
     };
     Some(format!(
@@ -126,6 +136,9 @@ pub struct ContractParts {
     pub provides_shapes: BTreeMap<String, String>,
     pub expects_shapes: BTreeMap<String, BTreeMap<String, String>>,
     pub accepts: BTreeMap<String, Vec<String>>,
+    /// #5025: service to the context providing it. Set by [`ContractParts::merged`] for a
+    /// group of more than one context; empty on one context's own parts.
+    pub provides_owner: BTreeMap<String, String>,
 }
 
 impl ContractParts {
@@ -138,6 +151,7 @@ impl ContractParts {
                 provides: self.provides_shapes.clone(),
                 expects: self.expects_shapes.clone(),
                 accepts: self.accepts.clone(),
+                owners: self.provides_owner.clone(),
             },
         )
     }
@@ -149,7 +163,16 @@ impl ContractParts {
     /// is left out of `expects`.
     pub fn merged(parts: impl IntoIterator<Item = Self>, members: &[String]) -> Self {
         let mut all = Self::default();
-        for part in parts {
+        for (i, part) in parts.into_iter().enumerate() {
+            // #5025: a group's `provides` names services only; record whose each is. A service
+            // name is unique within a group (`bynk.deploy.service_name_conflict`); `parts` are in
+            // the order of `members`.
+            if members.len() > 1
+                && let Some(context) = members.get(i)
+            {
+                all.provides_owner
+                    .extend(part.provides.keys().map(|s| (s.clone(), context.clone())));
+            }
             all.provides.extend(part.provides);
             all.provides_shapes.extend(part.provides_shapes);
             all.accepts.extend(part.accepts);
@@ -315,5 +338,43 @@ mod tests {
             ["charge", "refund"],
             "services of one dependency are unioned"
         );
+    }
+
+    /// #5025: a group's merged manifest says which member provides each service, and a Worker of
+    /// one context writes the manifest it always did.
+    #[test]
+    fn a_groups_manifest_records_each_services_owner_and_a_single_contexts_does_not() {
+        let part = |services: &[(&str, &str)]| {
+            let mut p = ContractParts::default();
+            for (service, hash) in services {
+                p.provides.insert(service.to_string(), hash.to_string());
+            }
+            p
+        };
+        let group = ContractParts::merged(
+            [
+                part(&[("charge", "h1")]),
+                part(&[("price", "h2"), ("quote", "h3")]),
+            ],
+            &["shop.billing".to_string(), "shop.pricing".to_string()],
+        );
+        assert_eq!(
+            group.provides_owner.iter().collect::<Vec<_>>(),
+            [
+                (&"charge".to_string(), &"shop.billing".to_string()),
+                (&"price".to_string(), &"shop.pricing".to_string()),
+                (&"quote".to_string(), &"shop.pricing".to_string()),
+            ]
+        );
+        let text = group.render().unwrap();
+        assert!(text.contains("\"provides_owners\""), "{text}");
+        assert!(text.contains("\"price\": \"shop.pricing\""), "{text}");
+
+        // One context, merged or on its own: no owners, and the manifest is unchanged by them.
+        let one = ContractParts::merged([part(&[("charge", "h1")])], &["shop.billing".to_string()]);
+        assert!(one.provides_owner.is_empty());
+        let alone = part(&[("charge", "h1")]);
+        assert_eq!(one.render(), alone.render());
+        assert!(!alone.render().unwrap().contains("provides_owners"));
     }
 }
