@@ -3,12 +3,15 @@
 # without needing Rust or cargo.
 #
 #   curl -fsSL https://github.com/bynk-lang/bynk/releases/latest/download/install.sh | sh
-#   curl -fsSL https://github.com/bynk-lang/bynk/releases/download/v0.16.0/install.sh | sh
+#   curl -fsSL https://github.com/bynk-lang/bynk/releases/download/vX.Y.Z/install.sh | sh
 #
 # The script attached to a release installs that release: the release workflow stamps its
 # own tag into the copy it uploads (scripts/ci/stamp-install.sh), so the second URL installs
-# v0.16.0 and the first, which is the latest release's own copy, installs the latest. This
-# copy, in the repository, is unstamped and installs the latest release.
+# vX.Y.Z (a placeholder for a release tag) and the first, which is the latest release's own
+# copy, installs the latest. That holds for releases published with the stamp (#5024); an
+# earlier release's attached script is unstamped and installs the latest whatever its URL, so
+# to install an earlier release set BYNK_VERSION. This copy, in the repository, is unstamped
+# and installs the latest release.
 #
 # Options (environment variables):
 #   BYNK_VERSION      release tag to install (e.g. v0.16.0); overrides the release the
