@@ -414,8 +414,13 @@ fn reconcile_lock(
         &HashMap<String, bynk_check::symbols::UnitTable>,
         &HashMap<String, Vec<String>>,
     ),
-    parsed: &[ParsedFile],
-    unparsed: &bynk_check::unparsed::UnparsedAttribution,
+    // The parsed files, the declarations recovery skipped, and the `include` trees: what says which
+    // recorded classes a parse failure could be hiding (#4987).
+    parse: (
+        &[ParsedFile],
+        &project_model::BrokenDeclNames,
+        &[(PathBuf, PathBuf)],
+    ),
     errors: &mut ErrorSink,
 ) -> (
     SchemaVersions,
@@ -426,6 +431,9 @@ fn reconcile_lock(
     let SchemaLock::On { existing } = schema_registry else {
         return (versions, None, None);
     };
+    let (parsed, broken, trees) = parse;
+    let unparsed =
+        bynk_check::unparsed::UnparsedAttribution::of_round(parsed, broken, errors, trees);
     match bynk_check::schema_registry::parse_or_diagnose(existing.as_deref(), project_root) {
         Ok(existing_reg) => {
             let mut schema_errors: Vec<CompileError> = Vec::new();
@@ -439,7 +447,7 @@ fn reconcile_lock(
                 &mut updated,
                 units,
                 parsed,
-                unparsed,
+                &unparsed,
                 errors,
             );
             versions.events = effective;
@@ -934,14 +942,11 @@ pub(super) fn run_checks(
     //        now this crate's caller-side of both the parse and the
     //        `bynk.project.schema_registry_corrupt` construction (§3.2's
     //        "eighth site").
-    let unparsed =
-        bynk_check::unparsed::UnparsedAttribution::of_round(&parsed, &broken, &errors, trees);
     let (schema_effective_versions, mut schema_registry_doc, existing_registry) = reconcile_lock(
         schema_registry,
         project_root,
         (&unit_tables, &unit_uses),
-        &parsed,
-        &unparsed,
+        (&parsed, &broken, trees),
         &mut errors,
     );
 
