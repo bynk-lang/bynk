@@ -1166,6 +1166,9 @@ fn method_scope(
     (body, taken)
 }
 
+/// Each unit's `uses` commons, by unit name.
+type UsesMap = HashMap<String, Vec<String>>;
+
 /// The `uses` commons a stub method binds ahead of its values.
 ///
 /// #2947: a suite helper inlined ahead of a value (#2907) spells its signature's types
@@ -1183,13 +1186,12 @@ fn bind_signature_commons(
     (owning_unit, unit_tables, unit_uses, base_uses): (
         &str,
         &HashMap<String, UnitTable>,
-        &HashMap<String, Vec<String>>,
-        &HashMap<String, Vec<String>>,
+        &UsesMap,
+        &UsesMap,
     ),
 ) {
     let sig_names = signature_type_names(op);
-    let mut commons_units: Vec<(&str, &HashMap<String, Vec<String>>)> =
-        vec![(owning_unit, base_uses)];
+    let mut commons_units: Vec<(&str, &UsesMap)> = vec![(owning_unit, base_uses)];
     if let Some(ctx) = &rp.service_context {
         commons_units.push((ctx.as_str(), unit_uses));
     }
