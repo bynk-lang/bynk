@@ -1113,6 +1113,11 @@ fn answering(status: u16, body: &'static str) -> (String, std::thread::JoinHandl
     let base = format!("http://{}", listener.local_addr().unwrap());
     let seen = std::thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
+        // One request by design: nothing may listen once it is accepted. A client that follows
+        // up (the adopt-by-name lookup after a 404) must find the port refused. Were the listener
+        // dropped only when this thread returns, a follow-up connecting in that gap would be
+        // queued and then reset, and the case would read `reset by peer`, not `refused`.
+        drop(listener);
         let mut reader = BufReader::new(stream.try_clone().unwrap());
         let mut line = String::new();
         reader.read_line(&mut line).unwrap();
@@ -1150,6 +1155,26 @@ fn answering(status: u16, body: &'static str) -> (String, std::thread::JoinHandl
         request
     });
     (base, seen)
+}
+
+/// The one-request stub stops listening once it has accepted its request, so a follow-up connect
+/// is refused whatever the scheduler does with the stub thread (the cause of the intermittent
+/// `reset by peer` in the REST cases above).
+#[test]
+fn the_one_request_stub_refuses_a_follow_up_connect() {
+    use std::io::{Read, Write};
+    let (base, seen) = answering(200, "{}");
+    let addr = base.trim_start_matches("http://").to_string();
+    let mut client = std::net::TcpStream::connect(&addr).unwrap();
+    client
+        .write_all(b"GET /x HTTP/1.1\r\nHost: stub\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut answer = String::new();
+    client.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    let err = std::net::TcpStream::connect(&addr).expect_err("nothing may listen after the answer");
+    assert_eq!(err.kind(), std::io::ErrorKind::ConnectionRefused, "{err}");
+    assert_eq!(seen.join().unwrap(), "GET /x");
 }
 
 /// The shapes a REST call is answered in.
