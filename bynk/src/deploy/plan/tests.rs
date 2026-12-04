@@ -4930,3 +4930,52 @@ fn a_group_of_one_context_still_lists_its_context() {
         "{text}"
     );
 }
+
+/// #5025: the group manifest the emitter renders, read back by the deploy and recorded, ends up as
+/// the ledger's `contract_owners`. Going through the real renderer and reader means the emitted
+/// key and the field the reader expects cannot drift apart unnoticed.
+#[test]
+fn a_groups_manifest_owners_reach_the_ledger_and_a_single_contexts_do_not() {
+    use bynk_emit::emitter::contracts::{CONTRACTS_MANIFEST, ContractParts};
+    let part = |services: &[(&str, &str)]| {
+        let mut p = ContractParts::default();
+        for (service, hash) in services {
+            p.provides
+                .insert((*service).to_string(), (*hash).to_string());
+        }
+        p
+    };
+    let dir = std::env::temp_dir().join(format!("bynk-owners-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let members = ["shop.billing".to_string(), "shop.pricing".to_string()];
+    let group = ContractParts::merged(
+        [part(&[("charge", "aaaa")]), part(&[("price", "bbbb")])],
+        &members,
+    );
+    std::fs::write(dir.join(CONTRACTS_MANIFEST), group.render().unwrap()).unwrap();
+
+    let mut lock = DeployLock::default();
+    super::run::record_pushed_contracts(&mut lock, "default", ("core", &dir), (&members, "core"));
+    assert_eq!(
+        lock.contract_owners_of("default", "core"),
+        BTreeMap::from([
+            ("charge".to_string(), "shop.billing".to_string()),
+            ("price".to_string(), "shop.pricing".to_string()),
+        ])
+    );
+    // `contracts` is what the manifest said, by bare service name, as before.
+    assert_eq!(lock.live_contracts("default", "core").unwrap().len(), 2);
+
+    // One context's manifest has no owners, so nothing is recorded.
+    let single = ContractParts::merged([part(&[("charge", "aaaa")])], &members[..1]);
+    std::fs::write(dir.join(CONTRACTS_MANIFEST), single.render().unwrap()).unwrap();
+    super::run::record_pushed_contracts(
+        &mut lock,
+        "default",
+        ("core", &dir),
+        (&members[..1], "core"),
+    );
+    assert!(lock.contract_owners_of("default", "core").is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}

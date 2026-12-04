@@ -159,6 +159,10 @@ pub(crate) struct LedgerWorker {
     /// for a Worker of one context and for a ledger written before the field.
     #[serde(default)]
     contract_owners: BTreeMap<String, String>,
+    /// #3562: the contexts a group's Worker held as of the push that recorded it. Empty for a context
+    /// on a Worker of its own, and for a ledger written before groups.
+    #[serde(default)]
+    contexts: Vec<String>,
 }
 
 /// Read `bynk.deploy.lock` for the project, read-only.
@@ -441,9 +445,11 @@ fn worker_rows(
         .or_else(|| diff.unparsed_workers.get(key).cloned());
         // A Worker of one context says which; a group's record says it only from #5025 on, and
         // otherwise the row names the Worker.
+        // "One context" is what the record says (it lists a group's members), not how many members
+        // are left in the source: a group that lost a member still has a group's record.
         let context = match (owner, members) {
             (Some(owner), _) => owner.as_str(),
-            (None, [(only, _)]) => only.as_str(),
+            (None, [(only, _)]) if worker.contexts.len() <= 1 => only.as_str(),
             (None, _) => key,
         };
         rows.push(gone_row(environment, context, service, l, hidden, file_loc));
@@ -765,6 +771,86 @@ price = "shop.pricing"
             ("shop.pricing", &[("price", "bbbb")]),
         ]);
         assert!(model(&diff, owned).services.is_empty());
+    }
+
+    /// #5025: a group that deployed as one Worker and lost a member from the source is still a
+    /// group's record: the one removed service is the Worker's, not the remaining member's.
+    #[test]
+    fn a_group_that_lost_a_member_does_not_blame_the_remaining_one() {
+        let grouped = r#"
+version = 1
+[environments.default.workers.core]
+deployed = true
+contexts = ["shop.billing", "shop.pricing"]
+[environments.default.workers.core.contracts]
+charge = "aaaa"
+price = "bbbb"
+"#;
+        // `shop.pricing` is gone from the source; only `shop.billing` maps to `core` now.
+        let diff = group_diff(&[("shop.billing", &[("charge", "aaaa")])]);
+        let m = model(&diff, grouped);
+        assert_eq!(m.services.len(), 1, "{:?}", m.services);
+        assert_eq!(
+            (
+                m.services[0].context.as_str(),
+                m.services[0].service.as_str()
+            ),
+            ("core", "price")
+        );
+        // A Worker of one context (no members listed) still names that context.
+        let single = grouped.replace("contexts = [\"shop.billing\", \"shop.pricing\"]\n", "");
+        let m = model(&diff, &single);
+        assert_eq!(m.services[0].context, "shop.billing");
+    }
+
+    /// An unparsed declaration of `service` in `unit`.
+    fn unparsed_in(unit: &str, service: &str) -> bynk_check::unparsed::UnparsedAttribution {
+        let broken = HashMap::from([(unit.to_string(), vec![service.to_string()])]);
+        bynk_check::unparsed::UnparsedAttribution::new(&[], &broken, &[], &[])
+    }
+
+    /// #5025 with #5022: when the ledger names the member that provided a service, only that
+    /// member's own parse failure can hide its removal; without owners any member's can.
+    #[test]
+    fn an_unparsed_declaration_hides_a_removal_only_in_the_owner_when_the_owner_is_recorded() {
+        let owned = r#"
+version = 1
+[environments.default.workers.core]
+deployed = true
+contexts = ["shop.billing", "shop.pricing"]
+[environments.default.workers.core.contracts]
+charge = "aaaa"
+price = "bbbb"
+[environments.default.workers.core.contract_owners]
+charge = "shop.billing"
+price = "shop.pricing"
+"#;
+        let unowned = owned
+            .lines()
+            .filter(|l| {
+                !l.contains("contract_owners")
+                    && !l.starts_with("charge = \"shop")
+                    && !l.starts_with("price = \"shop")
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let row = |diff: &ContractDiff, ledger: &str| {
+            let m = model(diff, ledger);
+            assert_eq!(m.services.len(), 1, "{:?}", m.services);
+            (m.services[0].context.clone(), m.services[0].status)
+        };
+        let mut diff = group_diff(&[
+            ("shop.billing", &[("charge", "aaaa")]),
+            ("shop.pricing", &[]),
+        ]);
+        // A declaration named `price` that did not parse in `shop.billing`, which does not own it.
+        diff.unparsed = unparsed_in("shop.billing", "price");
+        assert_eq!(row(&diff, owned), ("shop.pricing".to_string(), "removed"));
+        // Without owners the record cannot say it is not billing's: not known to be removed.
+        assert_eq!(row(&diff, &unowned), ("core".to_string(), "unknown"));
+        // In the owner: unknown, and attributed to it.
+        diff.unparsed = unparsed_in("shop.pricing", "price");
+        assert_eq!(row(&diff, owned), ("shop.pricing".to_string(), "unknown"));
     }
 
     /// #5021, #5022: the editor contract's `lspWire` section records the closed sets of strings the

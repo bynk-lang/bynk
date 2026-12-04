@@ -1138,6 +1138,20 @@ impl DeployLock {
         }
     }
 
+    /// #5025: which member provides each service of a group's Worker, as last pushed.
+    #[cfg(test)]
+    pub(crate) fn contract_owners_of(
+        &self,
+        environment: &str,
+        worker: &str,
+    ) -> BTreeMap<String, String> {
+        self.environments
+            .get(environment)
+            .and_then(|env| env.workers.get(worker))
+            .map(|record| record.contract_owners.clone())
+            .unwrap_or_default()
+    }
+
     /// #3562: the contexts a Worker was last pushed with: empty for a context's
     /// own Worker, an unrecorded one, and a ledger from before groups.
     #[cfg(test)]
