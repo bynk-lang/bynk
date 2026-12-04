@@ -2,8 +2,18 @@ context polls
 
 uses model
 
+exports transparent { Ticket }
+
+type Ticket = { status: PollStatus }
+
 service castVote {
 	on call(poll: PollId, option: Int) -> Effect[Result[Int, PollError]] by Caller {
 		Effect.pure(Err(closedError()))
+	}
+}
+
+service ticket {
+	on call() -> Effect[Ticket] by Caller {
+		Effect.pure(Ticket { status: openStatus() })
 	}
 }

@@ -317,11 +317,16 @@ pub(super) fn emit_test_module(
     // types by the namespace declaring them (`stubs::emit_stub_class`) — the
     // providing unit's own, or a commons it `uses` — which the target need not
     // `uses` itself.
+    //
+    // #5033: and a consumed service's stub class names the types of the commons its OWN context
+    // `uses` the same way (`__ns_model.PollId`, and the variants its values spell), which a
+    // consumer that does not `uses` that commons never imported.
     for rp in stubs.values() {
-        let Some(owner) = unit_tables
+        let owner = unit_tables
             .get(target_name)
             .and_then(|t| t.flattened_caps.get(&rp.cap))
-        else {
+            .or(rp.service_context.as_ref());
+        let Some(owner) = owner else {
             continue;
         };
         for used in unit_uses.get(owner).into_iter().flatten() {

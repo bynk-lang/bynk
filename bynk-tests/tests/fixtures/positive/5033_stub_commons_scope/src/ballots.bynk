@@ -1,0 +1,21 @@
+context ballots
+
+consumes polls { Ticket }
+
+// Does NOT `uses model`: the commons types in `polls`' signature are named by nothing here.
+service closeVote {
+	on call() -> Effect[Bool] by Caller {
+		let r <- polls.castVote("p1", 1)
+		match r {
+			Ok(_) => Effect.pure(false)
+			Err(_) => Effect.pure(true)
+		}
+	}
+}
+
+service checkTicket {
+	on call() -> Effect[Bool] by Caller {
+		let _ <- polls.ticket()
+		Effect.pure(true)
+	}
+}

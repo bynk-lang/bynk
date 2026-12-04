@@ -9,6 +9,7 @@ import * as __ns_bynk_locale_types from "./../bynk/locale/types.js";
 <<bynk-shared: testing/expectation>>
 class __Stub_Locale {
   async current(): globalThis.Promise<__ns_bynk_locale_types.LocaleTag> {
+    const { message, render, renderArg, withMoment, withNum, withText, withWhole } = __ns_bynk_locale;
     const { LocaleTag, Message, MessageArg } = __ns_bynk_locale_types;
     type LocaleTag = __ns_bynk_locale_types.LocaleTag;
     type Message = __ns_bynk_locale_types.Message;

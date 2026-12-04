@@ -4,7 +4,7 @@
 import { Err, type Result } from "./__bynk_runtime/result.js";
 import type { ValidationError } from "./__bynk_runtime/errors.js";
 
-import { PollError as __CommonsPollError, PollId as __CommonsPollId, closedError } from "./model.js";
+import { PollError as __CommonsPollError, PollId as __CommonsPollId, PollStatus as __CommonsPollStatus, closedError, openStatus } from "./model.js";
 
 import * as polls from "./polls.js";
 
@@ -14,9 +14,18 @@ export const PollId = {
   __bynkCheck(value: string): Result<PollId, ValidationError> { return __CommonsPollId.__bynkCheck(value); },
   of(value: string): Result<PollId, ValidationError> { return __CommonsPollId.of(value); },
 };
+export type PollStatus = __CommonsPollStatus & { readonly __ctxBrand?: "closures" };
+
+export interface Receipt {
+  readonly status: PollStatus;
+}
+
+export const Receipt = {
+};
 
 export interface Registry {
   log(poll: PollId): globalThis.Promise<Result<number, PollError>>;
+  status(): globalThis.Promise<Receipt>;
 }
 
 export const __RegistryToken: symbol = globalThis.Symbol("Registry");
@@ -24,6 +33,10 @@ export const __RegistryToken: symbol = globalThis.Symbol("Registry");
 export class FixedRegistry implements Registry {
   async log(poll: PollId): globalThis.Promise<Result<number, PollError>> {
     return Err(closedError());
+  }
+
+  async status(): globalThis.Promise<Receipt> {
+    return { status: openStatus() };
   }
 }
 
@@ -41,6 +54,21 @@ export const register = {
   },
 };
 
+export const isOpen = {
+  async call(deps: { Registry: Registry }): globalThis.Promise<boolean> {
+    const r = await deps.Registry.status();
+    switch (r.status.tag) {
+      case "Open": {
+        return true;
+      }
+      case "Shut": {
+        return false;
+      }
+    }
+    throw new globalThis.Error("non-exhaustive match");
+  },
+};
+
 export interface __ClosuresDeps {
   readonly Registry: Registry;
   readonly surface: { polls: globalThis.ReturnType<typeof polls.__makeSurface> };
@@ -53,6 +81,9 @@ export function __makeSurface(deps: __ClosuresDeps) {
     },
     async register(poll: PollId): globalThis.Promise<Result<number, PollError>> {
       return register.call(poll, deps);
+    },
+    async isOpen(): globalThis.Promise<boolean> {
+      return isOpen.call(deps);
     },
   };
 }

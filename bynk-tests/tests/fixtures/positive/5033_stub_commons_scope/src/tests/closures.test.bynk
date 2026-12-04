@@ -18,3 +18,11 @@ case "a closed poll is reported through the stubbed capability" {
 	let r <- register.call("p1") by Caller
 	expect r is Err(_)
 }
+
+// The stub's signature names only `Receipt`, the target's own record; the commons enum it holds
+// (`PollStatus`) is reached through its field, and the value names its variant bare.
+case "a stub value reaches a commons type through a field of the type its signature names" {
+	stub Registry.status() returns Receipt { status: Shut }
+	let open <- isOpen.call() by Caller
+	expect open == false
+}

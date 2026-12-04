@@ -3,12 +3,16 @@ context closures
 uses model
 consumes polls
 
+type Receipt = { status: PollStatus }
+
 capability Registry {
 	fn log(poll: PollId) -> Effect[Result[Int, PollError]]
+	fn status() -> Effect[Receipt]
 }
 
 provides Registry = FixedRegistry {
 	fn log(poll: PollId) -> Effect[Result[Int, PollError]] { Err(closedError()) }
+	fn status() -> Effect[Receipt] { Receipt { status: openStatus() } }
 }
 
 service tryVote {
@@ -20,5 +24,15 @@ service tryVote {
 service register {
 	on call(poll: PollId) -> Effect[Result[Int, PollError]] by Caller given Registry {
 		Registry.log(poll)
+	}
+}
+
+service isOpen {
+	on call() -> Effect[Bool] by Caller given Registry {
+		let r <- Registry.status()
+		match r.status {
+			Open => Effect.pure(true)
+			Shut => Effect.pure(false)
+		}
 	}
 }

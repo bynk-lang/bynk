@@ -10,7 +10,9 @@ import * as __ns_model from "./../model.js";
 <<bynk-shared: testing/observation>>
 
 type __Registry_log_Call = { poll: __ns_model.PollId };
+type __Registry_status_Call = {};
 type __polls_castVote_Call = { poll: __ns_model.PollId; option: number };
+type __polls_ticket_Call = {};
 
 class __Stub_Registry {
   __case: string | undefined;
@@ -20,17 +22,34 @@ class __Stub_Registry {
 
   __applies(op: string): boolean {
     if (op === "log") return this.__case === "a closed poll is reported through the stubbed capability";
+    if (op === "status") return this.__case === "a stub value reaches a commons type through a field of the type its signature names";
     return true;
   }
 
   async log(poll: __ns_model.PollId): globalThis.Promise<Result<number, __ns_model.PollError>> {
-    const { PollError, PollId, closedError } = __ns_model;
+    const { Receipt } = __ns_closures;
+    type Receipt = __ns_closures.Receipt;
+    const { PollError, PollId, PollStatus, closedError, openStatus } = __ns_model;
     type PollError = __ns_model.PollError;
     type PollId = __ns_model.PollId;
+    type PollStatus = __ns_model.PollStatus;
     if (this.__case === "a closed poll is reported through the stubbed capability") {
       return Err(PollError.Closed);
     }
     throw new globalThis.Error("bynk: no stub clause matched for Registry.log");
+  }
+
+  async status(): globalThis.Promise<__ns_closures.Receipt> {
+    const { Receipt } = __ns_closures;
+    type Receipt = __ns_closures.Receipt;
+    const { PollError, PollId, PollStatus, closedError, openStatus } = __ns_model;
+    type PollError = __ns_model.PollError;
+    type PollId = __ns_model.PollId;
+    type PollStatus = __ns_model.PollStatus;
+    if (this.__case === "a stub value reaches a commons type through a field of the type its signature names") {
+      return { status: PollStatus.Shut };
+    }
+    throw new globalThis.Error("bynk: no stub clause matched for Registry.status");
   }
 }
 
@@ -46,9 +65,14 @@ class __Stub_polls {
   }
 
   async castVote(poll: __ns_model.PollId, option: number): globalThis.Promise<Result<number, __ns_model.PollError>> {
-    const { PollError, PollId, closedError } = __ns_model;
+    const { Receipt } = __ns_closures;
+    type Receipt = __ns_closures.Receipt;
+    const { Ticket } = __ns_polls;
+    type Ticket = __ns_polls.Ticket;
+    const { PollError, PollId, PollStatus, closedError, openStatus } = __ns_model;
     type PollError = __ns_model.PollError;
     type PollId = __ns_model.PollId;
+    type PollStatus = __ns_model.PollStatus;
     if (this.__case === "a closed poll is reported through the stubbed service") {
       return Err(PollError.Closed);
     }
@@ -67,11 +91,15 @@ function __makeTestDeps(__case?: string) {
 async function test_a_closed_poll_is_reported_through_the_stubbed_service() {
   try {
     const __obs = { log: {} as globalThis.Record<string, { args: unknown[]; order: number }[]>, n: 0 };
-    const deps = __bynkRecordDeps(__makeTestDeps("a closed poll is reported through the stubbed service"), { Registry: ["log"], polls: ["castVote"] }, __obs);
-    const { register, tryVote } = __ns_closures;
-    const { PollError, PollId, closedError } = __ns_model;
+    const deps = __bynkRecordDeps(__makeTestDeps("a closed poll is reported through the stubbed service"), { Registry: ["log", "status"], polls: ["castVote", "ticket"] }, __obs);
+    const { Receipt, isOpen, register, tryVote } = __ns_closures;
+    type Receipt = __ns_closures.Receipt;
+    const { PollError, PollId, PollStatus, closedError, openStatus } = __ns_model;
     type PollError = __ns_model.PollError;
     type PollId = __ns_model.PollId;
+    type PollStatus = __ns_model.PollStatus;
+    const { Ticket } = __ns_polls;
+    type Ticket = __ns_polls.Ticket;
     const polls = (deps as any).surface?.polls;
     const r = await tryVote.call(("p1" as any), deps);
     if (!(((__c: boolean) => __c)(r.tag === "Err"))) { throw __bynkExpectFailure("src/tests/closures.test.bynk:10:9", 327, 338, "expect r is Err(_)", "r", () => __bynkShow(r)); }
@@ -89,10 +117,14 @@ async function test_a_closed_poll_is_reported_through_the_stubbed_service() {
 async function test_a_closed_poll_is_reported_through_the_stubbed_capability() {
   try {
     const deps = __makeTestDeps("a closed poll is reported through the stubbed capability");
-    const { register, tryVote } = __ns_closures;
-    const { PollError, PollId, closedError } = __ns_model;
+    const { Receipt, isOpen, register, tryVote } = __ns_closures;
+    type Receipt = __ns_closures.Receipt;
+    const { PollError, PollId, PollStatus, closedError, openStatus } = __ns_model;
     type PollError = __ns_model.PollError;
     type PollId = __ns_model.PollId;
+    type PollStatus = __ns_model.PollStatus;
+    const { Ticket } = __ns_polls;
+    type Ticket = __ns_polls.Ticket;
     const polls = (deps as any).surface?.polls;
     const r = await register.call(("p1" as any), deps);
     if (!(((__c: boolean) => __c)(r.tag === "Err"))) { throw __bynkExpectFailure("src/tests/closures.test.bynk:19:9", 666, 677, "expect r is Err(_)", "r", () => __bynkShow(r)); }
@@ -105,9 +137,33 @@ async function test_a_closed_poll_is_reported_through_the_stubbed_capability() {
   }
 }
 
+// case tier: unit
+async function test_a_stub_value_reaches_a_commons_type_through_a_field_of_the_type_its_signature_names() {
+  try {
+    const deps = __makeTestDeps("a stub value reaches a commons type through a field of the type its signature names");
+    const { Receipt, isOpen, register, tryVote } = __ns_closures;
+    type Receipt = __ns_closures.Receipt;
+    const { PollError, PollId, PollStatus, closedError, openStatus } = __ns_model;
+    type PollError = __ns_model.PollError;
+    type PollId = __ns_model.PollId;
+    type PollStatus = __ns_model.PollStatus;
+    const { Ticket } = __ns_polls;
+    type Ticket = __ns_polls.Ticket;
+    const polls = (deps as any).surface?.polls;
+    const open = await isOpen.call(deps);
+    if (!(open === false)) { throw __bynkExpectFailure("src/tests/closures.test.bynk:27:9", 1059, 1072, "expect open == false\n  expected: open == false\n  actual:   " + __bynkShow((open)) + " == " + __bynkShow((false))); }
+    return { pass: true };
+  } catch (e) {
+    if (e instanceof ExpectationError) {
+      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+    }
+    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
+  }
+}
+
 <<bynk-shared: testing/case_timing>>
 
-export const __bynkCases: readonly string[] = ["a closed poll is reported through the stubbed service", "a closed poll is reported through the stubbed capability"];
+export const __bynkCases: readonly string[] = ["a closed poll is reported through the stubbed service", "a closed poll is reported through the stubbed capability", "a stub value reaches a commons type through a field of the type its signature names"];
 
 export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
@@ -121,6 +177,12 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   if (want("a closed poll is reported through the stubbed capability")) {
     const started = __bynkCaseNow();
     const r = { name: "a closed poll is reported through the stubbed capability", ...(await test_a_closed_poll_is_reported_through_the_stubbed_capability()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("a stub value reaches a commons type through a field of the type its signature names")) {
+    const started = __bynkCaseNow();
+    const r = { name: "a stub value reaches a commons type through a field of the type its signature names", ...(await test_a_stub_value_reaches_a_commons_type_through_a_field_of_the_type_its_signature_names()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

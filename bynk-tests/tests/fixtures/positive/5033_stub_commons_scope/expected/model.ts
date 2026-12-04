@@ -33,6 +33,19 @@ export const PollError = {
   Closed: { tag: "Closed" } as PollError,
 };
 
+export type PollStatus =
+    { readonly tag: "Open" }
+  | { readonly tag: "Shut" };
+
+export const PollStatus = {
+  Open: { tag: "Open" } as PollStatus,
+  Shut: { tag: "Shut" } as PollStatus,
+};
+
 export function closedError(): PollError {
   return PollError.Closed;
+}
+
+export function openStatus(): PollStatus {
+  return PollStatus.Open;
 }
