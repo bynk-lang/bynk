@@ -359,49 +359,15 @@ pub(super) fn emit_stub_class(
 
         let (mut body, mut taken) =
             method_scope(rp, unit_tables, &scope_ns, &scope_names, &scope_type_names);
-        // #2947: a suite helper inlined ahead of a value (#2907) spells its
-        // signature's types unqualified, as in a case runner, so a method with
-        // one binds the same `uses` commons' names `emit_test_scope_setup`
-        // does (assets and embeds included).
-        //
-        // #5033: so does a method whose signature names a type a `uses` commons declares, for
-        // the target and, for a consumed service, for its own context: a stub value names that
-        // type's variants bare (`Err(Closed)` for a `PollError`), and the class, which sits
-        // outside the case runner, spells them through the type's name. A method whose
-        // signature names none is unchanged.
+        // #2947 and #5033: the `uses` commons a stub value may name (see
+        // [`bind_signature_commons`]).
         let helper_inlined = clause_idxs.iter().any(|&i| !rp.clause_fns[i].is_empty());
-        let sig_names = signature_type_names(op);
-        let mut commons_units: Vec<(&str, &HashMap<String, Vec<String>>)> =
-            vec![(owning_unit.as_str(), &base_uses)];
-        if let Some(ctx) = &rp.service_context {
-            commons_units.push((ctx.as_str(), unit_uses));
-        }
-        for (unit, uses) in commons_units {
-            for (ns, names, types) in
-                used_commons_destructures(unit, unit_tables, uses, &mut HashSet::new())
-            {
-                let names_signature_type = names.iter().any(|n| sig_names.contains(n))
-                    || types.iter().any(|(n, _)| sig_names.contains(n));
-                if !helper_inlined && !names_signature_type {
-                    continue;
-                }
-                // A name another scope already binds is not bound twice (TS2451). A type's value
-                // and its alias share a name, so both are held against what was bound BEFORE
-                // this commons, not against each other.
-                let before = taken.clone();
-                let names: Vec<String> =
-                    names.into_iter().filter(|n| !before.contains(n)).collect();
-                let types: Vec<(String, Vec<String>)> = types
-                    .into_iter()
-                    .filter(|(n, _)| !before.contains(n))
-                    .collect();
-                taken.extend(names.iter().cloned());
-                taken.extend(types.iter().map(|(n, _)| n.clone()));
-                if !names.is_empty() || !types.is_empty() {
-                    body.extend(emit_ns_destructure(&ns, &names, &types));
-                }
-            }
-        }
+        bind_signature_commons(
+            &mut body,
+            &mut taken,
+            (rp, op, helper_inlined),
+            (&owning_unit, unit_tables, unit_uses, &base_uses),
+        );
         for u in &adapters {
             // #2887: a type this target renames from `u` binds as its alias.
             let renames: HashMap<String, String> = unit_tables
@@ -1198,6 +1164,60 @@ fn method_scope(
         body.extend(emit_ns_destructure(&test_ns(ctx), &names, &types));
     }
     (body, taken)
+}
+
+/// The `uses` commons a stub method binds ahead of its values.
+///
+/// #2947: a suite helper inlined ahead of a value (#2907) spells its signature's types
+/// unqualified, as in a case runner, so a method with one binds the same `uses` commons' names
+/// `emit_test_scope_setup` does (assets and embeds included).
+///
+/// #5033: so does a method whose signature names a type a `uses` commons declares, for the target
+/// and, for a consumed service, for its own context: a stub value names that type's variants bare
+/// (`Err(Closed)` for a `PollError`), and the class, which sits outside the case runner, spells
+/// them through the type's name. A method whose signature names none is unchanged.
+fn bind_signature_commons(
+    body: &mut Vec<TsStmt>,
+    taken: &mut HashSet<String>,
+    (rp, op, helper_inlined): (&ResolvedStub, &bynk_syntax::ast::CapabilityOp, bool),
+    (owning_unit, unit_tables, unit_uses, base_uses): (
+        &str,
+        &HashMap<String, UnitTable>,
+        &HashMap<String, Vec<String>>,
+        &HashMap<String, Vec<String>>,
+    ),
+) {
+    let sig_names = signature_type_names(op);
+    let mut commons_units: Vec<(&str, &HashMap<String, Vec<String>>)> =
+        vec![(owning_unit, base_uses)];
+    if let Some(ctx) = &rp.service_context {
+        commons_units.push((ctx.as_str(), unit_uses));
+    }
+    for (unit, uses) in commons_units {
+        for (ns, names, types) in
+            used_commons_destructures(unit, unit_tables, uses, &mut HashSet::new())
+        {
+            let names_signature_type = names.iter().any(|n| sig_names.contains(n))
+                || types.iter().any(|(n, _)| sig_names.contains(n));
+            if !helper_inlined && !names_signature_type {
+                continue;
+            }
+            // A name another scope already binds is not bound twice (TS2451). A type's value
+            // and its alias share a name, so both are held against what was bound BEFORE this
+            // commons, not against each other.
+            let before = taken.clone();
+            let names: Vec<String> = names.into_iter().filter(|n| !before.contains(n)).collect();
+            let types: Vec<(String, Vec<String>)> = types
+                .into_iter()
+                .filter(|(n, _)| !before.contains(n))
+                .collect();
+            taken.extend(names.iter().cloned());
+            taken.extend(types.iter().map(|(n, _)| n.clone()));
+            if !names.is_empty() || !types.is_empty() {
+                body.extend(emit_ns_destructure(&ns, &names, &types));
+            }
+        }
+    }
 }
 
 /// #5033: the type names an operation's signature spells (its parameters and its reply),
