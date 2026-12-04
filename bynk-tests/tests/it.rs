@@ -417,6 +417,8 @@ mod system {
     mod doc_examples_check_behaviour;
     #[path = "embed_check_behaviour.rs"]
     mod embed_check_behaviour;
+    #[path = "enum_default_wire_name_behaviour.rs"]
+    mod enum_default_wire_name_behaviour;
     #[path = "eval_behaviour.rs"]
     mod eval_behaviour;
     #[path = "events_behaviour.rs"]

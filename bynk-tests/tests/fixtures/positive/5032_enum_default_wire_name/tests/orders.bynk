@@ -1,0 +1,72 @@
+suite orders {
+	// A stored record that predates every defaulted field: each takes its default, decoded by the
+	// generated decoder. These fail if a default is written with a Bynk name instead of the wire name.
+	case "a record lacking every defaulted field decodes to the defaults" {
+		match Json.decode[Order]("{\"id\": \"o1\"}") {
+			Ok(o) => {
+				expect o.id == "o1"
+				expect o.status == Open
+				expect o.flat == Dot
+				expect o.round == Circle(3)
+				expect o.choice == A(Cancelled)
+				expect o.maybe == Some(Cancelled)
+				expect o.many == [Open, Cancelled]
+				expect o.wrapped == W(Cancelled)
+				expect o.inner == Inner { status: Open }
+				expect o.given == Inner { status: Cancelled }
+			}
+			Err(_) => expect false
+		}
+	}
+
+	case "a nested record default is decoded under its field's wire key" {
+		match Json.decode[Inner]("{}") {
+			Ok(i) => expect i.status == Open
+			Err(_) => expect false
+		}
+	}
+
+	// A field that is present wins over its default, spelt with the wire names.
+	case "a present field is read, not defaulted" {
+		match Json.decode[Order]("{\"id\": \"o2\", \"status\": {\"kind\": \"cancelled\"}, \"round\": {\"kind\": \"circle\", \"r_len\": 9}, \"given\": {\"inner_status\": {\"kind\": \"open\"}}}") {
+			Ok(o) => {
+				expect o.status == Cancelled
+				expect o.round == Circle(9)
+				expect o.given == Inner { status: Open }
+				expect o.flat == Dot
+			}
+			Err(_) => expect false
+		}
+	}
+
+	// The decoder still refuses a Bynk name where the wire name is the contract.
+	case "a Bynk name on the wire is still refused" {
+		match Json.decode[Order]("{\"id\": \"o3\", \"status\": {\"kind\": \"Open\"}}") {
+			Ok(_) => expect false
+			Err(_) => expect true
+		}
+	}
+
+	// The default round-trips: encoding a record built with the defaults gives the wire names the
+	// decoder accepts.
+	case "an encoded default decodes back to itself" {
+		let o = Order { id: "o4" }
+		match Json.decode[Order](Json.encode(o)) {
+			Ok(back) => expect back == o
+			Err(_) => expect false
+		}
+	}
+
+	// The wire form of a default is exactly what the serialiser writes for the same value: a record
+	// decoded from one that lacks the fields serialises to what a constructed record with the
+	// defaults does, and that is the wire form with every `@name` applied.
+	case "a missing field decodes to exactly what a constructed default serialises" {
+		match Json.decode[Order]("{\"id\": \"d\"}") {
+			Ok(o) => {
+				expect Json.encode(o) == Json.encode(Order { id: "d" })
+				expect Json.encode(Order { id: "d" }) == "{\"id\":\"d\",\"status\":{\"kind\":\"open\"},\"flat\":{\"kind\":\"dot\"},\"round\":{\"kind\":\"circle\",\"r_len\":3},\"choice\":{\"kind\":\"a\",\"pick\":{\"kind\":\"cancelled\"}},\"maybe\":{\"kind\":\"Some\",\"value\":{\"kind\":\"cancelled\"}},\"many\":[{\"kind\":\"open\"},{\"kind\":\"cancelled\"}],\"wrapped\":{\"kind\":\"w\",\"held\":{\"kind\":\"cancelled\"}},\"inner\":{\"inner_status\":{\"kind\":\"open\"}},\"given\":{\"inner_status\":{\"kind\":\"cancelled\"}}}"
+			}
+			Err(_) => expect false
+		}
+	}
+}

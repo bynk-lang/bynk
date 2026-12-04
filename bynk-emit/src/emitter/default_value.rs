@@ -6,7 +6,7 @@
 //! in a test body does not widen `tag` to `string` (#3404). The value is structural, so it needs
 //! no import into the module that builds the record.
 
-use bynk_check::wire_default::DefaultValue;
+use bynk_check::wire_default::{DefaultField, DefaultValue};
 use bynk_ts::{TsExpr, TsLit, TsObjectEntry, TsType, TsTypeMember};
 
 /// Where a default value goes, for a refined or opaque value in it (#3759, #3842).
@@ -58,11 +58,15 @@ impl Slot {
 
 /// The node for a default value going into `slot`.
 pub(super) fn default_value_node(value: &DefaultValue, slot: &Slot) -> TsExpr {
-    let entries = |fields: &[(String, DefaultValue)], within: &Slot| {
+    // The in-memory property is the Bynk name (`name`): the wire key (`@name`) is the wire form's.
+    let entries = |fields: &[DefaultField], within: &Slot| {
         fields
             .iter()
-            .map(|(key, v)| {
-                TsObjectEntry::prop(key.clone(), default_value_node(v, &within.field(key)))
+            .map(|f| {
+                TsObjectEntry::prop(
+                    f.name.clone(),
+                    default_value_node(&f.value, &within.field(&f.name)),
+                )
             })
             .collect()
     };
@@ -91,9 +95,9 @@ pub(super) fn default_value_node(value: &DefaultValue, slot: &Slot) -> TsExpr {
             }
         }
         DefaultValue::Record(fields) => TsExpr::object_entries(entries(fields, slot)),
-        DefaultValue::Sum { variant, fields } => {
-            tagged(variant, entries(fields, &slot.variant(variant)))
-        }
+        DefaultValue::Sum {
+            variant, fields, ..
+        } => tagged(variant, entries(fields, &slot.variant(variant))),
         DefaultValue::Some(v) => payload("Some", "value", v, slot),
         DefaultValue::None => tagged("None", vec![]),
         DefaultValue::Ok(v) => payload("Ok", "value", v, slot),
@@ -123,10 +127,11 @@ pub(super) fn default_value_node(value: &DefaultValue, slot: &Slot) -> TsExpr {
 /// Unlike the in-memory form ([`default_value_node`]), the wire form carries `kind`, not `tag`,
 /// needs no `as const`, and names no collection class.
 pub(super) fn wire_default_node(value: &DefaultValue) -> TsExpr {
-    let entries = |fields: &[(String, DefaultValue)]| -> Vec<TsObjectEntry> {
+    // The wire key (`@name`, else the name): what the decoder reads, and what the serialiser writes.
+    let entries = |fields: &[DefaultField]| -> Vec<TsObjectEntry> {
         fields
             .iter()
-            .map(|(key, v)| TsObjectEntry::prop(key.clone(), wire_default_node(v)))
+            .map(|f| TsObjectEntry::prop(f.key.clone(), wire_default_node(&f.value)))
             .collect()
     };
     match value {
@@ -138,7 +143,8 @@ pub(super) fn wire_default_node(value: &DefaultValue) -> TsExpr {
         )),
         DefaultValue::Branded { value, .. } => wire_default_node(value),
         DefaultValue::Record(fields) => TsExpr::object_entries(entries(fields)),
-        DefaultValue::Sum { variant, fields } => wire_kind(variant, entries(fields)),
+        // The variant's wire name (`@name`), not its Bynk name: the decoder accepts only that.
+        DefaultValue::Sum { wire, fields, .. } => wire_kind(wire, entries(fields)),
         DefaultValue::Some(v) => wire_kind("Some", vec![wire_prop("value", v)]),
         DefaultValue::None => wire_kind("None", vec![]),
         DefaultValue::Ok(v) => wire_kind("Ok", vec![wire_prop("value", v)]),
@@ -244,12 +250,18 @@ mod tests {
     /// apart from the `Decimal` rows (#3801), which are the corrected text. With no slot, a refined
     /// value prints as its base value (#3759).
     fn cases() -> Vec<(DefaultValue, &'static str)> {
+        let field = |k: &str, v: DefaultValue| DefaultField {
+            name: k.to_string(),
+            key: k.to_string(),
+            value: v,
+        };
         let sum = |v: &str, f: Vec<(&str, DefaultValue)>| DefaultValue::Sum {
             variant: v.to_string(),
-            fields: f.into_iter().map(|(k, v)| (k.to_string(), v)).collect(),
+            wire: v.to_string(),
+            fields: f.into_iter().map(|(k, v)| field(k, v)).collect(),
         };
         let record = |f: Vec<(&str, DefaultValue)>| {
-            DefaultValue::Record(f.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+            DefaultValue::Record(f.into_iter().map(|(k, v)| field(k, v)).collect())
         };
         vec![
             (num("5"), "5"),
@@ -330,7 +342,12 @@ mod tests {
         let r = |n: &str| refined("Rating", num(n));
         let sum = DefaultValue::Sum {
             variant: "Rated".to_string(),
-            fields: vec![("score".to_string(), r("2"))],
+            wire: "Rated".to_string(),
+            fields: vec![DefaultField {
+                name: "score".to_string(),
+                key: "score".to_string(),
+                value: r("2"),
+            }],
         };
         for (value, want) in [
             (r("5"), "(5 as Review[\"f\"])"),
@@ -351,7 +368,18 @@ mod tests {
                 "{ tag: \"Rated\" as const, score: (2 as Extract<Review[\"f\"], { tag: \"Rated\" }>[\"score\"]) }",
             ),
             (
-                DefaultValue::Record(vec![("s".to_string(), r("4")), ("n".to_string(), num("1"))]),
+                DefaultValue::Record(vec![
+                    DefaultField {
+                        name: "s".to_string(),
+                        key: "s".to_string(),
+                        value: r("4"),
+                    },
+                    DefaultField {
+                        name: "n".to_string(),
+                        key: "n".to_string(),
+                        value: num("1"),
+                    },
+                ]),
                 "{ s: (4 as Review[\"f\"][\"s\"]), n: 1 }",
             ),
         ] {
@@ -452,12 +480,18 @@ mod tests {
     /// deleted `bynk-check` renderer produced; the goldens carry it).
     #[test]
     fn the_wire_form_of_every_shape() {
+        let field = |k: &str, v: DefaultValue| DefaultField {
+            name: k.to_string(),
+            key: k.to_string(),
+            value: v,
+        };
         let sum = |v: &str, f: Vec<(&str, DefaultValue)>| DefaultValue::Sum {
             variant: v.to_string(),
-            fields: f.into_iter().map(|(k, v)| (k.to_string(), v)).collect(),
+            wire: v.to_string(),
+            fields: f.into_iter().map(|(k, v)| field(k, v)).collect(),
         };
         let record = |f: Vec<(&str, DefaultValue)>| {
-            DefaultValue::Record(f.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+            DefaultValue::Record(f.into_iter().map(|(k, v)| field(k, v)).collect())
         };
         let ok = |v| DefaultValue::Ok(Box::new(v));
         let err = |v| DefaultValue::Err(Box::new(v));
@@ -502,6 +536,35 @@ mod tests {
     }
 
     /// The wire form is a node, so it compares as one: `kind` (not `tag`), no `as const`.
+    /// #5032: the wire form writes the variant's wire name and every field's wire key; the in-memory
+    /// form keeps the Bynk names. They differ exactly where `@name` is used, and nowhere else.
+    #[test]
+    fn the_wire_form_uses_wire_names_and_the_in_memory_form_bynk_names() {
+        let field = |name: &str, key: &str, value: DefaultValue| DefaultField {
+            name: name.to_string(),
+            key: key.to_string(),
+            value,
+        };
+        let open = DefaultValue::Sum {
+            variant: "Open".to_string(),
+            wire: "open".to_string(),
+            fields: vec![],
+        };
+        let circle = DefaultValue::Sum {
+            variant: "Circle".to_string(),
+            wire: "circle".to_string(),
+            fields: vec![field("r", "r_len", num("3"))],
+        };
+        let record = DefaultValue::Record(vec![field("status", "inner_status", open.clone())]);
+        assert_eq!(wire_text(&open), "{ kind: \"open\" }");
+        assert_eq!(wire_text(&circle), "{ kind: \"circle\", r_len: 3 }");
+        assert_eq!(wire_text(&record), "{ inner_status: { kind: \"open\" } }");
+        // In memory: the tag and the property names are the Bynk ones.
+        assert_eq!(print(&open), "{ tag: \"Open\" as const }");
+        assert_eq!(print(&circle), "{ tag: \"Circle\" as const, r: 3 }");
+        assert_eq!(print(&record), "{ status: { tag: \"Open\" as const } }");
+    }
+
     #[test]
     fn the_wire_form_is_a_node_without_tag_or_as_const() {
         assert_eq!(

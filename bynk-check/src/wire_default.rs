@@ -203,10 +203,7 @@ fn wire_in(
                     lower_record_default(&fields, init, types, cx)
                 }
                 Some(TypeBody::Sum(_)) => {
-                    let variants = crate::wire::sum_inst_variants(&name.name, args, types)
-                        .ok_or_else(|| {
-                            DefaultReason::from("a generic sum's arity does not match".to_string())
-                        })?;
+                    let variants = inst_sum_variants(&name.name, args, types)?;
                     lower_sum_default(&name.name, &variants, init, types, cx)
                 }
                 _ => Err(DefaultReason::UnresolvedType(name.name.clone())),
@@ -365,7 +362,7 @@ fn lower_sum_default(
     cx: Cx<'_>,
 ) -> Result<(), DefaultReason> {
     let (variant, args) = sum_default_parts(sum_name, variants, init)?;
-    for ((_, ty), arg) in variant.1.iter().zip(args.iter()) {
+    for ((_, _, ty), arg) in variant.fields.iter().zip(args.iter()) {
         wire_in(arg, ty, types, cx)?;
     }
     Ok(())
@@ -375,32 +372,80 @@ fn lower_sum_default(
 /// sum) or substituted (an instantiation, `wire::sum_inst_variants`).
 type InstVariants = Vec<InstVariant>;
 
-/// One variant: its name and payload `(field, type)` list.
-type InstVariant = (String, Vec<(String, TypeRef)>);
+/// One variant: its name, its **wire** name (`@name`, else the name), and its payload fields as
+/// `(name, wire key, type)`. The wire names are what the generated decoder reads
+/// (`Variant::wire_name`, `VariantField::wire_name`), so a default built for the wire is built from
+/// them; the Bynk names stay for the in-memory form.
+struct InstVariant {
+    name: String,
+    wire: String,
+    fields: Vec<(String, String, TypeRef)>,
+}
 
 fn body_variants(body: &SumBody) -> InstVariants {
     body.variants
         .iter()
-        .map(|v| {
-            (
-                v.name.name.clone(),
-                v.payload
-                    .iter()
-                    .map(|f| (f.name.name.clone(), f.type_ref.clone()))
-                    .collect(),
-            )
+        .map(|v| InstVariant {
+            name: v.name.name.clone(),
+            wire: v.wire_name().unwrap_or_else(|| v.name.name.clone()),
+            fields: v
+                .payload
+                .iter()
+                .map(|f| {
+                    (
+                        f.name.name.clone(),
+                        f.wire_name().unwrap_or_else(|| f.name.name.clone()),
+                        f.type_ref.clone(),
+                    )
+                })
+                .collect(),
         })
         .collect()
 }
 
-/// A record's fields as `(name, type, declared default)`: as written (a
-/// non-generic record) or substituted (an instantiation).
-type InstFields<'a> = Vec<(String, TypeRef, Option<&'a Expr>)>;
+/// The variants of the generic sum `name[args]`, types substituted, with the wire names the
+/// declaration gives them (an `@name` applies at every instantiation, as the serialiser reads it).
+fn inst_sum_variants(
+    name: &str,
+    args: &[TypeRef],
+    types: &std::collections::HashMap<String, Arc<TypeDecl>>,
+) -> Result<InstVariants, DefaultReason> {
+    let inst = crate::wire::sum_inst_variants(name, args, types)
+        .ok_or_else(|| DefaultReason::from("a generic sum's arity does not match".to_string()))?;
+    let Some(TypeBody::Sum(s)) = types.get(name).map(|d| &d.body) else {
+        return Err(DefaultReason::UnresolvedType(name.to_string()));
+    };
+    Ok(inst
+        .into_iter()
+        .zip(s.variants.iter())
+        .map(|((vname, payload), v)| InstVariant {
+            name: vname,
+            wire: v.wire_name().unwrap_or_else(|| v.name.name.clone()),
+            fields: payload
+                .into_iter()
+                .zip(v.payload.iter())
+                .map(|((n, t), f)| (n, f.wire_name().unwrap_or_else(|| f.name.name.clone()), t))
+                .collect(),
+        })
+        .collect())
+}
+
+/// A record's fields as `(name, wire key, type, declared default)`: as written (a
+/// non-generic record) or substituted (an instantiation). The wire key is the field's `@name`, else
+/// its name: the key the generated decoder reads.
+type InstFields<'a> = Vec<(String, String, TypeRef, Option<&'a Expr>)>;
 
 fn body_fields(body: &RecordBody) -> InstFields<'_> {
     body.fields
         .iter()
-        .map(|f| (f.name.name.clone(), f.type_ref.clone(), f.init.as_ref()))
+        .map(|f| {
+            (
+                f.name.name.clone(),
+                f.wire_name().unwrap_or_else(|| f.name.name.clone()),
+                f.type_ref.clone(),
+                f.init.as_ref(),
+            )
+        })
         .collect()
 }
 
@@ -420,7 +465,14 @@ fn inst_record_fields<'a>(
     Ok(inst
         .into_iter()
         .zip(r.fields.iter())
-        .map(|((n, t), f)| (n, t, f.init.as_ref()))
+        .map(|((n, t), f)| {
+            (
+                n,
+                f.wire_name().unwrap_or_else(|| f.name.name.clone()),
+                t,
+                f.init.as_ref(),
+            )
+        })
         .collect())
 }
 
@@ -462,15 +514,15 @@ fn sum_default_parts<'a>(
             }
         },
     };
-    let Some(variant) = variants.iter().find(|v| v.0 == variant_name) else {
+    let Some(variant) = variants.iter().find(|v| v.name == variant_name) else {
         return Err(DefaultReason::from(format!(
             "`{variant_name}` is not a variant of `{sum_name}`"
         )));
     };
-    if args.len() != variant.1.len() {
+    if args.len() != variant.fields.len() {
         return Err(DefaultReason::from(format!(
             "`{variant_name}` takes {} payload field(s), got {}",
-            variant.1.len(),
+            variant.fields.len(),
             args.len()
         )));
     }
@@ -490,7 +542,7 @@ fn lower_record_default(
     let ExprKind::RecordConstruction { fields, .. } = &init.kind else {
         return Err(DefaultReason::from("expected a record literal".to_string()));
     };
-    for (name, ty, declared) in fields_of {
+    for (name, _, ty, declared) in fields_of {
         let value = record_default_field(fields, name, *declared)?;
         wire_in(value, ty, types, cx)?;
     }
@@ -564,11 +616,13 @@ pub enum DefaultValue {
         opaque: bool,
     },
     /// A record: every declared field, in declaration order.
-    Record(Vec<(String, DefaultValue)>),
-    /// A sum variant and its payload fields.
+    Record(Vec<DefaultField>),
+    /// A sum variant and its payload fields. `variant` is the Bynk name (the in-memory
+    /// discriminant), `wire` the name on the wire (`@name`, else the same).
     Sum {
         variant: String,
-        fields: Vec<(String, DefaultValue)>,
+        wire: String,
+        fields: Vec<DefaultField>,
     },
     Some(Box<DefaultValue>),
     None,
@@ -579,6 +633,17 @@ pub enum DefaultValue {
     EmptySet,
 }
 
+/// One field of a [`DefaultValue::Record`] or [`DefaultValue::Sum`]: its Bynk name (the in-memory
+/// property), its wire key (`@name`, else the same; what the generated decoder reads), and its value.
+/// The wire form of a default is built from `key`, never `name`: a default must be exactly what the
+/// serialiser would write for the same value, or the decoder refuses its own default.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DefaultField {
+    pub name: String,
+    pub key: String,
+    pub value: DefaultValue,
+}
+
 impl DefaultValue {
     /// Whether the value holds a refined or opaque value anywhere (#3759, #3842): its field then
     /// needs a cast to the field's declared type, which brands it.
@@ -586,7 +651,7 @@ impl DefaultValue {
         match self {
             DefaultValue::Branded { .. } => true,
             DefaultValue::Record(fields) | DefaultValue::Sum { fields, .. } => {
-                fields.iter().any(|(_, v)| v.holds_branded())
+                fields.iter().any(|f| f.value.holds_branded())
             }
             DefaultValue::Some(v) | DefaultValue::Ok(v) | DefaultValue::Err(v) => v.holds_branded(),
             DefaultValue::List(items) => items.iter().any(DefaultValue::holds_branded),
@@ -682,10 +747,7 @@ fn value_in(
                     value_record(&fields, init, types, cx)
                 }
                 Some(TypeBody::Sum(_)) => {
-                    let variants = crate::wire::sum_inst_variants(&name.name, args, types)
-                        .ok_or_else(|| {
-                            DefaultReason::from("a generic sum's arity does not match".to_string())
-                        })?;
+                    let variants = inst_sum_variants(&name.name, args, types)?;
                     value_sum(&name.name, &variants, init, types, cx)
                 }
                 _ => Err(DefaultReason::UnresolvedType(name.name.clone())),
@@ -742,11 +804,16 @@ fn value_sum(
 ) -> Result<DefaultValue, DefaultReason> {
     let (variant, args) = sum_default_parts(sum_name, variants, init)?;
     let mut fields = Vec::new();
-    for ((field, ty), arg) in variant.1.iter().zip(args.iter()) {
-        fields.push((field.clone(), value_in(arg, ty, types, cx)?));
+    for ((field, key, ty), arg) in variant.fields.iter().zip(args.iter()) {
+        fields.push(DefaultField {
+            name: field.clone(),
+            key: key.clone(),
+            value: value_in(arg, ty, types, cx)?,
+        });
     }
     Ok(DefaultValue::Sum {
-        variant: variant.0.clone(),
+        variant: variant.name.clone(),
+        wire: variant.wire.clone(),
         fields,
     })
 }
@@ -762,9 +829,13 @@ fn value_record(
         return Err(DefaultReason::from("expected a record literal".to_string()));
     };
     let mut parts = Vec::new();
-    for (name, ty, declared) in fields_of {
+    for (name, key, ty, declared) in fields_of {
         let value = record_default_field(fields, name, *declared)?;
-        parts.push((name.to_string(), value_in(value, ty, types, cx)?));
+        parts.push(DefaultField {
+            name: name.to_string(),
+            key: key.to_string(),
+            value: value_in(value, ty, types, cx)?,
+        });
     }
     Ok(DefaultValue::Record(parts))
 }
@@ -815,22 +886,22 @@ mod tests {
             opaque: true,
         }
     }
+    fn field(name: &str, value: DefaultValue) -> DefaultField {
+        DefaultField {
+            name: name.to_string(),
+            key: name.to_string(),
+            value,
+        }
+    }
     fn sum(variant: &str, fields: Vec<(&str, DefaultValue)>) -> DefaultValue {
         DefaultValue::Sum {
             variant: variant.to_string(),
-            fields: fields
-                .into_iter()
-                .map(|(k, v)| (k.to_string(), v))
-                .collect(),
+            wire: variant.to_string(),
+            fields: fields.into_iter().map(|(k, v)| field(k, v)).collect(),
         }
     }
     fn record(fields: Vec<(&str, DefaultValue)>) -> DefaultValue {
-        DefaultValue::Record(
-            fields
-                .into_iter()
-                .map(|(k, v)| (k.to_string(), v))
-                .collect(),
-        )
+        DefaultValue::Record(fields.into_iter().map(|(k, v)| field(k, v)).collect())
     }
 
     /// `(field type, default, the tree, the text the deleted `lower_field_default_value` produced)`.
@@ -1009,6 +1080,78 @@ mod tests {
             field.init.clone().expect("a default"),
             field.type_ref.clone(),
         )
+    }
+
+    /// #5032: the tree carries the wire names a decoder reads (`@name` on a variant, on a payload
+    /// field, on a record field, through a generic sum), next to the Bynk names the in-memory form
+    /// uses. The wire form of a default is built from the former, and must equal what the serialiser
+    /// writes for the same value.
+    #[test]
+    fn the_tree_carries_the_wire_names_a_decoder_reads() {
+        let src = "commons x\n\n\
+            type St = enum { @name(\"open\") Open, @name(\"cancelled\") Cancelled }\n\
+            type Sh = | @name(\"dot\") Dot | @name(\"circle\") Circle(@name(\"r_len\") r: St)\n\
+            type Wrap[T] = | @name(\"w\") W(@name(\"held\") value: T) | @name(\"n\") N\n\
+            type In = { @name(\"in_status\") status: St = Open }\n\
+            type H = { f: Sh = Circle(Cancelled), w: Wrap[St] = W(Cancelled), \
+                i: In = In { }, l: List[St] = [Open], o: Option[St] = Some(Open) }\n";
+        let tokens = bynk_syntax::lexer::tokenize(src).expect("lex");
+        let commons = bynk_syntax::parser::parse(&tokens, src).expect("parse");
+        let types: HashMap<String, Arc<TypeDecl>> = commons
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                CommonsItem::Type(t) => Some((t.name.name.clone(), Arc::new(t.clone()))),
+                _ => None,
+            })
+            .collect();
+        let TypeBody::Record(r) = &types["H"].body else {
+            panic!("H is a record");
+        };
+        let tree = |name: &str| {
+            let f = r
+                .fields
+                .iter()
+                .find(|f| f.name.name == name)
+                .expect("a field");
+            field_default_value(f.init.as_ref().expect("a default"), &f.type_ref, &types)
+                .expect("a tree")
+        };
+        let st = |name: &str, wire: &str| DefaultValue::Sum {
+            variant: name.to_string(),
+            wire: wire.to_string(),
+            fields: vec![],
+        };
+        let keyed = |name: &str, key: &str, value: DefaultValue| DefaultField {
+            name: name.to_string(),
+            key: key.to_string(),
+            value,
+        };
+        // A variant's `@name` and its payload field's `@name`, with the nested enum's own.
+        assert_eq!(
+            tree("f"),
+            DefaultValue::Sum {
+                variant: "Circle".to_string(),
+                wire: "circle".to_string(),
+                fields: vec![keyed("r", "r_len", st("Cancelled", "cancelled"))],
+            }
+        );
+        // A generic sum: the declaration's wire names apply at the instantiation.
+        assert_eq!(
+            tree("w"),
+            DefaultValue::Sum {
+                variant: "W".to_string(),
+                wire: "w".to_string(),
+                fields: vec![keyed("value", "held", st("Cancelled", "cancelled"))],
+            }
+        );
+        // A record field's `@name` is its wire key; the Bynk name stays for the in-memory form.
+        assert_eq!(
+            tree("i"),
+            DefaultValue::Record(vec![keyed("status", "in_status", st("Open", "open"))])
+        );
+        assert_eq!(tree("l"), DefaultValue::List(vec![st("Open", "open")]));
+        assert_eq!(tree("o"), some(st("Open", "open")));
     }
 
     /// #3759, #3842: only a value with a refined or opaque part needs its field branded.
