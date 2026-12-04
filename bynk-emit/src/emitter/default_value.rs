@@ -6,6 +6,7 @@
 //! in a test body does not widen `tag` to `string` (#3404). The value is structural, so it needs
 //! no import into the module that builds the record.
 
+use crate::ts_build::object_key;
 use bynk_check::wire_default::{DefaultField, DefaultValue};
 use bynk_ts::{TsExpr, TsLit, TsObjectEntry, TsType, TsTypeMember};
 
@@ -131,7 +132,7 @@ pub(super) fn wire_default_node(value: &DefaultValue) -> TsExpr {
     let entries = |fields: &[DefaultField]| -> Vec<TsObjectEntry> {
         fields
             .iter()
-            .map(|f| TsObjectEntry::prop(f.key.clone(), wire_default_node(&f.value)))
+            .map(|f| TsObjectEntry::prop(object_key(&f.key), wire_default_node(&f.value)))
             .collect()
     };
     match value {
@@ -144,7 +145,12 @@ pub(super) fn wire_default_node(value: &DefaultValue) -> TsExpr {
         DefaultValue::Branded { value, .. } => wire_default_node(value),
         DefaultValue::Record(fields) => TsExpr::object_entries(entries(fields)),
         // The variant's wire name (`@name`), not its Bynk name: the decoder accepts only that.
-        DefaultValue::Sum { wire, fields, .. } => wire_kind(wire, entries(fields)),
+        DefaultValue::Sum {
+            wire,
+            discriminator,
+            fields,
+            ..
+        } => wire_tagged(discriminator, wire, entries(fields)),
         DefaultValue::Some(v) => wire_kind("Some", vec![wire_prop("value", v)]),
         DefaultValue::None => wire_kind("None", vec![]),
         DefaultValue::Ok(v) => wire_kind("Ok", vec![wire_prop("value", v)]),
@@ -160,10 +166,17 @@ pub(super) fn wire_default_node(value: &DefaultValue) -> TsExpr {
     }
 }
 
-/// `{ kind: "<variant>", …rest }`.
+/// `{ kind: "<variant>", …rest }`: the built-in sums (`Option`, `Result`), whose discriminator is
+/// always `kind`.
 fn wire_kind(variant: &str, rest: Vec<TsObjectEntry>) -> TsExpr {
+    wire_tagged("kind", variant, rest)
+}
+
+/// `{ <discriminator>: "<variant>", …rest }`: a user sum under the key the decoder reads it from
+/// (`@discriminator`, else `kind`), quoted when it is not a plain identifier.
+fn wire_tagged(discriminator: &str, variant: &str, rest: Vec<TsObjectEntry>) -> TsExpr {
     let mut entries = vec![TsObjectEntry::prop(
-        "kind".to_string(),
+        object_key(discriminator),
         TsExpr::Lit(TsLit::Str(variant.to_string())),
     )];
     entries.extend(rest);
@@ -258,6 +271,7 @@ mod tests {
         let sum = |v: &str, f: Vec<(&str, DefaultValue)>| DefaultValue::Sum {
             variant: v.to_string(),
             wire: v.to_string(),
+            discriminator: "kind".to_string(),
             fields: f.into_iter().map(|(k, v)| field(k, v)).collect(),
         };
         let record = |f: Vec<(&str, DefaultValue)>| {
@@ -343,6 +357,7 @@ mod tests {
         let sum = DefaultValue::Sum {
             variant: "Rated".to_string(),
             wire: "Rated".to_string(),
+            discriminator: "kind".to_string(),
             fields: vec![DefaultField {
                 name: "score".to_string(),
                 key: "score".to_string(),
@@ -488,6 +503,7 @@ mod tests {
         let sum = |v: &str, f: Vec<(&str, DefaultValue)>| DefaultValue::Sum {
             variant: v.to_string(),
             wire: v.to_string(),
+            discriminator: "kind".to_string(),
             fields: f.into_iter().map(|(k, v)| field(k, v)).collect(),
         };
         let record = |f: Vec<(&str, DefaultValue)>| {
@@ -535,7 +551,6 @@ mod tests {
         }
     }
 
-    /// The wire form is a node, so it compares as one: `kind` (not `tag`), no `as const`.
     /// #5032: the wire form writes the variant's wire name and every field's wire key; the in-memory
     /// form keeps the Bynk names. They differ exactly where `@name` is used, and nowhere else.
     #[test]
@@ -548,14 +563,36 @@ mod tests {
         let open = DefaultValue::Sum {
             variant: "Open".to_string(),
             wire: "open".to_string(),
+            discriminator: "kind".to_string(),
             fields: vec![],
         };
         let circle = DefaultValue::Sum {
             variant: "Circle".to_string(),
             wire: "circle".to_string(),
+            discriminator: "kind".to_string(),
             fields: vec![field("r", "r_len", num("3"))],
         };
         let record = DefaultValue::Record(vec![field("status", "inner_status", open.clone())]);
+        // #5032 review: a wire key and a discriminator that are not plain identifiers are quoted, as
+        // the serialiser writes them; a sum's `@discriminator` replaces `kind`.
+        let odd = DefaultValue::Sum {
+            variant: "Tb".to_string(),
+            wire: "tb".to_string(),
+            discriminator: "@type".to_string(),
+            fields: vec![field("ct", "content-type", num("1"))],
+        };
+        assert_eq!(
+            wire_text(&odd),
+            "{ \"@type\": \"tb\", \"content-type\": 1 }"
+        );
+        let typed = DefaultValue::Sum {
+            variant: "Ta".to_string(),
+            wire: "ta".to_string(),
+            discriminator: "type".to_string(),
+            fields: vec![],
+        };
+        assert_eq!(wire_text(&typed), "{ type: \"ta\" }");
+        assert_eq!(print(&typed), "{ tag: \"Ta\" as const }");
         assert_eq!(wire_text(&open), "{ kind: \"open\" }");
         assert_eq!(wire_text(&circle), "{ kind: \"circle\", r_len: 3 }");
         assert_eq!(wire_text(&record), "{ inner_status: { kind: \"open\" } }");
@@ -565,6 +602,7 @@ mod tests {
         assert_eq!(print(&record), "{ status: { tag: \"Open\" as const } }");
     }
 
+    /// The wire form is a node, so it compares as one: `kind` (not `tag`), no `as const`.
     #[test]
     fn the_wire_form_is_a_node_without_tag_or_as_const() {
         assert_eq!(

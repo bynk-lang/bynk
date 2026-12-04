@@ -53,6 +53,22 @@ export interface Inner {
 export const Inner = {
 };
 
+export type Typed =
+    { readonly tag: "Ta" }
+  | { readonly tag: "Tb"; readonly ct: OrderStatus };
+
+export const Typed = {
+  Ta: { tag: "Ta" } as Typed,
+  Tb: (ct: OrderStatus): Typed => ({ tag: "Tb", ct }),
+};
+
+export interface Odd {
+  readonly ct: OrderStatus;
+}
+
+export const Odd = {
+};
+
 export interface Order {
   readonly id: string;
   readonly status: OrderStatus;
@@ -64,6 +80,8 @@ export interface Order {
   readonly wrapped: Wrap<OrderStatus>;
   readonly inner: Inner;
   readonly given: Inner;
+  readonly typed: Typed;
+  readonly odd: Odd;
 }
 
 export const Order = {
@@ -228,6 +246,24 @@ export function __deserialise_Inner(json: __JsonValue, path: string = "$"): Resu
   return Ok({ status: __status } as Inner);
 }
 
+export function __serialise_Odd(value: Odd): __JsonValue {
+  return {
+    "content-type": __serialise_OrderStatus(value.ct),
+  };
+}
+
+export function __deserialise_Odd(json: __JsonValue, path: string = "$"): Result<Odd, __BoundaryError> {
+  if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
+  }
+  const obj = json as { [k: string]: __JsonValue };
+  const __d_ct: __JsonValue = "content-type" in obj ? obj["content-type"] : { kind: "open" };
+  const __r_ct = __deserialise_OrderStatus(__d_ct, `${path}.content-type`);
+  if (__r_ct.tag === "Err") return __r_ct;
+  const __ct = __r_ct.value;
+  return Ok({ ct: __ct } as Odd);
+}
+
 export function __serialise_Order(value: Order): __JsonValue {
   return {
     id: value.id as __JsonValue,
@@ -240,6 +276,8 @@ export function __serialise_Order(value: Order): __JsonValue {
     wrapped: __serialise_Wrap_OrderStatus(value.wrapped),
     inner: __serialise_Inner(value.inner),
     given: __serialise_Inner(value.given),
+    typed: __serialise_Typed(value.typed),
+    odd: __serialise_Odd(value.odd),
   };
 }
 
@@ -288,7 +326,15 @@ export function __deserialise_Order(json: __JsonValue, path: string = "$"): Resu
   const __r_given = __deserialise_Inner(__d_given, `${path}.given`);
   if (__r_given.tag === "Err") return __r_given;
   const __given = __r_given.value;
-  return Ok({ id: __id, status: __status, flat: __flat, round: __round, choice: __choice, maybe: __maybe, many: __many, wrapped: __wrapped, inner: __inner, given: __given } as Order);
+  const __d_typed: __JsonValue = "typed" in obj ? obj["typed"] : { type: "tb", "content-type": { kind: "cancelled" } };
+  const __r_typed = __deserialise_Typed(__d_typed, `${path}.typed`);
+  if (__r_typed.tag === "Err") return __r_typed;
+  const __typed = __r_typed.value;
+  const __d_odd: __JsonValue = "odd" in obj ? obj["odd"] : { "content-type": { kind: "open" } };
+  const __r_odd = __deserialise_Odd(__d_odd, `${path}.odd`);
+  if (__r_odd.tag === "Err") return __r_odd;
+  const __odd = __r_odd.value;
+  return Ok({ id: __id, status: __status, flat: __flat, round: __round, choice: __choice, maybe: __maybe, many: __many, wrapped: __wrapped, inner: __inner, given: __given, typed: __typed, odd: __odd } as Order);
 }
 
 export function __serialise_OrderStatus(value: OrderStatus): __JsonValue {
@@ -354,6 +400,36 @@ export function __deserialise_Shape(json: __JsonValue, path: string = "$"): Resu
       }
       const __r = obj["r_len"];
       return Ok({ tag: "Circle", r: __r } as Shape);
+    }
+    default:
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
+  }
+}
+
+export function __serialise_Typed(value: Typed): __JsonValue {
+  switch (value.tag) {
+    case "Ta":
+      return { type: "ta" };
+    case "Tb": {
+      return { type: "tb", "content-type": __serialise_OrderStatus(value.ct) };
+    }
+  }
+}
+
+export function __deserialise_Typed(json: __JsonValue, path: string = "$"): Result<Typed, __BoundaryError> {
+  if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
+  }
+  const obj = json as { [k: string]: __JsonValue };
+  const kind = obj["type"];
+  switch (kind) {
+    case "ta":
+      return Ok({ tag: "Ta" } as Typed);
+    case "tb": {
+      const __r_ct = __deserialise_OrderStatus(obj["content-type"], `${path}.content-type`);
+      if (__r_ct.tag === "Err") return __r_ct;
+      const __ct = __r_ct.value;
+      return Ok({ tag: "Tb", ct: __ct } as Typed);
     }
     default:
       return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });

@@ -14,6 +14,8 @@ suite orders {
 				expect o.wrapped == W(Cancelled)
 				expect o.inner == Inner { status: Open }
 				expect o.given == Inner { status: Cancelled }
+				expect o.typed == Tb(Cancelled)
+				expect o.odd == Odd { ct: Open }
 			}
 			Err(_) => expect false
 		}
@@ -64,7 +66,7 @@ suite orders {
 		match Json.decode[Order]("{\"id\": \"d\"}") {
 			Ok(o) => {
 				expect Json.encode(o) == Json.encode(Order { id: "d" })
-				expect Json.encode(Order { id: "d" }) == "{\"id\":\"d\",\"status\":{\"kind\":\"open\"},\"flat\":{\"kind\":\"dot\"},\"round\":{\"kind\":\"circle\",\"r_len\":3},\"choice\":{\"kind\":\"a\",\"pick\":{\"kind\":\"cancelled\"}},\"maybe\":{\"kind\":\"Some\",\"value\":{\"kind\":\"cancelled\"}},\"many\":[{\"kind\":\"open\"},{\"kind\":\"cancelled\"}],\"wrapped\":{\"kind\":\"w\",\"held\":{\"kind\":\"cancelled\"}},\"inner\":{\"inner_status\":{\"kind\":\"open\"}},\"given\":{\"inner_status\":{\"kind\":\"cancelled\"}}}"
+				expect Json.encode(Order { id: "d" }) == "{\"id\":\"d\",\"status\":{\"kind\":\"open\"},\"flat\":{\"kind\":\"dot\"},\"round\":{\"kind\":\"circle\",\"r_len\":3},\"choice\":{\"kind\":\"a\",\"pick\":{\"kind\":\"cancelled\"}},\"maybe\":{\"kind\":\"Some\",\"value\":{\"kind\":\"cancelled\"}},\"many\":[{\"kind\":\"open\"},{\"kind\":\"cancelled\"}],\"wrapped\":{\"kind\":\"w\",\"held\":{\"kind\":\"cancelled\"}},\"inner\":{\"inner_status\":{\"kind\":\"open\"}},\"given\":{\"inner_status\":{\"kind\":\"cancelled\"}},\"typed\":{\"type\":\"tb\",\"content-type\":{\"kind\":\"cancelled\"}},\"odd\":{\"content-type\":{\"kind\":\"open\"}}}"
 			}
 			Err(_) => expect false
 		}

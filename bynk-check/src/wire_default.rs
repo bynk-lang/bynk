@@ -181,7 +181,9 @@ fn wire_in(
                     "a refined collection has no literal form, so it cannot be a field default"
                         .to_string(),
                 )),
-                TypeBody::Sum(s) => lower_sum_default(&id.name, &body_variants(s), init, types, cx),
+                TypeBody::Sum(s) => {
+                    lower_sum_default(&id.name, &body_variants(decl, s), init, types, cx)
+                }
                 TypeBody::Record(r) => lower_record_default(&body_fields(r), init, types, cx),
             }
         }
@@ -379,15 +381,21 @@ type InstVariants = Vec<InstVariant>;
 struct InstVariant {
     name: String,
     wire: String,
+    /// The JSON key the variant's name travels under: the sum's `@discriminator`, else `kind`.
+    discriminator: String,
     fields: Vec<(String, String, TypeRef)>,
 }
 
-fn body_variants(body: &SumBody) -> InstVariants {
+fn body_variants(decl: &TypeDecl, body: &SumBody) -> InstVariants {
+    let discriminator = decl
+        .discriminator()
+        .unwrap_or_else(|| crate::wire::WIRE_DISCRIMINANT.to_string());
     body.variants
         .iter()
         .map(|v| InstVariant {
             name: v.name.name.clone(),
             wire: v.wire_name().unwrap_or_else(|| v.name.name.clone()),
+            discriminator: discriminator.clone(),
             fields: v
                 .payload
                 .iter()
@@ -412,15 +420,22 @@ fn inst_sum_variants(
 ) -> Result<InstVariants, DefaultReason> {
     let inst = crate::wire::sum_inst_variants(name, args, types)
         .ok_or_else(|| DefaultReason::from("a generic sum's arity does not match".to_string()))?;
-    let Some(TypeBody::Sum(s)) = types.get(name).map(|d| &d.body) else {
+    let Some(decl) = types.get(name) else {
         return Err(DefaultReason::UnresolvedType(name.to_string()));
     };
+    let TypeBody::Sum(s) = &decl.body else {
+        return Err(DefaultReason::UnresolvedType(name.to_string()));
+    };
+    let discriminator = decl
+        .discriminator()
+        .unwrap_or_else(|| crate::wire::WIRE_DISCRIMINANT.to_string());
     Ok(inst
         .into_iter()
         .zip(s.variants.iter())
         .map(|((vname, payload), v)| InstVariant {
             name: vname,
             wire: v.wire_name().unwrap_or_else(|| v.name.name.clone()),
+            discriminator: discriminator.clone(),
             fields: payload
                 .into_iter()
                 .zip(v.payload.iter())
@@ -618,10 +633,12 @@ pub enum DefaultValue {
     /// A record: every declared field, in declaration order.
     Record(Vec<DefaultField>),
     /// A sum variant and its payload fields. `variant` is the Bynk name (the in-memory
-    /// discriminant), `wire` the name on the wire (`@name`, else the same).
+    /// discriminant), `wire` the name on the wire (`@name`, else the same), and `discriminator` the
+    /// JSON key it travels under (the sum's `@discriminator`, else `kind`).
     Sum {
         variant: String,
         wire: String,
+        discriminator: String,
         fields: Vec<DefaultField>,
     },
     Some(Box<DefaultValue>),
@@ -729,7 +746,7 @@ fn value_in(
                     "a refined collection has no literal form, so it cannot be a field default"
                         .to_string(),
                 )),
-                TypeBody::Sum(s) => value_sum(&id.name, &body_variants(s), init, types, cx),
+                TypeBody::Sum(s) => value_sum(&id.name, &body_variants(decl, s), init, types, cx),
                 TypeBody::Record(r) => value_record(&body_fields(r), init, types, cx),
             }
         }
@@ -814,6 +831,7 @@ fn value_sum(
     Ok(DefaultValue::Sum {
         variant: variant.name.clone(),
         wire: variant.wire.clone(),
+        discriminator: variant.discriminator.clone(),
         fields,
     })
 }
@@ -897,6 +915,7 @@ mod tests {
         DefaultValue::Sum {
             variant: variant.to_string(),
             wire: variant.to_string(),
+            discriminator: "kind".to_string(),
             fields: fields.into_iter().map(|(k, v)| field(k, v)).collect(),
         }
     }
@@ -1093,8 +1112,13 @@ mod tests {
             type Sh = | @name(\"dot\") Dot | @name(\"circle\") Circle(@name(\"r_len\") r: St)\n\
             type Wrap[T] = | @name(\"w\") W(@name(\"held\") value: T) | @name(\"n\") N\n\
             type In = { @name(\"in_status\") status: St = Open }\n\
+            @discriminator(\"type\")\n\
+            type Ty = | @name(\"ta\") Ta | @name(\"tb\") Tb(@name(\"content-type\") ct: St)\n\
+            @discriminator(\"type\")\n\
+            type GTy[T] = | @name(\"ga\") Ga(@name(\"inner\") v: T) | @name(\"gb\") Gb\n\
             type H = { f: Sh = Circle(Cancelled), w: Wrap[St] = W(Cancelled), \
-                i: In = In { }, l: List[St] = [Open], o: Option[St] = Some(Open) }\n";
+                i: In = In { }, l: List[St] = [Open], o: Option[St] = Some(Open), \
+                t: Ty = Tb(Open), g: GTy[St] = Ga(Open) }\n";
         let tokens = bynk_syntax::lexer::tokenize(src).expect("lex");
         let commons = bynk_syntax::parser::parse(&tokens, src).expect("parse");
         let types: HashMap<String, Arc<TypeDecl>> = commons
@@ -1120,6 +1144,7 @@ mod tests {
         let st = |name: &str, wire: &str| DefaultValue::Sum {
             variant: name.to_string(),
             wire: wire.to_string(),
+            discriminator: "kind".to_string(),
             fields: vec![],
         };
         let keyed = |name: &str, key: &str, value: DefaultValue| DefaultField {
@@ -1133,6 +1158,7 @@ mod tests {
             DefaultValue::Sum {
                 variant: "Circle".to_string(),
                 wire: "circle".to_string(),
+                discriminator: "kind".to_string(),
                 fields: vec![keyed("r", "r_len", st("Cancelled", "cancelled"))],
             }
         );
@@ -1142,6 +1168,7 @@ mod tests {
             DefaultValue::Sum {
                 variant: "W".to_string(),
                 wire: "w".to_string(),
+                discriminator: "kind".to_string(),
                 fields: vec![keyed("value", "held", st("Cancelled", "cancelled"))],
             }
         );
@@ -1149,6 +1176,26 @@ mod tests {
         assert_eq!(
             tree("i"),
             DefaultValue::Record(vec![keyed("status", "in_status", st("Open", "open"))])
+        );
+        // A sum's `@discriminator` is the key it travels under, generic sums included; the
+        // payload field's own key and the nested enum's name are carried beside it.
+        assert_eq!(
+            tree("t"),
+            DefaultValue::Sum {
+                variant: "Tb".to_string(),
+                wire: "tb".to_string(),
+                discriminator: "type".to_string(),
+                fields: vec![keyed("ct", "content-type", st("Open", "open"))],
+            }
+        );
+        assert_eq!(
+            tree("g"),
+            DefaultValue::Sum {
+                variant: "Ga".to_string(),
+                wire: "ga".to_string(),
+                discriminator: "type".to_string(),
+                fields: vec![keyed("v", "inner", st("Open", "open"))],
+            }
         );
         assert_eq!(tree("l"), DefaultValue::List(vec![st("Open", "open")]));
         assert_eq!(tree("o"), some(st("Open", "open")));

@@ -98,6 +98,9 @@ function defaults(id: string): Record<string, unknown> {
     wrapped: { kind: "w", held: { kind: "cancelled" } },
     inner: { inner_status: { kind: "open" } },
     given: { inner_status: { kind: "cancelled" } },
+    // `@discriminator("type")`, and a payload key and a record key that are not identifiers.
+    typed: { type: "tb", "content-type": { kind: "cancelled" } },
+    odd: { "content-type": { kind: "open" } },
   };
 }
 

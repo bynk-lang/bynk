@@ -13,6 +13,13 @@ type Wrap[T] = | @name("w") W(@name("held") value: T) | @name("n") N
 
 type Inner = { @name("inner_status") status: OrderStatus = Open }
 
+// A sum under its own `@discriminator`, with a payload key that is not a plain identifier: the
+// default is written under the key the decoder reads, quoted where it must be.
+@discriminator("type")
+type Typed = | @name("ta") Ta | @name("tb") Tb(@name("content-type") ct: OrderStatus)
+
+type Odd = { @name("content-type") ct: OrderStatus = Open }
+
 type Order = {
 	id: String,
 	status: OrderStatus = Open,
@@ -24,6 +31,8 @@ type Order = {
 	wrapped: Wrap[OrderStatus] = W(Cancelled),
 	inner: Inner = Inner { },
 	given: Inner = Inner { status: Cancelled },
+	typed: Typed = Tb(Cancelled),
+	odd: Odd = Odd { },
 }
 
 agent Orders {
