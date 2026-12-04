@@ -1,11 +1,6 @@
----
-level: minor
-changelog: `bynk book --search` and `bynk_search_book` rank recipes up and the specification down, leave release notes out unless asked (`--releases`), search Bynk by Example, and gain `--detail titles` and `--section <ID>` to scan matches and fetch one by id (#4995)
----
+# 1221 — Search tiers, and release notes excluded by default
 
-## ADR: search-tiers-and-release-notes-excluded-by-default
-title: Search tiers, and release notes excluded by default
-summary: Where a section comes from weights its score, release notes need asking for, and every section has an id
+- **Status:** Accepted (v0.903)
 
 **Context.** `bynk book --search` and `bynk_search_book` (ADR 0633, ADR 0637) ranked by matching words alone, and nothing in the score depended on where a section came from. In the 3 December onboarding probe that made search the largest single cost of learning Bynk (`design/tracks/agent-onboarding.md`, N3): plain-word queries such as `current time` and `Kv list keys` returned release notes (each one a long section that matches many words many times) in the top five, results ran to 100–150 lines each, and the problem-first corpus, Bynk by Example, was not in the embedded Book at all because `build-llms-full.mjs` walked only the two sidebars and threw on a multi-line `<Example src={[…]}>` tag. A section also had no identifier, so there was no way to list matches cheaply and then read one.
 

@@ -17,6 +17,9 @@ or a row links to no file. Summaries and statuses are curated by hand; the
 
 | # | Decision | Status |
 |---|---|---|
+| [1223](1223-claim-catalogue-retired.md) | **The claim catalogue is retired: an error with an exact-or-absent fix** (v0.907) — hasClaim and claimEquals are refused in any form; the fix is exact or absent, and every refinement is an admission at the seam | Accepted (v0.907) |
+| [1222](1222-generated-content-checks-at-release.md) | **Committed tables and snapshots are derived and checked at the release, not on pull requests** (v0.903.3) — Three checks move to a release-only test binary, and the stamp absorbs unacknowledged probe moves visibly | Accepted (v0.903.3) |
+| [1221](1221-search-tiers-and-release-notes-excluded-by-default.md) | **Search tiers, and release notes excluded by default** (v0.903) — Where a section comes from weights its score, release notes need asking for, and every section has an id | Accepted (v0.903) |
 | [1220](1220-os-surface-registry.md) | **Product files that use an OS API are registered, and the undecided ones can only fall** (v0.894.1) — A scan of product sources against a registry decides what the OS tier must cover | Accepted (v0.894.1) |
 | [1219](1219-tool-pins-one-file.md) | **CI tool versions live in tools.toml, and wasm-bindgen-cli follows the lockfile** (v0.893.1) — One file for the pins no manifest holds; the one pin that already has a source keeps it | Accepted (v0.893.1) |
 | [1218](1218-release-diff-allowlist.md) | **The release diff is checked against a per-path allowlist that lives in xtask** (v0.890.2) — What a release may change, by path and by how it changes, as data next to the tools that write it | Accepted (v0.890.2) |

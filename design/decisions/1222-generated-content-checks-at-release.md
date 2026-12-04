@@ -1,11 +1,6 @@
----
-level: patch
-changelog: A stale greenfield-status table, editor contract snapshot or decisions index no longer fails a pull request; the release derives them and checks them once, the stamp absorbs a gated probe's unacknowledged move and reports it on the CI health issue, and the growth probes stay on pull requests (#4946)
----
+# 1222 — Committed tables and snapshots are derived and checked at the release, not on pull requests
 
-## ADR: generated-content-checks-at-release
-title: Committed tables and snapshots are derived and checked at the release, not on pull requests
-summary: Three checks move to a release-only test binary, and the stamp absorbs unacknowledged probe moves visibly
+- **Status:** Accepted (v0.903.3)
 
 **Context.** D7.2 of the CI/CD redesign: a committed table that must equal its regenerated form (`greenfield_status_table_is_current`, the editor contract snapshot, the decisions index) failed pull requests, queue entries and the post-merge suite whenever a concurrent merge moved it, 7 times in the audit's 34 incidents, and the failure said nothing about the pull request's own change.
 
