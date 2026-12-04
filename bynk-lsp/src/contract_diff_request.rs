@@ -5,7 +5,8 @@
 //! Two lists come back:
 //!
 //! - **`changes`**: every event and agent class whose shape differs from
-//!   `bynk.schema.lock`, classified `compatible` or `breaking`. The
+//!   `bynk.schema.lock`, classified `compatible`, `breaking` or (#4987, for an agent class whose
+//!   declaration sits in a file that does not parse) `unknown`. The
 //!   classification is `bynk_check::schema_registry::diff_against_lock`,
 //!   which reports the verdicts of the reconciliation `bynk check` runs; this
 //!   module never decides what "breaking" means.
@@ -181,6 +182,21 @@ pub(crate) fn symbol_loc(
     })
 }
 
+/// #4987: the start of `file` (a project-relative path the round read), where an `unknown` row
+/// points: the file that does not parse and could declare the type.
+fn unparsed_loc(
+    project_root: &Path,
+    snapshots: &HashMap<PathBuf, String>,
+    file: &Path,
+) -> Option<CdLoc> {
+    snapshots.get(file)?;
+    let uri = tower_lsp::lsp_types::Url::from_file_path(project_root.join(file)).ok()?;
+    Some(CdLoc {
+        uri,
+        range: tower_lsp::lsp_types::Range::default(),
+    })
+}
+
 /// Lower the round's [`ContractDiff`] (and the ledger text, if any) to the
 /// wire model.
 pub fn to_wire(
@@ -207,17 +223,22 @@ pub fn to_wire(
             class: match c.class {
                 ChangeClass::Compatible => "compatible",
                 ChangeClass::Breaking => "breaking",
+                ChangeClass::Unknown => "unknown",
             },
             locked_version: c.locked_version,
             detail: c.detail.clone(),
-            loc: loc_of(
-                &c.unit,
-                match c.kind {
-                    ChangeKind::Event => SymbolKind::Type,
-                    ChangeKind::Agent => SymbolKind::Agent,
-                },
-                &c.name,
-            ),
+            loc: match &c.unparsed_file {
+                // #4987: the declaration is not known, so point at the one file that does not parse.
+                Some(file) => unparsed_loc(project_root, snapshots, file),
+                None => loc_of(
+                    &c.unit,
+                    match c.kind {
+                        ChangeKind::Event => SymbolKind::Type,
+                        ChangeKind::Agent => SymbolKind::Agent,
+                    },
+                    &c.name,
+                ),
+            },
         })
         .collect();
 

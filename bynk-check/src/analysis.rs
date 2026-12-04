@@ -137,6 +137,7 @@ use crate::project_model::{
 };
 use crate::requirements::{FileRequirements, RequirementSink};
 use crate::symbols::{ConsumedType, assemble_index, build_cross_context_info};
+use crate::unparsed::UnparsedAttribution;
 use bynk_project::{AttributedError, ParsedFile, Roots, SchemaLock, UnitKind};
 use bynk_syntax::ast::{AgentDecl, ServiceDecl, TypeDecl};
 
@@ -315,6 +316,21 @@ pub struct ContractDiff {
 }
 
 impl ContractDiff {
+    /// #4987: the lock read, and the round's changes against it; `unparsed` says which recorded classes
+    /// the project's parse failures account for, which are `unknown` and not removed.
+    fn record_changes(
+        &mut self,
+        lock: &bynk_project::schema_registry::SchemaRegistry,
+        (tables, uses): (
+            &HashMap<String, crate::symbols::UnitTable>,
+            &HashMap<String, Vec<String>>,
+        ),
+        unparsed: &UnparsedAttribution,
+    ) {
+        self.record_lock(lock);
+        self.changes = crate::schema_registry::diff_against_lock_with(lock, tables, uses, unparsed);
+    }
+
     /// The lock was read: note it, and which events and agents it holds, whether or not their
     /// shape changed this round.
     fn record_lock(&mut self, lock: &bynk_project::schema_registry::SchemaRegistry) {
@@ -1365,13 +1381,10 @@ fn analyse_project_inner(
     if let SchemaLock::On { existing } = schema_lock {
         match crate::schema_registry::parse_or_diagnose(existing.as_deref(), roots.project_root()) {
             Ok(existing_reg) => {
-                // #2467: the same registry, reported as a diff (read-only).
-                contract_diff.record_lock(&existing_reg);
-                contract_diff.changes = crate::schema_registry::diff_against_lock(
-                    &existing_reg,
-                    &unit_tables,
-                    &unit_uses,
-                );
+                // #2467: the same registry, reported as a diff (read-only); #4987: a class in a
+                // file that does not parse is unknown, not removed.
+                let unparsed = UnparsedAttribution::of_round(&parsed, &broken, &errors, &trees);
+                contract_diff.record_changes(&existing_reg, (&unit_tables, &unit_uses), &unparsed);
                 let mut schema_errors: Vec<bynk_syntax::error::CompileError> = Vec::new();
                 let (mut updated, _) = crate::schema_registry::reconcile(
                     &existing_reg,
@@ -1389,6 +1402,7 @@ fn analyse_project_inner(
                     &unit_uses,
                     &mut agent_errors,
                 );
+                unparsed.drop_class_removed(&mut agent_errors); // #4987
                 errors.extend_attributed_by_span(&parsed, agent_errors);
                 // #3956: the order of each `derives Ord` type.
                 let mut order_errors: Vec<bynk_syntax::error::CompileError> = Vec::new();
