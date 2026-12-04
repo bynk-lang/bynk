@@ -158,6 +158,125 @@
       ]
     }
   },
+  "languageModelTools": {
+    "bynk_check": {
+      "properties": {
+        "file": {
+          "type": "string"
+        }
+      },
+      "required": []
+    },
+    "bynk_describe_symbol": {
+      "properties": {
+        "column": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": []
+    },
+    "bynk_explain_diagnostic": {
+      "properties": {
+        "code": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ]
+    },
+    "bynk_get_architecture": {
+      "properties": {
+        "context": {
+          "type": "string"
+        },
+        "event": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        }
+      },
+      "required": []
+    },
+    "bynk_get_diagnostics": {
+      "properties": {
+        "file": {
+          "type": "string"
+        }
+      },
+      "required": []
+    },
+    "bynk_get_documentation": {
+      "properties": {
+        "file": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "file"
+      ]
+    },
+    "bynk_get_wire_contract": {
+      "properties": {
+        "column": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "file",
+        "line"
+      ]
+    },
+    "bynk_search_book": {
+      "oneOf": [
+        [
+          "query"
+        ],
+        [
+          "section"
+        ]
+      ],
+      "properties": {
+        "detail": {
+          "enum": [
+            "full",
+            "titles"
+          ],
+          "type": "string"
+        },
+        "query": {
+          "type": "string"
+        },
+        "releases": {
+          "type": "boolean"
+        },
+        "section": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
   "reservedKeywords": [
     "Bool",
     "Bytes",

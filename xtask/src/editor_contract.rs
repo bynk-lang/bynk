@@ -15,6 +15,11 @@
 //! its fixtures equal the released ones, so a change to either output shape
 //! fails there instead of surfacing as a runtime parse error in the editor.
 //!
+//! It also records the input contract of the language-model tools the extension
+//! registers over `bynk` (the tools it shares with `bynk mcp`): the extension's
+//! tool schemas must accept the fields the toolchain's do. `bynk/tests/mcp.rs`
+//! holds the MCP tool schemas to this record, so the two cannot drift.
+//!
 //! Two forms:
 //! - the **snapshot**, committed at [`SNAPSHOT_PATH`]. It omits the version, so
 //!   a release bump never makes it stale; a change to the keywords or legend
@@ -61,6 +66,7 @@ pub fn generate() -> Value {
             "doctor": golden("doctor", DOCTOR_GOLDEN),
             "migrateStatus": golden("migrate-status", MIGRATE_STATUS_GOLDEN),
         },
+        "languageModelTools": language_model_tools(),
         "reservedKeywords": KEYWORDS.iter().map(|k| k.word).collect::<Vec<_>>(),
         "semanticTokens": {
             // Full, in wire order (the legend is append-only).
@@ -96,6 +102,44 @@ pub fn render_release(tag: &str) -> String {
 /// Write the snapshot to [`SNAPSHOT_PATH`] under `root`.
 pub fn write(root: &Path) -> std::io::Result<()> {
     std::fs::write(root.join(SNAPSHOT_PATH), render())
+}
+
+/// The inputs of the tools `bynk mcp` and the VS Code language-model tools share, as `bynk mcp`
+/// declares them (`bynk/src/mcp/tools.rs`). Each is `properties` (field -> `type`, and `enum`
+/// where closed), `required`, and, where exactly one of several fields is given, `oneOf` (a list
+/// of single-field alternatives; MCP's `inputSchema` can only say it in prose).
+fn language_model_tools() -> Value {
+    let s = || json!({ "type": "string" });
+    let n = || json!({ "minimum": 1, "type": "integer" });
+    json!({
+        "bynk_check": { "properties": { "file": s() }, "required": [] },
+        "bynk_describe_symbol": {
+            "properties": { "column": n(), "file": s(), "line": n(), "name": s() },
+            "required": [],
+        },
+        "bynk_explain_diagnostic": { "properties": { "code": s() }, "required": ["code"] },
+        "bynk_get_architecture": {
+            "properties": { "context": s(), "event": s(), "file": s() },
+            "required": [],
+        },
+        "bynk_get_diagnostics": { "properties": { "file": s() }, "required": [] },
+        "bynk_get_documentation": { "properties": { "file": s() }, "required": ["file"] },
+        "bynk_get_wire_contract": {
+            "properties": { "column": n(), "file": s(), "line": n() },
+            "required": ["file", "line"],
+        },
+        // S1 (#4995): exactly one of `query` and `section`; `detail` and `releases` go with `query`.
+        "bynk_search_book": {
+            "oneOf": [["query"], ["section"]],
+            "properties": {
+                "detail": { "enum": ["full", "titles"], "type": "string" },
+                "query": s(),
+                "releases": { "type": "boolean" },
+                "section": s(),
+            },
+            "required": [],
+        },
+    })
 }
 
 #[cfg(test)]
