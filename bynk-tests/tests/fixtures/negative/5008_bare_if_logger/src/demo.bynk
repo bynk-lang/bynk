@@ -1,0 +1,13 @@
+context demo
+
+// #5008: a bare `if` followed by another capability call on the next line.
+capability Logger { fn info(message: String) -> Effect[()] }
+
+service hello {
+  on call(verbose: Bool) -> Effect[()] by Caller given Logger {
+    if verbose {
+      Logger.info("hi")
+    }
+    Logger.info("done")
+  }
+}

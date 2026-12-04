@@ -3502,6 +3502,47 @@ mod tests {
         );
     }
 
+    /// #5008: a bare `if` or `match` followed by a keyword-rooted static call gets the bare
+    /// statement report and its hint, as it does before an identifier-rooted one.
+    #[test]
+    fn a_bare_branch_before_a_keyword_rooted_call_gets_the_hint() {
+        let branches = [
+            "if c { 1 } else { 2 }",
+            "match c {\n    true => 1\n    false => 2\n  }",
+        ];
+        for branch in branches {
+            for next in [
+                "Effect.pure(())",
+                "Int.parse(s)",
+                "Duration.millis(5)",
+                "Bytes.fromUtf8(s)",
+            ] {
+                let src = format!(
+                    "commons x\n\nfn f(c: Bool, s: String) -> Int {{\n  {branch}\n  {next}\n}}\n"
+                );
+                let errs = parse_str(&src).expect_err(&src);
+                assert_eq!(errs[0].category, BARE, "{next} after {branch}: {errs:?}");
+                assert!(
+                    errs[0].notes.iter().any(|n| n.contains("for an effect")),
+                    "S2's hint is missing for {next}: {errs:?}"
+                );
+            }
+        }
+    }
+
+    /// #5008: a keyword is an expression start only before a `.`, and `-`, `!` and `{` are not
+    /// starts at all (`-` may continue the line above), so those keep the generic report.
+    #[test]
+    fn other_next_lines_keep_the_generic_report() {
+        for next in ["Int", "-1", "!c", "{ a: 1 }"] {
+            let src = format!(
+                "commons x\n\nfn f(c: Bool) -> Int {{\n  if c {{ 1 }} else {{ 2 }}\n  {next}\n}}\n"
+            );
+            let errs = parse_str(&src).expect_err(&src);
+            assert_ne!(errs[0].category, BARE, "{next}: {errs:?}");
+        }
+    }
+
     #[test]
     fn a_bare_cell_update_and_agent_call_suggest_let_arrow() {
         for call in ["n.update((v) => v + 1)", "Counter(\"a\").bump(1)"] {
