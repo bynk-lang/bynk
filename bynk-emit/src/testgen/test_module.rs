@@ -50,6 +50,42 @@ fn suite_scoped_imports(
     super::stubs::scoped_imports(union, unit_tables, target_name, &own)
 }
 
+/// The commons a stub class's method signature and values name by namespace
+/// (`stubs::emit_stub_class`), which the target need not `uses` itself.
+///
+/// #2994: a flattened capability's signature names the types of its providing unit or of a commons
+/// that unit `uses`.
+///
+/// #5033: and a consumed service's stub class names the types of the commons its OWN context
+/// `uses` the same way (`__ns_model.PollId`, and the variants its values spell), which a consumer
+/// that does not `uses` that commons never imported.
+fn stub_signature_imports(
+    uses_imports: &mut Vec<(String, String)>,
+    consumed_imports: &[(String, String)],
+    (stubs, target_name, unit_tables, unit_uses): (
+        &HashMap<String, ResolvedStub>,
+        &str,
+        &HashMap<String, UnitTable>,
+        &HashMap<String, Vec<String>>,
+    ),
+) {
+    for rp in stubs.values() {
+        let owner = unit_tables
+            .get(target_name)
+            .and_then(|t| t.flattened_caps.get(&rp.cap))
+            .or(rp.service_context.as_ref());
+        let Some(owner) = owner else {
+            continue;
+        };
+        for used in unit_uses.get(owner).into_iter().flatten() {
+            let ns = test_ns(used);
+            if used != target_name && !consumed_imports.iter().any(|(n, _)| *n == ns) {
+                uses_imports.push((ns, relative_import_for_test(&commons_dir_for(used))));
+            }
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn emit_test_module(
     target_name: &str,
@@ -313,29 +349,11 @@ pub(super) fn emit_test_module(
             uses_imports.push((ns, relative_import_for_test(&commons_dir_for(owner))));
         }
     }
-    // #2994: a stub class's method signature names the stubbed capability's
-    // types by the namespace declaring them (`stubs::emit_stub_class`) — the
-    // providing unit's own, or a commons it `uses` — which the target need not
-    // `uses` itself.
-    //
-    // #5033: and a consumed service's stub class names the types of the commons its OWN context
-    // `uses` the same way (`__ns_model.PollId`, and the variants its values spell), which a
-    // consumer that does not `uses` that commons never imported.
-    for rp in stubs.values() {
-        let owner = unit_tables
-            .get(target_name)
-            .and_then(|t| t.flattened_caps.get(&rp.cap))
-            .or(rp.service_context.as_ref());
-        let Some(owner) = owner else {
-            continue;
-        };
-        for used in unit_uses.get(owner).into_iter().flatten() {
-            let ns = test_ns(used);
-            if used != target_name && !consumed_imports.iter().any(|(n, _)| *n == ns) {
-                uses_imports.push((ns, relative_import_for_test(&commons_dir_for(used))));
-            }
-        }
-    }
+    stub_signature_imports(
+        &mut uses_imports,
+        &consumed_imports,
+        (stubs, target_name, unit_tables, unit_uses),
+    );
     let uses_imports = sorted_with_qualifiers(uses_imports, target_name, unit_tables, unit_uses);
     for (ns, path) in &uses_imports {
         stmts.push(TsStmt::decl(
