@@ -995,7 +995,8 @@ mod refused_admission_tests {
     use super::refused_admission_fn;
     use bynk_syntax::ast::{CommonsItem, SourceUnit};
 
-    /// A refinement actor the checker would refuse (a retired catalogue call) is never lowered, but
+    /// A refinement actor the checker would refuse (a descriptor of another base, `Dmarc(…)`, over a
+    /// token actor) is never lowered, but
     /// the seam still calls `handlers.__admit_<Actor>`: the emitter defines it as an explicit deny,
     /// not as a missing property. This drives the emitter's own helper directly, on a refinement
     /// parsed without the checker, so it holds even if the checker's gate ever did not run.
@@ -1006,7 +1007,7 @@ mod refused_admission_tests {
             "actor U { auth = Oidc(issuer = \"https://i.test\", audience = \"a\", jwks = \"https://i.test/jwks\"), identity = Id }",
         ] {
             let text = format!(
-                "context t\n\ntype Id = String where NonEmpty\n\n{base}\n\nactor Admin = U where hasClaim(\"admin\")\n"
+                "context t\n\ntype Id = String where NonEmpty\n\n{base}\n\nactor Admin = U where Dmarc(DmarcPass)\n"
             );
             let tokens = bynk_syntax::lexer::tokenize(&text).expect("lex");
             let SourceUnit::Context(c) =
@@ -1024,7 +1025,7 @@ mod refused_admission_tests {
                 !bynk_check::actors::is_open_admission(
                     &admin.refinement.as_ref().expect("a refinement").predicate
                 ),
-                "a retired call is not an open admission"
+                "a descriptor of another base is not an open admission"
             );
             let mut program = bynk_ts::TsProgram::new();
             program.push(refused_admission_fn(admin));
