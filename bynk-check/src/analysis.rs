@@ -1367,10 +1367,19 @@ fn analyse_project_inner(
             Ok(existing_reg) => {
                 // #2467: the same registry, reported as a diff (read-only).
                 contract_diff.record_lock(&existing_reg);
-                contract_diff.changes = crate::schema_registry::diff_against_lock(
+                // #4987: a recorded class whose declaration sits in a file that does not parse is
+                // unknown, not removed.
+                let unparsed = crate::unparsed::UnparsedAttribution::new(
+                    &parsed,
+                    &broken,
+                    &errors.files_with_syntax_errors(),
+                    &trees,
+                );
+                contract_diff.changes = crate::schema_registry::diff_against_lock_with(
                     &existing_reg,
                     &unit_tables,
                     &unit_uses,
+                    &unparsed,
                 );
                 let mut schema_errors: Vec<bynk_syntax::error::CompileError> = Vec::new();
                 let (mut updated, _) = crate::schema_registry::reconcile(
@@ -1389,6 +1398,15 @@ fn analyse_project_inner(
                     &unit_uses,
                     &mut agent_errors,
                 );
+                // #4987: and the reconcile's "no longer declared" for the same classes is no more
+                // true: they are in a file that does not parse.
+                agent_errors.retain(|e| {
+                    e.category != "bynk.agent.class_removed"
+                        || e.message
+                            .split('`')
+                            .nth(1)
+                            .is_none_or(|key| unparsed.hides(key).is_none())
+                });
                 errors.extend_attributed_by_span(&parsed, agent_errors);
                 // #3956: the order of each `derives Ord` type.
                 let mut order_errors: Vec<bynk_syntax::error::CompileError> = Vec::new();

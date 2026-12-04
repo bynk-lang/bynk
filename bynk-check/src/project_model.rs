@@ -161,6 +161,21 @@ impl ErrorSink {
             }
         }
     }
+    /// #4987: the project-relative paths of the files that carry a syntax error (a `bynk.parse.` or
+    /// `bynk.lex.` diagnostic), in the order they were first reported.
+    pub fn files_with_syntax_errors(&self) -> Vec<PathBuf> {
+        let mut files: Vec<PathBuf> = Vec::new();
+        for e in &self.entries {
+            let syntax = e.error.category.starts_with("bynk.parse.")
+                || e.error.category.starts_with("bynk.lex.");
+            if let (true, Some(path)) = (syntax, e.source_path.as_ref())
+                && !files.contains(path)
+            {
+                files.push(path.clone());
+            }
+        }
+        files
+    }
     pub fn push_for(&mut self, file: Option<&Path>, mut error: CompileError) {
         // #2223: a dependency unit's canonical name reads as
         // `org/package:unit` wherever a diagnostic names it.

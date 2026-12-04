@@ -142,6 +142,7 @@ pub mod test_suites;
 pub(crate) mod testkit;
 pub mod ty_ref;
 pub mod unit_signature;
+pub mod unparsed;
 pub mod uses_view;
 mod violates;
 pub mod websocket;

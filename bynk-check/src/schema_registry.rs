@@ -1687,6 +1687,9 @@ pub enum ChangeClass {
     Compatible,
     /// A build refuses it: `bynk check` reports the non-additive diagnostic.
     Breaking,
+    /// #4987: the lock records the type but the file that declares it does not parse, so what the
+    /// source says about it is not known: neither a change nor a removal. Clears when the file parses.
+    Unknown,
 }
 
 /// One event or agent class whose live shape differs from `bynk.schema.lock`.
@@ -1702,6 +1705,10 @@ pub struct BoundaryChange {
     pub locked_version: i64,
     /// The change, in the diagnostic's words.
     pub detail: String,
+    /// #4987: for an [`ChangeClass::Unknown`] row, the project-relative path of the one file that
+    /// does not parse and could declare the type; `None` when there is not exactly one candidate
+    /// (and for every other row, which is located by its declaration).
+    pub unparsed_file: Option<std::path::PathBuf>,
 }
 
 /// Every event and agent class in `unit_tables` whose shape differs from
@@ -1712,6 +1719,23 @@ pub fn diff_against_lock(
     existing: &SchemaRegistry,
     unit_tables: &std::collections::HashMap<String, UnitTable>,
     unit_uses: &std::collections::HashMap<String, Vec<String>>,
+) -> Vec<BoundaryChange> {
+    diff_against_lock_with(
+        existing,
+        unit_tables,
+        unit_uses,
+        &crate::unparsed::UnparsedAttribution::none(),
+    )
+}
+
+/// [`diff_against_lock`], knowing which recorded names the project's parse failures could be hiding
+/// (#4987): a recorded agent class no declaration accounts for, that `unparsed` attributes to a file
+/// that does not parse, is an [`ChangeClass::Unknown`] row, not a removal.
+pub fn diff_against_lock_with(
+    existing: &SchemaRegistry,
+    unit_tables: &std::collections::HashMap<String, UnitTable>,
+    unit_uses: &std::collections::HashMap<String, Vec<String>>,
+    unparsed: &crate::unparsed::UnparsedAttribution,
 ) -> Vec<BoundaryChange> {
     let mut out = Vec::new();
 
@@ -1786,6 +1810,7 @@ pub fn diff_against_lock(
                 class,
                 locked_version: stored.schema,
                 detail,
+                unparsed_file: None,
             });
         }
     }
@@ -1876,6 +1901,7 @@ pub fn diff_against_lock(
                 class,
                 locked_version: stored_entry.version,
                 detail,
+                unparsed_file: None,
             });
         }
     }
@@ -1894,6 +1920,19 @@ pub fn diff_against_lock(
             continue;
         }
         let (unit, name) = key.rsplit_once('.').unwrap_or(("", key));
+        // #4987: a class in a declaration or file that does not parse is not known to be removed.
+        if let Some(files) = unparsed.hides(key) {
+            out.push(BoundaryChange {
+                kind: ChangeKind::Agent,
+                unit: unit.to_string(),
+                name: name.to_string(),
+                class: ChangeClass::Unknown,
+                locked_version: entry.version,
+                detail: "the file declaring it does not parse".to_string(),
+                unparsed_file: (files.len() == 1).then(|| files[0].clone()),
+            });
+            continue;
+        }
         out.push(BoundaryChange {
             kind: ChangeKind::Agent,
             unit: unit.to_string(),
@@ -1901,6 +1940,7 @@ pub fn diff_against_lock(
             class: ChangeClass::Breaking,
             locked_version: entry.version,
             detail: "recorded in the lock but no longer declared".to_string(),
+            unparsed_file: None,
         });
     }
 
