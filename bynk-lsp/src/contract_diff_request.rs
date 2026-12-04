@@ -305,6 +305,11 @@ fn classify(
     })
 }
 
+/// Where a symbol is declared, as a wire location.
+type SymbolLoc<'a> = dyn Fn(&str, SymbolKind, &str) -> Option<CdLoc> + 'a;
+/// Where an `unknown` row points: the one file in the candidates, if there is exactly one.
+type FileLoc<'a> = dyn Fn(&[PathBuf]) -> Option<CdLoc> + 'a;
+
 /// A live service the source no longer provides: `removed`, or `unknown` when `hidden` (the files
 /// that could declare it, from the round's [`bynk_check::unparsed::UnparsedAttribution`]) says a
 /// parse failure accounts for it.
@@ -333,10 +338,7 @@ fn gone_row(
 fn service_rows(
     diff: &ContractDiff,
     ledger: &Ledger,
-    (loc_of, file_loc): (
-        &dyn Fn(&str, SymbolKind, &str) -> Option<CdLoc>,
-        &dyn Fn(&[PathBuf]) -> Option<CdLoc>,
-    ),
+    (loc_of, file_loc): (&SymbolLoc<'_>, &FileLoc<'_>),
 ) -> Vec<CdService> {
     let mut rows = Vec::new();
     for (environment, env) in &ledger.environments {
