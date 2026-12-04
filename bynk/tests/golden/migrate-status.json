@@ -9,7 +9,8 @@
         { "from": 3, "covers_from": 3 }
       ],
       "without_path": [1, 2],
-      "deployed_to": ["default", "staging"]
+      "deployed_to": ["default", "staging"],
+      "pending": null
     },
     {
       "class": "shop.Order",
@@ -18,7 +19,23 @@
       "oldest_readable": 2,
       "steps": [],
       "without_path": [],
-      "deployed_to": []
+      "deployed_to": [],
+      "pending": {
+        "locked_version": 3,
+        "removed": [{ "name": "owner", "kind": "Cell", "type": "String" }],
+        "retyped": [{ "name": "total", "oldType": "Int", "newType": "String", "detail": "" }],
+        "rekinded": [],
+        "rename_hints": [{ "from": "owner", "to": "ownerName" }],
+        "rename_ambiguous": false,
+        "step_exists": false
+      }
+    }
+  ],
+  "errors": [
+    {
+      "code": "bynk.type.mismatch",
+      "message": "expected Int, found String",
+      "location": "src/shop/cart.bynk:4:3"
     }
   ]
 }
