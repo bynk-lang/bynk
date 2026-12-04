@@ -74,6 +74,7 @@ fn a_pending_state_change_is_listed_not_refused() {
     assert_eq!(class["pending"]["removed"][0]["name"], "owner");
     assert_eq!(class["pending"]["rename_hints"][0]["to"], "ownerName");
     assert_eq!(class["pending"]["step_exists"], false);
+    assert!(class["pending"]["removed"][0].get("type").is_some());
     assert_eq!(doc["errors"], serde_json::json!([]));
 }
 

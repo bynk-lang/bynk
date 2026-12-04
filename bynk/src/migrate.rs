@@ -66,11 +66,46 @@ pub struct PendingChange {
     pub rename_hints: Vec<serde_json::Value>,
     #[serde(alias = "renameAmbiguous")]
     pub rename_ambiguous: bool,
-    /// Whether a valid `migrate from <locked_version>` step exists. A valid
-    /// step clears the error, so this is normally `false`; a step that fails
-    /// its check shows under the report's `errors`.
+    /// Whether a valid `migrate from <locked_version>` step exists. Any declared
+    /// step for the version clears the pending error, so today this is always
+    /// `false` on a pending change (a step that fails its check shows under the
+    /// report's `errors`); kept so a reader need not infer it.
     #[serde(default)]
     pub step_exists: bool,
+}
+
+impl PendingChange {
+    /// Read the `data` of `bynk.agent.non_additive_state_change` (camelCase), re-keyed to the
+    /// document's snake_case.
+    fn from_diagnostic(data: &serde_json::Value) -> Option<Self> {
+        let mut p: Self = serde_json::from_value(data.clone()).ok()?;
+        snake_keys(&mut p.removed);
+        snake_keys(&mut p.retyped);
+        snake_keys(&mut p.rekinded);
+        Some(p)
+    }
+}
+
+/// `oldType` → `old_type`: the status document's keys are all snake_case.
+fn snake_keys(items: &mut [serde_json::Value]) {
+    for item in items {
+        if let Some(obj) = item.as_object_mut() {
+            let renamed: serde_json::Map<String, serde_json::Value> = std::mem::take(obj)
+                .into_iter()
+                .map(|(k, v)| {
+                    let mut key = String::new();
+                    for c in k.chars() {
+                        if c.is_ascii_uppercase() {
+                            key.push('_');
+                        }
+                        key.push(c.to_ascii_lowercase());
+                    }
+                    (key, v)
+                })
+                .collect();
+            *obj = renamed;
+        }
+    }
 }
 
 /// An error the check found other than a pending state change (#4985).
@@ -355,7 +390,7 @@ fn status_report(root: &Path) -> Result<StatusReport, String> {
         }
         if ae.error.category == "bynk.agent.non_additive_state_change"
             && let Some(data) = ae.error.data.as_deref()
-            && let Ok(mut pending) = serde_json::from_value::<PendingChange>(data.clone())
+            && let Some(mut pending) = PendingChange::from_diagnostic(data)
             && let Some(agent) = data.get("agent").and_then(|a| a.as_str())
             && let Some(class) = classes.iter_mut().find(|c| c.class == agent)
         {
@@ -748,7 +783,7 @@ mod tests {
 
     /// A pending change as `bynk.agent.non_additive_state_change`'s `data` (#5000) spells it.
     fn pending() -> PendingChange {
-        serde_json::from_value(serde_json::json!({
+        PendingChange::from_diagnostic(&serde_json::json!({
             "agent": "shop.Order",
             "lockedVersion": 3,
             "removed": [{ "name": "owner", "kind": "Cell", "type": "String" }],

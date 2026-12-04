@@ -2291,7 +2291,8 @@ error, a pending state change included (it still blocks `bynk build` and
 Each class has `class`, `version`, `floor`, `oldest_readable`, `steps` (`from`,
 `covers_from`), `without_path`, `deployed_to` and `pending`: `null`, or
 `locked_version`, `removed`, `retyped`, `rekinded`, `rename_hints`,
-`rename_ambiguous` and `step_exists`. Each entry of `errors` has `code`,
+`rename_ambiguous` and `step_exists` (any declared step for the locked version clears the
+pending error, so it is `false` today). Entries inside use snake_case keys too. Each entry of `errors` has `code`,
 `message` and, when the error has a source file, `location` (`path:line:col`).
 VS Code's State Migrations view reads it.
 

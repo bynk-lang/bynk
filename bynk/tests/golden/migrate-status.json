@@ -23,7 +23,7 @@
       "pending": {
         "locked_version": 3,
         "removed": [{ "name": "owner", "kind": "Cell", "type": "String" }],
-        "retyped": [{ "name": "total", "oldType": "Int", "newType": "String", "detail": "" }],
+        "retyped": [{ "name": "total", "old_type": "Int", "new_type": "String", "detail": "" }],
         "rekinded": [],
         "rename_hints": [{ "from": "owner", "to": "ownerName" }],
         "rename_ambiguous": false,
