@@ -339,8 +339,18 @@ fn status_report(root: &Path) -> Result<StatusReport, String> {
     let deployed = crate::deploy::deployed_environments(root, &workers)?;
     let mut classes = class_statuses(&lock, &check.agent_versions, &deployed, &layout);
     let mut errors = Vec::new();
+    // Recovery drops a declaration that fails to parse, so the reconcile reports the recorded class
+    // as removed. While any file fails to parse that claim cannot be trusted: leave it out and let the
+    // parse error show. (Narrow this to the class's own file once bynk-lang/bynk#4987's predicate lands.)
+    let any_parse_error = check
+        .errors
+        .iter()
+        .any(|ae| ae.error.category.starts_with("bynk.parse."));
     for ae in &check.errors {
         if bynk_syntax::Severity::for_error(&ae.error) != bynk_syntax::Severity::Error {
+            continue;
+        }
+        if any_parse_error && ae.error.category == "bynk.agent.class_removed" {
             continue;
         }
         if ae.error.category == "bynk.agent.non_additive_state_change"

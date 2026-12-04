@@ -161,3 +161,25 @@ fn an_unreadable_lock_still_refuses() {
     assert!(out.is_empty(), "{out}");
     assert!(err.contains("bynk migrate status: error"), "{err}");
 }
+
+/// A declaration that fails to parse is dropped by recovery, so the reconcile sees the recorded class
+/// as undeclared. `status` must not present it as removed or pending: the parse error is the story.
+#[test]
+fn an_agent_that_fails_to_parse_is_not_reported_removed_or_pending() {
+    let source = RENAMED.replace(
+        "store ownerName: Cell[String]",
+        "store ownerName Cell[String]",
+    );
+    let root = project("unparsable", &source);
+    let (_, out, _) = status(&root, &["--format", "json"]);
+    let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert!(doc["classes"][0]["pending"].is_null(), "{out}");
+    let codes: Vec<&str> = doc["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["code"].as_str().unwrap())
+        .collect();
+    assert!(codes.iter().any(|c| c.starts_with("bynk.parse.")), "{out}");
+    assert!(!codes.contains(&"bynk.agent.class_removed"), "{out}");
+}
