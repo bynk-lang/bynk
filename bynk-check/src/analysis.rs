@@ -338,6 +338,20 @@ impl ContractDiff {
         self.changes = crate::schema_registry::diff_against_lock_with(lock, tables, uses, unparsed);
     }
 
+    /// #4987: the round's empty diff, carrying what its parse failures could be hiding, for the lock
+    /// reconcile and for the readers of the diff (#5021, #5022).
+    fn of_round(
+        parsed: &[ParsedFile],
+        broken: &crate::project_model::BrokenDeclNames,
+        errors: &crate::project_model::ErrorSink,
+        trees: &[(PathBuf, PathBuf)],
+    ) -> Self {
+        Self {
+            unparsed: UnparsedAttribution::of_round(parsed, broken, errors, trees),
+            ..Self::default()
+        }
+    }
+
     /// #5022: record which Workers the files with a broken unit header could belong to, through the
     /// layout the contexts are placed by (a context in a `[workers]` group is in the group's Worker).
     fn record_unparsed_workers(&mut self, layout: &bynk_project::worker_layout::WorkerLayout) {
@@ -622,6 +636,7 @@ fn per_unit_infos(
     let mut sequence_info: HashMap<String, ContextSequenceInfo> = HashMap::new();
     let mut boundary_info: HashMap<String, ContextBoundaryInfo> = HashMap::new();
     let helper_scopes = helper_scopes(parsed, unit_tables);
+    contract_diff.record_unparsed_workers(layout);
     for (name, kind) in kinds {
         if !matches!(kind, UnitKind::Context | UnitKind::Adapter) {
             continue;
@@ -1396,12 +1411,7 @@ fn analyse_project_inner(
     //        empty registry, which can report nothing — closing review
     //        #1133's cost note about paying for it on every keystroke. The
     //        reconciled registry is discarded: analysis never writes. --
-    // #4987: what the round's parse failures could be hiding, for the lock reconcile below and for
-    // the readers of `contract_diff` (#5021, #5022).
-    let mut contract_diff = ContractDiff {
-        unparsed: UnparsedAttribution::of_round(&parsed, &broken, &errors, &trees),
-        ..ContractDiff::default()
-    };
+    let mut contract_diff = ContractDiff::of_round(&parsed, &broken, &errors, &trees);
     let mut lock_state: Option<LockRegistries> = None; // for `analytics_round` (#4502)
     if let SchemaLock::On { existing } = schema_lock {
         match crate::schema_registry::parse_or_diagnose(existing.as_deref(), roots.project_root()) {
@@ -1672,7 +1682,6 @@ fn analyse_project_inner(
             .push(pf.identity_path());
     }
 
-    contract_diff.record_unparsed_workers(&layout);
     let (sequence_info, boundary_info) = per_unit_infos(
         &kinds,
         &unit_tables,
