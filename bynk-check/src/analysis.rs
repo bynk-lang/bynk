@@ -1396,10 +1396,12 @@ fn analyse_project_inner(
     //        empty registry, which can report nothing — closing review
     //        #1133's cost note about paying for it on every keystroke. The
     //        reconciled registry is discarded: analysis never writes. --
-    let mut contract_diff = ContractDiff::default();
     // #4987: what the round's parse failures could be hiding, for the lock reconcile below and for
     // the readers of `contract_diff` (#5021, #5022).
-    contract_diff.unparsed = UnparsedAttribution::of_round(&parsed, &broken, &errors, &trees);
+    let mut contract_diff = ContractDiff {
+        unparsed: UnparsedAttribution::of_round(&parsed, &broken, &errors, &trees),
+        ..ContractDiff::default()
+    };
     let mut lock_state: Option<LockRegistries> = None; // for `analytics_round` (#4502)
     if let SchemaLock::On { existing } = schema_lock {
         match crate::schema_registry::parse_or_diagnose(existing.as_deref(), roots.project_root()) {
