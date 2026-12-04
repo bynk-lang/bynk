@@ -16,11 +16,11 @@ export async function bottom<T>(key: string, xs: readonly T[], __cmp_T: (a: T, b
 }
 
 export async function middle<T>(key: string, xs: readonly T[], __cmp_T: (a: T, b: T) => number, deps: { Mid: bynk_cloudflare.Kv }): globalThis.Promise<number> {
-  return bottom(key, xs, __cmp_T, { Inner: deps.Mid });
+  return bottom<T>(key, xs, __cmp_T, { Inner: deps.Mid });
 }
 
 export async function top<T>(key: string, xs: readonly T[], __cmp_T: (a: T, b: T) => number, deps: { Store: bynk_cloudflare.Kv }): globalThis.Promise<number> {
-  return middle(key, xs, __cmp_T, { Mid: deps.Store });
+  return middle<T>(key, xs, __cmp_T, { Mid: deps.Store });
 }
 
 export async function swap(n: number, deps: { A: bynk_cloudflare.Kv; B: bynk_cloudflare.Kv }): globalThis.Promise<boolean> {

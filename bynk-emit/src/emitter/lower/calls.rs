@@ -564,7 +564,13 @@ pub(in crate::emitter) fn settle_with(
     }
 }
 
-pub(super) fn lower_call(e: &Expr, name: &Ident, args: &[Expr], cx: &mut LowerCtx) -> Lowered {
+pub(super) fn lower_call(
+    e: &Expr,
+    name: &Ident,
+    type_args: &[TypeRef],
+    args: &[Expr],
+    cx: &mut LowerCtx,
+) -> Lowered {
     let mut pre = Pre::new();
     // Bare variant constructor with payload → qualify.
     let mut args_lowered = lower_http_variant_args(e, args, &mut pre, cx);
@@ -693,7 +699,27 @@ pub(super) fn lower_call(e: &Expr, name: &Ident, args: &[Expr], cx: &mut LowerCt
             needs_exec = true;
         }
     }
-    let mut built = call(ident(ts_ident(&name.name)), args_lowered);
+    // #5034: the explicit type arguments of a call to a user-declared generic function are kept, so
+    // the call types as written where nothing around it fixes the type parameter (the un-annotated
+    // closure that collects a `given Events` handler's events inferred `unknown`). Only a
+    // `Callee::Fn` gets them: it is emitted as `function f<T, …>` with the declaration's own
+    // parameters, so the author's arguments line up one for one (comparator witnesses are value
+    // arguments, not type parameters). Every other callee kind keeps the bare call.
+    let callee = match cx.commons().callee(e.id) {
+        Some(Callee::Fn(decl, _))
+            if !type_args.is_empty() && type_args.len() == decl.type_params.len() =>
+        {
+            bynk_ts::TsExpr::TypeApp {
+                callee: Box::new(ident(ts_ident(&name.name))),
+                type_args: type_args
+                    .iter()
+                    .map(|t| ts_type_ref_to_ts_type(t, None))
+                    .collect(),
+            }
+        }
+        _ => ident(ts_ident(&name.name)),
+    };
+    let mut built = call(callee, args_lowered);
     if needs_exec {
         built = settle_built(built, cx);
     }

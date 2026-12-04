@@ -455,6 +455,8 @@ mod system {
     mod field_rename_workerd;
     #[path = "float_codec_behaviour.rs"]
     mod float_codec_behaviour;
+    #[path = "generic_call_type_args_behaviour.rs"]
+    mod generic_call_type_args_behaviour;
     #[path = "header_question_lint.rs"]
     mod header_question_lint;
     #[path = "history_behaviour.rs"]

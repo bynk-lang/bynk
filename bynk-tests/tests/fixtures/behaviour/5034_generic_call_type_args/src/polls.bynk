@@ -1,0 +1,86 @@
+context polls
+
+uses shared
+
+consumes bynk { Events }
+
+// #5034: a generic helper called with an explicit type argument keeps it in the emitted call, so
+// its result is not inferred as `unknown` where the call sits in an un-annotated closure (the
+// handler body that collects a `given Events` handler's events).
+
+type PollError =
+	| NoSuchPoll
+	| Closed
+	| Invalid
+
+type PollId = String where MinLength(1)
+
+type Board = { total: Int }
+
+event VoteCast = { pollId: String }
+
+fn describe(error: PollError) -> String {
+	match error {
+		NoSuchPoll => "no such poll",
+		Closed => "closed",
+		Invalid => "invalid",
+	}
+}
+
+fn failure[T](error: PollError) -> HttpResult[T] {
+	match error {
+		NoSuchPoll => NotFound,
+		Closed => Conflict(describe(error)),
+		Invalid => BadRequest(describe(error)),
+	}
+}
+
+// The type argument is the author's, whatever it names: a type from another commons, a refined
+// type, `Option`, the unit type, a function type, or the enclosing generic function's own parameter.
+fn missing[T]() -> Option[T] {
+	None
+}
+
+fn viaOwnParam[U](x: Option[U]) -> Option[U] {
+	match x {
+		Some(v) => Some(v),
+		None => missing[U](),
+	}
+}
+
+fn commonsType() -> Option[Tag] {
+	emptyOf[Tag]()
+}
+
+fn refinedType() -> Option[Code] {
+	missing[Code]()
+}
+
+fn nestedOption() -> Option[Option[Int]] {
+	missing[Option[Int]]()
+}
+
+fn unitType() -> Option[()] {
+	missing[()]()
+}
+
+fn functionType() -> Option[(Int) -> Int] {
+	missing[(Int) -> Int]()
+}
+
+service api from http {
+	on GET("/polls/:pollId") (pollId: String) -> Effect[HttpResult[Board]] by Visitor {
+		let Ok(id) = PollId.of(pollId).mapErr((_) => Invalid) else match {
+			Err(error) => failure[Board](error),
+		}
+		Ok(Board { total: 1 })
+	}
+
+	on POST("/votes") (body: Board) -> Effect[HttpResult[Board]] by Visitor given Events {
+		let Ok(id) = PollId.of("a").mapErr((_) => Invalid) else match {
+			Err(error) => failure[Board](error),
+		}
+		do Events.emit[VoteCast](VoteCast { pollId: id })
+		Ok(body)
+	}
+}

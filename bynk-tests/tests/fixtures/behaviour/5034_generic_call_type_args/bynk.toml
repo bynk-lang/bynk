@@ -1,0 +1,6 @@
+[project]
+name = "generic_call_type_args"
+version = "0.1.0"
+
+[paths]
+include = ["src", "tests"]

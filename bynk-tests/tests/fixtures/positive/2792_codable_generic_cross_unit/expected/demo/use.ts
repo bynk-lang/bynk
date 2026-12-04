@@ -18,7 +18,7 @@ export function shown(c: Card, code: Code): string {
 }
 
 export function read(s: string): Result<Envelope<Card>, DecodeError> {
-  return decode(s, { encode: __serialise_Card, decode: __deserialise_Card });
+  return decode<Card>(s, { encode: __serialise_Card, decode: __deserialise_Card });
 }
 
 export function __serialise_Card(value: Card): __JsonValue {

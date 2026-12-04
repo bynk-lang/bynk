@@ -54,5 +54,5 @@ export function applyTen(f: (a0: number) => number): number {
 }
 
 export function applyPicked(first: boolean): number {
-  return applyTen(pick(inc, dec, first));
+  return applyTen(pick<(a0: number) => number>(inc, dec, first));
 }

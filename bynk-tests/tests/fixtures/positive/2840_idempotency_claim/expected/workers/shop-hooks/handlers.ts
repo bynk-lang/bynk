@@ -125,7 +125,7 @@ export const ledger = {
 
 export const skew = {
   async http_POST_receipt_Param_id(id: string, deps: { Idempotency: bynk.Idempotency }): globalThis.Promise<HttpResult<string>> {
-    const r = await once(id, { id: id, total: 42 }, { encode: __serialise_Receipt, decode: __deserialise_Receipt }, deps);
+    const r = await once<Receipt>(id, { id: id, total: 42 }, { encode: __serialise_Receipt, decode: __deserialise_Receipt }, deps);
     switch (r.tag) {
       case "Some": {
         const v = r.value;
@@ -139,7 +139,7 @@ export const skew = {
   },
   async http_POST_skew_Param_id_Param_mode(id: string, mode: string, deps: { Idempotency: bynk.Idempotency }): globalThis.Promise<HttpResult<string>> {
     if (mode === "text") {
-      const t = await once(id, "text", { encode: (__v: string) => __v as __JsonValue, decode: (__j: __JsonValue, __p: string) => { if (typeof __j !== "string") { return Err({ kind: "StructuralMismatch", path: __p, expected: "string", actual: typeof __j }); } const __v = __j; return Ok(__v as string); } }, deps);
+      const t = await once<string>(id, "text", { encode: (__v: string) => __v as __JsonValue, decode: (__j: __JsonValue, __p: string) => { if (typeof __j !== "string") { return Err({ kind: "StructuralMismatch", path: __p, expected: "string", actual: typeof __j }); } const __v = __j; return Ok(__v as string); } }, deps);
       switch (t.tag) {
         case "Some": {
           const v = t.value;
@@ -151,7 +151,7 @@ export const skew = {
       }
       throw new globalThis.Error("non-exhaustive match");
     } else {
-      const n = await once(id, 7, { encode: (__v: number) => ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(__v), decode: (__j: __JsonValue, __p: string) => { if (typeof __j !== "number") { return Err({ kind: "StructuralMismatch", path: __p, expected: "number", actual: typeof __j }); } if (!globalThis.Number.isSafeInteger(__j)) { return Err({ kind: "StructuralMismatch", path: __p, expected: "safe integer", actual: globalThis.Number.isInteger(__j) ? "integer outside the safe range" : "non-integer number" }); } const __v = __j; return Ok(__v as number); } }, deps);
+      const n = await once<number>(id, 7, { encode: (__v: number) => ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(__v), decode: (__j: __JsonValue, __p: string) => { if (typeof __j !== "number") { return Err({ kind: "StructuralMismatch", path: __p, expected: "number", actual: typeof __j }); } if (!globalThis.Number.isSafeInteger(__j)) { return Err({ kind: "StructuralMismatch", path: __p, expected: "safe integer", actual: globalThis.Number.isInteger(__j) ? "integer outside the safe range" : "non-integer number" }); } const __v = __j; return Ok(__v as number); } }, deps);
       switch (n.tag) {
         case "Some": {
           const v = n.value;

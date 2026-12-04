@@ -345,7 +345,12 @@ pub(crate) fn lower_expr(e: &Expr, cx: &mut LowerCtx) -> Lowered {
             pre.finish(array(children))
         }
         ExprKind::Ident(id) => pre.finish(lower_ident(e, id, cx)),
-        ExprKind::Call { name, args, .. } => pre.finish_with(lower_call(e, name, args, cx)),
+        ExprKind::Call {
+            name,
+            type_args,
+            args,
+            ..
+        } => pre.finish_with(lower_call(e, name, type_args, args, cx)),
         ExprKind::UnaryOp(UnaryOp::Neg, inner)
             if cx
                 .commons()
@@ -1226,6 +1231,32 @@ fn minus(x: Int) -> Int { 5 - - -x }
             fn use(b: Box2[Int]) -> Option[Int] { b.cast[Int]() }\n";
         let ts = crate::testkit::emit_source(explicit);
         assert_eq!(returned(&ts, "use"), "Box2.cast<number, number>(b)");
+    }
+
+    #[test]
+    fn a_free_generic_call_keeps_its_explicit_type_arguments() {
+        // #5034: `f[T](…)` emits `f<T>(…)`; a call without them is unchanged, and so is a call whose
+        // type arguments the checker infers.
+        let src = "commons generics\n\
+            type Box2[A] = { v: A }\n\
+            fn none[T]() -> Option[T] { None }\n\
+            fn pair[A, B](a: A, b: B) -> Int { 1 }\n\
+            fn explicit() -> Option[Int] { none[Int]() }\n\
+            fn nested() -> Option[Box2[String]] { none[Box2[String]]() }\n\
+            fn two() -> Int { pair[Int, String](1, \"x\") }\n\
+            fn inferred() -> Option[Int] { none() }\n";
+        let ts = crate::testkit::emit_source(src);
+        assert_eq!(returned(&ts, "explicit"), "none<number>()");
+        assert_eq!(returned(&ts, "nested"), "none<Box2<string>>()");
+        assert_eq!(returned(&ts, "two"), "pair<number, string>(1, \"x\")");
+        assert_eq!(returned(&ts, "inferred"), "none()");
+        // The extra arguments a callee takes (an `Ord`-bounded one's comparator witnesses) are
+        // values after the author's own, and type arguments only wrap the callee.
+        let ord = "commons ords\n\
+            fn lt[T: Ord](a: T, b: T) -> Bool { a < b }\n\
+            fn use(a: Int, b: Int) -> Bool { lt[Int](a, b) }\n";
+        let ts = crate::testkit::emit_source(ord);
+        assert_eq!(returned(&ts, "use"), "lt<number>(a, b, __bynkCmpInt)");
     }
 
     // -- 1A.7 (#3706): data literals --

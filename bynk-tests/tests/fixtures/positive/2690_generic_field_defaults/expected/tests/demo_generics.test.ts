@@ -164,7 +164,7 @@ async function test_the_generic_decode_path_applies_the_pass_through_default() {
         }
       }
       throw new globalThis.Error("non-exhaustive match");
-    })(decodedCacheOf("{\"key\":\"g\"}", { encode: (__v: string) => __v as __JsonValue, decode: (__j: __JsonValue, __p: string) => { if (typeof __j !== "string") { return Err({ kind: "StructuralMismatch", path: __p, expected: "string", actual: typeof __j }); } const __v = __j; return Ok(__v as string); } })));
+    })(decodedCacheOf<string>("{\"key\":\"g\"}", { encode: (__v: string) => __v as __JsonValue, decode: (__j: __JsonValue, __p: string) => { if (typeof __j !== "string") { return Err({ kind: "StructuralMismatch", path: __p, expected: "string", actual: typeof __j }); } const __v = __j; return Ok(__v as string); } })));
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

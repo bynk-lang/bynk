@@ -11,7 +11,7 @@ export function pair_first<A, B>(a: A, b: B): A {
 }
 
 export function demo(): string {
-  const s = identity("hi");
-  const n = pair_first(7, s);
+  const s = identity<string>("hi");
+  const n = pair_first<number, string>(7, s);
   return identity(s);
 }
