@@ -65,9 +65,15 @@ irm https://github.com/bynk-lang/bynk/releases/latest/download/install.ps1 | iex
 
 The installer verifies the download against the release's `SHA256SUMS`, puts the
 binaries in `~/.local/bin` (Windows: `%LOCALAPPDATA%\Programs\bynk\bin`) and tells
-you if that directory is not on your `PATH`. Pin a release with
-`curl -fsSL …/install.sh | BYNK_VERSION=v0.434.0 sh` (the variable goes on `sh`,
-not `curl`), or choose the directory with `BYNK_INSTALL_DIR`. The Linux binaries
+you if that directory is not on your `PATH`. The installer attached to a release
+installs that release, so a release's own URL pins it, for releases published with
+this behaviour (`curl -fsSL https://github.com/bynk-lang/bynk/releases/download/vX.Y.Z/install.sh | sh`,
+Windows `…/releases/download/vX.Y.Z/install.ps1`, with `vX.Y.Z` a release tag); the `latest`
+URLs above install the latest release. An earlier release's attached installer is
+older and installs the latest whatever its URL, so to pin one of those, or to override
+any installer, set `BYNK_VERSION`
+(`curl -fsSL …/install.sh | BYNK_VERSION=v0.434.0 sh`: the variable goes on `sh`, not
+`curl`). Choose the directory with `BYNK_INSTALL_DIR`. The Linux binaries
 need a recent glibc; on musl (Alpine) use cargo. Then run `bynk doctor`.
 
 If you already have Rust (stable, 2024 edition — see [rustup](https://rustup.rs/)):

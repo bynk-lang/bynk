@@ -496,6 +496,7 @@ jobs:
               - 'scripts/install.sh'
               - 'scripts/install.ps1'
               - 'scripts/check-installer-naming.sh'
+              - 'scripts/ci/stamp-install.sh'
               - 'bynk/Cargo.toml'
               - 'bynk-lsp/Cargo.toml'
       # The stage table at the top, as one value. The draft flag is read from
@@ -797,7 +798,7 @@ jobs:
       # shellcheck is preinstalled on ubuntu-latest.
       - name: shellcheck (POSIX sh)
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.changes.outputs.installers == 'true' || needs.changes.outputs.all == 'true') }}
-        run: shellcheck --shell=sh scripts/install.sh scripts/check-installer-naming.sh
+        run: shellcheck --shell=sh scripts/install.sh scripts/check-installer-naming.sh scripts/ci/stamp-install.sh
       - name: Asset naming ↔ release.yml
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.changes.outputs.installers == 'true' || needs.changes.outputs.all == 'true') }}
         run: sh scripts/check-installer-naming.sh

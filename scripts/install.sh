@@ -3,15 +3,29 @@
 # without needing Rust or cargo.
 #
 #   curl -fsSL https://github.com/bynk-lang/bynk/releases/latest/download/install.sh | sh
+#   curl -fsSL https://github.com/bynk-lang/bynk/releases/download/vX.Y.Z/install.sh | sh
+#
+# The script attached to a release installs that release: the release workflow stamps its
+# own tag into the copy it uploads (scripts/ci/stamp-install.sh), so the second URL installs
+# vX.Y.Z (a placeholder for a release tag) and the first, which is the latest release's own
+# copy, installs the latest. That holds for releases published with the stamp (#5024); an
+# earlier release's attached script is unstamped and installs the latest whatever its URL, so
+# to install an earlier release set BYNK_VERSION. This copy, in the repository, is unstamped
+# and installs the latest release.
 #
 # Options (environment variables):
-#   BYNK_VERSION      release tag to install (e.g. v0.16.0); default: the latest
+#   BYNK_VERSION      release tag to install (e.g. v0.16.0); overrides the release the
+#                     script came from. Default: that release, or the latest if unstamped
 #   BYNK_INSTALL_DIR  where to put the binaries; default: ~/.local/bin
 #
 # The archive is verified against the release's SHA256SUMS before anything is
 # installed. The Linux binaries need a reasonably recent glibc (they are built on
 # ubuntu-latest). POSIX sh; needs curl or wget, tar, and sha256sum or shasum.
 set -eu
+
+# The release this copy installs by default. `latest` here; the release workflow replaces
+# this one line with the release's tag in the copy it attaches. Keep it on a line of its own.
+bynk_default_version=latest
 
 repo="bynk-lang/bynk"
 base="https://github.com/$repo/releases"
@@ -53,6 +67,9 @@ case "$target" in
 esac
 
 tag="${BYNK_VERSION:-}"
+if [ -z "$tag" ] && [ "$bynk_default_version" != latest ]; then
+  tag="$bynk_default_version"
+fi
 if [ -z "$tag" ]; then
   tag="$(resolve "$base/latest")"
   case "$tag" in */tag/*) tag="${tag##*/}" ;; *) die "could not determine the latest release (is there a published release?)" ;; esac

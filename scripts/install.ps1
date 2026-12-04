@@ -2,9 +2,19 @@
 # without needing Rust or cargo.
 #
 #   irm https://github.com/bynk-lang/bynk/releases/latest/download/install.ps1 | iex
+#   irm https://github.com/bynk-lang/bynk/releases/download/vX.Y.Z/install.ps1 | iex
+#
+# The script attached to a release installs that release: the release workflow stamps its
+# own tag into the copy it uploads (scripts/ci/stamp-install.sh), so the second URL installs
+# vX.Y.Z (a placeholder for a release tag) and the first, which is the latest release's own
+# copy, installs the latest. That holds for releases published with the stamp (#5024); an
+# earlier release's attached script is unstamped and installs the latest whatever its URL, so
+# to install an earlier release set BYNK_VERSION. This copy, in the repository, is unstamped
+# and installs the latest release.
 #
 # Options (environment variables):
-#   BYNK_VERSION      release tag to install (e.g. v0.16.0); default: the latest
+#   BYNK_VERSION      release tag to install (e.g. v0.16.0); overrides the release the
+#                     script came from. Default: that release, or the latest if unstamped
 #   BYNK_INSTALL_DIR  where to put the binaries; default: %LOCALAPPDATA%\Programs\bynk\bin
 #   BYNK_NO_MODIFY_PATH  set to 1 to leave the user's PATH alone (any non-empty
 #                        value counts, including 0)
@@ -16,6 +26,10 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 # Windows PowerShell 5.1 does not negotiate TLS 1.2 by default; GitHub needs it.
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+
+# The release this copy installs by default. 'latest' here; the release workflow replaces this
+# one line with the release's tag in the copy it attaches. Keep it on a line of its own.
+$defaultVersion = 'latest'
 
 $repo = 'bynk-lang/bynk'
 $base = "https://github.com/$repo/releases"
@@ -30,6 +44,7 @@ if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {
 $dest = if ($env:BYNK_INSTALL_DIR) { $env:BYNK_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\bynk\bin' }
 
 $tag = $env:BYNK_VERSION
+if (-not $tag -and $defaultVersion -ne 'latest') { $tag = $defaultVersion }
 if (-not $tag) {
     # /releases/latest redirects to /releases/tag/<tag>.
     $req = [System.Net.WebRequest]::Create("$base/latest")
