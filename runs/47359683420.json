@@ -1,0 +1,281 @@
+{
+  "schema": 1,
+  "run_id": 47359683420,
+  "run_attempt": 1,
+  "event": "pull_request",
+  "conclusion": "success",
+  "head_branch": "claude/l12-5024",
+  "head_sha": "d6e9a6ebef566d75c47714eb57e8e9567a1534c0",
+  "fork": false,
+  "created_at": "2026-12-04T14:58:45Z",
+  "run_started_at": "2026-12-04T14:58:45Z",
+  "updated_at": "2026-12-04T15:33:03Z",
+  "duration_s": 2058,
+  "pr": 5028,
+  "jobs": [
+    {
+      "name": "Detect changed paths",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 12
+    },
+    {
+      "name": "Lint (clippy -D warnings)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 79
+    },
+    {
+      "name": "Test suite (ubuntu-latest)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 689
+    },
+    {
+      "name": "Docs site (astro build)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 2,
+      "duration_s": 83
+    },
+    {
+      "name": "Apple targets (cross-build)",
+      "conclusion": "success",
+      "os": "macos",
+      "queue_s": 16,
+      "duration_s": 792
+    },
+    {
+      "name": "wasm32 build (bynk-wasm)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 74
+    },
+    {
+      "name": "tree-sitter grammar (corpus)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 38
+    },
+    {
+      "name": "Browser artefacts (package)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 413
+    },
+    {
+      "name": "API docs (cargo doc)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 64
+    },
+    {
+      "name": "Installers (PSScriptAnalyzer)",
+      "conclusion": "success",
+      "os": "windows",
+      "queue_s": 3,
+      "duration_s": 48
+    },
+    {
+      "name": "Dev Container feature (test)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 159
+    },
+    {
+      "name": "Lints (fmt, audit, deny, npm, installers)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 31
+    },
+    {
+      "name": "Registry core wasm (build, size, parity)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 2,
+      "duration_s": 55
+    },
+    {
+      "name": "Runtime package (@bynk/runtime)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 30
+    },
+    {
+      "name": "Installer smoke (windows-latest)",
+      "conclusion": "success",
+      "os": "windows",
+      "queue_s": 9,
+      "duration_s": 23
+    },
+    {
+      "name": "Installer smoke (macos-15-intel)",
+      "conclusion": "success",
+      "os": "macos",
+      "queue_s": 12,
+      "duration_s": 24
+    },
+    {
+      "name": "Installer smoke (ubuntu-latest)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 11
+    },
+    {
+      "name": "Dependency review (PRs)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 9
+    },
+    {
+      "name": "Coverage (report-only)",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Cross-component drift guards",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "CI fast gates",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 3
+    },
+    {
+      "name": "Ready-stage gate",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 3
+    },
+    {
+      "name": "Mark green draft ready for review",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Node floor (oldest supported Node)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 2,
+      "duration_s": 370
+    },
+    {
+      "name": "MSRV (cargo check on declared rust-version)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 2,
+      "duration_s": 50
+    },
+    {
+      "name": "Test suite (windows-latest)",
+      "conclusion": "success",
+      "os": "windows",
+      "queue_s": 3,
+      "duration_s": 1901
+    },
+    {
+      "name": "System tests (Linux)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 1275
+    },
+    {
+      "name": "CI green",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 12
+    },
+    {
+      "name": "Record the suite result",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Report the suite record to the CI-health issue",
+      "conclusion": "skipped",
+      "os": "other",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Report a failed nightly",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Decide what the suite record says",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    }
+  ],
+  "failed_jobs": [],
+  "runner_s": {
+    "linux": 3460,
+    "macos": 816,
+    "windows": 1972
+  },
+  "ejection": false,
+  "merge": null,
+  "junit": {
+    "available": true,
+    "artifacts": [
+      "nextest-junit-windows-latest",
+      "nextest-junit-ubuntu-latest",
+      "nextest-junit-system"
+    ],
+    "unreadable": [],
+    "testcases": 16339,
+    "flaky_tests": 0,
+    "flaky": [],
+    "failed_tests": 0,
+    "failed": [],
+    "os_tier": [
+      {
+        "artifact": "nextest-junit-windows-latest",
+        "tier_tests": 13,
+        "tier_failed": [],
+        "tier_failed_count": 0,
+        "full_tests": 7927,
+        "full_failed": [],
+        "full_failed_count": 0,
+        "tier_passed": true,
+        "full_passed": true,
+        "full_failed_outside_tier": [],
+        "full_failed_outside_tier_count": 0,
+        "full_failed_in_tier_but_passed_there": [],
+        "full_failed_in_tier_but_passed_there_count": 0,
+        "gap": false
+      }
+    ]
+  }
+}
