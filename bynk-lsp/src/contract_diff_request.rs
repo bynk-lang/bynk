@@ -25,9 +25,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
-#[cfg(test)]
-use bynk_check::analysis::ProvidedContracts;
-use bynk_check::analysis::{ContractDiff, LockState};
+use bynk_check::analysis::{ContractDiff, LockState, ProvidedContracts};
 use bynk_check::contract_compat::{ServiceShape, check_call};
 use bynk_check::index::{ProjectIndex, SymbolKey, SymbolKind};
 use bynk_check::schema_registry::{BoundaryChange, ChangeClass, ChangeKind};
@@ -333,61 +331,40 @@ fn gone_row(
     }
 }
 
-/// Compare each context's provided hashes with each live Worker record. The
-/// Worker for a context is named as the deploy gate names it.
+/// The contexts the project provides services from, by the Worker they deploy to (#5025): a
+/// `[deploy.workers]` group is several contexts in one Worker, whose live record names every member's
+/// services by bare name, so the record is judged against the group, never against one member.
+/// In order of each Worker's first context.
+fn workers_of(diff: &ContractDiff) -> Vec<(&str, Vec<(&String, &ProvidedContracts)>)> {
+    let mut workers: Vec<(&str, Vec<(&String, &ProvidedContracts)>)> = Vec::new();
+    for (context, current) in &diff.services {
+        match workers.iter_mut().find(|(w, _)| *w == current.worker) {
+            Some((_, members)) => members.push((context, current)),
+            None => workers.push((&current.worker, vec![(context, current)])),
+        }
+    }
+    workers
+}
+
+/// Compare what each Worker's contexts provide with the Worker's live record. The Worker for a
+/// context is named as the deploy gate names it.
 fn service_rows(
     diff: &ContractDiff,
     ledger: &Ledger,
-    (loc_of, file_loc): (&SymbolLoc<'_>, &FileLoc<'_>),
+    locs: (&SymbolLoc<'_>, &FileLoc<'_>),
 ) -> Vec<CdService> {
     let mut rows = Vec::new();
+    let workers = workers_of(diff);
     for (environment, env) in &ledger.environments {
-        for (context, current) in &diff.services {
-            let Some(worker) = env.workers.get(&current.worker) else {
-                continue;
-            };
-            let Some(live) = worker.contracts.as_ref() else {
-                continue;
-            };
-            for (service, hash) in &current.hashes {
-                let (status, recorded) = match live.get(service) {
-                    Some(l) if l == hash => continue,
-                    Some(l) => (CHANGED, Some(l.clone())),
-                    None => (ADDED, None),
-                };
-                let compat = recorded
-                    .as_deref()
-                    .and_then(|live_hash| classify(worker, current, service, live_hash, hash));
-                rows.push(CdService {
-                    environment: environment.clone(),
-                    context: context.clone(),
-                    service: service.clone(),
-                    status,
-                    live: recorded,
-                    current: Some(hash.clone()),
-                    compat,
-                    loc: loc_of(context, SymbolKind::Service, service),
-                });
-            }
-            for (service, l) in live {
-                if !current.hashes.contains_key(service) {
-                    // #5022: a service in a declaration, or a file, that does not parse is not
-                    // known to be removed.
-                    // Another member of a `[deploy.workers]` group whose unit header does not parse
-                    // shares this Worker, and the service may be its: the Worker's files that could
-                    // be it are the fallback.
-                    let hidden = diff
-                        .unparsed
-                        .hides(&format!("{context}.{service}"))
-                        .or_else(|| diff.unparsed_workers.get(&current.worker).cloned());
-                    rows.push(gone_row(environment, context, service, l, hidden, file_loc));
-                }
+        for (key, members) in &workers {
+            if let Some(record) = env.workers.get(*key) {
+                worker_rows(&mut rows, (environment, key, record), members, diff, locs);
             }
         }
         // A live Worker no current context maps to: its context was deleted
         // or renamed, so everything it provides is gone.
         for (worker, record) in &env.workers {
-            if diff.services.values().any(|c| &c.worker == worker) {
+            if workers.iter().any(|(w, _)| w == worker) {
                 continue;
             }
             // #5022: a file with a broken unit header could be this Worker's context.
@@ -399,12 +376,67 @@ fn service_rows(
                     service,
                     l,
                     hidden.clone(),
-                    file_loc,
+                    locs.1,
                 ));
             }
         }
     }
     rows
+}
+
+/// One live Worker's rows: each member's own services against the record, then what the record has
+/// that no member provides now. That is judged once for the Worker (#5025): the record holds every
+/// member's services, so a sibling's service is not this member's to have removed.
+fn worker_rows(
+    rows: &mut Vec<CdService>,
+    (environment, key, worker): (&str, &str, &LedgerWorker),
+    members: &[(&String, &ProvidedContracts)],
+    diff: &ContractDiff,
+    (loc_of, file_loc): (&SymbolLoc<'_>, &FileLoc<'_>),
+) {
+    let Some(live) = worker.contracts.as_ref() else {
+        return;
+    };
+    for (context, current) in members {
+        for (service, hash) in &current.hashes {
+            let (status, recorded) = match live.get(service) {
+                Some(l) if l == hash => continue,
+                Some(l) => (CHANGED, Some(l.clone())),
+                None => (ADDED, None),
+            };
+            let compat = recorded
+                .as_deref()
+                .and_then(|live_hash| classify(worker, current, service, live_hash, hash));
+            rows.push(CdService {
+                environment: environment.to_string(),
+                context: (*context).clone(),
+                service: service.clone(),
+                status,
+                live: recorded,
+                current: Some(hash.clone()),
+                compat,
+                loc: loc_of(context, SymbolKind::Service, service),
+            });
+        }
+    }
+    for (service, l) in live {
+        if members.iter().any(|(_, c)| c.hashes.contains_key(service)) {
+            continue;
+        }
+        // #5022: a service in a declaration, or a file, that does not parse is not known to be
+        // removed: by the declaration recovery skipped in any member, or, for a member whose unit
+        // header does not parse, the files that could be the Worker's.
+        let hidden = members
+            .iter()
+            .find_map(|(context, _)| diff.unparsed.hides(&format!("{context}.{service}")))
+            .or_else(|| diff.unparsed_workers.get(key).cloned());
+        // A Worker of one context says which; a group's record does not (#5025).
+        let context = match members {
+            [(only, _)] => only.as_str(),
+            _ => key,
+        };
+        rows.push(gone_row(environment, context, service, l, hidden, file_loc));
+    }
 }
 
 #[cfg(test)]
@@ -607,6 +639,84 @@ refund = "bbbb"
         );
         assert_eq!(m.ledger, LedgerState::Unreadable);
         assert!(m.services.is_empty());
+    }
+
+    /// A diff whose contexts all deploy to Worker `core` (a `[deploy.workers.core]` group), each with
+    /// its own services.
+    fn group_diff(members: &[(&str, &[(&str, &str)])]) -> ContractDiff {
+        let mut diff = diff_with("shop.cart", &[]);
+        diff.services.clear();
+        for (context, services) in members {
+            diff.services.insert(
+                (*context).to_string(),
+                ProvidedContracts {
+                    worker: "core".to_string(),
+                    hashes: services
+                        .iter()
+                        .map(|(s, h)| (s.to_string(), h.to_string()))
+                        .collect(),
+                    shapes: BTreeMap::new(),
+                },
+            );
+        }
+        diff
+    }
+
+    const GROUP_LEDGER: &str = r#"
+version = 1
+[environments.default.workers.core]
+deployed = true
+[environments.default.workers.core.contracts]
+charge = "aaaa"
+price = "bbbb"
+"#;
+
+    /// #5025: the Worker's record holds every member's services, so a group with no change shows no
+    /// rows, rather than each member's services as removed from the other.
+    #[test]
+    fn a_worker_group_with_no_change_has_no_removed_rows() {
+        let diff = group_diff(&[
+            ("shop.billing", &[("charge", "aaaa")]),
+            ("shop.pricing", &[("price", "bbbb")]),
+        ]);
+        let m = model(&diff, GROUP_LEDGER);
+        assert!(m.services.is_empty(), "{:?}", m.services);
+    }
+
+    /// #5025: a service really removed from one member is one row, not one per member, and a
+    /// changed or added one is attributed to the member that provides it.
+    #[test]
+    fn a_real_removal_in_a_worker_group_is_one_row() {
+        let diff = group_diff(&[
+            ("shop.billing", &[("charge", "aaaa")]),
+            ("shop.pricing", &[]),
+        ]);
+        let m = model(&diff, GROUP_LEDGER);
+        assert_eq!(m.services.len(), 1, "{:?}", m.services);
+        assert_eq!(
+            (m.services[0].service.as_str(), m.services[0].status),
+            ("price", "removed")
+        );
+        // The group's record does not say which member owned it: the row names the Worker.
+        assert_eq!(m.services[0].context, "core");
+
+        let diff = group_diff(&[
+            ("shop.billing", &[("charge", "cccc"), ("refund", "dddd")]),
+            ("shop.pricing", &[("price", "bbbb")]),
+        ]);
+        let m = model(&diff, GROUP_LEDGER);
+        let rows: Vec<_> = m
+            .services
+            .iter()
+            .map(|s| (s.context.as_str(), s.service.as_str(), s.status))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("shop.billing", "charge", "changed"),
+                ("shop.billing", "refund", "added"),
+            ]
+        );
     }
 
     /// #5021, #5022: the editor contract's `lspWire` section records the closed sets of strings the
