@@ -56,9 +56,12 @@ impl UnparsedAttribution {
         let mut parsed_paths = std::collections::HashSet::new();
         for pf in parsed.iter().filter(|pf| !pf.is_synthetic()) {
             let path = pf.identity_path();
-            let files = unit_files.entry(pf.unit().name().joined()).or_default();
-            if !files.contains(&path) {
-                files.push(path.clone());
+            // Only a file with a syntax error can hold a declaration recovery skipped.
+            if syntax_error_files.contains(&path) {
+                let files = unit_files.entry(pf.unit().name().joined()).or_default();
+                if !files.contains(&path) {
+                    files.push(path.clone());
+                }
             }
             parsed_paths.insert(path);
         }

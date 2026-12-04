@@ -231,3 +231,41 @@ fn a_class_that_was_really_removed_stays_removed_beside_an_unrelated_unparsed_fi
     assert_eq!(r.cart_row(), Some(("breaking", REMOVED.to_string())));
     assert!(r.removed_diagnostic(), "{:?}", r.categories);
 }
+
+#[test]
+fn a_class_removed_from_a_unit_with_an_unrelated_syntax_error_stays_removed() {
+    let p = Project::new("removed-own-unit");
+    // The unit's own file declares no `Cart` and has a syntax error of its own: recovery skipped
+    // a function, not the agent, so the class is really gone.
+    let broken = "context shop.cart\n\nfn broken( -> Int { 1 }\n";
+    let r = p.round(&[("shop/cart.bynk", broken), ("shop/other.bynk", OTHER)]);
+    assert!(
+        r.categories.iter().any(|c| c.starts_with("bynk.parse.")),
+        "{:?}",
+        r.categories
+    );
+    assert_eq!(r.cart_row(), Some(("breaking", REMOVED.to_string())));
+    assert!(r.removed_diagnostic(), "{:?}", r.categories);
+}
+
+#[test]
+fn a_multi_file_unit_points_at_its_broken_file() {
+    let p = Project::new("two-files");
+    // `shop.cart` is declared by two files; only `cart.bynk` is broken, so only it can hold the
+    // declaration recovery skipped, and the row points there.
+    let broken = cart("  store owner: Cell[\n  store n: Cell[Int]", "1");
+    let sibling = "context shop.cart\n\nfn helper() -> Int { 1 }\n";
+    let r = p.round(&[
+        ("shop/cart.bynk", &broken),
+        ("shop/cart_more.bynk", sibling),
+        ("shop/other.bynk", OTHER),
+    ]);
+    assert_eq!(r.cart_row(), Some(("unknown", UNKNOWN.to_string())));
+    let row = r.model.changes.iter().find(|c| c.name == "Cart").unwrap();
+    let loc = row.loc.as_ref().expect("the broken file");
+    assert!(
+        loc.uri.path().ends_with("src/shop/cart.bynk"),
+        "{:?}",
+        loc.uri
+    );
+}
