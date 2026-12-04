@@ -10252,6 +10252,79 @@ mod tests {
         );
     }
 
+    /// #4981: the cases most likely to go wrong, against a lock the compiler generated: a record
+    /// declared in a commons and carried by a context's event and store, a record nested in a record,
+    /// a record inside a sum variant (`pay|Card.item.qty`), and a field declared with `@name`, which
+    /// the lock records under its wire name.
+    #[tokio::test]
+    async fn locked_symbol_record_field_through_a_commons_nesting_a_sum_and_a_wire_name() {
+        const TYPES: &str = "commons shop.types\n\ntype Item = { @name(\"SKU\") sku: String, qty: Int }\ntype Line = { item: Item, note: String }\ntype Pay =\n  | Card(item: Item)\n  | Cash(amount: Int)\n";
+        const CART: &str = "context shop.cart\n\nuses shop.types\n\nevent Ordered = {\n  line: Line,\n  pay: Pay,\n}\n\nagent Cart {\n  key id: String\n  store held: Cell[Item]\n\n  on call ping() -> Effect[Int] {\n    1\n  }\n}\n";
+        const LOCK: &str = "version = 2\n\n[events.\"shop.cart.Ordered\"]\nschema = 1\n\n[[events.\"shop.cart.Ordered\".fields]]\nname = \"line\"\ntype = \"Line\"\ndefault = false\n\n[[events.\"shop.cart.Ordered\".fields.paths]]\npath = \"line\"\ntype = \"{}\"\n\n[[events.\"shop.cart.Ordered\".fields.paths]]\npath = \"line.item\"\ntype = \"{}\"\n\n[[events.\"shop.cart.Ordered\".fields.paths]]\npath = \"line.item.SKU\"\ntype = \"String\"\n\n[[events.\"shop.cart.Ordered\".fields.paths]]\npath = \"line.item.qty\"\ntype = \"Int\"\n\n[[events.\"shop.cart.Ordered\".fields.paths]]\npath = \"line.note\"\ntype = \"String\"\n\n[[events.\"shop.cart.Ordered\".fields]]\nname = \"pay\"\ntype = \"Pay\"\ndefault = false\n\n[[events.\"shop.cart.Ordered\".fields.paths]]\npath = \"pay\"\ntype = \"|\"\n\n[[events.\"shop.cart.Ordered\".fields.paths]]\npath = \"pay|Card\"\ntype = \"variant\"\n\n[[events.\"shop.cart.Ordered\".fields.paths]]\npath = \"pay|Card.item\"\ntype = \"{}\"\n\n[[events.\"shop.cart.Ordered\".fields.paths]]\npath = \"pay|Card.item.SKU\"\ntype = \"String\"\n\n[[events.\"shop.cart.Ordered\".fields.paths]]\npath = \"pay|Card.item.qty\"\ntype = \"Int\"\n\n[[events.\"shop.cart.Ordered\".fields.paths]]\npath = \"pay|Cash\"\ntype = \"variant\"\n\n[[events.\"shop.cart.Ordered\".fields.paths]]\npath = \"pay|Cash.amount\"\ntype = \"Int\"\n\n[agents.\"shop.cart.Cart\"]\nversion = 1\nfloor = 1\n\n[[agents.\"shop.cart.Cart\".shapes]]\nversion = 1\nadditive = false\n\n[[agents.\"shop.cart.Cart\".shapes.fields]]\nname = \"held\"\nkind = \"Cell\"\ntype = \"{SKU: String, qty: Int}\"\nrefinement = \"{SKU: String, qty: Int}\"\n\n[[agents.\"shop.cart.Cart\".shapes.fields.paths]]\npath = \"held\"\ntype = \"{}\"\n\n[[agents.\"shop.cart.Cart\".shapes.fields.paths]]\npath = \"held.SKU\"\ntype = \"String\"\n\n[[agents.\"shop.cart.Cart\".shapes.fields.paths]]\npath = \"held.qty\"\ntype = \"Int\"\n";
+        let s = scratch_project(
+            "locked_symbol_carriers_nested",
+            &[
+                ("bynk.toml", "[project]\nname = \"shop\"\n"),
+                ("src/shop/types.bynk", TYPES),
+                ("src/shop/cart.bynk", CART),
+                ("bynk.schema.lock", LOCK),
+            ],
+        );
+        let backend = backend_at(&s.0).await;
+        let canonical = s.0.canonicalize().unwrap();
+        backend.run_project_diagnostics(canonical.clone()).await;
+        let uri = Url::from_file_path(canonical.join("src/shop/types.bynk")).unwrap();
+        let ask = |needle: &'static str| {
+            let backend = &backend;
+            let uri = uri.clone();
+            async move {
+                let at = TYPES.find(needle).unwrap();
+                backend
+                    .locked_symbol(crate::locked_symbol_request::LockedSymbolParams {
+                        text_document: TextDocumentIdentifier { uri },
+                        position: Some(crate::position::offset_to_position(TYPES, at + 1)),
+                        symbol: None,
+                    })
+                    .await
+                    .unwrap()
+                    .expect("an answer")
+            }
+        };
+        let paths = |answer: &crate::locked_symbol_request::WireLockedSymbol| -> Vec<(String, String, bool)> {
+            answer
+                .carriers
+                .iter()
+                .map(|c| (c.entry.clone(), c.path.clone(), c.recorded))
+                .collect()
+        };
+        let row = |entry: &str, path: &str| (entry.to_string(), path.to_string(), true);
+        // A plain field, through the commons, a nested record and a sum variant.
+        let qty = ask("qty: Int").await;
+        assert!(qty.recorded, "{qty:?}");
+        assert_eq!(
+            paths(&qty),
+            vec![
+                row("shop.cart.Cart", "held.qty"),
+                row("shop.cart.Ordered", "line.item.qty"),
+                row("shop.cart.Ordered", "pay|Card.item.qty"),
+            ]
+        );
+        // A field declared `@name("SKU")`: the lock records it as `SKU`, and so do the carriers.
+        let sku = ask("sku: String").await;
+        assert!(sku.recorded, "{sku:?}");
+        assert_eq!(
+            paths(&sku),
+            vec![
+                row("shop.cart.Cart", "held.SKU"),
+                row("shop.cart.Ordered", "line.item.SKU"),
+                row("shop.cart.Ordered", "pay|Card.item.SKU"),
+            ]
+        );
+        // The outer record's own field, reached from the event at the root.
+        let note = ask("note: String").await;
+        assert_eq!(paths(&note), vec![row("shop.cart.Ordered", "line.note")]);
+    }
+
     /// #4981: one carrier that does not record the field makes the answer not recorded, and the
     /// carriers say which; a lock with no per-path shapes says so; no lock records nothing.
     #[tokio::test]
@@ -10347,7 +10420,7 @@ mod tests {
         let description = note.description.as_deref().unwrap();
         assert!(
             description.contains("`sku`")
-                && description.contains("shop.cart.Cart and 3 more")
+                && description.contains("shop.cart.Cart and 1 more")
                 && description.contains("replaces sku"),
             "{description}"
         );

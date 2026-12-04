@@ -193,7 +193,14 @@ pub fn record_lost_value_warning(
     let verdict = judge_carriers(registry, carriers);
     let recorded: Vec<&WireCarrier> = verdict.carriers.iter().filter(|c| c.recorded).collect();
     let first = recorded.first()?;
-    let more = match recorded.len() - 1 {
+    // Count distinct entries, not positions: one entry can carry the record at several places.
+    let others = recorded
+        .iter()
+        .map(|c| c.entry.as_str())
+        .filter(|e| *e != first.entry)
+        .collect::<std::collections::BTreeSet<_>>()
+        .len();
+    let more = match others {
         0 => String::new(),
         n => format!(" and {n} more"),
     };

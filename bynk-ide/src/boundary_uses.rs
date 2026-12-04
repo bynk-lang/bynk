@@ -405,6 +405,18 @@ pub fn record_field_carriers(
     diff: &ContractDiff,
 ) -> Option<Vec<FieldCarrier>> {
     let uses = boundary_uses(target, type_info, boundary_info, diff)?;
+    // The lock names a field by its wire name (an `@name`), as the contract shape the walk made the
+    // earlier segments from does.
+    let (unit, ty) = target.rsplit_once('.')?;
+    let field = match &type_info.get(unit)?.types.get(ty)?.body {
+        bynk_syntax::ast::TypeBody::Record(r) => {
+            r.fields.iter().find(|f| f.name.name == field).map_or_else(
+                || field.to_string(),
+                |f| f.wire_name().unwrap_or_else(|| f.name.name.clone()),
+            )
+        }
+        _ => field.to_string(),
+    };
     let mut out: Vec<FieldCarrier> = Vec::new();
     for (kind, entries) in [
         (ChangeKind::Event, &uses.events),
