@@ -1915,3 +1915,17 @@ claude-l25-3853-explain-unplaced 50d660430ade5f5a 0.902.15
 l26-lsp-4980 199e28fbcf289158 0.902.16
 l12-4984-lsp-agent-shape f8a53d4646142bde 0.902.17
 l26-diag-4983 4997d05bc86a61b7 0.902.18
+claude-l37-4995-search e6ab40580d16cbd7 0.903.0 adr:1221
+claude-l38-4996-hints 5087c9ee5fa677fe 0.903.1
+l26-lsp-4986 5aa1a6f3997b2327 0.903.2
+claude-l25-4946-release-time-checks e8e6698299eecb1a 0.903.3 adr:1222
+claude-l32-4979-attribute-registry-errors 4a1d61adbfa0e5cf 0.903.4
+l39-4985-migrate-status 9d282e8b46ac1d44 0.904.0
+l11-passing-note 08b36d4da47c950d 0.904.1
+l12-4987-contract-diff-unparsed 168867755c9a9fe8 0.905.0
+l26-lsp-4981-5006 ecff06538555da1d 0.906.0
+claude-l32-5008-bare-statement-qualified-call a825fd44d30b3b7d 0.906.1
+l12-5007-language-model-tools-contract 9e76abd6246bf64f 0.906.2
+l33-envelope-refinement-s4 5a65bb2540d018c5 0.907.0 adr:1223
+l39-4985-unparsed-attribution 49567397962f84af 0.907.1
+l12-5021-5022-unparsed-agent-shape-and-services 9f24ec1c2063c63c 0.908.0

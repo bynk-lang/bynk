@@ -1,12 +1,6 @@
----
-level: minor
-changelog: The claim catalogue (`hasClaim`, `claimEquals`) is retired: a refinement actor's `where` is an ordinary expression over `identity` and `claims`, and a call to either old name is the error `bynk.actor.claim_predicate_retired`, with an exact fix for `claimEquals`
-breaking: **Claim predicates.** `hasClaim` and `claimEquals` are retired, in any form, and a refinement actor's `where` is an ordinary expression over `claims`; a project that still calls either name no longer builds (`bynk.actor.claim_predicate_retired`, an error). Run `bynk check --fix=bynk.actor.claim_predicate_retired`, or accept the editor quick-fix, to rewrite `claimEquals`: `claimEquals("role", "ops")` becomes `claims.get("role") == Some("ops")` and admits exactly the same tokens. `hasClaim("n")` is not rewritten for you: it admitted a boolean `true`, a non-empty string, a non-zero number and every array or object (an empty `groups: []` included), and no single replacement matches that. Write the test for the claim's actual type: `claims.getBool("n") == Some(true)` for a boolean, `claims.getList("n") is Some(_)` for an array of strings, `claims.has("n")` for presence alone (which also admits `false`, `0`, `""` and `null`). Check the tokens your identity provider issues, in particular array-valued `groups`, `roles` and `amr` claims. A `hasClaim` inside `!(…)` needs the same decision, and a wrong guess there widens admission; `!claims.has("n")` refuses more than `!hasClaim("n")` did. A project upgrading from before the deprecation warning never saw it, and uses the same fix. An `Oidc` actor can be refined in the same way.
----
+# 1223 — The claim catalogue is retired: an error with an exact-or-absent fix
 
-## ADR: claim-catalogue-retired
-title: The claim catalogue is retired: an error with an exact-or-absent fix
-summary: hasClaim and claimEquals are refused in any form; the fix is exact or absent, and every refinement is an admission at the seam
+- **Status:** Accepted (v0.907)
 
 **Context.** A refinement actor's `where` was a closed vocabulary, `hasClaim("n")` and `claimEquals("n", "v")` over `&&`, `||` and `!`, lowered to a TypeScript boolean at the seam. The envelope-refinement track replaced it with an ordinary pure expression over `identity` and `claims` (ADRs 1203 and 1206), deprecated the catalogue with a warning and an exact fix for `claimEquals` only (v0.902.18), and made the test-principal witnesses and `bynk token` read the new forms. `hasClaim` is JavaScript truthiness over any JSON value, so no single rewrite is equivalent: a boolean test locks out string, number, array and object claims, and `claims.has` admits `false`, `0`, `""` and `null`.
 
