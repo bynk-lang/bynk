@@ -1,0 +1,27 @@
+context commerce.order
+
+consumes bynk { Events }
+exports transparent { PaymentConfirmed, Region }
+
+// #5032: the default is the wire form the (regenerated) decoder accepts, so each variant is
+// written under its `@name`.
+type Region = enum { @name("domestic") Domestic, @name("international") International }
+
+event PaymentConfirmed = {
+  orderId: String,
+  region: Region = Region.Domestic,
+}
+
+service markPaid {
+  on call(orderId: String) -> Effect[()] by Caller given Events {
+    Events.emit[PaymentConfirmed](PaymentConfirmed { orderId: orderId, region: Region.International })
+  }
+}
+
+// #2607 (Decision C): an event literal may leave a defaulted field out; it is
+// filled with the default's in-memory value, not a qualified reference.
+service markPaidDomestic {
+  on call(orderId: String) -> Effect[()] by Caller given Events {
+    Events.emit[PaymentConfirmed](PaymentConfirmed { orderId: orderId })
+  }
+}

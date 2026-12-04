@@ -12,6 +12,7 @@ use bynk_ts::{
 
 use crate::emitter::default_value::wire_default_node;
 use crate::emitter::{RuntimeUse, payload_prop};
+use crate::ts_build::object_key;
 use crate::ts_build::{
     as_expr, binary, block, call, const_, ident, if_, index, member, or_expr, ret, str_lit,
     strict_eq, strict_neq, switch_stmt, typeof_expr,
@@ -67,32 +68,6 @@ pub(super) fn emit_record(
     // to the caller's own locally-generated helpers.
     let ts_type = TsType::named(qual_type(qual, name));
     emit_record_codec(name, &ts_type, &fields, types, codecs, ru)
-}
-
-/// #3975: a JSON key as an object-literal property name: bare when it is a plain identifier,
-/// otherwise a quoted string, so a wire name such as `content-type` or `@odata.etag` is a valid
-/// key.
-fn object_key(key: &str) -> String {
-    let mut chars = key.chars();
-    let plain = chars
-        .next()
-        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || c == '$')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$');
-    if plain {
-        key.to_string()
-    } else {
-        let mut quoted = String::from("\"");
-        for c in key.chars() {
-            match c {
-                '"' => quoted.push_str("\\\""),
-                '\\' => quoted.push_str("\\\\"),
-                c if c.is_control() => quoted.push_str(&format!("\\u{:04x}", c as u32)),
-                c => quoted.push(c),
-            }
-        }
-        quoted.push('"');
-        quoted
-    }
 }
 
 /// v0.174 (#592): the shared record codec body. `fn_suffix` is the codec name
