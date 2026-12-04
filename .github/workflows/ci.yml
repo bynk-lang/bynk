@@ -2419,12 +2419,12 @@ jobs:
       # report-only by design (#520), `promote` only marks a draft ready (a
       # failed promotion must not block a merge), `ci-green` cannot need
       # itself, `nightly-report` needs `ci-green` (it reports the result) and so does
-      # `suite-record` (it records it).
+      # `suite-record` (it records it), and `suite-alert` and `suite-alert-report` report that record.
       - name: Every job is gated (or explicitly exempt)
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
-          EXEMPT="coverage promote ci-green nightly-report suite-record"
+          EXEMPT="coverage promote ci-green nightly-report suite-record suite-alert suite-alert-report"
           jobs="$(sed -n '/^jobs:$/,$p' .github/workflows/ci.yml \
                   | sed -n 's/^  \([a-z][a-z0-9-]*\):$/\1/p')"
           needed="$(printf '%s' "$NEEDS" | jq -r 'keys[]')"
@@ -2495,11 +2495,16 @@ jobs:
     permissions:
       contents: read
       checks: write
+    # What `suite-alert` reads (#4938): the record's conclusion and the legs that are not green.
+    outputs:
+      conclusion: ${{ steps.record.outputs.conclusion }}
+      failing: ${{ steps.record.outputs.failing }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Create the Suite record (full) check run
+        id: record
         env:
           GH_TOKEN: ${{ github.token }}
           NEEDS: ${{ toJSON(needs) }}
@@ -2513,12 +2518,69 @@ jobs:
         run: |
           record="$(scripts/ci/suite-record.sh)"
           echo "$record" | jq -r '.summary'
+          {
+            echo "conclusion=$(echo "$record" | jq -r '.conclusion')"
+            echo "failing=$(echo "$record" | jq -r '.failing')"
+          } >> "$GITHUB_OUTPUT"
           jq -n -c --argjson r "$record" --arg sha "$SHA" --arg url "$RUN_URL" \
             --arg ext "${RUN_ID}/${RUN_ATTEMPT}" '{
               name: "Suite record (full)", head_sha: $sha, status: "completed",
               conclusion: $r.conclusion, external_id: $ext, details_url: $url,
               output: {title: $r.title, summary: $r.summary}}' \
             | gh api -X POST "repos/${GITHUB_REPOSITORY}/check-runs" --input - --jq '.html_url'
+
+  # ---------------------------------------------------------------------------
+  # Suite alert (#4938, D8 and D10 of design/tracks/ci-cd-redesign.md). A suite that fails after a merge
+  # was only a red status on the `main` commit (and a nightly issue a day later): this reports it to the
+  # CI-health issue, and a later green push clears it. `scripts/ci/suite-alert.py` decides, from the record
+  # `suite-record` derived: not green (a failed, CANCELLED or ABANDONED leg counts) AND this commit still the
+  # head of `main` alerts; green AND still the head clears an alert of its own; a SUPERSEDED run (a newer push
+  # landed, whose own run reports for itself) says nothing, because the newer push may be what cancelled its
+  # legs. `decide` only reads (`issues: read`); only the call of the sink writes. Not gating (see ci-green's
+  # EXEMPT).
+  # ---------------------------------------------------------------------------
+  suite-alert:
+    name: Decide what the suite record says
+    needs: suite-record
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.suite-record.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      gate: ${{ steps.decide.outputs.gate }}
+      state: ${{ steps.decide.outputs.state }}
+      url: ${{ steps.decide.outputs.url }}
+      note: ${{ steps.decide.outputs.note }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          REF: ${{ github.ref }}
+          RUN_ID: ${{ github.run_id }}
+          CONCLUSION: ${{ needs.suite-record.outputs.conclusion }}
+          LEGS: ${{ needs.suite-record.outputs.failing }}
+        run: python3 -I scripts/ci/suite-alert.py
+
+  suite-alert-report:
+    name: Report the suite record to the CI-health issue
+    needs: suite-alert
+    if: always() && needs.suite-alert.outputs.gate != ''
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/ci-health.yml
+    with:
+      gate: ${{ needs.suite-alert.outputs.gate }}
+      state: ${{ needs.suite-alert.outputs.state }}
+      url: ${{ needs.suite-alert.outputs.url }}
+      note: ${{ needs.suite-alert.outputs.note }}
 
   # ---------------------------------------------------------------------------
   # Nightly failure report. The nightly is the only stage that runs the full
