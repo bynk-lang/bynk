@@ -259,6 +259,62 @@ mod tests {
         }
     }
 
+    /// A refinement the checker refused is still an admission at the seam, whichever scheme it
+    /// refines, so it can never reach the emitter as an unguarded seam. Parsed without the checker.
+    #[test]
+    fn a_refused_refinement_still_builds_an_admission_seam() {
+        use std::collections::HashMap;
+        let source = |base: &str| {
+            format!(
+                "context t\n\ntype Id = String where NonEmpty\n\n{base}\n\nactor Admin = U where hasClaim(\"admin\")\n\nservice api from http {{\n  on GET(\"/a\") () -> Effect[HttpResult[String]] by Admin {{ Ok(\"a\") }}\n}}\n"
+            )
+        };
+        for (base, bearer) in [
+            (
+                "actor U { auth = Bearer(secret = \"S\"), identity = Id }",
+                true,
+            ),
+            (
+                "actor U { auth = Oidc(issuer = \"https://i.test\", audience = \"a\", jwks = \"https://i.test/jwks\"), identity = Id }",
+                false,
+            ),
+        ] {
+            let text = source(base);
+            let tokens = bynk_syntax::lexer::tokenize(&text).expect("lex");
+            let SourceUnit::Context(c) =
+                bynk_syntax::parser::parse_unit(&tokens, &text).expect("parse")
+            else {
+                panic!("a context");
+            };
+            let mut actors = HashMap::new();
+            let mut handler = None;
+            for item in &c.items {
+                match item {
+                    CommonsItem::Actor(a) => {
+                        actors.insert(a.name.name.clone(), a.clone());
+                    }
+                    CommonsItem::Service(svc) => handler = svc.handlers.first().cloned(),
+                    _ => {}
+                }
+            }
+            let handler = handler.expect("a handler");
+            let admission = if bearer {
+                crate::actors::bearer_seam_for(&handler, &actors)
+                    .expect("a bearer seam")
+                    .admission
+            } else {
+                crate::actors::oidc_seam_for(&handler, &actors)
+                    .expect("an oidc seam")
+                    .admission
+            };
+            assert_eq!(
+                admission.map(|a| a.actor),
+                Some("Admin".to_string()),
+                "a refused refinement is an admission, never an unguarded seam (bearer: {bearer})"
+            );
+        }
+    }
+
     #[test]
     fn the_fix_is_exact_or_absent() {
         let fix = |src: &str| {

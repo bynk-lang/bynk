@@ -469,6 +469,97 @@ assert(forwarded.length === 1, "no refused upgrade reached the Durable Object");
 console.log("ALL OK");
 "#;
 
+/// The envelope-refinement track (S4): a `from websocket` handler guarded by a refinement is refused
+/// at the upgrade, in the Worker, before the hosting Durable Object: a verified token whose claims
+/// the predicate refuses is a `403` and is never forwarded (no `101`), and a token that does not
+/// verify is a `401`, whatever its claims. The claim types a boolean test must refuse are driven.
+const REFINEMENT_DRIVER_TS: &str = r#"
+import worker from "./workers/room/index.js";
+
+function assert(cond: boolean, msg: string): void {
+  if (!cond) {
+    throw new Error(`assertion failed: ${msg}`);
+  }
+}
+
+const SECRET = "refinement-handshake-secret";
+
+function b64url(s: string): string {
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function sign(payload: Record<string, unknown>, secret: string): Promise<string> {
+  const h = b64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+  const p = b64url(JSON.stringify(payload));
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret) as BufferSource, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(`${h}.${p}`) as BufferSource));
+  let bin = "";
+  for (const b of sig) bin += String.fromCharCode(b);
+  return `${h}.${p}.${btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
+}
+
+const forwarded: string[] = [];
+const ROOMS = {
+  idFromName: (name: string) => ({ toString: () => name }),
+  idFromString: (id: string) => ({ toString: () => id }),
+  get: () => ({
+    fetch: async (req: Request) => {
+      forwarded.push(req.headers.get("X-Bynk-Ws-Open") ?? "");
+      return new Response("hosted", { status: 200 });
+    },
+  }),
+};
+const env = { ROOM_SECRET: SECRET, ROOMS };
+
+async function upgrade(token: string): Promise<Response> {
+  const headers: Record<string, string> = {
+    Upgrade: "websocket",
+    Connection: "Upgrade",
+    "Sec-WebSocket-Protocol": `bynk.bearer, ${token}`,
+  };
+  return worker.fetch(new Request("https://room.example/?room=abc", { headers }), env);
+}
+
+const now = Math.floor(Date.now() / 1000);
+const base = { sub: "ada", exp: now + 3600 };
+
+// The claim the predicate reads, as a boolean `true`, is admitted and forwarded.
+let res = await upgrade(await sign({ ...base, admin: true }, SECRET));
+assert(res.status === 200 && (await res.text()) === "hosted", `a boolean admin is forwarded, got ${res.status}`);
+assert(forwarded.length === 1, "exactly the admitted upgrade reached the Durable Object");
+
+// A verified token whose claims the predicate refuses is a 403, never forwarded. A boolean test
+// refuses every other type of the claim, and an absent one.
+for (const [claims, why] of [
+  [{}, "no admin claim"],
+  [{ admin: false }, "admin false"],
+  [{ admin: "true" }, "admin the string true"],
+  [{ admin: "yes" }, "admin a string"],
+  [{ admin: 1 }, "admin a number"],
+  [{ admin: null }, "admin null"],
+  [{ admin: ["admin"] }, "admin an array"],
+  [{ admin: {} }, "admin an object"],
+] as [Record<string, unknown>, string][]) {
+  res = await upgrade(await sign({ ...base, ...claims }, SECRET));
+  assert(res.status === 403, `${why} is a 403, got ${res.status}`);
+}
+assert(forwarded.length === 1, "no refused upgrade reached the Durable Object");
+
+// A token that does not verify is a 401 whatever its claims: foreign secret, malformed, expired.
+for (const [token, why] of [
+  [await sign({ ...base, admin: true }, "another-secret"), "a token signed with another secret"],
+  ["not.a.jwt", "a malformed token"],
+  [await sign({ sub: "ada", exp: now - 10, admin: true }, SECRET), "an expired token"],
+] as [string, string][]) {
+  res = await upgrade(token);
+  assert(res.status === 401, `${why} is a 401 even carrying admin, got ${res.status}`);
+}
+assert(forwarded.length === 1, "no unverified upgrade reached the Durable Object");
+
+console.log("ALL OK");
+"#;
+
 /// Compile `fixture` (a Workers fixture) and run `driver` against its emitted Worker under Node.
 fn drive(fixture_name: &str, driver: &str) {
     let runner = match discover_tsc() {
@@ -553,4 +644,12 @@ fn a_cookie_upgrade_needs_a_listed_origin_before_the_cookie_is_read() {
 #[test]
 fn an_oidc_upgrade_offers_the_token_after_bynk_oidc() {
     drive("3904_ws_oidc", OIDC_DRIVER_TS);
+}
+
+#[test]
+fn a_refinement_upgrade_is_refused_in_the_worker_before_the_durable_object() {
+    drive(
+        "3901_ws_system_unsupported_refinement",
+        REFINEMENT_DRIVER_TS,
+    );
 }

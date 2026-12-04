@@ -378,7 +378,7 @@ pub const EXPLANATIONS: &[Explain] = &[
     Explain {
         code: "bynk.actor.refinement_predicate_unsupported",
         blurb: "A refinement actor's `where` uses the vocabulary of its base. Over a `Bearer` or an `Oidc` actor it is an ordinary expression over `identity` and `claims`, such as `claims.get(\"role\") == Some(\"admin\")`. Over `Caller` or `Producer` it is the closed descriptor `IsContext(<context>, …)`, and over `Sender` it is `Dmarc(…)`, each composed with `&&`, `||` and `!`. Using one base's vocabulary on another, or writing something other than the base's own form, is refused here. Write the condition in the form its base takes.",
-        example: "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nactor Admin = User where IsContext(shop.admin)   // ✗ `IsContext` is a descriptor of `Caller`\n\nactor Admin = User where claims.get(\"role\") == Some(\"admin\")   // ✓ an expression over `claims`",
+        example: "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nactor Admin = User where Dmarc(DmarcPass)   // ✗ `Dmarc` is a descriptor of `Sender`\n\nactor Admin = User where claims.get(\"role\") == Some(\"admin\")   // ✓ an expression over `claims`",
     },
     Explain {
         code: "bynk.actor.reserved_principal_name",

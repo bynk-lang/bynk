@@ -535,6 +535,40 @@ pub(crate) fn emit_consts(commons: &TypedCommons, ctx: &EmitProjectCtx) -> Vec<b
     stmts
 }
 
+/// A refused predicate never admits: the checker stops such a build, and this keeps the seam
+/// closed if it ever runs.
+///
+/// ```ts
+/// export function __admit_Admin(identity: unknown, claims: unknown): boolean { return false; }
+/// ```
+fn refused_admission_fn(actor: &bynk_syntax::ast::ActorDecl) -> bynk_ts::TsStmt {
+    let function = bynk_ts::TsDecl::Function {
+        name: bynk_check::actors::admission_fn_name(&actor.name.name),
+        generics: Vec::new(),
+        params: vec![
+            bynk_ts::TsParam::new(
+                "identity".to_string(),
+                Some(bynk_ts::TsType::named("unknown")),
+            ),
+            bynk_ts::TsParam::new(
+                "claims".to_string(),
+                Some(bynk_ts::TsType::named("unknown")),
+            ),
+        ],
+        return_type: Some(bynk_ts::TsType::named("boolean")),
+        body: vec![bynk_ts::TsStmt::return_stmt(
+            Some(bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Bool(false))),
+            None,
+        )],
+        is_async: false,
+        inline: false,
+    };
+    bynk_ts::TsStmt::decl(
+        bynk_ts::TsDecl::Export(Box::new(function)),
+        Some(actor.span),
+    )
+}
+
 /// The envelope-refinement track (S1): each open admission predicate of a refinement over a
 /// `Bearer` actor, as one exported pure function the seam calls,
 ///
@@ -555,19 +589,26 @@ pub(crate) fn emit_admission_fns(
             continue;
         };
         let Some(r) = &actor.refinement else { continue };
-        if !bynk_check::actors::is_open_admission(&r.predicate) {
-            continue;
-        }
         // The identity type is the unrefined `Bearer` base's. A base elsewhere, or one that is not
-        // a named identity, is a checker error and emits nothing here.
-        let Some(identity) = commons
+        // a named identity, is a checker error.
+        let identity = commons
             .commons
             .items
             .iter()
             .filter_map(CommonsItem::as_actor)
             .find(|b| b.name.name == r.base.name && b.refinement.is_none())
-            .and_then(|b| b.identity.as_ref())
+            .and_then(|b| b.identity.as_ref());
+        let Some(identity) =
+            identity.filter(|_| bynk_check::actors::is_open_admission(&r.predicate))
         else {
+            // A predicate the checker refused (a retired catalogue call, a descriptor of another
+            // base) or an identity it could not resolve: an explicit deny, so the seam stays closed
+            // rather than depending on a missing function.
+            stmts.push(bynk_ts::TsStmt::comment(
+                "A refused predicate never admits: the checker stops such a build, and this keeps the seam closed if it ever runs.",
+                None,
+            ));
+            stmts.push(refused_admission_fn(actor));
             continue;
         };
         let mut module = ModuleCtx::for_unit(commons, ctx);
@@ -931,5 +972,60 @@ fn compute() -> Effect[Int] {
             ts.contains("export async function compute(): globalThis.Promise<number> {\n"),
             "{ts}"
         );
+    }
+}
+
+#[cfg(test)]
+mod refused_admission_tests {
+    use super::refused_admission_fn;
+    use bynk_syntax::ast::{CommonsItem, SourceUnit};
+
+    /// A refinement actor the checker would refuse (a retired catalogue call) is never lowered, but
+    /// the seam still calls `handlers.__admit_<Actor>`: the emitter defines it as an explicit deny,
+    /// not as a missing property. This drives the emitter's own helper directly, on a refinement
+    /// parsed without the checker, so it holds even if the checker's gate ever did not run.
+    #[test]
+    fn a_refused_refinement_is_an_explicit_deny_function() {
+        for base in [
+            "actor U { auth = Bearer(secret = \"S\"), identity = Id }",
+            "actor U { auth = Oidc(issuer = \"https://i.test\", audience = \"a\", jwks = \"https://i.test/jwks\"), identity = Id }",
+        ] {
+            let text = format!(
+                "context t\n\ntype Id = String where NonEmpty\n\n{base}\n\nactor Admin = U where hasClaim(\"admin\")\n"
+            );
+            let tokens = bynk_syntax::lexer::tokenize(&text).expect("lex");
+            let SourceUnit::Context(c) =
+                bynk_syntax::parser::parse_unit(&tokens, &text).expect("parse")
+            else {
+                panic!("a context");
+            };
+            let admin = c
+                .items
+                .iter()
+                .find_map(|i| match i {
+                    CommonsItem::Actor(a) if a.name.name == "Admin" => Some(a),
+                    _ => None,
+                })
+                .expect("the refinement");
+            assert!(
+                !bynk_check::actors::is_open_admission(
+                    &admin.refinement.as_ref().expect("a refinement").predicate
+                ),
+                "a retired call is not an open admission"
+            );
+            let mut program = bynk_ts::TsProgram::new();
+            program.push(refused_admission_fn(admin));
+            let printed = bynk_ts::print(&program, "t.bynk", &text, "t.ts").text;
+            assert!(
+                printed.contains(
+                    "export function __admit_Admin(identity: unknown, claims: unknown): boolean"
+                ) && printed.contains("return false;"),
+                "an explicit deny, got:\n{printed}"
+            );
+            // None of the retired lowering's shapes.
+            for old in ["globalThis.Boolean(", "claims[\"", "==="] {
+                assert!(!printed.contains(old), "`{old}` in:\n{printed}");
+            }
+        }
     }
 }
