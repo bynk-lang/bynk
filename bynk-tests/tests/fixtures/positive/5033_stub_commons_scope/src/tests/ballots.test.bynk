@@ -1,0 +1,21 @@
+suite ballots
+
+consumes polls { Ticket }
+
+// #5033: the stubbed service's context (`polls`) `uses model` and this target does not; the stub
+// names `Closed`, a variant of `PollError`, so the stub class binds `model`, and the test module
+// has to import it.
+case "a closed poll reaches a consumer that uses no commons" {
+	stub polls.castVote(_, _) returns Err(Closed)
+	let closed <- closeVote.call() by Caller
+	expect closed == true
+}
+
+// The stubbed service's signature names only `Ticket`, a type its context declares; the commons enum
+// that type holds (`PollStatus`) is reached through its field and the value names its variant
+// bare, for a consumer that does not `uses` the commons.
+case "a stub value reaches a commons type through a field of the stubbed service's own type" {
+	stub polls.ticket() returns Ticket { status: Shut }
+	let ok <- checkTicket.call() by Caller
+	expect ok == true
+}

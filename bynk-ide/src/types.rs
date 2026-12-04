@@ -47,6 +47,7 @@ pub struct DeclaredType {
     pub unit: String,
     pub name: String,
     pub kind: &'static str,
+    pub event: bool,
     pub fields: Vec<TypeField>,
     pub variants: Vec<TypeVariant>,
     pub refines: Option<RefinedInfo>,
@@ -380,6 +381,7 @@ pub fn type_model(
                 continue;
             };
             let id = format!("{unit}.{name}");
+            let event = info.events.contains_key(&name);
             let Some((loc, extent)) = declarations.get(&name).cloned() else {
                 continue;
             };
@@ -498,6 +500,7 @@ pub fn type_model(
                 unit: unit.clone(),
                 name,
                 kind,
+                event,
                 fields,
                 variants,
                 refines,

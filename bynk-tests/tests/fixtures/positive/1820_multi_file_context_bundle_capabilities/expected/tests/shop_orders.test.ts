@@ -18,6 +18,9 @@ class __Stub_Stamp {
   }
 
   async next(): globalThis.Promise<number> {
+    const { Money, Note } = __ns_shop_values;
+    type Money = __ns_shop_values.Money;
+    type Note = __ns_shop_values.Note;
     if (this.__case === "a stub replaces a sibling file's provider") {
       const __k = this.__seq_0;
       switch (__k) {

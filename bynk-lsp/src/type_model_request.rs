@@ -48,6 +48,8 @@ pub struct WireDeclaredType {
     pub unit: String,
     pub name: String,
     pub kind: &'static str,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub event: bool,
     pub fields: Vec<WireTypeField>,
     pub variants: Vec<WireTypeVariant>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -94,6 +96,7 @@ pub fn to_wire(
                     unit: ty.unit.clone(),
                     name: ty.name.clone(),
                     kind: ty.kind,
+                    event: ty.event,
                     fields: ty
                         .fields
                         .iter()

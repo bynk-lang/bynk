@@ -92,6 +92,7 @@ agent Cart {
         .find(|ty| ty.id == "shop.orders.Order")
         .expect("Order type");
     assert_eq!(order.kind, "record");
+    assert!(!order.event);
     assert!(
         order
             .fields
@@ -156,6 +157,8 @@ agent Cart {
         .iter()
         .find(|ty| ty.id == "shop.orders.CartChanged")
         .expect("event type");
+    assert_eq!(event.kind, "record");
+    assert!(event.event);
     assert_eq!(event.boundary.locked, Some("event"));
     assert!(event.boundary.wire);
 
@@ -421,6 +424,8 @@ fn the_wire_form_locates_each_declaration_inside_its_own_file() {
         .iter()
         .find(|ty| ty["id"] == "shop.orders.Order")
         .expect("Order");
+    assert_eq!(order["kind"], "record");
+    assert!(order.get("event").is_none());
     assert!(
         order["loc"]["uri"]
             .as_str()
@@ -428,6 +433,14 @@ fn the_wire_form_locates_each_declaration_inside_its_own_file() {
     );
     // `Order` is the 7th line (0-based 6) of `orders.bynk`.
     assert_eq!(order["loc"]["range"]["start"]["line"], 6);
+    let event = json["types"]
+        .as_array()
+        .expect("types")
+        .iter()
+        .find(|ty| ty["id"] == "shop.orders.CartChanged")
+        .expect("CartChanged event");
+    assert_eq!(event["kind"], "record");
+    assert_eq!(event["event"], true);
 }
 
 /// A context whose handlers put `Order` on the wire; `Line` is nested inside it, and `Note` only
