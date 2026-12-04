@@ -1104,6 +1104,7 @@ fn check_unselected_imports(
         aliases: &info.table.consumed_type_aliases,
         clauses: pf.consumes(),
         insert_at: new_consumes_position(pf),
+        suite_braced: None,
     };
     errors.extend_for(
         Some(&pf.identity_path()),

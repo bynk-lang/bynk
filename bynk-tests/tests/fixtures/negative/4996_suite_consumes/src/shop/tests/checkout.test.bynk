@@ -1,0 +1,7 @@
+suite shop {
+  // #4996: this file's own `consumes` is what brings `pay` into scope here.
+  case "charges" {
+    let r <- pay.charge(2)
+    expect r == 2
+  }
+}

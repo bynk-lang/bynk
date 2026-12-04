@@ -451,6 +451,8 @@ Positions convert against the **analysed snapshot** (§3.2's rule); `includeDecl
 
 A refused rename surfaces as an LSP request error with the reason — never a partial edit, and never a `bynk.*` diagnostic.
 
+**Lost stored value (#4986).** A rename of an agent `store` field or an event field that `bynk.schema.lock` records (the lookup `bynk/lockedSymbol` makes, §3.30) also warns that the stored value is lost on deploy unless the renamed field is written with `replaces <old>`. It never blocks: a client that declares `workspace.workspaceEdit.changeAnnotationSupport` gets every edit annotated (`bynk.lostStoredValue`, `needsConfirmation: true`, the sentence as its description), any other client a `window/showMessage` warning. No lock, one that does not read, or an unrecorded field means no warning. Only top-level store and event fields are checked: a record field nested inside a stored value is indexed as `Type.field`, which names no recorded owner, so renaming it is not warned about (the lock records it as a nested path, and `replaces` is its fix too); that is a known gap, not a promise of safety. A client that writes `replaces` itself sets the initialization option `bynk.contractAwareRename: true` and gets neither.
+
 **Versioned edits.** The `WorkspaceEdit` uses `documentChanges` with `TextDocumentEdit`s carrying the document **versions captured when the analysed snapshots were taken** (disk-only files carry none). A buffer that drifted past its analysed version makes the client reject the rename rather than mis-apply it.
 
 ### 3.10 Code actions (v0.26)

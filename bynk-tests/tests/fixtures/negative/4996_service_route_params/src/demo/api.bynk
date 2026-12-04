@@ -1,0 +1,7 @@
+context demo.api
+
+service api from http {
+  on GET("/polls/:id") (id: String) -> Effect[HttpResult[String]] by v: Visitor {
+    Ok(id)
+  }
+}

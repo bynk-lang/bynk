@@ -1,0 +1,51 @@
+context demo
+
+// #4996: the two forms the `bare_expression_statement` note names for an effect in a branch.
+capability Logger { fn info(message: String) -> Effect[()] }
+
+provides Logger = ConsoleLogger {
+  fn info(message: String) -> Effect[()] {
+    Effect.pure(())
+  }
+}
+
+service bound {
+  on call(verbose: Bool) -> Effect[Int] by Caller given Logger {
+    let _ <- if verbose { Logger.info("hi") } else { Effect.pure(()) }
+    Effect.pure(1)
+  }
+}
+
+service last {
+  on call(verbose: Bool) -> Effect[()] by Caller given Logger {
+    let _ <- Logger.info("first")
+    if verbose { Logger.info("hi") } else { Effect.pure(()) }
+  }
+}
+
+service lastOneArmed {
+  on call(verbose: Bool) -> Effect[()] by Caller given Logger {
+    let _ <- Logger.info("first")
+    if verbose { do Logger.info("hi") }
+  }
+}
+
+service boundMatch {
+  on call(verbose: Bool) -> Effect[Int] by Caller given Logger {
+    let _ <- match verbose {
+      true => Logger.info("hi")
+      false => Effect.pure(())
+    }
+    Effect.pure(1)
+  }
+}
+
+service lastMatch {
+  on call(verbose: Bool) -> Effect[()] by Caller given Logger {
+    let _ <- Logger.info("first")
+    match verbose {
+      true => Logger.info("hi")
+      false => Effect.pure(())
+    }
+  }
+}

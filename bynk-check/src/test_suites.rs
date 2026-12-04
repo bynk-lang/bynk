@@ -6796,6 +6796,7 @@ fn check_unselected_suite_types(
         aliases: &HashMap::new(),
         clauses: &suite.consumes,
         insert_at: new_suite_consumes_position(suite, pf.source()),
+        suite_braced: Some(suite.form == CommonsForm::Brace),
     };
     let mut found = resolver::check_unselected_type_names_in_suite(suite, owners, types, &file);
     let caps = caps.iter().map(|(n, o)| (n.clone(), o.clone())).collect();

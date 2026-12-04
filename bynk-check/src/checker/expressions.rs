@@ -407,8 +407,20 @@ pub(crate) fn check_ident(
     )
     .with_note(
         "only parameters, `let` bindings, and functions declared \
-         in this commons are in scope",
+         in this unit are in scope",
     );
+    // #4996: an agent's `key` is no bare name in its handlers; it is read as `self.<key>`.
+    if let Some(agent) = ctx
+        .store_names
+        .as_ref()
+        .and_then(|n| ctx.input.agents.get(&n.agent))
+        && agent.key_name.name == id.name
+    {
+        err = err.with_note(format!(
+            "`{0}` is this agent's `key`: read it as `self.{0}`",
+            id.name
+        ));
+    }
     // #4306: a capability is called from a body that is given it. A pure position (a
     // transition, a `migrate` step, an invariant, a contract) has none in scope, whether the
     // capability is declared here or consumed from another unit.
@@ -3425,7 +3437,7 @@ pub(crate) fn check_none(span: Span, expected: Option<TyId>, ctx: &mut Ctx) -> O
     if let Some(t) = peel_to_option(ctx.return_ty, tys) {
         return Some(tys.intern(Ty::Option(t)));
     }
-    ctx.errors.push(
+    let mut err =
         CompileError::new(
             "bynk.types.cannot_infer_option_type_param",
             span,
@@ -3433,8 +3445,17 @@ pub(crate) fn check_none(span: Span, expected: Option<TyId>, ctx: &mut Ctx) -> O
         )
         .with_note(
             "add an annotation (`let x: Option[T] = None`) or use `None` where the context expects an `Option`",
-        ),
-    );
+        );
+    // #4996: a lambda's expression body has no place for the annotation, so the `let` goes on its
+    // own line in a block body.
+    if ctx.lambda_depth > 0 {
+        err = err.with_note(
+            "inside a lambda, make the body a block and put `let none: Option[T] = None` on its \
+             own line, then use `none` where the `None` was: \
+             `xs.map((x) => { let none: Option[T] = None … })`. An inline form is tracked in #4991",
+        );
+    }
+    ctx.errors.push(err);
     None
 }
 

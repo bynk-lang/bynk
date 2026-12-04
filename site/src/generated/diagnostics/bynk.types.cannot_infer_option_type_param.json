@@ -1,5 +1,5 @@
 {
-  "blurb": "`None` carries no value, so its `Option[T]` takes `T` from where it is used: an annotation, a parameter, or the function's return type. A `let` of a bare `None` has none, and the compiler will not guess, because `T` becomes part of everything the binding touches. Annotate it, as in `let missing: Option[Int] = None`, or use `None` where an `Option` is expected.",
+  "blurb": "`None` carries no value, so its `Option[T]` takes `T` from where it is used: an annotation, a parameter, or the function's return type. A `let` of a bare `None` has none, and the compiler will not guess, because `T` becomes part of everything the binding touches. Annotate it, as in `let missing: Option[Int] = None`, or use `None` where an `Option` is expected. Inside a lambda, make the body a block and put the annotated `let` on its own line before the expression that uses it (an inline form is tracked in #4991).",
   "category": "Type checking",
   "categoryAnchor": "type-checking",
   "code": "bynk.types.cannot_infer_option_type_param",

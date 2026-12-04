@@ -1,0 +1,7 @@
+context pay
+
+service charge {
+  on call(amount: Int) -> Effect[Int] by Caller {
+    Effect.pure(amount)
+  }
+}

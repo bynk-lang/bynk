@@ -589,3 +589,116 @@ case "ping" {
         }
     }
 }
+
+/// S1 (#4995): `bynk_search_book` takes exactly one of `query` and `section`, with
+/// `detail` and `releases` beside `query`; a titles search's id fetches its section.
+#[test]
+fn search_book_takes_a_query_or_a_section_and_round_trips_an_id() {
+    let p = Project::new("book-args");
+    let replies = session(
+        &p.0,
+        &[
+            call(1, "bynk_search_book", json!({})),
+            call(
+                2,
+                "bynk_search_book",
+                json!({"query":"refined types","section":"reference/types#refined-types"}),
+            ),
+            call(
+                3,
+                "bynk_search_book",
+                json!({"query":"refined types","detail":"summary"}),
+            ),
+            call(
+                4,
+                "bynk_search_book",
+                json!({"query":"refined types","releases":"yes"}),
+            ),
+            call(
+                5,
+                "bynk_search_book",
+                json!({"query":"refined types","detail":"titles"}),
+            ),
+            call(
+                6,
+                "bynk_search_book",
+                json!({"section":"no/such/page#nothing"}),
+            ),
+            call(
+                7,
+                "bynk_search_book",
+                json!({"section":"a/b#c","detail":"titles"}),
+            ),
+        ],
+    );
+    for (i, needle) in [
+        (0, "`query`"),
+        (1, "not both"),
+        (2, "`detail` must be"),
+        (3, "`releases` must be"),
+        (6, "go with `query`"),
+    ] {
+        let (msg, err) = text(&replies[i]);
+        assert!(err && msg.contains(needle), "{i}: {msg}");
+    }
+    let (titles, err) = text(&replies[4]);
+    if err {
+        // A build without the bundle says so for every form (the unknown-id
+        // reply is then the same message).
+        assert!(
+            titles.starts_with("No Book is bundled in this build"),
+            "{titles}"
+        );
+        return;
+    }
+    assert!(
+        titles.contains("title(s) for \"refined types\""),
+        "{titles}"
+    );
+    let id = titles
+        .lines()
+        .find(|l| l.starts_with("1. "))
+        .and_then(|l| l.split('`').nth(1))
+        .unwrap_or_else(|| panic!("a numbered title line: {titles}"))
+        .to_string();
+    let (unknown, err) = text(&replies[5]);
+    assert!(err && unknown.contains("titles"), "{unknown}");
+
+    let fetched = session(
+        &p.0,
+        &[call(1, "bynk_search_book", json!({ "section": id }))],
+    );
+    let (section, err) = text(&fetched[0]);
+    assert!(!err, "{section}");
+    assert!(section.starts_with("# Bynk Book: "), "{section}");
+    assert!(section.contains(&id), "{section}");
+}
+
+/// ADR 0637: this test pins the tool's input schema. `bynk_search_book` takes the
+/// optional `query`, `section`, `detail` and `releases`, and requires none of them
+/// (the call itself needs exactly one of `query` and `section`). The VS Code
+/// language-model tool needs matching fields (a vscode-bynk follow-up).
+#[test]
+fn search_book_input_schema_is_pinned() {
+    let p = Project::new("book-schema");
+    let replies = session(
+        &p.0,
+        &[json!({"jsonrpc":"2.0","id":1,"method":"tools/list"})],
+    );
+    let tools = replies[0]["result"]["tools"].as_array().unwrap();
+    let tool = tools
+        .iter()
+        .find(|t| t["name"] == "bynk_search_book")
+        .expect("the tool is listed");
+    let schema = &tool["inputSchema"];
+    let props = schema["properties"].as_object().unwrap();
+    let mut names: Vec<&str> = props.keys().map(String::as_str).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["detail", "query", "releases", "section"]);
+    assert_eq!(props["query"]["type"], "string");
+    assert_eq!(props["section"]["type"], "string");
+    assert_eq!(props["detail"]["type"], "string");
+    assert_eq!(props["detail"]["enum"], json!(["full", "titles"]));
+    assert_eq!(props["releases"]["type"], "boolean");
+    assert_eq!(schema["required"], json!([]));
+}

@@ -1,0 +1,12 @@
+commons demo
+
+// #4996: the block-lambda form the `cannot_infer_option_type_param` note shows.
+fn pick(xs: List[Int]) -> List[Option[Int]] {
+  xs.map((x) => {
+    let none: Option[Int] = None
+    match x {
+      0 => none
+      _ => Some(x)
+    }
+  })
+}

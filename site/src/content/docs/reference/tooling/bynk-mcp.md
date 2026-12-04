@@ -36,7 +36,26 @@ it (a `..`, an absolute path elsewhere, a symlink out) is refused.
 | `bynk_get_documentation` | Every declaration of the unit a `file` belongs to, with signature, doc comment and location. |
 | `bynk_get_architecture` | The project's contexts and adapters, their services, agents and capabilities, the `consumes` edges between them, the events (emitters and subscribers, with delivery kind) and the capabilities each context uses, with the suites that stub them. Events and uses are summarised as counts and names; pass `context` (a unit name) to list each of its handlers' uses, or `event` (`Pinged` or `owner.Pinged`) to list every emitter and subscriber. |
 | `bynk_get_wire_contract` | The route, request envelope, HTTP responses and boundary types of the service handler at `file` + `line`. |
-| `bynk_search_book` | The sections of the [Book](/book/) that best match `query`, with page links, from the Book embedded in your `bynk` (see [`bynk book`](/reference/tooling/bynk-cli/#bynk-book)). Every result names the version. A `bynk` built without the bundle says so and points at the hosted Book; this server never fetches it. |
+| `bynk_search_book` | The sections of the [Book](/book/) that best match `query`, with page links, from the Book embedded in your `bynk` (see [`bynk book`](/reference/tooling/bynk-cli/#bynk-book)). Every result names the version. A `bynk` built without the bundle says so and points at the hosted Book; this server never fetches it. See below for `detail`, `section` and `releases`. |
+
+### Searching the Book
+
+`bynk_search_book` searches the guides, the reference, the specification and
+[Bynk by Example](/by-example/) as one text. It takes exactly one of `query` and
+`section`:
+
+| Field | Meaning |
+|---|---|
+| `query` | The words to look for. Recipes (pages under `/by-example/recipes/`, when the Book has them) rank a little above everything else, the specification and the diagnostic index a little below, and release notes are left out. |
+| `detail` | With `query`. `full` (the default) returns an excerpt of each of the best five sections. `titles` returns up to ten lines, ``n. Page › Heading — `<section id>` — first sentence``, about a tenth of the length: scan them, then fetch the one you want. |
+| `section` | A section id from a `titles` result, `<page path>#<anchor>` (for example `reference/agents#erase`). Returns that section and the headings under it. An unknown id is an error that suggests a `titles` search. |
+| `releases` | With `query`. `true` also searches the release notes, for "when did X change?". |
+
+Giving neither `query` nor `section`, or both, is an error, and so is `detail` or `releases` with `section`. All of the fields
+except the choice of `query` or `section` are optional, so a client that sends only
+`query` behaves as before apart from the ranking. A section id is the page path
+and the heading's anchor, as [`bynk book`](/reference/tooling/bynk-cli/#bynk-book)
+explains.
 
 Results are compact Markdown with `path:line:column` locations, capped at about
 12,000 characters; a result that was cut says so and how to ask for less.

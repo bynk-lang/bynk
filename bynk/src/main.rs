@@ -490,13 +490,33 @@ fn run() -> ExitCode {
         }
         Command::Explain { code } => bynk::explain::run(&code),
         Command::Mcp { path } => bynk::mcp::run(&path),
-        Command::Book { search, format } => bynk::book::run(
-            search.as_deref(),
-            match format {
-                bynk::cli::BookFormat::Text => bynk::book::Format::Text,
-                bynk::cli::BookFormat::Json => bynk::book::Format::Json,
-            },
-        ),
+        Command::Book {
+            search,
+            section,
+            detail,
+            releases,
+            format,
+        } => {
+            let ask = match (&search, &section) {
+                (Some(query), _) => bynk::book::Ask::Search {
+                    query,
+                    detail: match detail {
+                        bynk::cli::BookDetail::Full => bynk::book::Detail::Full,
+                        bynk::cli::BookDetail::Titles => bynk::book::Detail::Titles,
+                    },
+                    releases,
+                },
+                (None, Some(id)) => bynk::book::Ask::Section(id),
+                (None, None) => bynk::book::Ask::Everything,
+            };
+            bynk::book::run(
+                ask,
+                match format {
+                    bynk::cli::BookFormat::Text => bynk::book::Format::Text,
+                    bynk::cli::BookFormat::Json => bynk::book::Format::Json,
+                },
+            )
+        }
     }
 }
 

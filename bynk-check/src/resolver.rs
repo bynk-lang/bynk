@@ -2957,9 +2957,22 @@ pub struct FileConsumes<'a> {
     /// `uses` or `consumes`, else after its header. `None` when the form has no
     /// safe place (a braced header).
     pub insert_at: Option<(usize, String)>,
+    /// #4996: `Some(braced)` for a test suite file, where a `consumes` goes after the `suite`
+    /// header (inside the braces of a braced suite), not as the file's first line.
+    pub suite_braced: Option<bool>,
 }
 
 impl FileConsumes<'_> {
+    /// Where the note says a missing `consumes` is added: this file, and in a suite file, where
+    /// in it.
+    fn place(&self) -> &'static str {
+        match self.suite_braced {
+            None => "this file",
+            Some(false) => "this file, after the `suite` header",
+            Some(true) => "this file, inside the braces after the `suite` header",
+        }
+    }
+
     /// Whether this file's own clauses bring `name` in from `owner`: a bare
     /// `consumes owner`, or a braced list naming it (under its alias, if any).
     fn lists(&self, owner: &str, name: &str) -> bool {
@@ -3143,7 +3156,8 @@ fn unit_gate(
             format!("`{}` is not in scope: this file does not `consumes {unit}`", id.name),
         )
         .with_note(format!(
-            "imports are per file: a call to another unit's service is in scope in a file that itself `consumes` it. Add `consumes {unit}` to this file."
+            "imports are per file: a call to another unit's service is in scope in a file that itself `consumes` it. Add `consumes {unit}` to {}.",
+            file.place()
         ));
         if let Some((offset, separator)) = &file.insert_at {
             let at = Span::new_in(id.span.file, *offset, *offset);
@@ -4837,7 +4851,7 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                     )
                     .with_note(
                         "only parameters, `let` bindings, and functions declared \
-                         in this commons are in scope",
+                         in this unit are in scope",
                     ),
                 );
             }
