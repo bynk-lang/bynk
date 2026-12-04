@@ -383,6 +383,7 @@ fn reconcile_agents_and_orders(
         &HashMap<String, Vec<String>>,
     ),
     parsed: &[ParsedFile],
+    unparsed: &bynk_check::unparsed::UnparsedAttribution,
     errors: &mut ErrorSink,
 ) -> HashMap<String, bynk_check::schema_registry::AgentVersions> {
     let mut agent_errors: Vec<CompileError> = Vec::new();
@@ -393,6 +394,8 @@ fn reconcile_agents_and_orders(
         units.1,
         &mut agent_errors,
     );
+    // #4987: a class in a file that does not parse is not known to be removed.
+    unparsed.drop_class_removed(&mut agent_errors);
     errors.extend_attributed_by_span(parsed, agent_errors);
     let mut order_errors: Vec<CompileError> = Vec::new();
     bynk_check::ord_order::reconcile_orders(existing, updated, parsed, &mut order_errors);
@@ -412,6 +415,7 @@ fn reconcile_lock(
         &HashMap<String, Vec<String>>,
     ),
     parsed: &[ParsedFile],
+    unparsed: &bynk_check::unparsed::UnparsedAttribution,
     errors: &mut ErrorSink,
 ) -> (
     SchemaVersions,
@@ -430,8 +434,14 @@ fn reconcile_lock(
             errors.extend_attributed_by_span(parsed, schema_errors);
             // State-migrations S0 (#2204) and #3956: agent state shapes and the order of each
             // `derives Ord` type, in the same document.
-            versions.agents =
-                reconcile_agents_and_orders(&existing_reg, &mut updated, units, parsed, errors);
+            versions.agents = reconcile_agents_and_orders(
+                &existing_reg,
+                &mut updated,
+                units,
+                parsed,
+                unparsed,
+                errors,
+            );
             versions.events = effective;
             (versions, Some(updated), Some(existing_reg))
         }
@@ -924,11 +934,14 @@ pub(super) fn run_checks(
     //        now this crate's caller-side of both the parse and the
     //        `bynk.project.schema_registry_corrupt` construction (§3.2's
     //        "eighth site").
+    let unparsed =
+        bynk_check::unparsed::UnparsedAttribution::of_round(&parsed, &broken, &errors, trees);
     let (schema_effective_versions, mut schema_registry_doc, existing_registry) = reconcile_lock(
         schema_registry,
         project_root,
         (&unit_tables, &unit_uses),
         &parsed,
+        &unparsed,
         &mut errors,
     );
 

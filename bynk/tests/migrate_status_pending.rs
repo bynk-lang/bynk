@@ -184,3 +184,28 @@ fn an_agent_that_fails_to_parse_is_not_reported_removed_or_pending() {
     assert!(codes.iter().any(|c| c.starts_with("bynk.parse.")), "{out}");
     assert!(!codes.contains(&"bynk.agent.class_removed"), "{out}");
 }
+
+/// #4987's predicate narrows the rule: a class that really was removed is still reported when an
+/// unrelated file fails to parse. (`an_agent_that_fails_to_parse_…` above is the attributed side.)
+#[test]
+fn a_real_removal_beside_an_unrelated_parse_error_is_still_reported() {
+    let root = project("removal_beside_parse_error", "context shop.cart\n");
+    write(
+        &root.join("src/shop/other.bynk"),
+        "context shop.other\n\nagent Broken {\n  key id: String\n\n  store x Cell[String]\n}\n",
+    );
+    let (code, out, _) = status(&root, &["--format", "json"]);
+    assert_eq!(code, 1, "{out}");
+    let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let codes: Vec<&str> = doc["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["code"].as_str().unwrap())
+        .collect();
+    assert!(codes.iter().any(|c| c.starts_with("bynk.parse.")), "{out}");
+    assert!(
+        codes.contains(&"bynk.agent.class_removed"),
+        "the removal of shop.cart.Cart is real and must be reported: {out}"
+    );
+}
