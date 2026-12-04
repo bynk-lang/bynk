@@ -37,11 +37,20 @@ impl Project {
     /// The same project with the `shop.cart` unit's files at `cart_files` (project-relative path →
     /// source), for a unit that spans several files.
     fn with_cart_files(tag: &str, cart_files: &[(&str, &str)]) -> Self {
+        Self::with_manifest(tag, cart_files, "")
+    }
+
+    /// [`Self::with_cart_files`] with `extra` appended to `bynk.toml`.
+    fn with_manifest(tag: &str, cart_files: &[(&str, &str)], extra: &str) -> Self {
         let dir = std::env::temp_dir().join(format!("bynk-4987-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("src/shop")).unwrap();
         std::fs::create_dir_all(dir.join("src/billing")).unwrap();
-        std::fs::write(dir.join("bynk.toml"), "[project]\nname = \"shop\"\n").unwrap();
+        std::fs::write(
+            dir.join("bynk.toml"),
+            format!("[project]\nname = \"shop\"\n{extra}"),
+        )
+        .unwrap();
         for (path, src) in cart_files {
             let file = dir.join("src").join(path);
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -64,6 +73,11 @@ impl Project {
     /// One round with `files` (project-relative path → source) as the editor's buffers: the diff, the
     /// diagnostics' categories and the wire model.
     fn round(&self, files: &[(&str, &str)]) -> Round {
+        self.round_with_ledger(files, None)
+    }
+
+    /// [`Self::round`] with a `bynk.deploy.lock` text as the ledger read.
+    fn round_with_ledger(&self, files: &[(&str, &str)], ledger: Option<&str>) -> Round {
         // The analysis reads every file from the overlay: the project's own files as they are, then the
         // buffers `files` names over them.
         let mut overlay: HashMap<PathBuf, String> = HashMap::from([
@@ -97,12 +111,25 @@ impl Project {
             .collect();
         let model = to_wire(
             &diag.contract_diff,
-            (LedgerState::Absent, None),
+            ledger.map_or((LedgerState::Absent, None), |l| {
+                (LedgerState::Read, Some(l))
+            }),
             &self.root,
             &diag.index,
             &snapshots,
         );
-        Round { categories, model }
+        Round {
+            categories,
+            model,
+            contract_diff: diag.contract_diff,
+            snapshots,
+            root: self.root.clone(),
+        }
+    }
+
+    /// Write the lock the project was built with, for a request that reads it from disk.
+    fn write_lock(&self) {
+        std::fs::write(self.root.join("bynk.schema.lock"), &self.lock).unwrap();
     }
 }
 
@@ -115,9 +142,34 @@ impl Drop for Project {
 struct Round {
     categories: Vec<&'static str>,
     model: CdModel,
+    contract_diff: bynk_check::analysis::ContractDiff,
+    snapshots: HashMap<PathBuf, String>,
+    root: PathBuf,
 }
 
 impl Round {
+    /// `bynk/agentShape`'s answer for a name no parsed declaration was found for.
+    fn unparsed_shape(&self, key: &str) -> Option<bynk_lsp::agent_shape_request::WireAgentShape> {
+        bynk_lsp::agent_shape_request::unparsed_answer(
+            key,
+            &self.contract_diff,
+            &self.root,
+            &self.snapshots,
+        )
+    }
+
+    /// The `services` row for `quote`, as `(status, live, current, loc path suffix)`.
+    fn quote_row(&self) -> Option<&bynk_lsp::contract_diff_request::CdService> {
+        let rows: Vec<_> = self
+            .model
+            .services
+            .iter()
+            .filter(|s| s.service == "quote")
+            .collect();
+        assert!(rows.len() <= 1, "one row at most: {rows:?}");
+        rows.first().copied()
+    }
+
     fn removed_diagnostic(&self) -> bool {
         self.categories.contains(&"bynk.agent.class_removed")
     }
@@ -287,4 +339,219 @@ fn a_multi_file_unit_points_at_its_broken_file() {
         "{:?}",
         loc.uri
     );
+}
+
+// -- #5022: `services` rows --------------------------------------------------------------------
+
+/// A `shop.cart` context providing one `on call` service, `quote`.
+fn quoting(body: &str) -> String {
+    format!(
+        "context shop.cart\n\nservice quote {{\n  on call(x: Int) -> Effect[Int] by Caller {{\n    {body}\n  }}\n}}\n"
+    )
+}
+
+/// What `bynk.deploy.lock` recorded for `shop.cart`'s Worker: `quote` live at a hash no source matches.
+const LEDGER: &str = "version = 1\n[environments.default.workers.shop-cart]\ndeployed = true\n\
+    [environments.default.workers.shop-cart.contracts]\nquote = \"aaaa\"\n";
+
+fn quoted_project(tag: &str) -> Project {
+    Project::with_cart_files(tag, &[("shop/cart.bynk", &quoting("Effect.pure(x)"))])
+}
+
+#[test]
+fn a_service_in_a_declaration_that_does_not_parse_is_unknown_not_removed() {
+    let p = quoted_project("svc-skipped");
+    let good = quoting("Effect.pure(x)");
+    let r = p.round_with_ledger(
+        &[("shop/cart.bynk", &good), ("shop/other.bynk", OTHER)],
+        Some(LEDGER),
+    );
+    // The ordinary row: the source parses, and its contract is not the recorded `aaaa`.
+    assert_eq!(r.quote_row().map(|s| s.status), Some("changed"));
+
+    // A broken handler body: recovery skips the whole service.
+    let broken = quoting("1 +");
+    let r = p.round_with_ledger(
+        &[("shop/cart.bynk", &broken), ("shop/other.bynk", OTHER)],
+        Some(LEDGER),
+    );
+    let row = r.quote_row().expect("a row for `quote`");
+    assert_eq!(row.status, "unknown", "{row:?}");
+    assert_eq!(row.live.as_deref(), Some("aaaa"));
+    assert!(row.current.is_none() && row.compat.is_none());
+    let loc = row.loc.as_ref().expect("the one file that does not parse");
+    assert!(
+        loc.uri.path().ends_with("src/shop/cart.bynk"),
+        "{:?}",
+        loc.uri
+    );
+}
+
+#[test]
+fn a_service_really_removed_stays_removed_beside_an_unrelated_unparsed_file() {
+    let p = quoted_project("svc-removed");
+    // `quote` is gone from the source; the file that fails to parse is `billing/invoices.bynk`, whose
+    // path cannot hold `shop.cart`'s services.
+    let no_service = "context shop.cart\n\nfn ping() -> Int { 1 }\n";
+    let invoices = "commons billing.invoices\n\nfn broken( -> Int { 1 }\n";
+    let r = p.round_with_ledger(
+        &[
+            ("shop/cart.bynk", no_service),
+            ("shop/other.bynk", OTHER),
+            ("billing/invoices.bynk", invoices),
+        ],
+        Some(LEDGER),
+    );
+    assert!(r.categories.iter().any(|c| c.starts_with("bynk.parse.")));
+    let row = r.quote_row().expect("a row for `quote`");
+    assert_eq!(row.status, "removed", "{row:?}");
+    assert!(row.loc.is_none());
+}
+
+#[test]
+fn a_service_whose_context_header_does_not_parse_is_unknown_by_its_worker() {
+    let p = quoted_project("svc-header");
+    // No unit is recovered from the file, so `shop.cart` is not a current context at all and its
+    // Worker is one no context maps to; the file's path `shop/cart.bynk` could declare it.
+    let broken = quoting("Effect.pure(x)").replace("context shop.cart", "context shop.");
+    let r = p.round_with_ledger(
+        &[("shop/cart.bynk", &broken), ("shop/other.bynk", OTHER)],
+        Some(LEDGER),
+    );
+    let row = r.quote_row().expect("a row for `quote`");
+    assert_eq!(row.status, "unknown", "{row:?}");
+    let loc = row
+        .loc
+        .as_ref()
+        .expect("the one file that could declare it");
+    assert!(
+        loc.uri.path().ends_with("src/shop/cart.bynk"),
+        "{:?}",
+        loc.uri
+    );
+
+    // The same Worker with an unrelated broken header elsewhere is removed.
+    let none = "context shop.cart\n\nfn ping() -> Int { 1 }\n";
+    let header = "commons billing.\n\nfn f() -> Int { 1 }\n";
+    let r = p.round_with_ledger(
+        &[
+            ("shop/cart.bynk", none),
+            ("shop/other.bynk", OTHER),
+            ("billing/invoices.bynk", header),
+        ],
+        Some(LEDGER),
+    );
+    assert_eq!(r.quote_row().map(|s| s.status), Some("removed"));
+}
+
+// -- #5021: `bynk/agentShape` -------------------------------------------------------------------
+
+#[test]
+fn an_agent_in_a_declaration_that_does_not_parse_has_an_unknown_declared_shape() {
+    let p = Project::new("shape-skipped");
+    p.write_lock();
+    // A broken handler body: recovery skips the whole agent, so no declaration can be read.
+    let broken = cart("  store owner: Cell[String]\n  store n: Cell[Int]", "1 +");
+    let r = p.round(&[("shop/cart.bynk", &broken), ("shop/other.bynk", OTHER)]);
+    let shape = r.unparsed_shape("shop.cart.Cart").expect("an answer");
+    assert_eq!(shape.declared_status, "unknown");
+    assert!(shape.declared.is_empty());
+    assert_eq!(shape.agent, "shop.cart.Cart");
+    // The recorded half is still answered.
+    let locked = shape.locked.as_ref().expect("the lock records the class");
+    assert_eq!(locked.fields.len(), 2);
+    let loc = shape
+        .loc
+        .as_ref()
+        .expect("the one file that does not parse");
+    assert!(
+        loc.uri.path().ends_with("src/shop/cart.bynk"),
+        "{:?}",
+        loc.uri
+    );
+
+    // A broken unit header: the path rule.
+    let header = cart("  store owner: Cell[String]\n  store n: Cell[Int]", "1")
+        .replace("context shop.cart", "context shop.");
+    let r = p.round(&[("shop/cart.bynk", &header), ("shop/other.bynk", OTHER)]);
+    assert_eq!(
+        r.unparsed_shape("shop.cart.Cart")
+            .map(|s| s.declared_status),
+        Some("unknown")
+    );
+}
+
+#[test]
+fn an_agent_no_parse_failure_accounts_for_has_no_unknown_answer() {
+    let p = Project::new("shape-none");
+    p.write_lock();
+    // `Cart` really was removed; the file that does not parse is an unrelated one.
+    let no_agent = "context shop.cart\n\nfn ping() -> Int { 1 }\n";
+    let invoices = "commons billing.invoices\n\nfn broken( -> Int { 1 }\n";
+    let r = p.round(&[
+        ("shop/cart.bynk", no_agent),
+        ("shop/other.bynk", OTHER),
+        ("billing/invoices.bynk", invoices),
+    ]);
+    assert!(r.unparsed_shape("shop.cart.Cart").is_none());
+    // A name the lock does not record has no answer either, even in a unit with a broken file.
+    let broken = cart("  store owner: Cell[String]\n  store n: Cell[Int]", "1 +");
+    let r = p.round(&[("shop/cart.bynk", &broken), ("shop/other.bynk", OTHER)]);
+    assert!(r.unparsed_shape("shop.cart.Missing").is_none());
+}
+
+#[test]
+fn a_worker_group_member_with_a_broken_header_hides_its_services_from_its_siblings_rows() {
+    // `shop.cart` and `shop.pricing` share one Worker, `core`. Cart's unit header does not parse and
+    // pricing still does, so cart's recorded `quote` is judged in pricing's loop: the file that could
+    // be cart still makes it `unknown`, not `removed`.
+    let pricing = "context shop.pricing\n\nservice price {\n  on call(x: Int) -> Effect[Int] by Caller {\n    Effect.pure(x)\n  }\n}\n";
+    let p = Project::with_manifest(
+        "svc-group",
+        &[
+            ("shop/cart.bynk", &quoting("Effect.pure(x)")),
+            ("shop/pricing.bynk", pricing),
+        ],
+        "\n[deploy.workers.core]\ncontexts = [\"shop.cart\", \"shop.pricing\"]\n",
+    );
+    let ledger = "version = 1\n[environments.default.workers.core]\ndeployed = true\n\
+        [environments.default.workers.core.contracts]\nquote = \"aaaa\"\nprice = \"bbbb\"\n";
+    let broken = quoting("Effect.pure(x)").replace("context shop.cart", "context shop.");
+    let r = p.round_with_ledger(
+        &[
+            ("shop/cart.bynk", &broken),
+            ("shop/pricing.bynk", pricing),
+            ("shop/other.bynk", OTHER),
+        ],
+        Some(ledger),
+    );
+    let row = r.quote_row().expect("a row for `quote`");
+    assert_eq!(row.status, "unknown", "{row:?}");
+    let loc = row.loc.as_ref().expect("the one file that could be cart");
+    assert!(
+        loc.uri.path().ends_with("src/shop/cart.bynk"),
+        "{:?}",
+        loc.uri
+    );
+
+    // Without the broken header, `quote` really is gone from the group.
+    let none = "context shop.cart\n\nfn ping() -> Int { 1 }\n";
+    let r = p.round_with_ledger(
+        &[
+            ("shop/cart.bynk", none),
+            ("shop/pricing.bynk", pricing),
+            ("shop/other.bynk", OTHER),
+        ],
+        Some(ledger),
+    );
+    // (Every member of a group judges the Worker's whole live record against its own services, so a
+    // sibling's service is reported once per member: an existing limit of the rows, not this
+    // change's. Each of those rows is a removal.)
+    let rows: Vec<_> = r
+        .model
+        .services
+        .iter()
+        .filter(|s| s.service == "quote")
+        .collect();
+    assert!(!rows.is_empty() && rows.iter().all(|s| s.status == "removed"));
 }

@@ -277,6 +277,27 @@
       "required": []
     }
   },
+  "lspWire": {
+    "agentShape": {
+      "declaredStatus": [
+        "known",
+        "unknown"
+      ]
+    },
+    "contractDiff": {
+      "changeClass": [
+        "compatible",
+        "breaking",
+        "unknown"
+      ],
+      "serviceStatus": [
+        "added",
+        "changed",
+        "removed",
+        "unknown"
+      ]
+    }
+  },
   "reservedKeywords": [
     "Bool",
     "Bytes",

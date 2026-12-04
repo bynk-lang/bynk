@@ -65,6 +65,18 @@ pub enum LockWire {
     Read,
 }
 
+/// The wire names of a change row's `class` (the editor contract's `lspWire.contractDiff.changeClass`).
+pub const COMPATIBLE: &str = "compatible";
+pub const BREAKING: &str = "breaking";
+pub const UNKNOWN: &str = "unknown";
+pub const CHANGE_CLASSES: [&str; 3] = [COMPATIBLE, BREAKING, UNKNOWN];
+
+/// The wire names of a service row's `status` (`lspWire.contractDiff.serviceStatus`).
+pub const ADDED: &str = "added";
+pub const CHANGED: &str = "changed";
+pub const REMOVED: &str = "removed";
+pub const SERVICE_STATUSES: [&str; 4] = [ADDED, CHANGED, REMOVED, UNKNOWN];
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CdChange {
@@ -72,7 +84,7 @@ pub struct CdChange {
     pub kind: &'static str,
     pub unit: String,
     pub name: String,
-    /// `compatible` or `breaking`.
+    /// `compatible`, `breaking` or `unknown` ([`CHANGE_CLASSES`]).
     pub class: &'static str,
     pub locked_version: i64,
     pub detail: String,
@@ -86,12 +98,13 @@ pub struct CdService {
     /// The providing context, qualified.
     pub context: String,
     pub service: String,
-    /// `changed`, `added` (not in the live record) or `removed` (in the live
-    /// record, no longer provided).
+    /// `changed`, `added` (not in the live record), `removed` (in the live
+    /// record, no longer provided) or `unknown` (in the live record, and the file that would declare
+    /// it does not parse, so it is not known to be removed; `loc` is that file when there is one).
     pub status: &'static str,
     /// The hash the ledger records as live; `None` for `added`.
     pub live: Option<String>,
-    /// The hash this source provides; `None` for `removed`.
+    /// The hash this source provides; `None` for `removed` and `unknown`.
     pub current: Option<String>,
     /// #2485: for a `changed` row, whether callers of the live contract still
     /// work against this source's, when the ledger recorded the live
@@ -184,7 +197,7 @@ pub(crate) fn symbol_loc(
 
 /// #4987: the start of `file` (a project-relative path the round read), where an `unknown` row
 /// points: the file that does not parse and could declare the type.
-fn unparsed_loc(
+pub(crate) fn unparsed_loc(
     project_root: &Path,
     snapshots: &HashMap<PathBuf, String>,
     file: &Path,
@@ -221,9 +234,9 @@ pub fn to_wire(
             unit: c.unit.clone(),
             name: c.name.clone(),
             class: match c.class {
-                ChangeClass::Compatible => "compatible",
-                ChangeClass::Breaking => "breaking",
-                ChangeClass::Unknown => "unknown",
+                ChangeClass::Compatible => COMPATIBLE,
+                ChangeClass::Breaking => BREAKING,
+                ChangeClass::Unknown => UNKNOWN,
             },
             locked_version: c.locked_version,
             detail: c.detail.clone(),
@@ -247,7 +260,13 @@ pub fn to_wire(
     let mut services = Vec::new();
     if let Some(text) = text {
         match toml::from_str::<Ledger>(text) {
-            Ok(ledger) => services = service_rows(diff, &ledger, &loc_of),
+            Ok(ledger) => {
+                let file_loc = |files: &[PathBuf]| match files {
+                    [file] => unparsed_loc(project_root, snapshots, file),
+                    _ => None,
+                };
+                services = service_rows(diff, &ledger, (&loc_of, &file_loc));
+            }
             Err(e) => {
                 tracing::warn!("could not parse {LEDGER_FILE}: {e}");
                 state = LedgerState::Unreadable;
@@ -286,12 +305,40 @@ fn classify(
     })
 }
 
+/// Where a symbol is declared, as a wire location.
+type SymbolLoc<'a> = dyn Fn(&str, SymbolKind, &str) -> Option<CdLoc> + 'a;
+/// Where an `unknown` row points: the one file in the candidates, if there is exactly one.
+type FileLoc<'a> = dyn Fn(&[PathBuf]) -> Option<CdLoc> + 'a;
+
+/// A live service the source no longer provides: `removed`, or `unknown` when `hidden` (the files
+/// that could declare it, from the round's [`bynk_check::unparsed::UnparsedAttribution`]) says a
+/// parse failure accounts for it.
+fn gone_row(
+    environment: &str,
+    context: &str,
+    service: &str,
+    live: &str,
+    hidden: Option<Vec<PathBuf>>,
+    file_loc: &dyn Fn(&[PathBuf]) -> Option<CdLoc>,
+) -> CdService {
+    CdService {
+        environment: environment.to_string(),
+        context: context.to_string(),
+        service: service.to_string(),
+        status: if hidden.is_some() { UNKNOWN } else { REMOVED },
+        live: Some(live.to_string()),
+        current: None,
+        compat: None,
+        loc: hidden.and_then(|files| file_loc(&files)),
+    }
+}
+
 /// Compare each context's provided hashes with each live Worker record. The
 /// Worker for a context is named as the deploy gate names it.
 fn service_rows(
     diff: &ContractDiff,
     ledger: &Ledger,
-    loc_of: &dyn Fn(&str, SymbolKind, &str) -> Option<CdLoc>,
+    (loc_of, file_loc): (&SymbolLoc<'_>, &FileLoc<'_>),
 ) -> Vec<CdService> {
     let mut rows = Vec::new();
     for (environment, env) in &ledger.environments {
@@ -305,8 +352,8 @@ fn service_rows(
             for (service, hash) in &current.hashes {
                 let (status, recorded) = match live.get(service) {
                     Some(l) if l == hash => continue,
-                    Some(l) => ("changed", Some(l.clone())),
-                    None => ("added", None),
+                    Some(l) => (CHANGED, Some(l.clone())),
+                    None => (ADDED, None),
                 };
                 let compat = recorded
                     .as_deref()
@@ -324,16 +371,16 @@ fn service_rows(
             }
             for (service, l) in live {
                 if !current.hashes.contains_key(service) {
-                    rows.push(CdService {
-                        environment: environment.clone(),
-                        context: context.clone(),
-                        service: service.clone(),
-                        status: "removed",
-                        live: Some(l.clone()),
-                        current: None,
-                        compat: None,
-                        loc: None,
-                    });
+                    // #5022: a service in a declaration, or a file, that does not parse is not
+                    // known to be removed.
+                    // Another member of a `[deploy.workers]` group whose unit header does not parse
+                    // shares this Worker, and the service may be its: the Worker's files that could
+                    // be it are the fallback.
+                    let hidden = diff
+                        .unparsed
+                        .hides(&format!("{context}.{service}"))
+                        .or_else(|| diff.unparsed_workers.get(&current.worker).cloned());
+                    rows.push(gone_row(environment, context, service, l, hidden, file_loc));
                 }
             }
         }
@@ -343,17 +390,17 @@ fn service_rows(
             if diff.services.values().any(|c| &c.worker == worker) {
                 continue;
             }
+            // #5022: a file with a broken unit header could be this Worker's context.
+            let hidden = diff.unparsed_workers.get(worker).cloned();
             for (service, l) in record.contracts.iter().flatten() {
-                rows.push(CdService {
-                    environment: environment.clone(),
-                    context: worker.clone(),
-                    service: service.clone(),
-                    status: "removed",
-                    live: Some(l.clone()),
-                    current: None,
-                    compat: None,
-                    loc: None,
-                });
+                rows.push(gone_row(
+                    environment,
+                    worker,
+                    service,
+                    l,
+                    hidden.clone(),
+                    file_loc,
+                ));
             }
         }
     }
@@ -384,6 +431,7 @@ mod tests {
                     shapes: BTreeMap::new(),
                 },
             )]),
+            ..ContractDiff::default()
         }
     }
 
@@ -559,5 +607,29 @@ refund = "bbbb"
         );
         assert_eq!(m.ledger, LedgerState::Unreadable);
         assert!(m.services.is_empty());
+    }
+
+    /// #5021, #5022: the editor contract's `lspWire` section records the closed sets of strings the
+    /// requests put on the wire, in wire order; they are the constants the rows are built from.
+    #[test]
+    fn the_editor_contract_records_the_wire_enums() {
+        let text = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("editor-contract.json"),
+        )
+        .unwrap();
+        let contract: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let wire = &contract["lspWire"];
+        assert_eq!(
+            wire["contractDiff"]["changeClass"],
+            serde_json::json!(CHANGE_CLASSES)
+        );
+        assert_eq!(
+            wire["contractDiff"]["serviceStatus"],
+            serde_json::json!(SERVICE_STATUSES)
+        );
+        assert_eq!(
+            wire["agentShape"]["declaredStatus"],
+            serde_json::json!(crate::agent_shape_request::DECLARED_STATUSES)
+        );
     }
 }

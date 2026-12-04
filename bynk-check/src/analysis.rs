@@ -313,6 +313,13 @@ pub struct ContractDiff {
     pub agent_versions: std::collections::BTreeMap<String, i64>,
     /// Qualified context name → what it provides now.
     pub services: std::collections::BTreeMap<String, ProvidedContracts>,
+    /// #4987/#5021/#5022: what the round's parse failures could be hiding: a recorded class or
+    /// service in a declaration recovery skipped, or in a file that yielded no unit.
+    pub unparsed: UnparsedAttribution,
+    /// #5022: a Worker (by directory, as `bynk.deploy.lock` keys it) that a file with a broken unit
+    /// header could belong to, with the project-relative paths of those files. A live Worker no
+    /// current context maps to is `unknown`, not removed, when it is here.
+    pub unparsed_workers: std::collections::BTreeMap<String, Vec<PathBuf>>,
 }
 
 impl ContractDiff {
@@ -329,6 +336,33 @@ impl ContractDiff {
     ) {
         self.record_lock(lock);
         self.changes = crate::schema_registry::diff_against_lock_with(lock, tables, uses, unparsed);
+    }
+
+    /// #4987: the round's empty diff, carrying what its parse failures could be hiding, for the lock
+    /// reconcile and for the readers of the diff (#5021, #5022).
+    fn of_round(
+        parsed: &[ParsedFile],
+        broken: &crate::project_model::BrokenDeclNames,
+        errors: &crate::project_model::ErrorSink,
+        trees: &[(PathBuf, PathBuf)],
+    ) -> Self {
+        Self {
+            unparsed: UnparsedAttribution::of_round(parsed, broken, errors, trees),
+            ..Self::default()
+        }
+    }
+
+    /// #5022: record which Workers the files with a broken unit header could belong to, through the
+    /// layout the contexts are placed by (a context in a `[workers]` group is in the group's Worker).
+    fn record_unparsed_workers(&mut self, layout: &bynk_project::worker_layout::WorkerLayout) {
+        for (path, units) in self.unparsed.unitless_candidate_units() {
+            for unit in units {
+                let files = self.unparsed_workers.entry(layout.dir(&unit)).or_default();
+                if !files.contains(&path) {
+                    files.push(path.clone());
+                }
+            }
+        }
     }
 
     /// The lock was read: note it, and which events and agents it holds, whether or not their
@@ -602,6 +636,7 @@ fn per_unit_infos(
     let mut sequence_info: HashMap<String, ContextSequenceInfo> = HashMap::new();
     let mut boundary_info: HashMap<String, ContextBoundaryInfo> = HashMap::new();
     let helper_scopes = helper_scopes(parsed, unit_tables);
+    contract_diff.record_unparsed_workers(layout);
     for (name, kind) in kinds {
         if !matches!(kind, UnitKind::Context | UnitKind::Adapter) {
             continue;
@@ -1376,14 +1411,14 @@ fn analyse_project_inner(
     //        empty registry, which can report nothing — closing review
     //        #1133's cost note about paying for it on every keystroke. The
     //        reconciled registry is discarded: analysis never writes. --
-    let mut contract_diff = ContractDiff::default();
+    let mut contract_diff = ContractDiff::of_round(&parsed, &broken, &errors, &trees);
     let mut lock_state: Option<LockRegistries> = None; // for `analytics_round` (#4502)
     if let SchemaLock::On { existing } = schema_lock {
         match crate::schema_registry::parse_or_diagnose(existing.as_deref(), roots.project_root()) {
             Ok(existing_reg) => {
                 // #2467: the same registry, reported as a diff (read-only); #4987: a class in a
                 // file that does not parse is unknown, not removed.
-                let unparsed = UnparsedAttribution::of_round(&parsed, &broken, &errors, &trees);
+                let unparsed = contract_diff.unparsed.clone();
                 contract_diff.record_changes(&existing_reg, (&unit_tables, &unit_uses), &unparsed);
                 let mut schema_errors: Vec<bynk_syntax::error::CompileError> = Vec::new();
                 let (mut updated, _) = crate::schema_registry::reconcile(
