@@ -1,0 +1,9 @@
+suite polls as unit {
+  case "the helper builds" {
+    expect describe(Closed) == "closed"
+    expect commonsType() == None
+    expect refinedType() == None
+    expect nestedOption() == None
+    expect viaOwnParam[Int](None) == None
+  }
+}

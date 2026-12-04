@@ -1,0 +1,9 @@
+commons shared
+
+type Tag = { label: String }
+
+type Code = Int where AtLeast(1)
+
+fn emptyOf[T]() -> Option[T] {
+	None
+}
