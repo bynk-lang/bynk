@@ -13,6 +13,7 @@
 use std::fs;
 use std::path::PathBuf;
 
+use bynk_driver::project::{self, BuildTarget};
 use bynk_driver::render::render_errors_plain;
 use bynk_syntax::CompileError;
 use bynk_syntax::span::Span;
@@ -108,5 +109,45 @@ fn rendered_diagnostics_match_goldens() {
         failures.is_empty(),
         "rendered output drifted (regenerate with BYNK_BLESS=1 if intended):\n{}",
         failures.join("\n")
+    );
+}
+
+#[test]
+fn rendered_unconsumed_context_note_matches_golden() {
+    let source = "context shop.orders\n\nservice place {\n  on call() -> Effect[Int] by Caller {\n    let n <- shop.payment.charge(1)\n    Effect.pure(n)\n  }\n}\n";
+    let diagnostic = project::analyse_in_memory(source, BuildTarget::Bundle, Default::default())
+        .into_iter()
+        .find(|diagnostic| diagnostic.error.category == "bynk.resolve.unconsumed_context")
+        .expect("the unconsumed context call must produce its diagnostic");
+    let rendered = render_errors_plain(
+        std::slice::from_ref(&diagnostic.error),
+        source,
+        "probe.bynk",
+    );
+    let note = rendered
+        .lines()
+        .find_map(|line| {
+            line.trim_start()
+                .strip_prefix("│ ")
+                .filter(|line| line.starts_with("Note:"))
+        })
+        .expect("the rendered diagnostic must include its note");
+    let path = golden_dir().join("unconsumed_context.txt");
+
+    if std::env::var_os("BYNK_BLESS").is_some() {
+        fs::write(&path, format!("{note}\n")).unwrap();
+        return;
+    }
+
+    let want = fs::read_to_string(&path).unwrap_or_else(|e| {
+        panic!(
+            "could not read {} ({e}); regenerate with \
+             BYNK_BLESS=1 cargo test -p bynk-driver --test render_golden",
+            path.display()
+        )
+    });
+    assert_eq!(
+        note,
+        want.strip_suffix('\n').expect("golden ends with newline")
     );
 }

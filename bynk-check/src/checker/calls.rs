@@ -3601,9 +3601,9 @@ fn check_method_call_inner(
                             method.name
                         ),
                     )
-                    .with_note(
-                        "add a `consumes {chain}` clause at the top of the context, or use an alias and call it through the alias",
-                    ),
+                    .with_note(format!(
+                        "add a `consumes {chain}` clause at the top of the context, or use an alias and call it through the alias"
+                    )),
                 );
                 for a in args {
                     let _ = type_of(a, None, ctx);
