@@ -1,0 +1,54 @@
+context orders
+
+// #5032: a field default is the wire form the field's decoder accepts, so a record stored before
+// the field was added decodes its default. Every name below has a different wire name (`@name`), so
+// a default built from the Bynk name is refused by the decoder it is meant to feed.
+type OrderStatus = enum { @name("open") Open, @name("cancelled") Cancelled }
+
+type Shape = | @name("dot") Dot | @name("circle") Circle(@name("r_len") r: Int)
+
+type Choice = | @name("a") A(@name("pick") status: OrderStatus) | @name("b") B
+
+type Wrap[T] = | @name("w") W(@name("held") value: T) | @name("n") N
+
+type Inner = { @name("inner_status") status: OrderStatus = Open }
+
+// A sum under its own `@discriminator`, with a payload key that is not a plain identifier: the
+// default is written under the key the decoder reads, quoted where it must be.
+@discriminator("type")
+type Typed = | @name("ta") Ta | @name("tb") Tb(@name("content-type") ct: OrderStatus)
+
+type Odd = { @name("content-type") ct: OrderStatus = Open }
+
+type Order = {
+	id: String,
+	status: OrderStatus = Open,
+	flat: Shape = Dot,
+	round: Shape = Circle(3),
+	choice: Choice = A(Cancelled),
+	maybe: Option[OrderStatus] = Some(Cancelled),
+	many: List[OrderStatus] = [Open, Cancelled],
+	wrapped: Wrap[OrderStatus] = W(Cancelled),
+	inner: Inner = Inner { },
+	given: Inner = Inner { status: Cancelled },
+	typed: Typed = Tb(Cancelled),
+	odd: Odd = Odd { },
+}
+
+agent Orders {
+	key id: String
+	store orders: Map[String, Order]
+
+	on call put(o: Order) -> Effect[()] {
+		let _ <- orders.put(o.id, o)
+		()
+	}
+}
+
+// The same record at an HTTP boundary: a body that lacks every defaulted field decodes to the
+// defaults, and the handler answers the wire form of what it decoded.
+service api from http {
+	on POST("/orders") (body: Order) -> Effect[HttpResult[String]] by v: Visitor {
+		Created(Json.encode(body))
+	}
+}

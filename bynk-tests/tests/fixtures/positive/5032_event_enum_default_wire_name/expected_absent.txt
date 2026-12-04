@@ -1,0 +1,2 @@
+# #5032: never the Bynk name where the wire name is the contract (a decoder would refuse it).
+{ kind: "Domestic" }

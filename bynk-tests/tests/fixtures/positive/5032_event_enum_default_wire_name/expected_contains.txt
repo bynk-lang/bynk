@@ -1,0 +1,3 @@
+# #5032: an event field default is the WIRE form the decoder accepts: the variant's `@name`, in the
+# publisher's codec and in the subscriber's regenerated copy of it.
+{ kind: "domestic" }
