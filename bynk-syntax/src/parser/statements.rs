@@ -142,7 +142,7 @@ impl<'a> Parser<'a> {
     /// [`looks_effectful`], and the note names the other form.
     fn bare_expression_error(&self, expr: &Expr) -> Option<CompileError> {
         let next = self.peek()?;
-        if !self.next_token_on_new_line(expr.span) || !starts_statement_or_expression(next.kind) {
+        if !self.next_token_on_new_line(expr.span) || !self.next_starts_statement_or_expression() {
             return None;
         }
         // Text the lexer skipped (a stray character) between the two is the
@@ -225,6 +225,31 @@ impl<'a> Parser<'a> {
             vec![(at, binder.to_string())],
             applicability,
         ))
+    }
+
+    /// #5008: whether the next token starts a statement or an expression. On top of
+    /// [`starts_statement_or_expression`], the keyword-rooted static calls
+    /// (`Effect.pure(…)`, `Int.parse(…)`, `Duration.millis(…)`) count, but only before a
+    /// `.`, the same rule `parse_primary` applies: a bare `Int` is not an expression.
+    /// Only a parse that is already failing reaches here, so this changes which error
+    /// it reports and no valid program.
+    fn next_starts_statement_or_expression(&self) -> bool {
+        let Some(next) = self.peek() else {
+            return false;
+        };
+        if starts_statement_or_expression(next.kind) {
+            return true;
+        }
+        matches!(
+            next.kind,
+            TokenKind::Effect
+                | TokenKind::Int
+                | TokenKind::Float
+                | TokenKind::Decimal
+                | TokenKind::Duration
+                | TokenKind::Instant
+                | TokenKind::Bytes
+        ) && self.tokens.get(self.pos + 1).map(|t| t.kind) == Some(TokenKind::Dot)
     }
 
     /// Whether the source between `from` and `to` is only whitespace and line
@@ -1442,6 +1467,10 @@ fn attach_trivia(stmt: &mut Statement, leading: Vec<Comment>, trailing: Option<S
 /// #3161: can `kind` begin another statement or an expression? Only a token
 /// that can is read as the block carrying on after a bare expression; a stray
 /// `)` or `else` keeps the generic report.
+///
+/// Deliberately absent: `-` and `!` (`-` can continue the previous line as a
+/// binary operator) and `{` (a block or a record literal), so they keep the
+/// generic report rather than a guess.
 fn starts_statement_or_expression(kind: TokenKind) -> bool {
     matches!(
         kind,

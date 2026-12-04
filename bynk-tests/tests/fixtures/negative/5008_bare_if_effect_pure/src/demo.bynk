@@ -1,0 +1,13 @@
+context demo
+
+// #5008: a bare `if` closing a conditional effect, then `Effect.pure(())`: the hint, not "expected `}`".
+capability Logger { fn info(message: String) -> Effect[()] }
+
+service hello {
+  on call(verbose: Bool) -> Effect[()] by Caller given Logger {
+    if verbose {
+      Logger.info("hi")
+    }
+    Effect.pure(())
+  }
+}

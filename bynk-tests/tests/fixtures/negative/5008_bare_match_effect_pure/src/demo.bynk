@@ -1,0 +1,14 @@
+context demo
+
+// #5008: a bare `match` followed by `Effect.pure(())`.
+capability Logger { fn info(message: String) -> Effect[()] }
+
+service hello {
+  on call(verbose: Bool) -> Effect[()] by Caller given Logger {
+    match verbose {
+      true => Logger.info("hi")
+      false => Effect.pure(())
+    }
+    Effect.pure(())
+  }
+}
