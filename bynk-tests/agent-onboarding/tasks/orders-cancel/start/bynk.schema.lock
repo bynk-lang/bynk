@@ -1,0 +1,64 @@
+version = 2
+
+[events]
+
+[agents."orders.Book"]
+version = 1
+floor = 1
+
+[[agents."orders.Book".shapes]]
+version = 1
+additive = false
+
+[[agents."orders.Book".shapes.fields]]
+name = "lines"
+kind = "Map"
+type = "String, {id: String, orderId: String, qty: Int, sku: String}"
+refinement = "String, {id: String, orderId: String, qty: Int where Positive, sku: String}"
+
+[[agents."orders.Book".shapes.fields.paths]]
+path = "lines#0"
+type = "String"
+
+[[agents."orders.Book".shapes.fields.paths]]
+path = "lines#1"
+type = "{}"
+
+[[agents."orders.Book".shapes.fields.paths]]
+path = "lines#1.id"
+type = "String"
+
+[[agents."orders.Book".shapes.fields.paths]]
+path = "lines#1.orderId"
+type = "String"
+
+[[agents."orders.Book".shapes.fields.paths]]
+path = "lines#1.qty"
+type = "Int"
+refinement = "Int where Positive"
+
+[[agents."orders.Book".shapes.fields.paths]]
+path = "lines#1.sku"
+type = "String"
+
+[[agents."orders.Book".shapes.fields]]
+name = "orders"
+kind = "Map"
+type = "String, {customer: String, id: String}"
+refinement = "String, {customer: String, id: String}"
+
+[[agents."orders.Book".shapes.fields.paths]]
+path = "orders#0"
+type = "String"
+
+[[agents."orders.Book".shapes.fields.paths]]
+path = "orders#1"
+type = "{}"
+
+[[agents."orders.Book".shapes.fields.paths]]
+path = "orders#1.customer"
+type = "String"
+
+[[agents."orders.Book".shapes.fields.paths]]
+path = "orders#1.id"
+type = "String"
