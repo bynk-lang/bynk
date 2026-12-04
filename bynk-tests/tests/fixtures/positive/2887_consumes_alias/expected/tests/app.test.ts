@@ -43,6 +43,7 @@ class __Stub_Crypto {
   async digest(algorithm: __ns_bynk_crypto.Digest, data: globalThis.Uint8Array): globalThis.Promise<globalThis.Uint8Array> {
     const { algorithmName, empty } = __ns_app;
     const { Digest } = __ns_report;
+    type Digest = __ns_report.Digest;
     const { CipherKey, CryptoError, Digest: CryptoDigest, Signature, SigningKey, VerifyKey } = __ns_bynk_crypto;
     type CipherKey = __ns_bynk_crypto.CipherKey;
     type CryptoError = __ns_bynk_crypto.CryptoError;

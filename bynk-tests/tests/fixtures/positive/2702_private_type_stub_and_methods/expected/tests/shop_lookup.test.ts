@@ -9,6 +9,7 @@ import * as __ns_pricing from "./../pricing.js";
 class __Stub_Directory {
   async find(key: string): globalThis.Promise<__ns_labels.Tag> {
     const { Tag } = __ns_labels;
+    type Tag = __ns_labels.Tag;
     if (true) {
       return { name: "tea" };
     }

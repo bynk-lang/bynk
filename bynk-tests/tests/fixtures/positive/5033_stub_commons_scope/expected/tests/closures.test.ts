@@ -25,6 +25,8 @@ class __Stub_Registry {
 
   async log(poll: __ns_model.PollId): globalThis.Promise<Result<number, __ns_model.PollError>> {
     const { PollError, PollId, closedError } = __ns_model;
+    type PollError = __ns_model.PollError;
+    type PollId = __ns_model.PollId;
     if (this.__case === "a closed poll is reported through the stubbed capability") {
       return Err(PollError.Closed);
     }
@@ -45,6 +47,8 @@ class __Stub_polls {
 
   async castVote(poll: __ns_model.PollId, option: number): globalThis.Promise<Result<number, __ns_model.PollError>> {
     const { PollError, PollId, closedError } = __ns_model;
+    type PollError = __ns_model.PollError;
+    type PollId = __ns_model.PollId;
     if (this.__case === "a closed poll is reported through the stubbed service") {
       return Err(PollError.Closed);
     }

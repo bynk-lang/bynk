@@ -385,15 +385,18 @@ pub(super) fn emit_stub_class(
                 if !helper_inlined && !names_signature_type {
                     continue;
                 }
-                // A name another scope already binds is not bound twice (TS2451).
-                let names: Vec<String> = names
-                    .into_iter()
-                    .filter(|n| taken.insert(n.clone()))
-                    .collect();
+                // A name another scope already binds is not bound twice (TS2451). A type's value
+                // and its alias share a name, so both are held against what was bound BEFORE
+                // this commons, not against each other.
+                let before = taken.clone();
+                let names: Vec<String> =
+                    names.into_iter().filter(|n| !before.contains(n)).collect();
                 let types: Vec<(String, Vec<String>)> = types
                     .into_iter()
-                    .filter(|(n, _)| taken.insert(n.clone()))
+                    .filter(|(n, _)| !before.contains(n))
                     .collect();
+                taken.extend(names.iter().cloned());
+                taken.extend(types.iter().map(|(n, _)| n.clone()));
                 if !names.is_empty() || !types.is_empty() {
                     body.extend(emit_ns_destructure(&ns, &names, &types));
                 }
