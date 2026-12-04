@@ -315,6 +315,32 @@ pub(crate) fn type_key_matches(actual: TsExpr, key: &str) -> TsExpr {
     )
 }
 
+/// #3975: a JSON key as an object-literal property name: bare when it is a plain identifier,
+/// otherwise a quoted string, so a wire name such as `content-type` or `@odata.etag` is a valid
+/// key.
+pub(crate) fn object_key(key: &str) -> String {
+    let mut chars = key.chars();
+    let plain = chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || c == '$')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$');
+    if plain {
+        key.to_string()
+    } else {
+        let mut quoted = String::from("\"");
+        for c in key.chars() {
+            match c {
+                '"' => quoted.push_str("\\\""),
+                '\\' => quoted.push_str("\\\\"),
+                c if c.is_control() => quoted.push_str(&format!("\\u{:04x}", c as u32)),
+                c => quoted.push(c),
+            }
+        }
+        quoted.push('"');
+        quoted
+    }
+}
+
 #[cfg(test)]
 mod tests {
     //! Each builder against the literal variant it replaces. `TsExpr` carries no span and every
@@ -536,31 +562,5 @@ mod tests {
             switch_stmt(x(), vec![]),
             TsStmt::switch_stmt(x(), vec![], None)
         );
-    }
-}
-
-/// #3975: a JSON key as an object-literal property name: bare when it is a plain identifier,
-/// otherwise a quoted string, so a wire name such as `content-type` or `@odata.etag` is a valid
-/// key.
-pub(crate) fn object_key(key: &str) -> String {
-    let mut chars = key.chars();
-    let plain = chars
-        .next()
-        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || c == '$')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$');
-    if plain {
-        key.to_string()
-    } else {
-        let mut quoted = String::from("\"");
-        for c in key.chars() {
-            match c {
-                '"' => quoted.push_str("\\\""),
-                '\\' => quoted.push_str("\\\\"),
-                c if c.is_control() => quoted.push_str(&format!("\\u{:04x}", c as u32)),
-                c => quoted.push(c),
-            }
-        }
-        quoted.push('"');
-        quoted
     }
 }
