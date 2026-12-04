@@ -702,3 +702,74 @@ fn search_book_input_schema_is_pinned() {
     assert_eq!(props["releases"]["type"], "boolean");
     assert_eq!(schema["required"], json!([]));
 }
+
+/// The tools `bynk mcp` lists that the VS Code extension does not register as language-model
+/// tools. Empty today: every tool is shared, so every one is pinned in the editor contract.
+const MCP_ONLY_TOOLS: &[&str] = &[];
+
+/// #5007: the editor contract's `languageModelTools` section records the inputs of every tool
+/// shared with the VS Code language-model tools; the MCP tool schemas must say the same, both
+/// ways: a field, its type and enum, and what is required.
+#[test]
+fn tool_schemas_match_the_editor_contract() {
+    let p = Project::new("tools-contract");
+    let replies = session(
+        &p.0,
+        &[json!({"jsonrpc":"2.0","id":1,"method":"tools/list"})],
+    );
+    let tools = replies[0]["result"]["tools"].as_array().unwrap();
+    let contract: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../bynk-lsp/editor-contract.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let pinned = contract["languageModelTools"].as_object().unwrap();
+    for tool in tools {
+        let name = tool["name"].as_str().unwrap();
+        assert!(
+            pinned.contains_key(name) || MCP_ONLY_TOOLS.contains(&name),
+            "`{name}` is listed by `bynk mcp` but not pinned in the editor contract"
+        );
+    }
+    for (name, want) in pinned {
+        let tool = tools
+            .iter()
+            .find(|t| t["name"] == name.as_str())
+            .unwrap_or_else(|| {
+                panic!("`{name}` is in the contract but `bynk mcp` does not list it")
+            });
+        let schema = &tool["inputSchema"];
+        let props = schema["properties"].as_object().unwrap();
+        let want_props = want["properties"].as_object().unwrap();
+        for (field, shape) in want_props {
+            let got = props
+                .get(field)
+                .unwrap_or_else(|| panic!("{name}: `{field}` is in the contract, not the tool"));
+            assert_eq!(got["type"], shape["type"], "{name}.{field}");
+            assert_eq!(got.get("enum"), shape.get("enum"), "{name}.{field} enum");
+        }
+        for field in props.keys() {
+            assert!(
+                want_props.contains_key(field),
+                "{name}: the tool has `{field}`, which the contract lacks"
+            );
+        }
+        assert_eq!(schema["required"], want["required"], "{name} required");
+        // `oneOf` alternatives name fields the tool has.
+        for alt in want
+            .get("oneOf")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            for field in alt.as_array().unwrap() {
+                assert!(
+                    props.contains_key(field.as_str().unwrap()),
+                    "{name}: oneOf `{field}`"
+                );
+            }
+        }
+    }
+}
