@@ -18,7 +18,7 @@ results are reported.
 It needs **Node 20+ with TypeScript** (`node`, and `tsc` or `tsx`, on `PATH`). `bynk test` compiles to
 TypeScript and runs it under Node; without them every agent stops at a green `bynk check` and its
 tests are never run, which looks like a finished run but is not one. `setup-run.sh` refuses to build
-a run directory unless `node` and one of `tsc` or `tsx` are present.
+a run directory unless `node` (major version 20 or later) and one of `tsc` or `tsx` are present.
 
 ## Stored-state baselines
 

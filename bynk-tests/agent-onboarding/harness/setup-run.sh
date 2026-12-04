@@ -25,6 +25,9 @@ start="$here/../tasks/$task/start"
 # its tests never run. Refuse before building anything, so no run directory is left half-made.
 command -v node >/dev/null 2>&1 \
   || { echo "setup-run: node is not on PATH; \`bynk test\` needs Node 20+ (see harness/README.md)" >&2; exit 2; }
+node_major="$(node --version | sed -E 's/^v([0-9]+).*/\1/')"
+[ "${node_major:-0}" -ge 20 ] 2>/dev/null \
+  || { echo "setup-run: node $(node --version) is too old; \`bynk test\` needs Node 20+ (see harness/README.md)" >&2; exit 2; }
 if ! command -v tsc >/dev/null 2>&1 && ! command -v tsx >/dev/null 2>&1; then
   echo "setup-run: neither tsc nor tsx is on PATH; \`bynk test\` needs a TypeScript toolchain (see harness/README.md)" >&2
   exit 2
