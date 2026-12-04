@@ -110,7 +110,7 @@ pub fn write(root: &Path) -> std::io::Result<()> {
 /// of single-field alternatives; MCP's `inputSchema` can only say it in prose).
 fn language_model_tools() -> Value {
     let s = || json!({ "type": "string" });
-    let n = || json!({ "type": "integer" });
+    let n = || json!({ "minimum": 1, "type": "integer" });
     json!({
         "bynk_check": { "properties": { "file": s() }, "required": [] },
         "bynk_describe_symbol": {

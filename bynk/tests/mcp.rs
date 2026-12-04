@@ -748,7 +748,9 @@ fn tool_schemas_match_the_editor_contract() {
                 .get(field)
                 .unwrap_or_else(|| panic!("{name}: `{field}` is in the contract, not the tool"));
             assert_eq!(got["type"], shape["type"], "{name}.{field}");
-            assert_eq!(got.get("enum"), shape.get("enum"), "{name}.{field} enum");
+            for key in ["enum", "default", "minimum", "maximum"] {
+                assert_eq!(got.get(key), shape.get(key), "{name}.{field} {key}");
+            }
         }
         for field in props.keys() {
             assert!(

@@ -170,12 +170,14 @@
     "bynk_describe_symbol": {
       "properties": {
         "column": {
+          "minimum": 1,
           "type": "integer"
         },
         "file": {
           "type": "string"
         },
         "line": {
+          "minimum": 1,
           "type": "integer"
         },
         "name": {
@@ -229,12 +231,14 @@
     "bynk_get_wire_contract": {
       "properties": {
         "column": {
+          "minimum": 1,
           "type": "integer"
         },
         "file": {
           "type": "string"
         },
         "line": {
+          "minimum": 1,
           "type": "integer"
         }
       },
