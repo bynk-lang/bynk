@@ -17,6 +17,26 @@ here broke nothing, or its author did not say so: please
 
 <!-- stamp:breaking-entries -->
 
+## v0.897.0
+
+A record literal (or a spread override) that writes a literal outside a field's inline refinement (`Line { qty: 0 }` for `qty: Int where Positive`) is now refused with `bynk.refine.literal_violates`, where it used to compile; and a record built from a value outside the bound now faults with a `RefinementViolation` at the construction, where it used to be built and rejected only by a wire decode. Use a value inside the bound, or loosen the field's refinement.
+
+## v0.893.0
+
+A handler that emits an `event` whose field is outside the bound the event declares (`qty: Int where Positive` emitted with `0`) now faults with a `RefinementViolation` at the `Events.emit`, where it used to emit and be rejected only by a Workers subscriber's decode; emit a value inside the bound, or loosen the bound.
+
+## v0.890.1
+
+An `event` field whose refinement does not fit its base type (such as `String where Positive` or `Int where MaxLength(2)`), or whose bounds contradict each other, is now refused with `bynk.types.predicate_base_mismatch`, the matching bound diagnostic, or any other diagnostic the same `type` record field would get (such as `bynk.types.field_refinement_not_base`), where it used to compile with the refinement unvalidated; correct or remove the refinement, as for a `type` record field.
+
+## v0.888.0
+
+A subscriber Worker no longer answers `/_bynk/event/<service>` (the route a publisher's old fan-out Durable Object delivered to), so a publisher deployed before durable event delivery (v0.884, which cut publishers over to the subscribers' queues) can no longer deliver to a subscriber deployed by this release; its events to it are dropped until the publisher is redeployed. A project deployed as a whole is unaffected. `bynk deploy --context <subscriber>` refuses while such a publisher is outside the run (`bynk.deploy.event_publisher_pre_cutover`, naming each publisher and the command that deploys it; `--force` deploys anyway), so redeploy each publisher first, or the whole project, then the subscriber.
+
+## v0.887.0
+
+A refinement actor's seam now projects the identity before it evaluates the predicate, so a token that fails both the predicate and the identity's own refinement answers `401` where it answered `403`; a token that fails only one is unchanged. No source change is needed.
+
 ## v0.866.0
 
 An emitting agent's Durable Object gains outbox rows (`o/…` keys, part of its stored data), a Durable Object alarm and an `alarm()` entry, and a subscriber can now see a repeat of an agent's event (its handler still runs once per `eventId`). An emission from a handler that erases the agent (and any outbox rows still pending from earlier handlers, which the erase discards with the alarm that would have retried them), or from a `from websocket` handler of an agent, is still sent at most once (a failed send after the commit is logged, not retried).
