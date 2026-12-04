@@ -55,6 +55,38 @@ pub enum SymbolKindWire {
     EventField,
     /// A position inside a stored or carried value (`field.inner`).
     NestedField,
+    /// #4981: a field of an ordinary record type that locked entries carry, asked by position. The
+    /// answer is in `carriers`, one per entry and position.
+    RecordField,
+}
+
+/// Whether a carrier is an event or an agent class.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum CarrierKindWire {
+    Agent,
+    Event,
+}
+
+/// #4981: one locked entry that carries the record, at one position.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WireCarrier {
+    /// The entry, qualified as the lock keys it (`shop.cart.Cart`).
+    pub entry: String,
+    pub kind: CarrierKindWire,
+    /// The lock path to the field at this position (`items[].name`).
+    pub path: String,
+    /// Whether the lock records the field at exactly this path, as `replaces_unknown` would judge a
+    /// `replaces` on it.
+    pub recorded: bool,
+    /// `false` when no `replaces` could ever be recorded here: the record sits beneath a map's key,
+    /// which the lock does not record.
+    pub replaceable: bool,
+    /// Where the entry stands against the lock (`unchanged`, `changed`, `notLocked`); absent with no
+    /// readable lock.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub standing: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -78,6 +110,16 @@ pub struct WireLockedSymbol {
     pub name: Option<String>,
     /// The names the symbol was renamed from, most recent first. Empty when it never was.
     pub renamed_from: Vec<String>,
+    /// #4981: for a field of a record type (`kind: recordField`), every locked entry that carries
+    /// the record, sorted by entry and then path, so a client can diff it. Empty for any other
+    /// answer. `recorded` is true only when there is a carrier and every carrier records the field.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub carriers: Vec<WireCarrier>,
+    /// #4981: why a record field is not recorded when the lock cannot say: `lockPredatesPaths`, the
+    /// lock records no per-path shapes for a carrier (it was written before they existed), so no
+    /// path can match until a build rewrites it. Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 /// Read and parse the project's `bynk.schema.lock`, read-only: `Absent` for no file, `Unreadable` for
@@ -138,6 +180,37 @@ pub fn lost_value_warning(
     ))
 }
 
+/// #5006: the warning for renaming a field of an ordinary record type that locked entries carry,
+/// when the lock records the field at one or more of them: the stored value does not follow the new
+/// name without `replaces <old>`. `None` when no carrier records it (no locked entry reaches the
+/// record, or the lock records none of its paths), so a record used only outside stored state, or
+/// not yet locked, is not warned about.
+pub fn record_lost_value_warning(
+    registry: Option<&SchemaRegistry>,
+    carriers: &[bynk_ide::boundary_uses::FieldCarrier],
+    (old, new_name): (&str, &str),
+) -> Option<String> {
+    let verdict = judge_carriers(registry, carriers);
+    let recorded: Vec<&WireCarrier> = verdict.carriers.iter().filter(|c| c.recorded).collect();
+    let first = recorded.first()?;
+    // Count distinct entries, not positions: one entry can carry the record at several places.
+    let others = recorded
+        .iter()
+        .map(|c| c.entry.as_str())
+        .filter(|e| *e != first.entry)
+        .collect::<std::collections::BTreeSet<_>>()
+        .len();
+    let more = match others {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    Some(format!(
+        "`{old}` is recorded in bynk.schema.lock inside {}{more}, so write `replaces {old}` on the \
+         field renamed to `{new_name}`, or its stored value is lost on deploy.",
+        first.entry
+    ))
+}
+
 /// The answer for `symbol` against `lock`, and the registry it was read from.
 pub fn answer(lock: LockWire, registry: Option<&SchemaRegistry>, symbol: &str) -> WireLockedSymbol {
     let found = registry.map_or_else(Located::unrecorded, |r| locate(r, symbol));
@@ -147,6 +220,142 @@ pub fn answer(lock: LockWire, registry: Option<&SchemaRegistry>, symbol: &str) -
         kind: found.kind,
         name: found.name,
         renamed_from: found.renamed_from,
+        carriers: Vec::new(),
+        reason: None,
+    }
+}
+
+/// What the lock says of each carrier of a record's field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CarrierVerdict {
+    pub carriers: Vec<WireCarrier>,
+    /// Some carrier's entry is in the lock but records no per-path shapes, so none of its paths
+    /// can match.
+    pub lock_predates_paths: bool,
+    /// The names the lock records the field's path as renamed from, over the recorded carriers.
+    pub renamed_from: Vec<String>,
+}
+
+impl CarrierVerdict {
+    /// There is a carrier and every carrier records the field.
+    pub fn all_recorded(&self) -> bool {
+        !self.carriers.is_empty() && self.carriers.iter().all(|c| c.recorded)
+    }
+
+    /// At least one carrier records the field.
+    pub fn any_recorded(&self) -> bool {
+        self.carriers.iter().any(|c| c.recorded)
+    }
+}
+
+/// The recorded fields of the lock's entry for `carrier`: an event's, or an agent class's current
+/// shape's, as the (name, paths) of each. `None` when the lock has no such entry.
+fn recorded_paths<'r>(
+    registry: &'r SchemaRegistry,
+    carrier: &bynk_ide::boundary_uses::FieldCarrier,
+) -> Option<Vec<(&'r str, &'r [PathShape])>> {
+    let key = carrier.entry();
+    match carrier.kind {
+        bynk_check::schema_registry::ChangeKind::Event => Some(
+            registry
+                .get(&key)?
+                .fields
+                .iter()
+                .map(|f| (f.name.as_str(), f.paths.as_slice()))
+                .collect(),
+        ),
+        bynk_check::schema_registry::ChangeKind::Agent => Some(
+            registry
+                .get_agent(&key)?
+                .current()?
+                .fields
+                .iter()
+                .map(|f| (f.name.as_str(), f.paths.as_slice()))
+                .collect(),
+        ),
+    }
+}
+
+/// #4981: judge each carrier of a record's field against the lock: the field is recorded at a
+/// carrier when the lock's entry records exactly that path under the top-level field it is rooted
+/// at (the lock's own syntax, no name matching). No registry (no lock, or one that did not read)
+/// records nothing.
+pub fn judge_carriers(
+    registry: Option<&SchemaRegistry>,
+    carriers: &[bynk_ide::boundary_uses::FieldCarrier],
+) -> CarrierVerdict {
+    let mut lock_predates_paths = false;
+    let mut renamed_from: Vec<String> = Vec::new();
+    let wire = carriers
+        .iter()
+        .map(|c| {
+            let root = c
+                .path
+                .split(['.', '#', '[', '?', '{', '|'])
+                .next()
+                .unwrap_or("");
+            let fields = registry.and_then(|r| recorded_paths(r, c));
+            let recorded_at = fields.as_ref().and_then(|fields| {
+                fields
+                    .iter()
+                    .find(|(name, _)| *name == root)
+                    .map(|(_, paths)| *paths)
+            });
+            let hit = recorded_at.and_then(|paths| paths.iter().find(|p| p.path == c.path));
+            if recorded_at.is_some_and(<[PathShape]>::is_empty) {
+                lock_predates_paths = true;
+            }
+            let recorded = c.replaceable() && hit.is_some();
+            if let (true, Some(hit)) = (recorded, hit) {
+                for old in hit.renamed_from.iter() {
+                    if !renamed_from.contains(old) {
+                        renamed_from.push(old.clone());
+                    }
+                }
+            }
+            WireCarrier {
+                entry: c.entry(),
+                kind: match c.kind {
+                    bynk_check::schema_registry::ChangeKind::Event => CarrierKindWire::Event,
+                    bynk_check::schema_registry::ChangeKind::Agent => CarrierKindWire::Agent,
+                },
+                path: c.path.clone(),
+                recorded,
+                replaceable: c.replaceable(),
+                standing: c.standing.map(|s| s.name().to_string()),
+            }
+        })
+        .collect();
+    CarrierVerdict {
+        carriers: wire,
+        lock_predates_paths,
+        renamed_from,
+    }
+}
+
+/// #4981: the answer for a field of a record type that `carriers` carry. The caller has found at
+/// least one carrier (a record no locked entry reaches answers nothing).
+pub fn answer_record_field(
+    lock: LockWire,
+    registry: Option<&SchemaRegistry>,
+    field: &str,
+    carriers: &[bynk_ide::boundary_uses::FieldCarrier],
+) -> WireLockedSymbol {
+    let verdict = judge_carriers(registry, carriers);
+    let recorded = lock == LockWire::Read && verdict.all_recorded();
+    WireLockedSymbol {
+        lock,
+        recorded,
+        kind: Some(SymbolKindWire::RecordField),
+        name: recorded.then(|| field.to_string()),
+        renamed_from: if recorded {
+            verdict.renamed_from.clone()
+        } else {
+            Vec::new()
+        },
+        reason: (lock == LockWire::Read && !recorded && verdict.lock_predates_paths)
+            .then(|| "lockPredatesPaths".to_string()),
+        carriers: verdict.carriers,
     }
 }
 
