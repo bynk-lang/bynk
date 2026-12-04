@@ -76,6 +76,28 @@ impl UnparsedAttribution {
         }
     }
 
+    /// From a round's parse results: `errors` is the sink `phase_parse` filled.
+    pub fn of_round(
+        parsed: &[ParsedFile],
+        broken: &BrokenDeclNames,
+        errors: &crate::project_model::ErrorSink,
+        trees: &[(PathBuf, PathBuf)],
+    ) -> Self {
+        Self::new(parsed, broken, &errors.files_with_syntax_errors(), trees)
+    }
+
+    /// Drop the reconcile's `bynk.agent.class_removed` for the classes this attributes to a parse
+    /// failure: they are not known to be removed.
+    pub fn drop_class_removed(&self, errors: &mut Vec<bynk_syntax::error::CompileError>) {
+        errors.retain(|e| {
+            e.category != "bynk.agent.class_removed"
+                || e.message
+                    .split('`')
+                    .nth(1)
+                    .is_none_or(|key| self.hides(key).is_none())
+        });
+    }
+
     /// If the recorded agent class `key` (`unit.Agent`) is accounted for by a parse failure, the
     /// files that could declare it: its unit's files (the declaration recovery skipped) or the
     /// unparsed files whose path could declare the unit. `None` when no parse failure accounts for
