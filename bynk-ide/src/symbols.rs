@@ -3254,7 +3254,7 @@ fn describe_item(item: &CommonsItem, name: &str) -> Option<String> {
 pub(crate) fn describe_actor(a: &ActorDecl) -> String {
     let mut out = String::from("```bynk\n");
     match &a.refinement {
-        // `actor Admin = User where hasClaim("admin")` (ADR 0091).
+        // `actor Admin = User where claims.has("admin")` (ADR 0091).
         Some(r) => out.push_str(&format!(
             "actor {} = {} where {}",
             a.name.name,
@@ -5711,7 +5711,7 @@ mod tests {
             actor User { auth = Bearer(secret = \"AUTH_JWT_SECRET\"), identity = UserId }\n\n\
             actor Public { auth = None }\n\n\
             actor Worker { auth = Internal }\n\n\
-            actor Admin = User where hasClaim(\"admin\")\n";
+            actor Admin = User where claims.has(\"admin\")\n";
 
         let user = describe_symbol(src, "User").expect("hover on `User`");
         assert!(
@@ -5738,7 +5738,7 @@ mod tests {
         // ADR 0091's refinement form renders its base and claim predicate.
         let admin = describe_symbol(src, "Admin").expect("hover on `Admin`");
         assert!(
-            admin.contains("actor Admin = User where hasClaim(\"admin\")"),
+            admin.contains("actor Admin = User where claims.has(\"admin\")"),
             "{admin}"
         );
 

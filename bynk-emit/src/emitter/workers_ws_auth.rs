@@ -128,12 +128,6 @@ fn bearer_stmts(seam: &BearerSeam) -> WsVerified {
             status_object("403"),
         ])))
     };
-    if let Some(pred) = &seam.authorization {
-        stmts.push(if_(
-            super::claim_predicate::claim_predicate_denied(pred),
-            forbidden(),
-        ));
-    }
     if let Some(admission) = &seam.admission {
         stmts.push(if_(
             crate::ts_build::not_expr(super::claim_predicate::admission_call(

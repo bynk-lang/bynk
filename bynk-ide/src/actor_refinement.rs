@@ -228,7 +228,7 @@ mod tests {
     #[test]
     fn other_actors_and_malformed_predicates_are_unchanged() {
         let bearer = describe_symbol(
-            &mail("actor User { auth = Bearer(secret = \"S\") }\n\nactor Admin = User where hasClaim(\"admin\")"),
+            &mail("actor User { auth = Bearer(secret = \"S\") }\n\nactor Admin = User where claims.has(\"admin\")"),
             "Admin",
         )
         .unwrap();

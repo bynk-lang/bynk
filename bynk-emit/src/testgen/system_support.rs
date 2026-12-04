@@ -425,7 +425,7 @@ pub(super) fn emit_system_http_support(
                     secrets.insert(seam.secret.clone());
                     signs_claims = claims.register_bearer(
                         (sname.clone(), method.as_str().to_string(), path.clone()),
-                        seam.authorization.is_some() || seam.admission.is_some(),
+                        seam.admission.is_some(),
                         bynk_check::actors::claims_binder_for(h, &table.actors).is_some(),
                     );
                     let mut claim_entries = Vec::new();

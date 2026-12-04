@@ -94,7 +94,7 @@ export async function verifyBearerJwtHs256(
     }
   }
   // v0.53: surface the full verified claims for refinement-actor authorisation
-  // (`actor Admin = User where hasClaim(...)`). The identity stays `sub`-minted
+  // (`actor Admin = User where claims.has(...)`). The identity stays `sub`-minted
   // and sealed; claims are an authorisation-time input, checked at the boundary.
   return Ok({ sub: payload.sub, claims: payload as Record<string, unknown> });
 }

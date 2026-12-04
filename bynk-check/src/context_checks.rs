@@ -3484,7 +3484,7 @@ fn check_refinement_actor(
         }
         // The envelope-refinement track (S1, S4): an ordinary expression over `identity` and `claims`
         // is an open admission predicate, type-checked by `check_admission_predicates`. A call to a
-        // retired catalogue name (`hasClaim`, `claimEquals`) is `claim_predicate_retired`, with the
+        // retired catalogue name is `claim_predicate_retired`, with the
         // exact fix where there is one; a closed descriptor of another base (`IsContext`, `Dmarc`) is
         // `refinement_predicate_unsupported`. Neither is lowered, so nothing is emitted for it.
         if base_carries_claims {

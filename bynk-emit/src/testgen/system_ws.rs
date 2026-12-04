@@ -143,7 +143,7 @@ pub(super) fn ws_service_drivers(
     // driver does not present yet: both fall through to the driver that fails the case saying so.
     let is_sum = open.by_clause.as_ref().is_some_and(|by| by.is_sum());
     match bynk_check::actors::bearer_seam_for(open, &table.actors)
-        .filter(|seam| seam.authorization.is_none() && !is_sum)
+        .filter(|seam| seam.admission.is_none() && !is_sum)
     {
         Some(seam) => {
             secret = Some(seam.secret.clone());
