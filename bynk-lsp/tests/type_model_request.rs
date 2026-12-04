@@ -92,6 +92,7 @@ agent Cart {
         .find(|ty| ty.id == "shop.orders.Order")
         .expect("Order type");
     assert_eq!(order.kind, "record");
+    assert!(!order.event);
     assert!(
         order
             .fields
@@ -156,6 +157,8 @@ agent Cart {
         .iter()
         .find(|ty| ty.id == "shop.orders.CartChanged")
         .expect("event type");
+    assert_eq!(event.kind, "record");
+    assert!(event.event);
     assert_eq!(event.boundary.locked, Some("event"));
     assert!(event.boundary.wire);
 
@@ -378,6 +381,12 @@ fn the_wire_form_locates_each_declaration_inside_its_own_file() {
     let json = serde_json::to_value(&wire).expect("serialise");
     for ty in json["types"].as_array().expect("types") {
         let id = ty["id"].as_str().expect("id");
+        if id == "shop.orders.CartChanged" {
+            assert_eq!(ty["kind"], "record");
+            assert_eq!(ty["event"], true);
+        } else if id == "shop.orders.Order" {
+            assert!(ty.get("event").is_none());
+        }
         let path = |loc: &str| -> PathBuf {
             let uri = tower_lsp::lsp_types::Url::parse(
                 ty[loc]["uri"].as_str().expect("a location has a uri"),
