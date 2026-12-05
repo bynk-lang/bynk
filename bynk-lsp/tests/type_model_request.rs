@@ -593,6 +593,10 @@ type Order = {
   next: Option[Order],
   tags: Set[Cat.Tag],
   byId: Map[OrderId, Cat.Line],
+  listOfMaps: List[Map[OrderId, Cat.Line]],
+  nestedMap: Map[OrderId, Map[Cat.Tag, Cat.Line]],
+  mapOfLists: Map[OrderId, List[Cat.Line]],
+  listOfOptions: List[Option[Cat.Line]],
   box: Box[Cat.Line],
   boxes: List[Box[Cat.Line]],
   boxOfMany: Box[List[Cat.Line]],
@@ -692,6 +696,34 @@ type EventKind =
         serde_json::json!([
             { "id": "shop.orders.OrderId", "multiplicity": "mapKey" },
             { "id": "shop.catalog.Line", "multiplicity": "mapValue" }
+        ])
+    );
+    assert_eq!(
+        targets_of("listOfMaps"),
+        serde_json::json!([
+            { "id": "shop.orders.OrderId", "multiplicity": "mapKey" },
+            { "id": "shop.catalog.Line", "multiplicity": "mapValue" }
+        ])
+    );
+    assert_eq!(
+        targets_of("nestedMap"),
+        serde_json::json!([
+            { "id": "shop.orders.OrderId", "multiplicity": "mapKey" },
+            { "id": "shop.catalog.Tag", "multiplicity": "mapKey" },
+            { "id": "shop.catalog.Line", "multiplicity": "mapValue" }
+        ])
+    );
+    assert_eq!(
+        targets_of("mapOfLists"),
+        serde_json::json!([
+            { "id": "shop.orders.OrderId", "multiplicity": "mapKey" },
+            { "id": "shop.catalog.Line", "multiplicity": "mapValue" }
+        ])
+    );
+    assert_eq!(
+        targets_of("listOfOptions"),
+        serde_json::json!([
+            { "id": "shop.catalog.Line", "multiplicity": "many" }
         ])
     );
     assert_eq!(

@@ -483,15 +483,37 @@ fn expand_boundary_stack(
     out
 }
 
-/// The boundary types reached from one service handler alone (for tooling provenance, #5041).
-pub fn collect_handler_boundary_types(
-    types: &HashMap<String, Arc<TypeDecl>>,
-    handler: &bynk_syntax::ast::Handler,
-) -> Vec<String> {
-    let recursive = recursive_generic_names(types);
-    let mut stack = Vec::new();
-    collect_handler_roots(handler, &mut stack, types, &recursive);
-    expand_boundary_stack(stack, types, &recursive)
+/// Precomputed per-context state for repeated boundary reachability queries (`bynk/typeModel`
+/// per-handler and per-event provenance, #5041), avoiding recomputing recursive generic names on
+/// every handler or event.
+pub struct BoundaryWalk<'a> {
+    types: &'a HashMap<String, Arc<TypeDecl>>,
+    recursive: std::collections::HashSet<String>,
+}
+
+impl<'a> BoundaryWalk<'a> {
+    pub fn new(types: &'a HashMap<String, Arc<TypeDecl>>) -> Self {
+        Self {
+            types,
+            recursive: recursive_generic_names(types),
+        }
+    }
+
+    /// The boundary types reached from one service handler alone.
+    pub fn handler(&self, handler: &bynk_syntax::ast::Handler) -> Vec<String> {
+        let mut stack = Vec::new();
+        collect_handler_roots(handler, &mut stack, self.types, &self.recursive);
+        expand_boundary_stack(stack, self.types, &self.recursive)
+    }
+
+    /// The boundary types reached from explicit root type references (such as one event).
+    pub fn roots(&self, extra_roots: &[TypeRef]) -> Vec<String> {
+        let mut stack = Vec::new();
+        for r in extra_roots {
+            collect_type_names(r, &mut stack, self.types, &self.recursive);
+        }
+        expand_boundary_stack(stack, self.types, &self.recursive)
+    }
 }
 
 /// Compute the set of type names (transitively reachable) that need

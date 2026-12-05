@@ -361,18 +361,8 @@ fn collect_targets_inner(
             collect_targets_inner(inner, unit, params, type_info, next, arg_of, out);
         }
         TypeRef::Map(k, v, _) => {
-            let k_mult = if matches!(multiplicity, "one" | "option") {
-                "mapKey"
-            } else {
-                multiplicity
-            };
-            let v_mult = if matches!(multiplicity, "one" | "option") {
-                "mapValue"
-            } else {
-                multiplicity
-            };
-            collect_targets_inner(k, unit, params, type_info, k_mult, arg_of, out);
-            collect_targets_inner(v, unit, params, type_info, v_mult, arg_of, out);
+            collect_targets_inner(k, unit, params, type_info, "mapKey", arg_of, out);
+            collect_targets_inner(v, unit, params, type_info, "mapValue", arg_of, out);
         }
         TypeRef::Result(a, b, _) => {
             collect_targets_inner(a, unit, params, type_info, multiplicity, arg_of, out);
@@ -736,6 +726,7 @@ fn wire_root_entries(
     units.sort();
     for unit in units {
         let info = &boundary_info[unit];
+        let walk = bynk_check::wire::BoundaryWalk::new(&info.types);
         let unit_handler_locs = handler_locs.get(unit);
 
         let mut svc_names: Vec<&String> = info.services.keys().collect();
@@ -743,7 +734,7 @@ fn wire_root_entries(
         for svc_name in svc_names {
             let service = &info.services[svc_name];
             for h in &service.handlers {
-                let names = bynk_check::wire::collect_handler_boundary_types(&info.types, h);
+                let names = walk.handler(h);
                 let ids: Vec<String> = names
                     .iter()
                     .filter_map(|name| resolve_project_id(unit, name, type_info))
@@ -774,12 +765,7 @@ fn wire_root_entries(
                     name: event_name.clone(),
                     span: Span::new(0, 0),
                 });
-                let names = bynk_check::wire::collect_boundary_types(
-                    &info.types,
-                    &HashMap::new(),
-                    &HashMap::new(),
-                    &[event_ref],
-                );
+                let names = walk.roots(&[event_ref]);
                 let mut ids: Vec<String> = names
                     .iter()
                     .filter_map(|name| resolve_project_id(unit, name, type_info))
