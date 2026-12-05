@@ -374,25 +374,131 @@ fn parse_clean(text: &str) -> Option<SourceUnit> {
         .flatten()
 }
 
+/// The first non-blank, non-comment line of `text`, where a unit header must sit.
+fn first_header_line(text: &str) -> Option<&str> {
+    let mut in_doc = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if in_doc {
+            if trimmed.starts_with("---") {
+                in_doc = false;
+            }
+            continue;
+        }
+        if trimmed.is_empty() || trimmed.starts_with("//") || trimmed.starts_with("--|") {
+            continue;
+        }
+        if trimmed.starts_with("---") {
+            in_doc = true;
+            continue;
+        }
+        return Some(trimmed);
+    }
+    None
+}
+
+/// The name of the `commons` or `context` declared by `text`, tolerating parse
+/// errors so a file with a syntax error is still located and handed to the
+/// compiler to report its diagnostics (#5058).
+fn declared_unit_name(text: &str) -> Option<String> {
+    if let Ok(tokens) = tokenize(text) {
+        let (unit, _) = parse_unit_with_recovery(&tokens, text);
+        match unit {
+            Some(SourceUnit::Commons(c)) => return Some(c.name.joined()),
+            Some(SourceUnit::Context(c)) => return Some(c.name.joined()),
+            Some(_) => return None,
+            None => {}
+        }
+    }
+    // Fall back to the first non-comment line when lexing or header recovery failed.
+    let line = first_header_line(text)?;
+    let rest = line
+        .strip_prefix("commons ")
+        .or_else(|| line.strip_prefix("context "))?;
+    let end = rest.find(|c: char| c.is_whitespace() || c == '{');
+    let name = &rest[..end.unwrap_or(rest.len())];
+    (!name.is_empty()).then(|| name.to_string())
+}
+
 /// The key, in `sources`, of the file that declares the unit `unit`.
 fn unit_file(sources: &HashMap<PathBuf, String>, unit: &str) -> Option<PathBuf> {
     let mut keys: Vec<&PathBuf> = sources.keys().collect();
     keys.sort();
     keys.into_iter()
-        .find(|key| match parse_clean(&sources[*key]) {
-            Some(SourceUnit::Commons(c)) => c.name.joined() == unit,
-            Some(SourceUnit::Context(c)) => c.name.joined() == unit,
-            _ => false,
-        })
+        .find(|key| declared_unit_name(&sources[*key]).as_deref() == Some(unit))
         .cloned()
+}
+
+/// Lex and parse diagnostics across project files whose header could not be
+/// read, used when no file matches `--unit` so a syntax error in the header is
+/// reported instead of being hidden behind "no `commons` or `context` named …"
+/// without masking a mistyped `--unit` behind an unrelated file's error (#5058).
+fn parse_diagnostics_in_sources(
+    sources: &HashMap<PathBuf, String>,
+    left_out: &HashMap<PathBuf, String>,
+    display_root: &Path,
+) -> Vec<EvalDiagnostic> {
+    let mut keys: Vec<&PathBuf> = sources.keys().collect();
+    keys.sort();
+    let mut errors = Vec::new();
+    let mut snapshots = Vec::new();
+    for key in keys {
+        if left_out.contains_key(key) {
+            continue;
+        }
+        let text = &sources[key];
+        // A file whose header clearly names another unit cannot be the missing
+        // `--unit`; skip it so a mistyped `--unit` still reports missing unit.
+        if declared_unit_name(text).is_some() {
+            continue;
+        }
+        match tokenize(text) {
+            Err(err) => {
+                snapshots.push((key.clone(), text.clone()));
+                errors.push(bynk_project::AttributedError::new(Some(key.clone()), err));
+            }
+            Ok(tokens) => {
+                let (_, parse_errors) = parse_unit_with_recovery(&tokens, text);
+                let mut added = false;
+                for err in parse_errors {
+                    if bynk_syntax::Severity::for_error(&err) == bynk_syntax::Severity::Error {
+                        errors.push(bynk_project::AttributedError::new(Some(key.clone()), err));
+                        added = true;
+                    }
+                }
+                if added {
+                    snapshots.push((key.clone(), text.clone()));
+                }
+            }
+        }
+    }
+    if errors.is_empty() {
+        return Vec::new();
+    }
+    let failure = crate::project::ProjectFailure {
+        errors,
+        snapshots,
+        display_root: display_root.to_path_buf(),
+    };
+    let no_snippet = Placement {
+        file: PathBuf::new(),
+        line_offset: 0,
+        lines: 0,
+        prefix: 0,
+    };
+    crate::project_failure_short_lines(&failure)
+        .iter()
+        .filter_map(|line| parse_diagnostic(line, &no_snippet))
+        .collect()
 }
 
 /// What stands in for a suite file left out of the build: a suite of one case
 /// that is never selected. (A suite with no case emits a module that does not
-/// type-check.)
-fn left_out(target: &str) -> String {
+/// type-check.) Each file gets a distinct `index` so two test files targeting
+/// the same unit do not collide on `bynk.suite.duplicate_case_name` (#5056).
+fn left_out(target: &str, index: usize) -> String {
     format!(
-        "// left out of this `bynk eval` build\nsuite {target} {{ case \"left out\" {{ expect 1 == 1 }} }}\n"
+        "// left out of this `bynk eval` build\nsuite {target} {{ case \"left out {index}\" {{ expect 1 == 1 }} }}\n"
     )
 }
 
@@ -403,8 +509,11 @@ fn left_out_suites(
     sources: &HashMap<PathBuf, String>,
     keep: &[String],
 ) -> HashMap<PathBuf, String> {
+    let mut keys: Vec<&PathBuf> = sources.keys().collect();
+    keys.sort();
     let mut out = HashMap::new();
-    for (key, text) in sources {
+    for (index, key) in keys.into_iter().enumerate() {
+        let text = &sources[key];
         let target = match parse_clean(text) {
             Some(SourceUnit::Suite(suite)) => Some(suite.target.joined()),
             Some(_) => None,
@@ -417,7 +526,7 @@ fn left_out_suites(
             }),
         };
         if let Some(target) = target.filter(|t| !keep.contains(t)) {
-            out.insert(key.clone(), left_out(&target));
+            out.insert(key.clone(), left_out(&target, index));
         }
     }
     out
@@ -605,7 +714,12 @@ fn evaluate_with(request: &EvalRequest, expectations: &mut Vec<EvalExpectation>)
     let mut sources = options.sources.clone().unwrap_or_default();
     sources.retain(|k, _| !buffers.contains_key(&k.canonicalize().unwrap_or_else(|_| k.clone())));
     sources.extend(buffers.clone());
+    let left_out = left_out_suites(&sources, &request.suites);
     let Some(key) = unit_file(&sources, &request.unit) else {
+        let diagnostics = parse_diagnostics_in_sources(&sources, &left_out, &input);
+        if !diagnostics.is_empty() {
+            return EvalOutcome::Diagnostics(diagnostics);
+        }
         return EvalOutcome::Error(format!(
             "no `commons` or `context` named `{}` in the project",
             request.unit
@@ -630,7 +744,7 @@ fn evaluate_with(request: &EvalRequest, expectations: &mut Vec<EvalExpectation>)
         _ => synthetic,
     };
     let mut overlay = buffers;
-    overlay.extend(left_out_suites(&sources, &request.suites));
+    overlay.extend(left_out);
     // Only the unit's own suite can host the snippet: it is the one whose
     // `stub`s and `fn`s apply to a case of that unit.
     if let Some(other) = request.suites.iter().find(|s| **s != request.unit) {
@@ -719,6 +833,25 @@ fn expectation(e: &Value, at: &Placement) -> Option<EvalExpectation> {
     })
 }
 
+/// Format raw `tsc` output into the concise lines attached to a
+/// `bynk.codegen.tsc_failed` diagnostic (#5057).
+fn tsc_detail(stderr: &str) -> String {
+    let parsed = crate::tsc_report::parse_tsc_output(stderr);
+    if parsed.is_empty() {
+        return stderr.trim().to_string();
+    }
+    parsed
+        .iter()
+        .map(|t| {
+            format!(
+                "tsc: {} at {}({},{}): {}",
+                t.code, t.file, t.line, t.col, t.message
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// What the `bynk test --format json` document `text` says about the snippet.
 fn interpret(
     code: ExitCode,
@@ -746,12 +879,23 @@ fn interpret(
     let message = doc["error"]["message"].as_str().map(str::to_string);
     match doc["error"]["kind"].as_str() {
         Some("compile") => {
-            return EvalOutcome::Diagnostics(
-                lines("diagnostics")
-                    .iter()
-                    .filter_map(|l| parse_diagnostic(l, at))
-                    .collect(),
-            );
+            let tsc = doc["error"]["stderr"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(tsc_detail);
+            let mut diagnostics: Vec<EvalDiagnostic> = lines("diagnostics")
+                .iter()
+                .filter_map(|l| parse_diagnostic(l, at))
+                .collect();
+            if let Some(detail) = tsc
+                && let Some(d) = diagnostics
+                    .iter_mut()
+                    .find(|d| d.code == crate::tsc_report::CODE)
+            {
+                d.message = format!("{}\n{detail}", d.message);
+            }
+            return EvalOutcome::Diagnostics(diagnostics);
         }
         Some("timeout") => {
             return EvalOutcome::TimedOut(message.unwrap_or_else(|| "timed out".to_string()));
@@ -1884,5 +2028,235 @@ fn sum(a: Option[Int], b: Option[Int], c: Option[Int]) -> Int {
         let root = project_with("lint", unit);
         let (v, _) = value(eval(&root, "sum(Some(1), Some(2), Some(3))"));
         assert_eq!(v, serde_json::json!(6));
+    }
+
+    /// #5056: two test files targeting the same unit must get distinct left-out
+    /// case names so `bynk eval` does not report `bynk.suite.duplicate_case_name`.
+    #[test]
+    fn two_test_files_targeting_the_same_unit_do_not_collide() {
+        let root = project("two_suites");
+        std::fs::create_dir_all(root.join("tests")).unwrap();
+        std::fs::write(
+            root.join("tests/x.bynk"),
+            "suite demo {\n  case \"one\" {\n    expect double(1) == 2\n  }\n}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("tests/y.bynk"),
+            "suite demo {\n  case \"two\" {\n    expect double(2) == 4\n  }\n}\n",
+        )
+        .unwrap();
+        let (v, ty) = value(eval(&root, "1 + 1"));
+        assert_eq!(v, serde_json::json!(2));
+        assert_eq!(ty, "Int");
+    }
+
+    /// #5057: an `HttpResult` with a typed payload (`Int`, `List[Int]`, a record,
+    /// or a payload-less variant of `HttpResult[Int]`) type-checks and prints.
+    #[test]
+    fn eval_reports_http_result_with_non_string_payloads() {
+        let unit = "\
+context demo
+
+type Item = { count: Int }
+
+fn one() -> Int { 1 }
+";
+        let root = project_with("http_result_payloads", unit);
+
+        let (v, ty) = value(eval(&root, "let r: HttpResult[Int] = Ok(1)\nr"));
+        assert_eq!(ty, "HttpResult[Int]");
+        assert_eq!(
+            v,
+            serde_json::json!({"variant": "Ok", "status": 200, "payload": 1})
+        );
+
+        let (v, ty) = value(eval(
+            &root,
+            "let r: HttpResult[List[Int]] = Created([1, 2])\nr",
+        ));
+        assert_eq!(ty, "HttpResult[List[Int]]");
+        assert_eq!(
+            v,
+            serde_json::json!({"variant": "Created", "status": 201, "payload": [1, 2]})
+        );
+
+        let (v, ty) = value(eval(
+            &root,
+            "let r: HttpResult[Item] = Ok(Item { count: 7 })\nr",
+        ));
+        assert_eq!(ty, "HttpResult[Item]");
+        assert_eq!(
+            v,
+            serde_json::json!({"variant": "Ok", "status": 200, "payload": {"count": 7}})
+        );
+
+        let (v, ty) = value(eval(&root, "let r: HttpResult[Int] = NotFound\nr"));
+        assert_eq!(ty, "HttpResult[Int]");
+        assert_eq!(v, serde_json::json!({"variant": "NotFound", "status": 404}));
+    }
+
+    /// #5057: at `--tier system`, `__bynkEvalOutcome<T>` infers a non-string
+    /// payload type (`Int`) on `HttpOutcome[Int]` for both `Handled` and `Rejected`.
+    #[test]
+    fn eval_system_tier_reports_http_outcome_with_int_payload() {
+        let unit = "\
+context demo
+
+actor Visitor { auth = None }
+
+type Count = Int where InRange(1, 10)
+
+type Body = { n: Count }
+
+service api from http {
+  on POST(\"/double\") (body: Body) -> Effect[HttpResult[Int]] by Visitor {
+    Effect.pure(Ok(body.n * 2))
+  }
+}
+";
+        let root = project_with("http_outcome_int", unit);
+
+        let handled = system_report(
+            &root,
+            "let r <- api.POST(\"/double\", Wire(\"{\\\"n\\\":4}\")) by Visitor\nr",
+            &[],
+        );
+        assert_eq!(handled["type"], "HttpOutcome[Int]", "{handled}");
+        assert_eq!(
+            handled["value"],
+            serde_json::json!({"variant": "Ok", "status": 200, "payload": 8}),
+            "{handled}"
+        );
+
+        let rejected = system_report(
+            &root,
+            "let r <- api.POST(\"/double\", Wire(\"{\\\"n\\\":99}\")) by Visitor\nr",
+            &[],
+        );
+        assert_eq!(rejected["type"], "HttpOutcome[Int]", "{rejected}");
+        assert_eq!(rejected["value"]["variant"], "Rejected", "{rejected}");
+        assert_eq!(rejected["value"]["status"], 400, "{rejected}");
+    }
+
+    /// #5057: a `bynk.codegen.tsc_failed` diagnostic from `bynk eval` carries
+    /// the underlying `tsc` error message once (on the first `tsc_failed` entry).
+    #[test]
+    fn tsc_failed_diagnostic_carries_tsc_message() {
+        let placement = Placement {
+            file: PathBuf::from("/p/src/demo.eval.bynk"),
+            line_offset: 0,
+            lines: 2,
+            prefix: 0,
+        };
+        let doc = serde_json::json!({
+            "error": {
+                "kind": "compile",
+                "diagnostics": [
+                    "/p/src/demo.eval.bynk:1:1: error[bynk.codegen.tsc_failed]: the generated TypeScript for this code does not type-check",
+                    "/p/src/demo.eval.bynk:2:1: error[bynk.codegen.tsc_failed]: the generated TypeScript for this code does not type-check"
+                ],
+                "stderr": "out/tests/demo.test.ts(223,17): error TS2345: Argument of type 'unknown' is not assignable to parameter of type 'number'.\n"
+            }
+        });
+        let mut expectations = Vec::new();
+        match interpret(
+            ExitCode::FAILURE,
+            &doc.to_string(),
+            &placement,
+            &mut expectations,
+        ) {
+            EvalOutcome::Diagnostics(diags) => {
+                assert_eq!(diags.len(), 2, "{diags:?}");
+                assert_eq!(diags[0].code, crate::tsc_report::CODE);
+                assert!(
+                    diags[0].message.contains("TS2345")
+                        && diags[0]
+                            .message
+                            .contains("Argument of type 'unknown' is not assignable"),
+                    "{}",
+                    diags[0].message
+                );
+                assert!(
+                    !diags[1].message.contains("TS2345"),
+                    "second diagnostic should not repeat the tsc block: {}",
+                    diags[1].message
+                );
+            }
+            other => panic!("expected diagnostics, got {other:?}"),
+        }
+    }
+
+    /// #5058: when a unit file has a parse error (recoverable or unrecoverable),
+    /// `bynk eval` reports the parse diagnostics instead of "no `commons` or
+    /// `context` named …".
+    #[test]
+    fn parse_errors_in_project_are_reported_not_hidden_as_missing_unit() {
+        // Recoverable parse error (`variant_name_case`) in the target unit.
+        let unit = "\
+context demo
+
+type S = enum { open, cancelled }
+";
+        let root = project_with("parse_err_recoverable", unit);
+        match eval(&root, "1") {
+            EvalOutcome::Diagnostics(diags) => {
+                assert!(
+                    diags
+                        .iter()
+                        .any(|d| d.code == "bynk.parse.variant_name_case"),
+                    "{diags:?}"
+                );
+            }
+            other => panic!("expected parse diagnostics, got {other:?}"),
+        }
+
+        // Unrecoverable header typo so no unit header parses cleanly.
+        let root_header = project_with("parse_err_header", "contxt demo\nfn one() -> Int { 1 }\n");
+        match eval(&root_header, "1") {
+            EvalOutcome::Diagnostics(diags) => {
+                assert!(!diags.is_empty(), "{diags:?}");
+                assert!(
+                    diags
+                        .iter()
+                        .all(|d| d.file.as_deref().is_some_and(|f| f.ends_with("demo.bynk"))),
+                    "{diags:?}"
+                );
+            }
+            other => panic!("expected parse diagnostics, got {other:?}"),
+        }
+
+        // Lex error inside the target unit.
+        let root_lex = project_with(
+            "parse_err_lex",
+            "context demo\nfn bad() -> String { \"unterminated }\n",
+        );
+        match eval(&root_lex, "1") {
+            EvalOutcome::Diagnostics(diags) => {
+                assert!(!diags.is_empty(), "{diags:?}");
+            }
+            other => panic!("expected lex diagnostics, got {other:?}"),
+        }
+
+        // Mistyped `--unit` still reports missing unit even if another unit has a parse error.
+        let root_mistyped = project("parse_err_mistyped_unit");
+        std::fs::write(
+            root_mistyped.join("src/billing.bynk"),
+            "context billing\n\ntype S = enum { open, closed }\n",
+        )
+        .unwrap();
+        let req = EvalRequest {
+            unit: "dmeo".to_string(),
+            ..request(&root_mistyped, "1", &[])
+        };
+        match evaluate(&req) {
+            EvalOutcome::Error(msg) => {
+                assert!(
+                    msg.contains("no `commons` or `context` named `dmeo`"),
+                    "{msg}"
+                );
+            }
+            other => panic!("expected missing-unit error for mistyped --unit, got {other:?}"),
+        }
     }
 }

@@ -8,10 +8,10 @@
 //
 // A `value` is the handler's payload, in the wire shape its type has (`payload`). A raw body is its
 // text, or its bytes in base64 when they are not UTF-8. A stream is never drained.
-function __bynkEvalResult(
-  r: { tag: string; [field: string]: unknown },
+function __bynkEvalResult<T = unknown>(
+  r: { readonly tag: string; readonly value?: T; readonly [field: string]: unknown },
   table: Record<string, [number, string[]]>,
-  payload?: (value: unknown) => unknown,
+  payload?: (value: T) => unknown,
 ): unknown {
   const out: Record<string, unknown> = { variant: r.tag };
   const [status, fields] = table[r.tag] ?? [0, Object.keys(r).filter((k) => k !== "tag")];
@@ -19,7 +19,7 @@ function __bynkEvalResult(
   for (const field of fields) {
     const v = r[field];
     if (field === "value") {
-      out.payload = payload === undefined ? v : payload(v);
+      out.payload = payload === undefined ? v : payload(v as T);
     } else if (field === "body") {
       if (v instanceof Uint8Array) {
         try {
@@ -46,11 +46,19 @@ function __bynkEvalResult(
 // #3798: the outcome of a `system`-tier address (`HttpOutcome`): what the handler answered, shaped as
 // above, or the router's refusal before it ran, `{ variant: "Rejected", status, rejection, detail }`.
 // `statuses` holds the status each kind of refusal is answered with (`400` for a refinement violation).
-function __bynkEvalOutcome(
-  o: { tag: string; value: { tag: string; detail?: string; [field: string]: unknown } },
+function __bynkEvalOutcome<T = unknown>(
+  o:
+    | {
+        readonly tag: "Handled";
+        readonly value: { readonly tag: string; readonly value?: T; readonly [field: string]: unknown };
+      }
+    | {
+        readonly tag: "Rejected";
+        readonly value: { readonly tag: string; readonly detail?: string; readonly [field: string]: unknown };
+      },
   table: Record<string, [number, string[]]>,
   statuses: Record<string, number>,
-  payload?: (value: unknown) => unknown,
+  payload?: (value: T) => unknown,
 ): unknown {
   if (o.tag === "Handled") return __bynkEvalResult(o.value, table, payload);
   const out: Record<string, unknown> = { variant: "Rejected" };
