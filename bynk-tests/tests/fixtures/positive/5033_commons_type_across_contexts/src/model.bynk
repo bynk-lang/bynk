@@ -1,0 +1,5 @@
+commons model
+
+type PollId = String where MinLength(1) && MaxLength(64)
+
+type Tally = { poll: PollId, votes: Int }

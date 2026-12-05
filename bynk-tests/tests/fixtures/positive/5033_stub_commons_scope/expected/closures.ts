@@ -8,13 +8,13 @@ import { PollError as __CommonsPollError, PollId as __CommonsPollId, PollStatus 
 
 import * as polls from "./polls.js";
 
-export type PollError = __CommonsPollError & { readonly __ctxBrand?: "closures" };
-export type PollId = __CommonsPollId & { readonly __ctxBrand?: "closures" };
+export type PollError = __CommonsPollError;
+export type PollId = __CommonsPollId;
 export const PollId = {
   __bynkCheck(value: string): Result<PollId, ValidationError> { return __CommonsPollId.__bynkCheck(value); },
   of(value: string): Result<PollId, ValidationError> { return __CommonsPollId.of(value); },
 };
-export type PollStatus = __CommonsPollStatus & { readonly __ctxBrand?: "closures" };
+export type PollStatus = __CommonsPollStatus;
 
 export interface Receipt {
   readonly status: PollStatus;

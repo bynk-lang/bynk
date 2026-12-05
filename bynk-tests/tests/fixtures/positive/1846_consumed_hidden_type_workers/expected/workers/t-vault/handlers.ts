@@ -8,12 +8,12 @@ import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary
 import { CurrencyCode as __CommonsCurrencyCode, Money as __CommonsMoney } from "../../t/money.js";
 import { __serialise_CurrencyCode, __deserialise_CurrencyCode, __serialise_Money, __deserialise_Money } from "../../t/money.js";
 
-export type CurrencyCode = __CommonsCurrencyCode & { readonly __ctxBrand?: "t.vault" };
+export type CurrencyCode = __CommonsCurrencyCode;
 export const CurrencyCode = {
   __bynkCheck(value: string): Result<CurrencyCode, ValidationError> { return __CommonsCurrencyCode.__bynkCheck(value); },
   of(value: string): Result<CurrencyCode, ValidationError> { return __CommonsCurrencyCode.of(value); },
 };
-export type Money = __CommonsMoney & { readonly __ctxBrand?: "t.vault" };
+export type Money = __CommonsMoney;
 
 export type Code = number & { readonly __brand: "t.vault.Code" };
 

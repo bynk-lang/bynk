@@ -4,8 +4,8 @@
 import { Amount as __CommonsAmount, Box as __CommonsBox, wrap } from "../../lib/money.js";
 import { __serialise_Amount, __deserialise_Amount, __serialise_Box, __deserialise_Box } from "../../lib/money.js";
 
-export type Amount = __CommonsAmount & { readonly __ctxBrand?: "shop.quotes" };
-export type Box = __CommonsBox & { readonly __ctxBrand?: "shop.quotes" };
+export type Amount = __CommonsAmount;
+export type Box = __CommonsBox;
 
 export const quote = {
   async call(deps: {}): globalThis.Promise<Box> {

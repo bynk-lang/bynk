@@ -10,12 +10,12 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent } from "../
 
 import { CustomerId as __CommonsCustomerId, OrderId as __CommonsOrderId } from "./identifiers.js";
 
-export type CustomerId = __CommonsCustomerId & { readonly __ctxBrand?: "commerce.orders" };
+export type CustomerId = __CommonsCustomerId;
 export const CustomerId = {
   __bynkCheck(value: string): Result<CustomerId, ValidationError> { return __CommonsCustomerId.__bynkCheck(value); },
   of(value: string): Result<CustomerId, ValidationError> { return __CommonsCustomerId.of(value); },
 };
-export type OrderId = __CommonsOrderId & { readonly __ctxBrand?: "commerce.orders" };
+export type OrderId = __CommonsOrderId;
 export const OrderId = {
   __bynkCheck(value: string): Result<OrderId, ValidationError> { return __CommonsOrderId.__bynkCheck(value); },
   of(value: string): Result<OrderId, ValidationError> { return __CommonsOrderId.of(value); },

@@ -6,7 +6,7 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 
 import { Repo as __CommonsRepo } from "./core/repo.js";
 
-export type Repo = __CommonsRepo & { readonly __ctxBrand?: "t.vault" };
+export type Repo = __CommonsRepo;
 export const Repo = {
   __bynkCheck(value: string): Result<Repo, ValidationError> { return __CommonsRepo.__bynkCheck(value); },
   of(value: string): Result<Repo, ValidationError> { return __CommonsRepo.of(value); },

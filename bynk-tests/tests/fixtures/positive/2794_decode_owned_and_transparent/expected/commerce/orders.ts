@@ -9,7 +9,7 @@ import { Money as __CommonsMoney } from "./money.js";
 
 import * as commerce_payment from "./payment.js";
 
-export type Money = __CommonsMoney & { readonly __ctxBrand?: "commerce.orders" };
+export type Money = __CommonsMoney;
 
 export const placeOrder = {
   async call(total: Money, raw: string, deps: { surface: { payment: globalThis.ReturnType<typeof commerce_payment.__makeSurface> } }): globalThis.Promise<Result<number, number>> {

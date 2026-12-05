@@ -7,8 +7,8 @@ import { type __JsonValue, type __BoundaryError, type __ServiceBinding, __callSe
 import { Line as __CommonsLine, Page as __CommonsPage } from "../../cs/values.js";
 import { __serialise_Line, __deserialise_Line, __serialise_Qty, __deserialise_Qty } from "../../cs/values.js";
 
-export type Line = __CommonsLine & { readonly __ctxBrand?: "cs.client" };
-export type Page<T> = __CommonsPage<T> & { readonly __ctxBrand?: "cs.client" };
+export type Line = __CommonsLine;
+export type Page<T> = __CommonsPage<T>;
 
 export const go = {
   async call(l: Line, ls: readonly Line[], deps: { env: { CS_STORE: __ServiceBinding } }): globalThis.Promise<number> {

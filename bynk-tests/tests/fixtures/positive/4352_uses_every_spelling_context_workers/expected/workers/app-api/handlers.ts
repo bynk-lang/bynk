@@ -10,13 +10,13 @@ import * as __use_lib_y from "../../lib/y.js";
 export { __use_lib_y };
 import { __serialise_Point, __deserialise_Point, __serialise_Status, __deserialise_Status, __serialise_Point as __serialise_lib_y_Point, __deserialise_Point as __deserialise_lib_y_Point, __serialise_Status as __serialise_lib_y_Status, __deserialise_Status as __deserialise_lib_y_Status } from "../../lib/y.js";
 
-export type Level = __CommonsLevel & { readonly __ctxBrand?: "app.api" };
+export type Level = __CommonsLevel;
 export const Level = {
   __bynkCheck(value: number): Result<Level, ValidationError> { return __CommonsLevel.__bynkCheck(value); },
   of(value: number): Result<Level, ValidationError> { return __CommonsLevel.of(value); },
 };
-export type Point = __CommonsPoint & { readonly __ctxBrand?: "app.api" };
-export type Status = __CommonsStatus & { readonly __ctxBrand?: "app.api" };
+export type Point = __CommonsPoint;
+export type Status = __CommonsStatus;
 
 export interface Holder {
   readonly a: Status;

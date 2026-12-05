@@ -11,12 +11,12 @@ import { CurrencyCode as __CommonsCurrencyCode, Money as __CommonsMoney } from "
 import type * as commerce_payment from "../commerce-payment/handlers.js";
 import { __serialise_CurrencyCode, __deserialise_CurrencyCode, __serialise_Money, __deserialise_Money } from "../../commerce/money.js";
 
-export type CurrencyCode = __CommonsCurrencyCode & { readonly __ctxBrand?: "commerce.orders" };
+export type CurrencyCode = __CommonsCurrencyCode;
 export const CurrencyCode = {
   __bynkCheck(value: string): Result<CurrencyCode, ValidationError> { return __CommonsCurrencyCode.__bynkCheck(value); },
   of(value: string): Result<CurrencyCode, ValidationError> { return __CommonsCurrencyCode.of(value); },
 };
-export type Money = __CommonsMoney & { readonly __ctxBrand?: "commerce.orders" };
+export type Money = __CommonsMoney;
 
 /**
  * Orders context with both an internal `on call` service and an external

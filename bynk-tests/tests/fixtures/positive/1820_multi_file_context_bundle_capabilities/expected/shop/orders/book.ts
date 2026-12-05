@@ -11,7 +11,7 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent } from "../
 import type { Stamp } from "./stamp.js";
 import { Money as __CommonsMoney } from "../values.js";
 
-export type Money = __CommonsMoney & { readonly __ctxBrand?: "shop.orders" };
+export type Money = __CommonsMoney;
 export const Money = {
   __bynkCheck(value: number): Result<Money, ValidationError> { return __CommonsMoney.__bynkCheck(value); },
   of(value: number): Result<Money, ValidationError> { return __CommonsMoney.of(value); },

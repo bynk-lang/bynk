@@ -8,7 +8,7 @@ import { Digest as __CommonsDigest } from "./report.js";
 
 import * as bynk_crypto from "./bynk/crypto.js";
 
-export type Digest = __CommonsDigest & { readonly __ctxBrand?: "app" };
+export type Digest = __CommonsDigest;
 
 export function empty(): Digest {
   return { total: 0 };

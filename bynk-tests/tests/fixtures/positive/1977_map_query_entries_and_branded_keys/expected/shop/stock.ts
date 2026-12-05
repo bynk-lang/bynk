@@ -12,12 +12,12 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent } from "../
 
 import { Acct as __CommonsAcct, Sku as __CommonsSku, sku } from "./values.js";
 
-export type Acct = __CommonsAcct & { readonly __ctxBrand?: "shop.stock" };
+export type Acct = __CommonsAcct;
 export const Acct = {
   __bynkCheck(value: number): Result<Acct, ValidationError> { return __CommonsAcct.__bynkCheck(value); },
   of(value: number): Result<Acct, ValidationError> { return __CommonsAcct.of(value); },
 };
-export type Sku = __CommonsSku & { readonly __ctxBrand?: "shop.stock" };
+export type Sku = __CommonsSku;
 export const Sku = {
   __bynkCheck(value: string): Result<Sku, ValidationError> { return __CommonsSku.__bynkCheck(value); },
   of(value: string): Result<Sku, ValidationError> { return __CommonsSku.of(value); },

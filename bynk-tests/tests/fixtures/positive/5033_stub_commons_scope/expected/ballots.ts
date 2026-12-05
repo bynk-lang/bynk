@@ -8,8 +8,8 @@ import { PollError as __CommonsPollError, PollId as __CommonsPollId } from "./mo
 
 import * as polls from "./polls.js";
 
-export type PollError = __CommonsPollError & { readonly __ctxBrand?: "ballots" };
-export type PollId = __CommonsPollId & { readonly __ctxBrand?: "ballots" };
+export type PollError = __CommonsPollError;
+export type PollId = __CommonsPollId;
 export const PollId = {
   __bynkCheck(value: string): Result<PollId, ValidationError> { return __CommonsPollId.__bynkCheck(value); },
   of(value: string): Result<PollId, ValidationError> { return __CommonsPollId.of(value); },

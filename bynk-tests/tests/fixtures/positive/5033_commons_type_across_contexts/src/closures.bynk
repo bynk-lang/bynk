@@ -1,0 +1,23 @@
+context closures
+
+uses model
+consumes polls
+consumes bynk { Events }
+
+agent ClosedPoll {
+	key pollId: PollId
+
+	store last: Cell[Int] = 0
+
+	on call note(tally: Tally) -> Effect[()] {
+		last := tally.votes
+	}
+}
+
+// The event's `pollId` and `tally` are `polls`' values of commons types; `closures` uses them as
+// its own: an agent key and a call argument.
+service OnPollClosed from Events(PollClosed) {
+	on event(e: PollClosed) -> Effect[()] {
+		let _ <- ClosedPoll(e.pollId).note(e.tally)
+	}
+}

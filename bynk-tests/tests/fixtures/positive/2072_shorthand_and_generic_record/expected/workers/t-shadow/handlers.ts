@@ -9,7 +9,7 @@ import { Page as __CommonsPage } from "../../t/pages.js";
 
 import type * as t_pay from "../t-pay/handlers.js";
 
-export type Page<T> = __CommonsPage<T> & { readonly __ctxBrand?: "t.shadow" };
+export type Page<T> = __CommonsPage<T>;
 
 export type Cents = number & { readonly __brand: "t.shadow.Cents" };
 

@@ -10,7 +10,7 @@ import { Line as __CommonsLine } from "../../ev/values.js";
 import type * as ev_emitter from "../ev-emitter/handlers.js";
 import { __serialise_Line, __deserialise_Line, __serialise_Qty, __deserialise_Qty, __serialise_Tag, __deserialise_Tag } from "../../ev/values.js";
 
-export type Line = __CommonsLine & { readonly __ctxBrand?: "ev.auditor" };
+export type Line = __CommonsLine;
 
 export { type Pinged };
 

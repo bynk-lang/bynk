@@ -11,12 +11,12 @@ import { Amount as __CommonsAmount, Money as __CommonsMoney } from "../../commer
 import type * as commerce_payment from "../commerce-payment/handlers.js";
 import { __serialise_Amount, __deserialise_Amount, __serialise_Money, __deserialise_Money } from "../../commerce/money.js";
 
-export type Amount = __CommonsAmount & { readonly __ctxBrand?: "commerce.orders" };
+export type Amount = __CommonsAmount;
 export const Amount = {
   __bynkCheck(value: { readonly coefficient: bigint; readonly scale: number }): Result<Amount, ValidationError> { return __CommonsAmount.__bynkCheck(value); },
   of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Amount, ValidationError> { return __CommonsAmount.of(value); },
 };
-export type Money = __CommonsMoney & { readonly __ctxBrand?: "commerce.orders" };
+export type Money = __CommonsMoney;
 
 export const placeOrder = {
   async call(total: Money, deps: { env: { COMMERCE_PAYMENT: __ServiceBinding } }): globalThis.Promise<Result<{ readonly coefficient: bigint; readonly scale: number }, number>> {

@@ -8,7 +8,7 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 
 import { UserId as __CommonsUserId } from "../../shared/ids.js";
 
-export type UserId = __CommonsUserId & { readonly __ctxBrand?: "who" };
+export type UserId = __CommonsUserId;
 export const UserId = {
   __bynkCheck(value: string): Result<UserId, ValidationError> { return __CommonsUserId.__bynkCheck(value); },
   of(value: string): Result<UserId, ValidationError> { return __CommonsUserId.of(value); },

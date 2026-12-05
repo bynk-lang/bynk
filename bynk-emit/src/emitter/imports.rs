@@ -22,14 +22,12 @@ use bynk_syntax::ast::{BaseType, CommonsItem, TypeBody, TypeDecl};
 
 /// For each type imported via `uses` that's referenced in this file, emit:
 /// 1. (Done in imports) an aliased import: `import { Money as __CommonsMoney } from ...`
-/// 2. A rebranded type alias: `export type Money = __CommonsMoney & { readonly __ctxBrand?: "..." }`
+/// 2. A per-context type alias: `export type Money = __CommonsMoney`
 ///
-/// The brand makes two contexts that both `uses` the same commons see distinct
-/// nominal `Money` types in their TypeScript output (v0.4 §3.4 / §6.2). It is
-/// optional (#1704), so an unbranded commons value (a record literal, a nested
-/// field of another rebranded record, a commons fn's result) is accepted where
-/// the context's type is expected, while a value carrying another context's
-/// brand is still rejected.
+/// #5033: the alias carries no brand, so every context's `Money` is the one commons type, as it is to
+/// the checker. (It carried an optional `__ctxBrand` naming the context until #5033, so two contexts
+/// that both `uses` a commons saw nominally distinct `Money` types in TypeScript, v0.4 §6.2.) The
+/// alias is still emitted per context: the module exports the name, with the value-side forwarders.
 /// #1478: real-node-internally already — returns its real declarations
 /// (a rebrand type alias, and — for a refined/opaque base — a forwarding
 /// const, per name) instead of writing into `out: &mut String`.
@@ -106,9 +104,9 @@ pub(super) fn emit_context_rebrands(
     commons: &TypedCommons,
     ctx: &EmitProjectCtx,
 ) -> Vec<bynk_ts::TsStmt> {
-    let Some(owning) = &ctx.owning_context else {
+    if ctx.owning_context.is_none() {
         return Vec::new();
-    };
+    }
     // Collect names imported via `uses` (kind == Commons in imported_from_kind).
     // R4.10/R8.2: reads `bynk_check::resolver::compute_is_uses_commons_type`, the same
     // predicate `prepare_unit_check_ctx` (`check_pipeline.rs`) computes its own
@@ -148,28 +146,20 @@ pub(super) fn emit_context_rebrands(
             .unwrap_or_default();
         let generic_args: Vec<bynk_ts::TsType> =
             params.iter().map(|p| bynk_ts::TsType::named(*p)).collect();
-        // Arc C, slice 30 (#1392): the SAME `TsDecl::TypeAlias` over
-        // `TsType::Intersection` shape #1339's own `emit_refined_type`
-        // already established for its sibling `__brand` alias (a real,
-        // proven precedent, not this slice's own new gap).
+        // #5033: the context's type IS the commons type. It used to be that type intersected with
+        // an optional `__ctxBrand` naming the context (v0.4 §6.2, #1704, design R4.10/R8.5), so two
+        // contexts' views of one commons type were mutually unassignable under `tsc` while the
+        // checker, which has one type, accepted a value crossing between them (an event's
+        // `PollId` field into an agent key): a `tsc` failure in code the author never wrote, and
+        // the brand ever cost one cast site after another (#2035, #2825, #2828, ...). It also
+        // never held a runtime fact: it was type-only and optional, so no value carried it. The
+        // alias stays per context (the module still exports the name, with its value-side
+        // forwarders below), but is no longer nominally apart from its siblings.
         let type_alias = bynk_ts::TsStmt::decl(
             bynk_ts::TsDecl::Export(Box::new(bynk_ts::TsDecl::TypeAlias {
                 name: name.clone(),
                 type_params: params.iter().map(|p| p.to_string()).collect(),
-                ty: bynk_ts::TsType::intersection(vec![
-                    bynk_ts::TsType::named_with_args(commons_alias(name), generic_args),
-                    // #1704: the brand is *optional*. A plain commons value (a
-                    // record literal, a nested field, a commons fn's result)
-                    // has no brand, and it is assignable here; another
-                    // context's brand (`"a"` against `"b"`) still is not, so
-                    // the two contexts' types stay nominally distinct.
-                    bynk_ts::TsType::Object(vec![bynk_ts::TsTypeMember::Prop {
-                        name: "__ctxBrand".to_string(),
-                        ty: bynk_ts::TsType::named(format!("\"{owning}\"")),
-                        optional: true,
-                        readonly: true,
-                    }]),
-                ]),
+                ty: bynk_ts::TsType::named_with_args(commons_alias(name), generic_args),
             })),
             None,
         );

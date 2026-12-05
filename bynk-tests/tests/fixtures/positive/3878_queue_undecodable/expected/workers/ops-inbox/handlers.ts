@@ -9,7 +9,7 @@ import { QueueResult } from "../../__bynk_runtime/queue.js";
 import { Code as __CommonsCode } from "../../ops/codes.js";
 import { __serialise_Code, __deserialise_Code } from "../../ops/codes.js";
 
-export type Code = __CommonsCode & { readonly __ctxBrand?: "ops.inbox" };
+export type Code = __CommonsCode;
 export const Code = {
   __bynkCheck(value: string): Result<Code, ValidationError> { return __CommonsCode.__bynkCheck(value); },
   of(value: string): Result<Code, ValidationError> { return __CommonsCode.of(value); },

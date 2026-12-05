@@ -5,8 +5,8 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 
 import { Pull as __CommonsPull, Shape as __CommonsShape } from "../../shape/model.js";
 
-export type Pull = __CommonsPull & { readonly __ctxBrand?: "api" };
-export type Shape = __CommonsShape & { readonly __ctxBrand?: "api" };
+export type Pull = __CommonsPull;
+export type Shape = __CommonsShape;
 
 export interface Wrap {
   readonly pull: Pull;

@@ -640,18 +640,23 @@ The `fold` kernel is the one place that gives up honestly: it reads the accumula
 of `expr_types` and `panic!`s if absent. A total `IndexVec` removes the branch rather than improving
 it.
 
-**R4.10 — The context brand is a property carried in the IR from the checker, not a decoration
-invented at emission.**
-*Rationale:* `__ctxBrand` exists only in the emitter today — `emit_context_rebrands` writes
+**R4.10 — The checker and the emitter agree on which names a context re-declares, and a commons type has one TS identity.**
+*Reversed by #5033.* This rule used to read "the context brand is a property carried in the IR from
+the checker": `emit_context_rebrands` wrote
 `export type {name} = __Commons{name} & { readonly __ctxBrand?: "{owning}" }` so two contexts that
-both `uses` the same commons type see nominally distinct TS types. The brand is optional (#1704), so
-an unbranded commons value fits either context's type while a value branded by one context does not
-fit the other's. The checker mirrors the predicate
-separately, through `ResolvedCommons::is_uses_commons_type`, whose doc says it mirrors
-`emit_context_rebrands`'s predicate *exactly* — a P2 violation with the mirror stated in prose. The
-cost when they disagree is a `tsc` failure in generated code the author never wrote, which is exactly
-what ADR 0226 records (#655: "a single named binder took the entire test run down, pointing at
-generated code the author never wrote"). One `Ty` carrying its brand, one emitter reading it.
+both `uses` the same commons type saw nominally distinct TS types (the brand was optional, #1704, so
+an unbranded commons value fit either context's type while a value branded by one context did not
+fit the other's). That nominal distinction contradicted the checker, which has one type per commons
+declaration and accepts a value crossing between two contexts (an event's `PollId` field into an
+agent key): a `tsc` failure in generated code the author never wrote, patched one cast site at a
+time (#2035, #2825, #2828, #3807, ...), with no runtime fact behind it (the brand was type-only and
+optional, so no value carried it) and no defect it was ever recorded to catch. The brand is gone: the
+context's alias is the commons type, `export type {name} = __Commons{name}`, so every context's view
+is the one type. What remains of the rule is the predicate mirror: the checker still decides which
+names a context re-declares, through `ResolvedCommons::is_uses_commons_type`, which mirrors
+`emit_context_rebrands`'s predicate *exactly* — a P2 violation with the mirror stated in prose, and
+the cost when they disagree is a `tsc` failure in generated code the author never wrote (ADR 0226,
+#655). One predicate, one emitter reading it.
 
 ### 4.5 Phase-boundary values
 
@@ -1345,24 +1350,27 @@ the emission site, which is nearly right; R8.3 moves the boolean upstream so the
 *Rationale:* ADR 0040 — "validated `Float` values are finite — `.of` and the boundary codec agree".
 This is a property of the base, so it belongs in the generated check, not in a predicate.
 
-**R8.5 — A context re-branding a `uses`-imported commons type emits a type-level intersection and,
-for refined or opaque bases, value-side forwarders.**
+**R8.5 — A context re-declaring a `uses`-imported commons type emits a type alias and, for refined
+or opaque bases, value-side forwarders.**
+*Reversed by #5033: the alias used to be a type-level intersection with an optional per-context
+brand.*
 
 ```ts
-export type Cents = __CommonsCents & { readonly __ctxBrand?: "billing" };
+export type Cents = __CommonsCents;
 export const Cents = {
   of(value: number): Result<Cents, ValidationError> { return __CommonsCents.of(value); },
 };
 ```
 
 *Rationale:* three rules the shipped emitter learned the hard way and that a reference must state.
-**The brand is optional** (#1704): every unbranded commons value (a record literal, a nested field
-typed by the commons, a commons function's result, a commons codec's result) then fits the
-context's type with no cast, while a value carrying another context's brand still does not. A
-required brand made each of those a `tsc` failure that `bynkc check` accepted, patched one call
-site at a time.
-**Only types are rebranded** — "a `uses`-imported function is a value and imports plainly". And the
-generic parameters must be threaded (`Paginated<T> = __CommonsPaginated<T> & …`), because otherwise
+**The alias is not branded** (#5033, reversing #1704's optional brand): every context's `Cents` is the
+one commons type, as it is to the checker, so a record literal, a nested field typed by the commons,
+a commons function's result, a commons codec's result and another context's value all fit with no
+cast. A required brand made each of the first of those a `tsc` failure that `bynkc check` accepted,
+patched one call site at a time; the optional brand left the last one a failure for the same
+reason (an event's field into an agent key, #5033).
+**Only types are re-declared** — "a `uses`-imported function is a value and imports plainly". And the
+generic parameters must be threaded (`Paginated<T> = __CommonsPaginated<T>`), because otherwise
 every `Paginated<User>` reference errors "type is not generic" (#592). Without the value-side
 forwarders a consumer's `Cents.fromInt(n)` passes `bynkc check` and fails `tsc` (#481) — a
 checker/emitter disagreement of exactly the kind R3.5 and R4.10 exist to remove.

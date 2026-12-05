@@ -6,7 +6,7 @@ import { Item as __CommonsItem } from "../../demo/types.js";
 import * as bynk from "../../bynk.js";
 import { __serialise_Item, __deserialise_Item } from "../../demo/types.js";
 
-export type Item = __CommonsItem & { readonly __ctxBrand?: "demo.clock" };
+export type Item = __CommonsItem;
 
 export const stamp = {
   async call(item: Item, deps: { Clock: bynk.Clock }): globalThis.Promise<number> {

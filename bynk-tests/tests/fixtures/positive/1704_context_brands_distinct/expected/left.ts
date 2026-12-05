@@ -3,7 +3,7 @@
 
 import { Point as __CommonsPoint } from "./geo.js";
 
-export type Point = __CommonsPoint & { readonly __ctxBrand?: "left" };
+export type Point = __CommonsPoint;
 
 export const api = {
   async call(p: Point, deps: {}): globalThis.Promise<Point> {
