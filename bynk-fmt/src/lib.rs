@@ -23,7 +23,7 @@ pub use fmt::{FormatError, FormatOptions, IndentStyle, format_source, normalize_
 // v0.123 (editor-currency slice 2): the surface renderers for an expression and
 // a refinement, exposed so `bynk-lsp` hover renders predicates / `where`
 // clauses through the formatter's own logic rather than a copy that could drift.
-pub use bynk_syntax::print::{expr_to_string, refinement_to_string};
+pub use bynk_syntax::print::{expr_to_string, pred_to_string, refinement_to_string};
 // v0.137.0 (ADR 0161): the storage-annotation renderer, exposed so `bynk-lsp`
 // agent-state hover renders a `store` field's `@indexed`/`@bounded`/… through
 // the formatter's own logic rather than a drift-prone copy.

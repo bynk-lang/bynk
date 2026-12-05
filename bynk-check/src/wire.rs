@@ -414,75 +414,39 @@ pub struct WireModel {
 // its own call sites.
 // ---------------------------------------------------------------------
 
-/// Compute the set of type names (transitively reachable) that need
-/// serialise/deserialise helpers for this context: any type used in the
-/// argument or return position of a service handler exposed by this
-/// context, walked through record fields, sum payloads, and the generic
-/// type parameters of Result/Option/Effect.
-pub fn collect_boundary_types(
+/// Collect the type names a single handler puts on the wire (before closure).
+fn collect_handler_roots(
+    h: &bynk_syntax::ast::Handler,
+    stack: &mut Vec<String>,
     types: &HashMap<String, Arc<TypeDecl>>,
-    services: &HashMap<String, ServiceDecl>,
-    // v0.96 (ADR 0124): rehydration is a trust boundary — an agent's persisted
-    // `store`-field types are validated on load, so they need their deserialisers
-    // emitted. Register every store field's kind-argument types (the element /
-    // key / value types of `Cell`/`Map`/`Set`/`Cache`/`Log`).
-    agents: &HashMap<String, AgentDecl>,
-    // #1678: further boundary positions to root the walk at. On the `workers`
-    // target an agent call crosses a Durable Object `fetch`, so the emitter
-    // passes every agent handler's parameter and return types here.
-    extra_roots: &[TypeRef],
+    recursive: &std::collections::HashSet<String>,
+) {
+    // Queue-batch-handler track (#3882): an `on batch` handler's list is built by the
+    // entry, whose `Queued` elements hold a `Handle` that is no wire value, and its
+    // `BatchResult` is returned in-process; only the message type `T` is decoded.
+    if h.kind == bynk_syntax::ast::HandlerKind::Batch {
+        if let Some(t) = h
+            .params
+            .first()
+            .and_then(|p| crate::queue_batch::batch_message_type(&p.type_ref, types))
+        {
+            collect_type_names(t, stack, types, recursive);
+        }
+        return;
+    }
+    for p in &h.params {
+        collect_type_names(&p.type_ref, stack, types, recursive);
+    }
+    collect_type_names(&h.return_type, stack, types, recursive);
+}
+
+fn expand_boundary_stack(
+    mut stack: Vec<String>,
+    types: &HashMap<String, Arc<TypeDecl>>,
+    recursive: &std::collections::HashSet<String>,
 ) -> Vec<String> {
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut out: Vec<String> = Vec::new();
-    let mut stack: Vec<String> = Vec::new();
-    let recursive_set = recursive_generic_names(types);
-    let recursive = &recursive_set;
-    for r in extra_roots {
-        collect_type_names(r, &mut stack, types, recursive);
-    }
-
-    let mut svc_names: Vec<&String> = services.keys().collect();
-    svc_names.sort();
-    for name in svc_names {
-        let service = &services[name];
-        for h in &service.handlers {
-            // Queue-batch-handler track (#3882): an `on batch` handler's list is built by the
-            // entry, whose `Queued` elements hold a `Handle` that is no wire value, and its
-            // `BatchResult` is returned in-process; only the message type `T` is decoded.
-            if h.kind == bynk_syntax::ast::HandlerKind::Batch {
-                if let Some(t) = h
-                    .params
-                    .first()
-                    .and_then(|p| crate::queue_batch::batch_message_type(&p.type_ref, types))
-                {
-                    collect_type_names(t, &mut stack, types, recursive);
-                }
-                continue;
-            }
-            for p in &h.params {
-                collect_type_names(&p.type_ref, &mut stack, types, recursive);
-            }
-            collect_type_names(&h.return_type, &mut stack, types, recursive);
-        }
-    }
-
-    let mut agent_names: Vec<&String> = agents.keys().collect();
-    agent_names.sort();
-    for name in agent_names {
-        for f in &agents[name].store_fields {
-            for arg in &f.kind.args {
-                collect_type_names(arg, &mut stack, types, recursive);
-            }
-        }
-        // State-migrations S2 (#2224): a `migrate` step decodes stored bytes
-        // through its old record type, so that type needs a deserialiser too.
-        for m in &agents[name].migrations {
-            if let Some(old) = &m.old {
-                collect_type_names(&old.type_ref, &mut stack, types, recursive);
-            }
-        }
-    }
-
     while let Some(name) = stack.pop() {
         if !seen.insert(name.clone()) {
             continue;
@@ -515,9 +479,73 @@ pub fn collect_boundary_types(
             TypeBody::Refined { .. } | TypeBody::Opaque { .. } => {}
         }
     }
-
     out.sort();
     out
+}
+
+/// The boundary types reached from one service handler alone (for tooling provenance, #5041).
+pub fn collect_handler_boundary_types(
+    types: &HashMap<String, Arc<TypeDecl>>,
+    handler: &bynk_syntax::ast::Handler,
+) -> Vec<String> {
+    let recursive = recursive_generic_names(types);
+    let mut stack = Vec::new();
+    collect_handler_roots(handler, &mut stack, types, &recursive);
+    expand_boundary_stack(stack, types, &recursive)
+}
+
+/// Compute the set of type names (transitively reachable) that need
+/// serialise/deserialise helpers for this context: any type used in the
+/// argument or return position of a service handler exposed by this
+/// context, walked through record fields, sum payloads, and the generic
+/// type parameters of Result/Option/Effect.
+pub fn collect_boundary_types(
+    types: &HashMap<String, Arc<TypeDecl>>,
+    services: &HashMap<String, ServiceDecl>,
+    // v0.96 (ADR 0124): rehydration is a trust boundary — an agent's persisted
+    // `store`-field types are validated on load, so they need their deserialisers
+    // emitted. Register every store field's kind-argument types (the element /
+    // key / value types of `Cell`/`Map`/`Set`/`Cache`/`Log`).
+    agents: &HashMap<String, AgentDecl>,
+    // #1678: further boundary positions to root the walk at. On the `workers`
+    // target an agent call crosses a Durable Object `fetch`, so the emitter
+    // passes every agent handler's parameter and return types here.
+    extra_roots: &[TypeRef],
+) -> Vec<String> {
+    let mut stack: Vec<String> = Vec::new();
+    let recursive_set = recursive_generic_names(types);
+    let recursive = &recursive_set;
+    for r in extra_roots {
+        collect_type_names(r, &mut stack, types, recursive);
+    }
+
+    let mut svc_names: Vec<&String> = services.keys().collect();
+    svc_names.sort();
+    for name in svc_names {
+        let service = &services[name];
+        for h in &service.handlers {
+            collect_handler_roots(h, &mut stack, types, recursive);
+        }
+    }
+
+    let mut agent_names: Vec<&String> = agents.keys().collect();
+    agent_names.sort();
+    for name in agent_names {
+        for f in &agents[name].store_fields {
+            for arg in &f.kind.args {
+                collect_type_names(arg, &mut stack, types, recursive);
+            }
+        }
+        // State-migrations S2 (#2224): a `migrate` step decodes stored bytes
+        // through its old record type, so that type needs a deserialiser too.
+        for m in &agents[name].migrations {
+            if let Some(old) = &m.old {
+                collect_type_names(&old.type_ref, &mut stack, types, recursive);
+            }
+        }
+    }
+
+    expand_boundary_stack(stack, types, recursive)
 }
 
 /// v0.174 (#592): the set of generic-record names that are *recursive* — they

@@ -193,11 +193,25 @@ pub struct ContextBoundaryInfo {
     pub actors: HashMap<String, bynk_syntax::ast::ActorDecl>,
 }
 
+/// Where a unit in [`ProjectAnalysis::type_info`] originates.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum UnitOrigin {
+    /// Declared by the project itself.
+    #[default]
+    Project,
+    /// Declared by a dependency package (`org/package`).
+    Package(String),
+    /// A toolchain-injected first-party (std) unit, such as `bynk`.
+    Std,
+}
+
 /// Project-wide declared types, for tooling that builds a domain model.
 /// Unlike `ContextBoundaryInfo::types`, this table contains only declarations
 /// owned by the unit: imported types and synthetic consumed types are absent.
 #[derive(Debug, Clone, Default)]
 pub struct UnitTypeInfo {
+    pub kind: Option<UnitKind>,
+    pub origin: UnitOrigin,
     pub types: HashMap<String, Arc<TypeDecl>>,
     pub events: HashMap<String, bynk_syntax::ast::EventDecl>,
     pub agents: HashMap<String, Arc<AgentDecl>>,
@@ -981,8 +995,20 @@ type LockRegistries = (
 /// write for types (`scopes`, from the composed tables the unit was checked against).
 fn unit_type_info(
     unit_tables: &HashMap<String, crate::symbols::UnitTable>,
+    parsed: &[ParsedFile],
     mut scopes: HashMap<String, TypeScope>,
 ) -> HashMap<String, UnitTypeInfo> {
+    let mut origins: HashMap<String, UnitOrigin> = HashMap::new();
+    for pf in parsed {
+        let name = pf.unit().name().joined();
+        if pf.is_synthetic() {
+            origins.insert(name, UnitOrigin::Std);
+        } else if let Some(pkg) = pf.package() {
+            origins.insert(name, UnitOrigin::Package(pkg.name()));
+        } else {
+            origins.entry(name).or_insert(UnitOrigin::Project);
+        }
+    }
     unit_tables
         .iter()
         .map(|(unit, table)| {
@@ -999,9 +1025,16 @@ fn unit_type_info(
                     (written, id)
                 })
                 .collect();
+            let origin = origins.get(unit).cloned().unwrap_or_else(|| {
+                bynk_project::split_canonical(unit)
+                    .map(|(pkg, _)| UnitOrigin::Package(pkg.name()))
+                    .unwrap_or(UnitOrigin::Project)
+            });
             (
                 unit.clone(),
                 UnitTypeInfo {
+                    kind: table.kind,
+                    origin,
                     types: table.types.clone(),
                     events: table.events.clone(),
                     agents: table.agents.clone(),
@@ -1715,7 +1748,7 @@ fn analyse_project_inner(
     }
 
     let analytics = analytics_round(lock_state, &unit_callees, &parsed, &mut errors);
-    let type_info = unit_type_info(&unit_tables, type_scopes);
+    let type_info = unit_type_info(&unit_tables, &parsed, type_scopes);
     crate::phase_timing::finish();
     ProjectAnalysis {
         snapshots,
