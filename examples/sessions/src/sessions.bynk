@@ -57,9 +57,11 @@ service api from http {
 	// to the browser in a `__Host-` cookie (`Secure`, `HttpOnly` and `SameSite=Lax`
 	// by default, bound to this origin by the prefix: the compiler checks `secure`,
 	// `path: "/"` and no `domain`).
-	on POST("/sessions") (
-		body: LoginRequest
-	) -> Effect[HttpResult[String]] by Visitor given Random {
+	on POST("/sessions") (body: LoginRequest)
+		-> Effect[HttpResult[String]]
+		by Visitor
+		given Random
+	{
 		let raw <- Random.bytes(16)
 		let text = raw.toBase64Url()
 		match Token.of(text) {

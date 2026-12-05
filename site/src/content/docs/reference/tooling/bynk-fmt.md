@@ -54,10 +54,11 @@ quietly stops honouring the section and a `bynk fmt` that fails loudly.
 - One space around binary operators and after commas; no padding inside
   parentheses.
 - A soft 100-column width. A construct that would overrun it wraps vertically —
-  one entry per line for records, lists and argument lists; a break before each
-  `&&`/`||`; a break before each call of a long `.`-chain. A line whose overflow
-  sits inside a single token (a long string literal) is left long rather than
-  mangled.
+  long handler and function signatures break by clause (`->`, `by`, `given`,
+  `where`) before wrapping a short parameter list; one entry per line for
+  records, lists and argument lists; a break before each `&&`/`||`; a break
+  before each call of a long `.`-chain. A line whose overflow sits inside a
+  single token (a long string literal) is left long rather than mangled.
 
 ## Programmatic use
 

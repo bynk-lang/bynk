@@ -45,10 +45,11 @@ service api from http {
 
 	// Editors only: create or update a flag. A non-editor token is 403, an
 	// anonymous request 401 — both enforced at the boundary.
-	on PUT("/flags/:name") (
-		name: FlagKey,
-		body: Flag
-	) -> Effect[HttpResult[Flag]] by e: Editor given Kv {
+	on PUT("/flags/:name") (name: FlagKey, body: Flag)
+		-> Effect[HttpResult[Flag]]
+		by e: Editor
+		given Kv
+	{
 		let _ <- Kv.put(keyOf(name), Json.encode(body))
 		Ok(body)
 	}

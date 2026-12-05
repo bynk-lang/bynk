@@ -1949,48 +1949,34 @@ impl<'a> Formatter<'a> {
             let names: Vec<String> = f.type_params.iter().map(type_param_text).collect();
             self.push(&format!("[{}]", names.join(", ")));
         }
+        let mut clauses = vec![format!("-> {}", type_ref_to_string(&f.return_type))];
         // #2868: a context function's `given` clause follows the return type,
         // before any `where`, as a handler's does.
-        let given_text = if f.given.is_empty() {
-            String::new()
-        } else {
+        if !f.given.is_empty() {
             let names: Vec<String> = f.given.iter().map(cap_ref_src).collect();
-            format!(" given {}", names.join(", "))
-        };
+            clauses.push(format!("given {}", names.join(", ")));
+        }
         // A method's `where A: Eq` clause rides after the return type.
-        let where_text = if f.where_bounds.is_empty() {
-            String::new()
-        } else {
+        if !f.where_bounds.is_empty() {
             let entries: Vec<String> = f
                 .where_bounds
                 .iter()
                 .map(|wb| format!("{}: {}", wb.param.name, bounds_text(&wb.bounds)))
                 .collect();
-            format!(" where {}", entries.join(", "))
-        };
-        // The signature tail that shares the parameter list's line: ` -> Ret`
-        // plus the body's ` {` (a contract clause moves the body to its own
-        // line, so only the return type counts then).
-        let tail = format!(
-            " -> {}{given_text}{where_text}",
-            type_ref_to_string(&f.return_type)
-        );
-        let reserve = if f.requires.is_empty() && f.ensures.is_empty() {
-            tail.chars().count() + " {".len()
-        } else {
-            tail.chars().count()
-        };
-        self.format_params(&f.params, f.has_self, reserve);
-        self.push(" -> ");
-        self.format_type_ref(&f.return_type);
-        self.push(&given_text);
-        self.push(&where_text);
+            clauses.push(format!("where {}", entries.join(", ")));
+        }
+        let has_contracts = !f.requires.is_empty() || !f.ensures.is_empty();
+        let clauses_broken = self.format_signature(&f.params, f.has_self, &clauses, has_contracts);
         // v0.115: contract clauses on their own indented lines between the
         // return type and the body (`requires`/`ensures <name>: <pred>`).
-        if f.requires.is_empty() && f.ensures.is_empty() {
-            self.push(" ");
+        if !has_contracts {
+            if !clauses_broken {
+                self.push(" ");
+            }
         } else {
-            self.newline();
+            if !clauses_broken {
+                self.newline();
+            }
             self.indented(|f2| {
                 for c in &f.requires {
                     f2.push(&format!(
@@ -2014,12 +2000,67 @@ impl<'a> Formatter<'a> {
         self.emit_trailing_comment_or_newline(f.trivia.trailing.as_deref());
     }
 
-    /// Emit a parameter list. `reserve` is the width of the signature tail that
-    /// will follow it on the same line — `-> Ret`, any `by`/`given` clauses,
-    /// and the body's opening brace — so a list that only "fits" by ignoring
-    /// what comes after it wraps instead (#963).
-    fn format_params(&mut self, params: &[Param], has_self: bool, reserve: usize) {
-        let mut rendered: Vec<String> = Vec::new();
+    /// Render a function or handler signature's parameter list and trailing
+    /// clauses (`-> Ret`, `by …`, `given …`, `where …`).
+    ///
+    /// Layout priority (#5069):
+    /// 1. Everything fits on one line (counting ` {` when no contract clauses
+    ///    follow): keep the signature inline.
+    /// 2. `(params)` fits on the opening line (or is empty): keep `(params)`
+    ///    intact and break each clause onto its own indented line.
+    /// 3. `(params)` itself overflows: wrap the parameter list one entry per
+    ///    line, then keep the clauses on the `)` line if they fit, or break
+    ///    them onto indented lines otherwise.
+    ///
+    /// Returns `true` when the clauses were broken onto indented lines, so the
+    /// caller knows the output already ends with a newline and the body's `{`
+    /// belongs on its own line at the declaration's indent.
+    fn format_signature(
+        &mut self,
+        params: &[Param],
+        has_self: bool,
+        clauses: &[String],
+        has_contracts: bool,
+    ) -> bool {
+        let rendered = Self::render_params(params, has_self);
+        let oneline = format!("({})", rendered.join(", "));
+        let inline_tail = format!(" {}", clauses.join(" "));
+        let brace_reserve = if has_contracts { 0 } else { " {".len() };
+
+        if self.fits(&oneline, inline_tail.chars().count() + brace_reserve) {
+            self.push(&oneline);
+            self.push(&inline_tail);
+            return false;
+        }
+
+        if rendered.is_empty() || self.fits(&oneline, 0) {
+            self.push(&oneline);
+            self.format_signature_clauses(clauses);
+            return true;
+        }
+
+        self.format_params_multiline(&rendered);
+        if self.fits(&inline_tail, brace_reserve) {
+            self.push(&inline_tail);
+            false
+        } else {
+            self.format_signature_clauses(clauses);
+            true
+        }
+    }
+
+    fn format_signature_clauses(&mut self, clauses: &[String]) {
+        self.newline();
+        self.indented(|f| {
+            for clause in clauses {
+                f.push(clause);
+                f.newline();
+            }
+        });
+    }
+
+    fn render_params(params: &[Param], has_self: bool) -> Vec<String> {
+        let mut rendered = Vec::new();
         if has_self {
             rendered.push("self".to_string());
         }
@@ -2032,21 +2073,10 @@ impl<'a> Formatter<'a> {
                 type_ref_to_string(&p.type_ref)
             ));
         }
-        let oneline = format!("({})", rendered.join(", "));
-        // An empty list has nothing to wrap onto; `()` always stays put.
-        if rendered.is_empty() || self.fits(&oneline, reserve) {
-            self.push(&oneline);
-            return;
-        }
-        // Wrapping moves the reserved tail onto the `)` line. When that line
-        // would overflow anyway — a `given` list long enough on its own — the
-        // wrap costs lines and buys nothing, so keep the single-line form.
-        let closing_line = self.indent_level as usize * self.indent_width() + 1 + reserve;
-        if closing_line > self.opts.max_line_width as usize {
-            self.push(&oneline);
-            return;
-        }
-        // Multi-line params.
+        rendered
+    }
+
+    fn format_params_multiline(&mut self, rendered: &[String]) {
         self.push("(");
         self.newline();
         self.indented(|f| {
@@ -2064,6 +2094,29 @@ impl<'a> Formatter<'a> {
             }
         });
         self.push(")");
+    }
+
+    /// Emit a parameter list. `reserve` is the width of the signature tail that
+    /// will follow it on the same line — `-> Ret` and the body's opening brace
+    /// — so a list that only "fits" by ignoring what comes after it wraps
+    /// instead (#963).
+    fn format_params(&mut self, params: &[Param], has_self: bool, reserve: usize) {
+        let rendered = Self::render_params(params, has_self);
+        let oneline = format!("({})", rendered.join(", "));
+        // An empty list has nothing to wrap onto; `()` always stays put.
+        if rendered.is_empty() || self.fits(&oneline, reserve) {
+            self.push(&oneline);
+            return;
+        }
+        // Wrapping moves the reserved tail onto the `)` line. When that line
+        // would overflow anyway, the wrap costs lines and buys nothing, so
+        // keep the single-line form.
+        let closing_line = self.indent_level as usize * self.indent_width() + 1 + reserve;
+        if closing_line > self.opts.max_line_width as usize {
+            self.push(&oneline);
+            return;
+        }
+        self.format_params_multiline(&rendered);
     }
 
     // -- Capability / provider / service / agent (v0.5) --
@@ -2762,21 +2815,20 @@ impl<'a> Formatter<'a> {
         // `on open(params)` — while the Http/Cron prefixes already emit a trailing
         // space (`on GET("/x") (params)`). (v0.155: the `by` clause no longer sits
         // here, so no separating space is needed.)
-        // Everything from `-> Ret` to the body's `{` shares the parameter
-        // list's line and none of it can wrap (the `given` list in particular
-        // is newline-sensitive), so the whole tail is reserved up front and the
-        // parameters are what gives (#963).
-        let mut tail = format!(" -> {}", type_ref_to_string(&h.return_type));
+        // When the full signature overflows `max_line_width`, break by clause
+        // (`->`, `by`, `given`) before wrapping a short parameter list (#5069).
+        let mut clauses = vec![format!("-> {}", type_ref_to_string(&h.return_type))];
         if let Some(by) = &h.by_clause {
-            tail.push_str(&format!(" {}", by_clause_src(by)));
+            clauses.push(by_clause_src(by));
         }
         if !h.given.is_empty() {
             let names: Vec<String> = h.given.iter().map(cap_ref_src).collect();
-            tail.push_str(&format!(" given {}", names.join(", ")));
+            clauses.push(format!("given {}", names.join(", ")));
         }
-        self.format_params(&h.params, false, tail.chars().count() + " {".len());
-        self.push(&tail);
-        self.push(" ");
+        let clauses_broken = self.format_signature(&h.params, false, &clauses, false);
+        if !clauses_broken {
+            self.push(" ");
+        }
         self.format_block_multiline(&h.body);
         self.emit_trailing_comment_or_newline(h.trivia.trailing.as_deref());
     }
@@ -4666,13 +4718,93 @@ mod tests {
     }
 
     #[test]
-    fn wraps_long_parameter_lists_behind_the_return_type() {
+    fn breaks_handler_signature_by_clause_before_wrapping_params() {
         let src = "context x {\nservice api from http {\non POST(\"/reservations/confirm\") (identifier: String, body: Reservation) -> Effect[HttpResult[Reservation]] by Visitor { Ok(body) }\n}\n}";
         let out = fmt(src);
         assert_within_budget(&out);
         assert!(
-            out.contains("\t\t\tidentifier: String,\n"),
-            "params not wrapped: {out}"
+            out.contains(
+                "\t\ton POST(\"/reservations/confirm\") (identifier: String, body: Reservation)\n\t\t\t-> Effect[HttpResult[Reservation]]\n\t\t\tby Visitor\n\t\t{\n"
+            ),
+            "clauses not broken before params: {out}"
+        );
+        assert_eq!(out, fmt(&out), "not idempotent: {out}");
+    }
+
+    #[test]
+    fn breaks_single_param_handler_with_long_by_given_tail() {
+        let src = "context x\nservice api from http {\non POST(\"/hooks/event\") (body: Event) -> Effect[HttpResult[String]] by Webhook given Fetch, Logger, Secrets { Ok(\"ok\") }\n}\n";
+        let out = fmt(src);
+        assert_within_budget(&out);
+        assert!(
+            out.contains(
+                "\ton POST(\"/hooks/event\") (body: Event)\n\t\t-> Effect[HttpResult[String]]\n\t\tby Webhook\n\t\tgiven Fetch, Logger, Secrets\n\t{\n"
+            ),
+            "single-param handler exploded params instead of breaking clauses: {out}"
+        );
+        assert_eq!(out, fmt(&out), "not idempotent: {out}");
+    }
+
+    #[test]
+    fn breaks_empty_param_handler_by_clause() {
+        let src = "context x\nservice api from http {\non GET(\"/events/last-hour-summary-report\") () -> Effect[HttpResult[List[SummaryRow]]] by Visitor given Clock, Kv { Ok([]) }\n}\n";
+        let out = fmt(src);
+        assert_within_budget(&out);
+        assert!(
+            out.contains(
+                "\ton GET(\"/events/last-hour-summary-report\") ()\n\t\t-> Effect[HttpResult[List[SummaryRow]]]\n\t\tby Visitor\n\t\tgiven Clock, Kv\n\t{\n"
+            ),
+            "empty-param handler not broken by clause: {out}"
+        );
+        assert_eq!(out, fmt(&out), "not idempotent: {out}");
+    }
+
+    #[test]
+    fn wraps_params_when_params_themselves_overflow_and_breaks_long_tail() {
+        let src = "context x\nservice api from http {\non POST(\"/reservations/:id/confirm\") (identifier: String, guestName: String, roomNumber: Int, body: Reservation) -> Effect[HttpResult[ConfirmedReservationView]] by p: Partner | Admin given Clock, Fetch, Logger, Secrets { Ok(body) }\n}\n";
+        let out = fmt(src);
+        assert_within_budget(&out);
+        assert!(
+            out.contains("\t\tidentifier: String,\n\t\tguestName: String,\n\t\troomNumber: Int,\n\t\tbody: Reservation\n\t)\n\t\t-> Effect[HttpResult[ConfirmedReservationView]]\n\t\tby p: Partner | Admin\n\t\tgiven Clock, Fetch, Logger, Secrets\n\t{\n"),
+            "params and long tail not both wrapped cleanly: {out}"
+        );
+        assert_eq!(out, fmt(&out), "not idempotent: {out}");
+    }
+
+    #[test]
+    fn breaks_function_signature_by_clause_and_keeps_contracts_aligned() {
+        let src = "context x\nfn Box.process[T](self, item: T) -> Effect[Result[ProcessedOutcome, ProcessingError]] given Clock, Logger where T: Eq requires nonempty: item == item { Effect.pure(Ok(done)) }\n";
+        let out = fmt(src);
+        assert_within_budget(&out);
+        assert!(
+            out.contains(
+                "fn Box.process[T](self, item: T)\n\t-> Effect[Result[ProcessedOutcome, ProcessingError]]\n\tgiven Clock, Logger\n\twhere T: Eq\n\trequires nonempty: item == item\n{\n"
+            ),
+            "function clauses and contracts not aligned: {out}"
+        );
+        assert_eq!(out, fmt(&out), "not idempotent: {out}");
+    }
+
+    #[test]
+    fn keeps_short_tail_on_closing_paren_when_only_params_overflow() {
+        let src = "commons x\nfn combine(first: String, second: String, third: String, fourth: String, fifth: String, sixth: String, seventh: String) -> String { first }\n";
+        let out = fmt(src);
+        assert_within_budget(&out);
+        assert!(
+            out.contains("\tseventh: String\n) -> String {\n"),
+            "short tail moved off closing paren unnecessarily: {out}"
+        );
+        assert_eq!(out, fmt(&out), "not idempotent: {out}");
+    }
+
+    #[test]
+    fn broken_signature_with_empty_body_round_trips() {
+        let src = "context x\nservice api from http {\non POST(\"/hooks/event\") (body: Event) -> Effect[HttpResult[()]] by Webhook given Fetch, Logger, Secrets {}\n}\n";
+        let out = fmt(src);
+        assert_within_budget(&out);
+        assert!(
+            out.contains("\t\tgiven Fetch, Logger, Secrets\n\t{}\n"),
+            "empty body after broken clauses formatted unexpectedly: {out}"
         );
         assert_eq!(out, fmt(&out), "not idempotent: {out}");
     }

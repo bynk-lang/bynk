@@ -16,9 +16,11 @@ type CreatedView = {
 service api from http {
 	// Create a short link. A random uuid is sliced to a slug; the mapping is
 	// stored for a day (putTtl), after which it expires on its own.
-	on POST("/links") (
-		body: CreateRequest
-	) -> Effect[HttpResult[CreatedView]] by Visitor given Random, Kv {
+	on POST("/links") (body: CreateRequest)
+		-> Effect[HttpResult[CreatedView]]
+		by Visitor
+		given Random, Kv
+	{
 		let id <- Random.uuid()
 		let raw = "\(id)"
 		match Slug.of(raw.slice(0, 8)) {
