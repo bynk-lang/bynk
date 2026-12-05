@@ -8,6 +8,10 @@ fn manyParams(first: String, second: String, third: String, fourth: String, fift
 first
 }
 
+fn Box.reconcile[T, U](self, primaryItem: T, fallbackItem: U, expectedVersionNumber: Int, reason: String) -> Effect[Result[ReconciledOutcome[T, U], ReconciliationError]] given Clock, Logger, Secrets where T: Eq, U: Eq requires non_negative: expectedVersionNumber >= 0 ensures ok_shape: result == result {
+Effect.pure(Ok(primaryItem))
+}
+
 service api from http {
 on POST("/hooks/event") (body: Event) -> Effect[HttpResult[String]] by Webhook given Fetch, Logger, Secrets {
 Ok("ok")
