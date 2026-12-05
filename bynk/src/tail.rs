@@ -63,6 +63,7 @@ pub enum TailEventKind {
     Log,
     Exception,
     Request,
+    TailInfo,
 }
 
 /// A request's fault as `bynk tail` writes it: [`crate::trace::TraceFault`] whose `message` can be
@@ -121,8 +122,8 @@ pub enum TailEvent {
         /// else the message's `eventTimestamp`; `null` when Wrangler gave neither.
         at: Option<i64>,
     },
-    /// #3790: one request a deployed Worker recorded a trace for (`trace_sample`), in exactly the
-    /// shape of `bynk dev --trace-events`'s `request` event: steps carry no argument values, the
+    /// #3790: one request a deployed Worker recorded a trace for (`trace_sample`), in the shape
+    /// of `bynk dev --trace-events`'s `request` event plus `at`, which dev's has not: steps carry no argument values, the
     /// `route` is `<METHOD> <declared pattern>` (never the raw path) and the fault's frames are
     /// mapped to `.bynk` locations.
     Request {
@@ -137,6 +138,20 @@ pub enum TailEvent {
         fault: Option<TailFault>,
         /// #5045: epoch milliseconds: the `timestamp` of the log line that carried the trace,
         /// else the message's `eventTimestamp`; `null` when Wrangler gave neither.
+        at: Option<i64>,
+    },
+    /// #5046: a tail-info message Wrangler sent about the tail itself, passed through: `overload`
+    /// when Cloudflare starts dropping messages (so counts from then on are lower bounds),
+    /// `overload-stop` when it stops, or any type a later Wrangler adds.
+    TailInfo {
+        /// The `event.type` as Wrangler gave it.
+        #[serde(rename = "type")]
+        kind: String,
+        /// The `event.message`, when Wrangler gave one. Not written under `--omit-text`, nor
+        /// when Wrangler gave none (so the key is absent, not `null`): `type` is what to read.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
+        /// The message's `eventTimestamp`, epoch milliseconds; `null` when absent.
         at: Option<i64>,
     },
     /// One uncaught or reported exception.
@@ -180,6 +195,7 @@ impl TailEvent {
             TailEvent::Log { .. } => Some(TailEventKind::Log),
             TailEvent::Exception { .. } => Some(TailEventKind::Exception),
             TailEvent::Request { .. } => Some(TailEventKind::Request),
+            TailEvent::TailInfo { .. } => Some(TailEventKind::TailInfo),
             TailEvent::TailStarted { .. } => None,
         };
         if kind.is_some_and(|k| !opts.events.is_empty() && !opts.events.contains(&k)) {
@@ -188,6 +204,7 @@ impl TailEvent {
         if opts.omit_text {
             match &mut self {
                 TailEvent::Log { text, .. } => *text = None,
+                TailEvent::TailInfo { message, .. } => *message = None,
                 TailEvent::Exception {
                     name,
                     message,
@@ -602,6 +619,24 @@ fn parse_tail_json(
     let event_time = epoch_ms(raw.get("eventTimestamp"));
     let mut events = Vec::new();
 
+    // #5046: a tail-info message (`{"type": "overload", "message": ...}`) is about the tail, not a
+    // request: it has no logs or exceptions, and says where Cloudflare dropped messages.
+    if let Some(kind) = raw
+        .get("event")
+        .and_then(|e| e.get("type"))
+        .and_then(|v| v.as_str())
+    {
+        events.push(TailEvent::TailInfo {
+            kind: kind.to_string(),
+            message: raw
+                .get("event")
+                .and_then(|e| e.get("message"))
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
+            at: event_time,
+        });
+    }
+
     if let Some(logs) = raw.get("logs").and_then(|v| v.as_array()) {
         for log in logs {
             let text = log
@@ -943,6 +978,8 @@ mod tests {
     /// - wrangler 4.169.1 `src/tail/printing.ts`: `jsonPrintLogs` prints each message as it
     ///   arrived, `prettyPrintLogs` reads `event.request`, `logs[].message` (an array) and
     ///   `exceptions[].name/message/stack`; the tail-info message `{type: "overload", message}`;
+    ///   (`overload-stop`, which `prettyPrintLogs` prints in yellow, is exercised by a synthetic
+    ///   message in `a_tail_info_type_is_passed_through_as_given`, not by this file);
     ///   `outcome` values `ok`, `exception`, `exceededCpu`, `unknown` (`prettifyOutcome`).
     const WRANGLER_TAIL: &str = include_str!("fixtures/wrangler_tail.jsonl");
 
@@ -1096,8 +1133,13 @@ mod tests {
         // A queue event has no request, so no method or route.
         let queue = &lines(3)[0];
         assert!(queue.contains(r#""method":null,"route":null"#), "{queue}");
-        // A tail-info message carries nothing to report.
-        assert!(events[4].is_empty());
+        // #5046: a tail-info message is reported as a `tail_info` event, not dropped.
+        assert_eq!(
+            lines(4),
+            [
+                r#"{"event":"tail_info","type":"overload","message":"Tail is overloaded","at":1788000004000}"#
+            ]
+        );
         // #3790: a sampled request's trace line is its `request` event, in `bynk dev`'s shape,
         // with the declared route for the path and the fault's top frame at the `.bynk` line.
         assert_eq!(
@@ -1206,6 +1248,18 @@ mod tests {
             ..TailShape::default()
         };
         let some = shaped_lines(&opts, "shop.orders", "shaped-some");
+        assert_eq!(kind(&some, "tail_info"), 0, "{some:?}");
+        // #5046: `tail_info` is a kind of its own, and the only one asked for here.
+        let info = shaped_lines(
+            &TailShape {
+                events: vec![TailEventKind::TailInfo],
+                ..TailShape::default()
+            },
+            "shop.orders",
+            "shaped-info",
+        );
+        assert_eq!(kind(&info, "tail_info"), 1, "{info:?}");
+        assert_eq!(info.len(), 1, "{info:?}");
         assert_eq!(kind(&some, "log"), 0, "{some:?}");
         assert_eq!(kind(&some, "exception"), kind(&all, "exception"));
         assert_eq!(kind(&some, "request"), kind(&all, "request"));
@@ -1292,6 +1346,41 @@ mod tests {
         assert!(fallback[0].ends_with(r#""at":50}"#), "{fallback:?}");
         assert!(fallback[1].ends_with(r#""at":7}"#), "{fallback:?}");
         assert!(fallback[2].ends_with(r#""at":50}"#), "{fallback:?}");
+        // A trace line with no timestamp of its own takes the message's for its `request`.
+        let trace = r#"__bynk_trace:{\"context\":\"shop.orders\",\"id\":\"r\",\"parent\":null,\"route\":\"GET /\",\"status\":200,\"duration_ms\":1,\"steps\":[],\"truncated\":false,\"fault\":null}"#;
+        let request = parse(&format!(
+            r#"{{"eventTimestamp":50,"logs":[{{"message":["{trace}"]}}]}}"#
+        ));
+        assert!(request[0].contains(r#""event":"request""#), "{request:?}");
+        assert!(request[0].ends_with(r#""at":50}"#), "{request:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #5046: the `type` is passed through as given (`overload-stop`, or a type a later Wrangler
+    /// adds); a missing message is `null`; a message that carries logs still reports them.
+    #[test]
+    fn a_tail_info_type_is_passed_through_as_given() {
+        let dir = scratch("tail-info");
+        let rewriter = Rewriter::new(&dir);
+        let parse = |json: &str| {
+            let raw: serde_json::Value = serde_json::from_str(json).unwrap();
+            parse_tail_json(&raw, "shop-orders", "shop.orders", &rewriter, &shapes())
+                .iter()
+                .map(tail_event_line)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            parse(
+                r#"{"eventTimestamp":9,"event":{"type":"overload-stop","message":"Tail is no longer overloaded"},"logs":[],"exceptions":[]}"#
+            ),
+            [
+                r#"{"event":"tail_info","type":"overload-stop","message":"Tail is no longer overloaded","at":9}"#
+            ]
+        );
+        assert_eq!(
+            parse(r#"{"event":{"type":"something-new"}}"#),
+            [r#"{"event":"tail_info","type":"something-new","at":null}"#]
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

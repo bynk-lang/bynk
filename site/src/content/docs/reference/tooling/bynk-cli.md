@@ -666,7 +666,7 @@ maps are available; nothing is deployed, provisioned or written to the lock.
 | `--context NAME` | the only context | Which context's Worker to tail. Required when the project has several. |
 | `--env NAME` | `default` | Which `bynk deploy --env` environment's Worker to tail. |
 | `--format human\|json` | `human` | `human` keeps Wrangler's readable output. `json` makes Wrangler emit JSON and converts each invocation into line-delimited `tail_started`, `log` and `exception` events. |
-| `--events KINDS` | all | `--format json` only. A comma-separated list of the event kinds to write: `log`, `exception`, `request`. `tail_started` is always written. Trace lines arrive as log lines, so `bynk tail` still reads the logs to find them; `--events exception,request` just does not write `log` events. |
+| `--events KINDS` | all | `--format json` only. A comma-separated list of the event kinds to write: `log`, `exception`, `request`, `tail_info`. `tail_started` is always written. Trace lines arrive as log lines, so `bynk tail` still reads the logs to find them; `--events exception,request` just does not write `log` events. |
 | `--omit-text` | off | `--format json` only. Writes no free text: a `log` without `text`, an `exception` without `message`, and a `request`'s `fault` without `message`. Names, levels, outcomes, routes, statuses, `.bynk`-mapped frames and timings are kept. Only lines that are stack frames (`at …`) are kept as `frames`: a stack repeats a multi-line message before its first frame, and none of that is written. A `name` that is not an identifier (when Wrangler gave none, `bynk tail` takes the text before the first `: `) is `null`. |
 | `-- <wrangler args>` | — | Forwarded to `wrangler tail` (e.g. `-- --status error`). `--format pretty` is added unless you pass `--format`, because wrangler prints JSON when its output is piped. |
 
@@ -710,6 +710,15 @@ the most specific when several match, so an id in the path never appears; a
 path no `from http` route declares is `(unmatched)`. A request that carries no
 route (a queue batch or a scheduled run) has a `null` `method` and `route`, and
 a response that never completed has a `null` `status`.
+
+**Tail info.** When Cloudflare tells Wrangler about the tail itself, `bynk tail` writes
+a `tail_info` event instead of dropping it: `{"event":"tail_info","type":"overload","message":"Tail is overloaded","at":1788000004000}`.
+`type` is passed through as Wrangler gives it: `overload` when Cloudflare starts dropping
+messages under load (so events from then on are an undercount), `overload-stop` when it
+stops, or any type a later Wrangler adds. `message` is Wrangler's text (absent when it gave none, and under `--omit-text`), and
+`at` is the message's time (see below). A client can treat the span from `overload` to
+`overload-stop`, or to the end of the watch, as incomplete. `--format human` is
+unchanged: Wrangler prints the message itself.
 
 **Event time.** `at` is the time the event happened, as a number of milliseconds
 since the Unix epoch, taken from Wrangler's output rather than from when `bynk tail`

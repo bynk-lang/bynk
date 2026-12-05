@@ -1287,6 +1287,8 @@ pub enum TailEventArg {
     Log,
     Exception,
     Request,
+    #[value(name = "tail_info")]
+    TailInfo,
 }
 
 /// Output choices for `bynk tail`.
