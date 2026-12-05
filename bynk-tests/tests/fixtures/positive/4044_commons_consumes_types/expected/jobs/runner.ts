@@ -6,7 +6,7 @@ import { Ok, type Result } from "../__bynk_runtime/result.js";
 import { AppError as __CommonsAppError, fromTimeout, passThrough } from "../app/errors.js";
 import { TimedOut } from "../bynk.js";
 
-export type AppError = __CommonsAppError & { readonly __ctxBrand?: "jobs.runner" };
+export type AppError = __CommonsAppError;
 
 export function describe(t: TimedOut): AppError {
   return fromTimeout(passThrough(t));

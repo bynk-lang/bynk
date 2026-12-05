@@ -9,7 +9,7 @@ import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary
 import { Money as __CommonsMoney } from "../../commerce/money.js";
 import { __serialise_CurrencyCode, __deserialise_CurrencyCode, __serialise_Money, __deserialise_Money } from "../../commerce/money.js";
 
-export type Money = __CommonsMoney & { readonly __ctxBrand?: "commerce.payment" };
+export type Money = __CommonsMoney;
 
 /**
  * Payment context. Authorises monetary transactions.

@@ -5,7 +5,7 @@ import { Ok, type Result } from "../__bynk_runtime/result.js";
 
 import { AppError as __CommonsAppError } from "../app/errors.js";
 
-export type AppError = __CommonsAppError & { readonly __ctxBrand?: "audit.log" };
+export type AppError = __CommonsAppError;
 
 export function label(e: AppError): string {
   switch (e.tag) {

@@ -4,7 +4,7 @@
 import { Note as __CommonsNote } from "../../../shop/values.js";
 import { __serialise_Note, __deserialise_Note } from "../../../shop/values.js";
 
-export type Note = __CommonsNote & { readonly __ctxBrand?: "shop.orders" };
+export type Note = __CommonsNote;
 
 export const note = {
   async call(n: Note, deps: {}): globalThis.Promise<Note> {

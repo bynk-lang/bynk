@@ -553,7 +553,7 @@ fn param_cast_type(
             qualified_to_ns(owner)
         };
         // v0.9.1: when both contexts brand the same commons type (e.g., both
-        // see `Money` with their own `__ctxBrand`), a direct
+        // see `Money` with their own `__ctxBrand`, until #5033 removed it), a direct
         // `as <ns>.<Type>` cast is rejected by `tsc --strict` because the
         // brand discriminants are incompatible. Bynk guarantees the value's
         // base type matches at the boundary, so route through `unknown` to
@@ -634,7 +634,8 @@ fn consumed_type_ns_unaliased(
 /// A returned value is projected by name (spec §6.5): where the caller declares
 /// a type of the same name, the value takes it. A refined or opaque type is
 /// branded per context (`"a.Reply"` against `"b.Reply"`), and a `uses`d commons
-/// type is rebranded per context (`__ctxBrand`), so the callee's value is not
+/// type was rebranded per context (`__ctxBrand`, removed by #5033, which makes the cast below a
+/// no-op for it), so the callee's value was not
 /// assignable to the caller's declaration of the same name under
 /// `tsc --strict`, although the checker proved the two compatible. Route the
 /// call through `unknown` to the type as the caller names it, exactly as
@@ -728,7 +729,7 @@ fn reaches_brand(
         if consumed_type_ns.contains_key(&n) || !seen.insert(n.clone()) {
             continue;
         }
-        // #3807: a `uses`d commons type is rebranded per context (`__ctxBrand`), so the callee's
+        // #3807: a `uses`d commons type was rebranded per context (`__ctxBrand`, removed by #5033), so the callee's
         // value of it is not the caller's, whatever its fields hold.
         if (caller.rebrands)(&n) {
             return true;

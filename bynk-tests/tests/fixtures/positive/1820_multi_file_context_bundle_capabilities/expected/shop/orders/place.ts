@@ -8,12 +8,12 @@ import { __makeBook } from "./book.js";
 import type { Stamp } from "./stamp.js";
 import { Money as __CommonsMoney, Note as __CommonsNote } from "../values.js";
 
-export type Money = __CommonsMoney & { readonly __ctxBrand?: "shop.orders" };
+export type Money = __CommonsMoney;
 export const Money = {
   __bynkCheck(value: number): Result<Money, ValidationError> { return __CommonsMoney.__bynkCheck(value); },
   of(value: number): Result<Money, ValidationError> { return __CommonsMoney.of(value); },
 };
-export type Note = __CommonsNote & { readonly __ctxBrand?: "shop.orders" };
+export type Note = __CommonsNote;
 
 export const place = {
   async call(m: Money, deps: { Stamp: Stamp }): globalThis.Promise<number> {

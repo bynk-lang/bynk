@@ -9,8 +9,8 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent } from "./_
 
 import { Line as __CommonsLine, Point as __CommonsPoint, origin } from "./shapes.js";
 
-export type Line = __CommonsLine & { readonly __ctxBrand?: "canvas" };
-export type Point = __CommonsPoint & { readonly __ctxBrand?: "canvas" };
+export type Line = __CommonsLine;
+export type Point = __CommonsPoint;
 
 export interface BoardState {
   readonly total: number;

@@ -11,7 +11,7 @@ import { Prefs as __CommonsPrefs } from "./shared.js";
 
 import * as bynk from "./bynk.js";
 
-export type Prefs = __CommonsPrefs & { readonly __ctxBrand?: "demo" };
+export type Prefs = __CommonsPrefs;
 
 export type UserId = string & { readonly __brand: "demo.UserId" };
 

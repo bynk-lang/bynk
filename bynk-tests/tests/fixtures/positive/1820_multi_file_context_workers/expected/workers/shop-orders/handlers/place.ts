@@ -14,7 +14,7 @@ import { Note as __CommonsNote } from "../../../shop/values.js";
 import type * as shop_fees from "../../shop-fees/handlers.js";
 import { __serialise_Note, __deserialise_Note } from "../../../shop/values.js";
 
-export type Note = __CommonsNote & { readonly __ctxBrand?: "shop.orders" };
+export type Note = __CommonsNote;
 
 export const place = {
   async call(line: Line, deps: { Fees: shop_fees.Fees; Stamp: Stamp; env: { SHOP_PAYMENT: __ServiceBinding; BOOK: __DurableObjectNamespace; TALLY: __DurableObjectNamespace } }): globalThis.Promise<number> {

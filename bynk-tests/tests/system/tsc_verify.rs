@@ -636,14 +636,15 @@ fn emitted_typescript_has_no_verbatim_violations() {
 /// in isolation. (The `.ts` *bindings* import the emitted adapter surface, so
 /// they are checked beside a project built for them: `binding_scaffold.rs`,
 /// standard-library S2, #1952.)
-/// #1704: a context's rebrand of a `uses`-commons type carries an *optional*
-/// brand (`Point = __CommonsPoint & { readonly __ctxBrand?: "left" }`), so a
-/// plain literal or commons value fits it. The brand's job is still to keep two
-/// contexts' views of one commons type apart, and no golden can show a
-/// rejection, so this stages `1704_context_brands_distinct` with a probe module
-/// asserting both halves under `tsc --strict`.
+/// #5033: every context's view of a `uses`-commons type is the one commons type. Until #5033 a
+/// context's rebrand carried an *optional* brand (#1704,
+/// `Point = __CommonsPoint & { readonly __ctxBrand?: "left" }`), so a plain commons value fit it but
+/// another context's value did not, and a value the checker had accepted across two contexts (an
+/// event's field into an agent key) failed `tsc`. This stages `1704_context_brands_distinct` with a
+/// probe module asserting that every direction now fits under `tsc --strict`, the one that used to be
+/// rejected (`crossed`) included.
 #[test]
-fn context_brands_admit_commons_values_and_reject_other_contexts() {
+fn one_commons_type_is_one_type_in_every_context() {
     let runner = match discover_tsc() {
         Some(r) => r,
         None => {
@@ -674,12 +675,12 @@ import type { Point as RightPoint } from "./right.js";
 declare const plain: GeoPoint;
 declare const left: LeftPoint;
 
-// A commons value and a literal fit a context's branded type.
+// A commons value and a literal fit a context's type.
 export const fromCommons: LeftPoint = plain;
 export const fromLiteral: LeftPoint = { x: 1, y: 2 };
-// A context's value still fits the commons type.
+// A context's value fits the commons type.
 export const toCommons: GeoPoint = left;
-// @ts-expect-error another context's brand is rejected
+// And another context's value fits this one's: there is one type (#5033).
 export const crossed: RightPoint = left;
 "#,
     )
@@ -688,7 +689,7 @@ export const crossed: RightPoint = left;
     if ok {
         let _ = fs::remove_dir_all(&tmp);
     }
-    assert!(ok, "context brand probe failed tsc --strict:\n{output}");
+    assert!(ok, "context type probe failed tsc --strict:\n{output}");
 }
 
 #[test]
