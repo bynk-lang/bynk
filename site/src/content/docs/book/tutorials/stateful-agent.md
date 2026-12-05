@@ -286,9 +286,11 @@ service create {
 }
 
 service api from http {
-	on POST("/links") (
-		body: CreateLinkRequest
-	) -> Effect[HttpResult[CreatedView]] by Visitor given CodeGen, Logger {
+	on POST("/links") (body: CreateLinkRequest)
+		-> Effect[HttpResult[CreatedView]]
+		by Visitor
+		given CodeGen, Logger
+	{
 		let raw <- CodeGen.next()
 		let Ok(view) = newLink(raw, body.target) else match {
 			Err(error) => failure[CreatedView](error),

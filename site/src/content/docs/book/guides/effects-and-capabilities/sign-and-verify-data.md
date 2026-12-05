@@ -104,9 +104,11 @@ consumes bynk { Secrets }
 consumes bynk.crypto { Crypto }
 
 service signLine {
-	on call(
-		payload: String
-	) -> Effect[Result[String, CryptoError]] by Caller given Crypto, Secrets {
+	on call(payload: String)
+		-> Effect[Result[String, CryptoError]]
+		by Caller
+		given Crypto, Secrets
+	{
 		let stored <- Secrets.get("REGISTRY_SIGNING_KEY")
 		match stored {
 			None => Effect.pure(Err(InvalidKey("REGISTRY_SIGNING_KEY isn't set"))),
@@ -165,10 +167,11 @@ consumes bynk { Secrets }
 consumes bynk.crypto { Crypto }
 
 service protect {
-	on call(
-		customerId: String,
-		email: String
-	) -> Effect[Option[String]] by Caller given Crypto, Secrets {
+	on call(customerId: String, email: String)
+		-> Effect[Option[String]]
+		by Caller
+		given Crypto, Secrets
+	{
 		let stored <- Secrets.get("FIELD_KEY")
 		match stored {
 			None => Effect.pure(None),
@@ -205,11 +208,11 @@ context registry.vault.read
 consumes bynk.crypto { Crypto }
 
 service reveal {
-	on call(
-		keyBytes: Bytes,
-		sealed: Bytes,
-		customerId: String
-	) -> Effect[Option[String]] by Caller given Crypto {
+	on call(keyBytes: Bytes, sealed: Bytes, customerId: String)
+		-> Effect[Option[String]]
+		by Caller
+		given Crypto
+	{
 		let imported <- Crypto.importCipherKey(keyBytes)
 		match imported {
 			Ok(key) => {

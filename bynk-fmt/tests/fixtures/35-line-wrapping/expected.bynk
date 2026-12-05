@@ -52,10 +52,11 @@ fn summarise(reservations: List[Reservation]) -> List[String] {
 }
 
 service api from http {
-	on POST("/reservations/:id/confirm") (
-		id: String,
-		body: Reservation
-	) -> Effect[HttpResult[Reservation]] by p: Partner given Logger {
+	on POST("/reservations/:id/confirm") (id: String, body: Reservation)
+		-> Effect[HttpResult[Reservation]]
+		by p: Partner
+		given Logger
+	{
 		let _ <- Logger.info("confirming a reservation for a guest staying several nights")
 		Ok(body)
 	}

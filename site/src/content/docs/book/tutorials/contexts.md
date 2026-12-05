@@ -259,9 +259,11 @@ fn failure[T](error: LinkError) -> HttpResult[T] {
 }
 
 service api from http {
-	on POST("/links") (
-		body: CreateLinkRequest
-	) -> Effect[HttpResult[CreatedView]] by Visitor given Logger {
+	on POST("/links") (body: CreateLinkRequest)
+		-> Effect[HttpResult[CreatedView]]
+		by Visitor
+		given Logger
+	{
 		let created <- registry.create(body.target)
 		match created {
 			Ok(view) => {

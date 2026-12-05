@@ -28,9 +28,11 @@ type Event = {
 actor Webhook { auth = Signature(secret = "WEBHOOK_SECRET", header = "X-Signature") }
 
 service api from http {
-	on POST("/hooks/event") (
-		body: Event
-	) -> Effect[HttpResult[String]] by Webhook given Idempotency {
+	on POST("/hooks/event") (body: Event)
+		-> Effect[HttpResult[String]]
+		by Webhook
+		given Idempotency
+	{
 		let Claim.Claimed <- Idempotency.claim(body.id, 7.days) else { Ok("duplicate") }
 		// ... do the work here: it runs at most once per delivery id ...
 		Ok("processed")

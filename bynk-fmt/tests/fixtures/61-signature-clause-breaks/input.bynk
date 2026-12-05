@@ -1,0 +1,27 @@
+context sigs
+
+fn Box.transform[T](self, item: T) -> Effect[Result[TransformedValue, TransformError]] given Clock, Logger where T: Eq requires valid: item == item {
+Effect.pure(Ok(item))
+}
+
+fn manyParams(first: String, second: String, third: String, fourth: String, fifth: String, sixth: String, seventh: String) -> String {
+first
+}
+
+fn Box.reconcile[T, U](self, primaryItem: T, fallbackItem: U, expectedVersionNumber: Int, reason: String) -> Effect[Result[ReconciledOutcome[T, U], ReconciliationError]] given Clock, Logger, Secrets where T: Eq, U: Eq requires non_negative: expectedVersionNumber >= 0 ensures ok_shape: result == result {
+Effect.pure(Ok(primaryItem))
+}
+
+service api from http {
+on POST("/hooks/event") (body: Event) -> Effect[HttpResult[String]] by Webhook given Fetch, Logger, Secrets {
+Ok("ok")
+}
+
+on GET("/events/last-hour-summary-report") () -> Effect[HttpResult[List[SummaryRow]]] by Visitor given Clock, Kv {
+Ok([])
+}
+
+on POST("/reservations/:id/confirm") (identifier: String, guestName: String, roomNumber: Int, body: Reservation) -> Effect[HttpResult[ConfirmedReservationView]] by p: Partner | Admin given Clock, Fetch, Logger, Secrets {
+Ok(body)
+}
+}

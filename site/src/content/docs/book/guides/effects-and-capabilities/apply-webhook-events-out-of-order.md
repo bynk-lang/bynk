@@ -167,12 +167,9 @@ consumes bynk.cloudflare { D1, SqlStatement, SqlValue }
 
 capability Deliveries = D1
 
-fn replaceSet(
-	repo: String,
-	number: Int,
-	updatedAt: String,
-	reviewers: List[String]
-) -> List[SqlStatement] {
+fn replaceSet(repo: String, number: Int, updatedAt: String, reviewers: List[String])
+	-> List[SqlStatement]
+{
 	[
 		SqlStatement {
 			sql: """sql
