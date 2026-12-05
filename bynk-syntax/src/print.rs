@@ -294,7 +294,7 @@ pub fn pending_pred_to_string(p: &RefinementPred) -> Option<String> {
     Some(format!("{}({})", pending.name, args.join(", ")))
 }
 
-fn pred_to_string(p: &RefinementPred) -> String {
+pub fn pred_to_string(p: &RefinementPred) -> String {
     if let Some(text) = pending_pred_to_string(p) {
         return text;
     }
