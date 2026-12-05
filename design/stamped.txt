@@ -1936,3 +1936,6 @@ l33-5032-enum-default-wire-name 1c9c904ffdbeeb2f 0.908.4
 accuser-mark-event-type 9cc63c1340803e59 0.908.5
 l12-5033-stub-scope-binds-commons d5502c980ee64a53 0.908.6
 fix-unconsumed-context-note 0a5a94e96197bfc5 0.908.7
+5069-fmt-signature-clause-breaks 3edb1f4d45297c6e 0.908.8
+5056-5057-5058-eval-fixes b41b20a37f6eb068 0.908.9
+type-model-domain-diagram 59cf673794057289 0.908.10

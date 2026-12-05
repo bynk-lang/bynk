@@ -7,6 +7,9 @@ the next one. Each increment's row is added here when it merges.
 
 | Version | Highlights |
 |---|---|
+| **v0.908.10** | Extend `bynk/typeModel` with per-field targets and multiplicity, unit kinds, split refinement predicates and inline field refinements, generic type parameters, field/variant source ranges, wire/lock boundary provenance, refined-collection references, separated `external` references, and `omitted` entries (#5037, #5039-#5044). |
+| **v0.908.9** | `bynk eval` gives left-out suites unique case names (#5056), types `HttpResult`/`HttpOutcome` payloads generically and attaches `tsc` messages to `bynk.codegen.tsc_failed` (#5057), and reports project parse errors instead of a missing-unit setup error (#5058) |
+| **v0.908.8** | `bynk fmt` breaks long handler and function signatures by clause (`->`, `by`, `given`, `where`) before wrapping short parameter lists (#5069) |
 | **v0.908.7** | The `bynk.resolve.unconsumed_context` note names the context to add to `consumes` instead of printing a literal `{chain}` (#5053) |
 | **v0.908.6** | A stub that answers with a variant of a type a used commons declares (Err(Closed) for a PollError) no longer fails bynk test with Cannot find name in the generated TypeScript, including for a consumer that does not use that commons itself; the stub class binds the commons the target uses and, for a consumed service, the ones its context uses, and the test module imports them (#5033) |
 | **v0.908.5** | The `bynk/typeModel` response marks declared event types with `event: true` while keeping their kind as `record`. |
