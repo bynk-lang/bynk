@@ -730,8 +730,9 @@ below. (Recommended.)**
     under 64 KB, plus one read per retry and one write per dead letter
     ([pricing](https://developers.cloudflare.com/queues/platform/pricing/)). The price is
     $0.40 per million operations beyond the 1,000,000 a month included (same page).
-  - D1: about 3 rows written per delivery for the claim, its confirm and the sweep of
-    expired claims, in the subscriber's `D1_IDEMPOTENCY` database (broken down below).
+  - D1: **5 rows written per delivery** for the claim and its confirm, measured by live check
+    L9 (before the sweep of expired claims has anything to delete), and an estimated **6 to 7**
+    once the sweep does, in the subscriber's `D1_IDEMPOTENCY` database (broken down below).
   - Agents, per emitting commit: one outbox `put` per emission inside the commit, one delete
     per emission after the flush, plus a `setAlarm` in the commit and a `deleteAlarm` after a
     flush that empties the outbox. The alarm *fires*, costing a DO invocation, only when a
@@ -747,13 +748,18 @@ below. (Recommended.)**
     ([D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/)). Planning figure
     before the measurement: about 3 rows written per delivery without counting the index, up to 5
     with it. **Live check L9 measured 5 rows written per delivery with the shipped schema and
-    index** (2 write queries per delivery, 5.0 rows: see "L9 result", §9). L9 recorded the totals,
-    not the split of the 5; they are consistent with the claim's and the confirm's upserts each
-    writing a row and its index entry, plus the sweep's delete, and the index is why the figure
-    sits at the top of the range.
+    index** (2 write queries per delivery, 5.0 rows: see "L9 result", §9). That is the figure
+    *before the sweep has work*: a claim lives for the 15-day dedup window and the lease lapses
+    only when a handler faults, so no claim written in L9's 24 hours could have expired. L9
+    recorded totals, not the split of the 5 (consistent with the claim's and the confirm's
+    upserts each writing a row and its index entry, and the index is why it sits at the top of
+    the planning range). **The steady-state figure is an estimate, 6 to 7:** once claims age
+    past 15 days the sweep deletes about one expired row per delivery, and two if the delete
+    also writes the index entry. It is not measured; measuring it needs a run longer than 15 days
+    or a database seeded with expired claims.
   - D1 on Workers Paid includes 50 million rows written a month, then $1.00 per million. On
     Workers Free it is **100,000 rows written a day**, and queries fail beyond it (same page).
-    So a Free-plan project tops out at very roughly 20,000 event deliveries a day (100,000 rows at the measured 5 per delivery),
+    So a Free-plan project tops out at very roughly 14,000 to 20,000 event deliveries a day (100,000 rows at the estimated steady-state 7 and the measured 5 per delivery),
     shared with any other `Idempotency` use. The guide states this limit.
 - **Worked example:** 1,000,000 emissions a month to 2 subscribers each, under 64 KB, on
   Workers Paid:
@@ -761,17 +767,17 @@ below. (Recommended.)**
   | Item | Volume | Billed | Cost |
   |---|---|---|---|
   | Queue operations (3 per delivery) | 6,000,000 | 5,000,000 beyond the included 1,000,000 | $2.00 |
-  | D1 rows written by claims (5 per delivery, measured by L9) | 10,000,000 | 0: within the included 50,000,000 | $0.00 |
+  | D1 rows written by claims (5 per delivery measured by L9, 6 to 7 estimated in steady state) | 10,000,000–14,000,000 | 0: within the included 50,000,000 | $0.00 |
   | Agent outbox, if the publisher is an agent (about 4 DO rows written per single-emission commit: the row, its delete, `setAlarm` and `deleteAlarm`) | up to 4,000,000 | 0: within Durable Objects' own included 50,000,000 | $0.00 |
   | **Total beyond the plan** | | | **about $2.00 a month** |
 
-  The claims spend 10 million of D1's 50 million included rows a month. Durable Object
+  The claims spend 10–14 million of D1's 50 million included rows a month. Durable Object
   storage is billed on the same metric with its own allowance
   ([Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/): *"Each
   `setAlarm()` is billed as a single row written"*, and deletes count as rows written). At
-  about 5 million emissions a month to 2 subscribers, the claims cross D1's allowance. Each
-  further million such emissions then costs about $10 in D1 rows (2 million deliveries at 5 rows,
-  at the $1.00 per million rows quoted above), on top of $2.40 in queue operations. The claim is the larger cost at volume, which is why D11 records it as the price
+  about 3.5–5 million emissions a month to 2 subscribers, the claims cross D1's allowance. Each
+  further million such emissions then costs about $10–14 in D1 rows (2 million deliveries at 5 to
+  7 rows, at the $1.00 per million rows quoted above), on top of $2.40 in queue operations. The claim is the larger cost at volume, which is why D11 records it as the price
   of always-on deduplication.
 - **Against today:** each emission is one DO request (the fan-out) plus N Service Binding
   subrequests, with a subscriber invocation each. Every subscriber is invoked, matching or not
@@ -783,12 +789,13 @@ below. (Recommended.)**
     ([pricing](https://developers.cloudflare.com/queues/platform/pricing/)). At 3 operations
     per delivery, a Free-plan project delivers **about 3,300 events a day** across all its
     subscribers, fewer with retries (one more read each) and dead letters (one more write).
-  - **D1:** always-on deduplication (D11) costs 5 D1 rows written per delivery (measured, L9).
+  - **D1:** always-on deduplication (D11) costs 5 D1 rows written per delivery (measured, L9), 6 to
+    7 estimated once the sweep has work.
     Workers Free allows 100,000 rows written a day, and from 1 September 2026 D1 queries
     *"will fail when an account exceeds the daily row read or row write limits"* until the
     limit resets at midnight UTC
     ([changelog](https://developers.cloudflare.com/changelog/post/2026-09-01-d1-free-tier-limit-enforcement/)).
-    That alone would allow about 20,000 deliveries a day, so it binds only when
+    That alone would allow about 14,000 to 20,000 deliveries a day, so it binds only when
     other `Idempotency` use in the account consumes most of the allowance.
 
   The planning figure for a Free-plan project with events is therefore **about 3,300
@@ -891,8 +898,8 @@ Worker's `queue` entry. (Recommended.)**
 - **Retention:** `QUEUE_DEDUP_WINDOW_SECONDS`, 15 days: the longest retention (14 days) plus the
   longest delay (24 hours). A message signed longer ago than that is refused as `stale`, so a
   lapsed claim can never let a replay through.
-- **Cost:** 5 D1 rows written per delivery as shipped, measured by L9 (D9's breakdown and worked
-  example). Every subscriber Worker gets `D1_IDEMPOTENCY`, as
+- **Cost:** 5 D1 rows written per delivery as shipped, measured by L9, and an estimated 6 to 7
+  once the sweep of expired claims has work (D9's breakdown and worked example). Every subscriber Worker gets `D1_IDEMPOTENCY`, as
   `Idempotency` users and signed consumers already do.
 - **Author code:** `Idempotency.claim(env.eventId, …)` in a subscriber stays legal and correct,
   but it is redundant for redelivery. The guide's "idempotency idiom" changes from "the habit
@@ -1127,7 +1134,7 @@ emissions driven evenly over 24 hours from a service and from an agent. Counts a
 | Queue operations, main queues | `ledger`: write 400, read 400, delete 400. `audit`: write 402, read 400, delete 398 (the difference of 2 is almost certainly messages straddling the window's edge; the total is 1,200). **3.0 per delivery** | 3 per delivery: confirmed |
 | Retries and dead letters | none: reads equal deliveries, and the dead-letter queues show no operations | 0 |
 | D1 (per `D1_IDEMPOTENCY` database) | 800 write queries (2 per delivery), **2,000 rows written (5.0 per delivery)**, 400 read queries, 1,200 rows read (3 per delivery) | about 3 rows written (up to 5 with the index): **5 with the shipped schema and index** |
-| Durable Object requests | `ledger` 400, `audit` 400 (1 per delivery); `shop` 200 for 400 emissions | the agent outbox's own cost is the publisher's DO requests |
+| Durable Object requests | `ledger` 400, `audit` 400 (1 per delivery); `shop` 200 for 400 emissions | none in D9 for a subscriber: see below |
 | Worker invocations | `ledger` 198, `audit` 198 (queue consumer batches of about 2 messages per invocation); `shop` 389; errors 0 everywhere | |
 
 Straight extrapolation, per million deliveries: about 3 million queue operations; 2 million D1
@@ -1135,10 +1142,18 @@ write queries, 5 million D1 rows written, 1 million D1 read queries and 3 millio
 million DO requests; about 0.5 million consumer invocations. Prices are not restated here: they
 are Cloudflare's, and D9 cites the pages that publish them.
 
-What it changes: the queue model is confirmed. D1's rows written per delivery is **5**, the top
-of the planning range, so D9, D11 and the Free-plan arithmetic above are corrected to 5 (the
-Free-plan D1 ceiling is about 20,000 deliveries a day, still above the Queues cap that binds
-first, 3,300). Delivery was exactly once over 24 hours with no errors. Slice 8's done-when
+The Durable Object requests at the subscribers are the L9 kit's own work, not the delivery mechanism's:
+its subscriber handler calls an agent (`Seen.add()`) once per event, which is one DO request per
+delivery. A subscriber that does not call an agent pays none; delivery itself (the queue consumer,
+the claim in D1) uses no Durable Object. At the publisher, `shop`'s 200 requests are the 200 agent
+emissions' calls (the 200 service emissions use none): consistent with the outbox's alarm not having
+fired, as D9 expects when the flush after the reply finishes (the run did not look at alarm
+invocations separately).
+
+What it changes: the queue model is confirmed. D1's rows written per delivery is **5** before the sweep has work, the top
+of the planning range, with 6 to 7 estimated in steady state (not measured), so D9, D11 and the
+Free-plan arithmetic above carry both (the Free-plan D1 ceiling is about 14,000 to 20,000
+deliveries a day, still above the Queues cap that binds first, 3,300). Delivery was exactly once over 24 hours with no errors. Slice 8's done-when
 ("L9 has been recorded") is met.
 
 ---
