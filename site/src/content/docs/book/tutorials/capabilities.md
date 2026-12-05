@@ -197,9 +197,11 @@ provides CodeGen = RandomCodeGen given Random {
 }
 
 service api from http {
-	on POST("/links") (
-		body: CreateLinkRequest
-	) -> Effect[HttpResult[CreatedView]] by Visitor given CodeGen, Logger {
+	on POST("/links") (body: CreateLinkRequest)
+		-> Effect[HttpResult[CreatedView]]
+		by Visitor
+		given CodeGen, Logger
+	{
 		let raw <- CodeGen.next()
 		match newLink(raw, body.target) {
 			Ok(view) => {

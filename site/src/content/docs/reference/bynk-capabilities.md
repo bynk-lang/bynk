@@ -135,9 +135,11 @@ context gate
 consumes bynk { Secrets }
 
 service api from http {
-	on POST("/admin/:token") (
-		token: String
-	) -> Effect[HttpResult[String]] by Visitor given Secrets {
+	on POST("/admin/:token") (token: String)
+		-> Effect[HttpResult[String]]
+		by Visitor
+		given Secrets
+	{
 		let expected <- Secrets.get("ADMIN_TOKEN")
 		match expected {
 			Some(secret) => if secret.matches(token) { Ok("welcome") } else { Ok("denied") },

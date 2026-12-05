@@ -53,11 +53,9 @@ up, `let … else` says the same thing flat:
 commons demo {
 	type Problem = enum { MissingEvent, MissingDelivery, NotNumber }
 
-	fn read(
-		event: Option[String],
-		delivery: Option[String],
-		count: Result[Int, String]
-	) -> Result[String, Problem] {
+	fn read(event: Option[String], delivery: Option[String], count: Result[Int, String])
+		-> Result[String, Problem]
+	{
 		match event {
 			None => Err(MissingEvent),
 			Some(e) => match delivery {
@@ -76,11 +74,9 @@ commons demo {
 commons demo {
 	type Problem = enum { MissingEvent, MissingDelivery, NotNumber }
 
-	fn read(
-		event: Option[String],
-		delivery: Option[String],
-		count: Result[Int, String]
-	) -> Result[String, Problem] {
+	fn read(event: Option[String], delivery: Option[String], count: Result[Int, String])
+		-> Result[String, Problem]
+	{
 		let Some(e) = event else { Err(MissingEvent) }
 		let Some(d) = delivery else { Err(MissingDelivery) }
 		let Ok(n) = count else { Err(NotNumber) }

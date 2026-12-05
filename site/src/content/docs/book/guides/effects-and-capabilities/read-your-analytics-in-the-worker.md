@@ -30,9 +30,11 @@ consumes bynk.cloudflare { Analytics, DataPoint }
 capability Signups = Analytics
 
 service join from http {
-	on POST("/join/:country") (
-		country: String
-	) -> Effect[HttpResult[String]] by Visitor given Signups {
+	on POST("/join/:country") (country: String)
+		-> Effect[HttpResult[String]]
+		by Visitor
+		given Signups
+	{
 		let _ <- Signups.write(DataPoint { index: Some(country), blobs: [country], doubles: [1.0] })
 		Created("counted")
 	}

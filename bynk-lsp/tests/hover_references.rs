@@ -442,7 +442,7 @@ fn header_rung_answers_the_header_and_never_shadows_a_params_type_name() {
         &root,
         at(
             &text,
-            "client: ClientId\n\t) -> Effect[HttpResult",
+            "on GET(\"/check/:client\") (client: ClientId)",
             "ClientId",
         ),
     )
