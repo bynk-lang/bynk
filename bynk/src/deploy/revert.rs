@@ -790,6 +790,9 @@ fn apply_target(lock: &mut DeployLock, environment: &str, worker: &str, target: 
     lock.record_reverted(environment, worker, target.provides.clone());
     lock.record_expects(environment, worker, target.expects.clone());
     lock.record_foreign(environment, worker, target.foreign.clone());
+    // #5049, #5052: and how that version was built, from its facts: a version with none recorded
+    // leaves the Worker's record with none, not the rolled-back version's.
+    lock.record_built(environment, worker, &super::facts::Built::of_facts(target));
 }
 
 /// `bynk revert`'s options.
@@ -2638,6 +2641,65 @@ mod tests {
         assert_eq!(written.script_of("default", "core"), "core-script");
         assert_eq!(written.worker_of("default", "shop.b"), "core");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// #5049, #5052: a revert restores how the Worker was built, from the restored version's
+    /// facts, so the ledger does not keep saying what the rolled-back version was built as; a
+    /// version whose facts record none leaves the Worker with none. No real deploy: the fake account.
+    #[test]
+    fn a_revert_restores_how_the_restored_version_was_built() {
+        for (target_built, expected) in [
+            (
+                (Some("0123456789abcdef".to_string()), Some(10_000)),
+                (Some("0123456789abcdef".to_string()), Some(10_000)),
+            ),
+            ((None, None), (None, None)),
+        ] {
+            let members = || vec!["shop.a".to_string(), "shop.b".to_string()];
+            let live = facts(|f| {
+                f.contexts = members();
+                f.provides.insert("charge".into(), "new".into());
+                f.build = Some("ffffffffffffffff".into());
+                f.trace_sample = Some(500_000);
+            });
+            let target = facts(|f| {
+                f.contexts = members();
+                f.provides.insert("charge".into(), "old".into());
+                f.build.clone_from(&target_built.0);
+                f.trace_sample = target_built.1;
+            });
+            let api = group_account(&live, &target, "core-script");
+            let mut lock = group_lock("core-script");
+            // The ledger says what the live version was built as.
+            lock.record_built(
+                "default",
+                "core",
+                &crate::deploy::facts::Built::of_facts(&live),
+            );
+            let planned = plan(
+                &api,
+                &lock,
+                &BTreeMap::new(),
+                &["core".to_string()],
+                &opts(),
+                long_ago(),
+            )
+            .unwrap();
+            assert!(planned.plan.ok, "{:?}", planned.plan.workers[0].checks);
+            let dir = std::env::temp_dir().join(format!(
+                "bynk-revert-built-{}-{}",
+                std::process::id(),
+                expected.0.is_some()
+            ));
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("bynk.deploy.lock");
+            let mut done = Vec::new();
+            execute(&api, &planned, &mut lock, &path, "default", &mut done).unwrap();
+            let written = read_lock(&path).unwrap();
+            let built = written.recorded_built("default", "core").unwrap();
+            assert_eq!((built.build, built.trace_sample), expected);
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 
     // #3565 (track §6): revert across an agent move.

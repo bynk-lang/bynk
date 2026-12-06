@@ -744,7 +744,24 @@ unchanged: Wrangler prints the message itself.
 deployed Worker version that produced it, when Wrangler reports one in the message
 (`scriptVersion.id`). The key is absent otherwise: Wrangler's own printing does not use
 it, so do not rely on it being there. It names the version only; it does not say whether
-your checkout matches it.
+your checkout matches it: `mapping` on `tail_started` does that.
+
+**Does the mapping match the deploy?** Each `tail_started` carries `mapping`, one of
+`same`, `differs` or `unknown`. `bynk tail` takes the build identity of the build it maps
+frames through (a hash of the `.bynk` sources the Worker's source maps name, the shared
+ones included, with the compiler's version) and compares it with the identity
+[`bynk deploy` recorded](#bynk-deploy) in `bynk.deploy.lock` for this Worker in this
+`--env`. `same` says the checkout is the one that last deploy was built from; `differs`
+says it is not, so a frame may map to the wrong line; `unknown` says there is nothing to
+compare (a Worker last pushed by an older `bynk`, an environment or Worker the lock does
+not record, a missing or unreadable lock, or a build with no source maps) and claims
+nothing. This is a claim about the last deploy **recorded in the lock**, not about
+what is live now: a deploy that did not update the committed lock, or one made from another
+branch, is not seen, and a `bynk revert` restores the identity its restored version
+carries. Nothing is read from the account, and no credential. `tail_started` also reports
+`trace_sample`, the fraction of requests that recorded deploy was built to trace (`0.01`
+is 1%), absent when it traces none or the lock does not say; the plan's `trace_sample`
+is what the *next* deploy would use.
 
 **Event time.** `at` is the time the event happened, as a number of milliseconds
 since the Unix epoch, taken from Wrangler's output rather than from when `bynk tail`

@@ -11,7 +11,10 @@
 //! project root (a source outside it by the `..` path to it from the root), after canonicalising
 //! both, so the same sources in the same layout give the same id on any machine. A change to a
 //! file the Worker's maps do not name changes nothing; maps a bundler or Wrangler leaves in a
-//! dot-directory (`.wrangler`) are not the compiler's and are not read.
+//! dot-directory (`.wrangler`) are not the compiler's and are not read. The maps are the Worker's
+//! own and the shared ones at the build root, which `bynk tail` maps frames through too; so a
+//! change to a shared module moves the identity of every Worker of the build, which can read
+//! `differs` for a Worker the change does not touch, never `same` for one it does.
 
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -27,7 +30,20 @@ pub(crate) fn of_worker(worker_dir: &Path, project_root: &Path) -> Option<String
     // (path relative to the project, hash of its text) of every `.bynk` source any map names.
     let mut sources: BTreeMap<String, String> = BTreeMap::new();
     let mut found = false;
-    if !collect(worker_dir, (project_root, &root), &mut sources, &mut found) || !found {
+    let roots = (project_root, root.as_path());
+    if !collect(worker_dir, roots, None, &mut sources, &mut found) {
+        return None;
+    }
+    // The modules a Worker shares (a context it uses, the runtime) are mapped through the maps at
+    // the build root, beside its `workers/` directory: `bynk tail` reads them as it does the
+    // Worker's own. Another Worker's directory is not this Worker's.
+    if let Some(workers) = worker_dir.parent().filter(|p| p.ends_with("workers"))
+        && let Some(build_dir) = workers.parent()
+        && !collect(build_dir, roots, Some(workers), &mut sources, &mut found)
+    {
+        return None;
+    }
+    if !found {
         return None;
     }
     let mut hasher = Sha256::new();
@@ -43,10 +59,12 @@ pub(crate) fn of_worker(worker_dir: &Path, project_root: &Path) -> Option<String
     Some(digest.iter().take(8).map(|b| format!("{b:02x}")).collect())
 }
 
-/// Read every compiler source map under `dir` into `sources`; `false` when a source cannot be read.
+/// Read every compiler source map under `dir` (but not under `skip`) into `sources`; `false` when a
+/// source cannot be read.
 fn collect(
     dir: &Path,
     roots: (&Path, &Path),
+    skip: Option<&Path>,
     sources: &mut BTreeMap<String, String>,
     found: &mut bool,
 ) -> bool {
@@ -61,7 +79,10 @@ fn collect(
             .is_some_and(|n| n.starts_with('.') || n == "node_modules");
         if path.is_dir() {
             // Installed packages and tool state (`.wrangler`) are not the compiler's output.
-            if !hidden && !collect(&path, roots, sources, found) {
+            if !hidden
+                && skip != Some(path.as_path())
+                && !collect(&path, roots, skip, sources, found)
+            {
                 return false;
             }
         } else if path.extension().is_some_and(|e| e == "map")
@@ -294,6 +315,91 @@ mod tests {
             let doc = serde_json::json!({"version": 3, "sources": [missing], "mappings": ""});
             std::fs::write(m.worker().join("m.ts.map"), doc.to_string()).unwrap();
             assert_eq!(m.id(), None);
+        }
+    }
+
+    /// The identity across real compiles of one project: a deploy-style build (recording a sample
+    /// of requests, for an environment) and `bynk tail`'s build of the same sources get the same
+    /// identity, in different build directories; one changed byte of a `.bynk` source gets another.
+    mod compiled {
+        use super::*;
+        use crate::workers;
+
+        fn copy_dir(from: &Path, to: &Path) {
+            std::fs::create_dir_all(to).unwrap();
+            for entry in std::fs::read_dir(from).unwrap().flatten() {
+                let (src, dst) = (entry.path(), to.join(entry.file_name()));
+                if src.is_dir() {
+                    copy_dir(&src, &dst);
+                } else {
+                    std::fs::copy(&src, &dst).unwrap();
+                }
+            }
+        }
+
+        fn project(name: &str) -> PathBuf {
+            let root =
+                std::env::temp_dir().join(format!("bynk-build-id-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            copy_dir(
+                &Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/hello-world"),
+                &root,
+            );
+            let manifest = std::fs::read_to_string(root.join("bynk.toml")).unwrap();
+            std::fs::write(
+                root.join("bynk.toml"),
+                format!("{manifest}\n[deploy.environments.staging]\ntrace_sample = 0.5\n"),
+            )
+            .unwrap();
+            root
+        }
+
+        /// `(worker, identity)` of every Worker the project builds into `build_dir`.
+        fn ids(root: &Path, build_dir: &Path, deploy_style: bool) -> Vec<(String, Option<String>)> {
+            let build = if deploy_style {
+                workers::Build::new(true, true)
+                    .no_install(true)
+                    .environment("staging")
+                    .sampled_traces()
+            } else {
+                workers::Build::new(false, false).no_install(true)
+            };
+            assert!(workers::compile_once_reporting(
+                root, build_dir, build, None
+            ));
+            let dir = build_dir.join("workers");
+            workers::discover_workers(&dir)
+                .into_iter()
+                .map(|w| {
+                    let id = of_worker(&dir.join(&w), root);
+                    (w, id)
+                })
+                .collect()
+        }
+
+        #[test]
+        fn a_deploy_style_and_a_tail_style_build_of_the_same_sources_agree() {
+            let root = project("compiled");
+            let deploy = ids(&root, &root.join(".bynk").join("deploy"), true);
+            let tail = ids(&root, &root.join(".bynk").join("tail"), false);
+            assert!(!deploy.is_empty());
+            assert!(deploy.iter().all(|(_, id)| id.is_some()), "{deploy:?}");
+            assert_eq!(
+                deploy, tail,
+                "the build style and directory do not move the identity"
+            );
+
+            // One changed byte of a source a Worker's map names is a different identity.
+            let source = root.join("src/hello/text.bynk");
+            let mut text = std::fs::read_to_string(&source).unwrap();
+            text.push('\n');
+            std::fs::write(&source, text).unwrap();
+            let edited = ids(&root, &root.join(".bynk").join("tail2"), false);
+            assert_ne!(
+                tail, edited,
+                "an edited source changes some Worker's identity"
+            );
+            let _ = std::fs::remove_dir_all(&root);
         }
     }
 }

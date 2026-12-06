@@ -21,4 +21,18 @@ impl DeployLock {
             record.trace_sample = built.trace_sample;
         }
     }
+
+    /// #5049, #5052: how `worker`'s last recorded push in `environment` was built; `None` when the
+    /// ledger has no record of the Worker. Its fields are `None` for a push that recorded none.
+    pub(crate) fn recorded_built(
+        &self,
+        environment: &str,
+        worker: &str,
+    ) -> Option<super::facts::Built> {
+        let record = self.environments.get(environment)?.workers.get(worker)?;
+        Some(super::facts::Built {
+            build: record.build.clone(),
+            trace_sample: record.trace_sample,
+        })
+    }
 }
