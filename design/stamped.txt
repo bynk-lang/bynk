@@ -1940,3 +1940,9 @@ fix-unconsumed-context-note 0a5a94e96197bfc5 0.908.7
 5056-5057-5058-eval-fixes b41b20a37f6eb068 0.908.9
 type-model-domain-diagram 59cf673794057289 0.908.10
 l12-5033-one-ts-identity-per-commons-type 5d211b1d9b90d41a 0.908.11 adr:1224
+tail-event-time 77954d1ef22bd946 0.908.12
+tail-started-environment 7c27810aa56544d0 0.908.13
+tail-events-omit-text 0579c3da4d91d2f0 0.908.14
+tail-info-event fdfdcb5b964a6705 0.908.15
+request-worker-member-context 4a019e848af73219 0.908.16
+tail-several-workers 7b17fdfd0a6cee1c 0.908.17
