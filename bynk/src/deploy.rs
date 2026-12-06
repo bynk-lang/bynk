@@ -43,6 +43,21 @@ use crate::probe::Provenance;
 use crate::probe::{self, Toolbox};
 
 const LOCK_FILE: &str = "bynk.deploy.lock";
+
+/// #5049, #5052: the build identity and the sampling rate (parts per million) `bynk.deploy.lock`
+/// records for `worker`'s last push in `environment`: what `bynk tail` compares its own build with.
+/// Both are `None` when the ledger is absent or unreadable, has no record of the Worker, or
+/// records none (a push by an older `bynk`). Reads the committed file only: no account, no credential.
+pub(crate) fn recorded_build(
+    project_root: &Path,
+    environment: &str,
+    worker: &str,
+) -> (Option<String>, Option<u32>) {
+    read_lock(&project_root.join(LOCK_FILE))
+        .ok()
+        .and_then(|lock| lock.recorded_built(environment, worker))
+        .map_or((None, None), |built| (built.build, built.trace_sample))
+}
 // P7.4 (#1305): every non-test use of the placeholder now goes through
 // `bynk_emit::emitter::wrangler`'s own structural functions
 // (`materialise_kv_namespace_ids`/`kv_bindings_needing_ids`) —

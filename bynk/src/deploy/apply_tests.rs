@@ -797,5 +797,27 @@ fn a_pushed_worker_is_recorded_with_how_it_was_built() {
         1,
         "only the worker that has one: {text}"
     );
+    // What `bynk tail` reads back: the committed file alone, no account.
+    assert_eq!(
+        crate::deploy::recorded_build(&dir, "staging", "shop"),
+        (Some("0123456789abcdef".to_string()), Some(10_000))
+    );
+    assert_eq!(
+        crate::deploy::recorded_build(&dir, "staging", "jobs"),
+        (None, None)
+    );
+    assert_eq!(
+        crate::deploy::recorded_build(&dir, "staging", "ghost"),
+        (None, None)
+    );
+    assert_eq!(
+        crate::deploy::recorded_build(&dir, "prod", "shop"),
+        (None, None)
+    );
+    assert_eq!(
+        crate::deploy::recorded_build(&dir.join("elsewhere"), "staging", "shop"),
+        (None, None),
+        "no ledger at all"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

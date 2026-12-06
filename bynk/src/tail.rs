@@ -85,6 +85,49 @@ pub enum TailFormat {
     Json,
 }
 
+/// #5049: whether this run's own build is the build of the last deploy recorded in the lock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mapping {
+    /// The recorded build identity is this build's: the frames map through the same sources.
+    Same,
+    /// The lock records another build: the checkout is not what that deploy was built from.
+    Differs,
+    /// The lock, or this build, has no identity to compare: nothing is claimed.
+    Unknown,
+}
+
+impl Mapping {
+    /// The comparison of the lock's recorded build identity with this run's own.
+    fn of(recorded: Option<&str>, own: Option<&str>) -> Mapping {
+        match (recorded, own) {
+            (Some(recorded), Some(own)) if recorded == own => Mapping::Same,
+            (Some(_), Some(_)) => Mapping::Differs,
+            _ => Mapping::Unknown,
+        }
+    }
+}
+
+/// What `bynk.deploy.lock` records of a Worker's last deploy, as `tail_started` reports it.
+#[derive(Debug, Clone, PartialEq)]
+struct Recorded {
+    mapping: Mapping,
+    trace_sample: Option<f64>,
+}
+
+impl Recorded {
+    /// `recorded`: the lock's build identity and sampling rate (parts per million) for the Worker;
+    /// `own`: the identity of the build this run maps through.
+    fn of(recorded: (Option<String>, Option<u32>), own: Option<&str>) -> Recorded {
+        Recorded {
+            mapping: Mapping::of(recorded.0.as_deref(), own),
+            trace_sample: recorded
+                .1
+                .map(|ppm| f64::from(ppm) / f64::from(bynk_project::trace_sample::ALWAYS)),
+        }
+    }
+}
+
 /// A line-delimited `bynk tail --format json` event.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
@@ -108,6 +151,14 @@ pub enum TailEvent {
         /// resolves the account from its own login, which `bynk tail` does not read.
         #[serde(skip_serializing_if = "Option::is_none")]
         account: Option<String>,
+        /// #5049: whether the frames this run maps are read from a build of the same sources as
+        /// the last deploy `bynk.deploy.lock` records for this Worker and environment.
+        mapping: Mapping,
+        /// #5052: the sampling rate that last recorded deploy built the Worker with, as the
+        /// fraction of requests it records (`0.01` is 1%); absent when it records none or the
+        /// lock does not say.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        trace_sample: Option<f64>,
     },
     /// #5048: a Worker's `wrangler tail` ended, in a run that tails several Workers (a run of one
     /// ends with the process, as it always did). `code` is wrangler's exit code.
@@ -328,7 +379,7 @@ fn tail_started(
     context: &str,
     deployed: &str,
     opts: &TailOptions,
-    account_id: Option<&str>,
+    (account_id, recorded): (Option<&str>, &Recorded),
 ) -> TailEvent {
     TailEvent::TailStarted {
         worker: worker.to_string(),
@@ -342,6 +393,8 @@ fn tail_started(
             .map(str::trim)
             .filter(|id| !id.is_empty())
             .map(str::to_string),
+        mapping: recorded.mapping,
+        trace_sample: recorded.trace_sample,
     }
 }
 
@@ -667,6 +720,7 @@ fn parse_tail_json(
         .get("scriptVersion")
         .and_then(|v| v.get("id"))
         .and_then(|v| v.as_str())
+        .filter(|id| !id.is_empty())
         .map(str::to_string);
     let mut events = Vec::new();
 
@@ -879,12 +933,19 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
         );
         let context = resolved_context(worker, requested_one, &build_dir);
         if opts.format == TailFormat::Json {
+            let recorded = Recorded::of(
+                crate::deploy::recorded_build(project_root, &opts.environment, worker),
+                crate::build_id::of_worker(&workers_dir.join(worker), project_root).as_deref(),
+            );
             emit_tail_event(&tail_started(
                 worker,
                 &context,
                 &deployed,
                 opts,
-                std::env::var("CLOUDFLARE_ACCOUNT_ID").ok().as_deref(),
+                (
+                    std::env::var("CLOUDFLARE_ACCOUNT_ID").ok().as_deref(),
+                    &recorded,
+                ),
             ));
         }
         pumps.extend(start_pumps(&mut child, worker, &context, opts, &shared));
@@ -1665,14 +1726,14 @@ mod tests {
                 "shop.orders",
                 "staging-shop-orders",
                 &opts,
-                account,
+                (account, &Recorded::of((None, None), None)),
             ))
         };
         assert_eq!(
             line(Some("0123abcd")),
-            r#"{"event":"tail_started","worker":"shop-orders","context":"shop.orders","status":["error"],"environment":"staging","script":"staging-shop-orders","account":"0123abcd"}"#
+            r#"{"event":"tail_started","worker":"shop-orders","context":"shop.orders","status":["error"],"environment":"staging","script":"staging-shop-orders","account":"0123abcd","mapping":"unknown"}"#
         );
-        let bare = r#"{"event":"tail_started","worker":"shop-orders","context":"shop.orders","status":["error"],"environment":"staging","script":"staging-shop-orders"}"#;
+        let bare = r#"{"event":"tail_started","worker":"shop-orders","context":"shop.orders","status":["error"],"environment":"staging","script":"staging-shop-orders","mapping":"unknown"}"#;
         assert_eq!(line(None), bare);
         assert_eq!(line(Some("  ")), bare, "an empty id is not an account");
     }
@@ -1747,6 +1808,65 @@ mod tests {
         assert!(both[0].starts_with(r#"{"event":"tail_info""#), "{both:?}");
         assert!(both[1].contains(r#""text":"still here""#), "{both:?}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #5049, #5052: `tail_started` says whether this run's build is the build of the last deploy
+    /// the lock records, and what sampling rate that deploy was built with (as a fraction).
+    #[test]
+    fn tail_started_reports_whether_the_mapping_matches_the_recorded_deploy() {
+        let opts = TailOptions {
+            environment: "staging".into(),
+            ..TailOptions::default()
+        };
+        let line = |recorded: (Option<&str>, Option<u32>), own: Option<&str>| {
+            let recorded = (recorded.0.map(str::to_string), recorded.1);
+            tail_event_line(&tail_started(
+                "shop-orders",
+                "shop.orders",
+                "staging-shop-orders",
+                &opts,
+                (None, &Recorded::of(recorded, own)),
+            ))
+        };
+        let suffix = |l: &str| {
+            l.split(r#""script":"staging-shop-orders","#)
+                .nth(1)
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(
+            suffix(&line((Some("a1"), Some(10_000)), Some("a1"))),
+            r#""mapping":"same","trace_sample":0.01}"#
+        );
+        assert_eq!(
+            suffix(&line((Some("a1"), None), Some("b2"))),
+            r#""mapping":"differs"}"#
+        );
+        // Either side without an identity claims nothing; a lock that says nothing says no rate.
+        for (recorded, own) in [(None, Some("a1")), (Some("a1"), None), (None, None)] {
+            assert_eq!(
+                suffix(&line((recorded, None), own)),
+                r#""mapping":"unknown"}"#
+            );
+        }
+        assert_eq!(
+            suffix(&line((None, Some(1_000_000)), None)),
+            r#""mapping":"unknown","trace_sample":1.0}"#
+        );
+    }
+
+    /// #5087's nit: an empty `scriptVersion.id` is no version, not an empty string.
+    #[test]
+    fn an_empty_script_version_id_is_no_version() {
+        let dir = scratch("empty-version");
+        let rewriter = Rewriter::new(&dir);
+        let raw: serde_json::Value = serde_json::from_str(
+            r#"{"scriptVersion":{"id":""},"logs":[{"message":["x"]}],"exceptions":[]}"#,
+        )
+        .unwrap();
+        let events = parse_tail_json(&raw, "shop-orders", "shop.orders", &rewriter, &shapes());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!tail_event_line(&events[0]).contains("version"));
     }
 
     /// A joined callee's `request` event keeps its parent and names the service it served.
