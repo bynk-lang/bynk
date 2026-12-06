@@ -718,7 +718,7 @@ pub(crate) struct CallerView<'a> {
 }
 
 /// #2828: whether any of `names`, or a type their caller-bound declarations
-/// name in a field or payload, is a refined or opaque type the caller binds,
+/// name in a field or payload, is a refined or opaque type the caller binds.
 /// A `uses`d commons type the caller re-declares is not one (#5033): its re-declaration is the
 /// commons type itself, so a value of it, or of a type whose fields are all such, needs no cast.
 /// A consumed context's own type (`consumed_type_ns`) is never the caller's
@@ -942,20 +942,64 @@ mod tests {
 #[cfg(test)]
 mod reaches_brand_tests {
     use super::{CallerView, reaches_brand};
+    use crate::testgen::test_support::commons_types;
     use std::collections::{HashMap, HashSet};
 
-    /// #3807, #5033: a `uses`d commons type the caller re-declares carries no brand of its own,
-    /// so a call returning only such a type takes no cast, whatever its fields hold.
-    #[test]
-    fn a_uses_commons_type_is_not_a_brand() {
-        let names: HashSet<String> = ["Expr".to_string()].into();
-        let types = HashMap::new();
-        let ns = HashMap::new();
-        let view = |uses_commons: &'static dyn Fn(&str) -> bool| CallerView {
+    fn reaches(src: &str, name: &str, uses_commons: &'static dyn Fn(&str) -> bool) -> bool {
+        let types = commons_types(src);
+        let names: HashSet<String> = [name.to_string()].into();
+        let view = CallerView {
             types: &types,
             uses_commons,
         };
-        assert!(!reaches_brand(&names, &view(&|n| n == "Expr"), &ns));
-        assert!(!reaches_brand(&names, &view(&|_| false), &ns));
+        reaches_brand(&names, &view, &HashMap::new())
+    }
+
+    /// What the caller's table holds: `Cents` is refined, `Line` a plain record, `Order` and
+    /// `Receipt` records over them. Each test says which of these names the context re-declares
+    /// from a commons it `uses` (`uses_commons`) and which it declares itself.
+    const SRC: &str = "commons shop.m\n\
+        type Cents = Int where Positive\n\
+        type Line = { note: String }\n\
+        type Order = { line: Line, price: Cents }\n\
+        type Receipt = { line: Line, price: Cents, tip: Cents }\n";
+
+    /// #5033: a record whose fields are all `uses`d commons types (here a refined `Cents`, which
+    /// the caller's table holds because the context re-declares it) has no brand to reach, so
+    /// nothing is cast. The skip is what decides it: were `Cents` the caller's own refined type,
+    /// the same record would be cast.
+    #[test]
+    fn a_record_of_only_commons_types_is_not_a_brand() {
+        assert!(!reaches(SRC, "Order", &|n| n == "Line" || n == "Cents"));
+        assert!(reaches(SRC, "Order", &|n| n == "Line"));
+    }
+
+    /// #2828, #5033: a record with a `uses`d commons field (no cast) and a refined field the caller
+    /// binds (still cast) reaches the brand through the refined one, and only that one: with a
+    /// second refined field, re-declaring from a commons just one of the two leaves a brand.
+    #[test]
+    fn a_record_mixing_a_commons_field_with_a_caller_refined_field_is_a_brand() {
+        assert!(reaches(SRC, "Receipt", &|n| n == "Line"));
+        // `Cents` is the one refined type both fields name: re-declared from a commons, no brand.
+        assert!(!reaches(SRC, "Receipt", &|n| n == "Line" || n == "Cents"));
+        // A refined type the caller binds is a brand on its own.
+        assert!(reaches(SRC, "Cents", &|_| false));
+    }
+
+    /// A consumed context's own type is never the caller's declaration, so it neither counts nor
+    /// is searched.
+    #[test]
+    fn a_consumed_contexts_own_type_is_never_the_callers() {
+        let types = commons_types(SRC);
+        let names: HashSet<String> = ["Cents".to_string()].into();
+        let consumed: HashMap<String, String> = [("Cents".to_string(), "other".to_string())].into();
+        let view = CallerView {
+            types: &types,
+            uses_commons: &|_| false,
+        };
+        assert!(!reaches_brand(&names, &view, &consumed));
+        // An undeclared name is not a brand either way.
+        assert!(!reaches("commons shop.m\n", "Expr", &|n| n == "Expr"));
+        assert!(!reaches("commons shop.m\n", "Expr", &|_| false));
     }
 }
