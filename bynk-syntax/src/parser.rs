@@ -1224,6 +1224,15 @@ impl<'a> Parser<'a> {
     /// keep a `[` that opens a new line out of the postfix type-application
     /// form: `f` followed by `[1, 2]` on the next line is an identifier and
     /// a list literal, not `f[…]` (v0.20b).
+    /// True when the previous token is a `.` and the current token starts a
+    /// later line than it.
+    fn on_new_line_after_dot(&self) -> bool {
+        self.pos
+            .checked_sub(1)
+            .and_then(|i| self.tokens.get(i))
+            .is_some_and(|dot| dot.kind == TokenKind::Dot && self.next_token_on_new_line(dot.span))
+    }
+
     fn next_token_on_new_line(&self, prev: Span) -> bool {
         match self.peek() {
             Some(t) if prev.end <= t.span.start => {
@@ -1292,7 +1301,15 @@ impl<'a> Parser<'a> {
             // extending that list is enough to admit a new contextual keyword
             // here. Each of these words lexes only to its own token, so matching
             // the source text is equivalent to matching the kind.
-            Some(t) if crate::keywords::is_reserved_contextual(self.slice(t.span)) => {
+            // The same-line rule of `expect_member_name` (#2837) holds here too:
+            // after a `.`, the word is a name only on the `.`'s own line. A
+            // broken header `context shop.` above `agent Cart {` must not read
+            // as the dotted name `shop.agent` and swallow the agent's keyword
+            // (ADR: declaration-keywords-are-contextual).
+            Some(t)
+                if crate::keywords::is_reserved_contextual(self.slice(t.span))
+                    && !self.on_new_line_after_dot() =>
+            {
                 self.bump();
                 Ok(Ident {
                     name: self.slice(t.span).to_string(),
@@ -2151,6 +2168,27 @@ mod tests {
                 result.err()
             );
         }
+    }
+
+    /// A broken dotted header (`context shop.`) must not take the next line's
+    /// declaration keyword as its last segment: after a `.`, a
+    /// reserved-contextual word is a name only on the `.`'s own line, as for
+    /// any keyword after a `.` (#2837).
+    #[test]
+    fn a_dotted_name_does_not_take_a_keyword_from_the_next_line() {
+        let src = "context shop.\n\nagent Cart {\n  key id: String\n}\n";
+        let tokens = tokenize(src).expect("lexes");
+        assert!(
+            parse_units(&tokens, src).is_err(),
+            "`shop.` must not become `shop.agent`"
+        );
+
+        let same_line = "context shop.agent\n\nfn f() -> Int { 1 }\n";
+        let tokens = tokenize(same_line).expect("lexes");
+        assert!(
+            parse_units(&tokens, same_line).is_ok(),
+            "`shop.agent` on one line is a name"
+        );
     }
 
     /// The same words keep their keyword meaning where an item starts, and an
