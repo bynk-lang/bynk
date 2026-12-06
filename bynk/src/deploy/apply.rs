@@ -390,6 +390,12 @@ pub(crate) fn apply_one(
         Some(worker.as_str()),
         "a plan's contexts follow its order"
     );
+    // Once, before the push: the identity of the sources and the rate the plan's build used.
+    let built = facts::Built::of(
+        tools.project_root,
+        &workers_dir.join(worker),
+        plan.trace_sample_ppm(),
+    );
     let run = &mut RunCx {
         tools,
         workers_dir,
@@ -410,17 +416,13 @@ pub(crate) fn apply_one(
         wrangler_args: &opts.wrangler_args,
         environment: &opts.environment,
         lives,
+        built: &built,
     };
     match apply_worker(run, context) {
         Ok(Pushed::Ok) => {
             // P3 (#2342): e.g. a rate limiter's id the source dropped is free again.
-            let built = facts::Built::of(
-                tools.project_root,
-                &workers_dir.join(worker),
-                &opts.environment,
-            );
-            let pushed =
-                PushedWorker::of(worker, workers_dir, groups, &resources[worker]).built(built);
+            let pushed = PushedWorker::of(worker, workers_dir, groups, &resources[worker])
+                .built(built.clone());
             let recorded = record_pushed(writer, &opts.environment, &pushed, |lock| {
                 record_fresh_moves(lock, opts, worker, moves);
                 // #4526: what its rotations left retiring, and what was cleaned up.
@@ -610,6 +612,9 @@ pub(crate) struct RunCx<'a, 'w, 's> {
     pub(crate) wrangler_args: &'a [String],
     pub(crate) environment: &'a str,
     pub(crate) lives: Lives<'a>,
+    /// #5049, #5052: what the Worker being pushed was built as, worked out once before the push so
+    /// that its version's facts and its ledger record say the same.
+    pub(crate) built: &'a facts::Built,
 }
 
 /// Provision and push exactly one context, by executing its plan's steps (1D.2b): what
@@ -986,7 +991,7 @@ fn prepare_push(
             &std::collections::HashMap::new(),
         ),
     )
-    .built(&facts::Built::of(project_root, worker_dir, environment));
+    .built(run.built);
     Ok(PreparedPush {
         worker: worker.to_string(),
         worker_dir: worker_dir.to_path_buf(),
@@ -1004,7 +1009,7 @@ fn facts_args(
     worker: &str,
     environment: &str,
     declared: &Resources,
-    lock: &DeployLock,
+    (lock, built): (&DeployLock, &facts::Built),
 ) -> Vec<String> {
     facts::var_args(
         &facts::build_facts(
@@ -1020,7 +1025,7 @@ fn facts_args(
                 &std::collections::HashMap::new(),
             ),
         )
-        .built(&facts::Built::of(project_root, worker_dir, environment)),
+        .built(built),
     )
 }
 
@@ -1086,7 +1091,7 @@ fn push_worker(
         worker,
         environment,
         declared,
-        run.writer.lock(),
+        (run.writer.lock(), run.built),
     );
     let wrangler_args: Vec<String> = run
         .wrangler_args

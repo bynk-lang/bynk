@@ -87,15 +87,12 @@ pub(crate) struct Built {
 }
 
 impl Built {
-    /// What the build of `worker_dir`, for `environment`, of the project at `project_root`, is.
-    pub(crate) fn of(project_root: &Path, worker_dir: &Path, environment: &str) -> Built {
+    /// What the build in `worker_dir`, of the project at `project_root`, is: its source identity,
+    /// and `trace_sample`, the rate the build used (the plan's, not a fresh read of `bynk.toml`).
+    pub(crate) fn of(project_root: &Path, worker_dir: &Path, trace_sample: Option<u32>) -> Built {
         Built {
             build: crate::build_id::of_worker(worker_dir, project_root),
-            trace_sample: bynk_project::trace_sample::sample_for(
-                project_root,
-                &std::collections::HashMap::new(),
-                environment,
-            ),
+            trace_sample,
         }
     }
 
@@ -230,36 +227,32 @@ mod tests {
     }
 
     /// #5049, #5052: what a build is: the identity of the sources its Worker's maps name and the
-    /// rate `bynk.toml` gives the environment, off (`None`) where it gives none.
+    /// rate it was told it used.
     #[test]
-    fn a_build_is_its_source_identity_and_the_environments_sampling_rate() {
+    fn a_build_is_its_source_identity_and_the_rate_it_used() {
         let root = std::env::temp_dir().join(format!("bynk-built-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let worker = root.join(".bynk").join("workers").join("shop");
         std::fs::create_dir_all(&worker).unwrap();
-        std::fs::write(
-            root.join("bynk.toml"),
-            "[deploy.environments.staging]\ntrace_sample = 0.01\n",
-        )
-        .unwrap();
         let map = serde_json::json!({
             "version": 3, "sources": [root.join("src/a.bynk").display().to_string()],
             "sourcesContent": ["context shop"], "mappings": ";AASA",
         });
         std::fs::write(worker.join("h.ts.map"), map.to_string()).unwrap();
 
-        let staging = Built::of(&root, &worker, "staging");
+        let staging = Built::of(&root, &worker, Some(10_000));
         assert_eq!(staging.trace_sample, Some(10_000));
         let id = staging
             .build
             .clone()
             .expect("a Worker with a map has an identity");
-        // Another environment of the same sources: the same identity, no sampling.
-        let prod = Built::of(&root, &worker, "prod");
+        // The rate is the one the build used, whatever `bynk.toml` says now; the identity is the
+        // sources' alone.
+        let prod = Built::of(&root, &worker, None);
         assert_eq!((prod.build, prod.trace_sample), (Some(id), None));
         // No map, no identity.
-        let none = Built::of(&root, &root.join("nowhere"), "staging");
-        assert_eq!((none.build, none.trace_sample), (None, Some(10_000)));
+        let none = Built::of(&root, &root.join("nowhere"), Some(5));
+        assert_eq!((none.build, none.trace_sample), (None, Some(5)));
         let _ = std::fs::remove_dir_all(&root);
     }
 

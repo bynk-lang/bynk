@@ -435,6 +435,11 @@ fn prepare_set(
         let Some(i) = apply.order.iter().position(|w| *w == worker) else {
             continue;
         };
+        let built = facts::Built::of(
+            apply.tools.project_root,
+            &apply.workers_dir.join(&worker),
+            apply.plan.trace_sample_ppm(),
+        );
         let run = &mut RunCx {
             tools: apply.tools,
             workers_dir: apply.workers_dir,
@@ -455,6 +460,7 @@ fn prepare_set(
             wrangler_args: &opts.wrangler_args,
             environment: &opts.environment,
             lives: apply.lives,
+            built: &built,
         };
         let p = prepare_worker(
             run,

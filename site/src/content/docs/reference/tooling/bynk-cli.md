@@ -927,8 +927,8 @@ Per context, the plan carries one line per resource it declares:
 `bynk.deploy.lock` record and in the deploy facts its version carries, with `build` and
 `trace_sample`. `build` is a 16-character identity of the `.bynk` sources the Worker's
 source maps name (their text, with the compiler's version): the same sources give the
-same `build` on any machine, and it does not change with tracing or the environment.
-`trace_sample` is the sampling rate the Worker was built with, in parts per million
+same `build` on any machine (a source outside the project, such as a sibling path dependency, counts by its path from the project root), and it does not change with tracing or the environment; maps that tools leave in dot-directories such as `.wrangler` are not read.
+`trace_sample` is the sampling rate the Worker's build used (the plan's), in parts per million
 (`10000` is 1%), and is absent when it records no requests. Both are optional: a Worker
 last pushed by an older `bynk` has neither, and an older `bynk` reading a lock that has
 them ignores them. They describe the last deploy recorded in the lock, not whatever is

@@ -559,6 +559,7 @@ fn apply(environment: &str, fail_call: Option<usize>, fail_write: Option<usize>)
                     wrangler_args: &[],
                     environment,
                     lives,
+                    built: &facts::Built::default(),
                 },
                 context,
             );

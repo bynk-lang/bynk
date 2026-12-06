@@ -4870,6 +4870,26 @@ fn the_plan_reports_the_trace_sample_rate_only_when_there_is_one() {
     }
 }
 
+/// #5052: the rate the plan carries (the build's, which a cancel's rebuild takes from the move's
+/// recorded manifest, not the current `bynk.toml`) comes back as the parts per million it was
+/// given, for the ledger and the deploy facts to record exactly that.
+#[test]
+fn the_plans_rate_is_recorded_back_in_parts_per_million() {
+    let order = names(&["shop"]);
+    let declared = project(vec![("shop", Resources::default())]);
+    for ppm in [
+        None,
+        Some(1),
+        Some(500),
+        Some(10_000),
+        Some(333_333),
+        Some(1_000_000),
+    ] {
+        let plan = plan_of(&order, &declared, &DeployLock::default()).with_trace_sample(ppm);
+        assert_eq!(plan.trace_sample_ppm(), ppm, "{ppm:?}");
+    }
+}
+
 /// #3786: an event queue the Worker consumes is listed under the name the push gives it, which
 /// keeps its hash and cuts a long slug to fit, the same name the Worker's `event_queues` entry
 /// carries, not `<default name>-<environment>`.
