@@ -160,6 +160,9 @@ pub enum TailEvent {
         /// The `event.type` as Wrangler gave it.
         #[serde(rename = "type")]
         kind: String,
+        /// The Worker whose tail sent it, so that an `overload` in a run of several Workers says
+        /// which one's counts are lower bounds.
+        worker: String,
         /// The `event.message`, when Wrangler gave one. Not written under `--omit-text`, nor
         /// when Wrangler gave none (so the key is absent, not `null`): `type` is what to read.
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -657,6 +660,7 @@ fn parse_tail_json(
     {
         events.push(TailEvent::TailInfo {
             kind: kind.to_string(),
+            worker: worker.to_string(),
             message: raw
                 .get("event")
                 .and_then(|e| e.get("message"))
@@ -817,6 +821,12 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
         RouteShapes::default()
     });
     let classifier = Arc::new(Mutex::new(Classifier::default()));
+    let shared = Shared {
+        rewriter,
+        routes,
+        classifier,
+        label_stderr: several,
+    };
     crate::stop::install();
 
     let mut running: Vec<(String, std::process::Child)> = Vec::new();
@@ -855,15 +865,7 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
                 std::env::var("CLOUDFLARE_ACCOUNT_ID").ok().as_deref(),
             ));
         }
-        pumps.extend(start_pumps(
-            &mut child,
-            worker,
-            &context,
-            opts,
-            &rewriter,
-            &routes,
-            &classifier,
-        ));
+        pumps.extend(start_pumps(&mut child, worker, &context, opts, &shared));
         running.push((worker.clone(), child));
     }
 
@@ -888,16 +890,34 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
     ExitCode::from(code)
 }
 
+/// A line of a `wrangler tail`'s stderr as it is forwarded: with its Worker's name in front when
+/// several Workers share stderr.
+fn stderr_line(worker: &str, label: bool, line: &str) -> String {
+    if label {
+        format!("[{worker}] {line}")
+    } else {
+        line.to_string()
+    }
+}
+
+/// What every Worker's pumps share.
+struct Shared {
+    rewriter: Arc<Rewriter>,
+    routes: Arc<RouteShapes>,
+    classifier: Arc<Mutex<Classifier>>,
+    /// Several Workers share stderr, so each forwarded line says whose it is (`[shop-orders] …`).
+    label_stderr: bool,
+}
+
 /// The threads that read one `wrangler tail`'s stdout (events or forwarded lines) and stderr.
 fn start_pumps(
     child: &mut std::process::Child,
     worker: &str,
     context: &str,
     opts: &TailOptions,
-    rewriter: &Arc<Rewriter>,
-    routes: &Arc<RouteShapes>,
-    classifier: &Arc<Mutex<Classifier>>,
+    shared: &Shared,
 ) -> Vec<std::thread::JoinHandle<()>> {
+    let (rewriter, routes, classifier) = (&shared.rewriter, &shared.routes, &shared.classifier);
     let mut pumps = Vec::new();
     if let Some(out) = child.stdout.take() {
         let (rw, cl, w, ctx, format, routes, shape) = (
@@ -951,10 +971,11 @@ fn start_pumps(
     }
     if let Some(err) = child.stderr.take() {
         let (rw, cl, w) = (rewriter.clone(), classifier.clone(), worker.to_string());
+        let label = shared.label_stderr;
         pumps.push(std::thread::spawn(move || {
             use std::io::Write;
             forward_lines(err, &w, &rw, &cl, |line, _| {
-                let _ = writeln!(std::io::stderr().lock(), "{line}");
+                let _ = writeln!(std::io::stderr().lock(), "{}", stderr_line(&w, label, line));
             });
         }));
     }
@@ -1015,6 +1036,8 @@ fn supervise<C: TailChild>(
                 Ok(Some(code)) => code,
                 Err(e) => {
                     emsg!("bynk: error: could not poll wrangler: {e}");
+                    // It is not supervised any more, so it must not be left running.
+                    child.stop();
                     1
                 }
             };
@@ -1184,6 +1207,42 @@ mod tests {
         assert_eq!(code, 7, "the first failure to end is the exit code");
         let (children, _) = stubs(&[("a", 1, 0), ("b", 2, 0)]);
         assert_eq!(supervise(children, || None, || {}, |_, _| {}), 0);
+    }
+
+    /// A tail that cannot be polled is reported as ended and stopped, not left running unseen.
+    struct Unpollable(std::rc::Rc<std::cell::RefCell<Vec<&'static str>>>);
+
+    impl TailChild for Unpollable {
+        fn poll(&mut self) -> Result<Option<u8>, String> {
+            Err("gone".into())
+        }
+        fn stop(&mut self) {
+            self.0.borrow_mut().push("unpollable");
+        }
+    }
+
+    #[test]
+    fn a_tail_that_cannot_be_polled_is_stopped_and_reported() {
+        let stopped = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let mut ended = Vec::new();
+        let code = supervise(
+            vec![("a".to_string(), Unpollable(stopped.clone()))],
+            || None,
+            || {},
+            |w, c| ended.push((w.to_string(), c)),
+        );
+        assert_eq!(ended, [("a".to_string(), 1)]);
+        assert_eq!(code, 1);
+        assert_eq!(*stopped.borrow(), ["unpollable"]);
+    }
+
+    #[test]
+    fn forwarded_stderr_says_whose_it_is_only_when_several_share_it() {
+        assert_eq!(
+            stderr_line("shop-orders", true, "boom"),
+            "[shop-orders] boom"
+        );
+        assert_eq!(stderr_line("shop-orders", false, "boom"), "boom");
     }
 
     #[test]
@@ -1411,7 +1470,7 @@ mod tests {
         assert_eq!(
             lines(4),
             [
-                r#"{"event":"tail_info","type":"overload","message":"Tail is overloaded","at":1788000004000}"#
+                r#"{"event":"tail_info","type":"overload","worker":"shop-orders","message":"Tail is overloaded","at":1788000004000}"#
             ]
         );
         // #3790: a sampled request's trace line is its `request` event, in `bynk dev`'s shape,
@@ -1646,15 +1705,15 @@ mod tests {
         };
         assert_eq!(
             parse(
-                r#"{"eventTimestamp":9,"event":{"type":"overload-stop","message":"Tail is no longer overloaded"},"logs":[],"exceptions":[]}"#
+                r#"{"eventTimestamp":9,"event":{"type":"overload-stop","worker":"shop-orders","message":"Tail is no longer overloaded"},"logs":[],"exceptions":[]}"#
             ),
             [
-                r#"{"event":"tail_info","type":"overload-stop","message":"Tail is no longer overloaded","at":9}"#
+                r#"{"event":"tail_info","type":"overload-stop","worker":"shop-orders","message":"Tail is no longer overloaded","at":9}"#
             ]
         );
         assert_eq!(
             parse(r#"{"event":{"type":"something-new"}}"#),
-            [r#"{"event":"tail_info","type":"something-new","at":null}"#]
+            [r#"{"event":"tail_info","type":"something-new","worker":"shop-orders","at":null}"#]
         );
         let both = parse(
             r#"{"event":{"type":"overload"},"logs":[{"timestamp":3,"message":["still here"]}]}"#,
