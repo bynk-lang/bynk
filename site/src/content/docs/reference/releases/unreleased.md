@@ -7,6 +7,7 @@ the next one. Each increment's row is added here when it merges.
 
 | Version | Highlights |
 |---|---|
+| **v0.908.11** | A value of a commons type that crosses between two contexts that both use it, such as an event's field read into an agent key, no longer fails bynk test with a TS2345 in the generated TypeScript; every context's view of a commons type is now the one type, as it is to the checker (#5033) |
 | **v0.908.10** | Extend `bynk/typeModel` with per-field targets and multiplicity, unit kinds, split refinement predicates and inline field refinements, generic type parameters, field/variant source ranges, wire/lock boundary provenance, refined-collection references, separated `external` references, and `omitted` entries (#5037, #5039-#5044). |
 | **v0.908.9** | `bynk eval` gives left-out suites unique case names (#5056), types `HttpResult`/`HttpOutcome` payloads generically and attaches `tsc` messages to `bynk.codegen.tsc_failed` (#5057), and reports project parse errors instead of a missing-unit setup error (#5058) |
 | **v0.908.8** | `bynk fmt` breaks long handler and function signatures by clause (`->`, `by`, `given`, `where`) before wrapping short parameter lists (#5069) |

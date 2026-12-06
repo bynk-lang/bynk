@@ -1,12 +1,6 @@
----
-level: patch
-probes: ts_writes
-changelog: A value of a commons type that crosses between two contexts that both use it, such as an event's field read into an agent key, no longer fails bynk test with a TS2345 in the generated TypeScript; every context's view of a commons type is now the one type, as it is to the checker (#5033)
----
+# 1224 — A commons type has one TypeScript identity across the contexts that use it
 
-## ADR: one-ts-identity-per-commons-type
-title: A commons type has one TypeScript identity across the contexts that use it
-summary: Supersedes ADR 0432 and reverses design R4.10/R8.5: a context's re-declaration of a used commons type carries no per-context brand
+- **Status:** Accepted (v0.908.11)
 
 **Context.** A context that `uses` a commons re-declares each of its types it names, so the module exports the name with its value-side forwarders (#527, v0.4 §6.2). Until now the re-declaration was the commons type intersected with an *optional* brand naming the context (ADR 0432, #1704): `export type PollId = __CommonsPollId & { readonly __ctxBrand?: "closures" }`. Two contexts' views of one commons type were then mutually unassignable under `tsc` (`"polls" | undefined` is not assignable to `"closures" | undefined`), although the checker has one type per commons declaration and accepts a value crossing between them. An event's `PollId` field, read in the consumer and used as an agent key, passed `bynk check` and failed `bynk test` with TS2345 in code the author never wrote (#5033).
 
