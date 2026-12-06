@@ -1379,7 +1379,11 @@ impl<'a> Parser<'a> {
     /// can exist, so there is no value to suggest.
     pub(crate) fn keyword_shorthand_error(&self, pattern: bool) -> Option<CompileError> {
         let t = self.peek()?;
-        if !is_reserved_keyword(t.kind) {
+        // A reserved-contextual word can name a variable, so its shorthand is
+        // an ordinary field shorthand (ADR: declaration-keywords-are-contextual).
+        if !is_reserved_keyword(t.kind)
+            || crate::keywords::is_reserved_contextual(self.slice(t.span))
+        {
             return None;
         }
         let next = self.tokens.get(self.pos + 1).map(|t| t.kind);
@@ -2107,9 +2111,7 @@ mod tests {
         // name a binding after one of them and read it back inside the body);
         // surfaced concretely when `event` joined the tier and collided with
         // `examples/event-log`'s pre-existing `add(event: Event)` handler.
-        for kw in [
-            "asset", "case", "const", "embed", "event", "messages", "on", "suite",
-        ] {
+        for kw in crate::keywords::RESERVED_CONTEXTUAL {
             let src = format!("commons x\n\nfn f({kw}: Int) -> Int {{\n  {kw}\n}}\n");
             let result = parse_str(&src);
             assert!(
@@ -2120,14 +2122,57 @@ mod tests {
         }
     }
 
+    /// ADR: declaration-keywords-are-contextual. A reserved-contextual word is
+    /// an ordinary name in every binding position — not only a parameter read
+    /// back, but a `let`, a pattern and `let … else` binding, a lambda
+    /// parameter, a function name, and a record field with its shorthand in
+    /// both construction and pattern.
+    #[test]
+    fn reserved_contextual_keywords_are_names_in_every_binding_position() {
+        for kw in crate::keywords::RESERVED_CONTEXTUAL {
+            let src = format!(
+                "commons x\n\n\
+                 type R = {{ {kw}: Int }}\n\n\
+                 fn bind() -> Int {{\n  let {kw} = 1\n  {kw} + 1\n}}\n\n\
+                 fn pat(o: Option[Int]) -> Int {{\n  match o {{\n    Some({kw}) => {kw}\n    None => 0\n  }}\n}}\n\n\
+                 fn let_else(o: Option[Int]) -> Int {{\n  let Some({kw}) = o else {{ 0 }}\n  {kw}\n}}\n\n\
+                 fn lambda(xs: List[Int]) -> List[Int] {{\n  xs.map(({kw}) => {kw} * 2)\n}}\n\n\
+                 fn {kw}() -> Int {{ 1 }}\n\n\
+                 fn call() -> Int {{ {kw}() }}\n\n\
+                 fn build({kw}: Int) -> R {{ R {{ {kw} }} }}\n\n\
+                 fn build_many({kw}: Int) -> R {{ R {{ {kw}, }} }}\n\n\
+                 fn read(r: R) -> Int {{\n  match r {{\n    R {{ {kw}, .. }} => {kw}\n  }}\n}}\n\n\
+                 fn member(r: R) -> Int {{ r.{kw} }}\n"
+            );
+            let result = parse_str(&src);
+            assert!(
+                result.is_ok(),
+                "`{kw}` must be an ordinary name outside its item position:\n{src}\n{:?}",
+                result.err()
+            );
+        }
+    }
+
+    /// The same words keep their keyword meaning where an item starts, and an
+    /// agent operation may take one as its name (`on call service(…)`).
+    #[test]
+    fn declaration_keywords_still_open_items() {
+        let src = "context shop\n\n\
+                   actor User { auth = Bearer(secret = \"S\") }\n\n\
+                   agent Cart {\n  key id: String\n  store count: Cell[Int]\n\n\
+                   on call service(agent: Int) -> Effect[Int] {\n    Effect.pure(agent)\n  }\n}\n\n\
+                   service api from http {\n  on GET(\"/x\") () -> Effect[HttpResult[String]] {\n    let actor = \"a\"\n    Effect.pure(Ok(actor))\n  }\n}\n";
+        let tokens = tokenize(src).expect("lexes");
+        let result = parse_units(&tokens, src);
+        assert!(result.is_ok(), "{src}\n{:?}", result.err());
+    }
+
     /// #3486: a contextual keyword is a field label wherever a field is
     /// named, including as the *first* field of a record literal, which the
     /// construction lookahead (two tokens after the `{`) used to refuse.
     #[test]
     fn contextual_keywords_open_a_record_literal() {
-        for kw in [
-            "asset", "case", "const", "embed", "event", "messages", "on", "suite",
-        ] {
+        for kw in crate::keywords::RESERVED_CONTEXTUAL {
             let src = format!(
                 "commons x\n\ntype R = {{ {kw}: Int, other: Int }}\n\n\
                  fn first() -> R {{\n  R {{ {kw}: 1, other: 2 }}\n}}\n\n\

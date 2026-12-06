@@ -16,7 +16,7 @@ A keyword is never a parameter, a `let` or lambda binding or a bare reference, s
 
 ## Hard keywords
 
-Reserved everywhere — these **61** words can never be used as an identifier.
+Reserved everywhere — these **42** words can never be used as an identifier.
 
 | Keyword | Meaning |
 |---|---|
@@ -38,48 +38,29 @@ Reserved everywhere — these **61** words can never be used as an identifier.
 | `Some` | The present variant of `Option`. |
 | `String` | The string base type. |
 | `ValidationError` | The error type returned by a refined type's `.of`. Its fields are `field` and `message`, both `String`: write `"\(e.field): \(e.message)"`. |
-| `actor` | Declare an actor — a boundary contract a handler consumes via `by`. |
-| `adapter` | Declare an adapter — the host boundary (capability contract + binding). |
-| `agent` | Declare a stateful, keyed agent inside a context. |
 | `as` | Alias a consumed context (`consumes X as Y`) or a consumed type (`consumes U { T as Y }`). |
-| `binding` | Name an adapter's TypeScript binding module (`binding "<module>"`). |
-| `capability` | Declare a capability (a dependency interface) in a context, or a distinct instance of a platform resource (`capability Sessions = Kv`). |
-| `commons` | Declare a pure, stateless module of types and functions. |
-| `consumes` | Declare a dependency on another context's services. |
-| `context` | Declare a deployable context (services, agents, capabilities). |
-| `cron` | The cron protocol on a service header (`from cron`). |
 | `do` | Perform a unit effect as a statement (`do e` — the binder-free `let _ <- e`). |
 | `else` | The alternative branch of an `if`, or what a block produces when a `let` pattern does not match (`let Ok(x) = r else { … }`). |
 | `ensures` | Declare a function postcondition — a pure `Bool` clause over the parameters and `result` (`ensures <name>: <pred>`). |
 | `enum` | Declare a payloadless sum type (`enum { A, B }`). |
 | `expect` | Assert a predicate inside a test case (`expect <bool-predicate>`). |
-| `exports` | Declare which types a context exposes, and how. |
 | `false` | The boolean literal `false`. |
 | `fn` | Declare a function. |
 | `from` | Name the protocol a service conforms to (`service X from http`). |
 | `given` | Declare the capabilities a handler requires. |
-| `http` | The HTTP protocol on a service header (`from http`). |
 | `if` | A conditional expression. |
 | `implies` | Logical implication (`P implies Q` ≡ `!P || Q`), used in invariant predicates. |
-| `invariant` | Declare an agent invariant — a predicate that must hold of every committed state. |
 | `is` | Test a value against a variant pattern, yielding a `Bool`. |
 | `let` | Bind a local value (`let x = …`, or `let x <- …` for an effect), or match a pattern with a fallback (`let Ok(x) = r else { … }`). |
 | `match` | Pattern-match over a sum type, `Result`, or `Option`. |
 | `opaque` | Declare an opaque type, or export a type opaquely. |
-| `property` | Declare a generative test inside a `suite` (`property "…" { for all … }`). |
 | `protocol` | Reserved keyword (protocols are a closed, compiler-known set). |
-| `provides` | Provide an implementation of a capability. |
-| `queue` | The queue protocol on a service header (`from queue("name")`). |
 | `record` | Reserved keyword (records are written `type X = { … }`). |
 | `requires` | Declare a function precondition — a pure `Bool` clause over the parameters (`requires <name>: <pred>`). |
 | `self` | The current agent instance, inside a handler. |
-| `service` | Declare a service (a group of handlers) in a context. |
 | `stub` | Stub a consumed capability operation at a test seam (`stub Cap.op(…) returns <v>` / `returns <v> after <d>` / `fails` / `never`). |
-| `transition` | Declare an agent step invariant over the `old`/`new` state pair (`transition <name>: …`). |
-| `transparent` | Export a type with its structure visible (`exports transparent { … }`). |
 | `true` | The boolean literal `true`. |
 | `type` | Declare a type: alias, record, sum, opaque, or refined. |
-| `uses` | Bring a commons into scope. |
 | `where` | Attach refinement predicates to a base type. |
 
 ## Contextual keywords
@@ -88,14 +69,33 @@ Reserved only in the one position named below; elsewhere (a field, parameter, or
 
 | Keyword | Meaning |
 |---|---|
+| `actor` | Declare an actor — a boundary contract a handler consumes via `by`. |
+| `adapter` | Declare an adapter — the host boundary (capability contract + binding). |
+| `agent` | Declare a stateful, keyed agent inside a context. |
 | `asset` | Declare a static file the platform serves, public by construction (`asset name = "path"`). |
+| `binding` | Name an adapter's TypeScript binding module (`binding "<module>"`). |
+| `capability` | Declare a capability (a dependency interface) in a context, or a distinct instance of a platform resource (`capability Sessions = Kv`). |
 | `case` | Declare a test case inside a `suite` (`case "…" { … }`). |
+| `commons` | Declare a pure, stateless module of types and functions. |
 | `const` | Declare a named constant — a static value of a declared type, in a context or commons (`const MaxRetries: Int = 3`). |
+| `consumes` | Declare a dependency on another context's services. |
+| `context` | Declare a deployable context (services, agents, capabilities). |
+| `cron` | The cron protocol on a service header (`from cron`). |
 | `embed` | Declare a project file whose text is a `String` constant, compiled into the code and never served (`embed name = "path"`). |
 | `event` | Declare a typed fact a context may emit (`event Name = { fields }`), inside a context. |
+| `exports` | Declare which types a context exposes, and how. |
+| `http` | The HTTP protocol on a service header (`from http`). |
+| `invariant` | Declare an agent invariant — a predicate that must hold of every committed state. |
 | `messages` | Declare a message bundle for one locale (`messages "<tag>" { "code" => "template" }`), inside a commons. |
 | `on` | Begin a handler declaration (`on call`, `on GET(…)`, `on message`, `on open`/`on close`). |
+| `property` | Declare a generative test inside a `suite` (`property "…" { for all … }`). |
+| `provides` | Provide an implementation of a capability. |
+| `queue` | The queue protocol on a service header (`from queue("name")`). |
+| `service` | Declare a service (a group of handlers) in a context. |
 | `suite` | Declare a test suite targeting a unit (`suite <target> { case … }`). |
+| `transition` | Declare an agent step invariant over the `old`/`new` state pair (`transition <name>: …`). |
+| `transparent` | Export a type with its structure visible (`exports transparent { … }`). |
+| `uses` | Bring a commons into scope. |
 
 ## Contextual words
 

@@ -1042,15 +1042,13 @@ impl<'a> Parser<'a> {
             // happened to name a binding after one and then read it back) and
             // surfaced concretely by `event` colliding with the pre-existing
             // `examples/event-log` handler `add(event: Event)`.
-            TokenKind::Ident
-            | TokenKind::Asset
-            | TokenKind::Case
-            | TokenKind::Const
-            | TokenKind::Embed
-            | TokenKind::Event
-            | TokenKind::Messages
-            | TokenKind::On
-            | TokenKind::Suite => {
+            //
+            // The arm defers to `keywords::is_reserved_contextual` rather than
+            // listing token kinds, so the tier has one source: a hand-kept list
+            // here is how `event` came to be declarable but not readable.
+            kind if kind == TokenKind::Ident
+                || crate::keywords::is_reserved_contextual(self.slice(t.span)) =>
+            {
                 let ident = self.bump_ident_maybe_qualified(t);
                 // v0.9.4: `Val[T]` / `Val[T](args)` — test-context construction.
                 if ident.name == "Val" && self.peek_kind() == Some(TokenKind::LBracket) {
@@ -1287,13 +1285,17 @@ impl<'a> Parser<'a> {
         let b = self.tokens.get(self.pos + 2).map(|t| t.kind);
         // A contextual keyword (`messages`, `case`, …) is a field label like
         // any identifier (`expect_ident` admits it), though it lexes as its
-        // own token: before a `:` it counts as an `Ident` here (#3486). The
-        // shorthand forms are not widened: a keyword cannot name a variable.
-        let a_contextual = b == Some(TokenKind::Colon)
-            && self
-                .tokens
-                .get(self.pos + 1)
-                .is_some_and(|t| crate::keywords::is_reserved_contextual(self.slice(t.span)));
+        // own token: before a `:` it counts as an `Ident` here (#3486). It can
+        // name a variable too, so the shorthand forms (`T { actor }`,
+        // `T { actor, … }`) count as well (ADR:
+        // declaration-keywords-are-contextual).
+        let a_contextual = matches!(
+            b,
+            Some(TokenKind::Colon | TokenKind::Comma | TokenKind::RBrace)
+        ) && self
+            .tokens
+            .get(self.pos + 1)
+            .is_some_and(|t| crate::keywords::is_reserved_contextual(self.slice(t.span)));
         let a = if a_contextual {
             Some(TokenKind::Ident)
         } else {

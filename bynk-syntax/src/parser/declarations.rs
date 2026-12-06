@@ -4837,7 +4837,11 @@ impl<'a> Parser<'a> {
         //   on call addItem(item: CartItem) -> ...
         // Service handlers have just the parameter list:
         //   on call(amount: Money) -> ...
-        let method_name = if is_agent && self.peek_kind() == Some(TokenKind::Ident) {
+        let method_name = if is_agent
+            && self.peek().is_some_and(|t| {
+                t.kind == TokenKind::Ident
+                    || crate::keywords::is_reserved_contextual(self.slice(t.span))
+            }) {
             Some(self.expect_ident("as the agent handler operation name")?)
         } else if is_agent
             && self
