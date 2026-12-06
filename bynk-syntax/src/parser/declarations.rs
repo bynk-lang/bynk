@@ -4864,7 +4864,10 @@ impl<'a> Parser<'a> {
         };
         if !is_agent
             && matches!(kind, HandlerKind::Call)
-            && self.peek_kind() == Some(TokenKind::Ident)
+            && self.peek().is_some_and(|t| {
+                t.kind == TokenKind::Ident
+                    || crate::keywords::is_reserved_contextual(self.slice(t.span))
+            })
         {
             // #2909: a service's `on call` takes no name.
             let t = self.peek().unwrap();

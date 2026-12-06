@@ -87,7 +87,10 @@ commons hooks {
 
 A match pattern names the field the same way, `Account { type: t, .. }`. The
 shorthand `Account { type, .. }` would bind a variable called `type`, which a
-keyword cannot be, so it is an error with a fix to `type: type_`. See
+keyword cannot be, so it is an error with a fix to `type: type_`. That applies
+to words reserved everywhere, such as `type` and `from`. A key like `service`,
+`context` or `event` is a keyword only where a declaration starts, so
+`Route { service, .. }` is ordinary shorthand. See
 [reserved words as field names](/reference/types/#keyword-field-names).
 
 ## Decode straight into a refined type

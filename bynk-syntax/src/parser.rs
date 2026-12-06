@@ -2170,6 +2170,20 @@ mod tests {
         }
     }
 
+    /// #2909's targeted note on a named service `on call` holds when the name
+    /// is a reserved-contextual word, as it does for any identifier.
+    #[test]
+    fn a_service_on_call_named_with_a_contextual_word_gets_the_targeted_note() {
+        let src = "context shop\n\nservice api {\n  on call agent(x: Int) -> Effect[Int] {\n    Effect.pure(x)\n  }\n}\n";
+        let tokens = tokenize(src).expect("lexes");
+        let errs = parse_units(&tokens, src).expect_err("a service's on call takes no name");
+        assert!(
+            errs[0].notes.iter().any(|n| n.contains("takes no name")),
+            "{:?}",
+            errs[0]
+        );
+    }
+
     /// A broken dotted header (`context shop.`) must not take the next line's
     /// declaration keyword as its last segment: after a `.`, a
     /// reserved-contextual word is a name only on the `.`'s own line, as for

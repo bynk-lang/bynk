@@ -1,0 +1,38 @@
+// The declaration keywords are reserved only where a unit or an item starts
+// (ADR: declaration-keywords-are-contextual). In a context, the same word opens
+// an item at item level and is an ordinary name inside one: an agent operation,
+// a store field, a parameter, a handler local. The checker, the emitted agent
+// class and tree-sitter must all agree.
+context app
+
+type CallerId = String where NonEmpty
+
+actor Caller { auth = Bearer(secret = "AUTH_SECRET"), identity = CallerId }
+
+agent Registry {
+  key id: String
+
+  store context: Cell[Int] = 0
+  store service: Cell[Int] = 0
+
+  invariant bounded: context >= 0 && service >= 0
+  transition monotone: old.context <= new.context
+
+  on call service(agent: Int) -> Effect[Int] {
+    let _ <- context.update((v) => v + agent)
+    let capability = context + agent
+    Effect.pure(capability)
+  }
+
+  on call actor() -> Effect[Int] {
+    Effect.pure(service)
+  }
+}
+
+service api from http {
+  on POST("/register") () -> Effect[HttpResult[Int]] by actor: Caller {
+    let agent = actor.identity
+    let service <- Registry(agent).service(1)
+    Ok(service)
+  }
+}
