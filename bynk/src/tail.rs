@@ -24,8 +24,10 @@ use crate::workers;
 /// Parsed `bynk tail` flags.
 #[derive(Debug, Clone, Default)]
 pub struct TailOptions {
-    /// `--context NAME`; `None` when the project has a single context.
-    pub context: Option<String>,
+    /// `--context NAME[,NAME…]` (#5048); empty when the project has a single context.
+    pub context: Vec<String>,
+    /// `--all` (#5048): every context's Worker.
+    pub all: bool,
     /// `--env NAME` (default `"default"`): the `bynk deploy --env` environment.
     pub environment: String,
     /// Whether stdout is human text or one structured event per line.
@@ -107,6 +109,9 @@ pub enum TailEvent {
         #[serde(skip_serializing_if = "Option::is_none")]
         account: Option<String>,
     },
+    /// #5048: a Worker's `wrangler tail` ended, in a run that tails several Workers (a run of one
+    /// ends with the process, as it always did). `code` is wrangler's exit code.
+    TailEnded { worker: String, code: u8 },
     /// One Worker log line.
     Log {
         worker: String,
@@ -204,7 +209,7 @@ impl TailEvent {
             TailEvent::Exception { .. } => Some(TailEventKind::Exception),
             TailEvent::Request { .. } => Some(TailEventKind::Request),
             TailEvent::TailInfo { .. } => Some(TailEventKind::TailInfo),
-            TailEvent::TailStarted { .. } => None,
+            TailEvent::TailStarted { .. } | TailEvent::TailEnded { .. } => None,
         };
         if kind.is_some_and(|k| !opts.events.is_empty() && !opts.events.contains(&k)) {
             return None;
@@ -248,17 +253,33 @@ fn epoch_ms(value: Option<&serde_json::Value>) -> Option<i64> {
         .or_else(|| value.as_f64().filter(|f| f.is_finite()).map(|f| f as i64))
 }
 
-/// The one worker to tail: the requested context, or the only one built.
-fn pick_worker(available: &[String], requested: Option<&str>) -> Result<String, String> {
-    let requested: Vec<String> = requested.map(str::to_string).into_iter().collect();
-    let chosen = workers::select_contexts(available, &requested).map_err(|e| e.to_string())?;
-    match chosen.as_slice() {
-        [one] => Ok(one.clone()),
-        _ => Err(format!(
-            "this project has several contexts — pick one with `--context NAME` (available: {})",
-            available.join(", ")
-        )),
+/// The Workers to tail: the requested contexts (`--context a,b`), every one built (`--all`), or the
+/// only one built. Several Workers need `--format json`, whose events say which Worker each is from.
+fn pick_workers(
+    available: &[String],
+    requested: &[String],
+    all: bool,
+    format: TailFormat,
+) -> Result<Vec<String>, String> {
+    let chosen = if all {
+        workers::select_contexts(available, &[])
+    } else {
+        workers::select_contexts(available, requested)
     }
+    .map_err(|e| e.to_string())?;
+    if !all && requested.is_empty() && chosen.len() > 1 {
+        return Err(format!(
+            "this project has several contexts — pick with `--context NAME[,NAME]` or tail them all with `--all` (available: {})",
+            available.join(", ")
+        ));
+    }
+    if chosen.len() > 1 && format == TailFormat::Human {
+        return Err(
+            "tailing several Workers needs `--format json`: human output would interleave them"
+                .into(),
+        );
+    }
+    Ok(chosen)
 }
 
 /// The arguments after `wrangler tail`: the Worker, then the caller's own.
@@ -774,36 +795,19 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
     }
     let workers_dir = build_dir.join("workers");
     let available = workers::discover_workers(&workers_dir);
-    let worker = match pick_worker(&available, opts.context.as_deref()) {
+    let chosen = match pick_workers(&available, &opts.context, opts.all, opts.format) {
         Ok(w) => w,
         Err(e) => {
             emsg!("bynk: error: {e}");
             return ExitCode::FAILURE;
         }
     };
-    let deployed = crate::deploy::deployed_worker_name(&opts.environment, &worker);
-
-    let Some(mut cmd) = crate::cloudflare::spawn_command(&probe.provenance, "tail") else {
-        emsg!("bynk: error: wrangler not found (run `bynk doctor --only deploy`)");
-        return ExitCode::FAILURE;
+    let several = chosen.len() > 1;
+    // A lone `--context` names the Worker's context as the caller spelt it; several name their own.
+    let requested_one = match opts.context.as_slice() {
+        [one] if !opts.all => Some(one.as_str()),
+        _ => None,
     };
-    cmd.current_dir(workers_dir.join(&worker))
-        .args(tail_args(&deployed, opts.format, &opts.wrangler_args))
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    // Piped, wrangler can't see our terminal: it colours as `--color` says.
-    bynk_driver::colour::apply_to_child(&mut cmd, true);
-    crate::stop::install();
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(e) => {
-            emsg!("bynk: error: could not run wrangler tail: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    emsg!(
-        "bynk tail: tailing `{deployed}` (frames are mapped to .bynk where the build has a map)."
-    );
 
     let rewriter = Arc::new(Rewriter::new(&build_dir));
     // Only the JSON output reports routes, so only it pays for the analysis.
@@ -813,23 +817,94 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
         RouteShapes::default()
     });
     let classifier = Arc::new(Mutex::new(Classifier::default()));
-    let context = resolved_context(&worker, opts.context.as_deref(), &build_dir);
-    if opts.format == TailFormat::Json {
-        emit_tail_event(&tail_started(
-            &worker,
+    crate::stop::install();
+
+    let mut running: Vec<(String, std::process::Child)> = Vec::new();
+    let mut pumps = Vec::new();
+    for worker in &chosen {
+        let deployed = crate::deploy::deployed_worker_name(&opts.environment, worker);
+        let Some(mut cmd) = crate::cloudflare::spawn_command(&probe.provenance, "tail") else {
+            emsg!("bynk: error: wrangler not found (run `bynk doctor --only deploy`)");
+            stop_all(&mut running);
+            return ExitCode::FAILURE;
+        };
+        cmd.current_dir(workers_dir.join(worker))
+            .args(tail_args(&deployed, opts.format, &opts.wrangler_args))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        // Piped, wrangler can't see our terminal: it colours as `--color` says.
+        bynk_driver::colour::apply_to_child(&mut cmd, true);
+        let mut child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(e) => {
+                emsg!("bynk: error: could not run wrangler tail: {e}");
+                stop_all(&mut running);
+                return ExitCode::FAILURE;
+            }
+        };
+        emsg!(
+            "bynk tail: tailing `{deployed}` (frames are mapped to .bynk where the build has a map)."
+        );
+        let context = resolved_context(worker, requested_one, &build_dir);
+        if opts.format == TailFormat::Json {
+            emit_tail_event(&tail_started(
+                worker,
+                &context,
+                &deployed,
+                opts,
+                std::env::var("CLOUDFLARE_ACCOUNT_ID").ok().as_deref(),
+            ));
+        }
+        pumps.extend(start_pumps(
+            &mut child,
+            worker,
             &context,
-            &deployed,
             opts,
-            std::env::var("CLOUDFLARE_ACCOUNT_ID").ok().as_deref(),
+            &rewriter,
+            &routes,
+            &classifier,
         ));
+        running.push((worker.clone(), child));
     }
+
+    let code = supervise(
+        running,
+        || crate::stop::received().map(crate::stop::exit_byte),
+        || std::thread::sleep(Duration::from_millis(100)),
+        |worker, code| {
+            if several && opts.format == TailFormat::Json {
+                emit_tail_event(&TailEvent::TailEnded {
+                    worker: worker.to_string(),
+                    code,
+                });
+            }
+        },
+    );
+    // Bounded drain, as `dev`: the last lines usually say why it ended.
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while std::time::Instant::now() < deadline && !pumps.iter().all(|p| p.is_finished()) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    ExitCode::from(code)
+}
+
+/// The threads that read one `wrangler tail`'s stdout (events or forwarded lines) and stderr.
+fn start_pumps(
+    child: &mut std::process::Child,
+    worker: &str,
+    context: &str,
+    opts: &TailOptions,
+    rewriter: &Arc<Rewriter>,
+    routes: &Arc<RouteShapes>,
+    classifier: &Arc<Mutex<Classifier>>,
+) -> Vec<std::thread::JoinHandle<()>> {
     let mut pumps = Vec::new();
     if let Some(out) = child.stdout.take() {
         let (rw, cl, w, ctx, format, routes, shape) = (
             rewriter.clone(),
             classifier.clone(),
-            worker.clone(),
-            context.clone(),
+            worker.to_string(),
+            context.to_string(),
             opts.format,
             routes.clone(),
             opts.shape.clone(),
@@ -875,7 +950,7 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
         }));
     }
     if let Some(err) = child.stderr.take() {
-        let (rw, cl, w) = (rewriter.clone(), classifier.clone(), worker.clone());
+        let (rw, cl, w) = (rewriter.clone(), classifier.clone(), worker.to_string());
         pumps.push(std::thread::spawn(move || {
             use std::io::Write;
             forward_lines(err, &w, &rw, &cl, |line, _| {
@@ -883,28 +958,77 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
             });
         }));
     }
+    pumps
+}
 
-    let code = loop {
-        if let Some(sig) = crate::stop::received() {
-            let _ = child.kill();
-            let _ = child.wait();
-            break crate::stop::exit_byte(sig);
-        }
-        match child.try_wait() {
-            Ok(Some(status)) => break crate::shell::exit_status_byte(&status),
-            Ok(None) => std::thread::sleep(Duration::from_millis(100)),
-            Err(e) => {
-                emsg!("bynk: error: could not poll wrangler: {e}");
-                break 1;
-            }
-        }
-    };
-    // Bounded drain, as `dev`: the last lines usually say why it ended.
-    let deadline = std::time::Instant::now() + Duration::from_secs(2);
-    while std::time::Instant::now() < deadline && !pumps.iter().all(|p| p.is_finished()) {
-        std::thread::sleep(Duration::from_millis(10));
+/// A running `wrangler tail`, as [`supervise`] sees it (a stub stands in for it in tests).
+trait TailChild {
+    /// `Some(exit code)` once it has ended.
+    fn poll(&mut self) -> Result<Option<u8>, String>;
+    /// Kill it and wait for it.
+    fn stop(&mut self);
+}
+
+impl TailChild for std::process::Child {
+    fn poll(&mut self) -> Result<Option<u8>, String> {
+        self.try_wait()
+            .map(|done| done.map(|status| crate::shell::exit_status_byte(&status)))
+            .map_err(|e| e.to_string())
     }
-    ExitCode::from(code)
+
+    fn stop(&mut self) {
+        let _ = self.kill();
+        let _ = self.wait();
+    }
+}
+
+fn stop_all(running: &mut Vec<(String, std::process::Child)>) {
+    for (_, child) in running.iter_mut() {
+        child.stop();
+    }
+}
+
+/// #5048: wait for every tail to end, telling `ended` as each does, and return the exit code: a
+/// stop signal's (after stopping all of them), else the first non-zero code of those that ended,
+/// else 0. One tail ending (its script was never deployed, say) does not end the others.
+fn supervise<C: TailChild>(
+    mut running: Vec<(String, C)>,
+    stopped: impl Fn() -> Option<u8>,
+    pause: impl Fn(),
+    mut ended: impl FnMut(&str, u8),
+) -> u8 {
+    let mut first_failure = 0;
+    while !running.is_empty() {
+        if let Some(code) = stopped() {
+            for (_, child) in running.iter_mut() {
+                child.stop();
+            }
+            return code;
+        }
+        let mut still = Vec::new();
+        for (worker, mut child) in running {
+            let code = match child.poll() {
+                Ok(None) => {
+                    still.push((worker, child));
+                    continue;
+                }
+                Ok(Some(code)) => code,
+                Err(e) => {
+                    emsg!("bynk: error: could not poll wrangler: {e}");
+                    1
+                }
+            };
+            if first_failure == 0 {
+                first_failure = code;
+            }
+            ended(&worker, code);
+        }
+        running = still;
+        if !running.is_empty() {
+            pause();
+        }
+    }
+    first_failure
 }
 
 #[cfg(test)]
@@ -937,32 +1061,173 @@ mod tests {
         );
     }
 
+    fn pick(available: &[&str], requested: &[&str], all: bool) -> Result<Vec<String>, String> {
+        pick_workers(&names(available), &names(requested), all, TailFormat::Json)
+    }
+
     #[test]
     fn a_lone_context_needs_no_flag() {
-        assert_eq!(
-            pick_worker(&names(&["shop-cart"]), None),
-            Ok("shop-cart".into())
-        );
+        assert_eq!(pick(&["shop-cart"], &[], false), Ok(names(&["shop-cart"])));
     }
 
     #[test]
     fn several_contexts_need_a_choice() {
-        let err = pick_worker(&names(&["a", "b"]), None).unwrap_err();
-        assert!(err.contains("--context") && err.contains("a, b"), "{err}");
+        let err = pick(&["a", "b"], &[], false).unwrap_err();
+        assert!(
+            err.contains("--context") && err.contains("--all") && err.contains("a, b"),
+            "{err}"
+        );
     }
 
     #[test]
     fn a_dotted_name_resolves_to_its_worker_dir() {
         assert_eq!(
-            pick_worker(&names(&["shop-cart", "shop-pay"]), Some("shop.cart")),
-            Ok("shop-cart".into())
+            pick(&["shop-cart", "shop-pay"], &["shop.cart"], false),
+            Ok(names(&["shop-cart"]))
         );
     }
 
     #[test]
     fn an_unknown_context_is_named() {
-        let err = pick_worker(&names(&["a"]), Some("zzz")).unwrap_err();
+        let err = pick(&["a"], &["zzz"], false).unwrap_err();
         assert!(err.contains("zzz"), "{err}");
+    }
+
+    /// #5048: a list of contexts, or `--all`, names several Workers; they need `--format json`.
+    #[test]
+    fn several_workers_can_be_named_or_all_taken_in_json_only() {
+        let available = ["shop-cart", "shop-pay", "shop-ship"];
+        assert_eq!(
+            pick(&available, &["shop.ship", "shop-cart"], false),
+            Ok(names(&["shop-cart", "shop-ship"]))
+        );
+        assert_eq!(pick(&available, &[], true), Ok(names(&available)));
+        let human = pick_workers(
+            &names(&available),
+            &names(&["shop.cart", "shop.pay"]),
+            false,
+            TailFormat::Human,
+        )
+        .unwrap_err();
+        assert!(human.contains("--format json"), "{human}");
+        // One Worker is fine in either format.
+        assert!(
+            pick_workers(
+                &names(&available),
+                &names(&["shop.pay"]),
+                false,
+                TailFormat::Human
+            )
+            .is_ok()
+        );
+    }
+
+    /// A tail that ends is told as it does and the others carry on; the exit code is the first
+    /// failure, once all have ended. No real `wrangler` is involved.
+    struct Stub {
+        polls_left: u32,
+        code: u8,
+        stopped: std::rc::Rc<std::cell::RefCell<Vec<&'static str>>>,
+        name: &'static str,
+    }
+
+    impl TailChild for Stub {
+        fn poll(&mut self) -> Result<Option<u8>, String> {
+            if self.polls_left == 0 {
+                return Ok(Some(self.code));
+            }
+            self.polls_left -= 1;
+            Ok(None)
+        }
+        fn stop(&mut self) {
+            self.stopped.borrow_mut().push(self.name);
+        }
+    }
+
+    fn stubs(
+        specs: &[(&'static str, u32, u8)],
+    ) -> (
+        Vec<(String, Stub)>,
+        std::rc::Rc<std::cell::RefCell<Vec<&'static str>>>,
+    ) {
+        let stopped = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let children = specs
+            .iter()
+            .map(|&(name, polls_left, code)| {
+                (
+                    name.to_string(),
+                    Stub {
+                        polls_left,
+                        code,
+                        stopped: stopped.clone(),
+                        name,
+                    },
+                )
+            })
+            .collect();
+        (children, stopped)
+    }
+
+    #[test]
+    fn one_tail_ending_does_not_end_the_others() {
+        let (children, _) = stubs(&[("a", 1, 0), ("b", 4, 3), ("c", 0, 7)]);
+        let mut ended = Vec::new();
+        let code = supervise(
+            children,
+            || None,
+            || {},
+            |w, c| ended.push((w.to_string(), c)),
+        );
+        // `c` was already over at the first poll, `a` after one more, `b` last.
+        assert_eq!(
+            ended,
+            [("c".into(), 7), ("a".into(), 0), ("b".into(), 3)],
+            "each is told as it ends"
+        );
+        assert_eq!(code, 7, "the first failure to end is the exit code");
+        let (children, _) = stubs(&[("a", 1, 0), ("b", 2, 0)]);
+        assert_eq!(supervise(children, || None, || {}, |_, _| {}), 0);
+    }
+
+    #[test]
+    fn a_stop_signal_stops_every_tail() {
+        let (children, stopped) = stubs(&[("a", 100, 0), ("b", 100, 0)]);
+        let polls = std::cell::Cell::new(0);
+        let code = supervise(
+            children,
+            || {
+                polls.set(polls.get() + 1);
+                (polls.get() > 2).then_some(130)
+            },
+            || {},
+            |_, _| panic!("a stopped tail is not an ended one"),
+        );
+        assert_eq!(code, 130);
+        assert_eq!(*stopped.borrow(), ["a", "b"]);
+    }
+
+    #[test]
+    fn a_tail_ended_event_is_a_tagged_line() {
+        assert_eq!(
+            tail_event_line(&TailEvent::TailEnded {
+                worker: "shop-orders".into(),
+                code: 1
+            }),
+            r#"{"event":"tail_ended","worker":"shop-orders","code":1}"#
+        );
+        // `--events` never hides the lifecycle events.
+        let only_logs = TailShape {
+            events: vec![TailEventKind::Log],
+            ..TailShape::default()
+        };
+        assert!(
+            TailEvent::TailEnded {
+                worker: "w".into(),
+                code: 0
+            }
+            .shaped(&only_logs)
+            .is_some()
+        );
     }
 
     #[test]

@@ -659,7 +659,7 @@ any other key as JSON.
 ## `bynk tail`
 
 ```text
-bynk tail [PATH] [--context NAME] [--env NAME] [--format human|json] [--events KINDS] [--omit-text] [-- <wrangler args>]
+bynk tail [PATH] [--context NAME[,NAME…] | --all] [--env NAME] [--format human|json] [--events KINDS] [--omit-text] [-- <wrangler args>]
 ```
 
 Streams a deployed Worker's logs (`wrangler tail`) with stack frames rewritten
@@ -669,10 +669,11 @@ maps are available; nothing is deployed, provisioned or written to the lock.
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `--context NAME` | the only context | Which context's Worker to tail. Required when the project has several. |
+| `--context NAME[,NAME…]` | the only context | Which contexts' Workers to tail. A comma-separated list tails several in one run (`--format json` only); a name may be the dotted context or its Worker directory. Required when the project has several contexts, unless `--all` is given. |
+| `--all` | off | Tail every context's Worker in one run (`--format json` only). Not with `--context`. |
 | `--env NAME` | `default` | Which `bynk deploy --env` environment's Worker to tail. |
 | `--format human\|json` | `human` | `human` keeps Wrangler's readable output. `json` makes Wrangler emit JSON and converts each invocation into line-delimited `tail_started`, `log`, `exception`, `request` and `tail_info` events. |
-| `--events KINDS` | all | `--format json` only. A comma-separated list of the event kinds to write: `log`, `exception`, `request`, `tail_info`. `tail_started` is always written. Trace lines arrive as log lines, so `bynk tail` still reads the logs to find them; `--events exception,request` just does not write `log` events. |
+| `--events KINDS` | all | `--format json` only. A comma-separated list of the event kinds to write: `log`, `exception`, `request`, `tail_info`. `tail_started` and `tail_ended` are always written. Trace lines arrive as log lines, so `bynk tail` still reads the logs to find them; `--events exception,request` just does not write `log` events. |
 | `--omit-text` | off | `--format json` only. Writes no free text: a `log` without `text`, an `exception` without `message`, and a `request`'s `fault` without `message`, and a `tail_info` without `message`. Names, levels, outcomes, routes, statuses, `.bynk`-mapped frames and timings are kept. Only lines that are stack frames (`at …`) are kept as `frames`: a stack repeats a multi-line message before its first frame, and none of that is written. A `name` that is not an identifier (when Wrangler gave none, `bynk tail` takes the text before the first `: `) is `null`. |
 | `-- <wrangler args>` | — | Forwarded to `wrangler tail` (e.g. `-- --status error`). `--format pretty` is added unless you pass `--format`, because wrangler prints JSON when its output is piped. |
 
@@ -701,6 +702,19 @@ unknown events and fields. `bynk tail` reads Wrangler's output as a stream of JS
 values, whether each message is pretty-printed over many lines (as Wrangler writes
 it) or compact, and output it cannot read is reported on stderr as a warning,
 never dropped without a word.
+
+**Several Workers in one run.** `--context a,b` and `--all` build the project once and run one
+`wrangler tail` per Worker under the one process, all writing to the one stdout. Each Worker
+writes its own `tail_started` (so a client sees one per Worker, where a run of one Worker has
+exactly one) and its events say which Worker they are from: `log` and `exception` by `worker`,
+a `request` by `worker` and `member_context`. When one Worker's `wrangler tail` ends (its script
+was never deployed, say) a `tail_ended` event, `{"event":"tail_ended","worker":"shop-orders","code":1}`,
+says so with Wrangler's exit code, and the others keep streaming. `bynk tail` exits once every
+one has ended, with the first non-zero code among them, else `0`; a stop signal stops them all.
+A run of one Worker writes no `tail_ended`: the process ending is its end. Several Workers need
+`--format json`, since human output would interleave them. `bynk tail` does not reconnect a
+Worker whose tail ended: that is for the client to do, by starting a run again. `--events`
+never hides `tail_started` or `tail_ended`.
 
 **Limiting what is written.** `--events` and `--omit-text` limit what reaches the consumer
 of `bynk tail`'s stdout, before anything is written. They do not limit what Wrangler

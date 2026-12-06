@@ -111,6 +111,7 @@ fn run() -> ExitCode {
             lock,
             format,
             context,
+            all,
             env,
             events,
             omit_text,
@@ -118,11 +119,7 @@ fn run() -> ExitCode {
         } => run_tail_command(
             path,
             lock,
-            format,
-            context,
-            env,
-            (events, omit_text),
-            wrangler_args,
+            tail_options(format, context, all, env, events, omit_text, wrangler_args),
         ),
         command @ Command::Deploy { .. } => run_deploy_command(command),
         Command::New { path, name } => new::run(&NewOptions { path, name }),
@@ -1118,19 +1115,19 @@ fn run_dev(path: PathBuf, opts: DevOptions) -> ExitCode {
     dev::run(&tb, &project_root, bynk_emit::NODE_FLOOR, &opts)
 }
 
-/// `bynk tail`: prepare the project, then stream the deployed Worker's logs.
-fn run_tail_command(
-    path: PathBuf,
-    lock: bynk::cli::LockArgs,
+/// The parsed `bynk tail` flags as the options the driver runs with.
+fn tail_options(
     format: bynk::cli::TailFormatArg,
-    context: Option<String>,
+    context: Vec<String>,
+    all: bool,
     env: String,
-    shape: (Vec<bynk::cli::TailEventArg>, bool),
+    events: Vec<bynk::cli::TailEventArg>,
+    omit_text: bool,
     wrangler_args: Vec<String>,
-) -> ExitCode {
-    let (events, omit_text) = shape;
-    let opts = bynk::tail::TailOptions {
+) -> bynk::tail::TailOptions {
+    bynk::tail::TailOptions {
         context,
+        all,
         environment: env,
         format: match format {
             bynk::cli::TailFormatArg::Human => bynk::tail::TailFormat::Human,
@@ -1149,7 +1146,15 @@ fn run_tail_command(
             omit_text,
         },
         wrangler_args,
-    };
+    }
+}
+
+/// `bynk tail`: prepare the project, then stream the deployed Worker's logs.
+fn run_tail_command(
+    path: PathBuf,
+    lock: bynk::cli::LockArgs,
+    opts: bynk::tail::TailOptions,
+) -> ExitCode {
     if let Err(why) = opts.shape.check(opts.format) {
         emsg!("bynk: error: {why}");
         return ExitCode::FAILURE;
