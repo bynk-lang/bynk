@@ -1143,6 +1143,7 @@ fn run_tail_command(
                     bynk::cli::TailEventArg::Log => bynk::tail::TailEventKind::Log,
                     bynk::cli::TailEventArg::Exception => bynk::tail::TailEventKind::Exception,
                     bynk::cli::TailEventArg::Request => bynk::tail::TailEventKind::Request,
+                    bynk::cli::TailEventArg::TailInfo => bynk::tail::TailEventKind::TailInfo,
                 })
                 .collect(),
             omit_text,
