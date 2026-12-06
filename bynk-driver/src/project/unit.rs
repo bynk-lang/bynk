@@ -76,7 +76,7 @@ fn build_emit_unit_ctx(
 ) -> EmitUnitCtx {
     let info = &unit_info[name];
     // v0.132.1 (#481): gather the attached methods of every `uses`-imported type
-    // (one level, matching the symbol-table merge). `emit_context_rebrands`
+    // (one level, matching the symbol-table merge). `emit_context_redeclarations`
     // forwards these onto the consumer's rebranded const so a call like
     // `Cents.fromInt(n)` type-checks. Sorted by method name for deterministic
     // emission (the resolver stores instance/static methods in `HashMap`s).

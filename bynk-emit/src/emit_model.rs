@@ -1269,7 +1269,7 @@ pub struct EmitProjectCtx {
     /// v0.132.1 (#481): for a context, the user-defined attached methods of each
     /// `uses`-imported refined/opaque type, keyed by the type's name and sorted
     /// by method name. The context's own `TypedCommons` merges the imported
-    /// *types* but not their fn items, so `emit_context_rebrands` reads this to
+    /// *types* but not their fn items, so `emit_context_redeclarations` reads this to
     /// forward `Cents.fromInt(…)` and friends onto the rebranded const. Empty
     /// for commons units and for contexts with no such imports.
     ///

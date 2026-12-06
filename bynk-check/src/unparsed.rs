@@ -94,9 +94,7 @@ impl UnparsedAttribution {
     pub fn drop_class_removed(&self, errors: &mut Vec<bynk_syntax::error::CompileError>) {
         errors.retain(|e| {
             e.category != "bynk.agent.class_removed"
-                || e.message
-                    .split('`')
-                    .nth(1)
+                || crate::schema_registry::class_removed_key(&e.message)
                     .is_none_or(|key| self.hides(key).is_none())
         });
     }

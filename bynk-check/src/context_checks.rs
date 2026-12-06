@@ -3907,7 +3907,7 @@ fn check_actor_contracts(
         // A declared identity must be a context-ownable (sealed) type — either
         // declared directly in this context, or a `uses`-imported commons type
         // this context's own emission rebrands (`uses_commons_type_names`,
-        // `emit_context_rebrands`'s exact predicate) — either way, unforgeable
+        // `emit_context_redeclarations`'s exact predicate) — either way, unforgeable
         // from outside the context. A `consumes`-surfaced cross-context type is
         // neither: it is not rebranded, so it stays excluded.
         //

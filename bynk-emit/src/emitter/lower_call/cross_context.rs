@@ -70,7 +70,11 @@ pub(in crate::emitter) fn lower_cross_context_service_call(
                 cx.cross_context(),
                 &CallerView {
                     types: &cx.commons().types,
-                    rebrands: &|n| cx.module.unit.rebrands_commons_type(&cx.commons().types, n),
+                    uses_commons: &|n| {
+                        cx.module
+                            .unit
+                            .redeclares_commons_type(&cx.commons().types, n)
+                    },
                 },
                 cx.consumed_type_ns(),
                 method,
@@ -634,9 +638,8 @@ fn consumed_type_ns_unaliased(
 /// A returned value is projected by name (spec §6.5): where the caller declares
 /// a type of the same name, the value takes it. A refined or opaque type is
 /// branded per context (`"a.Reply"` against `"b.Reply"`), and a `uses`d commons
-/// type was rebranded per context (`__ctxBrand`, removed by #5033, which makes the cast below a
-/// no-op for it), so the callee's value was not
-/// assignable to the caller's declaration of the same name under
+/// type was once rebranded per context (`__ctxBrand`, removed by #5033, so it needs no cast), so
+/// the callee's value was not assignable to the caller's declaration of the same name under
 /// `tsc --strict`, although the checker proved the two compatible. Route the
 /// call through `unknown` to the type as the caller names it, exactly as
 /// [`param_cast`] does for an argument.
@@ -645,12 +648,12 @@ fn consumed_type_ns_unaliased(
 /// type of a consumed context under its namespace (`consumed_type_ns`, the
 /// provider's own types such as `Token`, which the caller never redeclares), a
 /// name the caller does not bind under the owning context's namespace, and
-/// every other name bare. A bare commons name is defined by the module's
-/// rebrand, which the emitter keeps because the cast spells it.
+/// every other name bare. A bare commons name is defined by the module's re-declaration, which
+/// the emitter keeps because the cast spells it.
 ///
 /// A call is cast when the return type reaches a refined or opaque type the
 /// caller binds, directly or through the fields of a record or sum it binds
-/// (#2828), or a `uses`d commons type the caller rebrands (#3807). Every other call lowers as before.
+/// (#2828). Every other call lowers as before, a `uses`d commons type included (#5033).
 ///
 /// `in_test_scaffold` is carried for symmetry with [`param_cast`]: no test body
 /// reaches this lowering today. Below `system` a case that crosses a context is
@@ -707,15 +710,17 @@ pub(crate) fn return_cast(
 }
 
 /// What [`return_cast`] reads of the calling module: the types its commons declares, and whether
-/// one of them is a `uses`d commons type it rebrands (#3807).
+/// one of them is a `uses`d commons type it re-declares (#3807), which carries no brand of its own
+/// (#5033) and so is never a reason to cast.
 pub(crate) struct CallerView<'a> {
     pub(crate) types: &'a HashMap<String, Arc<TypeDecl>>,
-    pub(crate) rebrands: &'a dyn Fn(&str) -> bool,
+    pub(crate) uses_commons: &'a dyn Fn(&str) -> bool,
 }
 
 /// #2828: whether any of `names`, or a type their caller-bound declarations
 /// name in a field or payload, is a refined or opaque type the caller binds,
-/// or (#3807) a `uses`d commons type the caller rebrands.
+/// A `uses`d commons type the caller re-declares is not one (#5033): its re-declaration is the
+/// commons type itself, so a value of it, or of a type whose fields are all such, needs no cast.
 /// A consumed context's own type (`consumed_type_ns`) is never the caller's
 /// declaration, so it neither counts nor is searched.
 fn reaches_brand(
@@ -729,10 +734,10 @@ fn reaches_brand(
         if consumed_type_ns.contains_key(&n) || !seen.insert(n.clone()) {
             continue;
         }
-        // #3807: a `uses`d commons type was rebranded per context (`__ctxBrand`, removed by #5033), so the callee's
-        // value of it is not the caller's, whatever its fields hold.
-        if (caller.rebrands)(&n) {
-            return true;
+        // #3807, #5033: a `uses`d commons type is the commons type under every context's name, so
+        // the callee's value of it IS the caller's and nothing in it can differ in brand.
+        if (caller.uses_commons)(&n) {
+            continue;
         }
         let Some(decl) = caller.types.get(&n) else {
             continue;
@@ -939,24 +944,18 @@ mod reaches_brand_tests {
     use super::{CallerView, reaches_brand};
     use std::collections::{HashMap, HashSet};
 
-    /// #3807: a `uses`d commons type the caller rebrands carries a brand whatever its fields hold,
-    /// so a call returning it is cast to the caller's declaration (a type the caller does not
-    /// bind, and a consumed context's own type, are not).
+    /// #3807, #5033: a `uses`d commons type the caller re-declares carries no brand of its own,
+    /// so a call returning only such a type takes no cast, whatever its fields hold.
     #[test]
-    fn a_rebranded_commons_type_is_a_brand() {
+    fn a_uses_commons_type_is_not_a_brand() {
         let names: HashSet<String> = ["Expr".to_string()].into();
         let types = HashMap::new();
         let ns = HashMap::new();
-        let view = |rebrands: &'static dyn Fn(&str) -> bool| CallerView {
+        let view = |uses_commons: &'static dyn Fn(&str) -> bool| CallerView {
             types: &types,
-            rebrands,
+            uses_commons,
         };
-        assert!(reaches_brand(&names, &view(&|n| n == "Expr"), &ns));
+        assert!(!reaches_brand(&names, &view(&|n| n == "Expr"), &ns));
         assert!(!reaches_brand(&names, &view(&|_| false), &ns));
-        let consumed: HashMap<String, String> = [("Expr".to_string(), "other".to_string())].into();
-        assert!(
-            !reaches_brand(&names, &view(&|n| n == "Expr"), &consumed),
-            "a consumed context's own type is never the caller's declaration"
-        );
     }
 }

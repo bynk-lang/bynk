@@ -784,9 +784,10 @@ fn with_target_contracts(
 }
 
 /// What a reverted Worker's ledger entry says: the contracts of the version
-/// now live. Ids, queues and tombstones are untouched.
+/// now live. Ids, queues and tombstones are untouched, and so are a group Worker's contexts, its
+/// script name and its service owners (#5085).
 fn apply_target(lock: &mut DeployLock, environment: &str, worker: &str, target: &Facts) {
-    lock.record_deployed(environment, worker, Some(target.provides.clone()));
+    lock.record_reverted(environment, worker, target.provides.clone());
     lock.record_expects(environment, worker, target.expects.clone());
     lock.record_foreign(environment, worker, target.foreign.clone());
 }
@@ -2578,6 +2579,65 @@ mod tests {
             assert!(finding.detail.contains("shop.b"), "{}", finding.detail);
             assert!(api.rolled.borrow().is_empty());
         }
+    }
+
+    /// #5085: a revert re-records the Worker's contracts and nothing else about what it holds. A
+    /// group keeps its members, its script name, and which member provides each service (narrowed
+    /// to the services the target still provides), so `bynk tail`, the deploy gate and the
+    /// contract diff read the same after a rollback as before it. No real deploy: the account is
+    /// the fake.
+    #[test]
+    fn a_reverted_group_keeps_its_members_script_and_service_owners() {
+        let members = || vec!["shop.a".to_string(), "shop.b".to_string()];
+        let live = facts(|f| {
+            f.contexts = members();
+            f.provides.insert("charge".into(), "new".into());
+            f.provides.insert("price".into(), "new".into());
+        });
+        let target = facts(|f| {
+            f.contexts = members();
+            f.provides.insert("charge".into(), "old".into());
+        });
+        let api = group_account(&live, &target, "core-script");
+        let mut lock = group_lock("core-script");
+        lock.record_contract_owners(
+            "default",
+            "core",
+            BTreeMap::from([
+                ("charge".to_string(), "shop.a".to_string()),
+                ("price".to_string(), "shop.b".to_string()),
+            ]),
+        );
+        let planned = plan(
+            &api,
+            &lock,
+            &BTreeMap::new(),
+            &["core".to_string()],
+            &opts(),
+            long_ago(),
+        )
+        .unwrap();
+        assert!(planned.plan.ok, "{:?}", planned.plan.workers[0].checks);
+        let dir = std::env::temp_dir().join(format!("bynk-revert-group-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("bynk.deploy.lock");
+        let mut done = Vec::new();
+        execute(&api, &planned, &mut lock, &path, "default", &mut done).unwrap();
+        assert_eq!(done, ["core"]);
+        // What the written ledger says, read back as the next command would.
+        let written = read_lock(&path).unwrap();
+        assert_eq!(
+            written.live_contracts("default", "core").unwrap()["charge"],
+            "old"
+        );
+        assert_eq!(
+            written.contract_owners_of("default", "core"),
+            BTreeMap::from([("charge".to_string(), "shop.a".to_string())]),
+            "`price` is no longer provided; `charge` keeps its owner"
+        );
+        assert_eq!(written.script_of("default", "core"), "core-script");
+        assert_eq!(written.worker_of("default", "shop.b"), "core");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     // #3565 (track §6): revert across an agent move.
