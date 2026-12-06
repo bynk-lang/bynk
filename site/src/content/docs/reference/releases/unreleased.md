@@ -7,6 +7,11 @@ the next one. Each increment's row is added here when it merges.
 
 | Version | Highlights |
 |---|---|
+| **v0.908.22** | `bynk tail --format json` reports on `tail_started` whether its build matches the last deploy recorded in `bynk.deploy.lock` (`mapping`: `same`, `differs` or `unknown`) and the sampling rate that deploy used (`trace_sample`); `bynk revert` restores both recorded values from the restored version, and the build identity covers the shared modules' source maps (#5049, #5052) |
+| **v0.908.21** | `bynk-wasm` exports `bynk_type_model_project`, the project's declared-type graph in the shape `bynk/typeModel` returns, so the web build can draw the domain model (#5088) |
+| **v0.908.20** | `bynk deploy` records each Worker's build identity (a hash of the sources its source maps name) and its `trace_sample` rate in `bynk.deploy.lock` and in the deploy facts of the version it pushes (#5049, #5052) |
+| **v0.908.19** | bynk revert now keeps a group Worker's service owners, members and script name in bynk.deploy.lock instead of dropping them until the next deploy; generated code no longer casts a cross-context call's result through unknown where only a shared commons type is involved (#5085) |
+| **v0.908.18** | `bynk tail --format json` passes the deployed version (`scriptVersion.id`) through as `version` on `log`, `exception` and `request` events when Wrangler reports it (#5049) |
 | **v0.908.17** | `bynk tail --context a,b` and `--all` tail several Workers in one run (one build, one `wrangler tail` each), with a `tail_started` per Worker and a `tail_ended` event when one ends (#5048) |
 | **v0.908.16** | `request` events of `bynk tail` and `bynk dev --trace-events` carry `worker` and the dotted `member_context` of the member that served the request (#5051) |
 | **v0.908.15** | `bynk tail --format json` reports Wrangler's tail-info messages (`overload`, `overload-stop`) as a `tail_info` event instead of dropping them (#5046) |
