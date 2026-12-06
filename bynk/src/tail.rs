@@ -56,6 +56,15 @@ pub enum TailEvent {
         status: Vec<String>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         method: Vec<String>,
+        /// #5047: the `--env` value the tail was asked for.
+        environment: String,
+        /// #5047: the deployed script name passed to `wrangler tail`.
+        script: String,
+        /// #5047: the Cloudflare account, only when it is known without reading a credential:
+        /// the `CLOUDFLARE_ACCOUNT_ID` environment variable, when set. Wrangler otherwise
+        /// resolves the account from its own login, which `bynk tail` does not read.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        account: Option<String>,
     },
     /// One Worker log line.
     Log {
@@ -132,6 +141,30 @@ fn tail_args(deployed: &str, format: TailFormat, extra: &[String]) -> Vec<String
         ]);
     }
     args
+}
+
+/// The `tail_started` event for a tail of `deployed`. `account_id` is `CLOUDFLARE_ACCOUNT_ID`,
+/// passed in so it is tested without the process environment; an empty one counts as unset.
+fn tail_started(
+    worker: &str,
+    context: &str,
+    deployed: &str,
+    opts: &TailOptions,
+    account_id: Option<&str>,
+) -> TailEvent {
+    TailEvent::TailStarted {
+        worker: worker.to_string(),
+        context: context.to_string(),
+        sampling_rate: passthrough_sampling_rate(&opts.wrangler_args),
+        status: passthrough_values(&opts.wrangler_args, "--status"),
+        method: passthrough_values(&opts.wrangler_args, "--method"),
+        environment: opts.environment.clone(),
+        script: deployed.to_string(),
+        account: account_id
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_string),
+    }
 }
 
 fn tail_event_line(event: &TailEvent) -> String {
@@ -610,13 +643,13 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
     let classifier = Arc::new(Mutex::new(Classifier::default()));
     let context = resolved_context(&worker, opts.context.as_deref(), &build_dir);
     if opts.format == TailFormat::Json {
-        emit_tail_event(&TailEvent::TailStarted {
-            worker: worker.clone(),
-            context: context.clone(),
-            sampling_rate: passthrough_sampling_rate(&opts.wrangler_args),
-            status: passthrough_values(&opts.wrangler_args, "--status"),
-            method: passthrough_values(&opts.wrangler_args, "--method"),
-        });
+        emit_tail_event(&tail_started(
+            &worker,
+            &context,
+            &deployed,
+            opts,
+            std::env::var("CLOUDFLARE_ACCOUNT_ID").ok().as_deref(),
+        ));
     }
     let mut pumps = Vec::new();
     if let Some(out) = child.stdout.take() {
@@ -944,6 +977,33 @@ mod tests {
                 r#"{"event":"request","context":"shop-orders","id":"5d5e","parent":null,"route":"POST /orders/:id","status":500,"duration_ms":12.5,"steps":[{"kind":"call","target":"shop.payment.authorise","span":{"file":"src/shop/orders.bynk","line":23,"col":14},"start_ms":1.0,"ms":3.1,"outcome":"fault","request":"9a41"}],"truncated":false,"fault":{"message":"Error: boom","frames":["at http_POST (/p/src/a.bynk:10:1)"]}}"#
             ]
         );
+    }
+
+    /// #5047: `tail_started` names the environment, the deployed script and, only when it is set,
+    /// the account from `CLOUDFLARE_ACCOUNT_ID`; an unset or empty one is omitted.
+    #[test]
+    fn tail_started_names_the_environment_script_and_known_account() {
+        let opts = TailOptions {
+            environment: "staging".into(),
+            wrangler_args: names(&["--status", "error"]),
+            ..TailOptions::default()
+        };
+        let line = |account| {
+            tail_event_line(&tail_started(
+                "shop-orders",
+                "shop.orders",
+                "staging-shop-orders",
+                &opts,
+                account,
+            ))
+        };
+        assert_eq!(
+            line(Some("0123abcd")),
+            r#"{"event":"tail_started","worker":"shop-orders","context":"shop.orders","status":["error"],"environment":"staging","script":"staging-shop-orders","account":"0123abcd"}"#
+        );
+        let bare = r#"{"event":"tail_started","worker":"shop-orders","context":"shop.orders","status":["error"],"environment":"staging","script":"staging-shop-orders"}"#;
+        assert_eq!(line(None), bare);
+        assert_eq!(line(Some("  ")), bare, "an empty id is not an account");
     }
 
     /// A joined callee's `request` event keeps its parent and names the service it served.
