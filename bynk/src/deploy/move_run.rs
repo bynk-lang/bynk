@@ -250,6 +250,14 @@ fn record_worker(
         (pushed.worker, &pushed.dir),
         (&pushed.members, &pushed.script),
     );
+    // What the version it pushed was built as, which its facts carry.
+    if let Some(prepared) = pusher.prepared.get(worker) {
+        lock.record_built(
+            environment,
+            worker,
+            &facts::Built::of_facts(&prepared.facts),
+        );
+    }
     record_pushed_tombstones(lock, environment, worker, declared);
     kinds_after_push(lock, environment, worker, declared);
 }
@@ -427,6 +435,11 @@ fn prepare_set(
         let Some(i) = apply.order.iter().position(|w| *w == worker) else {
             continue;
         };
+        let built = facts::Built::of(
+            apply.tools.project_root,
+            &apply.workers_dir.join(&worker),
+            apply.plan.trace_sample_ppm(),
+        );
         let run = &mut RunCx {
             tools: apply.tools,
             workers_dir: apply.workers_dir,
@@ -447,6 +460,7 @@ fn prepare_set(
             wrangler_args: &opts.wrangler_args,
             environment: &opts.environment,
             lives: apply.lives,
+            built: &built,
         };
         let p = prepare_worker(
             run,

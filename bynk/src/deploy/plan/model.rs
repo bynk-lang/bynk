@@ -1421,6 +1421,14 @@ impl<'a> Plan<'a> {
         self.with_trace_sample(trace_sample)
     }
 
+    /// The rate [`Plan::with_trace_sample`] was given, back in parts per million: what the build
+    /// this plan applies was made with (a cancel's rebuild reads the move's recorded manifest, not
+    /// the current one).
+    pub(crate) fn trace_sample_ppm(&self) -> Option<u32> {
+        self.trace_sample
+            .map(|f| (f * f64::from(bynk_project::trace_sample::ALWAYS)).round() as u32)
+    }
+
     /// #3790: the sample rate (parts per million) the environment's Workers record requests at,
     /// reported in the plan; `None` for an environment that records none.
     pub(crate) fn with_trace_sample(mut self, ppm: Option<u32>) -> Self {

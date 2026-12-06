@@ -1,6 +1,8 @@
 use super::*;
 use bynk_driver::emsg;
 
+mod built;
+
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
 pub(crate) struct DeployLock {
     // No serde `default`: a ledger with no `version` is not a fresh project, it
@@ -609,6 +611,16 @@ struct WorkerRecord {
     /// so an older ledger still reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     consumes: Option<BTreeSet<String>>,
+    /// #5049: the identity of the sources the Worker's line mapping was built from
+    /// ([`crate::build_id`]) as of the push that recorded it, so `bynk tail` can say whether its
+    /// own build matches the last deploy this ledger records. `None` means **no record** (a Worker
+    /// pushed before this field, or whose build wrote no source map). Additive and `default`ed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    build: Option<String>,
+    /// #5052: the sampling rate (parts per million) the Worker was built with as of the push that
+    /// recorded it. `None` is no sampling, or no record of it. Additive and `default`ed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    trace_sample: Option<u32>,
 }
 
 /// #3565 (D5): the ledger is written with the version its content needs, never the one it
@@ -1029,6 +1041,8 @@ impl DeployLock {
                     script: None,
                     fresh_agents: BTreeMap::new(),
                     consumes: None,
+                    build: None,
+                    trace_sample: None,
                 },
             );
     }
@@ -2265,6 +2279,8 @@ pub(crate) mod tests {
                             script: None,
                             fresh_agents: BTreeMap::new(),
                             consumes: None,
+                            build: None,
+                            trace_sample: None,
                         },
                     )]),
                     queues: BTreeSet::from(["intake".to_string()]),
@@ -3632,6 +3648,56 @@ pub(crate) mod tests {
         let env = lock.environments.get_mut("default").unwrap();
         env.record_consumes("shop", BTreeSet::new());
         assert_eq!(env.consumed_by("shop"), Some(&BTreeSet::new()));
+    }
+
+    /// #5049, #5052: what a push was built as (its build identity, its sampling rate) round-trips
+    /// in the Worker's record; a ledger from before the fields reads, and writes no key for them.
+    #[test]
+    fn how_a_worker_was_built_round_trips_and_an_older_record_reads_without_it() {
+        let old = r#"
+version = 1
+
+[environments.default.workers.shop]
+deployed = true
+"#;
+        let mut lock: DeployLock = toml::from_str(old).expect("an older ledger still reads");
+        let record = &lock.environments["default"].workers["shop"];
+        assert_eq!((record.build.as_deref(), record.trace_sample), (None, None));
+        let unset = toml::to_string_pretty(&lock).unwrap();
+        assert!(
+            !unset.contains("build") && !unset.contains("trace_sample"),
+            "{unset}"
+        );
+
+        let built = crate::deploy::facts::Built {
+            build: Some("0123456789abcdef".into()),
+            trace_sample: Some(10_000),
+        };
+        lock.record_built("default", "shop", &built);
+        let text = toml::to_string_pretty(&lock).unwrap();
+        assert!(text.contains(r#"build = "0123456789abcdef""#), "{text}");
+        assert!(text.contains("trace_sample = 10000"), "{text}");
+        let read = toml::from_str::<DeployLock>(&text).unwrap();
+        assert_eq!(read, lock);
+        assert_eq!(read.version, 1, "no version bump: the fields are optional");
+
+        // A push with sampling off records no rate, and records over the last push's.
+        lock.record_built(
+            "default",
+            "shop",
+            &crate::deploy::facts::Built {
+                build: Some("fedcba9876543210".into()),
+                trace_sample: None,
+            },
+        );
+        let text = toml::to_string_pretty(&lock).unwrap();
+        assert!(
+            text.contains("fedcba9876543210") && !text.contains("trace_sample"),
+            "{text}"
+        );
+        // A Worker not in the ledger is not invented.
+        lock.record_built("default", "ghost", &built);
+        assert!(!lock.environments["default"].workers.contains_key("ghost"));
     }
 
     #[test]

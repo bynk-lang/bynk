@@ -1036,6 +1036,7 @@ mod tests {
                     kv: live_kv_ids.as_ref(),
                     ..Lives::default()
                 },
+                built: &facts::Built::default(),
             },
             &plan.contexts[0],
         );
@@ -1762,6 +1763,7 @@ mod tests {
                 wrangler_args: &[],
                 environment,
                 lives: Lives::default(),
+                built: &facts::Built::default(),
             },
             &plan.contexts[0],
         );

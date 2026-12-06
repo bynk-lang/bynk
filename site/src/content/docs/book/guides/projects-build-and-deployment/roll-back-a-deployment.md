@@ -15,7 +15,7 @@ and either rolls back or tells you why not.
 Every `bynk deploy` records a compact summary on the Worker version it pushes, in
 a plain-text variable named `BYNK_DEPLOY_FACTS`: the migration files per database,
 each agent's schema version, the contract hashes it provides and expects, the Durable
-Object classes, and the resource ids it binds. It holds no secret. A version
+Object classes, the resource ids it binds, an identity of the sources it was built from (`build`) and the rate at which it records request traces, if it does (`trace_sample`). It holds no secret. A version
 deployed before this existed has no record, so it cannot be reverted: redeploy its
 tag instead (`git checkout <tag> && bynk deploy`).
 

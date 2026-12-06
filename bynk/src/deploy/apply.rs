@@ -255,9 +255,17 @@ pub(crate) struct PushedWorker<'a> {
     pub(crate) members: Vec<String>,
     pub(crate) script: String,
     pub(crate) declared: &'a Resources,
+    /// #5049, #5052: how its Worker was built (its build identity, its sampling rate).
+    pub(crate) built: facts::Built,
 }
 
 impl<'a> PushedWorker<'a> {
+    /// This push with what its Worker was built as.
+    pub(crate) fn built(mut self, built: facts::Built) -> Self {
+        self.built = built;
+        self
+    }
+
     /// `worker`, built in `workers_dir`, in the project's `groups`.
     pub(crate) fn of(
         worker: &'a str,
@@ -271,6 +279,7 @@ impl<'a> PushedWorker<'a> {
             members: groups.members(worker),
             script: groups.script(worker),
             declared,
+            built: facts::Built::default(),
         }
     }
 }
@@ -292,6 +301,7 @@ pub(crate) fn record_pushed(
             (pushed.worker, &pushed.dir),
             (&pushed.members, &pushed.script),
         );
+        lock.record_built(environment, pushed.worker, &pushed.built);
         record_pushed_tombstones(lock, environment, pushed.worker, pushed.declared);
         kinds_after_push(lock, environment, pushed.worker, pushed.declared);
         moves(lock);
@@ -380,6 +390,12 @@ pub(crate) fn apply_one(
         Some(worker.as_str()),
         "a plan's contexts follow its order"
     );
+    // Once, before the push: the identity of the sources and the rate the plan's build used.
+    let built = facts::Built::of(
+        tools.project_root,
+        &workers_dir.join(worker),
+        plan.trace_sample_ppm(),
+    );
     let run = &mut RunCx {
         tools,
         workers_dir,
@@ -400,11 +416,13 @@ pub(crate) fn apply_one(
         wrangler_args: &opts.wrangler_args,
         environment: &opts.environment,
         lives,
+        built: &built,
     };
     match apply_worker(run, context) {
         Ok(Pushed::Ok) => {
             // P3 (#2342): e.g. a rate limiter's id the source dropped is free again.
-            let pushed = PushedWorker::of(worker, workers_dir, groups, &resources[worker]);
+            let pushed = PushedWorker::of(worker, workers_dir, groups, &resources[worker])
+                .built(built.clone());
             let recorded = record_pushed(writer, &opts.environment, &pushed, |lock| {
                 record_fresh_moves(lock, opts, worker, moves);
                 // #4526: what its rotations left retiring, and what was cleaned up.
@@ -594,6 +612,9 @@ pub(crate) struct RunCx<'a, 'w, 's> {
     pub(crate) wrangler_args: &'a [String],
     pub(crate) environment: &'a str,
     pub(crate) lives: Lives<'a>,
+    /// #5049, #5052: what the Worker being pushed was built as, worked out once before the push so
+    /// that its version's facts and its ledger record say the same.
+    pub(crate) built: &'a facts::Built,
 }
 
 /// Provision and push exactly one context, by executing its plan's steps (1D.2b): what
@@ -969,7 +990,8 @@ fn prepare_push(
             project_root,
             &std::collections::HashMap::new(),
         ),
-    );
+    )
+    .built(run.built);
     Ok(PreparedPush {
         worker: worker.to_string(),
         worker_dir: worker_dir.to_path_buf(),
@@ -987,21 +1009,24 @@ fn facts_args(
     worker: &str,
     environment: &str,
     declared: &Resources,
-    lock: &DeployLock,
+    (lock, built): (&DeployLock, &facts::Built),
 ) -> Vec<String> {
-    facts::var_args(&facts::build_facts(
-        worker,
-        environment,
-        declared,
-        &read_contracts_manifest(worker_dir).unwrap_or_default(),
-        lock,
-        &schema_agent_versions(project_root),
-        // #3686: a group's Worker carries its members' agent versions.
-        &bynk_project::worker_layout::WorkerLayout::for_project(
-            project_root,
-            &std::collections::HashMap::new(),
-        ),
-    ))
+    facts::var_args(
+        &facts::build_facts(
+            worker,
+            environment,
+            declared,
+            &read_contracts_manifest(worker_dir).unwrap_or_default(),
+            lock,
+            &schema_agent_versions(project_root),
+            // #3686: a group's Worker carries its members' agent versions.
+            &bynk_project::worker_layout::WorkerLayout::for_project(
+                project_root,
+                &std::collections::HashMap::new(),
+            ),
+        )
+        .built(built),
+    )
 }
 
 /// The secrets and the push of `worker`, built in `worker_dir`, which declared `declared`.
@@ -1066,7 +1091,7 @@ fn push_worker(
         worker,
         environment,
         declared,
-        run.writer.lock(),
+        (run.writer.lock(), run.built),
     );
     let wrangler_args: Vec<String> = run
         .wrangler_args

@@ -929,6 +929,17 @@ Per context, the plan carries one line per resource it declares:
 | `request traces sampled at <rate> of requests` | The environment's `[deploy.environments.<env>] trace_sample`: its deployed Workers record that fraction of requests, read with `bynk tail --format json`. Absent when the environment records none. In `--format json`, `"trace_sample": 0.01`, present only then. |
 | `deploy\|redeploy <worker>` | The Worker is pushed; `redeploy` when the ledger has pushed it before. |
 
+**What a push records about how it was built.** Each Worker pushed is recorded, in its
+`bynk.deploy.lock` record and in the deploy facts its version carries, with `build` and
+`trace_sample`. `build` is a 16-character identity of the `.bynk` sources the Worker's
+source maps name (their text, with the compiler's version): the same sources give the
+same `build` on any machine (a source outside the project, such as a sibling path dependency, counts by its path from the project root), and it does not change with tracing or the environment; maps that tools leave in dot-directories such as `.wrangler` are not read.
+`trace_sample` is the sampling rate the Worker's build used (the plan's), in parts per million
+(`10000` is 1%), and is absent when it records no requests. Both are optional: a Worker
+last pushed by an older `bynk` has neither, and an older `bynk` reading a lock that has
+them ignores them. They describe the last deploy recorded in the lock, not whatever is
+live now.
+
 **Checked against the account.** The plan's `create` comes from
 `bynk.deploy.lock`. When the plan would create something and
 `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are set, `deploy` (and

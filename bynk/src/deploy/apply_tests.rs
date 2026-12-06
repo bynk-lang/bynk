@@ -559,6 +559,7 @@ fn apply(environment: &str, fail_call: Option<usize>, fail_write: Option<usize>)
                     wrangler_args: &[],
                     environment,
                     lives,
+                    built: &facts::Built::default(),
                 },
                 context,
             );
@@ -762,4 +763,39 @@ fn the_every_kind_apply_makes_the_same_calls_writes_and_failures() {
         failures, FAILURES,
         "what a failed apply leaves changed: 1D.2 must not change what `bynk deploy` records before it stops"
     );
+}
+
+/// #5049, #5052: a pushed Worker is recorded with how it was built, written to the ledger on disk
+/// and read back; a push with none records none.
+#[test]
+fn a_pushed_worker_is_recorded_with_how_it_was_built() {
+    let dir = std::env::temp_dir().join(format!("bynk-record-built-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("bynk.deploy.lock");
+    let mut lock: DeployLock = toml::from_str("version = 1\n").unwrap();
+    let resources = Resources::default();
+    let groups = GroupNames::of(&dir);
+    let built = facts::Built {
+        build: Some("0123456789abcdef".into()),
+        trace_sample: Some(10_000),
+    };
+    {
+        let mut writer = LedgerWriter::new(&mut lock, &path);
+        let pushed = PushedWorker::of("shop", &dir, &groups, &resources).built(built);
+        record_pushed(&mut writer, "staging", &pushed, |_| {}).unwrap();
+        let bare = PushedWorker::of("jobs", &dir, &groups, &resources);
+        record_pushed(&mut writer, "staging", &bare, |_| {}).unwrap();
+    }
+    let text = std::fs::read_to_string(&path).unwrap();
+    let read: DeployLock = toml::from_str(&text).unwrap();
+    assert_eq!(read, lock);
+    assert!(text.contains(r#"build = "0123456789abcdef""#), "{text}");
+    assert_eq!(text.matches("trace_sample = 10000").count(), 1, "{text}");
+    assert_eq!(
+        text.matches("build =").count(),
+        1,
+        "only the worker that has one: {text}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
