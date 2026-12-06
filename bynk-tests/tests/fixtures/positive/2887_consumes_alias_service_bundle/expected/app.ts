@@ -6,7 +6,7 @@ import { Code as LibCode, Level as LibLevel } from "./lib.js";
 
 import * as lib from "./lib.js";
 
-export type Code = __CommonsCode & { readonly __ctxBrand?: "app" };
+export type Code = __CommonsCode;
 
 export function local(): Code {
   return { n: 1 };

@@ -45,6 +45,18 @@ pub struct TailShape {
     pub omit_text: bool,
 }
 
+impl TailShape {
+    /// `--events` and `--omit-text` shape the JSON events, so they need `--format json`.
+    pub fn check(&self, format: TailFormat) -> Result<(), String> {
+        if format == TailFormat::Human && (!self.events.is_empty() || self.omit_text) {
+            return Err(
+                "`--events` and `--omit-text` shape the JSON events: add `--format json`".into(),
+            );
+        }
+        Ok(())
+    }
+}
+
 /// #5050: an event kind `--events` chooses between.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TailEventKind {
@@ -84,6 +96,15 @@ pub enum TailEvent {
         status: Vec<String>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         method: Vec<String>,
+        /// #5047: the `--env` value the tail was asked for.
+        environment: String,
+        /// #5047: the deployed script name passed to `wrangler tail`.
+        script: String,
+        /// #5047: the Cloudflare account, only when it is known without reading a credential:
+        /// the `CLOUDFLARE_ACCOUNT_ID` environment variable, when set. Wrangler otherwise
+        /// resolves the account from its own login, which `bynk tail` does not read.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        account: Option<String>,
     },
     /// One Worker log line.
     Log {
@@ -96,6 +117,9 @@ pub enum TailEvent {
         level: crate::logs::LogLevel,
         #[serde(skip_serializing_if = "Option::is_none")]
         text: Option<String>,
+        /// #5045: when the line was logged, epoch milliseconds: the entry's own `timestamp`,
+        /// else the message's `eventTimestamp`; `null` when Wrangler gave neither.
+        at: Option<i64>,
     },
     /// #3790: one request a deployed Worker recorded a trace for (`trace_sample`), in exactly the
     /// shape of `bynk dev --trace-events`'s `request` event: steps carry no argument values, the
@@ -111,6 +135,9 @@ pub enum TailEvent {
         steps: Vec<crate::trace::TraceStep>,
         truncated: bool,
         fault: Option<TailFault>,
+        /// #5045: epoch milliseconds: the `timestamp` of the log line that carried the trace,
+        /// else the message's `eventTimestamp`; `null` when Wrangler gave neither.
+        at: Option<i64>,
     },
     /// One uncaught or reported exception.
     Exception {
@@ -124,7 +151,25 @@ pub enum TailEvent {
         #[serde(skip_serializing_if = "Option::is_none")]
         message: Option<String>,
         frames: Vec<String>,
+        /// #5045: when it was thrown, epoch milliseconds: the exception's own `timestamp`, else
+        /// the message's `eventTimestamp`; `null` when Wrangler gave neither.
+        at: Option<i64>,
     },
+}
+
+/// A stack frame line (V8's `at …`), as opposed to a further line of the error's message: a stack
+/// repeats the whole multi-line message before its first frame, and `--omit-text` keeps no part of it.
+fn is_frame(line: &str) -> bool {
+    line.trim_start().starts_with("at ")
+}
+
+/// An error's name (`Error`, `TypeError`, `my.pkg.Error`), not free text.
+fn is_error_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '.'))
 }
 
 impl TailEvent {
@@ -143,15 +188,39 @@ impl TailEvent {
         if opts.omit_text {
             match &mut self {
                 TailEvent::Log { text, .. } => *text = None,
-                TailEvent::Exception { message, .. } => *message = None,
+                TailEvent::Exception {
+                    name,
+                    message,
+                    frames,
+                    ..
+                } => {
+                    *message = None;
+                    // The name may have been cut from the text before its first `: `; keep it
+                    // only when it looks like an error name, never a sentence.
+                    if name.as_deref().is_some_and(|n| !is_error_name(n)) {
+                        *name = None;
+                    }
+                    frames.retain(|f| is_frame(f));
+                }
                 TailEvent::Request {
                     fault: Some(fault), ..
-                } => fault.message = None,
+                } => {
+                    fault.message = None;
+                    fault.frames.retain(|f| is_frame(f));
+                }
                 _ => {}
             }
         }
         Some(self)
     }
+}
+
+/// A Wrangler timestamp (epoch milliseconds, a JSON number) as an integer.
+fn epoch_ms(value: Option<&serde_json::Value>) -> Option<i64> {
+    let value = value?;
+    value
+        .as_i64()
+        .or_else(|| value.as_f64().filter(|f| f.is_finite()).map(|f| f as i64))
 }
 
 /// The one worker to tail: the requested context, or the only one built.
@@ -189,6 +258,30 @@ fn tail_args(deployed: &str, format: TailFormat, extra: &[String]) -> Vec<String
         ]);
     }
     args
+}
+
+/// The `tail_started` event for a tail of `deployed`. `account_id` is `CLOUDFLARE_ACCOUNT_ID`,
+/// passed in so it is tested without the process environment; an empty one counts as unset.
+fn tail_started(
+    worker: &str,
+    context: &str,
+    deployed: &str,
+    opts: &TailOptions,
+    account_id: Option<&str>,
+) -> TailEvent {
+    TailEvent::TailStarted {
+        worker: worker.to_string(),
+        context: context.to_string(),
+        sampling_rate: passthrough_sampling_rate(&opts.wrangler_args),
+        status: passthrough_values(&opts.wrangler_args, "--status"),
+        method: passthrough_values(&opts.wrangler_args, "--method"),
+        environment: opts.environment.clone(),
+        script: deployed.to_string(),
+        account: account_id
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_string),
+    }
 }
 
 fn tail_event_line(event: &TailEvent) -> String {
@@ -506,6 +599,7 @@ fn parse_tail_json(
         .and_then(|v| v.as_str())
         .map(str::to_string);
     let (method, route, status) = request_parts(raw, routes);
+    let event_time = epoch_ms(raw.get("eventTimestamp"));
     let mut events = Vec::new();
 
     if let Some(logs) = raw.get("logs").and_then(|v| v.as_array()) {
@@ -534,6 +628,7 @@ fn parse_tail_json(
                     steps: trace.steps,
                     truncated: trace.truncated,
                     fault,
+                    at: epoch_ms(log.get("timestamp")).or(event_time),
                 });
                 continue;
             }
@@ -552,6 +647,7 @@ fn parse_tail_json(
                 status,
                 level,
                 text: Some(text),
+                at: epoch_ms(log.get("timestamp")).or(event_time),
             });
         }
     }
@@ -596,6 +692,7 @@ fn parse_tail_json(
                 name,
                 message: Some(message),
                 frames,
+                at: epoch_ms(exception.get("timestamp")).or(event_time),
             });
         }
     }
@@ -671,13 +768,13 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
     let classifier = Arc::new(Mutex::new(Classifier::default()));
     let context = resolved_context(&worker, opts.context.as_deref(), &build_dir);
     if opts.format == TailFormat::Json {
-        emit_tail_event(&TailEvent::TailStarted {
-            worker: worker.clone(),
-            context: context.clone(),
-            sampling_rate: passthrough_sampling_rate(&opts.wrangler_args),
-            status: passthrough_values(&opts.wrangler_args, "--status"),
-            method: passthrough_values(&opts.wrangler_args, "--method"),
-        });
+        emit_tail_event(&tail_started(
+            &worker,
+            &context,
+            &deployed,
+            opts,
+            std::env::var("CLOUDFLARE_ACCOUNT_ID").ok().as_deref(),
+        ));
     }
     let mut pumps = Vec::new();
     if let Some(out) = child.stdout.take() {
@@ -977,16 +1074,16 @@ mod tests {
         assert_eq!(
             lines(0),
             [
-                r#"{"event":"log","worker":"shop-orders","context":"shop.orders","outcome":"exception","method":"POST","route":"/orders/:id","status":500,"level":"info","text":"saved"}"#,
-                r#"{"event":"log","worker":"shop-orders","context":"shop.orders","outcome":"exception","method":"POST","route":"/orders/:id","status":500,"level":"error","text":"failed {\"id\":42}"}"#,
-                r#"{"event":"exception","worker":"shop-orders","context":"shop.orders","outcome":"exception","method":"POST","route":"/orders/:id","status":500,"name":"Error","message":"boom","frames":["at http_POST (/p/src/a.bynk:10:1)","at index.js:9:9"]}"#,
+                r#"{"event":"log","worker":"shop-orders","context":"shop.orders","outcome":"exception","method":"POST","route":"/orders/:id","status":500,"level":"info","text":"saved","at":1788000000001}"#,
+                r#"{"event":"log","worker":"shop-orders","context":"shop.orders","outcome":"exception","method":"POST","route":"/orders/:id","status":500,"level":"error","text":"failed {\"id\":42}","at":1788000000002}"#,
+                r#"{"event":"exception","worker":"shop-orders","context":"shop.orders","outcome":"exception","method":"POST","route":"/orders/:id","status":500,"name":"Error","message":"boom","frames":["at http_POST (/p/src/a.bynk:10:1)","at index.js:9:9"],"at":1788000000003}"#,
             ]
         );
         // `exceededCpu` with no response: a log without a status.
         assert_eq!(
             lines(1),
             [
-                r#"{"event":"log","worker":"shop-orders","context":"shop.orders","outcome":"exceededCpu","method":"GET","route":"/orders/:id","status":null,"level":"warn","text":"slow"}"#
+                r#"{"event":"log","worker":"shop-orders","context":"shop.orders","outcome":"exceededCpu","method":"GET","route":"/orders/:id","status":null,"level":"warn","text":"slow","at":1788000001001}"#
             ]
         );
         // A path no route declares is a fixed placeholder, never the raw path.
@@ -1006,9 +1103,79 @@ mod tests {
         assert_eq!(
             lines(5),
             [
-                r#"{"event":"request","context":"shop-orders","id":"5d5e","parent":null,"route":"POST /orders/:id","status":500,"duration_ms":12.5,"steps":[{"kind":"call","target":"shop.payment.authorise","span":{"file":"src/shop/orders.bynk","line":23,"col":14},"start_ms":1.0,"ms":3.1,"outcome":"fault","request":"9a41"}],"truncated":false,"fault":{"message":"Error: boom","frames":["at http_POST (/p/src/a.bynk:10:1)"]}}"#
+                r#"{"event":"request","context":"shop-orders","id":"5d5e","parent":null,"route":"POST /orders/:id","status":500,"duration_ms":12.5,"steps":[{"kind":"call","target":"shop.payment.authorise","span":{"file":"src/shop/orders.bynk","line":23,"col":14},"start_ms":1.0,"ms":3.1,"outcome":"fault","request":"9a41"}],"truncated":false,"fault":{"message":"Error: boom","frames":["at http_POST (/p/src/a.bynk:10:1)"]},"at":1788000005001}"#
             ]
         );
+    }
+
+    /// #5050: the flags are refused under `--format human`, which they do not apply to.
+    #[test]
+    fn shaping_flags_need_json_format() {
+        let on = TailShape {
+            omit_text: true,
+            ..TailShape::default()
+        };
+        assert!(on.check(TailFormat::Json).is_ok());
+        assert!(
+            on.check(TailFormat::Human)
+                .unwrap_err()
+                .contains("--format json")
+        );
+        let some = TailShape {
+            events: vec![TailEventKind::Log],
+            ..TailShape::default()
+        };
+        assert!(some.check(TailFormat::Human).is_err());
+        assert!(TailShape::default().check(TailFormat::Human).is_ok());
+    }
+
+    /// #5050: a multi-line error message (a stack repeats all of it before its first frame) and an
+    /// exception with no `name` leave no free text behind under `--omit-text`.
+    #[test]
+    fn omit_text_leaks_nothing_from_a_multiline_message_or_a_missing_name() {
+        let dir = scratch("omit-multiline");
+        let rewriter = Rewriter::new(&dir);
+        let opts = TailShape {
+            omit_text: true,
+            ..TailShape::default()
+        };
+        let raw: serde_json::Value = serde_json::from_str(
+            r#"{"eventTimestamp":1,"logs":[{"message":["__bynk_trace:{\"context\":\"shop.orders\",\"id\":\"r\",\"parent\":null,\"route\":\"GET /\",\"status\":500,\"duration_ms\":1,\"steps\":[],\"truncated\":false,\"fault\":\"Error: bad input:\\nSECRET-BODY-2\\n    at f (index.js:1:2)\"}"]}],
+               "exceptions":[
+                 {"stack":"Error: bad input:\nSECRET-BODY-1\n    at f (index.js:1:2)"},
+                 {"stack":"the card 4111 was declined: SECRET-NAME\n    at g (index.js:3:4)"}]}"#,
+        )
+        .unwrap();
+        let written: Vec<String> =
+            parse_tail_json(&raw, "shop-orders", "shop.orders", &rewriter, &shapes())
+                .into_iter()
+                .filter_map(|e| e.shaped(&opts))
+                .map(|e| tail_event_line(&e))
+                .collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        let text = written.join("\n");
+        assert_eq!(written.len(), 3, "{text}");
+        for secret in ["SECRET", "bad input", "4111", "declined"] {
+            assert!(!text.contains(secret), "`{secret}` leaked: {text}");
+        }
+        // A real error name and the frames survive; the sentence-shaped "name" does not.
+        assert!(
+            text.contains(r#""name":"Error""#) && text.contains("at f (index.js:1:2)"),
+            "{text}"
+        );
+        assert!(written[2].contains(r#""name":null"#), "{}", written[2]);
+        // Without the flag the same input is written whole (the leak is only closed under it).
+        let plain: Vec<String> = parse_tail_json(
+            &raw,
+            "shop-orders",
+            "shop.orders",
+            &Rewriter::new(&scratch("omit-plain")),
+            &shapes(),
+        )
+        .iter()
+        .map(tail_event_line)
+        .collect();
+        assert!(plain.join("\n").contains("SECRET-BODY-1"));
     }
 
     fn shaped_lines(opts: &TailShape, context: &str, name: &str) -> Vec<String> {
@@ -1062,13 +1229,70 @@ mod tests {
             "{text}"
         );
         assert!(
-            lines.contains(&r#"{"event":"exception","worker":"shop-orders","context":"shop.orders","outcome":"exception","method":"POST","route":"/orders/:id","status":500,"name":"Error","frames":["at http_POST (/p/src/a.bynk:10:1)","at index.js:9:9"]}"#.to_string()),
+            lines.contains(&r#"{"event":"exception","worker":"shop-orders","context":"shop.orders","outcome":"exception","method":"POST","route":"/orders/:id","status":500,"name":"Error","frames":["at http_POST (/p/src/a.bynk:10:1)","at index.js:9:9"],"at":1788000000003}"#.to_string()),
             "{lines:#?}"
         );
         assert!(
-            text.contains(r#""fault":{"frames":["at http_POST (/p/src/a.bynk:10:1)"]}"#),
+            text.contains(r#""fault":{"frames":["at http_POST (/p/src/a.bynk:10:1)"]"#),
             "{text}"
         );
+    }
+
+    /// #5047: `tail_started` names the environment, the deployed script and, only when it is set,
+    /// the account from `CLOUDFLARE_ACCOUNT_ID`; an unset or empty one is omitted.
+    #[test]
+    fn tail_started_names_the_environment_script_and_known_account() {
+        let opts = TailOptions {
+            environment: "staging".into(),
+            wrangler_args: names(&["--status", "error"]),
+            ..TailOptions::default()
+        };
+        let line = |account| {
+            tail_event_line(&tail_started(
+                "shop-orders",
+                "shop.orders",
+                "staging-shop-orders",
+                &opts,
+                account,
+            ))
+        };
+        assert_eq!(
+            line(Some("0123abcd")),
+            r#"{"event":"tail_started","worker":"shop-orders","context":"shop.orders","status":["error"],"environment":"staging","script":"staging-shop-orders","account":"0123abcd"}"#
+        );
+        let bare = r#"{"event":"tail_started","worker":"shop-orders","context":"shop.orders","status":["error"],"environment":"staging","script":"staging-shop-orders"}"#;
+        assert_eq!(line(None), bare);
+        assert_eq!(line(Some("  ")), bare, "an empty id is not an account");
+    }
+
+    /// #5045: an entry's own `timestamp` wins, the message's `eventTimestamp` is the fallback,
+    /// and a message with neither says `null` rather than inventing a time.
+    #[test]
+    fn events_carry_their_time_with_fallbacks() {
+        let dir = scratch("event-time");
+        let rewriter = Rewriter::new(&dir);
+        let parse = |json: &str| {
+            let raw: serde_json::Value = serde_json::from_str(json).unwrap();
+            parse_tail_json(&raw, "shop-orders", "shop.orders", &rewriter, &shapes())
+                .iter()
+                .map(tail_event_line)
+                .collect::<Vec<_>>()
+        };
+        // Neither the entries' nor the message's time: `null`.
+        let none =
+            parse(r#"{"logs":[{"message":["a"]}],"exceptions":[{"name":"E","message":"m"}]}"#);
+        assert!(
+            none.iter().all(|l| l.ends_with(r#""at":null}"#)),
+            "{none:?}"
+        );
+        // The message's time stands in for an entry without its own.
+        let fallback = parse(
+            r#"{"eventTimestamp":50,"logs":[{"message":["a"]},{"timestamp":7,"message":["b"]}],"exceptions":[{"name":"E","message":"m"}]}"#,
+        );
+        assert!(fallback[0].ends_with(r#""at":50}"#), "{fallback:?}");
+        assert!(fallback[1].ends_with(r#""at":7}"#), "{fallback:?}");
+        assert!(fallback[2].ends_with(r#""at":50}"#), "{fallback:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A joined callee's `request` event keeps its parent and names the service it served.

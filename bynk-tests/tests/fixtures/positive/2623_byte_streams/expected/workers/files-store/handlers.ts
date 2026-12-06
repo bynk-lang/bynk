@@ -9,9 +9,9 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 import { Download as __CommonsDownload, Receipt as __CommonsReceipt, Shelf as __CommonsShelf } from "../../files/model.js";
 import { __serialise_Receipt, __deserialise_Receipt } from "../../files/model.js";
 
-export type Download = __CommonsDownload & { readonly __ctxBrand?: "files.store" };
-export type Receipt = __CommonsReceipt & { readonly __ctxBrand?: "files.store" };
-export type Shelf = __CommonsShelf & { readonly __ctxBrand?: "files.store" };
+export type Download = __CommonsDownload;
+export type Receipt = __CommonsReceipt;
+export type Shelf = __CommonsShelf;
 
 export function join(parts: readonly globalThis.Uint8Array[]): globalThis.Uint8Array {
   return ((__xs: readonly globalThis.Uint8Array[], __acc: globalThis.Uint8Array, __f: (acc: globalThis.Uint8Array, x: globalThis.Uint8Array) => globalThis.Uint8Array) => {

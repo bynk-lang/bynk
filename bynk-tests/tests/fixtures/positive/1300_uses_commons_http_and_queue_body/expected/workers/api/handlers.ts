@@ -9,7 +9,7 @@ import { QueueResult } from "../../__bynk_runtime/queue.js";
 import { Cents as __CommonsCents } from "../../money/cents.js";
 import { __serialise_Cents, __deserialise_Cents } from "../../money/cents.js";
 
-export type Cents = __CommonsCents & { readonly __ctxBrand?: "api" };
+export type Cents = __CommonsCents;
 export const Cents = {
   __bynkCheck(value: number): Result<Cents, ValidationError> { return __CommonsCents.__bynkCheck(value); },
   of(value: number): Result<Cents, ValidationError> { return __CommonsCents.of(value); },

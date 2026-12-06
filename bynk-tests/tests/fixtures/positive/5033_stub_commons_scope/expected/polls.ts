@@ -6,13 +6,13 @@ import type { ValidationError } from "./__bynk_runtime/errors.js";
 
 import { PollError as __CommonsPollError, PollId as __CommonsPollId, PollStatus as __CommonsPollStatus, closedError, openStatus } from "./model.js";
 
-export type PollError = __CommonsPollError & { readonly __ctxBrand?: "polls" };
-export type PollId = __CommonsPollId & { readonly __ctxBrand?: "polls" };
+export type PollError = __CommonsPollError;
+export type PollId = __CommonsPollId;
 export const PollId = {
   __bynkCheck(value: string): Result<PollId, ValidationError> { return __CommonsPollId.__bynkCheck(value); },
   of(value: string): Result<PollId, ValidationError> { return __CommonsPollId.of(value); },
 };
-export type PollStatus = __CommonsPollStatus & { readonly __ctxBrand?: "polls" };
+export type PollStatus = __CommonsPollStatus;
 
 export interface Ticket {
   readonly status: PollStatus;

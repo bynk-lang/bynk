@@ -505,6 +505,8 @@ differences for a deployed Worker:
   platform's own request log does.
 - A fault's frames are mapped to `.bynk` locations from the current checkout, as
   for `exception` events.
+- It carries `at`, the time of the log line that carried the trace (see Event time
+  under [`bynk tail`](#bynk-tail)); a `bynk dev` request has no `at`.
 
 The privacy rules are `dev`'s: steps carry kinds, targets, spans, timings and
 outcomes, never argument values, and nothing of the request's headers or body is
@@ -665,7 +667,7 @@ maps are available; nothing is deployed, provisioned or written to the lock.
 | `--env NAME` | `default` | Which `bynk deploy --env` environment's Worker to tail. |
 | `--format human\|json` | `human` | `human` keeps Wrangler's readable output. `json` makes Wrangler emit JSON and converts each invocation into line-delimited `tail_started`, `log` and `exception` events. |
 | `--events KINDS` | all | `--format json` only. A comma-separated list of the event kinds to write: `log`, `exception`, `request`. `tail_started` is always written. Trace lines arrive as log lines, so `bynk tail` still reads the logs to find them; `--events exception,request` just does not write `log` events. |
-| `--omit-text` | off | `--format json` only. Writes no free text: a `log` without `text`, an `exception` without `message`, and a `request`'s `fault` without `message`. Names, levels, outcomes, routes, statuses, `.bynk`-mapped frames and timings are kept. |
+| `--omit-text` | off | `--format json` only. Writes no free text: a `log` without `text`, an `exception` without `message`, and a `request`'s `fault` without `message`. Names, levels, outcomes, routes, statuses, `.bynk`-mapped frames and timings are kept. Only lines that are stack frames (`at …`) are kept as `frames`: a stack repeats a multi-line message before its first frame, and none of that is written. A `name` that is not an identifier (when Wrangler gave none, `bynk tail` takes the text before the first `: `) is `null`. |
 | `-- <wrangler args>` | — | Forwarded to `wrangler tail` (e.g. `-- --status error`). `--format pretty` is added unless you pass `--format`, because wrangler prints JSON when its output is piped. |
 
 Wrangler's pretty output may print an uncaught exception without its stack; the
@@ -675,11 +677,18 @@ build has no map for, is printed as wrangler gave it. The frames are mapped
 through the current checkout, so tail a Worker deployed from the same sources.
 
 Under `--format json`, stdout contains only one JSON object per line. A
-`tail_started` event names the tailed worker and context and reports
-`sampling_rate`, `status` and `method` passthrough filters. A `log` event
+`tail_started` event names the tailed worker and context, reports
+`sampling_rate`, `status` and `method` passthrough filters, and says what was
+tailed: `environment` (the `--env` value), `script` (the deployed script name passed
+to `wrangler tail`) and, only when it is known without reading a credential,
+`account` (the `CLOUDFLARE_ACCOUNT_ID` environment variable; absent otherwise, as
+Wrangler then resolves the account from its own login, which `bynk tail` does not
+read). A `log` event
 carries the worker, context, outcome, request method, route and status, level,
 and text. An `exception` event carries the same request metadata plus the
-exception name, message and `.bynk`-mapped frames. A Worker built with
+exception name, message and `.bynk`-mapped frames. Each `log`, `exception` and
+`request` event also carries `at`, the time it happened in epoch milliseconds
+(below). A Worker built with
 [sampled request traces](#request-traces-on-a-deployed-worker) also yields `request`
 events, as `bynk dev --trace-events` does. Consumers should ignore
 unknown events and fields. `bynk tail` reads Wrangler's output as a stream of JSON
@@ -689,8 +698,9 @@ never dropped without a word.
 
 **Limiting what is written.** `--events` and `--omit-text` limit what reaches the consumer
 of `bynk tail`'s stdout, before anything is written. They do not limit what Wrangler
-receives from Cloudflare, and do not affect what Wrangler's own stderr prints (a
-warning, or the `--format human` output). An omitted field is absent from the event
+receives from Cloudflare, and they do not change what is written to stderr: Wrangler's
+own stderr, and `bynk tail`'s `unreadable wrangler tail output` warning, which may quote up
+to 80 characters of the raw output. An omitted field is absent from the event
 (not `null`), so a consumer reads `text` and `message` as optional. Both flags are an
 error under `--format human`.
 
@@ -700,6 +710,14 @@ the most specific when several match, so an id in the path never appears; a
 path no `from http` route declares is `(unmatched)`. A request that carries no
 route (a queue batch or a scheduled run) has a `null` `method` and `route`, and
 a response that never completed has a `null` `status`.
+
+**Event time.** `at` is the time the event happened, as a number of milliseconds
+since the Unix epoch, taken from Wrangler's output rather than from when `bynk tail`
+read it, so a reconnect or several `bynk tail` processes can still be put in order.
+For a `log` it is the line's own `timestamp`; for an `exception`, the exception's
+own `timestamp`; for a `request`, the `timestamp` of the log line that carried the
+trace. Each falls back to the message's `eventTimestamp` when the entry has none,
+and is `null` when Wrangler gave neither. `bynk dev` events carry no `at`.
 
 The `context` of an event is the context the Worker runs. A Worker that hosts
 several contexts (a Worker group) has no single answer from Wrangler's output:

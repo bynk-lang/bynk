@@ -5,11 +5,11 @@ import { __bynkCmpInt } from "../../__bynk_runtime/compare.js";
 
 import { Bag as __CommonsBag, Shade as __CommonsShade, Tag as __CommonsTag, dark } from "../../labels.js";
 
-export type Bag<A> = __CommonsBag<A> & { readonly __ctxBrand?: "shop.lookup" };
+export type Bag<A> = __CommonsBag<A>;
 export const Bag = __CommonsBag;
-export type Shade = __CommonsShade & { readonly __ctxBrand?: "shop.lookup" };
+export type Shade = __CommonsShade;
 export const Shade = __CommonsShade;
-export type Tag = __CommonsTag & { readonly __ctxBrand?: "shop.lookup" };
+export type Tag = __CommonsTag;
 export const Tag = __CommonsTag;
 
 export function shout(t: Tag): string {

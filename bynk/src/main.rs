@@ -1129,15 +1129,6 @@ fn run_tail_command(
     wrangler_args: Vec<String>,
 ) -> ExitCode {
     let (events, omit_text) = shape;
-    if format == bynk::cli::TailFormatArg::Human && (!events.is_empty() || omit_text) {
-        emsg!(
-            "bynk: error: `--events` and `--omit-text` shape the JSON events: add `--format json`"
-        );
-        return ExitCode::FAILURE;
-    }
-    if !prepare(&path, lock.options()) {
-        return ExitCode::FAILURE;
-    }
     let opts = bynk::tail::TailOptions {
         context,
         environment: env,
@@ -1158,6 +1149,13 @@ fn run_tail_command(
         },
         wrangler_args,
     };
+    if let Err(why) = opts.shape.check(opts.format) {
+        emsg!("bynk: error: {why}");
+        return ExitCode::FAILURE;
+    }
+    if !prepare(&path, lock.options()) {
+        return ExitCode::FAILURE;
+    }
     run_tail(path, opts)
 }
 

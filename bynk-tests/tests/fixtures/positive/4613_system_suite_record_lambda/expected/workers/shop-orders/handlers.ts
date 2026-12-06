@@ -9,7 +9,7 @@ import { Line as __CommonsLine } from "../../shop/values.js";
 import { __serialise_CloseInfo, __deserialise_CloseInfo } from "../../bynk.js";
 import { __serialise_Line, __deserialise_Line } from "../../shop/values.js";
 
-export type Line = __CommonsLine & { readonly __ctxBrand?: "shop.orders" };
+export type Line = __CommonsLine;
 
 export interface Item {
   readonly sku: string;

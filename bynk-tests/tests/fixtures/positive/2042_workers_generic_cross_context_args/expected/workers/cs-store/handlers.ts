@@ -7,8 +7,8 @@ import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary
 import { Line as __CommonsLine, Page as __CommonsPage } from "../../cs/values.js";
 import { __serialise_Line, __deserialise_Line, __serialise_Qty, __deserialise_Qty } from "../../cs/values.js";
 
-export type Line = __CommonsLine & { readonly __ctxBrand?: "cs.store" };
-export type Page<T> = __CommonsPage<T> & { readonly __ctxBrand?: "cs.store" };
+export type Line = __CommonsLine;
+export type Page<T> = __CommonsPage<T>;
 
 export const many = {
   async call(ls: readonly Line[], first: Option<Line>, byKey: ReadonlyMap<string, Line>, deps: {}): globalThis.Promise<number> {

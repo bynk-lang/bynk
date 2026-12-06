@@ -7,13 +7,13 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 import { Level as __CommonsLevel, Point as __CommonsPoint, Status as __CommonsStatus, begin } from "../lib/y.js";
 import * as __use_lib_y from "../lib/y.js";
 
-export type Level = __CommonsLevel & { readonly __ctxBrand?: "app.api" };
+export type Level = __CommonsLevel;
 export const Level = {
   __bynkCheck(value: number): Result<Level, ValidationError> { return __CommonsLevel.__bynkCheck(value); },
   of(value: number): Result<Level, ValidationError> { return __CommonsLevel.of(value); },
 };
-export type Point = __CommonsPoint & { readonly __ctxBrand?: "app.api" };
-export type Status = __CommonsStatus & { readonly __ctxBrand?: "app.api" };
+export type Point = __CommonsPoint;
+export type Status = __CommonsStatus;
 
 export function start(): __use_lib_y.Status {
   return __use_lib_y.begin();

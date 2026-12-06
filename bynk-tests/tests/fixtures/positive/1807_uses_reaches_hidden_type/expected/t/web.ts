@@ -8,14 +8,14 @@ import { HttpResult } from "../__bynk_runtime/httpresult.js";
 import { Repo as __CommonsRepo } from "./core/repo.js";
 import { Job as __CommonsJob, Run as __CommonsRun, first } from "./model.js";
 
-export type Job = __CommonsJob & { readonly __ctxBrand?: "t.web" };
-export type Repo = __CommonsRepo & { readonly __ctxBrand?: "t.web" };
+export type Job = __CommonsJob;
+export type Repo = __CommonsRepo;
 export const Repo = {
   __bynkCheck(value: string): Result<Repo, ValidationError> { return __CommonsRepo.__bynkCheck(value); },
   of(value: string): Result<Repo, ValidationError> { return __CommonsRepo.of(value); },
   shout(self: Repo): string { return __CommonsRepo.shout(self); },
 };
-export type Run = __CommonsRun & { readonly __ctxBrand?: "t.web" };
+export type Run = __CommonsRun;
 
 export function listed(): readonly string[] {
   const runs = [{ repo: ("a" as Repo) }, { repo: ("b" as Repo) }, { repo: ("a" as Repo) }];

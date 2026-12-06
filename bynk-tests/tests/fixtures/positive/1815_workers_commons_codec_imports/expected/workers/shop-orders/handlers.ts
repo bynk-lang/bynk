@@ -15,7 +15,7 @@ import type * as shop_payment from "../shop-payment/handlers.js";
 import { __serialise_CustomerId, __deserialise_CustomerId } from "../../shop/values.js";
 import { __serialise_Cents } from "../../shop/values.js";
 
-export type CustomerId = __CommonsCustomerId & { readonly __ctxBrand?: "shop.orders" };
+export type CustomerId = __CommonsCustomerId;
 export const CustomerId = {
   __bynkCheck(value: string): Result<CustomerId, ValidationError> { return __CommonsCustomerId.__bynkCheck(value); },
   of(value: string): Result<CustomerId, ValidationError> { return __CommonsCustomerId.of(value); },

@@ -12,19 +12,19 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent } from "../
 
 import { Item as __CommonsItem, Label as __CommonsLabel, Name as __CommonsName, Note as __CommonsNote, Tag as __CommonsTag } from "./model.js";
 
-export type Item = __CommonsItem & { readonly __ctxBrand?: "app.web" };
-export type Label = __CommonsLabel & { readonly __ctxBrand?: "app.web" };
-export type Name = __CommonsName & { readonly __ctxBrand?: "app.web" };
+export type Item = __CommonsItem;
+export type Label = __CommonsLabel;
+export type Name = __CommonsName;
 export const Name = {
   __bynkCheck(value: string): Result<Name, ValidationError> { return __CommonsName.__bynkCheck(value); },
   of(value: string): Result<Name, ValidationError> { return __CommonsName.of(value); },
 };
-export type Note = __CommonsNote & { readonly __ctxBrand?: "app.web" };
+export type Note = __CommonsNote;
 export const Note = {
   __bynkCheck(value: string): Result<Note, ValidationError> { return __CommonsNote.__bynkCheck(value); },
   of(value: string): Result<Note, ValidationError> { return __CommonsNote.of(value); },
 };
-export type Tag = __CommonsTag & { readonly __ctxBrand?: "app.web" };
+export type Tag = __CommonsTag;
 export const Tag = {
   __bynkCheck(value: string): Result<Tag, ValidationError> { return __CommonsTag.__bynkCheck(value); },
   of(value: string): Result<Tag, ValidationError> { return __CommonsTag.of(value); },

@@ -9,7 +9,7 @@ import { Url as __CommonsUrl, format, formatQuery, param, params, parse, segment
 
 import * as bynk from "../../bynk.js";
 
-export type Url = __CommonsUrl & { readonly __ctxBrand?: "links" };
+export type Url = __CommonsUrl;
 
 export function hostOf(s: string): string {
   return ((__o: Option<string>, __d: string) => __o.tag === "Some" ? __o.value : __d)(((__o: Option<Url>, __f: (x: Url) => string) => __o.tag === "Some" ? Some(__f(__o.value)) : None)(parse(s), (u: Url) => u.host), "-");

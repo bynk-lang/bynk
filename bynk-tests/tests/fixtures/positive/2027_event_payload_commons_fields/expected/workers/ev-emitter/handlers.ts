@@ -11,13 +11,13 @@ import { __bynkMeasureEvent } from "../../__bynk_runtime/queue_signing.js";
 import { Line as __CommonsLine, Qty as __CommonsQty, Tag as __CommonsTag, someTag } from "../../ev/values.js";
 import { __serialise_Line, __deserialise_Line, __serialise_Qty, __deserialise_Qty, __serialise_Tag, __deserialise_Tag } from "../../ev/values.js";
 
-export type Line = __CommonsLine & { readonly __ctxBrand?: "ev.emitter" };
-export type Qty = __CommonsQty & { readonly __ctxBrand?: "ev.emitter" };
+export type Line = __CommonsLine;
+export type Qty = __CommonsQty;
 export const Qty = {
   __bynkCheck(value: number): Result<Qty, ValidationError> { return __CommonsQty.__bynkCheck(value); },
   of(value: number): Result<Qty, ValidationError> { return __CommonsQty.of(value); },
 };
-export type Tag = __CommonsTag & { readonly __ctxBrand?: "ev.emitter" };
+export type Tag = __CommonsTag;
 export const Tag = {
   __bynkCheck(value: string): Result<Tag, ValidationError> { return __CommonsTag.__bynkCheck(value); },
   of(value: string): Result<Tag, ValidationError> { return __CommonsTag.of(value); },

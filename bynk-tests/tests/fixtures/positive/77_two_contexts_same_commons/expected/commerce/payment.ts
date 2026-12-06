@@ -3,7 +3,7 @@
 
 import { Money as __CommonsMoney } from "./money.js";
 
-export type Money = __CommonsMoney & { readonly __ctxBrand?: "commerce.payment" };
+export type Money = __CommonsMoney;
 
 export interface Payment {
   readonly amount: Money;

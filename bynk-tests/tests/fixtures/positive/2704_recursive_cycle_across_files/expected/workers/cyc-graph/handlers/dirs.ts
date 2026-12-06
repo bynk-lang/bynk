@@ -9,7 +9,7 @@ import { Expr as __CommonsExpr } from "../../../cyc/shapes/expr.js";
 import { __serialise_Expr, __deserialise_Expr } from "../../../cyc/shapes/expr.js";
 import { __serialise_Stmt, __deserialise_Stmt } from "../../../cyc/shapes/stmt.js";
 
-export type Expr = __CommonsExpr & { readonly __ctxBrand?: "cyc.graph" };
+export type Expr = __CommonsExpr;
 
 export interface Dir {
   readonly name: string;
