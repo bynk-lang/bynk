@@ -11,7 +11,8 @@
 use crate::symbols::is_dot_preceded;
 use bynk_check::emitted_names::emitted_local_name;
 use bynk_check::locals::{LocalBinding, LocalKind, binding_at_def, locals_at};
-use bynk_syntax::lexer::{self, TokenKind};
+use bynk_syntax::keywords::is_name_token;
+use bynk_syntax::lexer;
 use bynk_syntax::span::Span;
 use std::collections::HashSet;
 
@@ -35,7 +36,7 @@ fn ident_at(text: &str, offset: usize) -> Option<(&str, Span)> {
     let toks = lexer::tokenize_expanding_holes(text).ok()?;
     toks.into_iter()
         .find(|t| {
-            t.kind == TokenKind::Ident
+            is_name_token(t.kind, &text[t.span.start..t.span.end])
                 && t.span.start <= offset
                 && offset <= t.span.end
                 && !is_dot_preceded(text, t.span.start)
@@ -69,7 +70,10 @@ pub fn local_sites_at(locals: &[LocalBinding], text: &str, offset: usize) -> Opt
     let toks = lexer::tokenize_expanding_holes(text).ok()?;
     let mut sites = vec![target.def_span];
     for t in &toks {
-        if t.kind != TokenKind::Ident || text[t.span.start..t.span.end] != target.name {
+        // A name is an `Ident` or a reserved-contextual word (a local named `event`).
+        if text[t.span.start..t.span.end] != target.name
+            || !is_name_token(t.kind, &text[t.span.start..t.span.end])
+        {
             continue;
         }
         if same_range(t.span, target.def_span) {
@@ -128,10 +132,10 @@ pub fn local_token_sites(locals: &[LocalBinding], text: &str) -> Vec<(Span, bool
     };
     let mut out = Vec::new();
     for t in &toks {
-        if t.kind != TokenKind::Ident {
+        let name = &text[t.span.start..t.span.end];
+        if !is_name_token(t.kind, name) {
             continue;
         }
-        let name = &text[t.span.start..t.span.end];
         if locals.iter().any(|b| same_range(b.def_span, t.span)) {
             out.push((t.span, true)); // a binding's def
         } else if !is_dot_preceded(text, t.span.start)
@@ -214,6 +218,24 @@ pub fn inline_value_sites(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #5092: every word of the contextual tier is a name token, an ordinary identifier is one,
+    /// and a hard keyword or a punctuation token is not.
+    #[test]
+    fn a_name_token_is_an_ident_or_a_contextual_keyword() {
+        let name_at = |text: &str| {
+            let toks = lexer::tokenize(text).expect("lexes");
+            let t = toks.first().expect("one token");
+            is_name_token(t.kind, &text[t.span.start..t.span.end])
+        };
+        assert!(name_at("total"));
+        for word in bynk_syntax::keywords::RESERVED_CONTEXTUAL {
+            assert!(name_at(word), "`{word}` should be a name token");
+        }
+        for word in ["fn", "let", "type", "match", "("] {
+            assert!(!name_at(word), "`{word}` should not be a name token");
+        }
+    }
 
     // `fn f(n: Int) -> Int { let x = n  <uses> }` laid out so offsets are easy.
     fn bindings() -> Vec<LocalBinding> {

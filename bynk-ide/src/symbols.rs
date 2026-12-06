@@ -601,7 +601,8 @@ pub fn describe_scan_reads_at(
             return None;
         }
         let before = i.checked_sub(2)?;
-        if tokens[before].kind == TokenKind::Ident {
+        // The store field the chain starts at: a name, so a reserved-contextual word counts.
+        if bynk_syntax::keywords::is_name_token(tokens[before].kind, text(before)?) {
             break before;
         }
         if tokens[before].kind != TokenKind::RParen {
@@ -701,8 +702,12 @@ fn ident_at<'a>(
 ) -> Option<(&'a str, Span)> {
     tokens
         .iter()
-        .find(|t| t.kind == bynk_syntax::lexer::TokenKind::Ident && span_covers(t.span, offset))
-        .and_then(|t| Some((source.get(t.span.start..t.span.end)?, t.span)))
+        .filter(|t| span_covers(t.span, offset))
+        .find_map(|t| {
+            let word = source.get(t.span.start..t.span.end)?;
+            // A reserved-contextual word is a name here too (a store field called `event`).
+            bynk_syntax::keywords::is_name_token(t.kind, word).then_some((word, t.span))
+        })
 }
 
 /// The receiver segment of a `<recv>.<member>` access whose member sits at
@@ -1278,6 +1283,14 @@ pub fn describe_par_at(source: &str, offset: usize) -> Option<String> {
     )
 }
 
+/// Whether `token` is a name: an `Ident`, or a reserved-contextual word the parser re-admits as
+/// one (a fixture called `event`).
+fn is_name_token_at(source: &str, token: &bynk_syntax::lexer::Token) -> bool {
+    source
+        .get(token.span.start..token.span.end)
+        .is_some_and(|word| bynk_syntax::keywords::is_name_token(token.kind, word))
+}
+
 /// #2841: a hover for the contextual `fixture` keyword under the cursor: an
 /// identifier spelled `fixture` followed by a name and `=`, the one position a
 /// suite body reads it as a declaration. `None` anywhere else.
@@ -1290,7 +1303,7 @@ pub fn describe_fixture_at(source: &str, offset: usize) -> Option<String> {
     let t = tokens.get(idx)?;
     if t.kind != TokenKind::Ident
         || &source[t.span.start..t.span.end] != "fixture"
-        || tokens.get(idx + 1)?.kind != TokenKind::Ident
+        || !is_name_token_at(source, tokens.get(idx + 1)?)
         || tokens.get(idx + 2)?.kind != TokenKind::Eq
     {
         return None;
@@ -1315,11 +1328,10 @@ pub fn describe_template_at(source: &str, offset: usize) -> Option<String> {
         .iter()
         .position(|t| t.span.start <= offset && offset < t.span.end)?;
     let t = tokens.get(idx)?;
-    let next = tokens.get(idx + 1)?.kind;
     let after = tokens.get(idx + 2).map(|t| t.kind);
     if t.kind != TokenKind::Ident
         || &source[t.span.start..t.span.end] != "template"
-        || next != TokenKind::Ident
+        || !is_name_token_at(source, tokens.get(idx + 1)?)
         || !matches!(after, Some(TokenKind::Eq | TokenKind::Colon))
     {
         return None;
@@ -6317,5 +6329,68 @@ mod snapshot_tests {
         // A binding named `matches` is an ordinary name.
         let other = SUITE.rfind("matches").unwrap();
         assert!(describe_snapshot_at(SUITE, other, None).is_none());
+    }
+}
+
+#[cfg(test)]
+mod contextual_name_tests {
+    use super::*;
+
+    /// #5092: a `fixture` or a `template` whose declared name is a reserved-contextual word still
+    /// hovers as the keyword: the shape check reads the name as a name, not as an `Ident` only.
+    #[test]
+    fn a_fixture_or_template_named_after_a_contextual_word_still_hovers() {
+        for word in bynk_syntax::keywords::RESERVED_CONTEXTUAL {
+            let fixture =
+                format!("suite Scaffold {{\n  fixture {word} = \"fixtures/note.txt\"\n}}\n");
+            let at = fixture.find("fixture").expect("the keyword");
+            assert!(
+                describe_fixture_at(&fixture, at).is_some(),
+                "`fixture {word} = …` should hover as a fixture"
+            );
+            let template = format!(
+                "commons Scaffold\n\nuses bynk.html\n\ntemplate {word}: Fields = \"embeds/page.html\"\n"
+            );
+            let at = template.find("template").expect("the keyword");
+            assert!(
+                describe_template_at(&template, at).is_some(),
+                "`template {word}: … = …` should hover as a template"
+            );
+        }
+    }
+
+    /// #5092: a `key` or `store` field named after a reserved-contextual word hovers as the field
+    /// at a bare reference, at a store op's receiver, and at a scan terminal.
+    #[test]
+    fn a_state_field_named_after_a_contextual_word_hovers() {
+        for word in bynk_syntax::keywords::RESERVED_CONTEXTUAL {
+            let map = format!(
+                "context demo.m\n\nagent A {{\n  key id: String\n  store {word}: Map[String, Int]\n\n  \
+                 on call put1() -> Effect[()] {{\n    {word}.put(\"a\", 1)\n  }}\n}}\n"
+            );
+            let decl = describe_agent_state_at(&map, map.find(&format!("store {word}")).unwrap())
+                .unwrap_or_else(|| panic!("no hover on the `store {word}` declaration"));
+            assert!(
+                decl.contains(&format!("store {word}: Map[String, Int]")),
+                "{decl}"
+            );
+            let receiver_at = map.find(&format!("{word}.put")).unwrap();
+            assert_eq!(
+                describe_agent_state_at(&map, receiver_at + 1).as_deref(),
+                Some(decl.as_str()),
+                "the receiver `{word}` of a store op hovers as the field"
+            );
+            let op = describe_store_op_at(&map, receiver_at + word.len() + 1, &[])
+                .unwrap_or_else(|| panic!("no store-op hover on `{word}.put`"));
+            assert!(op.contains("put(key: K, value: V) -> Effect[()]"), "{op}");
+
+            let log = format!(
+                "context demo.m\n\nagent A {{\n  key id: String\n  store {word}: Log[Int] @retain(30.days)\n\n  \
+                 on call b() -> Effect[Option[Int]] {{\n    {word}.filter((n) => n > 1).first()\n  }}\n}}\n"
+            );
+            let scan = describe_scan_reads_at(&log, log.find("first()").unwrap() + 1, &[])
+                .unwrap_or_else(|| panic!("no scan hover on `{word}.filter(…).first()`"));
+            assert!(scan.contains(&format!("Stops reading `{word}`")), "{scan}");
+        }
     }
 }
