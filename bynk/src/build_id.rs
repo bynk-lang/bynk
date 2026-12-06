@@ -145,128 +145,155 @@ mod tests {
 
     // The OS tier (`ci-os-tier`) runs the tests under `os::` on Windows and macOS too: the
     // identity reads real directories and takes paths relative to the project root, which must
-    // come out the same with either platform's separators (`.config/os-surface.toml`).
+    // come out the same with either platform's separators and with the canonical form the
+    // platform gives a path (`/private/var` on macOS, `\\?\` on Windows) (`.config/os-surface.toml`).
     mod os {
         use super::*;
 
-        fn project(name: &str, root: &str, text: &str) -> std::path::PathBuf {
-            let base =
-                std::env::temp_dir().join(format!("bynk-build-id-{name}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&base);
-            let worker = base.join("workers").join("shop");
-            std::fs::create_dir_all(&worker).unwrap();
-            let map = serde_json::json!({
-                "version": 3, "file": "h.ts",
-                "sources": [format!("{root}/src/a.bynk"), "bynk/locale/types.bynk"],
-                "sourcesContent": [text, "context bynk.locale"],
-                "mappings": ";AASA",
-            });
-            std::fs::write(worker.join("h.ts.map"), map.to_string()).unwrap();
-            worker
+        /// A scratch "machine": a real directory, whose `shop` project and `shared` sibling the
+        /// maps below name by their real, platform-native paths.
+        struct Machine {
+            base: PathBuf,
+        }
+
+        impl Machine {
+            fn new(name: &str) -> Machine {
+                let base = std::env::temp_dir()
+                    .join(format!("bynk-build-id-{name}-{}", std::process::id()));
+                let _ = std::fs::remove_dir_all(&base);
+                std::fs::create_dir_all(base.join("shop").join("src")).unwrap();
+                std::fs::create_dir_all(base.join("shared")).unwrap();
+                std::fs::create_dir_all(base.join("shop/out/workers/shop")).unwrap();
+                Machine { base }
+            }
+
+            fn root(&self) -> PathBuf {
+                self.base.join("shop")
+            }
+
+            fn worker(&self) -> PathBuf {
+                self.base.join("shop/out/workers/shop")
+            }
+
+            /// A source under the project (`src/a.bynk`) or beside it (`shared/x.bynk`), as the
+            /// compiler would: the file exists and a map names it with its text.
+            fn source(&self, relative: &str, text: &str) -> serde_json::Value {
+                let file = self.base.join(relative);
+                std::fs::write(&file, text).unwrap();
+                serde_json::json!(file.display().to_string())
+            }
+
+            fn map(&self, file: &str, sources: Vec<(serde_json::Value, &str)>) {
+                let doc = serde_json::json!({
+                    "version": 3, "file": "h.ts",
+                    "sources": sources.iter().map(|(s, _)| s.clone()).collect::<Vec<_>>(),
+                    "sourcesContent": sources.iter().map(|(_, t)| *t).collect::<Vec<_>>(),
+                    "mappings": ";AASA",
+                });
+                std::fs::write(self.worker().join(file), doc.to_string()).unwrap();
+            }
+
+            fn id(&self) -> Option<String> {
+                of_worker(&self.worker(), &self.root())
+            }
+        }
+
+        impl Drop for Machine {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.base);
+            }
         }
 
         #[test]
         fn the_same_sources_give_the_same_id_wherever_the_project_lives() {
-            let a = project("a", "/home/ann/shop", "context shop");
-            let b = project("b", "/ci/work/shop", "context shop");
-            let id_a = of_worker(&a, Path::new("/home/ann/shop")).unwrap();
-            let id_b = of_worker(&b, Path::new("/ci/work/shop")).unwrap();
-            assert_eq!(id_a, id_b);
-            assert_eq!(id_a.len(), 16);
-            assert!(id_a.chars().all(|c| c.is_ascii_hexdigit()));
-            let _ = std::fs::remove_dir_all(a.parent().unwrap().parent().unwrap());
-            let _ = std::fs::remove_dir_all(b.parent().unwrap().parent().unwrap());
+            let ids: Vec<String> = ["a", "b"]
+                .iter()
+                .map(|name| {
+                    let m = Machine::new(&format!("same-{name}"));
+                    let a = m.source("shop/src/a.bynk", "context shop");
+                    // The compiler names its own library sources by a relative name.
+                    m.map(
+                        "h.ts.map",
+                        vec![
+                            (a, "context shop"),
+                            ("bynk/locale/types.bynk".into(), "context bynk.locale"),
+                        ],
+                    );
+                    m.id().unwrap()
+                })
+                .collect();
+            assert_eq!(ids[0], ids[1]);
+            assert_eq!(ids[0].len(), 16);
+            assert!(ids[0].chars().all(|c| c.is_ascii_hexdigit()));
         }
 
         #[test]
         fn a_changed_source_gives_another_id() {
-            let a = project("c", "/p/shop", "context shop");
-            let b = project("d", "/p/shop", "context shop // edited");
-            assert_ne!(
-                of_worker(&a, Path::new("/p/shop")),
-                of_worker(&b, Path::new("/p/shop"))
-            );
-            let _ = std::fs::remove_dir_all(a.parent().unwrap().parent().unwrap());
-            let _ = std::fs::remove_dir_all(b.parent().unwrap().parent().unwrap());
+            let (a, b) = (Machine::new("chg-a"), Machine::new("chg-b"));
+            for (m, text) in [(&a, "context shop"), (&b, "context shop // edited")] {
+                let s = m.source("shop/src/a.bynk", text);
+                m.map("h.ts.map", vec![(s, text)]);
+            }
+            assert_ne!(a.id(), b.id());
         }
 
         #[test]
         fn a_worker_with_no_source_map_has_no_id() {
-            let dir =
-                std::env::temp_dir().join(format!("bynk-build-id-none-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&dir).unwrap();
-            std::fs::write(dir.join("index.js"), "x").unwrap();
-            assert_eq!(of_worker(&dir, Path::new("/p")), None);
-            let _ = std::fs::remove_dir_all(&dir);
-        }
-        fn cleanup(worker: &Path) {
-            let _ = std::fs::remove_dir_all(worker.parent().unwrap().parent().unwrap());
+            let m = Machine::new("none");
+            std::fs::write(m.worker().join("index.js"), "x").unwrap();
+            assert_eq!(m.id(), None);
         }
 
         /// A source outside the project root (a path dependency beside it) is keyed by its path
-        /// from the root, so two machines with the same layout agree.
+        /// from the root, so two machines with the same layout agree, and its text counts.
         #[test]
         fn a_source_outside_the_project_has_a_machine_independent_key() {
-            let make = |name: &str, base: &str| {
-                let worker = project(name, &format!("{base}/shop"), "context shop");
-                let map = serde_json::json!({
-                    "version": 3, "file": "x.ts",
-                    "sources": [format!("{base}/shared/x.bynk")],
-                    "sourcesContent": ["context shared"], "mappings": ";AASA",
-                });
-                std::fs::write(worker.join("x.ts.map"), map.to_string()).unwrap();
-                worker
+            let make = |name: &str, shared: &str| {
+                let m = Machine::new(name);
+                let a = m.source("shop/src/a.bynk", "context shop");
+                let x = m.source("shared/x.bynk", shared);
+                m.map("h.ts.map", vec![(a, "context shop"), (x, shared)]);
+                m
             };
-            let (a, b) = (make("out-a", "/home/ann/work"), make("out-b", "/ci/build"));
-            let id_a = of_worker(&a, Path::new("/home/ann/work/shop")).unwrap();
-            let id_b = of_worker(&b, Path::new("/ci/build/shop")).unwrap();
-            assert_eq!(id_a, id_b);
-            // A different sibling text is a different identity.
-            let c = make("out-c", "/ci/build");
-            let map = serde_json::json!({
-                "version": 3, "file": "x.ts", "sources": ["/ci/build/shared/x.bynk"],
-                "sourcesContent": ["context shared // edited"], "mappings": ";AASA",
-            });
-            std::fs::write(c.join("x.ts.map"), map.to_string()).unwrap();
-            assert_ne!(id_a, of_worker(&c, Path::new("/ci/build/shop")).unwrap());
-            for w in [a, b, c] {
-                cleanup(&w);
-            }
+            let (a, b) = (
+                make("out-a", "context shared"),
+                make("out-b", "context shared"),
+            );
+            assert_eq!(a.id(), b.id());
+            assert_ne!(a.id(), make("out-c", "context shared // edited").id());
         }
 
         /// Only the compiler's own `.bynk` sources count: a map Wrangler leaves in `.wrangler`, or
         /// one naming generated TypeScript, does not move the identity.
         #[test]
         fn tool_state_and_generated_sources_do_not_change_the_identity() {
-            let worker = project("tool", "/p/shop", "context shop");
-            let before = of_worker(&worker, Path::new("/p/shop")).unwrap();
-            let hidden = worker.join(".wrangler").join("tmp");
+            let m = Machine::new("tool");
+            let a = m.source("shop/src/a.bynk", "context shop");
+            m.map("h.ts.map", vec![(a, "context shop")]);
+            let before = m.id().unwrap();
+            let hidden = m.worker().join(".wrangler").join("tmp");
             std::fs::create_dir_all(&hidden).unwrap();
             let stray = serde_json::json!({
                 "version": 3, "sources": ["/tmp/dyn-1/gen.bynk"],
                 "sourcesContent": ["anything"], "mappings": "",
             });
             std::fs::write(hidden.join("bundle.js.map"), stray.to_string()).unwrap();
-            let generated = serde_json::json!({
-                "version": 3, "sources": ["/tmp/dyn-2/index.ts"],
-                "sourcesContent": ["export {}"], "mappings": "",
-            });
-            std::fs::write(worker.join("g.ts.map"), generated.to_string()).unwrap();
-            assert_eq!(of_worker(&worker, Path::new("/p/shop")).unwrap(), before);
-            cleanup(&worker);
+            m.map(
+                "g.ts.map",
+                vec![(serde_json::json!("/tmp/dyn-2/index.ts"), "export {}")],
+            );
+            assert_eq!(m.id().unwrap(), before);
         }
 
         /// A source that cannot be read leaves no identity, not the identity of an empty file.
         #[test]
         fn an_unreadable_source_leaves_no_identity() {
-            let worker = project("unread", "/p/shop", "context shop");
-            let map = serde_json::json!({
-                "version": 3, "sources": ["/p/shop/src/missing.bynk"], "mappings": "",
-            });
-            std::fs::write(worker.join("m.ts.map"), map.to_string()).unwrap();
-            assert_eq!(of_worker(&worker, Path::new("/p/shop")), None);
-            cleanup(&worker);
+            let m = Machine::new("unread");
+            let missing =
+                serde_json::json!(m.root().join("src/missing.bynk").display().to_string());
+            let doc = serde_json::json!({"version": 3, "sources": [missing], "mappings": ""});
+            std::fs::write(m.worker().join("m.ts.map"), doc.to_string()).unwrap();
+            assert_eq!(m.id(), None);
         }
     }
 }
