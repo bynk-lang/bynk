@@ -1,6 +1,6 @@
 # 0432 — A context's rebrand of a `uses`-commons type carries an optional brand
 
-- **Status:** Accepted (v0.301.1)
+- **Status:** Superseded by [ADR 1224](1224-one-ts-identity-per-commons-type.md) (#5033, #5065); was Accepted (v0.301.1)
 
 **Context.** A context that `uses` a commons rebrands each of its types
 (#527, v0.4 §6.2):

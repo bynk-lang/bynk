@@ -187,7 +187,7 @@ pub(super) fn emit_stub_class(
     let scope_ns = test_ns(&owning_unit);
     // Each in-scope type name's *owning* namespace — the target's own for a
     // locally-declared type, but the specific `uses`d commons' for one reached
-    // only through it (never the target's), since `emit_context_rebrands`
+    // only through it (never the target's), since `emit_context_redeclarations`
     // only re-exports a `uses`-sourced type under the target's namespace when
     // the target's own lowered body references it by name — a stub class
     // implementing an adapter-flattened capability (e.g. `Locale`) generally

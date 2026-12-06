@@ -157,8 +157,9 @@ pub use consumed::unexported_type_renames;
 pub(crate) use imports::commons_alias;
 pub use imports::{cross_commons_import_specifier_for_path, ts_specifier};
 use imports::{
-    emit_consumed_type_reexports, emit_context_rebrands, emit_cross_context_namespace_imports,
-    emit_project_imports, external_references_of, extra_import_stmts, used_external_names,
+    emit_consumed_type_reexports, emit_context_redeclarations,
+    emit_cross_context_namespace_imports, emit_project_imports, external_references_of,
+    extra_import_stmts, used_external_names,
 };
 use project::agent_registry_name;
 pub(crate) use project::walk_unit_table_bodies;

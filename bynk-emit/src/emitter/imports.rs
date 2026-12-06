@@ -2,7 +2,7 @@
 //!
 //! The import statements `emit_project` writes for a unit (`emit_project_imports`
 //! and `emit_cross_context_namespace_imports`), the rebrands and re-exports a
-//! context emits for the types it consumes from another (`emit_context_rebrands`,
+//! context emits for the types it consumes from another (`emit_context_redeclarations`,
 //! `emit_consumed_type_reexports`), the `ExternalReferences` resolver that finds
 //! which names a body takes from outside its own file, and the specifier helpers
 //! (`ts_specifier`, `cross_commons_import_specifier_for_path`) the driver and
@@ -99,7 +99,7 @@ pub(super) fn emit_consumed_type_reexports(
     )]
 }
 
-pub(super) fn emit_context_rebrands(
+pub(super) fn emit_context_redeclarations(
     refs: &ExternalReferences,
     commons: &TypedCommons,
     ctx: &EmitProjectCtx,
@@ -298,7 +298,7 @@ pub(super) fn emit_context_rebrands(
     // several rebrands stacked with zero blank lines anywhere among them.
     // Only the very first statement in this whole function's own returned
     // `Vec` keeps the printer's ordinary automatic blank relative to
-    // whatever precedes `emit_context_rebrands`'s own call site.
+    // whatever precedes `emit_context_redeclarations`'s own call site.
     for stmt in stmts.iter_mut().skip(1) {
         stmt.no_blank_before = true;
     }
@@ -714,14 +714,14 @@ pub(super) fn emit_project_imports(
                     && ctx.imported_from_kind.get(n.as_str()) == Some(&UnitKind::Context)
                     && !ctx.consumed_types_with_methods.contains(n.as_str());
                 // R4.10/R8.2: the same shared `is_uses_commons_type` predicate
-                // `emit_context_rebrands` below reads — this import-aliasing
+                // `emit_context_redeclarations` below reads — this import-aliasing
                 // site is that function's own step 1 ("Done in imports", its
                 // own doc comment), and the two must agree exactly: an alias
                 // narrower than the rebrand leaves an undefined name in the
                 // generated import; a rebrand narrower than the alias leaves
                 // an alias imported and never used. `ctx.unit_kind ==
                 // UnitKind::Context` is the same guard as
-                // `emit_context_rebrands`'s own `ctx.owning_context.is_some()`
+                // `emit_context_redeclarations`'s own `ctx.owning_context.is_some()`
                 // early return (`owning_context` is `Some` exactly when
                 // `unit_kind == Context`, `project.rs`'s own construction) —
                 // kept explicit here since this loop runs for every unit

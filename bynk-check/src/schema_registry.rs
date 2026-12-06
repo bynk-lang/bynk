@@ -1647,10 +1647,7 @@ pub fn reconcile_agents(
                 // Spanless on purpose (#4979): the class is gone from source, so
                 // there is no declaration or lock line to point at.
                 Span::default(),
-                format!(
-                    "agent class `{key}` is recorded in `bynk.schema.lock` but no longer \
-                     declared — a deployment's stored instances of it would be orphaned"
-                ),
+                class_removed_message(key),
             )
             .with_note(format!(
                 "declare what became of it: `agent New replaces {class}` renames it (its data \
@@ -1663,6 +1660,38 @@ pub fn reconcile_agents(
         updated.insert_agent(key.clone(), entry.clone());
     }
     versions
+}
+
+/// The `bynk.agent.class_removed` message for the recorded class `key` (`unit.Agent`). The class
+/// key is the FIRST backtick-quoted token, and [`class_removed_key`] reads it back from there: keep
+/// the two together (#5085, the #5013 review nit).
+fn class_removed_message(key: &str) -> String {
+    format!(
+        "agent class `{key}` is recorded in `bynk.schema.lock` but no longer declared — a \
+         deployment's stored instances of it would be orphaned"
+    )
+}
+
+/// The recorded class key a `bynk.agent.class_removed` message names: the first backtick-quoted
+/// token [`class_removed_message`] writes. `None` for text without one.
+pub(crate) fn class_removed_key(message: &str) -> Option<&str> {
+    message.split('`').nth(1)
+}
+
+#[cfg(test)]
+mod class_removed_message_tests {
+    use super::{class_removed_key, class_removed_message};
+
+    /// The parse-failure filter (`unparsed.rs`) recovers the class from the message text, so the
+    /// message must keep naming the key first, whatever follows it.
+    #[test]
+    fn the_message_names_its_class_key_first() {
+        for key in ["shop.Cart", "billing.invoices.Invoice", "a.B"] {
+            let message = class_removed_message(key);
+            assert_eq!(class_removed_key(&message), Some(key), "{message}");
+        }
+        assert_eq!(class_removed_key("no quoted token here"), None);
+    }
 }
 
 // ---------------------------------------------------------------------------

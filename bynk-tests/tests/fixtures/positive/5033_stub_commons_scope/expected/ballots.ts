@@ -4,11 +4,10 @@
 import type { Result } from "./__bynk_runtime/result.js";
 import type { ValidationError } from "./__bynk_runtime/errors.js";
 
-import { PollError as __CommonsPollError, PollId as __CommonsPollId } from "./model.js";
+import { PollId as __CommonsPollId } from "./model.js";
 
 import * as polls from "./polls.js";
 
-export type PollError = __CommonsPollError;
 export type PollId = __CommonsPollId;
 export const PollId = {
   __bynkCheck(value: string): Result<PollId, ValidationError> { return __CommonsPollId.__bynkCheck(value); },
@@ -17,7 +16,7 @@ export const PollId = {
 
 export const closeVote = {
   async call(deps: { surface: { polls: globalThis.ReturnType<typeof polls.__makeSurface> } }): globalThis.Promise<boolean> {
-    const r = await (deps.surface.polls.castVote((("p1" as PollId) as unknown as polls.PollId), 1) as unknown as globalThis.Promise<Result<number, PollError>>);
+    const r = await deps.surface.polls.castVote((("p1" as PollId) as unknown as polls.PollId), 1);
     switch (r.tag) {
       case "Ok": {
         return false;

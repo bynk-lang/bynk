@@ -44,7 +44,7 @@ export const __FixedRegistryProvider = { token: __RegistryToken, factory: () => 
 
 export const tryVote = {
   async call(poll: PollId, deps: { surface: { polls: globalThis.ReturnType<typeof polls.__makeSurface> } }): globalThis.Promise<Result<number, PollError>> {
-    return (deps.surface.polls.castVote((poll as unknown as polls.PollId), 1) as unknown as globalThis.Promise<Result<number, PollError>>);
+    return deps.surface.polls.castVote((poll as unknown as polls.PollId), 1);
   },
 };
 

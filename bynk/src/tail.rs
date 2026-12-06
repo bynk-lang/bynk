@@ -126,6 +126,10 @@ pub enum TailEvent {
         /// #5045: when the line was logged, epoch milliseconds: the entry's own `timestamp`,
         /// else the message's `eventTimestamp`; `null` when Wrangler gave neither.
         at: Option<i64>,
+        /// #5049: the deployed version that produced it (`scriptVersion.id`), when Wrangler
+        /// reports one; absent otherwise.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        version: Option<String>,
     },
     /// #3790: one request a deployed Worker recorded a trace for (`trace_sample`), in the shape
     /// of `bynk dev --trace-events`'s `request` event plus `at`, which dev's has not: steps carry no argument values, the
@@ -152,6 +156,10 @@ pub enum TailEvent {
         /// #5045: epoch milliseconds: the `timestamp` of the log line that carried the trace,
         /// else the message's `eventTimestamp`; `null` when Wrangler gave neither.
         at: Option<i64>,
+        /// #5049: the deployed version that produced it (`scriptVersion.id`), when Wrangler
+        /// reports one; absent otherwise.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        version: Option<String>,
     },
     /// #5046: a tail-info message Wrangler sent about the tail itself, passed through: `overload`
     /// when Cloudflare starts dropping messages (so counts from then on are lower bounds),
@@ -185,6 +193,10 @@ pub enum TailEvent {
         /// #5045: when it was thrown, epoch milliseconds: the exception's own `timestamp`, else
         /// the message's `eventTimestamp`; `null` when Wrangler gave neither.
         at: Option<i64>,
+        /// #5049: the deployed version that produced it (`scriptVersion.id`), when Wrangler
+        /// reports one; absent otherwise.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        version: Option<String>,
     },
 }
 
@@ -649,6 +661,13 @@ fn parse_tail_json(
         .map(str::to_string);
     let (method, route, status) = request_parts(raw, routes);
     let event_time = epoch_ms(raw.get("eventTimestamp"));
+    // #5049: the deployed version, when the message carries one (`scriptVersion.id`). Nothing in
+    // Wrangler's own printing reads it, so a message without it is the ordinary case.
+    let version = raw
+        .get("scriptVersion")
+        .and_then(|v| v.get("id"))
+        .and_then(|v| v.as_str())
+        .map(str::to_string);
     let mut events = Vec::new();
 
     // #5046: a tail-info message (`{"type": "overload", "message": ...}`) is about the tail, not a
@@ -701,6 +720,7 @@ fn parse_tail_json(
                     truncated: trace.truncated,
                     fault,
                     at: epoch_ms(log.get("timestamp")).or(event_time),
+                    version: version.clone(),
                 });
                 continue;
             }
@@ -720,6 +740,7 @@ fn parse_tail_json(
                 level,
                 text: Some(text),
                 at: epoch_ms(log.get("timestamp")).or(event_time),
+                version: version.clone(),
             });
         }
     }
@@ -765,6 +786,7 @@ fn parse_tail_json(
                 message: Some(message),
                 frames,
                 at: epoch_ms(exception.get("timestamp")).or(event_time),
+                version: version.clone(),
             });
         }
     }
@@ -1313,6 +1335,9 @@ mod tests {
     ///   `exceptions[].name/message/stack`; the tail-info message `{type: "overload", message}`;
     ///   (`overload-stop`, which `prettyPrintLogs` prints in yellow, is exercised by a synthetic
     ///   message in `a_tail_info_type_is_passed_through_as_given`, not by this file);
+    ///   a SYNTHETIC final message (line 8) carries `scriptVersion {id, tag, message}`, the shape of
+    ///   workerd's `TraceItem.scriptVersion`: no live capture is known to carry it (#5049), so it
+    ///   is not recorded Wrangler output;
     ///   `outcome` values `ok`, `exception`, `exceededCpu`, `unknown` (`prettifyOutcome`).
     const WRANGLER_TAIL: &str = include_str!("fixtures/wrangler_tail.jsonl");
 
@@ -1766,6 +1791,36 @@ mod tests {
             old.contains(r#""worker":"shop-orders","member_context":"shop.orders""#),
             "{old}"
         );
+    }
+
+    /// #5049: the deployed version, when the message carries `scriptVersion`, is on its log,
+    /// request and exception events; with none the key is absent (every recorded-shape message).
+    /// The message with it is the fixture's SYNTHETIC last one.
+    #[test]
+    fn events_carry_the_deployed_version_when_wrangler_reports_one() {
+        let dir = scratch("version");
+        let events = fixture_events(&dir, "shop.orders");
+        let _ = std::fs::remove_dir_all(&dir);
+        let lines: Vec<String> = events[7].iter().map(tail_event_line).collect();
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        for (line, kind) in lines.iter().zip(["log", "request", "exception"]) {
+            assert!(
+                line.starts_with(&format!(r#"{{"event":"{kind}""#)),
+                "{line}"
+            );
+            assert!(
+                line.ends_with(r#""version":"0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"}"#),
+                "{line}"
+            );
+        }
+        for earlier in &events[..7] {
+            for event in earlier {
+                assert!(
+                    !tail_event_line(event).contains(r#""version""#),
+                    "no scriptVersion, no version key"
+                );
+            }
+        }
     }
 
     #[test]

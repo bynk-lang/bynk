@@ -866,7 +866,7 @@ fn commons_codec_imports(
 /// commons type by its unbranded import, `Line` as `__CommonsLine`, for a
 /// context's generic-instantiation codecs (`__serialise_List_Line`).
 ///
-/// The context's own `Line` is rebranded (`emit_context_rebrands`), and so is
+/// The context's own `Line` is rebranded (`emit_context_redeclarations`), and so is
 /// every other context's. One instantiation codec serves both this context's
 /// values and, through a consumed context's codec (`value: ev_store.Batch`),
 /// the callee's, whose `Line` carries the callee's brand: named by the local

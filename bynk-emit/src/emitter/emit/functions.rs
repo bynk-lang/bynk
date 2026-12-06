@@ -53,7 +53,7 @@ pub(super) fn emit_attached_methods(
 
 /// v0.132.1 (#481): the consumer-context rebrand of a `uses`-imported refined
 /// type carries a value-side const (`.of` / `.unsafe`, emitted inline in
-/// `emit_context_rebrands`). A commons may *also* attach user-defined methods
+/// `emit_context_redeclarations`). A commons may *also* attach user-defined methods
 /// to the type (`fn Cents.fromInt(...)`, merged into the const by
 /// [`emit_attached_methods`] in the commons' *own* output). Those methods must
 /// reach the consumer too, or a call like `Cents.fromInt(n)` — which the
@@ -81,12 +81,12 @@ pub(super) fn emit_attached_methods(
 /// statically-known statement shape, so it converts to a real
 /// `bynk_ts::TsStmt::Return`, no opaque carrier needed. `out: &mut String`
 /// kept (the P7.9/step-1 pattern): `emitter.rs`'s own real caller
-/// (`emit_context_rebrands`) is still unconverted, so this stays a "build a
+/// (`emit_context_redeclarations`) is still unconverted, so this stays a "build a
 /// real node internally, print just that fragment" helper rather than
 /// returning entries the caller isn't ready to consume structurally.
 /// Arc C, slice 30 (#1392): returns real `bynk_ts::TsObjectEntry::Method`
 /// values (was `out: &mut String`) — the one real call site
-/// (`emit_context_rebrands`) now appends them directly into its own
+/// (`emit_context_redeclarations`) now appends them directly into its own
 /// `Vec<TsObjectEntry>` instead of splicing printed text into a shared
 /// buffer, the same `emit_attached_methods` precedent (#1337) already
 /// established for its own sibling per-entry builder.

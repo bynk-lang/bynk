@@ -740,6 +740,12 @@ stops, or any type a later Wrangler adds. `message` is Wrangler's text (absent w
 `overload-stop`, or to the end of the watch, as incomplete. `--format human` is
 unchanged: Wrangler prints the message itself.
 
+**Deployed version.** A `log`, `exception` or `request` event carries `version`, the id of the
+deployed Worker version that produced it, when Wrangler reports one in the message
+(`scriptVersion.id`). The key is absent otherwise: Wrangler's own printing does not use
+it, so do not rely on it being there. It names the version only; it does not say whether
+your checkout matches it.
+
 **Event time.** `at` is the time the event happened, as a number of milliseconds
 since the Unix epoch, taken from Wrangler's output rather than from when `bynk tail`
 read it, so a reconnect or several `bynk tail` processes can still be put in order.
