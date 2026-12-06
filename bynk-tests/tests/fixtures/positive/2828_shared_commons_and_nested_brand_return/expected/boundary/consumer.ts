@@ -56,7 +56,7 @@ export const Tagged = {
 
 export const askPrice = {
   async call(n: number, deps: { surface: { Provider: globalThis.ReturnType<typeof boundary_provider.__makeSurface> } }): globalThis.Promise<Result<Cents, number>> {
-    const r = await (deps.surface.Provider.price(n) as unknown as globalThis.Promise<Result<Cents, number>>);
+    const r = await deps.surface.Provider.price(n);
     return r;
   },
 };

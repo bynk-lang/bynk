@@ -1033,6 +1033,45 @@ impl DeployLock {
             );
     }
 
+    /// #5085: [`DeployLock::record_deployed`] for a rollback. A revert changes which version of the
+    /// code is live, not which contexts a Worker holds, what it is called on Cloudflare, or which
+    /// member provides each service, so the entry's `contexts` and `script` carry over, and so does
+    /// its `contract_owners`, narrowed to the services `contracts` still provides.
+    pub(crate) fn record_reverted(
+        &mut self,
+        environment: &str,
+        worker: &str,
+        contracts: BTreeMap<String, String>,
+    ) {
+        let prior = self
+            .environments
+            .get(environment)
+            .and_then(|env| env.workers.get(worker))
+            .map(|r| {
+                (
+                    r.contexts.clone(),
+                    r.script.clone(),
+                    r.contract_owners.clone(),
+                )
+            });
+        self.record_deployed(environment, worker, Some(contracts.clone()));
+        let Some((contexts, script, owners)) = prior else {
+            return;
+        };
+        if let Some(record) = self
+            .environments
+            .get_mut(environment)
+            .and_then(|env| env.workers.get_mut(worker))
+        {
+            record.contexts = contexts;
+            record.script = script;
+            record.contract_owners = owners
+                .into_iter()
+                .filter(|(service, _)| contracts.contains_key(service))
+                .collect();
+        }
+    }
+
     /// #3562: record the script name `worker` was pushed under, when it is not
     /// the key ([`WorkerRecord::script`]). Called right after
     /// [`DeployLock::record_deployed`].

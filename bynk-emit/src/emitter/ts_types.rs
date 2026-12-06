@@ -125,7 +125,7 @@ pub fn ts_type_ref_qualified_ts_type(r: &TypeRef, scope: &HashSet<String>, ns: &
 /// return type lives in a commons the capability's own unit `uses`, never
 /// in the target context itself — Locale capability track, slice 1, #844).
 /// Qualifying such a name under the target's own namespace would reference
-/// an export `emit_context_rebrands` never emits (it only rebrands names
+/// an export `emit_context_redeclarations` never emits (it only rebrands names
 /// the target's *own* lowered body references), so each name is qualified
 /// under the namespace that actually exports it. Used by `emit_stub_class`
 /// (`project/tests_emit.rs`) for its own method params/return-type.

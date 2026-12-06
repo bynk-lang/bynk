@@ -11,7 +11,7 @@ use super::ts_types::asset_ts_type;
 use super::{InternalFault, emit, ts_ident};
 use super::{
     emit_admission_fns, emit_agent, emit_capability, emit_consts, emit_consumed_type_reexports,
-    emit_context_rebrands, emit_cross_context_namespace_imports, emit_derived_capability,
+    emit_context_redeclarations, emit_cross_context_namespace_imports, emit_derived_capability,
     emit_free_fn, emit_json_codec_helpers, emit_make_surface, emit_messages_bundle,
     emit_project_imports, emit_provider, emit_service, emit_type, external_references_of,
     extra_import_stmts, type_shape_for, used_external_names, write_commons_doc, write_header,
@@ -397,7 +397,7 @@ pub fn emit_project(
     // inherited from the original commons type; the brand makes the
     // rebranded type nominally distinct (v0.4 §6.2).
     if ctx.unit_kind == UnitKind::Context {
-        stmts.extend(emit_context_rebrands(&references, commons, ctx));
+        stmts.extend(emit_context_redeclarations(&references, commons, ctx));
         stmts.extend(emit_consumed_type_reexports(&references, commons, ctx));
     }
     stmts.append(&mut body);

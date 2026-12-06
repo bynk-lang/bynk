@@ -131,7 +131,7 @@ impl CrossContextViewsCache {
 /// whole-project deep clone, performed and discarded, once per unit.
 pub struct UnitCheckCtx {
     cross_context_views: Option<Arc<CrossContextViews>>,
-    /// #907: the exact set of type names `emit_context_rebrands` rebrands for
+    /// #907: the exact set of type names `emit_context_redeclarations` rebrands for
     /// this unit — names brought in via `uses` of a *commons* specifically
     /// (not a local declaration, and not a type surfaced via `consumes`,
     /// which `imported_from_kind` tags `UnitKind::Context` in

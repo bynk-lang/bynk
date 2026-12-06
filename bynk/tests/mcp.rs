@@ -709,7 +709,7 @@ const MCP_ONLY_TOOLS: &[&str] = &[];
 
 /// #5007: the editor contract's `languageModelTools` section records the inputs of every tool
 /// shared with the VS Code language-model tools; the MCP tool schemas must say the same, both
-/// ways: a field, its type and enum, and what is required.
+/// ways: a field and its whole schema (bar `description`), and what is required.
 #[test]
 fn tool_schemas_match_the_editor_contract() {
     let p = Project::new("tools-contract");
@@ -747,10 +747,11 @@ fn tool_schemas_match_the_editor_contract() {
             let got = props
                 .get(field)
                 .unwrap_or_else(|| panic!("{name}: `{field}` is in the contract, not the tool"));
-            assert_eq!(got["type"], shape["type"], "{name}.{field}");
-            for key in ["enum", "default", "minimum", "maximum"] {
-                assert_eq!(got.get(key), shape.get(key), "{name}.{field} {key}");
-            }
+            // The whole property, bar its prose: a keyword on either side the other lacks
+            // (`pattern`, `maxLength`, `items`, `format`, ...) is drift, not an omission.
+            let mut got = got.clone();
+            got.as_object_mut().unwrap().remove("description");
+            assert_eq!(&got, shape, "{name}.{field}");
         }
         for field in props.keys() {
             assert!(

@@ -124,7 +124,7 @@ fn lsp_wire() -> Value {
 
 /// The inputs of the tools `bynk mcp` and the VS Code language-model tools share, as `bynk mcp`
 /// declares them (`bynk/src/mcp/tools.rs`). Each is `properties` (field -> `type`, and `enum`
-/// where closed), `required`, and, where exactly one of several fields is given, `oneOf` (a list
+/// where closed and `minimum` where bounded), `required`, and, where exactly one of several fields is given, `oneOf` (a list
 /// of single-field alternatives; MCP's `inputSchema` can only say it in prose).
 fn language_model_tools() -> Value {
     let s = || json!({ "type": "string" });

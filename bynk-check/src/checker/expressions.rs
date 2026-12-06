@@ -3808,7 +3808,7 @@ pub(crate) fn check_record_spread(
 }
 
 /// #907: a context that `uses` a commons sum type only ever sees that type
-/// rebranded on emission (`emit_context_rebrands` in `bynk-emit`) — the
+/// rebranded on emission (`emit_context_redeclarations` in `bynk-emit`) — the
 /// rebrand re-exports the public name as a *type* alias, never a value, so
 /// the type's own variant constructors are not in scope there. Checking this
 /// in `bynk-check` catches what would otherwise be a clean `bynk check`

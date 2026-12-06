@@ -29,7 +29,7 @@ use bynk_syntax::span::Span;
 /// Is `name` a type imported via `uses` of a *commons* specifically — the
 /// exact predicate [`ResolvedCommons::is_uses_commons_type`] caches as
 /// `uses_commons_type_names`, and `bynk-emit` needs at *two* real call
-/// sites that must never disagree: `emit_context_rebrands`'s own two steps,
+/// sites that must never disagree: `emit_context_redeclarations`'s own two steps,
 /// "alias the import" and "rebrand the type" (its own doc comment, step 1
 /// "Done in imports", step 2 the rebrand itself, both in
 /// `bynk-emit/src/emitter.rs`) — an import narrower than the rebrand leaves
@@ -247,7 +247,7 @@ pub struct ResolvedCommons {
     /// specifically (as opposed to a local declaration, or a type surfaced
     /// via `consumes`) — every name [`compute_is_uses_commons_type`] accepts
     /// against this unit's own `imported_from_kind`/`combined_types`, the
-    /// single shared definition both `bynk-emit`'s `emit_context_rebrands`
+    /// single shared definition both `bynk-emit`'s `emit_context_redeclarations`
     /// (rebrand + its own import-aliasing step) and this crate's own
     /// `prepare_unit_check_ctx` (which populates this set) read (R4.10/R8.2,
     /// closing what used to be two independently hand-maintained copies
