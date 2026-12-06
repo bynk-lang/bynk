@@ -752,7 +752,9 @@ frames through (a hash of the `.bynk` sources the Worker's source maps name, the
 ones included, with the compiler's version) and compares it with the identity
 [`bynk deploy` recorded](#bynk-deploy) in `bynk.deploy.lock` for this Worker in this
 `--env`. `same` says the checkout is the one that last deploy was built from; `differs`
-says it is not, so a frame may map to the wrong line; `unknown` says there is nothing to
+says it is not, or that another `bynk` version built it (the identity includes the compiler's
+version, so upgrading `bynk` reads `differs` until the next deploy), so a frame may map to
+the wrong line; `unknown` says there is nothing to
 compare (a Worker last pushed by an older `bynk`, an environment or Worker the lock does
 not record, a missing or unreadable lock, or a build with no source maps) and claims
 nothing. This is a claim about the last deploy **recorded in the lock**, not about
