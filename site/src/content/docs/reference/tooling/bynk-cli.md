@@ -651,7 +651,7 @@ any other key as JSON.
 ## `bynk tail`
 
 ```text
-bynk tail [PATH] [--context NAME] [--env NAME] [--format human|json] [-- <wrangler args>]
+bynk tail [PATH] [--context NAME] [--env NAME] [--format human|json] [--events KINDS] [--omit-text] [-- <wrangler args>]
 ```
 
 Streams a deployed Worker's logs (`wrangler tail`) with stack frames rewritten
@@ -664,6 +664,8 @@ maps are available; nothing is deployed, provisioned or written to the lock.
 | `--context NAME` | the only context | Which context's Worker to tail. Required when the project has several. |
 | `--env NAME` | `default` | Which `bynk deploy --env` environment's Worker to tail. |
 | `--format human\|json` | `human` | `human` keeps Wrangler's readable output. `json` makes Wrangler emit JSON and converts each invocation into line-delimited `tail_started`, `log` and `exception` events. |
+| `--events KINDS` | all | `--format json` only. A comma-separated list of the event kinds to write: `log`, `exception`, `request`. `tail_started` is always written. Trace lines arrive as log lines, so `bynk tail` still reads the logs to find them; `--events exception,request` just does not write `log` events. |
+| `--omit-text` | off | `--format json` only. Writes no free text: a `log` without `text`, an `exception` without `message`, and a `request`'s `fault` without `message`. Names, levels, outcomes, routes, statuses, `.bynk`-mapped frames and timings are kept. |
 | `-- <wrangler args>` | — | Forwarded to `wrangler tail` (e.g. `-- --status error`). `--format pretty` is added unless you pass `--format`, because wrangler prints JSON when its output is piped. |
 
 Wrangler's pretty output may print an uncaught exception without its stack; the
@@ -684,6 +686,13 @@ unknown events and fields. `bynk tail` reads Wrangler's output as a stream of JS
 values, whether each message is pretty-printed over many lines (as Wrangler writes
 it) or compact, and output it cannot read is reported on stderr as a warning,
 never dropped without a word.
+
+**Limiting what is written.** `--events` and `--omit-text` limit what reaches the consumer
+of `bynk tail`'s stdout, before anything is written. They do not limit what Wrangler
+receives from Cloudflare, and do not affect what Wrangler's own stderr prints (a
+warning, or the `--format human` output). An omitted field is absent from the event
+(not `null`), so a consumer reads `text` and `message` as optional. Both flags are an
+error under `--format human`.
 
 Nothing from the request's headers or body is read. The `route` is the
 **declared route** the request's path matches (`/orders/:id`, `/files/*key`),

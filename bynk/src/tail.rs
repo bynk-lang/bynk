@@ -30,8 +30,36 @@ pub struct TailOptions {
     pub environment: String,
     /// Whether stdout is human text or one structured event per line.
     pub format: TailFormat,
+    /// #5050: which events are written, and whether with their free text.
+    pub shape: TailShape,
     /// Arguments after `--`, forwarded to `wrangler tail`.
     pub wrangler_args: Vec<String>,
+}
+
+/// #5050: `--events` and `--omit-text`.
+#[derive(Debug, Clone, Default)]
+pub struct TailShape {
+    /// The kinds to write; empty writes all. `tail_started` is always written.
+    pub events: Vec<TailEventKind>,
+    /// Write no free text.
+    pub omit_text: bool,
+}
+
+/// #5050: an event kind `--events` chooses between.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TailEventKind {
+    Log,
+    Exception,
+    Request,
+}
+
+/// A request's fault as `bynk tail` writes it: [`crate::trace::TraceFault`] whose `message` can be
+/// left out by `--omit-text` (the serialisation is the same when present).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct TailFault {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    message: Option<String>,
+    frames: Vec<String>,
 }
 
 /// `bynk tail --format` output.
@@ -66,7 +94,8 @@ pub enum TailEvent {
         route: Option<String>,
         status: Option<u16>,
         level: crate::logs::LogLevel,
-        text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
     },
     /// #3790: one request a deployed Worker recorded a trace for (`trace_sample`), in exactly the
     /// shape of `bynk dev --trace-events`'s `request` event: steps carry no argument values, the
@@ -81,7 +110,7 @@ pub enum TailEvent {
         duration_ms: f64,
         steps: Vec<crate::trace::TraceStep>,
         truncated: bool,
-        fault: Option<crate::trace::TraceFault>,
+        fault: Option<TailFault>,
     },
     /// One uncaught or reported exception.
     Exception {
@@ -92,9 +121,37 @@ pub enum TailEvent {
         route: Option<String>,
         status: Option<u16>,
         name: Option<String>,
-        message: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
         frames: Vec<String>,
     },
+}
+
+impl TailEvent {
+    /// #5050: this event as `opts` lets it be written: `None` when `--events` leaves its kind
+    /// out, else with `--omit-text`'s free text removed. `tail_started` is always written.
+    fn shaped(mut self, opts: &TailShape) -> Option<TailEvent> {
+        let kind = match &self {
+            TailEvent::Log { .. } => Some(TailEventKind::Log),
+            TailEvent::Exception { .. } => Some(TailEventKind::Exception),
+            TailEvent::Request { .. } => Some(TailEventKind::Request),
+            TailEvent::TailStarted { .. } => None,
+        };
+        if kind.is_some_and(|k| !opts.events.is_empty() && !opts.events.contains(&k)) {
+            return None;
+        }
+        if opts.omit_text {
+            match &mut self {
+                TailEvent::Log { text, .. } => *text = None,
+                TailEvent::Exception { message, .. } => *message = None,
+                TailEvent::Request {
+                    fault: Some(fault), ..
+                } => fault.message = None,
+                _ => {}
+            }
+        }
+        Some(self)
+    }
 }
 
 /// The one worker to tail: the requested context, or the only one built.
@@ -462,7 +519,11 @@ fn parse_tail_json(
                 let fault = trace
                     .fault
                     .as_deref()
-                    .map(|stack| crate::trace::fault(stack, |l| rewriter.rewrite(worker, l)));
+                    .map(|stack| crate::trace::fault(stack, |l| rewriter.rewrite(worker, l)))
+                    .map(|f| TailFault {
+                        message: Some(f.message),
+                        frames: f.frames,
+                    });
                 events.push(TailEvent::Request {
                     context: worker.to_string(),
                     id: trace.id,
@@ -490,7 +551,7 @@ fn parse_tail_json(
                 route: route.clone(),
                 status,
                 level,
-                text,
+                text: Some(text),
             });
         }
     }
@@ -533,7 +594,7 @@ fn parse_tail_json(
                 route: route.clone(),
                 status,
                 name,
-                message,
+                message: Some(message),
                 frames,
             });
         }
@@ -620,13 +681,14 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
     }
     let mut pumps = Vec::new();
     if let Some(out) = child.stdout.take() {
-        let (rw, cl, w, ctx, format, routes) = (
+        let (rw, cl, w, ctx, format, routes, shape) = (
             rewriter.clone(),
             classifier.clone(),
             worker.clone(),
             context.clone(),
             opts.format,
             routes.clone(),
+            opts.shape.clone(),
         );
         pumps.push(std::thread::spawn(move || {
             use std::io::Write;
@@ -643,7 +705,10 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
                     for item in stream.push(&chunk[..read]) {
                         match item {
                             Ok(raw) => {
-                                for event in parse_tail_json(&raw, &w, &ctx, &rw, &routes) {
+                                for event in parse_tail_json(&raw, &w, &ctx, &rw, &routes)
+                                    .into_iter()
+                                    .filter_map(|event| event.shaped(&shape))
+                                {
                                     let mut out = std::io::stdout().lock();
                                     let _ = writeln!(out, "{}", tail_event_line(&event));
                                     let _ = out.flush();
@@ -943,6 +1008,66 @@ mod tests {
             [
                 r#"{"event":"request","context":"shop-orders","id":"5d5e","parent":null,"route":"POST /orders/:id","status":500,"duration_ms":12.5,"steps":[{"kind":"call","target":"shop.payment.authorise","span":{"file":"src/shop/orders.bynk","line":23,"col":14},"start_ms":1.0,"ms":3.1,"outcome":"fault","request":"9a41"}],"truncated":false,"fault":{"message":"Error: boom","frames":["at http_POST (/p/src/a.bynk:10:1)"]}}"#
             ]
+        );
+    }
+
+    fn shaped_lines(opts: &TailShape, context: &str, name: &str) -> Vec<String> {
+        let dir = scratch(name);
+        let lines = fixture_events(&dir, context)
+            .into_iter()
+            .flatten()
+            .filter_map(|event| event.shaped(opts))
+            .map(|event| tail_event_line(&event))
+            .collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        lines
+    }
+
+    /// #5050: `--events` writes only the kinds named; no `--events` writes all of them.
+    #[test]
+    fn events_selects_the_kinds_written() {
+        let all = shaped_lines(&TailShape::default(), "shop.orders", "shaped-all");
+        let kind = |lines: &[String], k: &str| {
+            lines
+                .iter()
+                .filter(|l| l.starts_with(&format!(r#"{{"event":"{k}""#)))
+                .count()
+        };
+        assert!(kind(&all, "log") > 0 && kind(&all, "exception") > 0 && kind(&all, "request") > 0);
+        let opts = TailShape {
+            events: vec![TailEventKind::Exception, TailEventKind::Request],
+            ..TailShape::default()
+        };
+        let some = shaped_lines(&opts, "shop.orders", "shaped-some");
+        assert_eq!(kind(&some, "log"), 0, "{some:?}");
+        assert_eq!(kind(&some, "exception"), kind(&all, "exception"));
+        assert_eq!(kind(&some, "request"), kind(&all, "request"));
+    }
+
+    /// #5050: `--omit-text` drops a log's `text`, an exception's `message` and a request fault's
+    /// `message`, and keeps everything else.
+    #[test]
+    fn omit_text_drops_free_text_and_keeps_the_rest() {
+        let opts = TailShape {
+            omit_text: true,
+            ..TailShape::default()
+        };
+        let lines = shaped_lines(&opts, "shop.orders", "shaped-omit");
+        let text = lines.join("\n");
+        for secret in ["saved", "failed", "boom", "slow", "drained"] {
+            assert!(!text.contains(secret), "`{secret}` leaked: {text}");
+        }
+        assert!(
+            !text.contains(r#""text""#) && !text.contains(r#""message""#),
+            "{text}"
+        );
+        assert!(
+            lines.contains(&r#"{"event":"exception","worker":"shop-orders","context":"shop.orders","outcome":"exception","method":"POST","route":"/orders/:id","status":500,"name":"Error","frames":["at http_POST (/p/src/a.bynk:10:1)","at index.js:9:9"]}"#.to_string()),
+            "{lines:#?}"
+        );
+        assert!(
+            text.contains(r#""fault":{"frames":["at http_POST (/p/src/a.bynk:10:1)"]}"#),
+            "{text}"
         );
     }
 

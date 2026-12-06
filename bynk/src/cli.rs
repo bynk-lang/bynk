@@ -274,6 +274,15 @@ pub enum Command {
         /// Which `bynk deploy --env` environment's Worker to tail.
         #[arg(long, default_value = "default", value_name = "NAME")]
         env: String,
+        /// Which kinds of JSON event to write (default: all). `tail_started` is always
+        /// written. `--format json` only.
+        #[arg(long, value_enum, value_delimiter = ',', value_name = "KINDS")]
+        events: Vec<TailEventArg>,
+        /// Write no free text: `log` without `text`, `exception` and a `request`'s fault
+        /// without `message`. Limits what `bynk tail` writes, not what Wrangler receives.
+        /// `--format json` only.
+        #[arg(long)]
+        omit_text: bool,
         /// Arguments after `--`, forwarded to `wrangler tail` (e.g.
         /// `-- --status error`).
         #[arg(last = true)]
@@ -1270,6 +1279,14 @@ pub enum DevFormatArg {
     Human,
     /// Also one JSON lifecycle event per line on stdout.
     Json,
+}
+
+/// The event kinds `bynk tail --events` chooses between.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
+pub enum TailEventArg {
+    Log,
+    Exception,
+    Request,
 }
 
 /// Output choices for `bynk tail`.
