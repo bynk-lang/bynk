@@ -1,6 +1,8 @@
 use super::*;
 use bynk_driver::emsg;
 
+mod built;
+
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
 pub(crate) struct DeployLock {
     // No serde `default`: a ledger with no `version` is not a fresh project, it
@@ -1043,24 +1045,6 @@ impl DeployLock {
                     trace_sample: None,
                 },
             );
-    }
-
-    /// #5049, #5052: record how `worker`'s push was built. Called right after
-    /// [`DeployLock::record_deployed`], which clears the previous push's.
-    pub(crate) fn record_built(
-        &mut self,
-        environment: &str,
-        worker: &str,
-        built: &super::facts::Built,
-    ) {
-        if let Some(record) = self
-            .environments
-            .get_mut(environment)
-            .and_then(|env| env.workers.get_mut(worker))
-        {
-            record.build.clone_from(&built.build);
-            record.trace_sample = built.trace_sample;
-        }
     }
 
     /// #5085: [`DeployLock::record_deployed`] for a rollback. A revert changes which version of the
