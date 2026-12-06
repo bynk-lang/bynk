@@ -177,6 +177,9 @@ triage = true
 [files."bynk/src/book.rs"]
 triage = true
 
+[files."bynk/src/build_id.rs"]
+covers = ["bynk build_id::tests::os::the_same_sources_give_the_same_id_wherever_the_project_lives", "bynk build_id::tests::os::a_changed_source_gives_another_id", "bynk build_id::tests::os::a_worker_with_no_source_map_has_no_id"]
+
 [files."bynk/src/bundle_size.rs"]
 triage = true
 

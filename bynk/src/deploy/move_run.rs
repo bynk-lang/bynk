@@ -250,6 +250,14 @@ fn record_worker(
         (pushed.worker, &pushed.dir),
         (&pushed.members, &pushed.script),
     );
+    // What the version it pushed was built as, which its facts carry.
+    if let Some(prepared) = pusher.prepared.get(worker) {
+        lock.record_built(
+            environment,
+            worker,
+            &facts::Built::of_facts(&prepared.facts),
+        );
+    }
     record_pushed_tombstones(lock, environment, worker, declared);
     kinds_after_push(lock, environment, worker, declared);
 }

@@ -27,6 +27,7 @@
 
 pub mod approve;
 pub mod book;
+pub(crate) mod build_id;
 pub mod check;
 pub mod cli;
 pub(crate) mod cloudflare;

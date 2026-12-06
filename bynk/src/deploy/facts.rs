@@ -11,6 +11,7 @@
 //! variable, is simply not revertible.
 
 use super::*;
+use std::path::Path;
 
 /// The variable's name on the Worker.
 pub(crate) const FACTS_VAR: &str = "BYNK_DEPLOY_FACTS";
@@ -66,6 +67,45 @@ pub(crate) struct Facts {
     /// which leave out a class that is not live.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) transfer: Option<Transfer>,
+    /// #5049: the identity of the sources the Worker's line mapping was built from
+    /// ([`crate::build_id`]), so tooling can tell whether a checkout is the one this version was
+    /// built from. Absent from a version pushed before it, or whose build wrote no source map.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) build: Option<String>,
+    /// #5052: the sampling rate the version was built with, in parts per million, as
+    /// [`bynk_project::trace_sample::sample_for`] returns it. Absent when it records no requests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) trace_sample: Option<u32>,
+}
+
+/// #5049, #5052: what a push records about how its Worker was built, besides the facts of
+/// [`build_facts`]: in the facts a version carries and in the lock's record of the Worker.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Built {
+    pub(crate) build: Option<String>,
+    pub(crate) trace_sample: Option<u32>,
+}
+
+impl Built {
+    /// What the build of `worker_dir`, for `environment`, of the project at `project_root`, is.
+    pub(crate) fn of(project_root: &Path, worker_dir: &Path, environment: &str) -> Built {
+        Built {
+            build: crate::build_id::of_worker(worker_dir, project_root),
+            trace_sample: bynk_project::trace_sample::sample_for(
+                project_root,
+                &std::collections::HashMap::new(),
+                environment,
+            ),
+        }
+    }
+
+    /// What `facts` carry, as a later push of the same version would record.
+    pub(crate) fn of_facts(facts: &Facts) -> Built {
+        Built {
+            build: facts.build.clone(),
+            trace_sample: facts.trace_sample,
+        }
+    }
 }
 
 /// #3565: what a phase version of an agent move says about the move.
@@ -85,6 +125,13 @@ pub(crate) struct Transfer {
 }
 
 impl Facts {
+    /// These facts with what the build of the Worker is ([`Built`]).
+    pub(crate) fn built(mut self, built: &Built) -> Facts {
+        self.build.clone_from(&built.build);
+        self.trace_sample = built.trace_sample;
+        self
+    }
+
     /// The storage layout this build writes; an unrecorded one is the original.
     pub(crate) fn layout(&self) -> i64 {
         self.layout.unwrap_or(1)
@@ -150,6 +197,8 @@ pub(crate) fn build_facts(
         ids,
         contexts: declared.members.clone(),
         transfer: None,
+        build: None,
+        trace_sample: None,
     }
 }
 
@@ -178,6 +227,63 @@ mod tests {
             ids: BTreeMap::from([("KV".to_string(), "kv-1".to_string())]),
             ..Default::default()
         }
+    }
+
+    /// #5049, #5052: what a build is: the identity of the sources its Worker's maps name and the
+    /// rate `bynk.toml` gives the environment, off (`None`) where it gives none.
+    #[test]
+    fn a_build_is_its_source_identity_and_the_environments_sampling_rate() {
+        let root = std::env::temp_dir().join(format!("bynk-built-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let worker = root.join(".bynk").join("workers").join("shop");
+        std::fs::create_dir_all(&worker).unwrap();
+        std::fs::write(
+            root.join("bynk.toml"),
+            "[deploy.environments.staging]\ntrace_sample = 0.01\n",
+        )
+        .unwrap();
+        let map = serde_json::json!({
+            "version": 3, "sources": [root.join("src/a.bynk").display().to_string()],
+            "sourcesContent": ["context shop"], "mappings": ";AASA",
+        });
+        std::fs::write(worker.join("h.ts.map"), map.to_string()).unwrap();
+
+        let staging = Built::of(&root, &worker, "staging");
+        assert_eq!(staging.trace_sample, Some(10_000));
+        let id = staging
+            .build
+            .clone()
+            .expect("a Worker with a map has an identity");
+        // Another environment of the same sources: the same identity, no sampling.
+        let prod = Built::of(&root, &worker, "prod");
+        assert_eq!((prod.build, prod.trace_sample), (Some(id), None));
+        // No map, no identity.
+        let none = Built::of(&root, &root.join("nowhere"), "staging");
+        assert_eq!((none.build, none.trace_sample), (None, Some(10_000)));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// #5049, #5052: the facts carry how the version was built, only when it is known, and still
+    /// fit the variable; facts from before the fields read without them.
+    #[test]
+    fn facts_carry_how_the_version_was_built() {
+        let plain = sample();
+        let text = plain.encode().unwrap();
+        assert!(
+            !text.contains("build") && !text.contains("trace_sample"),
+            "{text}"
+        );
+        let built = sample().built(&Built {
+            build: Some("0123456789abcdef".into()),
+            trace_sample: Some(10_000),
+        });
+        let text = built.encode().expect("it still fits the variable");
+        assert!(text.contains(r#""build":"0123456789abcdef""#), "{text}");
+        assert!(text.contains(r#""trace_sample":10000"#), "{text}");
+        assert_eq!(Facts::decode(&text), Some(built.clone()));
+        assert_eq!(Facts::decode(&plain.encode().unwrap()), Some(plain));
+        assert_eq!(Built::of_facts(&built).trace_sample, Some(10_000));
+        assert!(text.len() < MAX_FACTS_BYTES / 2, "{}", text.len());
     }
 
     #[test]
