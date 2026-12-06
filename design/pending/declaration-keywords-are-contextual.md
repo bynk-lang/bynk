@@ -65,6 +65,13 @@ field with its shorthand in construction and in pattern (`Route { service }`,
 `Route { service, .. }`). This applies to the eight words already in the tier
 too, so `Step { on }` is now accepted where it was refused.
 
+After a `.`, a word in the tier is a name only on the `.`'s own line. This is
+the same-line rule #2837 set for keywords as member names. Without it, a broken
+header `context shop.` above `agent Cart {` would read as the dotted name
+`shop.agent`, swallow the agent's keyword, and turn "this file does not parse"
+into "this agent was removed" in the contract diff. `shop.agent` on one line
+stays a name.
+
 Mechanically, `keywords::RESERVED_CONTEXTUAL` stays the only source. The
 primary-expression arm, the record-construction lookahead, the field-shorthand
 refusal and the agent-operation-name slot all defer to
@@ -90,11 +97,19 @@ as an item start only at the enclosing item's brace depth.
   treats each keyword as an identifier wherever the parse state does not expect
   the keyword. It needs no change, and the cross-parser totality test confirms
   it agrees on the new fixture. `editor-contract.json`'s `reservedKeywords`
-  still lists all 69 words, because they remain lexer tokens. A grammar that
-  colours by spelling alone (TextMate) will colour a parameter named `service`
-  as a keyword, as it already does for `event` and `on`. The language server's
-  semantic `parameter` and `variable` tokens correct that where they are
-  supported.
+  still lists all 69 words, because they remain lexer tokens.
+- **TextMate:** the docs site's grammar colours a word in the tier only in a
+  keyword position. Every such position puts a name, a string or a modifier
+  after the word (`service api`, `case "…"`, `exports transparent`), and a name
+  in an expression is never followed by another name, so the guard is "an
+  identifier or a string follows". Named positions cover the rest: `from http`,
+  `exports capability`, `exports { … }`, `on event(…)`, and a unit keyword in
+  the first column. Across every `.bynk` file in the repository, the only
+  changes in colour are names that used to be coloured as keywords. The VS Code
+  extension (`bynk-lang/vscode-bynk`) keeps its own copy, which needs the same
+  change.
+- **Language server:** local navigation and semantic tokens still skip a local
+  named after a word in the tier, which is tracked in #5092.
 - **Docs:** the keyword reference (generated) and the LLM primer list 42 hard
   words and 27 reserved-contextual ones. §3.1.1 of the lexical grammar now
   states the tier and its rule.
