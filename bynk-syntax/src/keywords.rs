@@ -295,12 +295,49 @@ pub const CONTEXTUAL_KEYWORDS: &[KeywordInfo] = &[
 /// keyword reference renders them as a distinct tier so the page no longer
 /// claims, falsely, that every listed word is unusable as an identifier.
 ///
+/// **Which words belong here** (ADR: declaration-keywords-are-contextual): a
+/// word that only ever opens a unit or an item, or appears in a declaration
+/// header, is reserved-contextual. A word that can open or continue an
+/// expression or a statement (`if`, `let`, `match`, `is`, `expect`, …), a
+/// clause word that follows a type or an expression (`as`, `from`, `given`,
+/// `requires`, `ensures`), a built-in type or variant name, and a word held for
+/// future syntax (`record`, `protocol`) stays hard. Outside its own position a
+/// word here is an ordinary name in every binding position: a parameter, a
+/// `let`, lambda or pattern binding, a bare reference, a function or agent
+/// operation name, and a record field with its shorthand.
+///
 /// Single source of truth: the `expect_ident` exemption arm (via
 /// [`is_reserved_contextual`]) and the
 /// `is_reserved_keyword_covers_every_lexer_keyword` drift guard both defer to
 /// this list, so adding a word here is enough to make the parser admit it.
 pub const RESERVED_CONTEXTUAL: &[&str] = &[
-    "asset", "case", "const", "embed", "event", "messages", "on", "suite",
+    "actor",
+    "adapter",
+    "agent",
+    "asset",
+    "binding",
+    "capability",
+    "case",
+    "commons",
+    "const",
+    "consumes",
+    "context",
+    "cron",
+    "embed",
+    "event",
+    "exports",
+    "http",
+    "invariant",
+    "messages",
+    "on",
+    "property",
+    "provides",
+    "queue",
+    "service",
+    "suite",
+    "transition",
+    "transparent",
+    "uses",
 ];
 
 /// True when `word` is a [reserved contextual keyword](RESERVED_CONTEXTUAL) —

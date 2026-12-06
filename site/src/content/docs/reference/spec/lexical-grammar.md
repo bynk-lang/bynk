@@ -18,6 +18,18 @@ declarations, parameters, fields, and bindings. A source word that matches a
 [keyword](/reference/keywords/) is lexed as that keyword, not as an
 identifier.
 
+Some keywords are **reserved-contextual**: they lex as keywords, but the
+syntactic grammar reserves them only where they open a unit or an item, or in
+the declaration header they belong to. The declaration words (`actor`,
+`adapter`, `agent`, `binding`, `capability`, `commons`, `consumes`, `context`,
+`exports`, `provides`, `service`, `uses`, …) are in this tier. Everywhere else
+such a word is an ordinary identifier: a parameter, a `let`, lambda or pattern
+binding, a bare reference, a function or agent operation name, or a record
+field with its shorthand (`Route { service }`). A keyword that can open or
+continue an expression or a statement (`if`, `let`, `match`, `is`, `expect`,
+…) stays reserved everywhere. The [keyword reference](/reference/keywords/)
+lists each tier.
+
 Some words are **contextual keywords**: they always lex as identifiers, and
 the syntactic grammar gives them a keyword's meaning only in one position. For
 example, `private` is the visibility modifier only immediately before a

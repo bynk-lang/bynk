@@ -1883,10 +1883,15 @@ fn kind(a: Account) -> String {
   the same line as the `.`. A half-typed `a.` above a line that starts `let` is
   still an error at the `let`.
 - A parameter, a `let` or lambda binding and a bare reference still refuse a
-  reserved word, so the shorthand forms are refused too: `Account { type, .. }`
+  hard keyword, so the shorthand forms are refused too: `Account { type, .. }`
   as a pattern and `Account { type }` as a construction are
   `bynk.parse.keyword_field_shorthand`. The fix for a pattern is `type: type_`;
   for a construction, write `type: <value>`.
+- A keyword reserved only in its own position, such as `service`, `agent`,
+  `context` or `event`, is an ordinary name everywhere else, so it needs none of
+  this: `Route { service }` and `Route { service, .. }` are field shorthand like
+  any other. The [keyword reference](/reference/keywords/) lists which tier each
+  word is in.
 
 The emitted TypeScript keeps the field name: `a.type`, `{ type: "Organization" }`.
 
