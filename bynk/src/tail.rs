@@ -30,8 +30,48 @@ pub struct TailOptions {
     pub environment: String,
     /// Whether stdout is human text or one structured event per line.
     pub format: TailFormat,
+    /// #5050: which events are written, and whether with their free text.
+    pub shape: TailShape,
     /// Arguments after `--`, forwarded to `wrangler tail`.
     pub wrangler_args: Vec<String>,
+}
+
+/// #5050: `--events` and `--omit-text`.
+#[derive(Debug, Clone, Default)]
+pub struct TailShape {
+    /// The kinds to write; empty writes all. `tail_started` is always written.
+    pub events: Vec<TailEventKind>,
+    /// Write no free text.
+    pub omit_text: bool,
+}
+
+impl TailShape {
+    /// `--events` and `--omit-text` shape the JSON events, so they need `--format json`.
+    pub fn check(&self, format: TailFormat) -> Result<(), String> {
+        if format == TailFormat::Human && (!self.events.is_empty() || self.omit_text) {
+            return Err(
+                "`--events` and `--omit-text` shape the JSON events: add `--format json`".into(),
+            );
+        }
+        Ok(())
+    }
+}
+
+/// #5050: an event kind `--events` chooses between.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TailEventKind {
+    Log,
+    Exception,
+    Request,
+}
+
+/// A request's fault as `bynk tail` writes it: [`crate::trace::TraceFault`] whose `message` can be
+/// left out by `--omit-text` (the serialisation is the same when present).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct TailFault {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    message: Option<String>,
+    frames: Vec<String>,
 }
 
 /// `bynk tail --format` output.
@@ -75,7 +115,8 @@ pub enum TailEvent {
         route: Option<String>,
         status: Option<u16>,
         level: crate::logs::LogLevel,
-        text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
         /// #5045: when the line was logged, epoch milliseconds: the entry's own `timestamp`,
         /// else the message's `eventTimestamp`; `null` when Wrangler gave neither.
         at: Option<i64>,
@@ -93,7 +134,7 @@ pub enum TailEvent {
         duration_ms: f64,
         steps: Vec<crate::trace::TraceStep>,
         truncated: bool,
-        fault: Option<crate::trace::TraceFault>,
+        fault: Option<TailFault>,
         /// #5045: epoch milliseconds: the `timestamp` of the log line that carried the trace,
         /// else the message's `eventTimestamp`; `null` when Wrangler gave neither.
         at: Option<i64>,
@@ -107,12 +148,71 @@ pub enum TailEvent {
         route: Option<String>,
         status: Option<u16>,
         name: Option<String>,
-        message: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
         frames: Vec<String>,
         /// #5045: when it was thrown, epoch milliseconds: the exception's own `timestamp`, else
         /// the message's `eventTimestamp`; `null` when Wrangler gave neither.
         at: Option<i64>,
     },
+}
+
+/// A stack frame line (V8's `at …`), as opposed to a further line of the error's message: a stack
+/// repeats the whole multi-line message before its first frame, and `--omit-text` keeps no part of it.
+fn is_frame(line: &str) -> bool {
+    line.trim_start().starts_with("at ")
+}
+
+/// An error's name (`Error`, `TypeError`, `my.pkg.Error`), not free text.
+fn is_error_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '.'))
+}
+
+impl TailEvent {
+    /// #5050: this event as `opts` lets it be written: `None` when `--events` leaves its kind
+    /// out, else with `--omit-text`'s free text removed. `tail_started` is always written.
+    fn shaped(mut self, opts: &TailShape) -> Option<TailEvent> {
+        let kind = match &self {
+            TailEvent::Log { .. } => Some(TailEventKind::Log),
+            TailEvent::Exception { .. } => Some(TailEventKind::Exception),
+            TailEvent::Request { .. } => Some(TailEventKind::Request),
+            TailEvent::TailStarted { .. } => None,
+        };
+        if kind.is_some_and(|k| !opts.events.is_empty() && !opts.events.contains(&k)) {
+            return None;
+        }
+        if opts.omit_text {
+            match &mut self {
+                TailEvent::Log { text, .. } => *text = None,
+                TailEvent::Exception {
+                    name,
+                    message,
+                    frames,
+                    ..
+                } => {
+                    *message = None;
+                    // The name may have been cut from the text before its first `: `; keep it
+                    // only when it looks like an error name, never a sentence.
+                    if name.as_deref().is_some_and(|n| !is_error_name(n)) {
+                        *name = None;
+                    }
+                    frames.retain(|f| is_frame(f));
+                }
+                TailEvent::Request {
+                    fault: Some(fault), ..
+                } => {
+                    fault.message = None;
+                    fault.frames.retain(|f| is_frame(f));
+                }
+                _ => {}
+            }
+        }
+        Some(self)
+    }
 }
 
 /// A Wrangler timestamp (epoch milliseconds, a JSON number) as an integer.
@@ -513,7 +613,11 @@ fn parse_tail_json(
                 let fault = trace
                     .fault
                     .as_deref()
-                    .map(|stack| crate::trace::fault(stack, |l| rewriter.rewrite(worker, l)));
+                    .map(|stack| crate::trace::fault(stack, |l| rewriter.rewrite(worker, l)))
+                    .map(|f| TailFault {
+                        message: Some(f.message),
+                        frames: f.frames,
+                    });
                 events.push(TailEvent::Request {
                     context: worker.to_string(),
                     id: trace.id,
@@ -542,7 +646,7 @@ fn parse_tail_json(
                 route: route.clone(),
                 status,
                 level,
-                text,
+                text: Some(text),
                 at: epoch_ms(log.get("timestamp")).or(event_time),
             });
         }
@@ -586,7 +690,7 @@ fn parse_tail_json(
                 route: route.clone(),
                 status,
                 name,
-                message,
+                message: Some(message),
                 frames,
                 at: epoch_ms(exception.get("timestamp")).or(event_time),
             });
@@ -674,13 +778,14 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
     }
     let mut pumps = Vec::new();
     if let Some(out) = child.stdout.take() {
-        let (rw, cl, w, ctx, format, routes) = (
+        let (rw, cl, w, ctx, format, routes, shape) = (
             rewriter.clone(),
             classifier.clone(),
             worker.clone(),
             context.clone(),
             opts.format,
             routes.clone(),
+            opts.shape.clone(),
         );
         pumps.push(std::thread::spawn(move || {
             use std::io::Write;
@@ -697,7 +802,10 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
                     for item in stream.push(&chunk[..read]) {
                         match item {
                             Ok(raw) => {
-                                for event in parse_tail_json(&raw, &w, &ctx, &rw, &routes) {
+                                for event in parse_tail_json(&raw, &w, &ctx, &rw, &routes)
+                                    .into_iter()
+                                    .filter_map(|event| event.shaped(&shape))
+                                {
                                     let mut out = std::io::stdout().lock();
                                     let _ = writeln!(out, "{}", tail_event_line(&event));
                                     let _ = out.flush();
@@ -997,6 +1105,136 @@ mod tests {
             [
                 r#"{"event":"request","context":"shop-orders","id":"5d5e","parent":null,"route":"POST /orders/:id","status":500,"duration_ms":12.5,"steps":[{"kind":"call","target":"shop.payment.authorise","span":{"file":"src/shop/orders.bynk","line":23,"col":14},"start_ms":1.0,"ms":3.1,"outcome":"fault","request":"9a41"}],"truncated":false,"fault":{"message":"Error: boom","frames":["at http_POST (/p/src/a.bynk:10:1)"]},"at":1788000005001}"#
             ]
+        );
+    }
+
+    /// #5050: the flags are refused under `--format human`, which they do not apply to.
+    #[test]
+    fn shaping_flags_need_json_format() {
+        let on = TailShape {
+            omit_text: true,
+            ..TailShape::default()
+        };
+        assert!(on.check(TailFormat::Json).is_ok());
+        assert!(
+            on.check(TailFormat::Human)
+                .unwrap_err()
+                .contains("--format json")
+        );
+        let some = TailShape {
+            events: vec![TailEventKind::Log],
+            ..TailShape::default()
+        };
+        assert!(some.check(TailFormat::Human).is_err());
+        assert!(TailShape::default().check(TailFormat::Human).is_ok());
+    }
+
+    /// #5050: a multi-line error message (a stack repeats all of it before its first frame) and an
+    /// exception with no `name` leave no free text behind under `--omit-text`.
+    #[test]
+    fn omit_text_leaks_nothing_from_a_multiline_message_or_a_missing_name() {
+        let dir = scratch("omit-multiline");
+        let rewriter = Rewriter::new(&dir);
+        let opts = TailShape {
+            omit_text: true,
+            ..TailShape::default()
+        };
+        let raw: serde_json::Value = serde_json::from_str(
+            r#"{"eventTimestamp":1,"logs":[{"message":["__bynk_trace:{\"context\":\"shop.orders\",\"id\":\"r\",\"parent\":null,\"route\":\"GET /\",\"status\":500,\"duration_ms\":1,\"steps\":[],\"truncated\":false,\"fault\":\"Error: bad input:\\nSECRET-BODY-2\\n    at f (index.js:1:2)\"}"]}],
+               "exceptions":[
+                 {"stack":"Error: bad input:\nSECRET-BODY-1\n    at f (index.js:1:2)"},
+                 {"stack":"the card 4111 was declined: SECRET-NAME\n    at g (index.js:3:4)"}]}"#,
+        )
+        .unwrap();
+        let written: Vec<String> =
+            parse_tail_json(&raw, "shop-orders", "shop.orders", &rewriter, &shapes())
+                .into_iter()
+                .filter_map(|e| e.shaped(&opts))
+                .map(|e| tail_event_line(&e))
+                .collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        let text = written.join("\n");
+        assert_eq!(written.len(), 3, "{text}");
+        for secret in ["SECRET", "bad input", "4111", "declined"] {
+            assert!(!text.contains(secret), "`{secret}` leaked: {text}");
+        }
+        // A real error name and the frames survive; the sentence-shaped "name" does not.
+        assert!(
+            text.contains(r#""name":"Error""#) && text.contains("at f (index.js:1:2)"),
+            "{text}"
+        );
+        assert!(written[2].contains(r#""name":null"#), "{}", written[2]);
+        // Without the flag the same input is written whole (the leak is only closed under it).
+        let plain: Vec<String> = parse_tail_json(
+            &raw,
+            "shop-orders",
+            "shop.orders",
+            &Rewriter::new(&scratch("omit-plain")),
+            &shapes(),
+        )
+        .iter()
+        .map(tail_event_line)
+        .collect();
+        assert!(plain.join("\n").contains("SECRET-BODY-1"));
+    }
+
+    fn shaped_lines(opts: &TailShape, context: &str, name: &str) -> Vec<String> {
+        let dir = scratch(name);
+        let lines = fixture_events(&dir, context)
+            .into_iter()
+            .flatten()
+            .filter_map(|event| event.shaped(opts))
+            .map(|event| tail_event_line(&event))
+            .collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        lines
+    }
+
+    /// #5050: `--events` writes only the kinds named; no `--events` writes all of them.
+    #[test]
+    fn events_selects_the_kinds_written() {
+        let all = shaped_lines(&TailShape::default(), "shop.orders", "shaped-all");
+        let kind = |lines: &[String], k: &str| {
+            lines
+                .iter()
+                .filter(|l| l.starts_with(&format!(r#"{{"event":"{k}""#)))
+                .count()
+        };
+        assert!(kind(&all, "log") > 0 && kind(&all, "exception") > 0 && kind(&all, "request") > 0);
+        let opts = TailShape {
+            events: vec![TailEventKind::Exception, TailEventKind::Request],
+            ..TailShape::default()
+        };
+        let some = shaped_lines(&opts, "shop.orders", "shaped-some");
+        assert_eq!(kind(&some, "log"), 0, "{some:?}");
+        assert_eq!(kind(&some, "exception"), kind(&all, "exception"));
+        assert_eq!(kind(&some, "request"), kind(&all, "request"));
+    }
+
+    /// #5050: `--omit-text` drops a log's `text`, an exception's `message` and a request fault's
+    /// `message`, and keeps everything else.
+    #[test]
+    fn omit_text_drops_free_text_and_keeps_the_rest() {
+        let opts = TailShape {
+            omit_text: true,
+            ..TailShape::default()
+        };
+        let lines = shaped_lines(&opts, "shop.orders", "shaped-omit");
+        let text = lines.join("\n");
+        for secret in ["saved", "failed", "boom", "slow", "drained"] {
+            assert!(!text.contains(secret), "`{secret}` leaked: {text}");
+        }
+        assert!(
+            !text.contains(r#""text""#) && !text.contains(r#""message""#),
+            "{text}"
+        );
+        assert!(
+            lines.contains(&r#"{"event":"exception","worker":"shop-orders","context":"shop.orders","outcome":"exception","method":"POST","route":"/orders/:id","status":500,"name":"Error","frames":["at http_POST (/p/src/a.bynk:10:1)","at index.js:9:9"],"at":1788000000003}"#.to_string()),
+            "{lines:#?}"
+        );
+        assert!(
+            text.contains(r#""fault":{"frames":["at http_POST (/p/src/a.bynk:10:1)"]"#),
+            "{text}"
         );
     }
 

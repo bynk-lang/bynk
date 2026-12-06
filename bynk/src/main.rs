@@ -112,8 +112,18 @@ fn run() -> ExitCode {
             format,
             context,
             env,
+            events,
+            omit_text,
             wrangler_args,
-        } => run_tail_command(path, lock, format, context, env, wrangler_args),
+        } => run_tail_command(
+            path,
+            lock,
+            format,
+            context,
+            env,
+            (events, omit_text),
+            wrangler_args,
+        ),
         command @ Command::Deploy { .. } => run_deploy_command(command),
         Command::New { path, name } => new::run(&NewOptions { path, name }),
         Command::Check {
@@ -1115,11 +1125,10 @@ fn run_tail_command(
     format: bynk::cli::TailFormatArg,
     context: Option<String>,
     env: String,
+    shape: (Vec<bynk::cli::TailEventArg>, bool),
     wrangler_args: Vec<String>,
 ) -> ExitCode {
-    if !prepare(&path, lock.options()) {
-        return ExitCode::FAILURE;
-    }
+    let (events, omit_text) = shape;
     let opts = bynk::tail::TailOptions {
         context,
         environment: env,
@@ -1127,8 +1136,26 @@ fn run_tail_command(
             bynk::cli::TailFormatArg::Human => bynk::tail::TailFormat::Human,
             bynk::cli::TailFormatArg::Json => bynk::tail::TailFormat::Json,
         },
+        shape: bynk::tail::TailShape {
+            events: events
+                .into_iter()
+                .map(|kind| match kind {
+                    bynk::cli::TailEventArg::Log => bynk::tail::TailEventKind::Log,
+                    bynk::cli::TailEventArg::Exception => bynk::tail::TailEventKind::Exception,
+                    bynk::cli::TailEventArg::Request => bynk::tail::TailEventKind::Request,
+                })
+                .collect(),
+            omit_text,
+        },
         wrangler_args,
     };
+    if let Err(why) = opts.shape.check(opts.format) {
+        emsg!("bynk: error: {why}");
+        return ExitCode::FAILURE;
+    }
+    if !prepare(&path, lock.options()) {
+        return ExitCode::FAILURE;
+    }
     run_tail(path, opts)
 }
 
