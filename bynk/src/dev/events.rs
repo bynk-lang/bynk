@@ -39,8 +39,15 @@ pub enum DevEvent {
     /// values. A cross-context call is its own step here; the callee's own
     /// request is a separate event.
     Request {
-        /// The worker dir that served it, as in [`ServedContext::name`].
+        /// The worker dir that served it, as in [`ServedContext::name`]. Kept as it is for
+        /// existing readers; read `worker` and `member_context` instead.
         context: String,
+        /// #5051: the worker dir that served it, as `log` and `exception` events of `bynk tail`
+        /// name it (the same value as `context`).
+        worker: String,
+        /// #5051: the dotted context of the member that served it (`shop.orders`): for a Worker
+        /// group, which member, which the directory name cannot say.
+        member_context: String,
         /// This request's id.
         id: String,
         /// The id of the request that made this one, when it is a cross-context
@@ -336,6 +343,8 @@ mod tests {
     fn a_request_event_is_a_tagged_line() {
         let event = DevEvent::Request {
             context: "shop-orders".into(),
+            worker: "shop-orders".into(),
+            member_context: "shop.orders".into(),
             id: "r1".into(),
             parent: Some("p0".into()),
             route: "POST /orders".into(),
@@ -359,7 +368,7 @@ mod tests {
         };
         assert_eq!(
             event_line(&event),
-            r#"{"event":"request","context":"shop-orders","id":"r1","parent":"p0","route":"POST /orders","status":201,"duration_ms":12.5,"steps":[{"kind":"call","target":"shop.payment.authorise","span":{"file":"src/shop/orders.bynk","line":23,"col":14},"start_ms":1.5,"ms":3.5,"outcome":"ok","request":"c1"}],"truncated":false,"fault":null}"#
+            r#"{"event":"request","context":"shop-orders","worker":"shop-orders","member_context":"shop.orders","id":"r1","parent":"p0","route":"POST /orders","status":201,"duration_ms":12.5,"steps":[{"kind":"call","target":"shop.payment.authorise","span":{"file":"src/shop/orders.bynk","line":23,"col":14},"start_ms":1.5,"ms":3.5,"outcome":"ok","request":"c1"}],"truncated":false,"fault":null}"#
         );
     }
 

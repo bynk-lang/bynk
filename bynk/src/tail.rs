@@ -127,7 +127,15 @@ pub enum TailEvent {
     /// `route` is `<METHOD> <declared pattern>` (never the raw path) and the fault's frames are
     /// mapped to `.bynk` locations.
     Request {
+        /// The Worker's directory name. Kept as it is for existing readers; read `worker` and
+        /// `member_context` instead (#5051).
         context: String,
+        /// #5051: the Worker's directory name (the same value as `context`), as `log` and
+        /// `exception` events name it.
+        worker: String,
+        /// #5051: the dotted context of the member that served the request, from the trace line
+        /// (so a Worker group says which member), else the context the run resolved.
+        member_context: String,
         id: String,
         parent: Option<String>,
         route: String,
@@ -655,6 +663,10 @@ fn parse_tail_json(
                     });
                 events.push(TailEvent::Request {
                     context: worker.to_string(),
+                    worker: worker.to_string(),
+                    member_context: trace
+                        .context
+                        .unwrap_or_else(|| fallback_context.to_string()),
                     id: trace.id,
                     parent: trace.parent,
                     route: trace_route(&trace.route, routes),
@@ -1145,7 +1157,7 @@ mod tests {
         assert_eq!(
             lines(5),
             [
-                r#"{"event":"request","context":"shop-orders","id":"5d5e","parent":null,"route":"POST /orders/:id","status":500,"duration_ms":12.5,"steps":[{"kind":"call","target":"shop.payment.authorise","span":{"file":"src/shop/orders.bynk","line":23,"col":14},"start_ms":1.0,"ms":3.1,"outcome":"fault","request":"9a41"}],"truncated":false,"fault":{"message":"Error: boom","frames":["at http_POST (/p/src/a.bynk:10:1)"]},"at":1788000005001}"#
+                r#"{"event":"request","context":"shop-orders","worker":"shop-orders","member_context":"shop.orders","id":"5d5e","parent":null,"route":"POST /orders/:id","status":500,"duration_ms":12.5,"steps":[{"kind":"call","target":"shop.payment.authorise","span":{"file":"src/shop/orders.bynk","line":23,"col":14},"start_ms":1.0,"ms":3.1,"outcome":"fault","request":"9a41"}],"truncated":false,"fault":{"message":"Error: boom","frames":["at http_POST (/p/src/a.bynk:10:1)"]},"at":1788000005001}"#
             ]
         );
     }
@@ -1402,6 +1414,36 @@ mod tests {
         assert!(
             line.contains(r#""route":"POST /_bynk/call/payment""#),
             "{line}"
+        );
+    }
+
+    /// #5051: a `request` names its Worker and the dotted context the trace line names, so a Worker
+    /// group says which member served it; `context` stays the directory name. A trace from an
+    /// older runtime, with no `context`, takes the context the run resolved.
+    #[test]
+    fn a_request_names_its_worker_and_the_member_that_served_it() {
+        let dir = scratch("request-member");
+        let events = fixture_events(&dir, "shop.orders");
+        // Fixture line 6 is the payment member's trace, tailed through the `shop-orders` Worker.
+        let joined = tail_event_line(&events[6][0]);
+        assert!(
+            joined.starts_with(
+                r#"{"event":"request","context":"shop-orders","worker":"shop-orders","member_context":"shop.payment","#
+            ),
+            "{joined}"
+        );
+        let rewriter = Rewriter::new(&dir);
+        let raw: serde_json::Value = serde_json::from_str(
+            r#"{"logs":[{"message":["__bynk_trace:{\"id\":\"o\",\"parent\":null,\"route\":\"GET /\",\"status\":200,\"duration_ms\":1,\"steps\":[],\"truncated\":false,\"fault\":null}"]}]}"#,
+        )
+        .unwrap();
+        let old = tail_event_line(
+            &parse_tail_json(&raw, "shop-orders", "shop.orders", &rewriter, &shapes())[0],
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            old.contains(r#""worker":"shop-orders","member_context":"shop.orders""#),
+            "{old}"
         );
     }
 

@@ -157,6 +157,8 @@ fn request_event(worker: &str, rewriter: &crate::logs::Rewriter, line: &str) -> 
         .map(|stack| crate::trace::fault(stack, |l| rewriter.rewrite(worker, l)));
     Some(DevEvent::Request {
         context: worker.to_string(),
+        worker: worker.to_string(),
+        member_context: t.context.unwrap_or_else(|| worker.replace('-', ".")),
         id: t.id,
         parent: t.parent,
         route: t.route,
@@ -484,6 +486,33 @@ mod tests {
             panic!("not a request event");
         };
         assert_eq!((context.as_str(), id.as_str(), status), ("shop", "r1", 500));
+        // #5051: with no `context` on the trace line, the member is the worker dir, dotted.
+        let DevEvent::Request {
+            worker,
+            member_context,
+            ..
+        } = request_event("shop-orders", &rewriter, &line).unwrap()
+        else {
+            panic!("not a request event");
+        };
+        assert_eq!(
+            (worker.as_str(), member_context.as_str()),
+            ("shop-orders", "shop.orders")
+        );
+        let named = line.replacen(
+            "__bynk_trace:{",
+            r#"__bynk_trace:{"context":"shop.billing","#,
+            1,
+        );
+        let DevEvent::Request { member_context, .. } =
+            request_event("shop-orders", &rewriter, &named).unwrap()
+        else {
+            panic!("not a request event");
+        };
+        assert_eq!(
+            member_context, "shop.billing",
+            "the trace line's own context wins"
+        );
         assert_eq!(parent.as_deref(), Some("p0"));
         let fault = fault.expect("the fault is carried");
         assert_eq!(fault.message, "Error: boom");

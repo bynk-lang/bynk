@@ -409,12 +409,14 @@ event for each request a worker serves, so an editor can show what a request
 did. Draw it over the handler's sequence diagram with the `span` of each step.
 
 ```json
-{"event":"request","context":"shop-orders","id":"5d5e…","parent":null,"route":"POST /orders","status":201,"duration_ms":12.4,"steps":[{"kind":"call","target":"shop.payment.authorise","span":{"file":"src/shop/orders.bynk","line":23,"col":14},"start_ms":1.0,"ms":3.1,"outcome":"ok","request":"9a41…"},{"kind":"agent","target":"Ledger.tally","span":{"file":"src/shop/orders.bynk","line":27,"col":22},"start_ms":1.2,"ms":1.2,"outcome":"ok"}],"truncated":false,"fault":null}
+{"event":"request","context":"shop-orders","worker":"shop-orders","member_context":"shop.orders","id":"5d5e…","parent":null,"route":"POST /orders","status":201,"duration_ms":12.4,"steps":[{"kind":"call","target":"shop.payment.authorise","span":{"file":"src/shop/orders.bynk","line":23,"col":14},"start_ms":1.0,"ms":3.1,"outcome":"ok","request":"9a41…"},{"kind":"agent","target":"Ledger.tally","span":{"file":"src/shop/orders.bynk","line":27,"col":22},"start_ms":1.2,"ms":1.2,"outcome":"ok"}],"truncated":false,"fault":null}
 ```
 
 | Field | Meaning |
 |---|---|
-| `context` | The worker directory that served the request, as in `serving`. |
+| `context` | The worker directory that served the request, as in `serving`. Kept as it is; new readers should use `worker` and `member_context`. |
+| `worker` | The worker directory that served the request (the same value as `context`), as `bynk tail`'s `log` and `exception` events name it. |
+| `member_context` | The dotted context of the member that served the request (`shop.orders`), taken from the trace line the Worker printed. For a Worker group it says which member, which the directory name cannot. A trace from an older runtime has none: it is then the worker directory with `-` as `.`. |
 | `id` | This request's id. |
 | `parent` | `null` for a request from outside. For a cross-context call from another worker, the `id` of the calling request: the caller's `call` step carries this request's `id` as its `request`, so a client can join the two events into one call tree. |
 | `route` | `<METHOD> <path>`, the path as requested. |
@@ -496,8 +498,12 @@ any other path draws like any other, and a `parent` or id header on it is ignore
 `request` event, in exactly the shape `bynk dev --trace-events` writes, with these
 differences for a deployed Worker:
 
-- `context` is the Worker's directory name, as in `dev`; the other events of
-  `tail` name the worker and the context separately.
+- `context` is the Worker's directory name, as in `dev`, and stays so: the other
+  events of `tail` name the worker and the context separately. Read `worker` (the
+  directory) and `member_context` (the dotted context the trace line names, so a
+  Worker group says which member served the request; absent from the line, the context
+  the run resolved) instead. A later breaking release may make `context` the dotted
+  name, as it is on `log` and `exception`.
 - `route` is `<METHOD> <declared route>` (`POST /orders/:id`), never the raw
   path, so an id in a path is not reported; a path no `from http` route declares
   is `(unmatched)`, and a call from another Worker is `POST /_bynk/call/<service>`,
