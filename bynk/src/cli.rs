@@ -267,10 +267,14 @@ pub enum Command {
         /// Human-readable text or one structured JSON event per line.
         #[arg(long, value_enum, default_value_t = TailFormatArg::Human)]
         format: TailFormatArg,
-        /// Which context's Worker to tail. Optional when the project has one
-        /// context. Accepts the dotted name or its dasherised worker-dir form.
-        #[arg(long = "context", value_name = "NAME")]
-        context: Option<String>,
+        /// Which context's Worker to tail; a comma-separated list tails several in one
+        /// run (`--format json` only). Optional when the project has one context.
+        /// Accepts the dotted name or its dasherised worker-dir form.
+        #[arg(long = "context", value_name = "NAME", value_delimiter = ',')]
+        context: Vec<String>,
+        /// Tail every context's Worker in one run (`--format json` only).
+        #[arg(long, conflicts_with = "context")]
+        all: bool,
         /// Which `bynk deploy --env` environment's Worker to tail.
         #[arg(long, default_value = "default", value_name = "NAME")]
         env: String,
