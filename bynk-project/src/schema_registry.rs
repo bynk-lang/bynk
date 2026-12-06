@@ -37,6 +37,9 @@ pub fn lock_version() -> u32 {
     2
 }
 
+/// The registry's file name, at the project root.
+pub const SCHEMA_LOCK_FILE: &str = "bynk.schema.lock";
+
 /// #3956: the lock version a document carries once it records `[orders]`. A
 /// lock with no ordered type stays at [`lock_version`], byte for byte, so only a
 /// project that has a `derives Ord` type changes; an older toolchain refuses the
@@ -452,7 +455,7 @@ pub fn parse(existing: Option<&str>, project_root: &Path) -> Result<SchemaRegist
     let Some(text) = existing else {
         return Ok(SchemaRegistry::new());
     };
-    let path = project_root.join("bynk.schema.lock");
+    let path = project_root.join(SCHEMA_LOCK_FILE);
     if text.trim().is_empty() {
         return Err(format!(
             "schema registry `{}` is empty or truncated (corrupt); refusing \

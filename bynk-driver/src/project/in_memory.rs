@@ -312,32 +312,7 @@ pub fn analyse_in_memory_project(
         .iter()
         .map(|(path, text)| (slash_key(path), text.clone()))
         .collect();
-    let (include, exclude, ignored_paths) = in_memory_project_paths(files);
-
-    // One tree per distinct include, with its prefix (`.` is the empty one —
-    // see `Roots::trees`). Built here rather than through `Roots` so a `.`
-    // root stays the empty path, which every relative key starts with.
-    let mut trees: Vec<(PathBuf, PathBuf)> = Vec::new();
-    for root in include {
-        if !trees.iter().any(|(r, _)| *r == root) {
-            trees.push((root.clone(), root));
-        }
-    }
-    let mut excludes: Vec<PathBuf> = exclude;
-    excludes.extend(["out", "node_modules"].map(PathBuf::from));
-
-    let mut buckets: Vec<Vec<PathBuf>> = vec![Vec::new(); trees.len()];
-    let mut keys: Vec<&PathBuf> = files
-        .keys()
-        .filter(|p| p.extension().is_some_and(|e| e == "bynk"))
-        .filter(|p| !excludes.iter().any(|ex| p.starts_with(ex)))
-        .collect();
-    keys.sort();
-    for p in keys {
-        if let Some(idx) = trees.iter().position(|(root, _)| p.starts_with(root)) {
-            buckets[idx].push(p.clone());
-        }
-    }
+    let (trees, buckets, ignored_paths) = in_memory_trees(files);
 
     let run = run_checks(
         &trees,
@@ -409,6 +384,72 @@ pub fn analyse_in_memory_project(
             ignored_paths,
         },
     }
+}
+
+/// The trees of an in-memory project and each one's `.bynk` files (keys already `/`-separated),
+/// with the `[paths]` entries ignored on the way.
+///
+/// One tree per distinct include, with its prefix (`.` is the empty one — see `Roots::trees`).
+/// Built here rather than through `Roots` so a `.` root stays the empty path, which every
+/// relative key starts with.
+fn in_memory_trees(
+    files: &HashMap<PathBuf, String>,
+) -> (Vec<(PathBuf, PathBuf)>, Vec<Vec<PathBuf>>, IgnoredPaths) {
+    let (include, exclude, ignored_paths) = in_memory_project_paths(files);
+    let mut trees: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for root in include {
+        if !trees.iter().any(|(r, _)| *r == root) {
+            trees.push((root.clone(), root));
+        }
+    }
+    let mut excludes: Vec<PathBuf> = exclude;
+    excludes.extend(["out", "node_modules"].map(PathBuf::from));
+
+    let mut buckets: Vec<Vec<PathBuf>> = vec![Vec::new(); trees.len()];
+    let mut keys: Vec<&PathBuf> = files
+        .keys()
+        .filter(|p| p.extension().is_some_and(|e| e == "bynk"))
+        .filter(|p| !excludes.iter().any(|ex| p.starts_with(ex)))
+        .collect();
+    keys.sort();
+    for p in keys {
+        if let Some(idx) = trees.iter().position(|(root, _)| p.starts_with(root)) {
+            buckets[idx].push(p.clone());
+        }
+    }
+    (trees, buckets, ignored_paths)
+}
+
+/// The editor's whole-project analysis — the one `bynk-lsp` runs, with its tables (the binding
+/// index, boundary and type information) — over a project held in memory (#5088): `files` is
+/// laid out as for [`analyse_in_memory_project`], plus `bynk.schema.lock` when the project has one.
+/// A path dependency is not read (see [`bynk_check::analysis::analyse_project_in_memory`]). For the web extension's wasm module, whose
+/// answers must match the language server's.
+pub fn analyse_in_memory_project_tables(
+    files: &HashMap<PathBuf, String>,
+) -> bynk_check::analysis::ProjectAnalysis {
+    let files: HashMap<PathBuf, String> = files
+        .iter()
+        .map(|(path, text)| (slash_key(path), text.clone()))
+        .collect();
+    let (trees, buckets, _ignored) = in_memory_trees(&files);
+    let roots = bynk_project::Roots::Split {
+        project_root: PathBuf::new(),
+        paths: bynk_project::ProjectPaths {
+            include: trees.into_iter().map(|(root, _)| root).collect(),
+            exclude: Vec::new(),
+        },
+    };
+    // The lock is a plain file, so the map can carry it: present, the analysis reconciles against
+    // it as the language server's does (and `contract_diff` knows what is locked); absent, it is
+    // not consulted.
+    let schema_lock = match files.get(Path::new(bynk_project::schema_registry::SCHEMA_LOCK_FILE)) {
+        Some(text) => SchemaLock::On {
+            existing: Some(text.clone()),
+        },
+        None => SchemaLock::Off,
+    };
+    bynk_check::analysis::analyse_project_in_memory(&roots, &files, buckets, &schema_lock)
 }
 
 /// A path as an in-memory project key: its components joined with `/`.

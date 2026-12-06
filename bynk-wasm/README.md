@@ -44,6 +44,24 @@ for live on-type checking; `bynk_hover` returns the inferred type at an offset;
 returns the source in house style (`{ok, formatted}` / `{ok:false, error}`). Every entry
 compiles for the `browser` platform.
 
+The whole-project forms read a project given as one `{ "<path>": "<text>" }` JSON
+object (`bynk.toml` and every `.bynk` file): `bynk_analyze_project`,
+`bynk_hover_project` and `bynk_complete_project`, and
+`bynk_type_model_project(files_json, platform?)`, which returns the project's
+declared-type graph as JSON in the shape the language server's `bynk/typeModel`
+request answers with (`{ types, units, unitKinds, omitted? }`). The two share one
+builder (`bynk_ide::type_model_wire`), so the shape is one; the only difference is
+each `uri`, which here is the file's key in `files_json`. The model does not depend
+on the platform, so `platform` is accepted and ignored. It is `null` if the
+analysis itself fails.
+
+Two things in `files_json` shape the answer beyond the sources. A `bynk.schema.lock`
+key, when the project has one, is read as the language server reads the file, so
+`locked` and `lockedBy` appear as they do on the desktop; without it nothing is
+locked. And no path dependency is read: a project whose `[dependencies]` name a
+local package only sees the units in `files_json`, so a unit that `uses` the
+package does not resolve and its types are missing from the model.
+
 ### Entry handler signatures
 
 `bynk_compile` also reports each `service`'s `on call(…)` handler as `entries`

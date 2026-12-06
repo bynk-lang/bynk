@@ -31,7 +31,7 @@ use bynk_check::firstparty::Platform;
 use bynk_check::locals::{LocalBinding, locals_at};
 use bynk_driver::project::{
     AttributedError, BuildTarget, InMemoryAnalysis, analyse_in_memory, analyse_in_memory_project,
-    analyse_in_memory_with_types, compile_in_memory, slash_key,
+    analyse_in_memory_project_tables, analyse_in_memory_with_types, compile_in_memory, slash_key,
 };
 use bynk_ide::completion;
 use bynk_model::entry::{EntryHandler, EntryShape};
@@ -815,6 +815,33 @@ fn project_file_types(
     }
 }
 
+/// The project's declared-type graph (#5088), as the language server's `bynk/typeModel` returns it
+/// (the same shape, from the same builder). Each `uri` is the file's key in `files`.
+///
+/// The model is read off the same whole-project analysis the language server runs, which does not
+/// vary with the platform, so a platform is not taken here.
+pub fn type_model_project(
+    files: &HashMap<PathBuf, String>,
+) -> Option<bynk_ide::type_model_wire::WireTypeModel> {
+    catch_panic(|| {
+        let analysis = analyse_in_memory_project_tables(files);
+        let snapshots: HashMap<PathBuf, String> = analysis.snapshots.into_iter().collect();
+        let model = bynk_ide::types::type_model(
+            &analysis.unit_sources,
+            &snapshots,
+            &analysis.type_info,
+            &analysis.boundary_info,
+            &analysis.contract_diff,
+        );
+        let uri_of = |file: &std::path::Path| Some(slash_key(file).to_string_lossy().into_owned());
+        bynk_ide::type_model_wire::to_wire(
+            &model,
+            &bynk_ide::type_model_wire::WireContext::new(&snapshots, &uri_of),
+        )
+    })
+    .ok()
+}
+
 /// Hover at a byte `offset` into the project file at `path`, typed in the
 /// context of the whole project.
 pub fn hover_project(
@@ -982,6 +1009,19 @@ pub fn bynk_hover_project(
         platform_named(platform.as_deref()),
     );
     serde_json::to_string(&result).unwrap_or_else(|_| "{\"ty\":null}".to_string())
+}
+
+/// The wasm entry point for the project's declared-type graph (#5088): the `bynk/typeModel`
+/// response as JSON (`{ types, units, unitKinds, omitted? }`), each `uri` the file's key in
+/// `files_json`. `null` when the analysis itself failed. `platform` is accepted so the call reads
+/// like its siblings; the model does not depend on it.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen]
+pub fn bynk_type_model_project(files_json: &str, platform: Option<String>) -> String {
+    install_panic_hook();
+    let _ = platform;
+    serde_json::to_string(&type_model_project(&project_files(files_json)))
+        .unwrap_or_else(|_| "null".to_string())
 }
 
 /// The wasm entry point for project completion (#2102 slice 2): candidates at a
@@ -1580,6 +1620,29 @@ mod tests {
             (PathBuf::from("src/app/text.bynk"), TEXT.to_string()),
             (PathBuf::from("src/app/web.bynk"), web.to_string()),
         ])
+    }
+
+    #[test]
+    fn a_project_type_model_keys_each_uri_by_file() {
+        let files = HashMap::from([(
+            PathBuf::from("src/shop/catalog.bynk"),
+            "commons shop.catalog\n\ntype Line = { sku: String }\n".to_string(),
+        )]);
+        let model = type_model_project(&files).expect("a model");
+        assert_eq!(model.units, vec!["shop.catalog".to_string()]);
+        let line = model
+            .types
+            .iter()
+            .find(|t| t.name == "Line")
+            .expect("the declared type");
+        assert_eq!(line.loc.uri, "src/shop/catalog.bynk");
+        assert_eq!(line.extent.uri, "src/shop/catalog.bynk");
+    }
+
+    #[test]
+    fn an_empty_project_has_an_empty_type_model() {
+        let model = type_model_project(&HashMap::new()).expect("a model");
+        assert!(model.types.is_empty());
     }
 
     fn categories(r: &ProjectAnalyzeResult) -> Vec<(Option<String>, String)> {

@@ -320,6 +320,7 @@ dependencies = [
  "bynk-model",
  "bynk-project",
  "bynk-syntax",
+ "serde",
  "serde_json",
  "url",
 ]
@@ -336,6 +337,7 @@ dependencies = [
  "bynk-syntax",
  "bynk-testkit",
  "bynk-ts",
+ "bynk-wasm",
  "futures",
  "regress",
  "schemars",

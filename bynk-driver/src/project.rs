@@ -83,8 +83,8 @@ pub use entry::{
 pub use env_report::env_const_report;
 pub use in_memory::{
     InMemoryAnalysis, InMemoryProjectAnalysis, analyse_in_memory, analyse_in_memory_project,
-    analyse_in_memory_with_types, compile_files_in_memory, compile_files_in_memory_locked,
-    compile_files_in_memory_remote, compile_in_memory, slash_key,
+    analyse_in_memory_project_tables, analyse_in_memory_with_types, compile_files_in_memory,
+    compile_files_in_memory_locked, compile_files_in_memory_remote, compile_in_memory, slash_key,
 };
 pub use options::{CompileOptions, ProgressEvent, ProgressSink};
 

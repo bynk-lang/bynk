@@ -85,6 +85,7 @@ pub mod length_bound;
 pub mod locals_nav;
 pub mod packages;
 mod plain_shape;
+pub mod type_model_wire;
 pub mod types;
 pub use bynk_project::schema_registry::AnalyticsEntry;
 pub mod queue_batch;
