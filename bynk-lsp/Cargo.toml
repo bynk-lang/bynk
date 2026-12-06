@@ -96,6 +96,8 @@ bynk-testkit.workspace = true
 # #2642: `fix_all.rs` pins that `bynk check --fix`'s first pass takes the edits
 # `source.fixAll.bynk` would.
 bynk-driver.workspace = true
+# #5088: the wasm export of the type model must answer as `bynk/typeModel` does.
+bynk-wasm = { path = "../bynk-wasm" }
 # #2096: `project.rs`'s test holds the `[lsp]` reader to the `bynk.toml`
 # JSON Schema's description of it, which `bynk-project` holds.
 schemars.workspace = true

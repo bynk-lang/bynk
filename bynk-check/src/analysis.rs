@@ -609,7 +609,23 @@ pub fn analyse_project_with_policy(
     policy: crate::stability::StabilityPolicy,
     schema_lock: &SchemaLock,
 ) -> ProjectAnalysis {
-    analyse_project_inner(roots, overlay, policy, schema_lock, None)
+    analyse_project_inner(roots, overlay, policy, schema_lock, None, None)
+}
+
+/// [`analyse_project`] over a project held entirely in memory (#5088): `overlay`
+/// holds every file, `discovered` lists each tree's `.bynk` files (one list per
+/// [`Roots::trees`] entry, in order) in place of the disk walk, and no path
+/// dependency is read, since a project in memory has none. For the wasm module,
+/// which has no filesystem.
+pub fn analyse_project_in_memory(
+    roots: &Roots,
+    overlay: &HashMap<PathBuf, String>,
+    discovered: Vec<Vec<PathBuf>>,
+    schema_lock: &SchemaLock,
+) -> ProjectAnalysis {
+    let policy =
+        crate::stability::StabilityPolicy::for_project(Some(roots.project_root()), overlay);
+    analyse_project_inner(roots, overlay, policy, schema_lock, None, Some(discovered))
 }
 
 /// [`analyse_project`] reusing `memo` (#3243 S2.3b): the language server's entry
@@ -623,7 +639,8 @@ pub(crate) fn analyse_project_cached(
     let policy =
         crate::stability::StabilityPolicy::for_project(Some(roots.project_root()), overlay);
     memo.begin_round();
-    let analysis = analyse_project_inner(roots, overlay, policy, schema_lock, Some(&mut *memo));
+    let analysis =
+        analyse_project_inner(roots, overlay, policy, schema_lock, Some(&mut *memo), None);
     memo.end_round();
     analysis
 }
@@ -1129,19 +1146,33 @@ fn retain_unit_callees(
     crate::testkit::note_callees(name, checked.iter().flat_map(|t| &t.callees));
 }
 
+/// Each tree's `.bynk` files: the caller's list for a project held in memory, else the disk walk.
+fn given_or_discovered(
+    given: Option<Vec<Vec<PathBuf>>>,
+    trees: &[(PathBuf, PathBuf)],
+    excludes: &[PathBuf],
+    errors: &mut ErrorSink,
+) -> Result<Vec<Vec<PathBuf>>, ()> {
+    match given {
+        Some(files) => Ok(files),
+        None => project_model::phase_discovery(trees, excludes, errors),
+    }
+}
+
 fn analyse_project_inner(
     roots: &Roots,
     overlay: &HashMap<PathBuf, String>,
     policy: crate::stability::StabilityPolicy,
     schema_lock: &SchemaLock,
     mut memo: Option<&mut crate::memo::AnalysisMemo>,
+    discovered: Option<Vec<Vec<PathBuf>>>,
 ) -> ProjectAnalysis {
     let tys = &match memo.as_deref() {
         Some(m) => Arc::clone(m.types()),
         None => Arc::new(Types::new()),
     };
     // #2223: a manifest-backed project's path dependencies are walked too.
-    let packages = matches!(roots, Roots::Split { .. });
+    let packages = matches!(roots, Roots::Split { .. }) && discovered.is_none();
     let mut trees = roots.trees();
     if packages {
         trees.extend(bynk_project::dependency_trees(
@@ -1165,7 +1196,7 @@ fn analyse_project_inner(
 
     crate::phase_timing::begin(crate::phase_timing::Level::File);
     // -- 1. Discovery. --
-    let file_lists = match project_model::phase_discovery(&trees, &excludes, &mut errors) {
+    let file_lists = match given_or_discovered(discovered, &trees, &excludes, &mut errors) {
         Ok(files) => files,
         Err(()) => return bailed(errors, snapshots, hints, locals, exprs, requirements, tys),
     };

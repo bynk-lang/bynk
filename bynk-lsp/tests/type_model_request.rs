@@ -1174,3 +1174,112 @@ agent Cart {
         serde_json::json!([{ "id": "shop.catalog.Line", "reason": "unmapped_location" }])
     );
 }
+
+/// Strips the project's own `file://` prefix from every `uri`, so the language server's answer
+/// reads like the wasm module's, whose `uri` is the file's key.
+fn with_keyed_uris(value: &mut serde_json::Value, prefix: &str) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for (key, inner) in map.iter_mut() {
+                match inner {
+                    serde_json::Value::String(uri) if key == "uri" => {
+                        *uri = uri.strip_prefix(prefix).unwrap_or(uri).to_string();
+                    }
+                    _ => with_keyed_uris(inner, prefix),
+                }
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                with_keyed_uris(item, prefix);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// #5088: `bynk-wasm`'s export answers with what `bynk/typeModel` does, for the same project.
+#[test]
+fn the_wasm_export_and_the_request_give_the_same_json() {
+    let files: &[(&str, &str)] = &[
+        (
+            "catalog.bynk",
+            "commons shop.catalog\n\ntype Line = { sku: String, note: String where MaxLength(40) }\n",
+        ),
+        (
+            "orders.bynk",
+            r#"context shop.orders
+
+uses shop.catalog
+
+type OrderId = String
+type Age = Int where Positive
+type Box[T] = { value: T }
+type State = | Placed(line: Line) | Cancelled
+type Token = opaque String
+type Order = {
+  id: OrderId,
+  lines: List[Line],
+  next: Option[Order],
+  box: Box[Line],
+  mood: String, // naïve 🙂 text
+}
+
+event CartChanged = { order: Order }
+
+agent Cart {
+  key id: String
+  store order: Cell[Order]
+
+  on call ping() -> Effect[Int] { 1 }
+}
+"#,
+        ),
+    ];
+    let root = setup_project("wasm-parity", files);
+    let project_root = root.parent().expect("project root").to_path_buf();
+
+    // The language server's way: the analysis round over the project on disk.
+    let roots = bynk_ide::AnalysisRoots::Project(project_root.clone());
+    let content = bynk_testkit::read_project_sources(&roots);
+    let diag = bynk_ide::diagnose_project_with(&roots, &content, &bynk_ide::SchemaLock::Off);
+    let model = bynk_ide::types::type_model(
+        &diag.unit_sources,
+        &snapshots(&diag),
+        &diag.type_info,
+        &diag.boundary_info,
+        &diag.contract_diff,
+    );
+    let mut from_lsp = serde_json::to_value(bynk_lsp::type_model_request::to_wire(
+        &model,
+        &project_root,
+        &snapshots(&diag),
+    ))
+    .expect("lsp wire");
+    let prefix = format!(
+        "{}/",
+        tower_lsp::lsp_types::Url::from_file_path(&project_root).expect("file url")
+    );
+    with_keyed_uris(&mut from_lsp, &prefix);
+
+    // The wasm module's way: the same project, held in memory.
+    let in_memory: HashMap<PathBuf, String> = files
+        .iter()
+        .map(|(rel, text)| (PathBuf::from(format!("src/{rel}")), (*text).to_string()))
+        .collect();
+    let from_wasm =
+        serde_json::to_value(bynk_wasm::type_model_project(&in_memory).expect("wasm type model"))
+            .expect("wasm wire");
+
+    assert!(
+        from_wasm["types"].as_array().is_some_and(|t| t.len() >= 5),
+        "the fixture should declare several types: {from_wasm}"
+    );
+    assert_eq!(
+        from_wasm["types"][0]["loc"]["uri"]
+            .as_str()
+            .map(|u| u.starts_with("src/")),
+        Some(true)
+    );
+    assert_eq!(from_lsp, from_wasm);
+}
