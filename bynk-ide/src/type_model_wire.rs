@@ -153,15 +153,29 @@ pub struct WireRange {
     pub end: WirePosition,
 }
 
-fn span_to_range(text: &str, span: bynk_syntax::span::Span) -> WireRange {
-    let index = bynk_syntax::span::LineIndex::new(text);
-    let at = |offset: usize| {
-        let (line, character) = index.utf16_line_col(text, offset);
-        WirePosition { line, character }
-    };
-    WireRange {
-        start: at(span.start),
-        end: at(span.end),
+/// A file's text with its line index, built once so each span converts without a scan.
+struct FileView<'a> {
+    text: &'a str,
+    index: bynk_syntax::span::LineIndex,
+}
+
+impl<'a> FileView<'a> {
+    fn new(text: &'a str) -> Self {
+        Self {
+            text,
+            index: bynk_syntax::span::LineIndex::new(text),
+        }
+    }
+
+    fn range(&self, span: bynk_syntax::span::Span) -> WireRange {
+        let at = |offset: usize| {
+            let (line, character) = self.index.utf16_line_col(self.text, offset);
+            WirePosition { line, character }
+        };
+        WireRange {
+            start: at(span.start),
+            end: at(span.end),
+        }
     }
 }
 
@@ -170,16 +184,29 @@ fn span_to_range(text: &str, span: bynk_syntax::span::Span) -> WireRange {
 /// is an offset into. The language server maps a file to its `file://` URL, the wasm module to
 /// the file's key.
 pub struct WireContext<'a> {
-    pub snapshots: &'a HashMap<PathBuf, String>,
-    pub uri_of: &'a dyn Fn(&Path) -> Option<String>,
+    views: HashMap<&'a Path, FileView<'a>>,
+    uri_of: &'a dyn Fn(&Path) -> Option<String>,
+}
+
+impl<'a> WireContext<'a> {
+    pub fn new(
+        snapshots: &'a HashMap<PathBuf, String>,
+        uri_of: &'a dyn Fn(&Path) -> Option<String>,
+    ) -> Self {
+        let views = snapshots
+            .iter()
+            .map(|(file, text)| (file.as_path(), FileView::new(text)))
+            .collect();
+        Self { views, uri_of }
+    }
 }
 
 fn wire_loc(cx: &WireContext<'_>, loc: &crate::types::Located) -> Option<WireLoc> {
-    let text = cx.snapshots.get(&loc.file)?;
+    let view = cx.views.get(loc.file.as_path())?;
     let uri = (cx.uri_of)(&loc.file)?;
     Some(WireLoc {
         uri,
-        range: span_to_range(text, loc.span),
+        range: view.range(loc.span),
     })
 }
 
@@ -194,12 +221,12 @@ fn wire_targets(targets: &[crate::types::TypeTarget]) -> Vec<WireTypeTarget> {
         .collect()
 }
 
-fn wire_field(text: &str, field: &crate::types::TypeField) -> WireTypeField {
+fn wire_field(view: &FileView<'_>, field: &crate::types::TypeField) -> WireTypeField {
     WireTypeField {
         name: field.name.clone(),
         type_text: field.type_text.clone(),
         default: field.default,
-        loc: span_to_range(text, field.loc),
+        loc: view.range(field.loc),
         targets: wire_targets(&field.targets),
         predicates: field.predicates.clone(),
     }
@@ -243,7 +270,6 @@ fn wire_boundary(boundary: &crate::types::TypeBoundary, cx: &WireContext<'_>) ->
 
 /// The `bynk/typeModel` response for `model`.
 pub fn to_wire(model: &crate::types::TypeModel, cx: &WireContext<'_>) -> WireTypeModel {
-    let snapshots = cx.snapshots;
     let mut types = Vec::with_capacity(model.types.len());
     let mut omitted: Vec<WireOmittedType> = model
         .omitted
@@ -255,7 +281,7 @@ pub fn to_wire(model: &crate::types::TypeModel, cx: &WireContext<'_>) -> WireTyp
         .collect();
 
     for ty in &model.types {
-        let Some(text) = snapshots.get(&ty.loc.file) else {
+        let Some(view) = cx.views.get(ty.loc.file.as_path()) else {
             omitted.push(WireOmittedType {
                 id: ty.id.clone(),
                 reason: "unmapped_location",
@@ -284,14 +310,14 @@ pub fn to_wire(model: &crate::types::TypeModel, cx: &WireContext<'_>) -> WireTyp
                     bounds: param.bounds.clone(),
                 })
                 .collect(),
-            fields: ty.fields.iter().map(|f| wire_field(text, f)).collect(),
+            fields: ty.fields.iter().map(|f| wire_field(view, f)).collect(),
             variants: ty
                 .variants
                 .iter()
                 .map(|variant| WireTypeVariant {
                     name: variant.name.clone(),
-                    loc: span_to_range(text, variant.loc),
-                    fields: variant.fields.iter().map(|f| wire_field(text, f)).collect(),
+                    loc: view.range(variant.loc),
+                    fields: variant.fields.iter().map(|f| wire_field(view, f)).collect(),
                 })
                 .collect(),
             refines: ty.refines.as_ref().map(|info| WireRefinedInfo {

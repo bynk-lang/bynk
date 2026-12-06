@@ -1198,17 +1198,86 @@ fn with_keyed_uris(value: &mut serde_json::Value, prefix: &str) {
     }
 }
 
-/// #5088: `bynk-wasm`'s export answers with what `bynk/typeModel` does, for the same project.
-#[test]
-fn the_wasm_export_and_the_request_give_the_same_json() {
-    let files: &[(&str, &str)] = &[
-        (
-            "catalog.bynk",
-            "commons shop.catalog\n\ntype Line = { sku: String, note: String where MaxLength(40) }\n",
-        ),
-        (
-            "orders.bynk",
-            r#"context shop.orders
+/// A project laid out on disk at `files`' project-relative paths (a `bynk.toml` among them when it
+/// has one), and the same project in memory, as the wasm module takes it.
+fn on_disk_and_in_memory(
+    test_name: &str,
+    files: &[(&str, &str)],
+    lock: Option<&str>,
+) -> (PathBuf, HashMap<PathBuf, String>) {
+    let root = std::env::temp_dir().join(format!(
+        "bynk-lsp-type-model-parity-{test_name}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    let mut in_memory = HashMap::new();
+    for (rel, text) in files {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("create dir");
+        std::fs::write(&path, text).expect("write file");
+        in_memory.insert(PathBuf::from(rel), (*text).to_string());
+    }
+    if let Some(lock) = lock {
+        in_memory.insert(PathBuf::from("bynk.schema.lock"), lock.to_string());
+    }
+    (root, in_memory)
+}
+
+/// #5088: `bynk-wasm`'s export answers with what `bynk/typeModel` does for the same project: the
+/// language server's analysis round over the project on disk, against the wasm module's over the
+/// same files in memory. Returns the wire JSON.
+fn assert_wasm_parity(
+    test_name: &str,
+    files: &[(&str, &str)],
+    lock: Option<&str>,
+) -> serde_json::Value {
+    let (project_root, in_memory) = on_disk_and_in_memory(test_name, files, lock);
+
+    let roots = bynk_ide::AnalysisRoots::Project(project_root.clone());
+    let content = bynk_testkit::read_project_sources(&roots);
+    let schema_lock = match lock {
+        Some(text) => bynk_ide::SchemaLock::On {
+            existing: Some(text.to_string()),
+        },
+        None => bynk_ide::SchemaLock::Off,
+    };
+    let diag = bynk_ide::diagnose_project_with(&roots, &content, &schema_lock);
+    let snaps = snapshots(&diag);
+    let model = bynk_ide::types::type_model(
+        &diag.unit_sources,
+        &snaps,
+        &diag.type_info,
+        &diag.boundary_info,
+        &diag.contract_diff,
+    );
+    let mut from_lsp = serde_json::to_value(bynk_lsp::type_model_request::to_wire(
+        &model,
+        &project_root,
+        &snaps,
+    ))
+    .expect("lsp wire");
+    let prefix = format!(
+        "{}/",
+        tower_lsp::lsp_types::Url::from_file_path(&project_root).expect("file url")
+    );
+    with_keyed_uris(&mut from_lsp, &prefix);
+
+    let from_wasm =
+        serde_json::to_value(bynk_wasm::type_model_project(&in_memory).expect("wasm type model"))
+            .expect("wasm wire");
+
+    assert!(
+        from_wasm["types"].as_array().is_some_and(|t| t.len() >= 3),
+        "the fixture should declare several types: {from_wasm}"
+    );
+    assert_eq!(from_lsp, from_wasm, "{test_name}");
+    from_wasm
+}
+
+const PARITY_CATALOG: &str =
+    "commons shop.catalog\n\ntype Line = { sku: String, note: String where MaxLength(40) }\n";
+
+const PARITY_ORDERS: &str = r#"context shop.orders
 
 uses shop.catalog
 
@@ -1233,53 +1302,86 @@ agent Cart {
 
   on call ping() -> Effect[Int] { 1 }
 }
-"#,
-        ),
-    ];
-    let root = setup_project("wasm-parity", files);
-    let project_root = root.parent().expect("project root").to_path_buf();
+"#;
 
-    // The language server's way: the analysis round over the project on disk.
-    let roots = bynk_ide::AnalysisRoots::Project(project_root.clone());
-    let content = bynk_testkit::read_project_sources(&roots);
-    let diag = bynk_ide::diagnose_project_with(&roots, &content, &bynk_ide::SchemaLock::Off);
-    let model = bynk_ide::types::type_model(
-        &diag.unit_sources,
-        &snapshots(&diag),
-        &diag.type_info,
-        &diag.boundary_info,
-        &diag.contract_diff,
+/// The conventional `src/` layout, with no manifest.
+#[test]
+fn the_wasm_export_and_the_request_give_the_same_json() {
+    let json = assert_wasm_parity(
+        "conventional",
+        &[
+            ("src/catalog.bynk", PARITY_CATALOG),
+            ("src/orders.bynk", PARITY_ORDERS),
+        ],
+        None,
     );
-    let mut from_lsp = serde_json::to_value(bynk_lsp::type_model_request::to_wire(
-        &model,
-        &project_root,
-        &snapshots(&diag),
-    ))
-    .expect("lsp wire");
-    let prefix = format!(
-        "{}/",
-        tower_lsp::lsp_types::Url::from_file_path(&project_root).expect("file url")
-    );
-    with_keyed_uris(&mut from_lsp, &prefix);
-
-    // The wasm module's way: the same project, held in memory.
-    let in_memory: HashMap<PathBuf, String> = files
-        .iter()
-        .map(|(rel, text)| (PathBuf::from(format!("src/{rel}")), (*text).to_string()))
-        .collect();
-    let from_wasm =
-        serde_json::to_value(bynk_wasm::type_model_project(&in_memory).expect("wasm type model"))
-            .expect("wasm wire");
-
     assert!(
-        from_wasm["types"].as_array().is_some_and(|t| t.len() >= 5),
-        "the fixture should declare several types: {from_wasm}"
-    );
-    assert_eq!(
-        from_wasm["types"][0]["loc"]["uri"]
+        json["types"][0]["loc"]["uri"]
             .as_str()
-            .map(|u| u.starts_with("src/")),
-        Some(true)
+            .is_some_and(|uri| uri.starts_with("src/"))
     );
-    assert_eq!(from_lsp, from_wasm);
+}
+
+/// A flat layout: `.bynk` files at the project root, with no `src/` and no manifest.
+#[test]
+fn the_wasm_export_matches_the_request_for_a_flat_root() {
+    let json = assert_wasm_parity(
+        "flat",
+        &[
+            ("catalog.bynk", PARITY_CATALOG),
+            ("orders.bynk", PARITY_ORDERS),
+        ],
+        None,
+    );
+    assert_eq!(json["types"][0]["loc"]["uri"], "catalog.bynk");
+}
+
+/// A manifest with several `[paths] include` entries: each file lands under its own tree.
+#[test]
+fn the_wasm_export_matches_the_request_for_several_includes() {
+    let json = assert_wasm_parity(
+        "includes",
+        &[
+            (
+                "bynk.toml",
+                "[project]\nname = \"p\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\", \"shared\"]\n",
+            ),
+            ("shared/catalog.bynk", PARITY_CATALOG),
+            ("src/orders.bynk", PARITY_ORDERS),
+        ],
+        None,
+    );
+    let uris: Vec<&str> = json["types"]
+        .as_array()
+        .expect("types")
+        .iter()
+        .filter_map(|t| t["loc"]["uri"].as_str())
+        .collect();
+    assert!(uris.contains(&"shared/catalog.bynk"), "{uris:?}");
+    assert!(uris.contains(&"src/orders.bynk"), "{uris:?}");
+}
+
+/// A project with a `bynk.schema.lock`: the in-memory map carries it, so `locked` and `lockedBy`
+/// appear as they do for the language server.
+#[test]
+fn the_wasm_export_matches_the_request_under_a_schema_lock() {
+    let files: Vec<(String, &str)> = LOCKED_UNITS
+        .iter()
+        .map(|(rel, text)| (format!("src/{rel}"), *text))
+        .collect();
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(rel, text)| (rel.as_str(), *text))
+        .collect();
+    let json = assert_wasm_parity("locked", &files, Some(REAL_LOCK));
+    let locked: Vec<&str> = json["types"]
+        .as_array()
+        .expect("types")
+        .iter()
+        .filter_map(|t| t["boundary"]["locked"].as_str())
+        .collect();
+    assert!(
+        locked.contains(&"event") && locked.contains(&"agent"),
+        "{locked:?}"
+    );
 }

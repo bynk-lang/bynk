@@ -422,7 +422,8 @@ fn in_memory_trees(
 
 /// The editor's whole-project analysis — the one `bynk-lsp` runs, with its tables (the binding
 /// index, boundary and type information) — over a project held in memory (#5088): `files` is
-/// laid out as for [`analyse_in_memory_project`]. For the web extension's wasm module, whose
+/// laid out as for [`analyse_in_memory_project`], plus `bynk.schema.lock` when the project has one.
+/// A path dependency is not read (see [`bynk_check::analysis::analyse_project_in_memory`]). For the web extension's wasm module, whose
 /// answers must match the language server's.
 pub fn analyse_in_memory_project_tables(
     files: &HashMap<PathBuf, String>,
@@ -439,7 +440,16 @@ pub fn analyse_in_memory_project_tables(
             exclude: Vec::new(),
         },
     };
-    bynk_check::analysis::analyse_project_in_memory(&roots, &files, buckets, &SchemaLock::Off)
+    // The lock is a plain file, so the map can carry it: present, the analysis reconciles against
+    // it as the language server's does (and `contract_diff` knows what is locked); absent, it is
+    // not consulted.
+    let schema_lock = match files.get(Path::new(bynk_project::schema_registry::SCHEMA_LOCK_FILE)) {
+        Some(text) => SchemaLock::On {
+            existing: Some(text.clone()),
+        },
+        None => SchemaLock::Off,
+    };
+    bynk_check::analysis::analyse_project_in_memory(&roots, &files, buckets, &schema_lock)
 }
 
 /// A path as an in-memory project key: its components joined with `/`.

@@ -26,9 +26,6 @@ pub fn to_wire(
     };
     bynk_ide::type_model_wire::to_wire(
         model,
-        &bynk_ide::type_model_wire::WireContext {
-            snapshots,
-            uri_of: &uri_of,
-        },
+        &bynk_ide::type_model_wire::WireContext::new(snapshots, &uri_of),
     )
 }

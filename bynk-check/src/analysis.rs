@@ -615,14 +615,21 @@ pub fn analyse_project_with_policy(
 /// [`analyse_project`] over a project held entirely in memory (#5088): `overlay`
 /// holds every file, `discovered` lists each tree's `.bynk` files (one list per
 /// [`Roots::trees`] entry, in order) in place of the disk walk, and no path
-/// dependency is read, since a project in memory has none. For the wasm module,
-/// which has no filesystem.
+/// dependency is read: a project in memory has none, so a unit that `uses` a package from a
+/// `[dependencies]` path does not resolve, and the type information of any unit in that state
+/// is missing. `discovered` pairs with [`Roots::trees`] by position, so it has exactly one list
+/// per tree. For the wasm module, which has no filesystem.
 pub fn analyse_project_in_memory(
     roots: &Roots,
     overlay: &HashMap<PathBuf, String>,
     discovered: Vec<Vec<PathBuf>>,
     schema_lock: &SchemaLock,
 ) -> ProjectAnalysis {
+    debug_assert_eq!(
+        discovered.len(),
+        roots.trees().len(),
+        "one file list per tree, in the trees' order"
+    );
     let policy =
         crate::stability::StabilityPolicy::for_project(Some(roots.project_root()), overlay);
     analyse_project_inner(roots, overlay, policy, schema_lock, None, Some(discovered))

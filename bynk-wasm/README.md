@@ -55,6 +55,13 @@ each `uri`, which here is the file's key in `files_json`. The model does not dep
 on the platform, so `platform` is accepted and ignored. It is `null` if the
 analysis itself fails.
 
+Two things in `files_json` shape the answer beyond the sources. A `bynk.schema.lock`
+key, when the project has one, is read as the language server reads the file, so
+`locked` and `lockedBy` appear as they do on the desktop; without it nothing is
+locked. And no path dependency is read: a project whose `[dependencies]` name a
+local package only sees the units in `files_json`, so a unit that `uses` the
+package does not resolve and its types are missing from the model.
+
 ### Entry handler signatures
 
 `bynk_compile` also reports each `service`'s `on call(…)` handler as `entries`

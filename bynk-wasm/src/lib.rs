@@ -836,10 +836,7 @@ pub fn type_model_project(
         let uri_of = |file: &std::path::Path| Some(slash_key(file).to_string_lossy().into_owned());
         bynk_ide::type_model_wire::to_wire(
             &model,
-            &bynk_ide::type_model_wire::WireContext {
-                snapshots: &snapshots,
-                uri_of: &uri_of,
-            },
+            &bynk_ide::type_model_wire::WireContext::new(&snapshots, &uri_of),
         )
     })
     .ok()
