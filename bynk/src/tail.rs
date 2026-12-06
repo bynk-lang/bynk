@@ -1127,7 +1127,7 @@ mod tests {
     struct Stub {
         polls_left: u32,
         code: u8,
-        stopped: std::rc::Rc<std::cell::RefCell<Vec<&'static str>>>,
+        stopped: Stopped,
         name: &'static str,
     }
 
@@ -1144,12 +1144,9 @@ mod tests {
         }
     }
 
-    fn stubs(
-        specs: &[(&'static str, u32, u8)],
-    ) -> (
-        Vec<(String, Stub)>,
-        std::rc::Rc<std::cell::RefCell<Vec<&'static str>>>,
-    ) {
+    type Stopped = std::rc::Rc<std::cell::RefCell<Vec<&'static str>>>;
+
+    fn stubs(specs: &[(&'static str, u32, u8)]) -> (Vec<(String, Stub)>, Stopped) {
         let stopped = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let children = specs
             .iter()
