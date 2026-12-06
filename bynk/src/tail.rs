@@ -1357,7 +1357,8 @@ mod tests {
     }
 
     /// #5046: the `type` is passed through as given (`overload-stop`, or a type a later Wrangler
-    /// adds); a missing message is `null`; a message that carries logs still reports them.
+    /// adds); a missing message leaves the `message` key out and a missing `eventTimestamp` is
+    /// `null`; a message that also carries logs still reports them.
     #[test]
     fn a_tail_info_type_is_passed_through_as_given() {
         let dir = scratch("tail-info");
@@ -1381,6 +1382,12 @@ mod tests {
             parse(r#"{"event":{"type":"something-new"}}"#),
             [r#"{"event":"tail_info","type":"something-new","at":null}"#]
         );
+        let both = parse(
+            r#"{"event":{"type":"overload"},"logs":[{"timestamp":3,"message":["still here"]}]}"#,
+        );
+        assert_eq!(both.len(), 2, "{both:?}");
+        assert!(both[0].starts_with(r#"{"event":"tail_info""#), "{both:?}");
+        assert!(both[1].contains(r#""text":"still here""#), "{both:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
