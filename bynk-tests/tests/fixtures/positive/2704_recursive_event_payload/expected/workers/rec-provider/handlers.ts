@@ -9,7 +9,7 @@ import { __bynkMeasureEvent } from "../../__bynk_runtime/queue_signing.js";
 import { Tree as __CommonsTree } from "../../rec/shapes.js";
 import { __serialise_Tree, __deserialise_Tree } from "../../rec/shapes.js";
 
-export type Tree = __CommonsTree & { readonly __ctxBrand?: "rec.provider" };
+export type Tree = __CommonsTree;
 
 export interface Planted {
   readonly tree: Tree;

@@ -3,7 +3,7 @@
 
 import { Bag as __CommonsBag } from "../labels.js";
 
-export type Bag<A> = __CommonsBag<A> & { readonly __ctxBrand?: "shop.holder" };
+export type Bag<A> = __CommonsBag<A>;
 export const Bag = __CommonsBag;
 
 export function size(b: Bag<number>): number {

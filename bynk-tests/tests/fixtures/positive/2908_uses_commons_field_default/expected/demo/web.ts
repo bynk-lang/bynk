@@ -3,7 +3,7 @@
 
 import { Inner as __CommonsInner } from "./types.js";
 
-export type Inner = __CommonsInner & { readonly __ctxBrand?: "demo.web" };
+export type Inner = __CommonsInner;
 
 export interface Req {
   readonly inner: Inner;

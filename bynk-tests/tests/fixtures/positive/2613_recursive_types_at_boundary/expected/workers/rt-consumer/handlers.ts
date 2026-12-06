@@ -8,7 +8,7 @@ import { Tree as __CommonsTree } from "../../rt/shapes.js";
 import type * as rt_provider from "../rt-provider/handlers.js";
 import { __serialise_Tree, __deserialise_Tree } from "../../rt/shapes.js";
 
-export type Tree = __CommonsTree & { readonly __ctxBrand?: "rt.consumer" };
+export type Tree = __CommonsTree;
 
 export const relay = {
   async call(t: Tree, deps: { env: { RT_PROVIDER: __ServiceBinding } }): globalThis.Promise<Tree> {

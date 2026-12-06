@@ -9,7 +9,7 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 import { Cents as __CommonsCents } from "../../t/values.js";
 import { __serialise_Cents, __deserialise_Cents } from "../../t/values.js";
 
-export type Cents = __CommonsCents & { readonly __ctxBrand?: "t.pay" };
+export type Cents = __CommonsCents;
 export const Cents = {
   __bynkCheck(value: number): Result<Cents, ValidationError> { return __CommonsCents.__bynkCheck(value); },
   of(value: number): Result<Cents, ValidationError> { return __CommonsCents.of(value); },

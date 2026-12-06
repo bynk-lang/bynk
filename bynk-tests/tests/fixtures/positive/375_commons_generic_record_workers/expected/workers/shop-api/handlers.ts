@@ -7,8 +7,8 @@ import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary
 import { Paginated as __CommonsPaginated, User as __CommonsUser } from "../../shop/envelope.js";
 import { __serialise_User, __deserialise_User } from "../../shop/envelope.js";
 
-export type Paginated<T> = __CommonsPaginated<T> & { readonly __ctxBrand?: "shop.api" };
-export type User = __CommonsUser & { readonly __ctxBrand?: "shop.api" };
+export type Paginated<T> = __CommonsPaginated<T>;
+export type User = __CommonsUser;
 
 export const users = {
   async call(page: Paginated<User>, deps: {}): globalThis.Promise<Result<Paginated<User>, void>> {

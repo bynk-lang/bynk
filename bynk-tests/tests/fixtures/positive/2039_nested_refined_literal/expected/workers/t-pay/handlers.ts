@@ -10,17 +10,17 @@ import { Cents as __CommonsCents, Delta as __CommonsDelta } from "../../t/values
 import { __serialise_Order, __deserialise_Order } from "../../t/orders.js";
 import { __serialise_Cents, __deserialise_Cents, __serialise_Delta, __deserialise_Delta } from "../../t/values.js";
 
-export type Cents = __CommonsCents & { readonly __ctxBrand?: "t.pay" };
+export type Cents = __CommonsCents;
 export const Cents = {
   __bynkCheck(value: number): Result<Cents, ValidationError> { return __CommonsCents.__bynkCheck(value); },
   of(value: number): Result<Cents, ValidationError> { return __CommonsCents.of(value); },
 };
-export type Delta = __CommonsDelta & { readonly __ctxBrand?: "t.pay" };
+export type Delta = __CommonsDelta;
 export const Delta = {
   __bynkCheck(value: number): Result<Delta, ValidationError> { return __CommonsDelta.__bynkCheck(value); },
   of(value: number): Result<Delta, ValidationError> { return __CommonsDelta.of(value); },
 };
-export type Order = __CommonsOrder & { readonly __ctxBrand?: "t.pay" };
+export type Order = __CommonsOrder;
 
 export const maybe = {
   async call(cents: Option<Cents>, deps: { identity: string }): globalThis.Promise<number> {

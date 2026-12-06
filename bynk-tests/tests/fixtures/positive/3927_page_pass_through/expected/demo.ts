@@ -10,7 +10,7 @@ import { Html as __CommonsHtml } from "./bynk/html.js";
 
 import * as bynk from "./bynk.js";
 
-export type Html = __CommonsHtml & { readonly __ctxBrand?: "demo" };
+export type Html = __CommonsHtml;
 export const Html = {
   __bynkCheck(value: string): Result<Html, ValidationError> { return __CommonsHtml.__bynkCheck(value); },
   of(value: string): Result<Html, ValidationError> { return __CommonsHtml.of(value); },

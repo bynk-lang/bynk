@@ -104,10 +104,11 @@ impl<'a> UnitFacts<'a> {
         TyRender::new(commons.tys(), self.spellings)
     }
 
-    /// #3807: whether `name` is a `uses`d commons type this context rebrands (`Expr` is
-    /// `__CommonsExpr & { __ctxBrand?: "<context>" }` in each context that names it), so
-    /// another context's value of it is not assignable to this one's. `false` outside a
-    /// context, which rebrands nothing.
+    /// #3807: whether `name` is a `uses`d commons type this context re-declares (`Expr` is
+    /// `__CommonsExpr` under the context's own export of the name). Since #5033 that alias carries no
+    /// per-context brand, so another context's value of it IS assignable to this one's, and a cast
+    /// the emitter still spells for such a type is a no-op. `false` outside a context, which
+    /// re-declares nothing.
     pub(crate) fn rebrands_commons_type(
         &self,
         types: &HashMap<String, std::sync::Arc<bynk_syntax::ast::TypeDecl>>,

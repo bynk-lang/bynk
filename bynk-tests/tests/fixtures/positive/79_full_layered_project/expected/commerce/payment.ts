@@ -8,12 +8,12 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 import { CustomerId as __CommonsCustomerId } from "./identifiers.js";
 import { Money as __CommonsMoney } from "./money.js";
 
-export type CustomerId = __CommonsCustomerId & { readonly __ctxBrand?: "commerce.payment" };
+export type CustomerId = __CommonsCustomerId;
 export const CustomerId = {
   __bynkCheck(value: string): Result<CustomerId, ValidationError> { return __CommonsCustomerId.__bynkCheck(value); },
   of(value: string): Result<CustomerId, ValidationError> { return __CommonsCustomerId.of(value); },
 };
-export type Money = __CommonsMoney & { readonly __ctxBrand?: "commerce.payment" };
+export type Money = __CommonsMoney;
 
 /**
  * Payment context. Authorises monetary transactions and records auth IDs.

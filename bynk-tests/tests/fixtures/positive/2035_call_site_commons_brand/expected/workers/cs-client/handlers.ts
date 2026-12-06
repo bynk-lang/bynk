@@ -11,9 +11,9 @@ import type * as cs_store from "../cs-store/handlers.js";
 import { __serialise_Line, __deserialise_Line, __serialise_Qty, __deserialise_Qty } from "../../cs/values.js";
 import { __serialise_Pair, __deserialise_Pair } from "../../cs/values.js";
 
-export type Line = __CommonsLine & { readonly __ctxBrand?: "cs.client" };
-export type Page<T> = __CommonsPage<T> & { readonly __ctxBrand?: "cs.client" };
-export type Qty = __CommonsQty & { readonly __ctxBrand?: "cs.client" };
+export type Line = __CommonsLine;
+export type Page<T> = __CommonsPage<T>;
+export type Qty = __CommonsQty;
 export const Qty = {
   __bynkCheck(value: number): Result<Qty, ValidationError> { return __CommonsQty.__bynkCheck(value); },
   of(value: number): Result<Qty, ValidationError> { return __CommonsQty.of(value); },

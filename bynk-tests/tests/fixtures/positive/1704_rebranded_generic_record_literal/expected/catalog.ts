@@ -9,8 +9,8 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent } from "./_
 
 import { Item as __CommonsItem, Page as __CommonsPage } from "./pages.js";
 
-export type Item = __CommonsItem & { readonly __ctxBrand?: "catalog" };
-export type Page<T> = __CommonsPage<T> & { readonly __ctxBrand?: "catalog" };
+export type Item = __CommonsItem;
+export type Page<T> = __CommonsPage<T>;
 
 export interface ShelfState {
   readonly seen: number;

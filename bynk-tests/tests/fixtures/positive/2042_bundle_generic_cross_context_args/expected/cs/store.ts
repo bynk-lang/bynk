@@ -6,9 +6,9 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 
 import { Line as __CommonsLine, Page as __CommonsPage, Qty as __CommonsQty } from "./values.js";
 
-export type Line = __CommonsLine & { readonly __ctxBrand?: "cs.store" };
-export type Page<T> = __CommonsPage<T> & { readonly __ctxBrand?: "cs.store" };
-export type Qty = __CommonsQty & { readonly __ctxBrand?: "cs.store" };
+export type Line = __CommonsLine;
+export type Page<T> = __CommonsPage<T>;
+export type Qty = __CommonsQty;
 export const Qty = {
   __bynkCheck(value: number): Result<Qty, ValidationError> { return __CommonsQty.__bynkCheck(value); },
   of(value: number): Result<Qty, ValidationError> { return __CommonsQty.of(value); },

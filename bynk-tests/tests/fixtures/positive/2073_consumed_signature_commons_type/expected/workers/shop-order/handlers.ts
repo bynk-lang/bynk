@@ -7,7 +7,7 @@ import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary
 import { Region as __CommonsRegion, international } from "../../geo/geo.js";
 import { __serialise_Region, __deserialise_Region } from "../../geo/geo.js";
 
-export type Region = __CommonsRegion & { readonly __ctxBrand?: "shop.order" };
+export type Region = __CommonsRegion;
 
 export interface Order {
   readonly id: string;

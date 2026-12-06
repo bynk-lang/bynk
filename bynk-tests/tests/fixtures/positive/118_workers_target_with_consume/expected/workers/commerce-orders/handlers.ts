@@ -9,7 +9,7 @@ import { Money as __CommonsMoney } from "../../commerce/money.js";
 import type * as commerce_payment from "../commerce-payment/handlers.js";
 import { __serialise_CurrencyCode, __deserialise_CurrencyCode, __serialise_Money, __deserialise_Money } from "../../commerce/money.js";
 
-export type Money = __CommonsMoney & { readonly __ctxBrand?: "commerce.orders" };
+export type Money = __CommonsMoney;
 
 /**
  * Orders context. Places orders, calling payment for authorisation.

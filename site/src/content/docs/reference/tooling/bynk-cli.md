@@ -505,6 +505,8 @@ differences for a deployed Worker:
   platform's own request log does.
 - A fault's frames are mapped to `.bynk` locations from the current checkout, as
   for `exception` events.
+- It carries `at`, the time of the log line that carried the trace (see Event time
+  under [`bynk tail`](#bynk-tail)); a `bynk dev` request has no `at`.
 
 The privacy rules are `dev`'s: steps carry kinds, targets, spans, timings and
 outcomes, never argument values, and nothing of the request's headers or body is
@@ -682,7 +684,9 @@ Wrangler then resolves the account from its own login, which `bynk tail` does no
 read). A `log` event
 carries the worker, context, outcome, request method, route and status, level,
 and text. An `exception` event carries the same request metadata plus the
-exception name, message and `.bynk`-mapped frames. A Worker built with
+exception name, message and `.bynk`-mapped frames. Each `log`, `exception` and
+`request` event also carries `at`, the time it happened in epoch milliseconds
+(below). A Worker built with
 [sampled request traces](#request-traces-on-a-deployed-worker) also yields `request`
 events, as `bynk dev --trace-events` does. Consumers should ignore
 unknown events and fields. `bynk tail` reads Wrangler's output as a stream of JSON
@@ -696,6 +700,14 @@ the most specific when several match, so an id in the path never appears; a
 path no `from http` route declares is `(unmatched)`. A request that carries no
 route (a queue batch or a scheduled run) has a `null` `method` and `route`, and
 a response that never completed has a `null` `status`.
+
+**Event time.** `at` is the time the event happened, as a number of milliseconds
+since the Unix epoch, taken from Wrangler's output rather than from when `bynk tail`
+read it, so a reconnect or several `bynk tail` processes can still be put in order.
+For a `log` it is the line's own `timestamp`; for an `exception`, the exception's
+own `timestamp`; for a `request`, the `timestamp` of the log line that carried the
+trace. Each falls back to the message's `eventTimestamp` when the entry has none,
+and is `null` when Wrangler gave neither. `bynk dev` events carry no `at`.
 
 The `context` of an event is the context the Worker runs. A Worker that hosts
 several contexts (a Worker group) has no single answer from Wrangler's output:

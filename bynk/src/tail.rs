@@ -76,6 +76,9 @@ pub enum TailEvent {
         status: Option<u16>,
         level: crate::logs::LogLevel,
         text: String,
+        /// #5045: when the line was logged, epoch milliseconds: the entry's own `timestamp`,
+        /// else the message's `eventTimestamp`; `null` when Wrangler gave neither.
+        at: Option<i64>,
     },
     /// #3790: one request a deployed Worker recorded a trace for (`trace_sample`), in exactly the
     /// shape of `bynk dev --trace-events`'s `request` event: steps carry no argument values, the
@@ -91,6 +94,9 @@ pub enum TailEvent {
         steps: Vec<crate::trace::TraceStep>,
         truncated: bool,
         fault: Option<crate::trace::TraceFault>,
+        /// #5045: epoch milliseconds: the `timestamp` of the log line that carried the trace,
+        /// else the message's `eventTimestamp`; `null` when Wrangler gave neither.
+        at: Option<i64>,
     },
     /// One uncaught or reported exception.
     Exception {
@@ -103,7 +109,18 @@ pub enum TailEvent {
         name: Option<String>,
         message: String,
         frames: Vec<String>,
+        /// #5045: when it was thrown, epoch milliseconds: the exception's own `timestamp`, else
+        /// the message's `eventTimestamp`; `null` when Wrangler gave neither.
+        at: Option<i64>,
     },
+}
+
+/// A Wrangler timestamp (epoch milliseconds, a JSON number) as an integer.
+fn epoch_ms(value: Option<&serde_json::Value>) -> Option<i64> {
+    let value = value?;
+    value
+        .as_i64()
+        .or_else(|| value.as_f64().filter(|f| f.is_finite()).map(|f| f as i64))
 }
 
 /// The one worker to tail: the requested context, or the only one built.
@@ -482,6 +499,7 @@ fn parse_tail_json(
         .and_then(|v| v.as_str())
         .map(str::to_string);
     let (method, route, status) = request_parts(raw, routes);
+    let event_time = epoch_ms(raw.get("eventTimestamp"));
     let mut events = Vec::new();
 
     if let Some(logs) = raw.get("logs").and_then(|v| v.as_array()) {
@@ -506,6 +524,7 @@ fn parse_tail_json(
                     steps: trace.steps,
                     truncated: trace.truncated,
                     fault,
+                    at: epoch_ms(log.get("timestamp")).or(event_time),
                 });
                 continue;
             }
@@ -524,6 +543,7 @@ fn parse_tail_json(
                 status,
                 level,
                 text,
+                at: epoch_ms(log.get("timestamp")).or(event_time),
             });
         }
     }
@@ -568,6 +588,7 @@ fn parse_tail_json(
                 name,
                 message,
                 frames,
+                at: epoch_ms(exception.get("timestamp")).or(event_time),
             });
         }
     }
@@ -945,16 +966,16 @@ mod tests {
         assert_eq!(
             lines(0),
             [
-                r#"{"event":"log","worker":"shop-orders","context":"shop.orders","outcome":"exception","method":"POST","route":"/orders/:id","status":500,"level":"info","text":"saved"}"#,
-                r#"{"event":"log","worker":"shop-orders","context":"shop.orders","outcome":"exception","method":"POST","route":"/orders/:id","status":500,"level":"error","text":"failed {\"id\":42}"}"#,
-                r#"{"event":"exception","worker":"shop-orders","context":"shop.orders","outcome":"exception","method":"POST","route":"/orders/:id","status":500,"name":"Error","message":"boom","frames":["at http_POST (/p/src/a.bynk:10:1)","at index.js:9:9"]}"#,
+                r#"{"event":"log","worker":"shop-orders","context":"shop.orders","outcome":"exception","method":"POST","route":"/orders/:id","status":500,"level":"info","text":"saved","at":1788000000001}"#,
+                r#"{"event":"log","worker":"shop-orders","context":"shop.orders","outcome":"exception","method":"POST","route":"/orders/:id","status":500,"level":"error","text":"failed {\"id\":42}","at":1788000000002}"#,
+                r#"{"event":"exception","worker":"shop-orders","context":"shop.orders","outcome":"exception","method":"POST","route":"/orders/:id","status":500,"name":"Error","message":"boom","frames":["at http_POST (/p/src/a.bynk:10:1)","at index.js:9:9"],"at":1788000000003}"#,
             ]
         );
         // `exceededCpu` with no response: a log without a status.
         assert_eq!(
             lines(1),
             [
-                r#"{"event":"log","worker":"shop-orders","context":"shop.orders","outcome":"exceededCpu","method":"GET","route":"/orders/:id","status":null,"level":"warn","text":"slow"}"#
+                r#"{"event":"log","worker":"shop-orders","context":"shop.orders","outcome":"exceededCpu","method":"GET","route":"/orders/:id","status":null,"level":"warn","text":"slow","at":1788000001001}"#
             ]
         );
         // A path no route declares is a fixed placeholder, never the raw path.
@@ -974,7 +995,7 @@ mod tests {
         assert_eq!(
             lines(5),
             [
-                r#"{"event":"request","context":"shop-orders","id":"5d5e","parent":null,"route":"POST /orders/:id","status":500,"duration_ms":12.5,"steps":[{"kind":"call","target":"shop.payment.authorise","span":{"file":"src/shop/orders.bynk","line":23,"col":14},"start_ms":1.0,"ms":3.1,"outcome":"fault","request":"9a41"}],"truncated":false,"fault":{"message":"Error: boom","frames":["at http_POST (/p/src/a.bynk:10:1)"]}}"#
+                r#"{"event":"request","context":"shop-orders","id":"5d5e","parent":null,"route":"POST /orders/:id","status":500,"duration_ms":12.5,"steps":[{"kind":"call","target":"shop.payment.authorise","span":{"file":"src/shop/orders.bynk","line":23,"col":14},"start_ms":1.0,"ms":3.1,"outcome":"fault","request":"9a41"}],"truncated":false,"fault":{"message":"Error: boom","frames":["at http_POST (/p/src/a.bynk:10:1)"]},"at":1788000005001}"#
             ]
         );
     }
@@ -1004,6 +1025,36 @@ mod tests {
         let bare = r#"{"event":"tail_started","worker":"shop-orders","context":"shop.orders","status":["error"],"environment":"staging","script":"staging-shop-orders"}"#;
         assert_eq!(line(None), bare);
         assert_eq!(line(Some("  ")), bare, "an empty id is not an account");
+    }
+
+    /// #5045: an entry's own `timestamp` wins, the message's `eventTimestamp` is the fallback,
+    /// and a message with neither says `null` rather than inventing a time.
+    #[test]
+    fn events_carry_their_time_with_fallbacks() {
+        let dir = scratch("event-time");
+        let rewriter = Rewriter::new(&dir);
+        let parse = |json: &str| {
+            let raw: serde_json::Value = serde_json::from_str(json).unwrap();
+            parse_tail_json(&raw, "shop-orders", "shop.orders", &rewriter, &shapes())
+                .iter()
+                .map(tail_event_line)
+                .collect::<Vec<_>>()
+        };
+        // Neither the entries' nor the message's time: `null`.
+        let none =
+            parse(r#"{"logs":[{"message":["a"]}],"exceptions":[{"name":"E","message":"m"}]}"#);
+        assert!(
+            none.iter().all(|l| l.ends_with(r#""at":null}"#)),
+            "{none:?}"
+        );
+        // The message's time stands in for an entry without its own.
+        let fallback = parse(
+            r#"{"eventTimestamp":50,"logs":[{"message":["a"]},{"timestamp":7,"message":["b"]}],"exceptions":[{"name":"E","message":"m"}]}"#,
+        );
+        assert!(fallback[0].ends_with(r#""at":50}"#), "{fallback:?}");
+        assert!(fallback[1].ends_with(r#""at":7}"#), "{fallback:?}");
+        assert!(fallback[2].ends_with(r#""at":50}"#), "{fallback:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A joined callee's `request` event keeps its parent and names the service it served.

@@ -8,7 +8,7 @@ import { HttpResult } from "../__bynk_runtime/httpresult.js";
 import { Html as __CommonsHtml } from "../bynk/html.js";
 import { render } from "./page.js";
 
-export type Html = __CommonsHtml & { readonly __ctxBrand?: "t.web" };
+export type Html = __CommonsHtml;
 export const Html = {
   __bynkCheck(value: string): Result<Html, ValidationError> { return __CommonsHtml.__bynkCheck(value); },
   of(value: string): Result<Html, ValidationError> { return __CommonsHtml.of(value); },

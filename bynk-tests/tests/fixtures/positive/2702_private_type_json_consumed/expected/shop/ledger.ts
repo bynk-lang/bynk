@@ -5,7 +5,7 @@ import { Tag as __CommonsTag } from "../labels.js";
 
 import * as shop_order from "./order.js";
 
-export type Tag = __CommonsTag & { readonly __ctxBrand?: "shop.ledger" };
+export type Tag = __CommonsTag;
 
 export const name = {
   async call(t: Tag, deps: {}): globalThis.Promise<string> {

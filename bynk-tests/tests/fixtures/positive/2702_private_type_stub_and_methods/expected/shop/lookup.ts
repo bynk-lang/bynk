@@ -3,7 +3,7 @@
 
 import { Tag as __CommonsTag } from "../labels.js";
 
-export type Tag = __CommonsTag & { readonly __ctxBrand?: "shop.lookup" };
+export type Tag = __CommonsTag;
 export const Tag = __CommonsTag;
 
 export interface Directory {

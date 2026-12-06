@@ -13,10 +13,10 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent, type __Age
 import { Dir as __CommonsDir, Expr as __CommonsExpr, Index as __CommonsIndex, Tree as __CommonsTree } from "../../rt/shapes.js";
 import { __serialise_Dir, __deserialise_Dir, __serialise_Expr, __deserialise_Expr, __serialise_Index, __deserialise_Index, __serialise_Stmt, __deserialise_Stmt, __serialise_Tree, __deserialise_Tree } from "../../rt/shapes.js";
 
-export type Dir = __CommonsDir & { readonly __ctxBrand?: "rt.provider" };
-export type Expr = __CommonsExpr & { readonly __ctxBrand?: "rt.provider" };
-export type Index = __CommonsIndex & { readonly __ctxBrand?: "rt.provider" };
-export type Tree = __CommonsTree & { readonly __ctxBrand?: "rt.provider" };
+export type Dir = __CommonsDir;
+export type Expr = __CommonsExpr;
+export type Index = __CommonsIndex;
+export type Tree = __CommonsTree;
 
 export interface Planted {
   readonly tree: Tree;

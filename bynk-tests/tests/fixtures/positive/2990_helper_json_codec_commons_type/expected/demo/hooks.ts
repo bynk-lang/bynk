@@ -3,7 +3,7 @@
 
 import { UserRef as __CommonsUserRef } from "./types.js";
 
-export type UserRef = __CommonsUserRef & { readonly __ctxBrand?: "demo.hooks" };
+export type UserRef = __CommonsUserRef;
 
 export const echo = {
   async call(u: UserRef, deps: {}): globalThis.Promise<string> {

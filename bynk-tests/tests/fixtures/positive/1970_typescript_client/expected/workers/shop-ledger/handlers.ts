@@ -10,7 +10,7 @@ import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary
 import { Money as __CommonsMoney } from "../../shop/money.js";
 import { __serialise_Currency, __deserialise_Currency, __serialise_Money, __deserialise_Money } from "../../shop/money.js";
 
-export type Money = __CommonsMoney & { readonly __ctxBrand?: "shop.ledger" };
+export type Money = __CommonsMoney;
 
 export type EntryId = string & { readonly __brand: "shop.ledger.EntryId" };
 

@@ -9,7 +9,7 @@ import { Digest as __CommonsDigest } from "../../report.js";
 import * as bynk_crypto from "../../bynk/crypto.js";
 import { __serialise_Digest as __serialise_CryptoDigest, __deserialise_Digest as __deserialise_CryptoDigest } from "../../bynk/crypto.js";
 
-export type Digest = __CommonsDigest & { readonly __ctxBrand?: "app" };
+export type Digest = __CommonsDigest;
 
 export { type CryptoDigest };
 

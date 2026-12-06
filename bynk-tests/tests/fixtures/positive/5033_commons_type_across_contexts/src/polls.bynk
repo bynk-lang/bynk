@@ -1,0 +1,13 @@
+context polls
+
+uses model
+consumes bynk { Events }
+
+exports transparent { PollClosed }
+
+// #5033: `PollId` is one commons type. A value of it that this context emits in an event is
+// the value another context keys an agent by, with no conversion in between.
+event PollClosed = {
+	pollId: PollId,
+	tally: Tally,
+}

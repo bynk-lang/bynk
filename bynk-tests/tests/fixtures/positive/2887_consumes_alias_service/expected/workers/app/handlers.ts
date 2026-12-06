@@ -9,7 +9,7 @@ import { type Code as LibCode, type Level as LibLevel } from "../lib/handlers.js
 
 import type * as lib from "../lib/handlers.js";
 
-export type Code = __CommonsCode & { readonly __ctxBrand?: "app" };
+export type Code = __CommonsCode;
 
 export { type LibCode, type LibLevel };
 

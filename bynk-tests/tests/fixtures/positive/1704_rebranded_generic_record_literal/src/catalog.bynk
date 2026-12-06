@@ -2,9 +2,9 @@ context catalog
 
 uses pages
 
-// #1704: a generic rebranded record (`Page[T]` aliases as
-// `Page<T> = __CommonsPage<T> & { readonly __ctxBrand?: "catalog" }`) built
-// with record syntax, its elements themselves rebranded literals.
+// #1704: a generic record of a used commons (`Page[T]` aliases as
+// `Page<T> = __CommonsPage<T>`; it carried a per-context brand until #5033) built
+// with record syntax, its elements themselves literals of a used commons type.
 agent Shelf {
   key id: String
   store seen: Cell[Int]

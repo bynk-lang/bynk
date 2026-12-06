@@ -8,7 +8,7 @@ import { type __JsonValue, type __BoundaryError, __bynkJsonParseMessage } from "
 
 import { Money as __CommonsMoney } from "./money.js";
 
-export type Money = __CommonsMoney & { readonly __ctxBrand?: "commerce.payment" };
+export type Money = __CommonsMoney;
 
 export type Token = string & { readonly __brand: "commerce.payment.Token" };
 
