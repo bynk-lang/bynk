@@ -982,7 +982,7 @@ impl TailChild for std::process::Child {
     }
 }
 
-fn stop_all(running: &mut Vec<(String, std::process::Child)>) {
+fn stop_all(running: &mut [(String, std::process::Child)]) {
     for (_, child) in running.iter_mut() {
         child.stop();
     }
