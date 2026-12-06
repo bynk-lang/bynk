@@ -57,6 +57,11 @@ pub struct TraceFault {
 /// The line as the Worker printed it.
 #[derive(Debug, Deserialize)]
 pub struct RawTrace {
+    /// #5051: the dotted context of the member that served the request (`shop.orders`), which
+    /// a Worker group's directory name (`shop-orders`) cannot say. Absent from a trace an older
+    /// runtime printed.
+    #[serde(default)]
+    pub context: Option<String>,
     pub id: String,
     /// The calling request's id, when a cross-context call carried one.
     #[serde(default)]
