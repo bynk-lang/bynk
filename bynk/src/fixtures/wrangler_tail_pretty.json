@@ -188,3 +188,48 @@
     "exceptions": [],
     "diagnosticsChannelEvents": []
 }
+{
+    "outcome": "exception",
+    "scriptName": "shop-orders",
+    "scriptVersion": {
+        "id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+        "tag": "v12",
+        "message": "synthetic"
+    },
+    "eventTimestamp": 1788000007000,
+    "event": {
+        "request": {
+            "url": "https://shop.example.com/orders/7",
+            "method": "GET",
+            "headers": {}
+        },
+        "response": {
+            "status": 500
+        }
+    },
+    "logs": [
+        {
+            "timestamp": 1788000007001,
+            "level": "log",
+            "message": [
+                "versioned"
+            ]
+        },
+        {
+            "timestamp": 1788000007002,
+            "level": "log",
+            "message": [
+                "__bynk_trace:{\"context\":\"shop.orders\",\"id\":\"7e7e\",\"parent\":null,\"route\":\"GET /orders/7\",\"status\":500,\"duration_ms\":2.0,\"steps\":[],\"truncated\":false,\"fault\":null}"
+            ]
+        }
+    ],
+    "exceptions": [
+        {
+            "timestamp": 1788000007003,
+            "name": "Error",
+            "message": "boom",
+            "stack": "Error: boom\n    at index.js:9:9"
+        }
+    ],
+    "diagnosticsChannelEvents": []
+}
