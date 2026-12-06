@@ -675,8 +675,13 @@ build has no map for, is printed as wrangler gave it. The frames are mapped
 through the current checkout, so tail a Worker deployed from the same sources.
 
 Under `--format json`, stdout contains only one JSON object per line. A
-`tail_started` event names the tailed worker and context and reports
-`sampling_rate`, `status` and `method` passthrough filters. A `log` event
+`tail_started` event names the tailed worker and context, reports
+`sampling_rate`, `status` and `method` passthrough filters, and says what was
+tailed: `environment` (the `--env` value), `script` (the deployed script name passed
+to `wrangler tail`) and, only when it is known without reading a credential,
+`account` (the `CLOUDFLARE_ACCOUNT_ID` environment variable; absent otherwise, as
+Wrangler then resolves the account from its own login, which `bynk tail` does not
+read). A `log` event
 carries the worker, context, outcome, request method, route and status, level,
 and text. An `exception` event carries the same request metadata plus the
 exception name, message and `.bynk`-mapped frames. Each `log`, `exception` and
