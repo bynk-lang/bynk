@@ -690,9 +690,32 @@ struct SystemCaseInput<'a> {
 
 /// Type-reference builders shared by the split-out test modules.
 #[cfg(test)]
-mod test_support {
-    use bynk_syntax::ast::{BaseType, Ident, TypeRef};
+pub(crate) mod test_support {
+    use bynk_syntax::ast::{BaseType, CommonsItem, Ident, SourceUnit, TypeDecl, TypeRef};
     use bynk_syntax::span::Span;
+    use std::collections::HashMap;
+    use std::sync::Arc;
+
+    /// The types a commons source declares, as a caller's type table holds them. Lives here, not in
+    /// the emitter's tests, so those need not name the AST (`ast_importers` reads the text).
+    pub(crate) fn commons_types(src: &str) -> HashMap<String, Arc<TypeDecl>> {
+        let tokens = bynk_syntax::lexer::tokenize(src).expect("tokenize");
+        let SourceUnit::Commons(commons) = bynk_syntax::parser::parse_unit(&tokens, src).unwrap()
+        else {
+            panic!("expected a commons");
+        };
+        commons
+            .items
+            .iter()
+            .filter_map(|i| {
+                if let CommonsItem::Type(t) = i {
+                    Some((t.name.name.clone(), Arc::new(t.clone())))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
 
     pub(super) fn named(n: &str) -> TypeRef {
         TypeRef::Named(Ident {

@@ -942,93 +942,55 @@ mod tests {
 #[cfg(test)]
 mod reaches_brand_tests {
     use super::{CallerView, reaches_brand};
-    use bynk_syntax::ast::{CommonsItem, SourceUnit, TypeDecl};
+    use crate::testgen::test_support::commons_types;
     use std::collections::{HashMap, HashSet};
-    use std::sync::Arc;
 
-    /// The types a commons source declares, as the caller's table holds them.
-    fn declared(src: &str) -> HashMap<String, Arc<TypeDecl>> {
-        let tokens = bynk_syntax::lexer::tokenize(src).expect("tokenize");
-        let SourceUnit::Commons(commons) = bynk_syntax::parser::parse_unit(&tokens, src).unwrap()
-        else {
-            panic!("expected a commons");
-        };
-        commons
-            .items
-            .iter()
-            .filter_map(|i| {
-                if let CommonsItem::Type(t) = i {
-                    Some((t.name.name.clone(), Arc::new(t.clone())))
-                } else {
-                    None
-                }
-            })
-            .collect()
-    }
-
-    fn reaches(
-        types: &HashMap<String, Arc<TypeDecl>>,
-        name: &str,
-        uses_commons: &'static dyn Fn(&str) -> bool,
-    ) -> bool {
+    fn reaches(src: &str, name: &str, uses_commons: &'static dyn Fn(&str) -> bool) -> bool {
+        let types = commons_types(src);
         let names: HashSet<String> = [name.to_string()].into();
         let view = CallerView {
-            types,
+            types: &types,
             uses_commons,
         };
         reaches_brand(&names, &view, &HashMap::new())
     }
 
+    /// What the caller's table holds: `Cents` is refined, `Line` a plain record, `Order` and
+    /// `Receipt` records over them. Each test says which of these names the context re-declares
+    /// from a commons it `uses` (`uses_commons`) and which it declares itself.
     const SRC: &str = "commons shop.m\n\
         type Cents = Int where Positive\n\
         type Line = { note: String }\n\
-        type AllCommons = { line: Line, price: Cents }\n\
-        type Mixed = { line: Line, price: Cents }\n";
+        type Order = { line: Line, price: Cents }\n\
+        type Receipt = { line: Line, price: Cents, tip: Cents }\n";
 
-    /// #3807, #5033: a `uses`d commons type the caller re-declares carries no brand of its own, so
-    /// a call returning only such a type takes no cast. Alone it is not a brand, and with no
-    /// declaration the walk finds nothing either way.
+    /// #5033: a record whose fields are all `uses`d commons types (here a refined `Cents`, which
+    /// the caller's table holds because the context re-declares it) has no brand to reach, so
+    /// nothing is cast. The skip is what decides it: were `Cents` the caller's own refined type,
+    /// the same record would be cast.
     #[test]
-    fn a_uses_commons_type_is_not_a_brand() {
-        let names: HashSet<String> = ["Expr".to_string()].into();
-        let types = HashMap::new();
-        let ns = HashMap::new();
-        let view = |uses_commons: &'static dyn Fn(&str) -> bool| CallerView {
-            types: &types,
-            uses_commons,
-        };
-        assert!(!reaches_brand(&names, &view(&|n| n == "Expr"), &ns));
-        assert!(!reaches_brand(&names, &view(&|_| false), &ns));
+    fn a_record_of_only_commons_types_is_not_a_brand() {
+        assert!(!reaches(SRC, "Order", &|n| n == "Line" || n == "Cents"));
+        assert!(reaches(SRC, "Order", &|n| n == "Line"));
     }
 
-    /// #5033: a record the caller declares whose fields are all `uses`d commons types (here a
-    /// refined `Cents`, which the caller's table holds because the context re-declares it) has no
-    /// brand to reach, so nothing is cast. The skip is what decides it: were `Cents` the caller's
-    /// own refined type, the same record would be cast.
-    #[test]
-    fn a_record_of_only_commons_fields_is_not_a_brand() {
-        let types = declared(SRC);
-        assert!(!reaches(&types, "AllCommons", &|n| n == "Cents"));
-        assert!(reaches(&types, "AllCommons", &|_| false));
-    }
-
-    /// #2828, #5033: a record mixing a `uses`d commons field (no cast) with a refined field the
-    /// caller binds (still cast) reaches the brand through the refined one, and only that one.
+    /// #2828, #5033: a record with a `uses`d commons field (no cast) and a refined field the caller
+    /// binds (still cast) reaches the brand through the refined one, and only that one: with a
+    /// second refined field, re-declaring from a commons just one of the two leaves a brand.
     #[test]
     fn a_record_mixing_a_commons_field_with_a_caller_refined_field_is_a_brand() {
-        let types = declared(SRC);
-        assert!(reaches(&types, "Mixed", &|n| n == "Line"));
-        // Were `Cents` a commons type too, nothing would be left to cast.
-        assert!(!reaches(&types, "Mixed", &|n| n == "Line" || n == "Cents"));
+        assert!(reaches(SRC, "Receipt", &|n| n == "Line"));
+        // `Cents` is the one refined type both fields name: re-declared from a commons, no brand.
+        assert!(!reaches(SRC, "Receipt", &|n| n == "Line" || n == "Cents"));
         // A refined type the caller binds is a brand on its own.
-        assert!(reaches(&types, "Cents", &|_| false));
+        assert!(reaches(SRC, "Cents", &|_| false));
     }
 
     /// A consumed context's own type is never the caller's declaration, so it neither counts nor
     /// is searched.
     #[test]
     fn a_consumed_contexts_own_type_is_never_the_callers() {
-        let types = declared(SRC);
+        let types = commons_types(SRC);
         let names: HashSet<String> = ["Cents".to_string()].into();
         let consumed: HashMap<String, String> = [("Cents".to_string(), "other".to_string())].into();
         let view = CallerView {
@@ -1036,5 +998,8 @@ mod reaches_brand_tests {
             uses_commons: &|_| false,
         };
         assert!(!reaches_brand(&names, &view, &consumed));
+        // An undeclared name is not a brand either way.
+        assert!(!reaches("commons shop.m\n", "Expr", &|n| n == "Expr"));
+        assert!(!reaches("commons shop.m\n", "Expr", &|_| false));
     }
 }
