@@ -72,6 +72,12 @@ fn analyse(word: &str) -> Fixture {
     }
 }
 
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
 impl Fixture {
     /// The byte offset of the `n`th occurrence of `word` as a whole word, after the header.
     fn nth(&self, n: usize) -> usize {

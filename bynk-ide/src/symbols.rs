@@ -6358,4 +6358,39 @@ mod contextual_name_tests {
             );
         }
     }
+
+    /// #5092: a `key` or `store` field named after a reserved-contextual word hovers as the field
+    /// at a bare reference, at a store op's receiver, and at a scan terminal.
+    #[test]
+    fn a_state_field_named_after_a_contextual_word_hovers() {
+        for word in bynk_syntax::keywords::RESERVED_CONTEXTUAL {
+            let map = format!(
+                "context demo.m\n\nagent A {{\n  key id: String\n  store {word}: Map[String, Int]\n\n  \
+                 on call put1() -> Effect[()] {{\n    {word}.put(\"a\", 1)\n  }}\n}}\n"
+            );
+            let decl = describe_agent_state_at(&map, map.find(&format!("store {word}")).unwrap())
+                .unwrap_or_else(|| panic!("no hover on the `store {word}` declaration"));
+            assert!(
+                decl.contains(&format!("store {word}: Map[String, Int]")),
+                "{decl}"
+            );
+            let receiver_at = map.find(&format!("{word}.put")).unwrap();
+            assert_eq!(
+                describe_agent_state_at(&map, receiver_at + 1).as_deref(),
+                Some(decl.as_str()),
+                "the receiver `{word}` of a store op hovers as the field"
+            );
+            let op = describe_store_op_at(&map, receiver_at + word.len() + 1, &[])
+                .unwrap_or_else(|| panic!("no store-op hover on `{word}.put`"));
+            assert!(op.contains("put(key: K, value: V) -> Effect[()]"), "{op}");
+
+            let log = format!(
+                "context demo.m\n\nagent A {{\n  key id: String\n  store {word}: Log[Int] @retain(30.days)\n\n  \
+                 on call b() -> Effect[Option[Int]] {{\n    {word}.filter((n) => n > 1).first()\n  }}\n}}\n"
+            );
+            let scan = describe_scan_reads_at(&log, log.find("first()").unwrap() + 1, &[])
+                .unwrap_or_else(|| panic!("no scan hover on `{word}.filter(…).first()`"));
+            assert!(scan.contains(&format!("Stops reading `{word}`")), "{scan}");
+        }
+    }
 }
