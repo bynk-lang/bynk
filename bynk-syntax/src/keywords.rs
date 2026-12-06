@@ -349,6 +349,15 @@ pub fn is_reserved_contextual(word: &str) -> bool {
     RESERVED_CONTEXTUAL.contains(&word)
 }
 
+/// True when a token is a *name*: an ordinary `Ident`, or the token of a word in
+/// [`RESERVED_CONTEXTUAL`] that the parser re-admits as an identifier (a parameter named `event`,
+/// a local named `service`). `text` is the token's source text. A word of that tier still lexes
+/// as its own dedicated token, so a tool that finds a user-chosen name by looking for
+/// `TokenKind::Ident` alone passes over it.
+pub fn is_name_token(kind: crate::lexer::TokenKind, text: &str) -> bool {
+    kind == crate::lexer::TokenKind::Ident || is_reserved_contextual(text)
+}
+
 /// Built-in type names — compiler-known type constructors the parser dispatches
 /// on by identifier text in `parser/types.rs`, *outside* the keyword/token
 /// system entirely (they are lexed as ordinary `Ident`s, so they are absent
