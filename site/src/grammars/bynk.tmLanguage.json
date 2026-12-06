@@ -219,8 +219,56 @@
     "keywords": {
       "patterns": [
         {
+          "comment": "The hard declaration keywords: reserved everywhere, so coloured everywhere.",
           "name": "keyword.declaration.bynk",
-          "match": "\\b(commons|context|adapter|binding|suite|case|property|type|event|asset|embed|const|fn|capability|provides|stub|service|agent|actor|invariant|transition|requires|ensures|exports|uses|consumes|protocol|messages)\\b"
+          "match": "\\b(type|fn|stub|requires|ensures|protocol)\\b"
+        },
+        {
+          "comment": "(ADR: declaration-keywords-are-contextual) The reserved-contextual declaration keywords are reserved only where they open a unit or an item, and are ordinary names everywhere else. Every such position puts a name, a string or a modifier after the word (`service api`, `case \"…\"`, `exports transparent`), while a name in an expression is never followed by another name, so the word is coloured only before an identifier or a string. The operator words that may follow a name (`is`, `as`, `implies`, `where`, `else`, `matches`, `faults`) are excluded.",
+          "name": "keyword.declaration.bynk",
+          "match": "\\b(actor|adapter|agent|asset|binding|capability|case|commons|const|consumes|context|embed|event|exports|invariant|messages|property|provides|service|suite|transition|uses)\\b(?=\\s+(?!(?:is|as|implies|where|else|matches|faults)\\b)[A-Za-z_\"])"
+        },
+        {
+          "comment": "`exports { … }`, the brace form of an exports clause: at the start of a line only, so `if exports { … }` keeps `exports` a name.",
+          "name": "keyword.declaration.bynk",
+          "match": "^\\s*\\bexports\\b(?=\\s*\\{)"
+        },
+        {
+          "comment": "`transparent` is a modifier only after `exports` (`exports transparent { … }`).",
+          "name": "keyword.modifier.bynk",
+          "match": "(?<=\\bexports\\s)transparent\\b"
+        },
+        {
+          "comment": "`exports capability { … }` exports capabilities: `capability` is the clause word there.",
+          "name": "keyword.declaration.bynk",
+          "match": "(?<=\\bexports\\s)capability\\b"
+        },
+        {
+          "comment": "`on event(…)` handles a subscribed event: after `on`, `event` names the handler kind, as `call` and `message` do.",
+          "name": "keyword.control.bynk",
+          "match": "(?<=\\bon\\s)event\\b"
+        },
+        {
+          "comment": "A unit keyword in the first column is always a unit header: no expression starts there.",
+          "name": "keyword.declaration.bynk",
+          "match": "^(commons|context|adapter|suite)\\b"
+        },
+        {
+          "comment": "The protocol words are keywords only after `from` on a service header (`from http`, `from queue(\"jobs\")`, `from cron(…)`). One rule matches the pair and colours both, as for `advance … by`.",
+          "match": "\\b(from)\\s+(http|cron|queue)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.control.bynk"
+            },
+            "2": {
+              "name": "keyword.control.bynk"
+            }
+          }
+        },
+        {
+          "comment": "`on` opens a handler (`on call`, `on GET(…)`, `on message`) and is otherwise an ordinary name, so it is coloured only before an identifier.",
+          "name": "keyword.control.bynk",
+          "match": "\\bon\\b(?=\\s+[A-Za-z_])"
         },
         {
           "comment": "`key` and `store` are CONTEXTUAL keywords (like in the parser): they introduce an agent field only in `<kw> <name>:` position, so they stay an ordinary identifier elsewhere (a `store`/`key` function parameter, a `cache.store` context). The look-ahead requires a following `<name>:` (whitespace + identifier + colon), which a parameter `store: Int` (colon adjacent) and a member `cache.store` do not match.",
@@ -298,7 +346,7 @@
         },
         {
           "name": "keyword.control.bynk",
-          "match": "\\b(if|else|let|do|match|is|on|given|call|as|expect|from|http|cron|queue|websocket|schedule|message)\\b"
+          "match": "\\b(if|else|let|do|match|is|given|call|as|expect|from|websocket|schedule|message)\\b"
         },
         {
           "name": "variable.language.self.bynk",
@@ -310,7 +358,7 @@
         },
         {
           "name": "keyword.modifier.bynk",
-          "match": "\\b(opaque|transparent)\\b"
+          "match": "\\bopaque\\b"
         },
         {
           "name": "keyword.operator.bynk",

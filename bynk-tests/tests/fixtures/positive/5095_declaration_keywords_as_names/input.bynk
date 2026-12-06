@@ -1,0 +1,54 @@
+commons probe
+
+// The declaration keywords are reserved only where a unit or an item starts
+// (ADR: declaration-keywords-are-contextual). Everywhere else they are
+// ordinary names, and the checker and emitter must treat them as such: none
+// is a TypeScript reserved word, and none may collide with a name the emitter
+// introduces. Both parsers must accept each use below.
+
+type Route = { service: String, agent: String, context: String, http: Int }
+
+fn params(actor: String, capability: String, binding: Int) -> String {
+  "\(actor) \(capability) \(binding)"
+}
+
+fn locals(route: Route) -> String {
+  let service = route.service
+  let agent = route.agent
+  let queue = route.http + 1
+  "\(service) \(agent) \(queue)"
+}
+
+fn lambdas(xs: List[Int]) -> List[Int] {
+  xs.map((uses) => uses + 1)
+}
+
+fn patterns(o: Option[String]) -> String {
+  match o {
+    Some(adapter) => adapter
+    None => "-"
+  }
+}
+
+fn let_else(o: Option[Int]) -> Int {
+  let Some(provides) = o else { 0 }
+  provides
+}
+
+fn records(service: String, agent: String, context: String, http: Int) -> Route {
+  Route { service, agent, context, http }
+}
+
+fn fields(route: Route) -> String {
+  match route {
+    Route { context, .. } => context
+  }
+}
+
+fn transition(commons: Int, exports: Int) -> Int {
+  commons + exports
+}
+
+fn callers() -> Int {
+  transition(1, 2)
+}
