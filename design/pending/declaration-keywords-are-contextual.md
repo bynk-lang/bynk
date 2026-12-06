@@ -92,7 +92,7 @@ as an item start only at the enclosing item's brace depth.
   word, so `ts_ident` passes each through unchanged. The emitter's own names
   live in the `__` space or in the separate `__bynk_runtime` modules, so a user
   binding named `agent` or `context` cannot collide with one. The fixture
-  `declaration_keywords_as_names` covers this end to end.
+  `5095_declaration_keywords_as_names` covers this end to end.
 - **Editors:** the tree-sitter grammar sets `word: $.identifier`, so it already
   treats each keyword as an identifier wherever the parse state does not expect
   the keyword. It needs no change, and the cross-parser totality test confirms
