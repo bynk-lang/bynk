@@ -485,6 +485,10 @@ const NOT_BYNK_SOURCE: &[(&str, &str)] = &[
         "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
     ),
     (
+        "bynk.split.none",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
         "bynk.split.not_yet",
         "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
     ),

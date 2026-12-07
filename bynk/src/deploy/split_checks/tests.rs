@@ -789,3 +789,105 @@ fn a_differing_but_compatible_pair_passes() {
     );
     assert!(found.refusals.is_empty(), "{:?}", found.refusals);
 }
+
+// ---- promote (§8.1) ----------------------------------------------------------------------------
+
+fn promote(case: &Case, account: &Deployment, ledger: Option<&SplitRecord>) -> PromoteVerdict {
+    let run = Run {
+        worker: "shop-orders",
+        credentials: case.credentials,
+        wrangler_ok: true,
+        secret_changes: &[],
+        secrets_unreadable: false,
+        would_create: &[],
+        agent_move_open: false,
+        accepted_schema_ahead: &case.accepted,
+        applied: &case.applied,
+    };
+    check_promote(
+        &run,
+        Sides {
+            stable: case.stable.as_ref(),
+            candidate: case.candidate.as_ref(),
+        },
+        AccountState::Newest(account),
+        ledger,
+    )
+}
+
+#[test]
+fn promoting_an_open_split_passes_and_anything_else_is_refused() {
+    let case = Case::clean();
+    let split = recorded(10, Some("b-2"));
+    let open = deployment(&[("s", 90), ("c", 10)]);
+    let ok = promote(&case, &open, Some(&split));
+    assert!(ok.promotes, "{:?}", ok.findings.refusals);
+    assert!(ok.findings.refusals.is_empty());
+    // No split on either side, or one uploaded but not routed: bynk.split.none.
+    let alone = deployment(&[("s", 100)]);
+    for ledger in [None, Some(&recorded(0, Some("b-2")))] {
+        let v = promote(&case, &alone, ledger);
+        assert!(!v.promotes);
+        assert_eq!(v.findings.refusal_codes(), ["bynk.split.none"]);
+    }
+    // A split the ledger does not record, or a version it does not know: the §7.3 refusals.
+    assert_eq!(
+        promote(&case, &open, None).findings.refusal_codes(),
+        ["bynk.split.unrecorded"]
+    );
+    let other = deployment(&[("s", 90), ("x", 10)]);
+    assert_eq!(
+        promote(&case, &other, Some(&split))
+            .findings
+            .refusal_codes(),
+        ["bynk.split.ledger_stale"]
+    );
+    // No credentials: nothing is read.
+    let mut blind = Case::clean();
+    blind.credentials = false;
+    assert_eq!(
+        promote(&blind, &open, Some(&split))
+            .findings
+            .refusal_codes(),
+        ["bynk.split.credentials_missing"]
+    );
+}
+
+/// With the stable leaving, the candidate's migrations are judged against what the account has
+/// applied, its resource ids against the stable's, and unreadable facts are refused.
+#[test]
+fn a_promote_rejudges_migrations_resources_and_facts() {
+    let split = recorded(10, Some("b-2"));
+    let open = deployment(&[("s", 90), ("c", 10)]);
+    let mut case = Case::clean();
+    case.candidate
+        .as_mut()
+        .unwrap()
+        .migrations
+        .insert("DB".into(), vec!["0001.sql".into(), "0002.sql".into()]);
+    let v = promote(&case, &open, Some(&split));
+    assert_eq!(
+        v.findings.refusal_codes(),
+        ["bynk.split.migrations_pending"]
+    );
+    assert!(!v.promotes);
+    case.applied
+        .insert("DB".into(), vec!["0001.sql".into(), "0002.sql".into()]);
+    assert!(promote(&case, &open, Some(&split)).promotes);
+    let mut ids = Case::clean();
+    ids.candidate
+        .as_mut()
+        .unwrap()
+        .ids
+        .insert("DB".into(), "db-2".into());
+    assert_eq!(
+        promote(&ids, &open, Some(&split)).findings.refusal_codes(),
+        ["bynk.split.resource_changed"]
+    );
+    let mut none = Case::clean();
+    none.stable = None;
+    assert_eq!(
+        promote(&none, &open, Some(&split)).findings.refusal_codes(),
+        ["bynk.split.facts_missing"]
+    );
+}
