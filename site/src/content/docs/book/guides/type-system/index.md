@@ -17,6 +17,7 @@ records, and `Result`/`Option` errors-as-values, all checked before emission.
 - [Use a literal where a refined type is expected](/book/guides/type-system/use-a-literal/)
 - [Define sum, record, and opaque types](/book/guides/type-system/define-types/)
 - [Work with `Result` and optional values](/book/guides/type-system/result-and-optionals/)
+- [Model lifecycle state as a sum type, not an Option](/book/guides/type-system/model-lifecycle-state-as-a-sum-type/)
 - [Pattern-match with `match`](/book/guides/type-system/match/)
 - [Match on a record's fields](/book/guides/type-system/match-on-a-records-fields/)
 - [Destructure a record with `let`](/book/guides/type-system/destructure-a-record-with-let/)

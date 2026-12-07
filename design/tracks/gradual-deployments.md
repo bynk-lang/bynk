@@ -387,6 +387,7 @@ and `provides`, from the ledger for a recorded split and from the version's fact
 
 | Code | Refused when | Assertion |
 |---|---|---|
+| `bynk.split.none` | `--promote` finds no open split for the Worker: none on the account and none in the ledger, or a candidate uploaded but not routed (`percentage = 0`); a split the ledger does not record or does not match is `unrecorded` or `ledger_stale` (§8.1 step 2) | none: start one with `--percentage` |
 | `bynk.split.no_stable` | the Worker is not on the account, or has no single-version deployment | none: run an ordinary deploy |
 | `bynk.split.open` | a split is already open for the Worker and the build or request is not the same candidate (§7.2) | none: promote or revert |
 | `bynk.split.unrecorded` / `bynk.split.ledger_stale` | the account has a split the ledger does not record, or records one the account does not have (§7.3) | none |
@@ -403,6 +404,10 @@ and `provides`, from the ledger for a recorded split and from the version's fact
 | `bynk.split.move_open` | an agent move touches the Worker, or `--percentage` is combined with a move flag | none |
 | `bynk.split.wrangler_old` | wrangler below `WRANGLER_MIN` (the run would otherwise fall back to a path that does not exist for splits) | upgrade |
 | `bynk.split.credentials_missing` | no `CLOUDFLARE_API_TOKEN`/`CLOUDFLARE_ACCOUNT_ID`; the reads in §5.2 need them (reuses `bynk.cloudflare.credentials_missing`'s document under JSON, ADR 1098) | set them |
+
+Two warnings are reported beside these refusals and never refuse: `bynk.split.cron_both_versions` (§6.1) and
+`bynk.split.accept_schema_ahead_unused`, for an `--accept-schema-ahead` binding that no Worker of the run
+declares as a D1 binding (a typo asserts nothing).
 
 ### 6.4 D1 migrations
 
@@ -656,7 +661,7 @@ promote goes back to the stable.
 Worker by `versions deploy` of the stable, the one selection rule with `--all`, the revert JSON's split
 vocabulary, and `bynk.split.open` for a plain deploy. Done when each §8.2 row has a `revert.rs` test, a
 plain deploy against an open split changes nothing and exits non-zero, and a project-wide revert with a
-split touches only the split Workers.
+split touches only the split Workers. It also emits the plan's `would_revert` state (with `source: "account"` and `ledger_agrees`, §4.3) for `bynk revert --dry-run`: slice 3b-2 emits `would_start`, `would_adjust` and `would_promote` only.
 
 **Slice 7, docs, explain, release.** Write the guide, the CLI reference and ledger-format pages (§9),
 the `bynk explain` fixtures not already added, and the revert guide's changed rows; each slice's pending
@@ -1007,6 +1012,7 @@ four version pairs meet over RPC and `fetch` (P9); the facts variable round-trip
    it without them, so the version stays revertible; slice 3 reads the missing hash as
    `bynk.split.agent_surface_unknown`.
 8. **Secrets at apply time (slice 4).** Slice 3b-1 plans `bynk.split.secrets` by reading the Worker's secret *names* (`GET …/secrets`, names only) and refusing a run that would set one: a secret the user supplied, a declared or mint-if-missing key (an actor's signing key or pepper, a foreign caller's secret, a managed edge key) the Worker lacks, or a list that cannot be read (failing closed). It never derives a refusal from declared names alone, so a Worker whose secrets are all present stays splittable. The account can change between the plan and the apply, so slice 4 must read the list again immediately before the upload and refuse in the same way.
+9. **Candidate contract shapes at upload (slice 4).** `--promote` judges the candidate pair by the contract shapes the ledger files by hash (`contract_shapes`), since the candidate's own build is not on disk at promote time. Slice 4 must file the candidate's `provides_shapes` and `expects_shapes` into the ledger at the upload step (as a push does with `record_shapes`), or a promote reads a differing hash as `bynk.split.contract_unknown`.
 
 ### The rulings, one line each
 

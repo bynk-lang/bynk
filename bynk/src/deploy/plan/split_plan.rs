@@ -20,6 +20,7 @@ use crate::deploy::provisioning::schema_agent_versions;
 use crate::deploy::revert::{rest_applied_migrations, rest_deployments, rest_version_facts};
 use crate::deploy::split_checks::{self, AccountState, Disposition, Run, Sides};
 
+use super::split_edges;
 use super::splits::{PlanSplit, Planned};
 
 /// What the checks read from the account. Narrower than `revert::Account`, so a `--dry-run` needs
@@ -121,6 +122,9 @@ pub(super) fn plan_start(cx: &Cx<'_>, reads: Result<&dyn SplitReads, &Cloudflare
     let accepted: BTreeSet<String> = cx.accepted_schema_ahead.iter().cloned().collect();
     let edges = crate::deploy::secrets::project_edges(cx.resources);
     let moving = workers_in_a_move(cx.lock, cx.environment);
+    // What each Worker that passed its own checks would serve, and the shapes of its new build.
+    let mut serving = split_edges::Served::new();
+    let mut shapes: BTreeMap<String, bynk_check::contract_compat::ServiceShape> = BTreeMap::new();
     for worker in cx.order {
         let Some(declared) = cx.resources.get(worker) else {
             continue;
@@ -210,6 +214,16 @@ pub(super) fn plan_start(cx: &Cx<'_>, reads: Result<&dyn SplitReads, &Cloudflare
             account_state,
             ledger,
         );
+        if let (false, Some(stable)) = (verdict.findings.refused(), stable_facts) {
+            serving.insert(
+                worker.clone(),
+                vec![
+                    split_edges::Side::of_facts("stable", stable),
+                    split_edges::Side::of_facts("candidate", &candidate),
+                ],
+            );
+            shapes.extend(candidate_shapes(&worker_dir));
+        }
         report.refusals.extend(verdict.findings.refusals);
         report.warnings.extend(verdict.findings.warnings);
         let stable_id = read
@@ -246,6 +260,20 @@ pub(super) fn plan_start(cx: &Cx<'_>, reads: Result<&dyn SplitReads, &Cloudflare
             )),
         }
     }
+    // §6.2: every pair of versions that can meet across a service binding.
+    for worker in cx.resources.keys() {
+        if !serving.contains_key(worker)
+            && let Some(sides) = split_edges::ledger_sides(cx.lock, cx.environment, worker)
+        {
+            serving.insert(worker.clone(), sides);
+        }
+    }
+    let lookup = |hash: &str| shapes.get(hash).cloned().or_else(|| cx.lock.shape_of(hash));
+    let none = BTreeSet::new();
+    let found =
+        split_edges::check_edges((cx.resources, cx.environment), (&serving, &none), &lookup);
+    report.refusals.extend(found.refusals);
+    report.warnings.extend(found.warnings);
     // A binding asserted additive that no Worker of the run declares is a typo, not an assertion.
     let declared_bindings: BTreeSet<&str> = cx
         .order
@@ -269,6 +297,21 @@ pub(super) fn plan_start(cx: &Cx<'_>, reads: Result<&dyn SplitReads, &Cloudflare
     report
 }
 
+/// The shapes of the contracts the Worker's new build provides and expects, by hash: what the
+/// candidate's side of a pair is judged by, since the ledger files them only once it is pushed.
+fn candidate_shapes(
+    worker_dir: &Path,
+) -> BTreeMap<String, bynk_check::contract_compat::ServiceShape> {
+    let manifest = read_contracts_manifest(worker_dir).unwrap_or_default();
+    manifest
+        .provides_shapes
+        .values()
+        .chain(manifest.expects_shapes.values().flat_map(BTreeMap::values))
+        .filter_map(|text| bynk_check::contract_compat::ServiceShape::from_text(text))
+        .map(|shape| (shape.hash(), shape))
+        .collect()
+}
+
 /// Whether deploying `candidate` would change nothing the stable's facts record. The source
 /// identity alone is not enough (`build` covers the `.bynk` sources, not `bynk.toml` or the emitted
 /// config), so the whole record is compared: a new cron, binding, migration or route is a change.
@@ -283,7 +326,7 @@ fn already_live(candidate: &Facts, stable: &Facts) -> bool {
 }
 
 /// The contexts a Worker hosts: a group's members, or the one context of a Worker of its own.
-fn members(declared: &Resources, worker: &str) -> Vec<String> {
+pub(super) fn members(declared: &Resources, worker: &str) -> Vec<String> {
     if declared.members.is_empty() {
         vec![bynk_project::paths::context_of_worker_dir(worker)]
     } else {
@@ -933,5 +976,354 @@ to_script = "shop-pricing"
             "bynk.split.accept_schema_ahead_unused"
         );
         assert_eq!(report.warnings[0].subject["binding"], "Db");
+    }
+
+    fn shape(ret: &str) -> bynk_check::contract_compat::ServiceShape {
+        use bynk_check::contract_compat::{ServiceShape, Shape};
+        ServiceShape {
+            name: "price".into(),
+            params: vec![("sku".into(), Shape::Base("Text".into()))],
+            ret: Shape::Base(ret.into()),
+        }
+    }
+
+    /// Write `worker`'s build manifest: what it provides (service price at `provides`) and what it
+    /// expects of `shop.pricing`'s price (at `expects`), each with its shape.
+    fn write_manifest(p: &Project, worker: &str, provides: Option<&str>, expects: Option<&str>) {
+        let mut manifest = serde_json::json!({ "version": 1 });
+        if let Some(ret) = provides {
+            manifest["provides"] = serde_json::json!({ "price": shape(ret).hash() });
+            manifest["provides_shapes"] = serde_json::json!({ "price": shape(ret).to_text() });
+        }
+        if let Some(ret) = expects {
+            manifest["expects"] =
+                serde_json::json!({ "shop.pricing": { "price": shape(ret).hash() } });
+            manifest["expects_shapes"] =
+                serde_json::json!({ "shop.pricing": { "price": shape(ret).to_text() } });
+        }
+        let dir = p.root.join("workers").join(worker);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(bynk_emit::emitter::contracts::CONTRACTS_MANIFEST),
+            manifest.to_string(),
+        )
+        .unwrap();
+    }
+
+    /// The live version of a Worker, whose facts provide `provides` and expect `expects` of price.
+    fn live_with_contracts(p: &Project, provides: Option<&str>, expects: Option<&str>) -> Fake {
+        let mut fake = live(p, &["shop-pricing", "shop-orders"]);
+        // Both Workers already hold their edge keys, so nothing is set.
+        let edges = crate::deploy::secrets::project_edges(&p.resources);
+        for worker in ["shop-pricing", "shop-orders"] {
+            fake.secrets.insert(
+                worker.to_string(),
+                Ok(crate::deploy::secrets::edge_keys_of(worker, &edges)
+                    .into_iter()
+                    .collect()),
+            );
+        }
+        let edit = |worker: &str, fake: &mut Fake, f: &dyn Fn(&mut Facts)| {
+            let key = (worker.to_string(), "s1".to_string());
+            let mut facts = Facts::decode(&fake.facts[&key]).unwrap();
+            f(&mut facts);
+            fake.facts.insert(key, facts.encode().unwrap());
+        };
+        edit("shop-pricing", &mut fake, &|f| {
+            f.provides = provides
+                .map(|r| BTreeMap::from([("price".to_string(), shape(r).hash())]))
+                .unwrap_or_default();
+        });
+        edit("shop-orders", &mut fake, &|f| {
+            f.expects = expects
+                .map(|r| {
+                    BTreeMap::from([(
+                        "shop.pricing".to_string(),
+                        BTreeMap::from([("price".to_string(), shape(r).hash())]),
+                    )])
+                })
+                .unwrap_or_default();
+        });
+        fake
+    }
+
+    /// §6.2 through the plan: a callee candidate that is breaking for its live caller is refused
+    /// for each pair that can meet (the stable caller and the candidate caller), nothing
+    /// uploaded; a candidate that changes nothing for the caller passes.
+    #[test]
+    fn a_callee_candidate_breaking_for_its_callers_is_refused_pair_by_pair() {
+        let mut p = project("edges", &["shop-pricing", "shop-orders"]);
+        p.resources.get_mut("shop-orders").unwrap().binds_to = vec!["shop-pricing".into()];
+        // The live callee's shape is filed in the ledger, as a push files it.
+        p.lock.record_shapes(
+            BTreeMap::from([("price".to_string(), shape("Int").to_text())]),
+            BTreeMap::new(),
+        );
+        // The callee's new build returns Bool; the caller's build still expects Int.
+        write_manifest(&p, "shop-pricing", Some("Bool"), None);
+        write_manifest(&p, "shop-orders", None, Some("Int"));
+        let fake = live_with_contracts(&p, Some("Int"), Some("Int"));
+        let report = p.plan(Ok(&fake));
+        let breaking: Vec<&str> = report
+            .refusals
+            .iter()
+            .filter(|e| e.code == "bynk.split.contract_breaking")
+            .map(|e| e.message.as_str())
+            .collect();
+        assert_eq!(breaking.len(), 2, "{:?}", report.refusals);
+        assert!(breaking[0].contains("shop-orders stable against shop-pricing candidate"));
+        assert!(breaking[1].contains("shop-orders candidate against shop-pricing candidate"));
+        // The callee's candidate is the same as its stable: no pair differs.
+        write_manifest(&p, "shop-pricing", Some("Int"), None);
+        let report = p.plan(Ok(&fake));
+        assert!(report.refusals.is_empty(), "{:?}", report.refusals);
+        // The live contracts' shape is on record nowhere (neither in the ledger nor in the new
+        // builds) and the hashes differ: unknown, never a pass.
+        write_manifest(&p, "shop-pricing", Some("Bool"), None);
+        let fake = live_with_contracts(&p, Some("Text"), Some("Text"));
+        let report = p.plan(Ok(&fake));
+        assert!(
+            report
+                .refusals
+                .iter()
+                .any(|e| e.code == "bynk.split.contract_unknown"),
+            "{:?}",
+            report.refusals
+        );
+    }
+
+    // ---- `--promote` (§8.1) ----------------------------------------------------------------
+
+    fn promote_plan(p: &Project, reads: Result<&dyn SplitReads, &CloudflareError>) -> Report {
+        let workers_dir = p.root.join("workers");
+        super::super::split_promote::plan_promote(
+            &Cx {
+                environment: "default",
+                project_root: &p.root,
+                workers_dir: &workers_dir,
+                order: &p.order,
+                resources: &p.resources,
+                lock: &p.lock,
+                percentage: 0,
+                accepted_schema_ahead: &[],
+                supplied_secrets: &[],
+            },
+            reads,
+        )
+    }
+
+    /// A project whose `workers` each have a recorded split (stable `s1`, candidate `c1`, at 10%),
+    /// open on the account too, with both versions' facts readable.
+    fn open_splits(tag: &str, workers: &[&str]) -> (Project, Fake) {
+        let mut p = project(tag, workers);
+        let mut fake = live(&p, workers);
+        for worker in workers {
+            p.lock.record_split(
+                "default",
+                worker,
+                crate::deploy::ledger::SplitRecord {
+                    stable: "s1".into(),
+                    candidate: "c1".into(),
+                    percentage: 10,
+                    ..Default::default()
+                },
+            );
+            fake.deployments.insert(
+                worker.to_string(),
+                Ok(vec![deployment(&[("s1", 90), ("c1", 10)])]),
+            );
+            fake.facts
+                .insert((worker.to_string(), "c1".into()), p.stable_facts(worker));
+        }
+        (p, fake)
+    }
+
+    #[test]
+    fn promoting_open_splits_is_planned_for_each_worker() {
+        let (p, fake) = open_splits("promote", &["shop-pricing", "shop-orders"]);
+        let report = promote_plan(&p, Ok(&fake));
+        assert!(report.refusals.is_empty(), "{:?}", report.refusals);
+        let json = serde_json::to_value(&report.splits).unwrap();
+        assert_eq!(json.as_array().unwrap().len(), 2);
+        for entry in json.as_array().unwrap() {
+            assert_eq!(entry["state"], "would_promote");
+            assert_eq!(entry["stable"], "s1");
+            assert_eq!(entry["candidate"], "c1");
+            assert_eq!(entry["percentage"], 10);
+            assert_eq!(entry["source"], "account");
+        }
+        assert_eq!(
+            report.splits[0].line(),
+            "shop-pricing  stable s1  candidate c1  10%  would promote the candidate to 100%"
+        );
+    }
+
+    #[test]
+    fn promoting_with_no_split_open_is_none_and_an_unrecorded_one_is_refused() {
+        let p = project("promote_none", &["shop-orders"]);
+        let fake = live(&p, &["shop-orders"]);
+        assert_eq!(codes(&promote_plan(&p, Ok(&fake))), ["bynk.split.none"]);
+        // The account has a split the ledger does not record.
+        let mut unrecorded = live(&p, &["shop-orders"]);
+        unrecorded.deployments.insert(
+            "shop-orders".into(),
+            Ok(vec![deployment(&[("s1", 90), ("c1", 10)])]),
+        );
+        assert_eq!(
+            codes(&promote_plan(&p, Ok(&unrecorded))),
+            ["bynk.split.unrecorded"]
+        );
+        let missing: CloudflareError = "no token".into();
+        assert_eq!(
+            codes(&promote_plan(&p, Err(&missing))),
+            ["bynk.split.credentials_missing"]
+        );
+    }
+
+    /// With the stable leaving, the pair of candidates is judged on its own: a callee candidate
+    /// that was compatible only because the stable caller was still there is breaking for the
+    /// promoted caller (§8.1 step 3).
+    #[test]
+    fn a_promote_judges_the_candidates_pair_on_its_own() {
+        let (mut p, mut fake) = open_splits("promote_edges", &["shop-pricing", "shop-orders"]);
+        p.resources.get_mut("shop-orders").unwrap().binds_to = vec!["shop-pricing".into()];
+        p.lock.record_shapes(
+            BTreeMap::from([
+                ("int".to_string(), shape("Int").to_text()),
+                ("bool".to_string(), shape("Bool").to_text()),
+            ]),
+            BTreeMap::new(),
+        );
+        let edit = |worker: &str, fake: &mut Fake, f: &dyn Fn(&mut Facts)| {
+            let key = (worker.to_string(), "c1".to_string());
+            let mut facts = Facts::decode(&fake.facts[&key]).unwrap();
+            f(&mut facts);
+            fake.facts.insert(key, facts.encode().unwrap());
+        };
+        // The promoted callee provides Bool; the promoted caller still expects Int.
+        edit("shop-pricing", &mut fake, &|f| {
+            f.provides = BTreeMap::from([("price".to_string(), shape("Bool").hash())]);
+        });
+        edit("shop-orders", &mut fake, &|f| {
+            f.expects = BTreeMap::from([(
+                "shop.pricing".to_string(),
+                BTreeMap::from([("price".to_string(), shape("Int").hash())]),
+            )]);
+        });
+        let report = promote_plan(&p, Ok(&fake));
+        assert_eq!(
+            codes(&report),
+            ["bynk.split.contract_breaking"],
+            "{:?}",
+            report.refusals
+        );
+        assert!(
+            report.refusals[0]
+                .message
+                .contains("shop-orders candidate against shop-pricing candidate")
+        );
+    }
+
+    /// Every Worker of the project already holds its edge keys, so no run would set one.
+    fn hold_edge_keys(p: &Project, fake: &mut Fake) {
+        let edges = crate::deploy::secrets::project_edges(&p.resources);
+        for worker in p.resources.keys() {
+            fake.secrets.insert(
+                worker.clone(),
+                Ok(crate::deploy::secrets::edge_keys_of(worker, &edges)
+                    .into_iter()
+                    .collect()),
+            );
+        }
+    }
+
+    /// A peer outside the run with no contracts in the ledger (a push from before they were
+    /// recorded) cannot be judged: refused as unknown, naming that peer, never passed.
+    #[test]
+    fn a_peer_with_no_recorded_contracts_is_unknown_and_named() {
+        let mut p = project("peer_unrecorded", &["shop-pricing", "shop-orders"]);
+        // Only the callee is in the run; its caller is live, recorded as deployed with no contracts.
+        p.order = vec!["shop-pricing".into()];
+        p.resources.get_mut("shop-orders").unwrap().binds_to = vec!["shop-pricing".into()];
+        p.lock = toml::from_str(
+            "version = 1\n\n[environments.default.workers.shop-orders]\ndeployed = true\n",
+        )
+        .unwrap();
+        write_manifest(&p, "shop-pricing", Some("Int"), None);
+        let mut fake = live(&p, &["shop-pricing"]);
+        hold_edge_keys(&p, &mut fake);
+        let report = p.plan(Ok(&fake));
+        let unknown: Vec<&Entry> = report
+            .refusals
+            .iter()
+            .filter(|e| e.code == "bynk.split.contract_unknown")
+            .collect();
+        assert_eq!(unknown.len(), 1, "{:?}", report.refusals);
+        assert!(
+            unknown[0]
+                .message
+                .contains("no contracts are recorded for shop-orders"),
+            "{}",
+            unknown[0].message
+        );
+        assert_eq!(unknown[0].subject["caller"], "shop-orders");
+    }
+
+    /// A recorded split whose candidate contracts were never written (empty beside a stable that
+    /// provides services) is unknown, not "provides nothing": never reported as breaking.
+    #[test]
+    fn a_split_recorded_without_its_candidates_contracts_is_unknown_not_breaking() {
+        let mut p = project("split_no_contracts", &["shop-pricing", "shop-orders"]);
+        // The callee has a recorded split; only its caller is in the run.
+        p.order = vec!["shop-orders".into()];
+        p.resources.get_mut("shop-orders").unwrap().binds_to = vec!["shop-pricing".into()];
+        let price = shape("Int").hash();
+        p.lock = toml::from_str(&format!(
+            "version = 1\n\n[environments.default.workers.shop-pricing]\ndeployed = true\ncontracts = {{ price = \"{price}\" }}\nexpects = {{}}\n\n[environments.default.splits.shop-pricing]\nstable = \"s1\"\ncandidate = \"c1\"\npercentage = 10\n"
+        ))
+        .unwrap();
+        write_manifest(&p, "shop-orders", None, Some("Int"));
+        let mut fake = live(&p, &["shop-orders"]);
+        hold_edge_keys(&p, &mut fake);
+        let report = p.plan(Ok(&fake));
+        let codes: Vec<&str> = report.refusals.iter().map(|e| e.code.as_str()).collect();
+        assert!(codes.contains(&"bynk.split.contract_unknown"), "{codes:?}");
+        assert!(
+            !codes.contains(&"bynk.split.contract_breaking"),
+            "{codes:?}"
+        );
+        let named = report
+            .refusals
+            .iter()
+            .find(|e| e.code == "bynk.split.contract_unknown")
+            .unwrap();
+        assert!(named.message.contains("shop-pricing"), "{}", named.message);
+    }
+
+    /// A foreign caller is checked against every version of the callee through the plan: one that
+    /// calls at a contract the callee candidate does not provide is refused.
+    #[test]
+    fn a_foreign_caller_is_checked_against_the_callee_candidate_through_the_plan() {
+        let p = project("foreign", &["shop-pricing"]);
+        // The candidate provides Bool; the foreign caller calls at Int.
+        write_manifest(&p, "shop-pricing", Some("Bool"), None);
+        let mut fake = live(&p, &["shop-pricing"]);
+        let key = ("shop-pricing".to_string(), "s1".to_string());
+        let mut facts = Facts::decode(&fake.facts[&key]).unwrap();
+        facts.provides = BTreeMap::from([("price".to_string(), shape("Int").hash())]);
+        facts.foreign = BTreeMap::from([(
+            "Billing".to_string(),
+            BTreeMap::from([("price".to_string(), shape("Int").hash())]),
+        )]);
+        fake.facts.insert(key, facts.encode().unwrap());
+        let report = p.plan(Ok(&fake));
+        let foreign: Vec<&Entry> = report
+            .refusals
+            .iter()
+            .filter(|e| e.message.contains("foreign caller `Billing`"))
+            .collect();
+        assert_eq!(foreign.len(), 1, "{:?}", report.refusals);
+        assert_eq!(foreign[0].code, "bynk.split.contract_unknown");
+        assert!(foreign[0].message.contains("candidate"));
     }
 }

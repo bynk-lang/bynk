@@ -65,6 +65,7 @@
     - [Define sum, record, and opaque types](guides/type-system/define-types.md)
     - [Handle money correctly](guides/type-system/handle-money-correctly.md)
     - [Work with `Result` and optional values](guides/type-system/result-and-optionals.md)
+    - [Model lifecycle state as a sum type, not an Option](guides/type-system/model-lifecycle-state-as-a-sum-type.md)
     - [Fault on the impossible or the unfinished](guides/type-system/fault-on-the-impossible.md)
     - [Pattern-match with `match`](guides/type-system/match.md)
     - [Match on a record's fields](guides/type-system/match-on-a-records-fields.md)

@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "provides": {
+    "spread": "ea1054ad098ad54a"
+  },
+  "expects": {},
+  "provides_shapes": {
+    "spread": "Svc(\"spread\",P(\"start\",B(\"Int\")),P(\"end\",B(\"Int\")),Ret(B(\"Int\")))"
+  }
+}

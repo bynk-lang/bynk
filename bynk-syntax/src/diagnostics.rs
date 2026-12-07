@@ -5549,6 +5549,14 @@ bynk deploy --cancel-move   # or finish it",
 bynk deploy   # first deploy, then split",
     },
     Explain {
+        code: "bynk.split.none",
+        blurb: "`bynk deploy --promote` makes the open candidate a Worker's only version at 100%. It needs a gradual deployment that is open: one the ledger records and the account has, with both versions serving. A Worker with none (it was never split, was already promoted, or was reverted), or whose candidate is uploaded but not yet routed (`percentage = 0`), has nothing to promote. Start a split with `--percentage`, or route an uploaded candidate with the same `--percentage` and build.",
+        example: "bynk deploy --promote --dry-run\n\
+\x20\x20refused: no gradual deployment is open for this Worker\n\
+\n\
+bynk deploy --percentage 10   # start one, then promote it",
+    },
+    Explain {
         code: "bynk.split.not_yet",
         blurb: "A gradual deployment is planned in stages. `bynk deploy --percentage N --dry-run` runs every check and shows what the run would do to each Worker, in the plan's `splits` and `refusals`. This build does not apply a split yet, so a real run is refused after the plan is printed, and `--promote` is not available yet. Use `--dry-run` to see the plan; a later release applies it.",
         example: "bynk deploy --percentage 10\n\
@@ -11956,6 +11964,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.split.no_stable",
         "`bynk deploy --percentage` refused because the Worker is not on the account, so it has no stable version to split from.",
+    ),
+    d(
+        "bynk.split.none",
+        "`bynk deploy --promote` was refused for a Worker because no gradual deployment is open for it, or its candidate is uploaded but not routed.",
     ),
     d(
         "bynk.split.not_yet",

@@ -1181,14 +1181,18 @@ fn a_percentage_dry_run_prints_its_refusal_on_stderr_in_the_short_format() {
     );
 }
 
-/// `--promote` is not planned yet: refused as `bynk.split.not_yet`, dry run included.
+/// `--promote --dry-run` is planned like `--percentage`: without account credentials every Worker
+/// is refused `bynk.split.credentials_missing`.
 #[test]
-fn a_promote_dry_run_is_refused_as_not_available_yet() {
-    let dir = plain_project("promote_not_yet");
+fn a_promote_dry_run_without_credentials_is_refused_in_the_plan() {
+    let dir = plain_project("promote_no_creds");
     let out = deploy(&dir, &["--promote", "--format", "json"]);
     assert!(!out.status.success());
     let doc = stdout_json(&out);
-    assert_eq!(doc["refusals"][0]["code"], "bynk.split.not_yet", "{doc}");
+    assert_eq!(
+        doc["refusals"][0]["code"], "bynk.split.credentials_missing",
+        "{doc}"
+    );
 }
 
 /// A plain dry run with a recorded split is unchanged (the plan shows it, nothing is refused).

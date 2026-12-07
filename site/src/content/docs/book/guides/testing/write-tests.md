@@ -107,6 +107,32 @@ The helper runs with the case's capabilities, so the case's `stub`s and
 `expect Stock.run called` apply inside it. Other suites do not see it; see
 [Effectful helpers](/reference/testing/#helpers-effectful) for where it can be called.
 
+## Build N fixtures with `List.range`
+
+A case that needs N rows, N requests or N polls builds them from `List.range(start, end)`,
+the integers from `start` up to but not including `end`. It is half-open, so
+`List.range(0, 3)` is `[0, 1, 2]`, and `List.range(1, n + 1)` runs to `n`:
+
+```bynk,fragment
+suite shop.stock
+
+fn skus(n: Int) -> List[String] {
+	List.range(0, n).map((i) => "sku-\(i)")
+}
+
+case "a hundred skus are distinct" {
+	expect skus(100).distinct().length() == 100
+}
+
+case "the first three skus are numbered from zero" {
+	expect skus(3) == ["sku-0", "sku-1", "sku-2"]
+}
+```
+
+For the same thing N times, map each index to it: `List.range(0, n).map((_) => "x")`. A
+range of more than a million elements faults with a message instead of exhausting the Worker;
+see [List methods](/reference/types/#list-methods).
+
 ## Test with a real payload
 
 Capture a real input from its producer (a webhook delivery, an API response)

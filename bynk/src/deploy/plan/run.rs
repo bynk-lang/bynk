@@ -10,7 +10,7 @@ use super::shared::{
     SharedWithDefault, comparison_skipped, has_comparable_bindings, shared_bindings,
     shared_constants, strict_refusal, without_deliberate,
 };
-use super::{Entry, Stop, code, refusals, refused_report, split_plan};
+use super::{Entry, Stop, code, refusals, refused_report, split_plan, split_promote};
 use crate::cloudflare::{Account, Wrangler};
 use crate::deploy::LOCK_FILE;
 use crate::deploy::agent_move::{AgentGate, checked_agent_moves};
@@ -674,44 +674,42 @@ fn deploy(
 }
 
 /// #5130: the plan of a gradual deployment: for `--percentage`, each Worker's checks and what the
-/// run would do; a real run is then refused with `bynk.split.not_yet` (slice 4 applies it), and
-/// `--promote` is refused as not planned yet (slice 3b-2).
+/// run would do, and for `--promote` each open split it would promote; a real run is then refused
+/// with `bynk.split.not_yet` (slice 4 applies it).
 fn with_gradual_deployment<'a>(
     plan: Plan<'a>,
     opts: &DeployOptions,
     (order, resources, lock): (&[String], &BTreeMap<String, Resources>, &DeployLock),
     (project_root, workers_dir): (&Path, &Path),
 ) -> Plan<'a> {
-    if opts.promote {
-        return plan.with_refusal(refusals::split_not_yet(
-            "`--promote` is not available yet: a gradual deployment can be planned with `--percentage --dry-run`, not yet promoted",
-        ));
-    }
-    let Some(percentage) = opts.percentage else {
+    let reads = split_plan::RestReads::from_env();
+    let reads = reads.as_ref().map(|r| r as &dyn split_plan::SplitReads);
+    let cx = split_plan::Cx {
+        environment: &opts.environment,
+        project_root,
+        workers_dir,
+        order,
+        resources,
+        lock,
+        // `--promote` has no percentage of its own.
+        percentage: opts.percentage.unwrap_or(0),
+        accepted_schema_ahead: &opts.accept_schema_ahead,
+        supplied_secrets: &supplied_secrets(opts),
+    };
+    let (report, applied) = if opts.promote {
+        (split_promote::plan_promote(&cx, reads), "a promotion")
+    } else if opts.percentage.is_some() {
+        (split_plan::plan_start(&cx, reads), "a gradual deployment")
+    } else {
         return plan;
     };
-    let reads = split_plan::RestReads::from_env();
-    let report = split_plan::plan_start(
-        &split_plan::Cx {
-            environment: &opts.environment,
-            project_root,
-            workers_dir,
-            order,
-            resources,
-            lock,
-            percentage,
-            accepted_schema_ahead: &opts.accept_schema_ahead,
-            supplied_secrets: &supplied_secrets(opts),
-        },
-        reads.as_ref().map(|r| r as &dyn split_plan::SplitReads),
-    );
     let plan = plan.with_split_report(report);
     if opts.dry_run {
         plan
     } else {
-        plan.with_refusal(refusals::split_not_yet(
-            "a gradual deployment is planned but not applied yet: run with `--dry-run` to see the plan",
-        ))
+        plan.with_refusal(refusals::split_not_yet(&format!(
+            "{applied} is planned but not applied yet: run with `--dry-run` to see the plan"
+        )))
     }
 }
 
@@ -1268,26 +1266,39 @@ mod tests {
         assert!(super::gradual_deployment_refused(&plan, &plain).is_ok());
     }
 
-    /// `--promote` is not planned yet (slice 3b-2): refused as not available, dry run included.
+    /// `--promote` is planned like `--percentage`: a dry run reports what the checks found, a real
+    /// run is refused with `bynk.split.not_yet` after its plan.
     #[test]
-    fn promote_is_refused_as_not_available_yet_even_in_a_dry_run() {
+    fn a_real_promote_run_is_refused_as_not_applied_yet_and_a_dry_run_is_not() {
         let lock: DeployLock = toml::from_str("version = 1\n").unwrap();
         let (root, workers) = (std::path::Path::new("."), std::path::Path::new("./workers"));
         let resources = BTreeMap::new();
-        let opts = DeployOptions {
+        let scope = (&[][..], &resources, &lock);
+        let real = DeployOptions {
             environment: "default".into(),
             promote: true,
-            dry_run: true,
             ..DeployOptions::default()
         };
         let plan = super::with_gradual_deployment(
             empty_plan(&lock, &resources),
-            &opts,
-            (&[][..], &resources, &lock),
+            &real,
+            scope,
             (root, workers),
         );
         assert_eq!(split_codes(&plan), ["bynk.split.not_yet"]);
-        assert!(super::gradual_deployment_refused(&plan, &opts).is_err());
+        assert!(plan.refusals()[0].message.contains("a promotion"));
+        assert!(super::gradual_deployment_refused(&plan, &real).is_err());
+        let dry = DeployOptions {
+            dry_run: true,
+            ..real
+        };
+        let plan = super::with_gradual_deployment(
+            empty_plan(&lock, &resources),
+            &dry,
+            scope,
+            (root, workers),
+        );
+        assert!(split_codes(&plan).is_empty());
     }
 
     /// #3565 (Scratch run, item 4): `--cancel-move` with no move under way is refused as unused,

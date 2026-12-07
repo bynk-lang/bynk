@@ -154,3 +154,25 @@ fn require_comparable(ty: TyId, span: Span, ctx: &mut Ctx) {
         ));
     }
 }
+
+/// #5158: `List.range(start: Int, end: Int) -> List[Int]`, the integers from `start` up to but not
+/// including `end`, ascending; empty when `start >= end`. The runtime faults on a count above the
+/// cap, so the checker only types it.
+pub(super) fn check_list_range(args: &[Expr], span: Span, ctx: &mut Ctx) -> Option<TyId> {
+    let tys = ctx.tys;
+    if args.len() != 2 {
+        ctx.errors.push(CompileError::new(
+            "bynk.types.method_arity",
+            span,
+            format!("`List.range` takes 2 arguments, got {}", args.len()),
+        ));
+        for a in args {
+            let _ = type_of(a, None, ctx);
+        }
+        return None;
+    }
+    let int = tys.intern(Ty::Base(BaseType::Int));
+    check_arg(&args[0], int, "the `List.range` start", ctx);
+    check_arg(&args[1], int, "the `List.range` end", ctx);
+    Some(tys.intern(Ty::List(int)))
+}

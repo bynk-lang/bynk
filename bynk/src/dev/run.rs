@@ -13,9 +13,9 @@ use super::events::session_of;
 use super::serving::LocalKeys;
 use super::serving::allocate;
 use super::serving::assign_free_inspector;
-use super::serving::inspector_port_in_use;
 use super::serving::port_clash;
 use super::serving::serve_args;
+use super::serving::{http_port_in_use, inspector_port_in_use};
 use super::stand_ins::plan_stand_ins;
 use super::stand_ins::stand_in_report;
 use super::stand_ins::write_stand_ins;
@@ -248,6 +248,15 @@ pub fn run(
     // caller put `--inspector-port` in the `--` passthrough: that is theirs.
     if !passthrough_has(&opts.wrangler_args, "--inspector-port") {
         assign_free_inspector(&mut serving);
+    }
+    // #4578: the HTTP ports too. Before wrangler starts, so a stranger already answering on one is
+    // reported here and never read as the Worker by the readiness probe.
+    if let Some(port) = http_port_in_use(&serving) {
+        emsg!(
+            "bynk: error: port {port} is already in use — another process holds it (a `bynk dev` \
+             session, or any server). Pass a different `--base-port`, or stop the process using it."
+        );
+        return ExitCode::FAILURE;
     }
     if let Some(port) = inspector_port_in_use(&serving) {
         emsg!(
