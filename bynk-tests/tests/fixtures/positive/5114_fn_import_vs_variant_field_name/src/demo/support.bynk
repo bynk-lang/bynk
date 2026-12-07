@@ -1,0 +1,5 @@
+context demo
+
+fn text(s: String) -> String {
+	s
+}
