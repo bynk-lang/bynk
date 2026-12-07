@@ -2817,7 +2817,9 @@ pub(crate) fn check_ok(
                     "cannot infer the type parameter of `Ok(...)`",
                 )
                 .with_note(
-                    "add a `let` annotation (`let x: Result[T, E] = Ok(...)`) \
+                    "`Ok(...)` fixes only the success type, and a sibling arm's `Err(...)` does \
+                     not supply the other half: annotate the binding (`let r: Result[T, E] = Ok(...)`, \
+                     or `let r: Result[T, E] = match ... { ... }`, which reaches every arm) \
                      or declare the enclosing function's return type as `Result[T, E]` or `HttpResult[T]`",
                 ),
             );
@@ -3420,7 +3422,10 @@ pub(crate) fn check_err(
                     "cannot infer the value type parameter of `Err(...)`",
                 )
                 .with_note(
-                    "add a `let` annotation or declare the enclosing function's return type as `Result[T, E]`",
+                    "`Err(...)` fixes only the error type, and a sibling arm's `Ok(...)` does \
+                     not supply the other half: annotate the binding (`let r: Result[T, E] = Err(...)`, \
+                     or `let r: Result[T, E] = match ... { ... }`, which reaches every arm) \
+                     or declare the enclosing function's return type as `Result[T, E]`",
                 ),
             );
             None

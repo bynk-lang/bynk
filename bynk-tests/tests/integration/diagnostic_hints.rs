@@ -422,3 +422,24 @@ fn a_bare_if_has_no_machine_applicable_fix() {
         assert_eq!(s.edits[0].1, "let _ = ");
     }
 }
+
+// -- `Result` type parameters across `match` arms (#5062) --
+
+#[test]
+fn a_result_that_only_its_match_arms_would_complete_says_how_to_annotate() {
+    let e = errors(
+        "commons demo {\n  fn pick(i: Int) -> Int {\n    let r = match i {\n      1 => Ok(i),\n      _ => Err(\"bad\"),\n    }\n    1\n  }\n}\n",
+    );
+    let cannot: Vec<_> = e
+        .iter()
+        .filter(|e| e.category == "bynk.types.cannot_infer_result_type_params")
+        .collect();
+    assert_eq!(cannot.len(), 2, "one per arm: {cannot:?}");
+    for err in cannot {
+        let note = err.notes.join("\n");
+        assert!(
+            note.contains("sibling arm") && note.contains("let r: Result[T, E] = match"),
+            "the note explains that arms do not complete one another and how to annotate: {note}"
+        );
+    }
+}
