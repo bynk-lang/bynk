@@ -16,7 +16,7 @@
 //! #3563: `D1.seed(<participant>.<Cap>)` is the same shape for the other
 //! direction: a handle on the same database whose only operations are `run` and
 //! `batch`, and whose literal SQL may write data but not change the schema. The
-//! two are one [`Kind`] of handle, with their own type, codes and operations.
+//! two are one `Kind` of handle, with their own type, codes and operations.
 
 use super::*;
 use std::collections::BTreeMap;
