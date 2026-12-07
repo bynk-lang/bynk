@@ -425,7 +425,41 @@ pub(super) fn migration_step_decl(
         ),
         None,
     ));
-    for f in [names.rehydrate_fn, names.hydrate_fn].into_iter().flatten() {
+    // #5027: the step reads the raw old view, and only its output is validated against the
+    // current type. A field the step assigns or drops is therefore left out of the pre-body
+    // validation; every other carried field is still validated before the body runs. The
+    // migrated record is re-validated whole on load (`loadState`'s rehydrate).
+    let rewritten: HashSet<&str> = step
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            bynk_syntax::ast::MigrateItem::Assign(a) => Some(a.target.name.as_str()),
+            bynk_syntax::ast::MigrateItem::Drop(d) => Some(d.field.name.as_str()),
+            bynk_syntax::ast::MigrateItem::Let(_) => None,
+        })
+        .collect();
+    let validated: Vec<String> = plan
+        .carried
+        .iter()
+        .filter(|n| !rewritten.contains(n.as_str()))
+        .cloned()
+        .collect();
+    body.push(empty_record_const("__checked"));
+    body.push(copy_stored_keys(
+        hist_str_array(&validated),
+        has_own(ident("__k")),
+        "__checked",
+    ));
+    if let Some(f) = names.rehydrate_fn {
+        body.push(bynk_ts::TsStmt::expr_stmt(
+            call(
+                ident(f),
+                vec![ident("__c"), persist_recast(ident("__checked"), state_ty())],
+            ),
+            None,
+        ));
+    }
+    if let Some(f) = names.hydrate_fn {
         body.push(bynk_ts::TsStmt::expr_stmt(
             call(
                 ident(f),
