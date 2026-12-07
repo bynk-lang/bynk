@@ -12,3 +12,8 @@ case "the declared static answers, not the built-in" {
   expect Status.fromWireName("mine-open") == Some(Open)
   expect Status.fromWireName("Open") == None
 }
+
+case "the declared method answers on a qualified variant (#5054)" {
+  expect Status.Open.wireName() == "mine-open"
+  expect Status.Shipped.wireName() == "mine-shipped"
+}

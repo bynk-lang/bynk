@@ -187,6 +187,24 @@ async function test_a_payload_free_sum_written_with_pipes_is_an_enum_too() {
   }
 }
 
+// case tier: unit
+async function test_wireName_on_a_qualified_variant___5054_() {
+  try {
+    const deps = {};
+    const { Light, Status, label, parse } = __ns_demo_status;
+    type Light = __ns_demo_status.Light;
+    type Status = __ns_demo_status.Status;
+    if (!(({ Open: "open", Shipped: "shipped-out", Delivered: "Delivered" })[Status.Open.tag] === "open")) { throw __bynkExpectFailure("tests/demo/status.bynk:45:10", 1530, 1562, "expect Status.Open.wireName() == \"open\"\n  expected: Status.Open.wireName() == \"open\"\n  actual:   " + __bynkShow((({ Open: "open", Shipped: "shipped-out", Delivered: "Delivered" })[Status.Open.tag])) + " == " + __bynkShow(("open"))); }
+    if (!(({ Open: "open", Shipped: "shipped-out", Delivered: "Delivered" })[Status.Shipped.tag] === "shipped-out")) { throw __bynkExpectFailure("tests/demo/status.bynk:46:10", 1572, 1614, "expect Status.Shipped.wireName() == \"shipped-out\"\n  expected: Status.Shipped.wireName() == \"shipped-out\"\n  actual:   " + __bynkShow((({ Open: "open", Shipped: "shipped-out", Delivered: "Delivered" })[Status.Shipped.tag])) + " == " + __bynkShow(("shipped-out"))); }
+    return { pass: true };
+  } catch (e) {
+    if (e instanceof ExpectationError) {
+      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+    }
+    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
+  }
+}
+
 export function __serialise_Status(value: __ns_demo_status.Status): __JsonValue {
   switch (value.tag) {
     case "Open":
@@ -231,7 +249,7 @@ export function __deserialise_Status(json: __JsonValue, path: string = "$"): Res
 
 <<bynk-shared: testing/case_timing>>
 
-export const __bynkCases: readonly string[] = ["wireName is the @name, else the variant's own name", "wireName agrees with the plain codec", "fromWireName reads the wire name back", "fromWireName is exact: the Bynk name of a renamed variant, case and spaces are not it", "the round trip holds for every variant", "a payload-free sum written with pipes is an enum too"];
+export const __bynkCases: readonly string[] = ["wireName is the @name, else the variant's own name", "wireName agrees with the plain codec", "fromWireName reads the wire name back", "fromWireName is exact: the Bynk name of a renamed variant, case and spaces are not it", "the round trip holds for every variant", "a payload-free sum written with pipes is an enum too", "wireName on a qualified variant (#5054)"];
 
 export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
@@ -269,6 +287,12 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   if (want("a payload-free sum written with pipes is an enum too")) {
     const started = __bynkCaseNow();
     const r = { name: "a payload-free sum written with pipes is an enum too", ...(await test_a_payload_free_sum_written_with_pipes_is_an_enum_too()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("wireName on a qualified variant (#5054)")) {
+    const started = __bynkCaseNow();
+    const r = { name: "wireName on a qualified variant (#5054)", ...(await test_wireName_on_a_qualified_variant___5054_()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
