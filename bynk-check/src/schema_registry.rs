@@ -2122,7 +2122,6 @@ fn non_additive_state_data(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
 /// #5062: splits the `retyped` entries into those that really are a retype or a removal and
 /// those whose only problems are a nested field added without a default (`items (items#1.size
 /// added without a default)`), which read as `items (items#1.size)` under the label for an added
@@ -2148,6 +2147,7 @@ fn split_added_without_default(entries: &[String]) -> (Vec<String>, Vec<String>)
     (retyped, added)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn non_additive_state_error(
     agent: &AgentDecl,
     key: &str,
