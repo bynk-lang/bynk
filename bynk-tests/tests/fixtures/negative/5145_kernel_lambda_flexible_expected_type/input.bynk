@@ -1,0 +1,10 @@
+commons probe
+
+// #5145: an expected type that still mentions a flexible variable of an enclosing generic call
+// carries nothing, so the lambda is not typed from it (the guard `ground_from_expected` has).
+
+fn wrap[A](a: List[A]) -> List[A] { a }
+
+fn nested(xs: List[Int]) -> List[Result[Int, String]] {
+  wrap(xs.map((x) => Ok(x)))
+}

@@ -1,0 +1,12 @@
+commons probe
+
+// #5145: an `orElse` fallback returns the receiver's own type, so a bare `None` or `Err` in it is
+// typed from that type.
+
+fn first(a: Option[Int]) -> Option[Int] {
+  a.orElse(() => None)
+}
+
+fn recovered(r: Result[Int, String]) -> Result[Int, String] {
+  r.orElse((e) => Err(e))
+}

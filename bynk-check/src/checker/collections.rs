@@ -5,7 +5,8 @@
 //! `kernels.rs` so that file does not grow.
 
 use super::calls::check_arg;
-use super::kernels::check_kernel_fn_arg;
+use super::kernel_hint;
+use super::kernels::check_kernel_fn_arg_hinted;
 use super::keying::{KeySite, check_key};
 use super::*;
 use crate::kernel_op::{MapOp, SetOp};
@@ -81,8 +82,14 @@ pub(super) fn check_map_more(
                 Some(tys.intern(Ty::Map(key, val)))
             }
             MapOp::MapValues => {
-                let u =
-                    check_kernel_fn_arg(&args[0], vec![val], "the `Map.mapValues` function", ctx)?;
+                let hint = kernel_hint::ret_hint(ctx, kernel_hint::map_val);
+                let u = check_kernel_fn_arg_hinted(
+                    &args[0],
+                    vec![val],
+                    hint,
+                    "the `Map.mapValues` function",
+                    ctx,
+                )?;
                 Some(tys.intern(Ty::Map(key, u)))
             }
             MapOp::Fold => {
@@ -172,7 +179,14 @@ pub(super) fn check_set_more(
                 Some(set)
             }
             SetOp::Map => {
-                let u = check_kernel_fn_arg(&args[0], vec![elem], "the `Set.map` function", ctx)?;
+                let hint = kernel_hint::ret_hint(ctx, kernel_hint::set_elem);
+                let u = check_kernel_fn_arg_hinted(
+                    &args[0],
+                    vec![elem],
+                    hint,
+                    "the `Set.map` function",
+                    ctx,
+                )?;
                 check_key(ctx, u, args[0].span, &KeySite::SetElement);
                 Some(tys.intern(Ty::Set(u)))
             }

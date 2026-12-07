@@ -4,7 +4,8 @@
 //! `isEmpty`). Kept apart from `kernels.rs` so that file does not grow.
 
 use super::calls::check_arg;
-use super::kernels::check_kernel_fn_arg;
+use super::kernel_hint;
+use super::kernels::check_kernel_fn_arg_hinted;
 use super::ordering::{OrdSite, check_ord};
 use super::*;
 use crate::kernel_op::ListOp;
@@ -84,8 +85,19 @@ pub(super) fn check_list_basic(
             Some(tys.intern(Ty::Option(elem)))
         }
         ListOp::Traverse => {
-            let ret =
-                check_kernel_fn_arg(&args[0], vec![elem], "the `List.traverse` function", ctx)?;
+            // The expected `Effect[List[U]]`: the lambda returns `Effect[U]`.
+            let tys_ = ctx.tys;
+            let hint = kernel_hint::ret_hint(ctx, |t| {
+                kernel_hint::effect_inner(t).and_then(|l| kernel_hint::list_elem(&tys_.get(l)))
+            })
+            .map(|u| tys.intern(Ty::Effect(u)));
+            let ret = check_kernel_fn_arg_hinted(
+                &args[0],
+                vec![elem],
+                hint,
+                "the `List.traverse` function",
+                ctx,
+            )?;
             let Ty::Effect(inner) = &*tys.get(ret) else {
                 ctx.errors.push(CompileError::new(
                     "bynk.types.combinator_return_mismatch",

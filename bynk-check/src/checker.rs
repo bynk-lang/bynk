@@ -74,6 +74,7 @@ mod erase;
 mod expressions;
 mod fragments;
 pub use fragments::{fragment_analysis, fragment_inline_code};
+mod kernel_hint;
 mod kernels;
 mod linearity;
 mod list_basics;
@@ -2383,6 +2384,7 @@ pub fn check_handler_body(
         agent_state_ty,
         commit_seen: false,
         fold_init_expected: None,
+        kernel_call_expected: None,
         caps: CapabilityCtx {
             capabilities,
             declared_capabilities,
@@ -2571,6 +2573,7 @@ pub fn check_body(
         agent_state_ty: None,
         commit_seen: false,
         fold_init_expected: None,
+        kernel_call_expected: None,
         caps,
         in_test_body: true,
         lambda_depth: 0,
@@ -2946,6 +2949,7 @@ pub fn check_invariants(
             agent_state_ty: None,
             commit_seen: false,
             fold_init_expected: None,
+            kernel_call_expected: None,
             caps: CapabilityCtx {
                 capabilities: HashMap::new(),
                 declared_capabilities: HashMap::new(),
@@ -3113,6 +3117,7 @@ pub(crate) fn check_contracts(
             agent_state_ty: None,
             commit_seen: false,
             fold_init_expected: None,
+            kernel_call_expected: None,
             caps: CapabilityCtx {
                 capabilities: HashMap::new(),
                 declared_capabilities: HashMap::new(),
@@ -3360,6 +3365,7 @@ pub fn check_transitions(
             agent_state_ty: None,
             commit_seen: false,
             fold_init_expected: None,
+            kernel_call_expected: None,
             caps: CapabilityCtx {
                 capabilities: HashMap::new(),
                 declared_capabilities: HashMap::new(),
@@ -3564,6 +3570,7 @@ pub fn check_migrations(
             agent_state_ty: None,
             commit_seen: false,
             fold_init_expected: None,
+            kernel_call_expected: None,
             caps: CapabilityCtx {
                 capabilities: HashMap::new(),
                 declared_capabilities: HashMap::new(),
@@ -3794,6 +3801,7 @@ pub(crate) fn check_admission_predicate(
         agent_state_ty: None,
         commit_seen: false,
         fold_init_expected: None,
+        kernel_call_expected: None,
         caps: CapabilityCtx {
             capabilities: HashMap::new(),
             declared_capabilities: HashMap::new(),
@@ -4222,6 +4230,10 @@ pub(crate) struct Ctx<'a> {
     /// from the accumulator the call is expected to produce. Set by the call site just
     /// before dispatch and taken by the fold arms; `None` everywhere else.
     pub fold_init_expected: Option<TyId>,
+    /// #5145: what the built-in collection method call being typed is expected to produce, for the
+    /// combinators whose lambda returns the result's element (`map`, `andThen`, …) to read before
+    /// they type it. Set at each such call (a nested call sets its own), never read after.
+    pub kernel_call_expected: Option<TyId>,
     /// If inside an agent handler, the agent's state type and the agent's
     /// name. Used to validate `commit` statements.
     pub agent_state_ty: Option<TyId>,

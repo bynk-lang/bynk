@@ -1,0 +1,89 @@
+//! #5145: the type a built-in collection method's lambda is expected to return, taken from the
+//! declared type the call itself is expected to produce.
+//!
+//! `xs.map((x) => Ok(x))` in a function declared `-> List[Result[Int, String]]` is a
+//! `List[R]` for the `R` the lambda returns. The lambda used to be typed with no expected
+//! return, so `Ok(x)` could not be typed and the user was told to annotate what was already
+//! declared. A user-defined generic function grounds its type parameters from the expected type
+//! first (`ground_from_expected`); this is that step for the kernel combinators, with the same
+//! guard: an expected type that still mentions a flexible variable, or is an error or `Never`,
+//! carries nothing. `R` comes from the declared type only, never from a sibling expression.
+
+use super::*;
+
+/// What `pick` reads out of the type the call being typed is expected to produce, or `None` when
+/// there is no usable expected type.
+pub(super) fn ret_hint(ctx: &Ctx, pick: impl FnOnce(&Ty) -> Option<TyId>) -> Option<TyId> {
+    let tys = ctx.tys;
+    let expected = ctx.kernel_call_expected?;
+    if matches!(&*tys.get(expected), Ty::Error | Ty::Never)
+        || contains_flexible_var(expected, &ctx.type_vars, tys)
+    {
+        return None;
+    }
+    let hint = pick(&tys.get(expected))?;
+    (!matches!(&*tys.get(hint), Ty::Error | Ty::Never)).then_some(hint)
+}
+
+/// The expected type itself, when `keep` accepts its shape: for a combinator whose lambda returns the
+/// whole container the result is (`flatMap`, `andThen`).
+pub(super) fn same_shape(ctx: &Ctx, keep: impl FnOnce(&Ty) -> bool) -> Option<TyId> {
+    let expected = ctx.kernel_call_expected?;
+    ret_hint(ctx, |t| keep(t).then_some(expected))
+}
+
+/// The element of an expected `List[T]`.
+pub(super) fn list_elem(t: &Ty) -> Option<TyId> {
+    match t {
+        Ty::List(e) => Some(*e),
+        _ => None,
+    }
+}
+
+/// The element of an expected `Set[T]`.
+pub(super) fn set_elem(t: &Ty) -> Option<TyId> {
+    match t {
+        Ty::Set(e) => Some(*e),
+        _ => None,
+    }
+}
+
+/// The value of an expected `Option[T]`.
+pub(super) fn option_inner(t: &Ty) -> Option<TyId> {
+    match t {
+        Ty::Option(e) => Some(*e),
+        _ => None,
+    }
+}
+
+/// The value of an expected `Effect[T]`.
+pub(super) fn effect_inner(t: &Ty) -> Option<TyId> {
+    match t {
+        Ty::Effect(e) => Some(*e),
+        _ => None,
+    }
+}
+
+/// The success type of an expected `Result[T, E]`.
+pub(super) fn result_ok(t: &Ty) -> Option<TyId> {
+    match t {
+        Ty::Result(ok, _) => Some(*ok),
+        _ => None,
+    }
+}
+
+/// The error type of an expected `Result[T, E]`.
+pub(super) fn result_err(t: &Ty) -> Option<TyId> {
+    match t {
+        Ty::Result(_, err) => Some(*err),
+        _ => None,
+    }
+}
+
+/// The value type of an expected `Map[K, V]`.
+pub(super) fn map_val(t: &Ty) -> Option<TyId> {
+    match t {
+        Ty::Map(_, v) => Some(*v),
+        _ => None,
+    }
+}

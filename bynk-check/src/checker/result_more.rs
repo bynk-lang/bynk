@@ -8,7 +8,8 @@
 //!
 //! Kept apart from `kernels.rs` so that file does not grow.
 
-use super::kernels::check_kernel_fn_arg;
+use super::kernel_hint;
+use super::kernels::check_kernel_fn_arg_hinted;
 use super::*;
 use crate::kernel_op::ResultOp;
 
@@ -42,7 +43,15 @@ pub(super) fn check_result_more(
     if op == ResultOp::Err {
         return Some(tys.intern(Ty::Option(err)));
     }
-    let ret = check_kernel_fn_arg(&args[0], vec![err], "the `Result.orElse` function", ctx)?;
+    // The lambda returns the `Result[T, F]` the call is expected to be.
+    let hint = kernel_hint::same_shape(ctx, |t| matches!(t, Ty::Result(..)));
+    let ret = check_kernel_fn_arg_hinted(
+        &args[0],
+        vec![err],
+        hint,
+        "the `Result.orElse` function",
+        ctx,
+    )?;
     match &*tys.get(ret) {
         Ty::Result(t2, f) => {
             let (t2, f) = (*t2, *f);

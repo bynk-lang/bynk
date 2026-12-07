@@ -7,7 +7,8 @@
 //! `Effect[Result]` combinators (ADR 0176). On an `Effect[Result[T, E]]` they act on the whole
 //! `Result`; `mapOk`/`flatMapOk` keep acting on the success side.
 
-use super::kernels::{check_kernel_fn_arg, kernel_vocabulary};
+use super::kernel_hint;
+use super::kernels::{check_kernel_fn_arg_hinted, kernel_vocabulary};
 use super::*;
 use crate::kernel_methods::EFFECT_METHODS;
 
@@ -36,7 +37,13 @@ pub(super) fn check_map_and_then(
         return None;
     }
     let what = format!("the `Effect.{}` function", method.name);
-    let ret = check_kernel_fn_arg(&args[0], vec![inner], &what, ctx)?;
+    // `map` returns `U` for the expected `Effect[U]`; `andThen` returns that `Effect[U]` itself.
+    let hint = if method.name == "andThen" {
+        kernel_hint::same_shape(ctx, |t| matches!(t, Ty::Effect(_)))
+    } else {
+        kernel_hint::ret_hint(ctx, kernel_hint::effect_inner)
+    };
+    let ret = check_kernel_fn_arg_hinted(&args[0], vec![inner], hint, &what, ctx)?;
     let returned_effect = match &*tys.get(ret) {
         Ty::Effect(u) => Some(*u),
         _ => None,

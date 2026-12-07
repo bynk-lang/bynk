@@ -344,6 +344,7 @@ pub(crate) fn check_fn_in(
         agent_state_ty: None,
         commit_seen: false,
         fold_init_expected: None,
+        kernel_call_expected: None,
         caps: match fn_caps {
             Some(c) => {
                 // #3959: a parameter outside a commons was refused
@@ -560,6 +561,7 @@ fn type_static_initialiser(
             agent_state_ty: None,
             commit_seen: false,
             fold_init_expected: None,
+            kernel_call_expected: None,
             caps: CapabilityCtx::default(),
             in_test_body: false,
             lambda_depth: 0,
@@ -3847,6 +3849,7 @@ fn check_method_call_inner(
     let recv_ty = type_of_receiver(receiver, recv_expected, &method.name, ctx)?;
     // #4193: a `fold`'s result is its accumulator, so what the call is expected to
     // produce is what an empty `init` (`Set.empty()`) should take its type from.
+    ctx.kernel_call_expected = expected;
     ctx.fold_init_expected = if method.name == "fold" {
         expected
     } else {
