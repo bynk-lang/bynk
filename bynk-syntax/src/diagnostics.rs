@@ -5429,6 +5429,14 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         example: "service gateway from websocket(in: Frame, out: Frame) {\n    on open (room: RoomId, limit: Int) -> Effect[()] by user: Member { … }   // ✗ a query value is a string\n}\n\nservice gateway from websocket(in: Frame, out: Frame) {\n    on open (room: RoomId, limit: String) -> Effect[()] by user: Member { … }   // ✓ parse the number in the body\n}",
     },
     Explain {
+        code: "bynk.split.accept_schema_ahead_unused",
+        blurb: "`--accept-schema-ahead <BINDING>` asserts that a D1 binding's pending migrations are additive for the version now live, so the candidate may apply them. A name that no Worker in the run declares as a D1 binding asserts nothing, so a typo would leave `bynk.split.migrations_pending` firing with no hint why. Binding names are case-sensitive: use the name the plan prints for the database.",
+        example: "bynk deploy --percentage 10 --accept-schema-ahead Db --dry-run\n\
+\x20\x20warning: `--accept-schema-ahead Db` names no D1 binding of the Workers in this run\n\
+\n\
+bynk deploy --percentage 10 --accept-schema-ahead DB --dry-run",
+    },
+    Explain {
         code: "bynk.split.agent_schema",
         blurb: "Cloudflare pins each Durable Object to one version of the Worker, so during a gradual deployment both builds read and write the same stored state. A candidate that advances an agent's schema version (or changes the storage layout) leaves instances pinned to the stable faulting on records the candidate migrated forward, and `bynk revert` would refuse it for the same reason. Deploy the change alone with an ordinary `bynk deploy`.",
         example: "bynk deploy --percentage 10 --dry-run\n\
@@ -5539,6 +5547,14 @@ bynk deploy --cancel-move   # or finish it",
 \x20\x20shop-orders  refused: the Worker is not on the account\n\
 \n\
 bynk deploy   # first deploy, then split",
+    },
+    Explain {
+        code: "bynk.split.not_yet",
+        blurb: "A gradual deployment is planned in stages. `bynk deploy --percentage N --dry-run` runs every check and shows what the run would do to each Worker, in the plan's `splits` and `refusals`. This build does not apply a split yet, so a real run is refused after the plan is printed, and `--promote` is not available yet. Use `--dry-run` to see the plan; a later release applies it.",
+        example: "bynk deploy --percentage 10\n\
+\x20\x20refused: a gradual deployment is planned but not applied yet\n\
+\n\
+bynk deploy --percentage 10 --dry-run   # shows the plan",
     },
     Explain {
         code: "bynk.split.open",
@@ -11859,6 +11875,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.set.deprecated_function",
         "A `bynk.set` free function is deprecated in favour of the `Set` method form (warning; auto-fixable).",
     )),
+    warn(d(
+        "bynk.split.accept_schema_ahead_unused",
+        "`--accept-schema-ahead` names a D1 binding that no Worker in the gradual deployment declares, so it asserts nothing (warning).",
+    )),
     d(
         "bynk.split.agent_schema",
         "`bynk deploy --percentage` refused because the candidate's agent schema version or storage layout differs from the stable's, so an instance on one build could fault on the other's records.",
@@ -11914,6 +11934,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.split.no_stable",
         "`bynk deploy --percentage` refused because the Worker is not on the account, so it has no stable version to split from.",
+    ),
+    d(
+        "bynk.split.not_yet",
+        "`bynk deploy --percentage` or `--promote` was refused because this build plans a gradual deployment but does not apply one yet; `--percentage N --dry-run` shows the plan.",
     ),
     d(
         "bynk.split.open",

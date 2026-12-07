@@ -57,14 +57,22 @@ pub(crate) fn check_facts(run: &Run<'_>, sides: Sides<'_>) -> Findings {
         resources(run, stable, candidate, &mut findings);
         migrations(run, stable, candidate, &mut findings);
     }
-    if !run.secret_changes.is_empty() {
+    if !run.secret_changes.is_empty() || run.secrets_unreadable {
+        let why = if run.secrets_unreadable {
+            "the Worker's secrets could not be read, so whether the run would set one cannot be checked"
+        } else {
+            "the run would set, rotate or delete a secret on a Worker that has or is about to have a split"
+        };
         findings.refuse(
             Entry::new(
                 code::SECRETS,
-                "the run would set, rotate or delete a secret on a Worker that has or is about to have a split; Cloudflare refuses a plain `secret put` while one is open: finish the split first",
+                format!(
+                    "{why}; Cloudflare refuses a plain `secret put` while a split is open: finish the split first, or set the secret with an ordinary `bynk deploy`"
+                ),
             )
             .with("worker", worker)
-            .with("secrets", run.secret_changes.to_vec()),
+            .with("secrets", run.secret_changes.to_vec())
+            .with("unreadable", run.secrets_unreadable),
         );
     }
     findings

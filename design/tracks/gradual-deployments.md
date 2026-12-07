@@ -394,7 +394,7 @@ and `provides`, from the ledger for a recorded split and from the version's fact
 | `bynk.split.agent_schema` | the candidate's agent schema version or storage layout differs from the stable's, for any class either declares | none |
 | `bynk.split.agent_surface_changed` | an agent's surface hash (class name, state shape, `migrate` chain, handler names and wire signatures; slice 2b) differs between the stable and the candidate | none: ordinary deploy, alone, or make the change in two releases |
 | `bynk.split.agent_surface_unknown` | the stable or the candidate records no surface hash for a class it declares (a stable deployed before slice 2b) | none: one ordinary deploy records it, then split |
-| `bynk.split.trigger_set_unknown` | the stable or the candidate records no cron trigger set in its deploy facts (`Facts::crons`: a stable deployed before slice 3a, or a record cut to fit the 4000-byte cap), so a changed set cannot be ruled out; the emitter writes no routes or custom domains, so crons are the whole recorded set (§13, P12) | none: one ordinary deploy records it, then split |
+| `bynk.split.trigger_set_unknown` | the stable or the candidate records no trigger set in its deploy facts (`Facts::crons`, `routes` and `custom_domains`: a stable deployed before slices 3a and 3b-1, or a record cut to fit the 4000-byte cap), so a changed set cannot be ruled out. The set is the crons from the emitted config plus the routes and custom domains of the Worker's `[deploy.workers.<key>]` entry, compared as sorted sets; a change is `bynk.split.unsupported_surface` (changed trigger set) | none: one ordinary deploy records it, then split |
 | `bynk.split.classes_changed` | the class set differs (a lifecycle change, which `versions upload` cannot carry, §2.3; **not probed**, so refused on the docs) | none: ordinary deploy, alone |
 | `bynk.split.migrations_pending` | the candidate has D1 migrations not yet applied to a database the stable also uses | `--accept-schema-ahead <BINDING>` (§6.4) |
 | `bynk.split.resource_changed` | the candidate's pushed id for a binding (KV, D1, rate-limit namespace; a Hyperdrive id would join this list only once §6.1 stops refusing Hyperdrive bindings) differs from the stable's, or the plan would create one | none |
@@ -973,7 +973,7 @@ four version pairs meet over RPC and `fetch` (P9); the facts variable round-trip
 1. **P11, a changed class set.** Does `versions upload` refuse a bundle that adds or removes an
    `[exports.*]` class, as the docs say? v1 refuses it on the docs (`bynk.split.classes_changed`).
 2. **P12, routes and custom domains.** Does `versions upload` leave them alone as it does crons?
-   (No zone on Scratch.) v1 refuses a changed trigger set on the assumption it does. Slice 3a records the stable's cron set in the facts (`Facts::crons`) and compares it; the emitter writes no routes or custom domains today, so none is recorded or compared. A changed cron set is `bynk.split.unsupported_surface`, and an unrecorded one `bynk.split.trigger_set_unknown`.
+   (No zone on Scratch.) v1 refuses a changed trigger set on the assumption it does. Slices 3a and 3b-1 record the stable's cron set, routes and custom domains in the facts (`Facts::crons`, `routes`, `custom_domains`; the routes and domains come from the group's manifest entry, not the emitted config) and compare them as sorted sets. A changed set is `bynk.split.unsupported_surface`, and an unrecorded one `bynk.split.trigger_set_unknown`.
 3. **True eviction.** A restarted object's version (P2 did not prove an eviction happened).
 4. **Overrides on RPC.** Only `fetch` was tested (P9).
 5. **The facts variable's size limit.** 3996 characters round-tripped; the limit was not probed
@@ -1006,6 +1006,7 @@ four version pairs meet over RPC and `fetch` (P9); the facts variable round-trip
    before. If a record would exceed the cap only because of `agent_shapes`, `Facts::encode` writes
    it without them, so the version stays revertible; slice 3 reads the missing hash as
    `bynk.split.agent_surface_unknown`.
+8. **Secrets at apply time (slice 4).** Slice 3b-1 plans `bynk.split.secrets` by reading the Worker's secret *names* (`GET …/secrets`, names only) and refusing a run that would set one: a secret the user supplied, a declared or mint-if-missing key (an actor's signing key or pepper, a foreign caller's secret, a managed edge key) the Worker lacks, or a list that cannot be read (failing closed). It never derives a refusal from declared names alone, so a Worker whose secrets are all present stays splittable. The account can change between the plan and the apply, so slice 4 must read the list again immediately before the upload and refuse in the same way.
 
 ### The rulings, one line each
 

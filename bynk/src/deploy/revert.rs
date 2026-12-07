@@ -48,7 +48,7 @@ impl Deployment {
         matches!(self.trigger.as_deref(), Some("rollback" | "deployment"))
     }
     /// The one version this deployment serves at 100%, if it is not split.
-    fn sole_version(&self) -> Option<&str> {
+    pub(crate) fn sole_version(&self) -> Option<&str> {
         match self.versions.as_slice() {
             [(id, 100)] => Some(id),
             _ => None,
@@ -1216,6 +1216,36 @@ pub(crate) fn rest_version_facts(
         .map(str::to_string))
 }
 
+/// The migration files a D1 database has applied, in order (over REST only; `bynk deploy
+/// --dry-run` reads them too, for the gradual deployment checks).
+pub(crate) fn rest_applied_migrations(
+    rest: &Rest,
+    database_id: &str,
+) -> Result<Vec<String>, CloudflareError> {
+    let body = rest
+        .post(
+            &format!("/d1/database/{database_id}/query"),
+            &serde_json::json!({ "sql": "SELECT name FROM d1_migrations ORDER BY id" }),
+            // A `SELECT`: sent again, it reads the same.
+            crate::cloudflare::Idempotent::Yes,
+        )
+        .map_err(|e| -> CloudflareError {
+            if e.message_mentions("no such table") {
+                "the database has no `d1_migrations` table: no migration has been applied to it yet, or it records them under another name; Bynk reads the default table, so this is refused rather than assumed empty".into()
+            } else {
+                e.into()
+            }
+        })?;
+    Ok(body["result"][0]["results"]
+        .as_array()
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|r| r["name"].as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
 impl Account for LiveAccount<'_> {
     fn deployments(&self, script: &str) -> Result<Vec<Deployment>, CloudflareError> {
         rest_deployments(&self.rest, script)
@@ -1230,29 +1260,7 @@ impl Account for LiveAccount<'_> {
     }
 
     fn applied_migrations(&self, database_id: &str) -> Result<Vec<String>, CloudflareError> {
-        let body = self
-            .rest
-            .post(
-                &format!("/d1/database/{database_id}/query"),
-                &serde_json::json!({ "sql": "SELECT name FROM d1_migrations ORDER BY id" }),
-                // A `SELECT`: sent again, it reads the same.
-                crate::cloudflare::Idempotent::Yes,
-            )
-            .map_err(|e| -> CloudflareError {
-                if e.message_mentions("no such table") {
-                    "the database has no `d1_migrations` table: no migration has been applied to it yet, or it records them under another name; Bynk reads the default table, so this is refused rather than assumed empty".into()
-                } else {
-                    e.into()
-                }
-            })?;
-        Ok(body["result"][0]["results"]
-            .as_array()
-            .map(|rows| {
-                rows.iter()
-                    .filter_map(|r| r["name"].as_str().map(str::to_string))
-                    .collect()
-            })
-            .unwrap_or_default())
+        rest_applied_migrations(&self.rest, database_id)
     }
 
     fn has_stored_data(&self, script: &str, class: &str) -> Result<bool, CloudflareError> {

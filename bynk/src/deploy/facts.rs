@@ -53,6 +53,15 @@ pub(crate) struct Facts {
     /// the emitter writes neither.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) crons: Option<Vec<String>>,
+    /// #5130: the route patterns the Worker's `[deploy.workers.<key>]` entry attaches it to,
+    /// sorted (`wrangler deploy` applies them after the upload; `versions upload` does not), and
+    /// [`Facts::custom_domains`] its custom domains. Recorded as `crons` is: `None` is no record,
+    /// `Some([])` a known empty set; a split compares the three as one trigger set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) routes: Option<Vec<String>>,
+    /// See [`Facts::routes`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) custom_domains: Option<Vec<String>>,
     /// The Durable Object classes the push declared, sorted.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) classes: Vec<String>,
@@ -154,29 +163,50 @@ impl Facts {
     /// #5129: `agent_shapes` is a section a revert does not need, so a record that only
     /// goes over the cap because of it is written without it rather than not at all: the
     /// version stays revertible, and a gradual deployment (which reads the field) sees it as
-    /// unrecorded and refuses with `bynk.split.agent_surface_unknown` (track §6.3). #5130: so is
-    /// `crons` (`bynk.split.trigger_set_unknown`), cut after it.
+    /// unrecorded and refuses with `bynk.split.agent_surface_unknown` (track §6.3). #5130: so are
+    /// the trigger set's `crons`, `routes` and `custom_domains` (`bynk.split.trigger_set_unknown`),
+    /// cut after it in that order.
     pub(crate) fn encode(&self) -> Option<String> {
-        let text = serde_json::to_string(self).ok()?;
-        if text.len() <= MAX_FACTS_BYTES {
+        let mut facts = self.clone();
+        let fits = |facts: &Facts| {
+            serde_json::to_string(facts)
+                .ok()
+                .filter(|text| text.len() <= MAX_FACTS_BYTES)
+        };
+        if let Some(text) = fits(&facts) {
             return Some(text);
         }
-        if self.agent_shapes.is_empty() && self.crons.is_none() {
-            return None;
-        }
-        // #5130: `crons` goes with `agent_shapes`, last: both only a split reads.
-        let without_shapes = Facts {
-            agent_shapes: BTreeMap::new(),
-            ..self.clone()
+        // #5130: what only a split reads goes before anything a revert needs, one section at a
+        // time, in this order: the agent surface hashes, then the cron set, the routes and the
+        // custom domains. A section cut reads as unrecorded (a refusal, never a pass).
+        let cuts: [fn(&mut Facts); 4] = [
+            |f| f.agent_shapes.clear(),
+            |f| f.crons = None,
+            |f| f.routes = None,
+            |f| f.custom_domains = None,
+        ];
+        cuts.into_iter().find_map(|cut| {
+            cut(&mut facts);
+            fits(&facts)
+        })
+    }
+
+    /// These facts with the routes and custom domains `worker`'s `[deploy.workers.<key>]` entry
+    /// attaches it to (none for a context on its own Worker). A manifest that cannot be read
+    /// leaves both unrecorded.
+    pub(crate) fn attached(mut self, project_root: &Path, worker: &str) -> Facts {
+        let Ok(groups) = bynk_project::worker_groups::try_read_worker_groups(project_root) else {
+            return self;
         };
-        let without_both = Facts {
-            crons: None,
-            ..without_shapes.clone()
+        let sorted = |mut list: Vec<String>| {
+            list.sort();
+            list.dedup();
+            Some(list)
         };
-        [without_shapes, without_both]
-            .iter()
-            .filter_map(|f| serde_json::to_string(f).ok())
-            .find(|text| text.len() <= MAX_FACTS_BYTES)
+        let group = groups.get(worker);
+        self.routes = sorted(group.map_or_else(Vec::new, |g| g.routes.clone()));
+        self.custom_domains = sorted(group.map_or_else(Vec::new, |g| g.custom_domains.clone()));
+        self
     }
 
     /// A version's record as read back. Unreadable or of another version is
@@ -228,6 +258,8 @@ pub(crate) fn build_facts(
         layout: (bynk_emit::STORAGE_LAYOUT > 1).then_some(bynk_emit::STORAGE_LAYOUT),
         agent_shapes: manifest.agent_shapes.clone(),
         crons: Some(declared.crons.clone()),
+        routes: None,
+        custom_domains: None,
         classes,
         provides: manifest.provides.clone(),
         expects: manifest.expects.clone(),
@@ -613,6 +645,104 @@ mod tests {
         let text = f.encode().unwrap();
         assert!(!text.contains("agent_shapes") && !text.contains("crons"));
         assert_eq!(text, padded);
+    }
+
+    /// #5130: the facts of a Worker pad to an exact size so each drop case is the one it names.
+    fn padded_to(under: usize) -> Facts {
+        let mut f = sample();
+        let mut i = 0;
+        while f.encode().is_some_and(|t| t.len() < MAX_FACTS_BYTES - 150) {
+            f.provides
+                .insert(format!("service{i}"), "0123456789abcdef".into());
+            i += 1;
+        }
+        f.build = Some(String::new());
+        let base = f.encode().unwrap().len();
+        f.build = Some("x".repeat(MAX_FACTS_BYTES - under - base));
+        assert_eq!(f.encode().unwrap().len(), MAX_FACTS_BYTES - under);
+        f
+    }
+
+    /// #5130: the sections only a split reads are cut one at a time, in a fixed order (agent
+    /// shapes, crons, routes, custom domains), never the whole record.
+    #[test]
+    fn the_trigger_set_is_cut_in_a_fixed_order_after_the_agent_shapes() {
+        let trigger_set = |f: &mut Facts| {
+            f.crons = Some(vec![]);
+            f.routes = Some(vec![]);
+            f.custom_domains = Some(vec![]);
+            f.agent_shapes
+                .insert("shop.orders.Cart".into(), "0123456789abcdef".into());
+        };
+        // 25 bytes of room: the `[]` crons (11) and routes (12) fit together, the domains (20) do
+        // not on top of them. Cut order: shapes, crons, routes: only the domains survive.
+        let mut f = padded_to(25);
+        trigger_set(&mut f);
+        let text = f.encode().unwrap();
+        assert!(
+            !text.contains("agent_shapes") && !text.contains("crons"),
+            "{text}"
+        );
+        assert!(!text.contains("routes"), "{text}");
+        assert!(text.contains(r#""custom_domains":[]"#), "{text}");
+        // 35 bytes of room: shapes then crons are enough; routes and domains are kept.
+        let mut f = padded_to(35);
+        trigger_set(&mut f);
+        let text = f.encode().unwrap();
+        assert!(
+            !text.contains("agent_shapes") && !text.contains("crons"),
+            "{text}"
+        );
+        assert!(text.contains(r#""routes":[]"#) && text.contains(r#""custom_domains":[]"#));
+        // 60 bytes of room: only the agent shapes (which are bigger) go; the whole trigger set stays.
+        let mut f = padded_to(60);
+        trigger_set(&mut f);
+        f.agent_shapes
+            .insert("shop.orders.Wishlist".into(), "0123456789abcdef".into());
+        let text = f.encode().unwrap();
+        assert!(!text.contains("agent_shapes"), "{text}");
+        assert!(
+            text.contains("crons") && text.contains("routes") && text.contains("custom_domains")
+        );
+        assert!(text.len() <= MAX_FACTS_BYTES);
+    }
+
+    /// #5130: a group's routes and custom domains are recorded sorted; a context on its own Worker
+    /// records none; no readable manifest records nothing.
+    #[test]
+    fn a_workers_attachments_are_recorded_sorted() {
+        let root = std::env::temp_dir().join(format!("bynk-facts-attached-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join("bynk.toml"),
+            "[project]\nname = \"shop\"\nversion = \"0.1.0\"\n\n[deploy.workers.edge]\ncontexts = [\"shop.orders\"]\nroutes = [\"b.example.com/*\", \"a.example.com/*\"]\ncustom_domains = [\"z.example.com\", \"y.example.com\"]\n",
+        )
+        .unwrap();
+        let grouped = sample().attached(&root, "edge");
+        assert_eq!(
+            grouped.routes,
+            Some(vec![
+                "a.example.com/*".to_string(),
+                "b.example.com/*".to_string()
+            ])
+        );
+        assert_eq!(
+            grouped.custom_domains,
+            Some(vec![
+                "y.example.com".to_string(),
+                "z.example.com".to_string()
+            ])
+        );
+        let alone = sample().attached(&root, "shop-pricing");
+        assert_eq!(
+            (alone.routes, alone.custom_domains),
+            (Some(vec![]), Some(vec![]))
+        );
+        std::fs::write(root.join("bynk.toml"), "not toml [").unwrap();
+        let unreadable = sample().attached(&root, "edge");
+        assert_eq!((unreadable.routes, unreadable.custom_domains), (None, None));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

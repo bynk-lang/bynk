@@ -42,34 +42,47 @@ pub(crate) fn check_surface(run: &Run<'_>, declared: &Resources, sides: Sides<'_
     let (Some(stable), Some(candidate)) = (sides.stable, sides.candidate) else {
         return findings;
     };
-    match (&stable.crons, &candidate.crons) {
+    match (trigger_set(stable), trigger_set(candidate)) {
         (Some(was), Some(now)) if was == now => {
-            if !now.is_empty() {
+            if !now.crons.is_empty() {
                 findings.warn(
                     Entry::new(
                         code::CRON_BOTH_VERSIONS,
                         "both versions will run scheduled work during the split, each firing on whichever version the percentages pick: a job that must run on one build alone should not be split",
                     )
                     .with("worker", run.worker)
-                    .with("crons", now.clone()),
+                    .with("crons", now.crons.clone()),
                 );
             }
         }
-        (Some(was), Some(now)) => findings.refuse(
-            Entry::new(
-                code::UNSUPPORTED_SURFACE,
-                "the Worker's trigger set differs from the stable's (a changed cron): `versions upload` does not apply triggers, so the candidate could not own them; deploy it with an ordinary `bynk deploy`",
-            )
-            .with("worker", run.worker)
-            .with("construct", "changed trigger set")
-            .with("stable", was.clone())
-            .with("candidate", now.clone()),
-        ),
+        (Some(was), Some(now)) => {
+            let changed: Vec<&str> = [
+                ("crons", was.crons != now.crons),
+                ("routes", was.routes != now.routes),
+                ("custom domains", was.custom_domains != now.custom_domains),
+            ]
+            .into_iter()
+            .filter(|(_, differs)| *differs)
+            .map(|(kind, _)| kind)
+            .collect();
+            findings.refuse(
+                Entry::new(
+                    code::UNSUPPORTED_SURFACE,
+                    format!(
+                        "the Worker's trigger set differs from the stable's ({}): `versions upload` does not apply triggers, so the candidate could not own them; deploy it with an ordinary `bynk deploy`",
+                        changed.join(", ")
+                    ),
+                )
+                .with("worker", run.worker)
+                .with("construct", "changed trigger set")
+                .with("changed", changed),
+            );
+        }
         (was, now) => {
             // Name every side that records none, so one redeploy of each clears it.
             let unrecorded: Vec<&str> = [("stable", was), ("candidate", now)]
                 .into_iter()
-                .filter(|(_, crons)| crons.is_none())
+                .filter(|(_, set)| set.is_none())
                 .map(|(side, _)| side)
                 .collect();
             findings.refuse(
@@ -86,6 +99,31 @@ pub(crate) fn check_surface(run: &Run<'_>, declared: &Resources, sides: Sides<'_
         }
     }
     findings
+}
+
+/// A version's trigger set: its crons, routes and custom domains, each a sorted set so a reordered
+/// manifest is no change. `None` when any of the three is unrecorded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TriggerSet {
+    crons: Vec<String>,
+    routes: Vec<String>,
+    custom_domains: Vec<String>,
+}
+
+fn trigger_set(facts: &crate::deploy::facts::Facts) -> Option<TriggerSet> {
+    let sorted = |list: &Option<Vec<String>>| {
+        list.as_ref().map(|list| {
+            let mut list = list.clone();
+            list.sort();
+            list.dedup();
+            list
+        })
+    };
+    Some(TriggerSet {
+        crons: sorted(&facts.crons)?,
+        routes: sorted(&facts.routes)?,
+        custom_domains: sorted(&facts.custom_domains)?,
+    })
 }
 
 /// The constructs the candidate declares that are not on the audited list, by name.
