@@ -1056,6 +1056,18 @@ Before #3967 `parTraverse` returned `()`; that is now `parForEach`. A `parTraver
 
 **Bounding a fan-out (#3968).** The plain `par…` forms start every step at once. The four `…With` forms take a second argument, a [`ParOptions`](#par-options) record `{ limit: Int }` from the first-party `bynk` adapter (`consumes bynk { ParOptions }`); it has no default, so a call always states its bound. `limit` is a whole number from 1 to 1000, and the steps run on a sliding pool: a new step starts as soon as any in-flight step settles. Results stay in input order and faults follow the plain forms (every started step settles, the first fault in input order is raised). A `limit` that is a literal or constant outside 1 to 1000 is the error `bynk.list.par_limit_range`; a `limit` of 1 is the warning `bynk.list.par_limit_one`, since nothing then overlaps (the sequential `forEach`, `traverse`, `traverseAll` or `traverseTry` says so directly, though they also stop at the first failed step, where the pool still starts the rest). A limit only known at run time is checked by the runtime, which faults the call. The closure rules, including `bynk.par.store_write_in_closure`, are the plain forms'. General named arguments are proposal [#4194](https://github.com/bynk-lang/bynk/issues/4194), which would give the future spelling `limit:`; it is not implemented.
 
+**Building a list of integers (#5158).** `List.range(start: Int, end: Int)` is a static, beside
+`List.empty()`, that returns a `List[Int]`: the integers from `start` up to, **but not
+including**, `end`, ascending. It is half-open, like `s.slice(start, end)`, so `List.range(0, 3)`
+is `[0, 1, 2]`, `List.range(-2, 2)` is `[-2, -1, 0, 1]`, and `start >= end` is `[]`; there is no
+inclusive form and no step (`List.range(1, n + 1)` runs to `n`, and a step is a `map`). Use it
+for N fixtures, N rows or N polls: `List.range(0, n).map((i) => Row { id: i })`,
+`List.range(0, n).map((_) => x)`. The element type is `Int`, so a refined element comes from
+mapping. A range of more than **1,000,000** elements is a runtime fault (`List.range: more than
+1000000 elements`), so a mistake is a message and not a Worker that runs out of memory; a size
+that is not a safe integer is over the cap too. The call is pure. With a count that is not
+two `Int`s it is `bynk.types.method_arity` or `bynk.types.type_mismatch`.
+
 The methods returning an `Effect` can only be called where effects are allowed.
 A method not in this table is `bynk.types.method_not_found`. The rest of this
 section groups them and gives the rules.

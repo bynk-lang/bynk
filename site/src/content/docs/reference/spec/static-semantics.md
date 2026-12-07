@@ -3653,6 +3653,12 @@ The seed of a `fold` is an expected-type position too: an empty `[]` (or `List.e
 fold is declared to produce, since a fold's result is its accumulator (#4193, #4991); with
 no declared type it is still `bynk.types.uninferable_element_type`.
 
+`List.range(start, end)` (#5158) is the other `List` static: both operands are `Int`
+(`bynk.types.type_mismatch`), exactly two are given (`bynk.types.method_arity`), and the
+result is a `List[Int]` of the integers from `start` up to but not including `end`, ascending,
+empty when `start >= end`. A range of more than 1,000,000 elements, or whose size is not a
+safe integer, is a runtime fault. The call is pure.
+
 **The kernel.** The built-in operations are compiler-known special forms,
 dispatched on the receiver's checked type before declared-method lookup;
 they may be generic in their accumulator without declared generic methods
