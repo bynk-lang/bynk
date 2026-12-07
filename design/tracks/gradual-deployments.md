@@ -70,7 +70,7 @@ and [Gradual deployments](https://developers.cloudflare.com/workers/configuratio
   `bynk_emit::WRANGLER_MIN`, is already past both.
 - `wrangler versions upload` has no `--routes`, `--domain` or `--triggers` flag; **routes, custom
   domains and cron triggers look `wrangler deploy`-only**. The docs do not say so outright; the
-  design assumes it and the live check (H4) confirms it.
+  design assumes it and the live check (P4) confirms it.
 - Output: `WRANGLER_OUTPUT_FILE_PATH` receives `{"type": "version-upload", "worker_name", "version_id"}`
   for an upload; `versions list`, `versions view`, `deployments list` and `deployments status` take
   `--json`; `versions upload`, `versions deploy` and `rollback` do not. Exit codes are undocumented.
