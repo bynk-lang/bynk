@@ -445,7 +445,7 @@ pub(super) fn migration_step_decl(
         .iter()
         .filter_map(|item| match item {
             bynk_syntax::ast::MigrateItem::Assign(a) => Some(a.target.name.as_str()),
-            _ => None,
+            bynk_syntax::ast::MigrateItem::Let(_) | bynk_syntax::ast::MigrateItem::Drop(_) => None,
         })
         .collect();
     let (rewritten_carried, validated): (Vec<String>, Vec<String>) = plan
