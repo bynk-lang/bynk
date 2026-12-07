@@ -1,7 +1,7 @@
 //! Running a child process with a time limit (#3069, #5164): the limit kills the child and
 //! everything it started, and an expired limit is decisive.
 
-use std::process::{Command as ProcCommand, Stdio};
+use std::process::Command as ProcCommand;
 
 /// Kill `child` and everything it started: its process group on Unix, its
 /// process tree through `taskkill /T` on Windows.
@@ -108,6 +108,7 @@ mod output_within_tests {
     // OS tier (`.config/os-surface.toml`): killing and reaping a child is the platform's.
     mod os {
         use super::super::*;
+        use std::process::Stdio;
 
         /// #5164: a deadline that has passed is decisive. A child that has already ended when the
         /// loop first looks used to be reported as an ordinary result, so `--mutate-timeout 0` gave a
