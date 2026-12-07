@@ -176,6 +176,14 @@ pub struct DeployOptions {
     pub move_agent: Vec<String>,
     /// #3565 (D8): `--cancel-move <context>`: cancel the move under way that moves it.
     pub cancel_move: Option<String>,
+    /// #5130: `--percentage N` (1 to 99): start a gradual deployment, routing this share of
+    /// traffic to the new build as a candidate version (`design/tracks/gradual-deployments.md`).
+    pub percentage: Option<u8>,
+    /// #5130: `--promote`: make the open candidate the only version at 100%.
+    pub promote: bool,
+    /// #5130: `--accept-schema-ahead <BINDING>` (repeatable): each D1 binding whose pending
+    /// migrations the user asserts are additive for the stable (§6.4).
+    pub accept_schema_ahead: Vec<String>,
     pub wrangler_args: Vec<String>,
 }
 

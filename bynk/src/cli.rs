@@ -423,6 +423,34 @@ pub enum Command {
             conflicts_with = "move_agent"
         )]
         cancel_move: Option<String>,
+        /// Start a gradual deployment (#3789): upload the new build as a candidate version and
+        /// route this share of traffic to it, the rest staying on the version now live. A whole
+        /// number from 1 to 99 (`--promote` is 100, `bynk revert` is 0). The same build with
+        /// another number adjusts the split. Refuses, before anything is uploaded, what is not
+        /// known to be safe under two concurrent versions (`bynk.split.*`).
+        #[arg(
+            long,
+            value_name = "N",
+            value_parser = percentage_of_a_split,
+            conflicts_with_all = SPLIT_CANNOT_CARRY,
+            conflicts_with = "promote"
+        )]
+        percentage: Option<u8>,
+        /// Make the open candidate the Worker's only version at 100%, with no build, provisioning
+        /// or migration, after the checks run again with the stable leaving.
+        #[arg(long, conflicts_with_all = SPLIT_CANNOT_CARRY)]
+        promote: bool,
+        /// With `--percentage`: assert that this D1 binding's pending migrations are additive for
+        /// the version now live, so the candidate may apply them. Repeatable; each binding is
+        /// named, never a blanket (as `bynk revert --accept-schema-ahead`).
+        #[arg(
+            long = "accept-schema-ahead",
+            value_name = "BINDING",
+            requires = "percentage",
+            // clap ignores a requirement that conflicts with another flag, so say it.
+            conflicts_with = "promote"
+        )]
+        accept_schema_ahead: Vec<String>,
         /// With `--context`: deploy a callee ahead of live callers still on an
         /// older contract, when every such change is compatible for them. The
         /// older contracts are recorded in `bynk.contracts.lock` (commit it),
@@ -1793,6 +1821,33 @@ impl From<ClientLayoutArg> for bynk_emit::emitter::http_client::Layout {
     }
 }
 
+/// The flags `--percentage` and `--promote` cannot go with: each changes something a split
+/// cannot carry (a lifecycle change, a secret, a deletion).
+const SPLIT_CANNOT_CARRY: [&str; 9] = [
+    "move_agent",
+    "accept_fresh_agent",
+    "cancel_move",
+    "prune",
+    "secrets_file",
+    "secrets",
+    "force",
+    "confirm_delete",
+    "confirm_jurisdiction",
+];
+
+/// `--percentage`'s value: a whole number from 1 to 99. 0 and 100 are not offered, so the verbs
+/// stay unambiguous.
+fn percentage_of_a_split(text: &str) -> Result<u8, String> {
+    text.parse::<u8>()
+        .ok()
+        .filter(|n| (1..=99).contains(n))
+        .ok_or_else(|| {
+            format!(
+                "`{text}` is not a whole number from 1 to 99 (`--promote` is 100, `bynk revert` is 0)"
+            )
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1806,6 +1861,84 @@ mod tests {
         assert!(parse(&["--trace-events"]).is_ok());
         assert!(parse(&["--trace-events", "--log-events"]).is_ok());
         assert!(parse(&["--trace-events", "--format", "json"]).is_ok());
+    }
+
+    fn deploy(args: &[&str]) -> Result<Cli, clap::Error> {
+        Cli::try_parse_from(["bynk", "deploy"].iter().chain(args))
+    }
+
+    /// #5130 (gradual deployments, `design/tracks/gradual-deployments.md` §5.1, D4): a percentage
+    /// is one whole number from 1 to 99, and the error says why 0 and 100 are not offered.
+    #[test]
+    fn a_percentage_is_a_whole_number_from_1_to_99() {
+        for ok in ["1", "10", "99"] {
+            assert!(deploy(&["--percentage", ok]).is_ok(), "{ok}");
+        }
+        for bad in ["0", "100", "150", "10.5", "ten", ""] {
+            let err = deploy(&["--percentage", bad]).unwrap_err().to_string();
+            assert!(err.contains("--percentage"), "{bad}: {err}");
+        }
+        let err = deploy(&["--percentage", "100"]).unwrap_err().to_string();
+        assert!(
+            err.contains("--promote") && err.contains("bynk revert"),
+            "{err}"
+        );
+    }
+
+    /// `--percentage` and `--promote` change something a split cannot carry (lifecycle, secrets,
+    /// deletion): each conflict is a usage error, never silently ignored.
+    #[test]
+    fn percentage_and_promote_conflict_with_what_a_split_cannot_carry() {
+        let carried: &[&[&str]] = &[
+            &["--move-agent", "shop.orders"],
+            &["--accept-fresh-agent", "shop.orders"],
+            &["--cancel-move", "shop.orders"],
+            &["--prune"],
+            &["--secrets-file", "s.env"],
+            &["--secret", "K"],
+            &["--force"],
+            &["--confirm-delete", "shop.Cart"],
+            &["--confirm-jurisdiction", "shop.Cart"],
+        ];
+        for lead in [&["--percentage", "10"][..], &["--promote"][..]] {
+            for other in carried {
+                let args: Vec<&str> = lead.iter().chain(other.iter()).copied().collect();
+                let err = deploy(&args).expect_err(&format!("{args:?}"));
+                assert_eq!(
+                    err.kind(),
+                    clap::error::ErrorKind::ArgumentConflict,
+                    "{args:?}"
+                );
+            }
+        }
+        assert_eq!(
+            deploy(&["--percentage", "10", "--promote"])
+                .unwrap_err()
+                .kind(),
+            clap::error::ErrorKind::ArgumentConflict
+        );
+        // What a split does take.
+        assert!(
+            deploy(&[
+                "--percentage",
+                "10",
+                "--context",
+                "shop.orders",
+                "--dry-run",
+                "--yes"
+            ])
+            .is_ok()
+        );
+        assert!(deploy(&["--promote", "--worker", "shop", "--format", "json"]).is_ok());
+    }
+
+    /// `--accept-schema-ahead` on `deploy` asserts a binding's migrations are additive for the
+    /// stable (§6.4); it means nothing without a split to start.
+    #[test]
+    fn accept_schema_ahead_needs_a_percentage() {
+        assert!(deploy(&["--percentage", "10", "--accept-schema-ahead", "DB"]).is_ok());
+        assert!(deploy(&["--accept-schema-ahead", "DB"]).is_err());
+        assert!(deploy(&["--promote", "--accept-schema-ahead", "DB"]).is_err());
     }
 
     /// A subcommand left out of `COMMAND_GROUPS` would vanish from
