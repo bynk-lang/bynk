@@ -156,6 +156,7 @@
 /book/guides/type-system/match-on-a-range-of-numbers/
 /book/guides/type-system/match-on-a-records-fields/
 /book/guides/type-system/match/
+/book/guides/type-system/model-lifecycle-state-as-a-sum-type/
 /book/guides/type-system/narrow-with-is/
 /book/guides/type-system/ordering-your-own-types/
 /book/guides/type-system/philosophy/
