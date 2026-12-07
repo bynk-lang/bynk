@@ -6466,7 +6466,7 @@ npm install --save-dev wrangler@latest",
     },
     Explain {
         code: "bynk.test.seed_outside_case",
-        blurb: "A `seed` prepares the storage one test `case` starts from, and only a `case` has a state of its own to prepare: agent state starts empty for each case and is reset between them. A `property` runs its body once per generated input, so a seed there would run again for each, and production code (a service, an agent, a function) has no case to seed for. Put the `seed` in a `case`. The rule is the same for every kind of seed.",
+        blurb: "A `seed` starts a test `case` from known state in a participant's test storage (an agent's stored record), and only a `case` has a state of its own to prepare: that storage starts empty for each case and is reset between them. A `property` runs its body once per generated input, so a seed there would run again for each, and production code (a service, an agent, a function) has no case to seed for. Put the `seed` in a `case`. The rule is the same for every kind of seed.",
         example: "property \"an owner is never empty\" {\n\
                   \x20\x20for all n: Int {\n\
                   \x20\x20\x20\x20seed Cart(\"a\") raw \"{\\\"owner\\\":\\\"ann\\\"}\"   // ✗ a property has no case to seed for\n\

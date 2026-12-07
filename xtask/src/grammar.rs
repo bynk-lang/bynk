@@ -603,7 +603,8 @@ mod tests {
         // #3927 (typed HTML fragments, slice 3) added: html_string. Net +1.
         // Queue-batch-handler track (#3882, slice 1) added: batch_handler. Net +1.
         // Collection length refinements (#3806) added: refined_collection_type. Net +1.
-        assert_eq!(rules.len(), 217);
+        // #5157 (agent seeding) added: seed_stmt (`seed <instance> raw <json>`). Net +1.
+        assert_eq!(rules.len(), 218);
         assert!(rules.iter().any(|r| r == "http_handler"));
         assert!(rules.iter().any(|r| r == "_type_ref"));
         // The two trivial wrappers the display layer collapses are excluded.
