@@ -938,6 +938,35 @@ pub(crate) fn check_observation(o: &ObservationExpr, _span: Span, ctx: &mut Ctx)
                 let typed_errors = ctx.errors.len();
                 let pred_ty = type_of(p, Some(tys.intern(Ty::Base(BaseType::Bool))), ctx);
                 ctx.pop_scope();
+                // #5060: a generic operation observed with no type argument keeps its type
+                // parameters rigid, so a predicate that compares one with a concrete value is a
+                // type mismatch; say how to instantiate it.
+                if let Some(info) = &op_info
+                    && o.type_args.is_empty()
+                    && !info.type_params.is_empty()
+                {
+                    let note = format!(
+                        "`{cap}.{op}` is generic over `{params}`: name the type argument to observe a payload, as `{cap}.{op}[…] called with …`",
+                        cap = o.cap.name,
+                        op = o.op.name,
+                        params = info.type_params.join("`, `"),
+                    );
+                    let fresh: Vec<_> = ctx.errors.drain(typed_errors..).collect();
+                    ctx.errors.extend(fresh.into_iter().map(|e| {
+                        // Only a mismatch that names one of the rigid type parameters: another
+                        // one is not fixed by naming the type argument.
+                        if e.category == "bynk.types.type_mismatch"
+                            && info
+                                .type_params
+                                .iter()
+                                .any(|tp| e.message.contains(&format!("`{tp}`")))
+                        {
+                            e.with_note(note.clone())
+                        } else {
+                            e
+                        }
+                    }));
+                }
                 // #3774: an `Effect`-typed sub-expression (a capability or service
                 // call held in a pure expression) would run once per recorded
                 // call. Reported once: the syntactic gate above, or a typing error, wins.

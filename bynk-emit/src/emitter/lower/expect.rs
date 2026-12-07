@@ -439,7 +439,23 @@ pub(super) fn lower_observation(o: &ObservationExpr, cx: &mut LowerCtx) -> bynk_
                             None,
                             TsExpr::As {
                                 expr: Box::new(call_fields(&names)),
-                                ty: bynk_ts::TsType::named(record_ty.clone()),
+                                // #5060: a generic operation's record takes the observation's type
+                                // arguments (`Events.emit[Done]`), so a predicate reads the payload.
+                                ty: if o.type_args.is_empty() {
+                                    bynk_ts::TsType::named(record_ty.clone())
+                                } else {
+                                    bynk_ts::TsType::named_with_args(
+                                        record_ty.clone(),
+                                        o.type_args
+                                            .iter()
+                                            .map(|t| {
+                                                super::super::ts_types::ts_type_ref_to_ts_type(
+                                                    t, None,
+                                                )
+                                            })
+                                            .collect(),
+                                    )
+                                },
                             },
                             None,
                         ));

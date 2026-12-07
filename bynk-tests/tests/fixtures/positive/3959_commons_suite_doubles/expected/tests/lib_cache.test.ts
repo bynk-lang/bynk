@@ -20,8 +20,8 @@ type __Archive_putWith_Call = { key: string; value: string; options: __ns_bynk_c
 type __Archive_getBytes_Call = { key: string };
 type __Archive_putBytes_Call = { key: string; value: globalThis.Uint8Array; options: __ns_bynk_cloudflare.KvPut };
 type __Archive_listPage_Call = { options: __ns_bynk_cloudflare.KvList };
-type __Archive_getValue_Call = { key: string };
-type __Archive_putValue_Call = { key: string; value: unknown; options: __ns_bynk_cloudflare.KvPut };
+type __Archive_getValue_Call<T = unknown> = { key: string };
+type __Archive_putValue_Call<T = unknown> = { key: string; value: T; options: __ns_bynk_cloudflare.KvPut };
 type __Kv_get_Call = { key: string };
 type __Kv_put_Call = { key: string; value: string };
 type __Kv_putTtl_Call = { key: string; value: string; ttl: __ns_bynk_cloudflare.KvTtl };
@@ -32,8 +32,8 @@ type __Kv_putWith_Call = { key: string; value: string; options: __ns_bynk_cloudf
 type __Kv_getBytes_Call = { key: string };
 type __Kv_putBytes_Call = { key: string; value: globalThis.Uint8Array; options: __ns_bynk_cloudflare.KvPut };
 type __Kv_listPage_Call = { options: __ns_bynk_cloudflare.KvList };
-type __Kv_getValue_Call = { key: string };
-type __Kv_putValue_Call = { key: string; value: unknown; options: __ns_bynk_cloudflare.KvPut };
+type __Kv_getValue_Call<T = unknown> = { key: string };
+type __Kv_putValue_Call<T = unknown> = { key: string; value: T; options: __ns_bynk_cloudflare.KvPut };
 type __Logger_info_Call = { msg: string };
 type __Logger_error_Call = { msg: string };
 type __Logger_warn_Call = { msg: string };

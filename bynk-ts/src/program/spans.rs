@@ -119,6 +119,7 @@ fn clear_decl(decl: &mut TsDecl) {
         | TsDecl::ReExportAll { .. }
         | TsDecl::Interface { .. }
         | TsDecl::TypeAlias { .. }
+        | TsDecl::GenericTypeAlias { .. }
         | TsDecl::DeclareConst { .. } => {}
         TsDecl::Export(inner) => clear_decl(inner),
         TsDecl::ConstDecl { init, .. } | TsDecl::ExportDefault(init) => clear_expr(init),

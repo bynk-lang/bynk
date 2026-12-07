@@ -70,6 +70,6 @@ pub use printer::{
 pub use program::{
     ExportedName, TsArrowBody, TsBinaryOp, TsBindingName, TsClassCtor, TsClassField, TsClassMethod,
     TsDecl, TsDeclarator, TsExpr, TsLit, TsMappedModifier, TsObjectEntry, TsParam, TsProgram,
-    TsStmt, TsSwitchCase, TsType, TsTypeMember, TsUnaryOp, VerbatimOrigin,
+    TsStmt, TsSwitchCase, TsType, TsTypeMember, TsTypeParam, TsUnaryOp, VerbatimOrigin,
 };
 pub use source_map::SourceMapBuilder;

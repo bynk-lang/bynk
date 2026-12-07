@@ -600,7 +600,9 @@ impl TsStmt {
                 })
                 .collect(),
             TsDecl::Export(inner) => match inner.as_ref() {
-                TsDecl::Interface { name, .. } | TsDecl::TypeAlias { name, .. } => {
+                TsDecl::Interface { name, .. }
+                | TsDecl::TypeAlias { name, .. }
+                | TsDecl::GenericTypeAlias { name, .. } => {
                     vec![ExportedName {
                         name,
                         has_value: false,
@@ -631,6 +633,7 @@ impl TsStmt {
             | TsDecl::Class { .. }
             | TsDecl::Function { .. }
             | TsDecl::TypeAlias { .. }
+            | TsDecl::GenericTypeAlias { .. }
             | TsDecl::ExportDefault(_)
             | TsDecl::DeclareConst { .. } => Vec::new(),
         }

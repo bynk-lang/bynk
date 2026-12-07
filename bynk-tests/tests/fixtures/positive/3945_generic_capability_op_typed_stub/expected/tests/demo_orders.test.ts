@@ -9,8 +9,8 @@ import * as __ns_idempotency from "./../idempotency.js";
 <<bynk-shared: testing/expectation>>
 <<bynk-shared: testing/observation>>
 
-type __Idempotency_dedup_Call = { key: string };
-type __Idempotency_stamp_Call = { value: unknown };
+type __Idempotency_dedup_Call<T = unknown> = { key: string };
+type __Idempotency_stamp_Call<T = unknown> = { value: T };
 type __slots_noop_Call = {};
 
 class __Stub_Idempotency {

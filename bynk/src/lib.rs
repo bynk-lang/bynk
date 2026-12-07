@@ -69,6 +69,7 @@ pub mod shell;
 pub mod stop;
 pub mod sweep;
 pub mod tail;
+pub mod tail_dir;
 pub mod test;
 pub mod trace;
 pub mod workers;
