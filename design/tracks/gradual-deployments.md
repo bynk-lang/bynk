@@ -1,6 +1,6 @@
 # Gradual deployments: split, promote and revert with Bynk's safety checks
 
-- **Status:** Settled (7 December 2026): the maintainer ruled D1 option 1 and accepted D2–D10 as recommended (§12). Slice 0 (the ADRs) is next; P11, P12 and the other unmeasured items (§13) stay open as probes and risks. Spine bynk-lang/bynk#3789 (the issue is the spine; it
+- **Status:** Settled (7 December 2026): the maintainer ruled D1 option 1 and accepted D2–D10 as recommended (§12). Slice 0 (the ADRs) is done (bynk-lang/bynk#5126); P11, P12 and the other unmeasured items (§13) stay open as probes and risks. Spine bynk-lang/bynk#3789 (the issue is the spine; it
   carries the `track` role for this doc). The maintainer accepted Decisions A, B and C as
   recommended and, on 7 December 2026, ruled that this is wanted **before v1**, replacing the
   2 December "after v1" ruling ([ruling](https://github.com/bynk-lang/bynk/issues/3789)). The
