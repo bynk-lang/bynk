@@ -250,6 +250,10 @@
             "link": "/book/guides/type-system/result-and-optionals/"
           },
           {
+            "label": "Model lifecycle state as a sum type, not an Option",
+            "link": "/book/guides/type-system/model-lifecycle-state-as-a-sum-type/"
+          },
+          {
             "label": "Fault on the impossible or the unfinished",
             "link": "/book/guides/type-system/fault-on-the-impossible/"
           },

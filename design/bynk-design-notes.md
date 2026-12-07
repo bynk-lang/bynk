@@ -873,6 +873,8 @@ agent Order(id: OrderId) {
 }
 ```
 
+These `Option` fields are a deliberate choice here: the example is about invariants, and `isSome()` is what the invariants say. Where an `Option` field only stands for "not set yet", a sum type of the states says more and needs no invariant to keep the pieces consistent: see [Keeping `Option` honest](#keeping-option-honest), and the `Order` agent in the worked examples, which holds the same facts as `Placed(user, cart)`.
+
 Invariants serve simultaneously as domain documentation, runtime validation, and test material. The runtime enforces them at each handler commit boundary: a handler that would commit a state violating an invariant fails as a fault, the commit aborts, the agent reverts. This composes with the failure model already in place.
 
 The architectural fit is strong. Invariants are agent-shaped — they belong to the same primitive that already holds state. They are the direct language-level expression of what DDD calls an aggregate's *invariants*, which is what the architecture is already trying to enforce. They compose with the failure model: violations are faults, not outcomes. They reduce test burden — a property guaranteed by an invariant doesn't need test cases verifying it.
@@ -1018,6 +1020,113 @@ Pedagogically: students learn refinement as "the way to define domain types that
 *Type class hierarchies*: not in scope initially. Capabilities are flat interfaces; composition is via multiple `given` declarations rather than inheritance.
 
 Each of these is genuinely useful in some contexts, and the language may grow toward them later. The starting position is conservative: include only the type-system features the architecture demonstrably needs.
+
+### Keeping `Option` honest
+
+*Part of [#4992](https://github.com/bynk-lang/bynk/issues/4992); the maintainer's concern, from #4990 §10 Q5: "I don't want `None` to become our `null`." The rulings below are the maintainer's, of 7 December 2026.*
+
+`Option[T]` means "legitimately absent". It must not become the place where failures and unfinished states quietly go. Bynk already avoids the type-level harms of `null`. `None` is only ever an `Option[T]` (an untyped one is refused), and there is no unchecked extraction: `Option`'s methods are `map`, `andThen`, `getOrElse`, `isSome`, `isNone`, `orElse`, `filter` and `okOr`, with no `unwrap`. What remains comes from how `Option` is *used*:
+
+1. **A failure erased into an absence.** An `Err(_) => None` arm turns a failure into an absence. In the zero-knowledge agent study (#4990) an agent wrote exactly this for `Json.decode`, and its `GET /status` then silently dropped corrupt records that the original code reported as `ServerError`. `Result` has `.ok()` for a deliberate discard, but nothing distinguishes a deliberate discard from an accidental one.
+2. **`Option` standing in for state.** A `Cell[Option[T]] = None` field models "not set yet" where a sum type of states would say more.
+3. **Boundary leniency.** `null` or a missing field decodes as `None` (the wire contract). In an `HttpResult` handler, `?` on an `Option` always means `404`. An error swallowed upstream can therefore surface as a quiet `404` where a `500` was meant, and a missing request input as a `404` where a `400` was meant.
+4. **TypeScript instinct.** `x?: T`, `| null` and `| undefined` map straight to `Option`.
+
+Typing `None` from context is a separate matter (#4991), and removing `Option` from stored state is out of scope.
+
+#### Rulings
+
+- **(a) A discarded error: a warning.** A non-failing warning (working name `bynk.option.error_discarded`) fires on an arm that drops an `Err` payload with `_` and answers a literal `None`, and on the equivalent `if` and `let … else` shapes. Its hint offers two fixes: keep the `Result`, or write `.ok()` to make the discard deliberate. `.ok()` silences it.
+- **(b) The boundary rules: extend the lint.** `bynk.http.header_question_not_found`'s reasoning extends from headers to every request-input accessor, meaning query, cookies and form fields as well as headers: a missing request input is a `400`, not a `404`. The lint also warns on `result.ok()?` in an `HttpResult` handler, because it turns a failure into a quiet `404` where a `500` is meant. Decoding keeps `null` or a missing field as `None`: that is the wire contract and it does not change.
+- **(c) Lifecycle fields: teaching only.** The `Cell[Option[_]]` lifecycle examples in these notes are rewritten as sum types where that says more, and the book gains a recipe, [Model lifecycle state as a sum type](../site/src/content/docs/book/guides/type-system/model-lifecycle-state-as-a-sum-type.md). No compiler hint: there is no evidence yet that one would earn its noise.
+
+Each "yes" has its own increment proposal, below. Neither proposal is accepted by this note.
+
+#### Proposal: `bynk.option.error_discarded` (ruling a)
+
+**Summary.** A warning for an arm, `if` or `let … else` that discards a `Result`'s error into a literal `None`.
+
+**Shapes matched.** The subject has type `Result[T, E]`, and the error is dropped to a literal `None`:
+
+1. A `match` arm `Err(_) => None` (the payload is the wildcard `_`, the body is exactly the literal `None`, and `{ None }` counts). Any scrutinee of `Result` type. Not a guarded arm.
+2. An `if` on a `Result`-typed expression: `if r.isErr() { None } else { … }` or `if r.isOk() { … } else { None }`. Bynk has no `if let`, so these are the `if` equivalents.
+3. A `let … else`: `let Ok(p) = <Result expression> else { None }`, where the `else` block is exactly `None`.
+
+**Not matched.** `Err(e) => None` with a named payload (it names the error, and the ruling says `_`). Any other arm body, including `Some(…)`. A discard that already goes through `.ok()`.
+
+**Diagnostic.** `bynk.option.error_discarded`, a non-failing warning. The message says that the arm turns a failure into an absence. The note offers the two fixes: keep the `Result` (propagate it, or map the error), or write `.ok()`. A machine-applicable fix applies to exactly `match r { Ok(v) => Some(v), Err(_) => None }`, rewriting it to `r.ok()`.
+
+**False positives.** Deliberate leniency, where absence is the intended meaning: the lenient `Option` decode (fixture `1887_lenient_option_decode`), best-effort parsing, a cache read that falls back to a miss. The remedy is `.ok()`, which the hint names, so a warning here costs one edit and records the intent.
+
+**`[DECISION]` — the `Effect.pure(None)` spelling.** Several existing arms spell the discard `Err(_) => Effect.pure(None)`, where the match sits inside an `Effect` body. Recommendation: fire on `Effect.pure(None)` too, since it discards the error in exactly the same way, and exclude `Err(_) => Ok(None)` (a `Result` that stays a `Result`, so the error is not erased into an absence). The ruling says "a literal `None`"; the fork is whether the wrapper counts.
+
+**Blast radius.** Because the lint is a warning, nothing starts failing. The files in this repository that contain the match-arm shape are listed here; `if` and `let … else` counts are measured by running the implemented lint over the corpus before it ships.
+
+- Exact `Err(_) => None` (15): `bynk-tests/tests/fixtures/explain/bynk.html.no_constructor/bad/src/t/page.bynk`, `bynk-tests/tests/fixtures/negative/3927_template_html_no_constructor/src/t/page.bynk`, and the positive fixtures `1652_structural_equality/src/demo/eq.bynk`, `1655_workers_option_result_params/src/b.bynk`, `1887_lenient_option_decode/src/demo/evt.bynk`, `1887_lenient_option_decode/src/demo/opt.bynk`, `213_kv_list_and_ttl/src/kv/index.bynk`, `214_kv_list_bundle/src/kv/index.bynk`, `2602_d1_suites/src/shop/orders.bynk`, `2622_decimal_behaviour/src/money.bynk`, `2628_d1_sql_bools/src/shop/flags.bynk`, `2690_generic_field_defaults/src/demo/generics.bynk`, `2867_isodate_unit/src/demo/day.bynk`, `3793_field_rename/src/demo/users.bynk` (all under `bynk-tests/tests/fixtures/positive/`), and `examples/sessions/tests/sessions.bynk`.
+- `Err(_) => Effect.pure(None)` (3, under `bynk-tests/tests/fixtures/positive/`): `3515_images_suites/src/shop/thumbs.bynk`, `3515_images_workers/src/shop/thumbs.bynk`, `4048_kv_typed_values/src/sessions.bynk`.
+- `Err(_) => Ok(None)` (1, excluded by the recommendation above): `bynk/tests/fixtures/http_client/rich/src/rich.bynk`.
+
+The fixtures and examples that fire would either take `.ok()` where the discard is intended, or be left to warn where a fixture exists to show the shape (the explain and negative fixtures).
+
+**Published routes.** One new code adds its two lines to `site/src/data/published-routes.txt`:
+
+```
+/book/reference/diagnostics/bynk.option.error_discarded/
+/reference/diagnostics/bynk.option.error_discarded/
+```
+
+**Docs delta.** The generated diagnostics page for the code (blurb, bad and good explain fixtures), `reference/types.md` (`Result.ok()` gains a line on deliberate discard), the recipe above, and a `design/pending/<slug>.md` file (`level: minor`); the stamp writes the changelog entry from it. **Tooling delta.** Hover, completion, semantic tokens and signature help are unchanged, because the lint adds no syntax and no new name; the fix surfaces in the editor's quick-fix list through the existing machine-applicable path.
+
+**Risks.** The lint is only as good as "a literal `None`": a discard that goes through a helper (`fn none() -> Option[T]`) is not seen. That is acceptable for a first step. A hot lint on legitimate lenient code is the larger risk, which is why the first release is a warning and the hint names `.ok()`.
+
+#### Proposal: the request-input `?` lint (ruling b)
+
+**Summary.** `bynk.http.header_question_not_found` (#2839) warns on `headers.get("X")?` in an `HttpResult` handler because the `404` that `?` answers says the URL does not exist, where a missing request input is a `400`. The same reasoning holds for the other request-input accessors, and a second wrong-status case is `result.ok()?`.
+
+**Accessors covered.** The accessors that read raw request input and return `Option[String]`:
+
+- `RequestHeaders.get(name)` (already linted).
+- `RequestQuery.get(name)`.
+- `RequestCookies.get(name)`.
+
+**Accessors not covered, and why.** `RequestHeaders.bearer()` returns the token of an `Authorization: Bearer` header, and a missing or malformed token is an authentication matter (`401`) that the actor layer owns, so `400` would be the wrong replacement. `RequestHeaders.clientIp()` is supplied by the platform, so its absence is not a client error. `RequestQuery.all` and `RequestCookies.all` return a `List`, not an `Option`. There is no raw form accessor: a `@form` body decodes into a record at the boundary, and a missing field there is already a `400` from the decoder.
+
+**Diagnostic codes (one per accessor, each naming the right status).**
+
+- `bynk.http.header_question_not_found` (exists).
+- `bynk.http.query_question_not_found`: `?` on `RequestQuery.get(…)`. Same fix, `let Some(x) = query.get("k") else { BadRequest("missing k") }`.
+- `bynk.http.cookie_question_not_found`: `?` on `RequestCookies.get(…)`. Same fix.
+- `bynk.http.result_ok_question_not_found`: `result.ok()?` in an `HttpResult` handler, where `result` has type `Result[_, _]`. The error becomes a quiet `404` where a `500` is meant; the note says to match on the `Result` and answer the status the error deserves.
+
+All are non-failing warnings, raised only where `?` on an `Option` lifts into an `HttpResult`, as the header lint is today.
+
+**Shape of the `.ok()?` check.** `?` applied to a method call `ok` whose receiver has type `Result[_, _]`, under an `HttpResult`-returning handler. A bare `.ok()` outside `?` is the deliberate discard of ruling (a) and is not flagged.
+
+**`[DECISION]` — typed request-input records.** The ruling names form fields as well as headers, query and cookies. A handler also reads request input through typed records: a `headers`, `query` or `cookies` record parameter, or an `@form` body, whose `Option` fields are `None` when the input is absent. `?` on such a field (`q.page?`, where `page: Option[Int]` came from the query) lifts the same `None` to a `404`. Options:
+
+1. **Accessors only** (the recommended default): cover the three `get` calls above, and leave the typed-record case as it is. A field typed `Option` was declared optional by the author, so a `None` there is a normal absence and `?` is a deliberate "the thing you asked for is not there".
+2. **Also cover `?` on an `Option` field of a typed `headers`, `query`, `cookies` or `@form` record parameter.** This needs the checker to know a field's record came from a request-input parameter, which it does (the parameter's declared source), but it widens the lint from "a call that reads raw input" to "any `Option` that originated in request input", and it flags legitimate optional fields. It would want a fourth code, `bynk.http.input_field_question_not_found`.
+
+The user decides this fork.
+
+**Decoding is unchanged.** `null` or a missing field still decodes as `None`; that is the wire contract.
+
+**False positives.** `?` on a query parameter where a missing value really is "not found" (`GET /items?id=…` looking an item up: the `404` is then about the item, not the parameter). The existing header lint accepts the same cost, and the note says to keep `?` for "the thing you asked for is not there".
+
+**Published routes.** Three new codes, six lines in `site/src/data/published-routes.txt`:
+
+```
+/book/reference/diagnostics/bynk.http.cookie_question_not_found/
+/book/reference/diagnostics/bynk.http.query_question_not_found/
+/book/reference/diagnostics/bynk.http.result_ok_question_not_found/
+/reference/diagnostics/bynk.http.cookie_question_not_found/
+/reference/diagnostics/bynk.http.query_question_not_found/
+/reference/diagnostics/bynk.http.result_ok_question_not_found/
+```
+
+(Option 2 of the fork adds the same two lines for `bynk.http.input_field_question_not_found`.)
+
+**Docs delta.** The "header lint" section of `reference/http.md` becomes "The request-input lints" and lists the accessors; the query and cookie sections cross-link it; three generated diagnostics pages; and a `design/pending/<slug>.md` file (`level: minor`); the stamp writes the changelog entry from it. **Tooling delta.** Hover, completion, semantic tokens and signature help are unchanged (no syntax, no new names); the `let … else` rewrite is a machine-applicable fix like the header lint's.
 
 ### Summary
 
@@ -1536,27 +1645,26 @@ context commerce.fulfilment {
   exports opaque      { ShipmentId }
   exports transparent { LineItem, ScheduleError }
 
+  type Shipment =
+    | Unscheduled
+    | Scheduled(items: List[LineItem], recipient: UserId)
+
   agent Fulfilment(id: ShipmentId) {
-    store scheduled: Cell[Bool]            = false
-    store items:     Cell[List[LineItem]]  = []
-    store recipient: Cell[Option[UserId]]  = None
+    store shipment: Cell[Shipment] = Unscheduled
 
     on schedule(its: List[LineItem], u: UserId) -> Result[Unit, ScheduleError] {
-      if scheduled {
-        Ok(())            -- idempotent re-schedule
-      } else {
-        items     := its
-        recipient := Some(u)
-        scheduled := true
-        Ok(())
+      match shipment {
+        Scheduled(_, _) => Ok(())            -- idempotent re-schedule
+        Unscheduled => {
+          shipment := Scheduled(its, u)
+          Ok(())
+        }
       }
     }
 
     -- idempotent: cancel on an already-cancelled shipment is a no-op
     on cancel by InternalCaller {
-      scheduled := false
-      items     := []
-      recipient := None
+      shipment := Unscheduled
     }
   }
 }
@@ -1570,7 +1678,7 @@ context commerce.order {
   type OrderId     -- opaque, identity
   type CartItem    = { sku: Sku, qty: Quantity, unitPrice: Money }
   type Cart        = { items: List[CartItem], total: Money }
-  type OrderStatus = Pending | Placed | Cancelled
+  type OrderStatus = Pending | Placed(user: UserId, cart: Cart) | Cancelled
   type Receipt     = { orderId: OrderId, total: Money }
 
   type OrderError =
@@ -1600,12 +1708,8 @@ context commerce.order {
   }
 
   agent Order(id: OrderId) {
-    store status: Cell[OrderStatus]    = Pending
-    store user:   Cell[Option[UserId]] = None
-    store cart:   Cell[Option[Cart]]   = None
-
-    invariant placed_has_user_and_cart:
-      status == Placed implies (user.isSome() && cart.isSome())
+    -- `Placed` carries the user and the cart, so a placed order without them cannot be built
+    store status: Cell[OrderStatus] = Pending
 
     on place(u: UserId, c: Cart) -> Result[Receipt, OrderError]
         given Inventories: Ref[commerce.inventory.Inventory],
@@ -1614,8 +1718,6 @@ context commerce.order {
               Sagas {
 
       validateCart(c)?
-      user := Some(u)
-      cart := Some(c)
 
       let reservations <- reserveAll(c.items)?
       <- Sagas.compensate(() => 
@@ -1629,7 +1731,7 @@ context commerce.order {
       <- Fulfilments(shipId).schedule(lineItems, u).mapErr(FulfilmentUnavailable)?
       <- Sagas.compensate(() => Fulfilments(shipId).cancel())?
 
-      status := Placed
+      status := Placed(u, c)
       Ok(Receipt { orderId: id, total: c.total })
     }
 
@@ -1661,11 +1763,11 @@ A reader of this file can identify the architectural facts by glyph alone. One c
 
 The service handler in `commerce.order` does only HTTP work. The actor type handles authentication; the parameter type handles parsing; the call to the agent is one line; the typed `Result[Receipt, OrderError]` is translated into HTTP responses by one match. No domain logic; no orchestration; no compensation. A reviewer would push back if any of these crept in.
 
-The `Order.place` handler is where the cross-context saga is expressed. After local validation and state initialisation, three steps run in sequence: reserve inventory across SKUs (delegated to the `reserveAll` helper, which handles its own partial-failure cleanup since the failures within reservation are typed outcomes returned from peer agents); authorise payment via the platform's `PaymentGateway` capability; schedule fulfilment in another bounded context. Each step is an awaited cross-agent (or cross-capability) call returning a `Result`; each successful step is followed by an awaited `Sagas.compensate` call registering a compensation. If any step returns Err — payment declined, fulfilment unavailable — the handler exits Err: the `Sagas` provider's abort hook runs through registered compensations in LIFO order, each awaited and wrapped in a best-effort `attempt`, and the Err propagates to the caller. The reservations are released; the payment auth is refunded; nothing is left in an inconsistent state. The variant carried in `OrderError` names what went wrong in domain terms, and the service handler's match on `Result` converts that into the correct HTTP response.
+The `Order.place` handler is where the cross-context saga is expressed. After local validation, three steps run in sequence: reserve inventory across SKUs (delegated to the `reserveAll` helper, which handles its own partial-failure cleanup since the failures within reservation are typed outcomes returned from peer agents); authorise payment via the platform's `PaymentGateway` capability; schedule fulfilment in another bounded context. Each step is an awaited cross-agent (or cross-capability) call returning a `Result`; each successful step is followed by an awaited `Sagas.compensate` call registering a compensation. If any step returns Err — payment declined, fulfilment unavailable — the handler exits Err: the `Sagas` provider's abort hook runs through registered compensations in LIFO order, each awaited and wrapped in a best-effort `attempt`, and the Err propagates to the caller. The reservations are released; the payment auth is refunded; nothing is left in an inconsistent state. The variant carried in `OrderError` names what went wrong in domain terms, and the service handler's match on `Result` converts that into the correct HTTP response.
 
 The compensation pattern is honest about what it cannot guarantee. Compensations run as awaited calls during the unwind, but they cannot guarantee remote success — `Inventory.release`, `Payment.refund`, `Fulfilment.cancel` could themselves fail at the moment of compensation. The targets must be idempotent (release on a missing reservation id is a no-op; cancel on an already-cancelled shipment is a no-op; refund is documented as idempotent by the gateway capability), so a retry from the runtime's at-least-once delivery produces the right result if the first attempt didn't. The fifteen-minute reservation expiry on the `Inventory` side is the safety net for the case where compensation itself fails entirely — eventually-consistent recovery via temporal decay.
 
-The agent invariants make local guarantees visible at the boundary of each handler commit. `Order.placed_has_user_and_cart` captures that a `Placed` order necessarily has a user and a cart recorded; a future refactor that accidentally re-ordered the status assignment ahead of the cart store would fail at handler commit rather than silently producing inconsistent state. `Inventory.available_non_negative` captures the simple property that available stock cannot go negative; the reserve handler's guard makes this true by construction, and the invariant ensures any future change preserves it.
+The agent invariants make local guarantees visible at the boundary of each handler commit. `Order` needs none for its user and cart: `Placed(user, cart)` carries them, so a placed order without them cannot be built (the version of this example that kept them in `Option` fields needed an invariant to say so; see [Keeping `Option` honest](#keeping-option-honest)). `Inventory.available_non_negative` captures the simple property that available stock cannot go negative; the reserve handler's guard makes this true by construction, and the invariant ensures any future change preserves it.
 
 Looking across the contexts: services dispatch and format; agents orchestrate via local helpers; cross-context flows use the `Sagas` capability for structured compensation; idempotency is visible at the compensation targets via the `Idempotency` capability; invariants capture what each agent always preserves locally; opaque types prevent cross-context construction of identifiers; transparent types are the deliberately shared value vocabulary. Atomicity is local to each agent commit; consistency across contexts is established by the saga-unwinding and the targets' idempotency requirements; the architecture is what tells the reader where each concern lives.
 
@@ -1877,8 +1979,6 @@ on place(u: UserId, c: Cart) -> Result[Receipt, OrderError]
     given Inventories, Payments, Fulfilments, Workflows {
 
   validateCart(c)?
-  user := Some(u)
-  cart := Some(c)
 
   Workflows.run("place-order", WorkflowKey.forOrder(id)) { wf =>
 
@@ -1901,7 +2001,7 @@ on place(u: UserId, c: Cart) -> Result[Receipt, OrderError]
       undo    = _ => Fulfilments(shipId).cancel()
     )?
 
-    status := Placed
+    status := Placed(u, c)
     Ok(Receipt { user: u, total: c.total, shipment: shipId })
   }
 }
