@@ -188,6 +188,20 @@ fn a_record_field_that_gains_a_default_bumps_the_version() {
     assert!(err.contains("lost its default"), "{err}");
 }
 
+/// #5062: a record field added without a default is reported as added, not as a retyped field.
+#[test]
+fn a_record_field_added_without_a_default_is_not_called_retyped() {
+    let p = Project::new("added-no-default");
+    let src = |prefs: &str| with_decl(prefs, &cart("  store byId: Map[String, Prefs]"));
+    p.build_ok(&src("type Prefs = { theme: String }"));
+    let err = p.build_err(&src("type Prefs = { theme: String, size: Int }"));
+    assert!(
+        err.contains("field(s) added without a default: byId (byId#1.size)"),
+        "{err}"
+    );
+    assert!(!err.contains("retyped"), "{err}");
+}
+
 #[test]
 fn retyping_retyping_inside_a_record_and_changing_kind_are_refused() {
     let p = Project::new("retype");
@@ -894,7 +908,7 @@ fn a_nested_change_that_is_not_a_defaulted_addition_names_its_path() {
         "{err}"
     );
     assert!(
-        err.contains("one (one.dark added without a default)"),
+        err.contains("field(s) added without a default:") && err.contains("one (one.dark)"),
         "{err}"
     );
 
@@ -942,7 +956,7 @@ fn a_new_variant_in_stored_state_is_additive() {
         "type Event = | Added(sku: String, qty: Int) | Cleared | Paused | Moved(to: String)",
     ));
     assert!(
-        err.contains("last?|Added.qty added without a default"),
+        err.contains("field(s) added without a default: last (last?|Added.qty)"),
         "{err}"
     );
     assert_eq!(p.lock(), before, "a refused build must not touch the lock");

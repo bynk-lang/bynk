@@ -603,6 +603,8 @@ mod system {
     mod stream_behaviour;
     #[path = "stream_request_body_workerd.rs"]
     mod stream_request_body_workerd;
+    #[path = "stub_rhs_message.rs"]
+    mod stub_rhs_message;
     #[path = "suite_filter.rs"]
     mod suite_filter;
     #[path = "system_expect_is_binding_behaviour.rs"]
