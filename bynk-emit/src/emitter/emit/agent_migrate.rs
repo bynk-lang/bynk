@@ -334,7 +334,12 @@ fn migrate_step_try_body(
                                     } else {
                                         call(persist_global("String"), vec![ident("__k")])
                                     },
-                                    ident("__v"),
+                                    // #5026: the step's value may be an older view of the
+                                    // element (`Int` carried into a narrowed `Quantity`). The
+                                    // step's output is validated against the current type when
+                                    // the migrated record is rehydrated on load, so the handle's
+                                    // element type is not asserted here.
+                                    as_expr(ident("__v"), bynk_ts::TsType::named("never")),
                                 ],
                             ),
                             None,
