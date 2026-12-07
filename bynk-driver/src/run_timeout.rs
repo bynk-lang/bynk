@@ -18,15 +18,16 @@ pub(crate) fn kill_tree(child: &mut std::process::Child) {
     {
         let _ = ProcCommand::new("taskkill")
             .args(["/T", "/F", "/PID", &child.id().to_string()])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
             .status();
     }
     let _ = child.kill();
 }
 
 /// Wait for `child` to end, or until `deadline`, whichever the loop sees first, and kill it (and
-/// reap it) at the deadline. `None` is a timeout.
+/// reap it) at the deadline. `None` is a timeout: a child not seen to have ended by then, however
+/// close it was.
 ///
 /// #5164: the deadline is looked at before the child, so one that has passed is decisive: a child
 /// that ended after it, but before the loop first looked, is still a timeout. Looking at the child
@@ -36,7 +37,8 @@ fn wait_until(
     deadline: std::time::Instant,
 ) -> std::io::Result<Option<std::process::ExitStatus>> {
     loop {
-        if std::time::Instant::now() >= deadline {
+        let now = std::time::Instant::now();
+        if now >= deadline {
             kill_tree(child);
             // Reaped here, so a child that had already ended is not left a zombie.
             let _ = child.wait();
@@ -45,7 +47,8 @@ fn wait_until(
         if let Some(status) = child.try_wait()? {
             return Ok(Some(status));
         }
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        // Never past the deadline, so the last look at the child lands on it.
+        std::thread::sleep((deadline - now).min(std::time::Duration::from_millis(20)));
     }
 }
 
