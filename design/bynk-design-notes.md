@@ -1075,7 +1075,7 @@ The fixtures and examples that fire would either take `.ok()` where the discard 
 /reference/diagnostics/bynk.option.error_discarded/
 ```
 
-**Docs delta.** The generated diagnostics page for the code (blurb, bad and good explain fixtures), `reference/types.md` (`Result.ok()` gains a line on deliberate discard), the recipe above, and a pending file (`level: minor`), from which the stamp writes the changelog row. **Tooling delta.** Hover, completion, semantic tokens and signature help are unchanged, because the lint adds no syntax and no new name; the fix surfaces in the editor's quick-fix list through the existing machine-applicable path.
+**Docs delta.** The generated diagnostics page for the code (blurb, bad and good explain fixtures), `reference/types.md` (`Result.ok()` gains a line on deliberate discard), the recipe above, and a `design/pending/<slug>.md` file (`level: minor`); the stamp writes the changelog entry from it. **Tooling delta.** Hover, completion, semantic tokens and signature help are unchanged, because the lint adds no syntax and no new name; the fix surfaces in the editor's quick-fix list through the existing machine-applicable path.
 
 **Risks.** The lint is only as good as "a literal `None`": a discard that goes through a helper (`fn none() -> Option[T]`) is not seen. That is acceptable for a first step. A hot lint on legitimate lenient code is the larger risk, which is why the first release is a warning and the hint names `.ok()`.
 
@@ -1126,7 +1126,7 @@ The user decides this fork.
 
 (Option 2 of the fork adds the same two lines for `bynk.http.input_field_question_not_found`.)
 
-**Docs delta.** The "header lint" section of `reference/http.md` becomes "The request-input lints" and lists the accessors; the query and cookie sections cross-link it; three generated diagnostics pages; and a pending file (`level: minor`), from which the stamp writes the changelog row. **Tooling delta.** Hover, completion, semantic tokens and signature help are unchanged (no syntax, no new names); the `let … else` rewrite is a machine-applicable fix like the header lint's.
+**Docs delta.** The "header lint" section of `reference/http.md` becomes "The request-input lints" and lists the accessors; the query and cookie sections cross-link it; three generated diagnostics pages; and a `design/pending/<slug>.md` file (`level: minor`); the stamp writes the changelog entry from it. **Tooling delta.** Hover, completion, semantic tokens and signature help are unchanged (no syntax, no new names); the `let … else` rewrite is a machine-applicable fix like the header lint's.
 
 ### Summary
 
