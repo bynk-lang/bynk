@@ -385,16 +385,15 @@ fn migrate_step_try_body(
     stmts
 }
 
-/// `function <step_fn>(stored: Record<string, unknown>): Record<string, unknown>`: one `migrate
-/// from N` step, carrying a stored (wire-shaped) record from version N to the current shape.
-pub(super) fn migration_step_decl(
+/// The pre-body validation of the carried state `__c` (#5027): `const __checked = ..` and the
+/// rehydrate of the fields the step leaves alone, then the per-field decode of the fields it
+/// assigns or drops.
+fn migrate_validate_carried(
     names: &MigrateNames<'_>,
-    step_fn: &str,
     plan: &bynk_check::schema_registry::MigrationStep,
     step: &bynk_syntax::ast::MigrateDecl,
-    env: (&TypedCommons, &EmitProjectCtx),
-    cx: &mut LowerCtx,
-) -> bynk_ts::TsStmt {
+    body: &mut Vec<bynk_ts::TsStmt>,
+) {
     let state_ty = || bynk_ts::TsType::named(names.state_ty);
     let has_own = |key: bynk_ts::TsExpr| {
         call(
@@ -402,29 +401,6 @@ pub(super) fn migration_step_decl(
             vec![ident("stored"), key],
         )
     };
-    let mut body = Vec::new();
-    // 1. Decode the old fields through the old type's own codec.
-    migrate_decode_old(names, plan, step, env, cx, &mut body);
-    // 2. The carried state: version N's fields the current shape keeps unchanged, decoded as
-    //    today; every other field at its zero.
-    body.push(empty_record_const("__picked"));
-    body.push(copy_stored_keys(
-        hist_str_array(&plan.carried),
-        has_own(ident("__k")),
-        "__picked",
-    ));
-    body.push(bynk_ts::TsStmt::const_stmt(
-        bynk_ts::TsBindingName::Ident("__c".to_string()),
-        None,
-        as_expr(
-            bynk_ts::TsExpr::object_entries(vec![
-                bynk_ts::TsObjectEntry::Spread(call(ident(names.zero_fn), Vec::new())),
-                bynk_ts::TsObjectEntry::Spread(ident("__picked")),
-            ]),
-            state_ty(),
-        ),
-        None,
-    ));
     // #5027: the step reads the raw old view, and only its output is validated against the
     // current type. A field the step assigns or drops is therefore not validated before the
     // body; every other carried field still is. The rehydrate also *decodes* each field into
@@ -609,6 +585,49 @@ pub(super) fn migration_step_decl(
             ));
         }
     }
+}
+
+/// `function <step_fn>(stored: Record<string, unknown>): Record<string, unknown>`: one `migrate
+/// from N` step, carrying a stored (wire-shaped) record from version N to the current shape.
+pub(super) fn migration_step_decl(
+    names: &MigrateNames<'_>,
+    step_fn: &str,
+    plan: &bynk_check::schema_registry::MigrationStep,
+    step: &bynk_syntax::ast::MigrateDecl,
+    env: (&TypedCommons, &EmitProjectCtx),
+    cx: &mut LowerCtx,
+) -> bynk_ts::TsStmt {
+    let state_ty = || bynk_ts::TsType::named(names.state_ty);
+    let has_own = |key: bynk_ts::TsExpr| {
+        call(
+            persist_global("Object.prototype.hasOwnProperty.call"),
+            vec![ident("stored"), key],
+        )
+    };
+    let mut body = Vec::new();
+    // 1. Decode the old fields through the old type's own codec.
+    migrate_decode_old(names, plan, step, env, cx, &mut body);
+    // 2. The carried state: version N's fields the current shape keeps unchanged, decoded as
+    //    today; every other field at its zero.
+    body.push(empty_record_const("__picked"));
+    body.push(copy_stored_keys(
+        hist_str_array(&plan.carried),
+        has_own(ident("__k")),
+        "__picked",
+    ));
+    body.push(bynk_ts::TsStmt::const_stmt(
+        bynk_ts::TsBindingName::Ident("__c".to_string()),
+        None,
+        as_expr(
+            bynk_ts::TsExpr::object_entries(vec![
+                bynk_ts::TsObjectEntry::Spread(call(ident(names.zero_fn), Vec::new())),
+                bynk_ts::TsObjectEntry::Spread(ident("__picked")),
+            ]),
+            state_ty(),
+        ),
+        None,
+    ));
+    migrate_validate_carried(names, plan, step, &mut body);
     if let Some(f) = names.hydrate_fn {
         body.push(bynk_ts::TsStmt::expr_stmt(
             call(
