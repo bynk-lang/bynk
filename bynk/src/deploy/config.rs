@@ -32,6 +32,9 @@ struct WorkerSettings {
     /// #3786: `workers_dev`, when the emitter wrote it.
     #[serde(default)]
     workers_dev: Option<bool>,
+    /// #5130: the `[assets]` table, which is there exactly when the Worker serves static assets.
+    #[serde(default)]
+    assets: Option<toml::Value>,
 }
 
 /// #3786: the `[triggers]` table of an emitted config.
@@ -349,6 +352,9 @@ pub(crate) struct Resources {
     pub(crate) consumed_event_queues: BTreeSet<String>,
     /// #3786: the cron schedules the config declares (`[triggers] crons`), sorted, each once.
     pub(crate) crons: Vec<String>,
+    /// #5130: whether the config has an `[assets]` table, so the Worker serves static assets: a
+    /// construct a gradual deployment refuses (`design/tracks/gradual-deployments.md` §6.1).
+    pub(crate) static_assets: bool,
     /// #3786: the config's `workers_dev`; `None` when the emitter left the key out, which leaves
     /// it to Wrangler's default.
     pub(crate) workers_dev: Option<bool>,
@@ -537,6 +543,7 @@ impl Default for Resources {
             event_sends: Vec::new(),
             consumed_event_queues: BTreeSet::new(),
             crons: Vec::new(),
+            static_assets: false,
             workers_dev: None,
             durable_objects: Vec::new(),
             renamed_durable_objects: Vec::new(),
@@ -759,6 +766,7 @@ fn read_worker(config: &Path, declared: DeclaredBindings) -> Result<Resources, S
     crons.sort();
     crons.dedup();
     let workers_dev = parsed.workers_dev;
+    let static_assets = parsed.assets.is_some();
     Ok(Resources {
         binds_to: declared.binds_to,
         foreign_services: declared.foreign_services,
@@ -769,6 +777,7 @@ fn read_worker(config: &Path, declared: DeclaredBindings) -> Result<Resources, S
         event_sends: declared.event_sends,
         consumed_event_queues,
         crons,
+        static_assets,
         workers_dev,
         durable_objects,
         renamed_durable_objects,
@@ -1587,6 +1596,19 @@ pub(crate) mod tests {
             parse_config("no-addresses", "name = \"shop\"\n")
                 .email_addresses
                 .is_empty()
+        );
+    }
+
+    /// #5130: a Worker serves static assets exactly when its config has an `[assets]` table.
+    #[test]
+    fn an_assets_table_marks_a_worker_that_serves_static_assets() {
+        assert!(!parse_config("none", "name = \"shop\"\n").static_assets);
+        assert!(
+            parse_config(
+                "assets",
+                "name = \"shop\"\n\n[assets]\ndirectory = \"assets\"\n"
+            )
+            .static_assets
         );
     }
 

@@ -1,0 +1,10 @@
+{
+  "blurb": "A split judges the two versions by the facts each records about itself. A version from before facts were recorded, one pushed outside Bynk, or one whose record was too large has none, and an unknown is a refusal. Redeploy normally, then split.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.facts_missing",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10 --dry-run\n  shop-orders  refused: the stable version records no readable deploy facts\n\nbynk deploy   # records them, then split",
+  "severity": "error",
+  "summary": "`bynk deploy --percentage` refused because the stable or the candidate version carries no readable deploy facts (`BYNK_DEPLOY_FACTS`), so nothing can be compared."
+}

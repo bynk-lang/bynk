@@ -1,0 +1,260 @@
+//! #5130: the checks a gradual deployment (a split) runs before it uploads anything, as pure
+//! functions from what the ledger, the deploy facts, the candidate build and the account say
+//! to `bynk.split.*` entries (`design/tracks/gradual-deployments.md` §6, §7.3, §8.1 step 3).
+//!
+//! Slice 3a: nothing calls this yet. Slice 3b wires it into `bynk deploy --percentage` and
+//! `--promote` (the plan, `--dry-run`, `--format json`), and refuses a real run with
+//! `bynk.split.not_yet`. The rule is Decision C's, as for `bynk revert`: an unknown is a refusal,
+//! every refusal is applied before anything is uploaded, `--dry-run` included, and no `--yes`
+//! clears one.
+// The seam lands before its callers (slice 3b).
+#![allow(dead_code, unused_imports)]
+
+mod contracts;
+mod facts;
+mod reconcile;
+mod surface;
+#[cfg(test)]
+mod tests;
+
+pub(crate) use contracts::{ContractCheck, Version, check_foreign, check_pair};
+pub(crate) use facts::check_facts;
+pub(crate) use reconcile::{Reconciled, reconcile};
+pub(crate) use surface::{AUDITED_SURFACE, check_surface};
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::deploy::Deployment;
+use crate::deploy::config::Resources;
+use crate::deploy::facts::Facts;
+use crate::deploy::ledger::SplitRecord;
+use crate::deploy::plan::Entry;
+
+/// The registered `bynk.split.*` codes (`bynk explain <code>`).
+pub(crate) mod code {
+    pub(crate) const NO_STABLE: &str = "bynk.split.no_stable";
+    pub(crate) const OPEN: &str = "bynk.split.open";
+    pub(crate) const UNRECORDED: &str = "bynk.split.unrecorded";
+    pub(crate) const LEDGER_STALE: &str = "bynk.split.ledger_stale";
+    pub(crate) const FACTS_MISSING: &str = "bynk.split.facts_missing";
+    pub(crate) const AGENT_SCHEMA: &str = "bynk.split.agent_schema";
+    pub(crate) const AGENT_SURFACE_CHANGED: &str = "bynk.split.agent_surface_changed";
+    pub(crate) const AGENT_SURFACE_UNKNOWN: &str = "bynk.split.agent_surface_unknown";
+    pub(crate) const CLASSES_CHANGED: &str = "bynk.split.classes_changed";
+    pub(crate) const MIGRATIONS_PENDING: &str = "bynk.split.migrations_pending";
+    pub(crate) const RESOURCE_CHANGED: &str = "bynk.split.resource_changed";
+    pub(crate) const SECRETS: &str = "bynk.split.secrets";
+    pub(crate) const MEMBERSHIP_CHANGED: &str = "bynk.split.membership_changed";
+    pub(crate) const MOVE_OPEN: &str = "bynk.split.move_open";
+    pub(crate) const WRANGLER_OLD: &str = "bynk.split.wrangler_old";
+    pub(crate) const CREDENTIALS_MISSING: &str = "bynk.split.credentials_missing";
+    pub(crate) const UNSUPPORTED_SURFACE: &str = "bynk.split.unsupported_surface";
+    pub(crate) const TRIGGER_SET_UNKNOWN: &str = "bynk.split.trigger_set_unknown";
+    pub(crate) const CONTRACT_BREAKING: &str = "bynk.split.contract_breaking";
+    pub(crate) const CONTRACT_UNKNOWN: &str = "bynk.split.contract_unknown";
+    pub(crate) const CRON_BOTH_VERSIONS: &str = "bynk.split.cron_both_versions";
+}
+
+/// What the checks found: refusals stop the run and none is cleared by `--yes`; warnings do not.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(crate) struct Findings {
+    pub(crate) refusals: Vec<Entry>,
+    pub(crate) warnings: Vec<Entry>,
+}
+
+impl Findings {
+    pub(crate) fn refused(&self) -> bool {
+        !self.refusals.is_empty()
+    }
+
+    fn refuse(&mut self, entry: Entry) {
+        self.refusals.push(entry);
+    }
+
+    fn warn(&mut self, entry: Entry) {
+        self.warnings.push(entry);
+    }
+
+    pub(crate) fn extend(&mut self, other: Findings) {
+        self.refusals.extend(other.refusals);
+        self.warnings.extend(other.warnings);
+    }
+
+    /// The codes of the refusals, in order.
+    #[cfg(test)]
+    pub(crate) fn refusal_codes(&self) -> Vec<&str> {
+        self.refusals.iter().map(|e| e.code.as_str()).collect()
+    }
+}
+
+/// Facts about the run itself, not about a Worker's versions.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Run<'a> {
+    /// The Worker by its deployed name, as the plan's `order` names it.
+    pub(crate) worker: &'a str,
+    /// `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are set: the account reads need them.
+    pub(crate) credentials: bool,
+    /// Wrangler is at or above `WRANGLER_MIN`.
+    pub(crate) wrangler_ok: bool,
+    /// The secrets the run would set, rotate or delete on this Worker (D9).
+    pub(crate) secret_changes: &'a [String],
+    /// The bindings whose resource the run would create or replace.
+    pub(crate) would_create: &'a [String],
+    /// An agent move touches this Worker.
+    pub(crate) agent_move_open: bool,
+    /// The bindings named with `--accept-schema-ahead`.
+    pub(crate) accepted_schema_ahead: &'a BTreeSet<String>,
+    /// The migration files each D1 binding's database has applied, read from the account;
+    /// a binding missing here could not be read.
+    pub(crate) applied: &'a BTreeMap<String, Vec<String>>,
+}
+
+/// The Worker's state on the account.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum AccountState<'a> {
+    /// The account has no such Worker.
+    NotDeployed,
+    /// Its newest deployment.
+    Newest(&'a Deployment),
+}
+
+/// One Worker's two sides of a split.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Sides<'a> {
+    /// The stable's deploy facts as read from its version; `None` when unreadable or absent.
+    pub(crate) stable: Option<&'a Facts>,
+    /// The candidate's deploy facts: those the build would record (a start) or those read from
+    /// its version (a promote); `None` when unreadable or absent.
+    pub(crate) candidate: Option<&'a Facts>,
+}
+
+/// What a start would do for one Worker once it is allowed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Disposition {
+    /// Upload a candidate and route to it.
+    WouldStart,
+    /// The candidate is uploaded (recorded at 0%): route to it without uploading again (§7.1).
+    WouldResume,
+    /// The same candidate at another percentage: route only (§7.2).
+    WouldAdjust { from: u8 },
+    /// Already split at the requested percentage: nothing to do.
+    Unchanged,
+    /// Refused; see the findings.
+    Refused,
+}
+
+/// A start's verdict for one Worker.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct StartVerdict {
+    pub(crate) findings: Findings,
+    pub(crate) disposition: Disposition,
+}
+
+/// The §6 checks for `bynk deploy --percentage <percentage>` on one Worker, in the order the
+/// track lists them, against the ledger's record, the facts and the account.
+pub(crate) fn check_start(
+    run: &Run<'_>,
+    percentage: u8,
+    declared: &Resources,
+    sides: Sides<'_>,
+    account: AccountState<'_>,
+    ledger: Option<&SplitRecord>,
+) -> StartVerdict {
+    let mut findings = Findings::default();
+    if !run.credentials {
+        findings.refuse(
+            Entry::new(
+                code::CREDENTIALS_MISSING,
+                "a gradual deployment reads the account first: set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID",
+            )
+            .with("worker", run.worker),
+        );
+    }
+    if !run.wrangler_ok {
+        findings.refuse(
+            Entry::new(
+                code::WRANGLER_OLD,
+                "wrangler is older than the version `bynk` needs for `versions upload` and `versions deploy`; upgrade it",
+            )
+            .with("worker", run.worker),
+        );
+    }
+    if findings.refused() {
+        return refused(findings);
+    }
+    if run.agent_move_open {
+        findings.refuse(
+            Entry::new(
+                code::MOVE_OPEN,
+                "an agent move touches this Worker: finish or cancel it before a gradual deployment",
+            )
+            .with("worker", run.worker),
+        );
+    }
+    let (reconciled, found) = reconcile(run.worker, account, ledger);
+    findings.extend(found);
+    let disposition = match reconciled {
+        Reconciled::Refused => return refused(findings),
+        Reconciled::Clear => Disposition::WouldStart,
+        Reconciled::ResumeRoute => {
+            // §7.1: a Worker recorded at 0% already has a candidate, so a different build is
+            // `bynk.split.open`, never a route to the candidate uploaded earlier.
+            same_candidate(run, ledger, sides.candidate, &mut findings);
+            Disposition::WouldResume
+        }
+        Reconciled::Open { percentage: open } => {
+            same_candidate(run, ledger, sides.candidate, &mut findings);
+            match open {
+                p if p == percentage => Disposition::Unchanged,
+                from => Disposition::WouldAdjust { from },
+            }
+        }
+    };
+    findings.extend(check_surface(run, declared, sides));
+    findings.extend(check_facts(run, sides));
+    let disposition = if findings.refused() {
+        Disposition::Refused
+    } else {
+        disposition
+    };
+    StartVerdict {
+        findings,
+        disposition,
+    }
+}
+
+fn refused(findings: Findings) -> StartVerdict {
+    StartVerdict {
+        findings,
+        disposition: Disposition::Refused,
+    }
+}
+
+/// §7.1: a different build for a Worker that already has a candidate is `bynk.split.open`. A
+/// build identity on neither side to compare is an unknown, so refused too.
+fn same_candidate(
+    run: &Run<'_>,
+    ledger: Option<&SplitRecord>,
+    candidate: Option<&Facts>,
+    findings: &mut Findings,
+) {
+    let recorded = ledger.and_then(|l| l.build.as_deref());
+    let requested = candidate.and_then(|f| f.build.as_deref());
+    if recorded.is_some() && recorded == requested {
+        return;
+    }
+    let why = if recorded.is_none() || requested.is_none() {
+        "this build cannot be told from the open candidate (a build identity is missing)"
+    } else {
+        "this build is not the open candidate"
+    };
+    findings.refuse(
+        Entry::new(
+            code::OPEN,
+            format!(
+                "a gradual deployment is open for this Worker and {why}: `--promote` it, `bynk revert` it, or `--percentage` again for the same build"
+            ),
+        )
+        .with("worker", run.worker),
+    );
+}

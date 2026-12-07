@@ -44,6 +44,15 @@ pub(crate) struct Facts {
     /// no agents, ignored by a reader that predates it, and absent from a version pushed before it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) agent_shapes: BTreeMap<String, String>,
+    /// #5130: the cron schedules the push declared (`[triggers] crons`), sorted: what a gradual
+    /// deployment compares to tell whether the trigger set changed, since `wrangler versions
+    /// upload` does not apply triggers (P4). `None` is **no record** (a version pushed before the
+    /// field, or one whose record was cut to fit), which a split refuses as unknown
+    /// (`bynk.split.trigger_set_unknown`); `Some([])` is a known empty set, written as `[]`.
+    /// Additive: a reader that predates it ignores it. Routes and custom domains are not recorded:
+    /// the emitter writes neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) crons: Option<Vec<String>>,
     /// The Durable Object classes the push declared, sorted.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) classes: Vec<String>,
@@ -142,24 +151,32 @@ impl Facts {
 
     /// The compact JSON a push sets, or `None` when it would not fit.
     ///
-    /// #5129: `agent_shapes` is the one section a revert does not need, so a record that only
+    /// #5129: `agent_shapes` is a section a revert does not need, so a record that only
     /// goes over the cap because of it is written without it rather than not at all: the
     /// version stays revertible, and a gradual deployment (which reads the field) sees it as
-    /// unrecorded and refuses with `bynk.split.agent_surface_unknown` (track §6.3).
+    /// unrecorded and refuses with `bynk.split.agent_surface_unknown` (track §6.3). #5130: so is
+    /// `crons` (`bynk.split.trigger_set_unknown`), cut after it.
     pub(crate) fn encode(&self) -> Option<String> {
         let text = serde_json::to_string(self).ok()?;
         if text.len() <= MAX_FACTS_BYTES {
             return Some(text);
         }
-        if self.agent_shapes.is_empty() {
+        if self.agent_shapes.is_empty() && self.crons.is_none() {
             return None;
         }
-        let without = Facts {
+        // #5130: `crons` goes with `agent_shapes`, last: both only a split reads.
+        let without_shapes = Facts {
             agent_shapes: BTreeMap::new(),
             ..self.clone()
         };
-        let text = serde_json::to_string(&without).ok()?;
-        (text.len() <= MAX_FACTS_BYTES).then_some(text)
+        let without_both = Facts {
+            crons: None,
+            ..without_shapes.clone()
+        };
+        [without_shapes, without_both]
+            .iter()
+            .filter_map(|f| serde_json::to_string(f).ok())
+            .find(|text| text.len() <= MAX_FACTS_BYTES)
     }
 
     /// A version's record as read back. Unreadable or of another version is
@@ -210,6 +227,7 @@ pub(crate) fn build_facts(
             .collect(),
         layout: (bynk_emit::STORAGE_LAYOUT > 1).then_some(bynk_emit::STORAGE_LAYOUT),
         agent_shapes: manifest.agent_shapes.clone(),
+        crons: Some(declared.crons.clone()),
         classes,
         provides: manifest.provides.clone(),
         expects: manifest.expects.clone(),
@@ -491,6 +509,110 @@ mod tests {
                 .insert(format!("more{j}"), "0123456789abcdef".into());
         }
         assert!(f.encode().is_none());
+    }
+
+    /// #5130: the cron set is recorded when known (empty included) and absent when not, an older
+    /// reader ignores it, and a record from before it reads as "no record", never as "no crons".
+    #[test]
+    fn crons_distinguish_none_recorded_from_a_known_empty_set() {
+        let none = sample();
+        assert_eq!(none.crons, None);
+        assert!(!none.encode().unwrap().contains("crons"));
+        let empty = Facts {
+            crons: Some(vec![]),
+            ..sample()
+        };
+        let text = empty.encode().unwrap();
+        assert!(text.contains(r#""crons":[]"#), "{text}");
+        assert_eq!(Facts::decode(&text).unwrap().crons, Some(vec![]));
+        let some = Facts {
+            crons: Some(vec!["*/5 * * * *".into()]),
+            ..sample()
+        };
+        let text = some.encode().unwrap();
+        assert_eq!(
+            Facts::decode(&text).unwrap().crons,
+            Some(vec!["*/5 * * * *".to_string()])
+        );
+        // A record written before the field reads as unrecorded.
+        let old = serde_json::to_string(&sample()).unwrap();
+        assert_eq!(Facts::decode(&old).unwrap().crons, None);
+        // A reader that predates the field ignores it.
+        #[derive(Deserialize)]
+        struct Before {
+            v: u32,
+        }
+        assert_eq!(
+            serde_json::from_str::<Before>(&text).unwrap().v,
+            FACTS_VERSION
+        );
+    }
+
+    /// #5130: a push records its declared crons, sorted, and `[]` when it has none.
+    #[test]
+    fn build_facts_records_the_declared_cron_set() {
+        let build = |crons: Vec<String>| {
+            build_facts(
+                "shop",
+                "default",
+                &Resources {
+                    crons,
+                    ..Default::default()
+                },
+                &ContractsManifest::default(),
+                &DeployLock::default(),
+                &BTreeMap::new(),
+                &bynk_project::worker_layout::WorkerLayout::identity(),
+            )
+        };
+        assert_eq!(build(vec![]).crons, Some(vec![]));
+        assert_eq!(
+            build(vec!["0 * * * *".into()]).crons,
+            Some(vec!["0 * * * *".to_string()])
+        );
+    }
+
+    /// #5130: a record that fits only without the split-only sections is written without them,
+    /// the agent shapes first and the crons only if that is not enough, so the version stays
+    /// revertible. The record is padded to an exact size, so each case is the one it names.
+    #[test]
+    fn crons_are_cut_after_the_agent_shapes_never_the_whole_record() {
+        let mut f = sample();
+        let mut i = 0;
+        while f.encode().is_some_and(|t| t.len() < MAX_FACTS_BYTES - 120) {
+            f.provides
+                .insert(format!("service{i}"), "0123456789abcdef".into());
+            i += 1;
+        }
+        // Pad with the build identity to exactly 20 bytes under the cap: the `[]` of a known empty
+        // cron set (11 bytes) still fits, a list of cron schedules does not.
+        f.build = Some(String::new());
+        let base = f.encode().unwrap().len();
+        let target = MAX_FACTS_BYTES - 20;
+        f.build = Some("x".repeat(target - base));
+        let padded = f.encode().unwrap();
+        assert_eq!(padded.len(), target);
+
+        // Crons that do not fit are cut, the record is not: written as it was without them.
+        f.crons = Some(vec!["*/5 * * * *".into(); 4]);
+        let text = f.encode().expect("still written, without the crons");
+        assert_eq!(text, padded);
+
+        // Shapes that do not fit are cut first, and the crons, which fit, are kept.
+        f.crons = Some(vec![]);
+        f.agent_shapes
+            .insert("shop.orders.Cart".into(), "0123456789abcdef".into());
+        assert!(serde_json::to_string(&f).unwrap().len() > MAX_FACTS_BYTES);
+        let text = f.encode().unwrap();
+        assert!(!text.contains("agent_shapes"), "{}", text.len());
+        assert!(text.contains(r#""crons":[]"#), "{text}");
+        assert!(text.len() <= MAX_FACTS_BYTES);
+
+        // Both over the cap together: the shapes go first, and the crons too when still needed.
+        f.crons = Some(vec!["*/5 * * * *".into(); 4]);
+        let text = f.encode().unwrap();
+        assert!(!text.contains("agent_shapes") && !text.contains("crons"));
+        assert_eq!(text, padded);
     }
 
     #[test]

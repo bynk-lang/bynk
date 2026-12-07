@@ -1,0 +1,10 @@
+{
+  "blurb": "While a split is open a plain deploy would replace it with 100% of the new build, which is the sudden rollout a split exists to avoid. `--promote` it, `bynk revert` it, or `--percentage` again for the same build to adjust it.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.open",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10 --dry-run\n  shop-orders  refused: a gradual deployment is open and this build is not the open candidate\n\nbynk deploy --promote   # or: bynk revert",
+  "severity": "error",
+  "summary": "`bynk deploy` refused because a gradual deployment is already open for the Worker and the request is not for the same candidate."
+}

@@ -1,0 +1,10 @@
+{
+  "blurb": "The account is the truth about a split. A split the ledger does not record (a lost ledger, or one rewritten by an older `bynk`) is refused and nothing changes; `bynk revert` and `bynk deploy --promote` read the candidate and its facts from the account, so the split is never stranded.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.unrecorded",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10 --dry-run\n  shop-orders  refused: the account has a gradual deployment the ledger does not record\n\nbynk revert   # or: bynk deploy --promote",
+  "severity": "error",
+  "summary": "A gradual deployment was refused because the account has one the ledger does not record."
+}

@@ -1,0 +1,10 @@
+{
+  "blurb": "During a split on either side of a service binding, every (caller version, callee version) pair can meet, including a caller's candidate calling a callee's stable. Each pair is checked as `bynk deploy --context` checks one, and a breaking pair is refused. The usual cause is a new required response field: make it optional or defaulted, or split and promote the callee alone first (`--worker`), then the caller.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.contract_breaking",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10 --dry-run\n  shop-orders stable against shop-pricing candidate: `price` is breaking between these versions\n\n# make the new field optional, or split the callee alone first",
+  "severity": "error",
+  "summary": "`bynk deploy --percentage` refused because, for some pair of versions that can meet across a service binding, a caller's contract is breaking against the callee's."
+}

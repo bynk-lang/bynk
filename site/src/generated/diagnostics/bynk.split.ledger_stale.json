@@ -1,0 +1,10 @@
+{
+  "blurb": "The account is the truth about a split and the ledger is only the record. When someone deployed, rolled back or changed a secret outside Bynk, the two disagree, and nothing changes. `bynk revert` or `bynk deploy --promote` settle the split from the account.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.ledger_stale",
+  "constructs": [],
+  "example": "bynk deploy --percentage 25 --dry-run\n  shop-orders  refused: the account's newest deployment holds a version the ledger does not know\n\nbynk revert   # or: bynk deploy --promote",
+  "severity": "error",
+  "summary": "A gradual deployment was refused because the account's newest deployment holds a version the ledger does not know, or the ledger records a split the account no longer has."
+}
