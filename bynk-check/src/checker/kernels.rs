@@ -584,9 +584,11 @@ pub(crate) fn check_list_kernel_method(
             if !arity(1, ctx) {
                 return None;
             }
-            let ret = check_kernel_fn_arg(
+            let hint = kernel_hint::traverse_all_ret(ctx);
+            let ret = check_kernel_fn_arg_hinted(
                 &args[0],
                 vec![elem],
+                hint,
                 &format!("the `List.{}` function", method.name),
                 ctx,
             )?;
@@ -984,7 +986,14 @@ pub(crate) fn check_query_kernel_method(
             if !arity(1, ctx) {
                 return None;
             }
-            let ret = check_kernel_fn_arg(&args[0], vec![elem], "the `Query.map` function", ctx)?;
+            let hint = kernel_hint::ret_hint(ctx, kernel_hint::query_inner);
+            let ret = check_kernel_fn_arg_hinted(
+                &args[0],
+                vec![elem],
+                hint,
+                "the `Query.map` function",
+                ctx,
+            )?;
             Some(query(ret))
         }
         Some(QueryOp::Filter) => {
@@ -1007,8 +1016,14 @@ pub(crate) fn check_query_kernel_method(
             if !arity(1, ctx) {
                 return None;
             }
-            let ret =
-                check_kernel_fn_arg(&args[0], vec![elem], "the `Query.flatMap` function", ctx)?;
+            let hint = kernel_hint::same_shape(ctx, |t| matches!(t, Ty::Query(_)));
+            let ret = check_kernel_fn_arg_hinted(
+                &args[0],
+                vec![elem],
+                hint,
+                "the `Query.flatMap` function",
+                ctx,
+            )?;
             match &*tys.get(ret) {
                 Ty::Query(_) => Some(ret),
                 _ => {
@@ -1177,9 +1192,11 @@ pub(crate) fn check_query_kernel_method(
             if !arity(1, ctx) {
                 return None;
             }
-            let ret = check_kernel_fn_arg(
+            let hint = kernel_hint::traverse_all_ret(ctx);
+            let ret = check_kernel_fn_arg_hinted(
                 &args[0],
                 vec![elem],
+                hint,
                 &format!("the `Query.{}` function", method.name),
                 ctx,
             )?;
@@ -1297,7 +1314,14 @@ pub(crate) fn check_stream_kernel_method(
             if !arity(1, ctx) {
                 return None;
             }
-            let ret = check_kernel_fn_arg(&args[0], vec![elem], "the `Stream.map` function", ctx)?;
+            let hint = kernel_hint::ret_hint(ctx, kernel_hint::stream_inner);
+            let ret = check_kernel_fn_arg_hinted(
+                &args[0],
+                vec![elem],
+                hint,
+                "the `Stream.map` function",
+                ctx,
+            )?;
             Some(stream(ret))
         }
         Some(StreamOp::Take) => {
@@ -3323,8 +3347,17 @@ pub(super) fn check_kernel_fn_arg_hinted(
     let mut actual = type_of(arg, Some(tys.intern(expected.clone())), ctx);
     // A retry inside a retry is bounded: the nested lambdas of a program that is wrong
     // anyway would otherwise be typed once more at each level.
+    // A lambda that types cleanly but returns something the declared type does not accept (an
+    // `Int` where a refined element is declared) is typed against that type too, for a literal
+    // the refinement admits; one that still does not fit is typed again as before.
+    let returns_off_hint = |actual: Option<TyId>, ctx: &Ctx| {
+        ret_hint.is_some_and(|hint| match actual.map(|a| tys.get(a)).as_deref() {
+            Some(Ty::Fn { ret, .. }) => !compatible(*ret, hint, ctx.tys),
+            _ => false,
+        })
+    };
     if let Some(ret) = ret_hint
-        && mark.has_error_since(ctx)
+        && (mark.has_error_since(ctx) || returns_off_hint(actual, ctx))
         && ctx.kernel_retry_depth < MAX_KERNEL_RETRY_DEPTH
     {
         mark.rollback(ctx);
@@ -3392,9 +3425,11 @@ fn check_try_fn_arg(
     ctx: &mut Ctx,
 ) -> Option<(TyId, TyId)> {
     let tys = ctx.tys;
-    let ret = check_kernel_fn_arg(
+    let hint = kernel_hint::traverse_try_ret(ctx);
+    let ret = check_kernel_fn_arg_hinted(
         arg,
         vec![elem],
+        hint,
         &format!("the `{kind}.{method}` function"),
         ctx,
     )?;
@@ -5217,5 +5252,19 @@ fn f(xs: List[Int]) -> List[Int] {
             "the warning is reported once: {:?}",
             a.categories()
         );
+    }
+
+    /// #4991: what hover and the inlay hints read, the recorded type of an expression, is the
+    /// propagated one: the `None` and the `Ok` in a hinted lambda, and a refined literal.
+    #[test]
+    fn the_recorded_types_in_a_hinted_lambda_are_the_propagated_ones() {
+        let a = analyse(&[(
+            "demo.bynk",
+            "commons demo\n\ntype Pos = Int where Positive\n\nfn a(xs: List[Int]) -> List[Option[Int]] {\n  xs.map((x) => None)\n}\n\nfn b(xs: List[Int]) -> List[Result[Int, String]] {\n  xs.map((x) => Ok(x))\n}\n\nfn c(xs: List[Int]) -> List[Pos] {\n  xs.map((x) => 5)\n}\n",
+        )]);
+        a.assert_clean();
+        assert_eq!(a.type_at("demo.bynk", "None"), "Option[Int]");
+        assert_eq!(a.type_at("demo.bynk", "Ok(x)"), "Result[Int, String]");
+        assert_eq!(a.type_at("demo.bynk", "5"), "Pos");
     }
 }

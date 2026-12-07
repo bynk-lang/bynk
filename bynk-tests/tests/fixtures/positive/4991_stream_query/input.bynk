@@ -1,0 +1,20 @@
+commons probe
+
+// #4991: the declared result of a `Stream` or `Query` builder gives its lambda's `None` and `Ok` their
+// type.
+
+fn streamed(s: Stream[Int]) -> Stream[Option[Int]] {
+  s.map((x) => None)
+}
+
+fn queried(q: Query[Int]) -> Query[Option[Int]] {
+  q.map((x) => None)
+}
+
+fn flat(q: Query[Int]) -> Query[Int] {
+  q.flatMap((x) => q.filter((y) => y > x))
+}
+
+fn kept(q: Query[Int]) -> Query[Int] {
+  q.filterMap((x) => None)
+}

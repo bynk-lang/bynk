@@ -262,6 +262,9 @@ capability call, a call returning `Effect`) makes the lambda **effectful**,
 wrapping its result in `Effect` — effectfulness is judged by the *presence*
 of effect operations, never by a pre-declared result type, which is what
 dissolves the apparent circularity. A nested lambda's effects are its own.
+Where the lambda is an argument of a built-in collection method, the type the
+call is declared to produce reaches its body when the body
+cannot be typed without it (#4991, described with the built-in methods below).
 
 A lambda parameter MAY be an irrefutable record pattern (#2712, patterns track
 slice 6; [§4.6.9b](/reference/spec/syntactic-grammar/#469b-lambda_param)). The pattern
@@ -596,9 +599,19 @@ error type), `r.mapErr(f)`, `r.getOrElse(x)`, `r.isOk()`, `r.isErr()`,
 `r.ok() -> Option[T]` (#2838; there is no `flatMap` alias of `andThen`
 on either type). The function
 argument's parameters type contextually from the receiver and its return
-is read from the actual (the v0.20a pass-2 rule) — so a lambda body that
-itself needs an expected type (a bare `Ok`/`Err`/`None`/`[]`) annotates a
-`let`, exactly as with lambdas passed to generic calls.
+is read from the actual (the v0.20a pass-2 rule). A lambda body that itself
+needs an expected type (a bare `Ok`/`Err`/`None`/`[]`, or a literal a refined
+element type admits) takes it from the type the call is **declared** to produce
+(#4991): for `xs.map(f)` expected `List[R]`, the lambda returns `R`; for
+`flatMap`, `andThen` and `orElse`, the container itself; for `traverse`,
+`traverseAll` and `traverseTry`, the `Effect` of the element. This is a rescue,
+never a change: the lambda is typed as before first, and the declared type is
+used only for one that cannot be typed without it or whose result the declared
+type would not accept. The retry is accepted only if it types cleanly and the
+body itself has a type the declared one admits (a pure body is never lifted into
+an expected `Effect` this way), and nothing is inferred from a sibling
+expression. Where there is no declared type (a `let` with no annotation), the
+body annotates a `let`, exactly as with lambdas passed to generic calls.
 
 ```bynk
 commons checkout {

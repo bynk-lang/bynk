@@ -1,0 +1,42 @@
+commons probe
+
+// #4991: the expected type flows into a lambda body, so `None`, `[]` and `Ok`/`Err` in it are typed
+// from the call's declared type. The first is the proposal's own example.
+
+type Rec = { a: Option[Int], b: List[Int] }
+
+fn issue_example(xs: List[Int]) -> List[Option[Int]] {
+  xs.map((x: Int) => match x { 0 => None, n => Some(n) })
+}
+
+fn unannotated_param(xs: List[Int]) -> List[Option[Int]] {
+  xs.map((x) => match x { 0 => None, n => Some(n) })
+}
+
+fn empty_lists(xs: List[Int]) -> List[List[Int]] {
+  xs.map((x) => [])
+}
+
+fn equals_none(o: Option[Int]) -> Bool {
+  o == None
+}
+
+fn make_records(xs: List[Int]) -> List[Rec] {
+  xs.map((x) => Rec { a: None, b: [] })
+}
+
+fn nested(xss: List[List[Int]]) -> List[List[Option[Int]]] {
+  xss.map((xs) => xs.map((x) => None))
+}
+
+fn user_hof(f: (Int) -> Option[Int]) -> Option[Int] { f(1) }
+
+fn passes_a_lambda() -> Option[Int] {
+  user_hof((x) => None)
+}
+
+fn user_generic[A](xs: List[A], f: (A) -> Option[A]) -> List[Option[A]] { xs.map(f) }
+
+fn generic_call(xs: List[Int]) -> List[Option[Int]] {
+  user_generic(xs, (x) => None)
+}

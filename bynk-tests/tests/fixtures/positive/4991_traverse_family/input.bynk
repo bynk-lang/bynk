@@ -1,0 +1,20 @@
+commons probe
+
+// #4991: the declared result of `traverseAll`/`traverseTry` (and their `par` forms) gives the lambda's
+// `Ok`/`Err` their type parameters.
+
+fn all(xs: List[Int]) -> Effect[List[Result[Int, String]]] {
+  xs.traverseAll((x) => Effect.pure(Ok(x)))
+}
+
+fn par_all(xs: List[Int]) -> Effect[List[Result[Int, String]]] {
+  xs.parTraverseAll((x) => Effect.pure(Ok(x)))
+}
+
+fn tried(xs: List[Int]) -> Effect[Result[List[Int], String]] {
+  xs.traverseTry((x) => Effect.pure(Ok(x)))
+}
+
+fn par_tried(xs: List[Int]) -> Effect[Result[List[Int], String]] {
+  xs.parTraverseTry((x) => Effect.pure(Err("no")))
+}

@@ -8,7 +8,8 @@
 //! `bynk.query.while_needs_order` rather than a guess.
 
 use super::calls::check_arg;
-use super::kernels::check_kernel_fn_arg;
+use super::kernel_hint;
+use super::kernels::check_kernel_fn_arg_hinted;
 use super::*;
 use crate::kernel_op::QueryOp;
 
@@ -65,8 +66,16 @@ pub(super) fn check_query_more(
             Some(tys.intern(Ty::Effect(tys.intern(Ty::Base(BaseType::Int)))))
         }
         QueryOp::FilterMap => {
-            let ret =
-                check_kernel_fn_arg(&args[0], vec![elem], "the `Query.filterMap` function", ctx)?;
+            // The lambda returns `Option[U]` for the expected `Query[U]`.
+            let hint = kernel_hint::ret_hint(ctx, kernel_hint::query_inner)
+                .map(|u| ctx.tys.intern(Ty::Option(u)));
+            let ret = check_kernel_fn_arg_hinted(
+                &args[0],
+                vec![elem],
+                hint,
+                "the `Query.filterMap` function",
+                ctx,
+            )?;
             let Ty::Option(inner) = &*tys.get(ret) else {
                 ctx.errors.push(
                     CompileError::new(
