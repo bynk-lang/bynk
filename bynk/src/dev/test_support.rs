@@ -78,6 +78,7 @@ pub(super) fn serving_shop() -> Vec<Serving> {
         worker: "shop".to_string(),
         port: None,
         inspector_port: None,
+        inspector_any_port: false,
         inspect: false,
     }]
 }
