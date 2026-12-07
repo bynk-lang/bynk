@@ -1223,4 +1223,107 @@ to_script = "shop-pricing"
                 .contains("shop-orders candidate against shop-pricing candidate")
         );
     }
+
+    /// Every Worker of the project already holds its edge keys, so no run would set one.
+    fn hold_edge_keys(p: &Project, fake: &mut Fake) {
+        let edges = crate::deploy::secrets::project_edges(&p.resources);
+        for worker in p.resources.keys() {
+            fake.secrets.insert(
+                worker.clone(),
+                Ok(crate::deploy::secrets::edge_keys_of(worker, &edges)
+                    .into_iter()
+                    .collect()),
+            );
+        }
+    }
+
+    /// A peer outside the run with no contracts in the ledger (a push from before they were
+    /// recorded) cannot be judged: refused as unknown, naming that peer, never passed.
+    #[test]
+    fn a_peer_with_no_recorded_contracts_is_unknown_and_named() {
+        let mut p = project("peer_unrecorded", &["shop-pricing", "shop-orders"]);
+        // Only the callee is in the run; its caller is live, recorded as deployed with no contracts.
+        p.order = vec!["shop-pricing".into()];
+        p.resources.get_mut("shop-orders").unwrap().binds_to = vec!["shop-pricing".into()];
+        p.lock = toml::from_str(
+            "version = 1\n\n[environments.default.workers.shop-orders]\ndeployed = true\n",
+        )
+        .unwrap();
+        write_manifest(&p, "shop-pricing", Some("Int"), None);
+        let mut fake = live(&p, &["shop-pricing"]);
+        hold_edge_keys(&p, &mut fake);
+        let report = p.plan(Ok(&fake));
+        let unknown: Vec<&Entry> = report
+            .refusals
+            .iter()
+            .filter(|e| e.code == "bynk.split.contract_unknown")
+            .collect();
+        assert_eq!(unknown.len(), 1, "{:?}", report.refusals);
+        assert!(
+            unknown[0]
+                .message
+                .contains("no contracts are recorded for shop-orders"),
+            "{}",
+            unknown[0].message
+        );
+        assert_eq!(unknown[0].subject["caller"], "shop-orders");
+    }
+
+    /// A recorded split whose candidate contracts were never written (empty beside a stable that
+    /// provides services) is unknown, not "provides nothing": never reported as breaking.
+    #[test]
+    fn a_split_recorded_without_its_candidates_contracts_is_unknown_not_breaking() {
+        let mut p = project("split_no_contracts", &["shop-pricing", "shop-orders"]);
+        // The callee has a recorded split; only its caller is in the run.
+        p.order = vec!["shop-orders".into()];
+        p.resources.get_mut("shop-orders").unwrap().binds_to = vec!["shop-pricing".into()];
+        let price = shape("Int").hash();
+        p.lock = toml::from_str(&format!(
+            "version = 1\n\n[environments.default.workers.shop-pricing]\ndeployed = true\ncontracts = {{ price = \"{price}\" }}\nexpects = {{}}\n\n[environments.default.splits.shop-pricing]\nstable = \"s1\"\ncandidate = \"c1\"\npercentage = 10\n"
+        ))
+        .unwrap();
+        write_manifest(&p, "shop-orders", None, Some("Int"));
+        let mut fake = live(&p, &["shop-orders"]);
+        hold_edge_keys(&p, &mut fake);
+        let report = p.plan(Ok(&fake));
+        let codes: Vec<&str> = report.refusals.iter().map(|e| e.code.as_str()).collect();
+        assert!(codes.contains(&"bynk.split.contract_unknown"), "{codes:?}");
+        assert!(
+            !codes.contains(&"bynk.split.contract_breaking"),
+            "{codes:?}"
+        );
+        let named = report
+            .refusals
+            .iter()
+            .find(|e| e.code == "bynk.split.contract_unknown")
+            .unwrap();
+        assert!(named.message.contains("shop-pricing"), "{}", named.message);
+    }
+
+    /// A foreign caller is checked against every version of the callee through the plan: one that
+    /// calls at a contract the callee candidate does not provide is refused.
+    #[test]
+    fn a_foreign_caller_is_checked_against_the_callee_candidate_through_the_plan() {
+        let p = project("foreign", &["shop-pricing"]);
+        // The candidate provides Bool; the foreign caller calls at Int.
+        write_manifest(&p, "shop-pricing", Some("Bool"), None);
+        let mut fake = live(&p, &["shop-pricing"]);
+        let key = ("shop-pricing".to_string(), "s1".to_string());
+        let mut facts = Facts::decode(&fake.facts[&key]).unwrap();
+        facts.provides = BTreeMap::from([("price".to_string(), shape("Int").hash())]);
+        facts.foreign = BTreeMap::from([(
+            "Billing".to_string(),
+            BTreeMap::from([("price".to_string(), shape("Int").hash())]),
+        )]);
+        fake.facts.insert(key, facts.encode().unwrap());
+        let report = p.plan(Ok(&fake));
+        let foreign: Vec<&Entry> = report
+            .refusals
+            .iter()
+            .filter(|e| e.message.contains("foreign caller `Billing`"))
+            .collect();
+        assert_eq!(foreign.len(), 1, "{:?}", report.refusals);
+        assert_eq!(foreign[0].code, "bynk.split.contract_unknown");
+        assert!(foreign[0].message.contains("candidate"));
+    }
 }

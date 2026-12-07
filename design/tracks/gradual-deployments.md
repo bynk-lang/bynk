@@ -661,7 +661,7 @@ promote goes back to the stable.
 Worker by `versions deploy` of the stable, the one selection rule with `--all`, the revert JSON's split
 vocabulary, and `bynk.split.open` for a plain deploy. Done when each §8.2 row has a `revert.rs` test, a
 plain deploy against an open split changes nothing and exits non-zero, and a project-wide revert with a
-split touches only the split Workers.
+split touches only the split Workers. It also emits the plan's `would_revert` state (with `source: "account"` and `ledger_agrees`, §4.3) for `bynk revert --dry-run`: slice 3b-2 emits `would_start`, `would_adjust` and `would_promote` only.
 
 **Slice 7, docs, explain, release.** Write the guide, the CLI reference and ledger-format pages (§9),
 the `bynk explain` fixtures not already added, and the revert guide's changed rows; each slice's pending

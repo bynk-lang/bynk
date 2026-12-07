@@ -57,6 +57,14 @@ pub(super) fn ledger_sides(
         foreign: foreign.clone(),
     };
     match lock.splits(environment).get(worker) {
+        // A split record's contracts are left out of the ledger when empty, so an empty set beside
+        // a stable that has some is "not recorded" (slice 4 writes them), never "provides nothing".
+        Some(split)
+            if (split.contracts.is_empty() && !provides.is_empty())
+                || (split.expects.is_empty() && !expects.is_empty()) =>
+        {
+            None
+        }
         Some(split) => Some(vec![
             stable,
             Side {
@@ -146,7 +154,6 @@ pub(super) fn check_edges(
         }
     }
     // Foreign callers are not split: each is checked against every version of the callee.
-    let mut seen = BTreeSet::new();
     for (worker, sides) in served {
         if sides.len() < 2 {
             continue;
@@ -154,7 +161,7 @@ pub(super) fn check_edges(
         let Some(stable) = sides.first() else {
             continue;
         };
-        if stable.foreign.is_empty() || !seen.insert(worker) {
+        if stable.foreign.is_empty() {
             continue;
         }
         findings.extend(check_foreign(
