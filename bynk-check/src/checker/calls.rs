@@ -3847,14 +3847,7 @@ fn check_method_call_inner(
         _ => None,
     };
     let recv_ty = type_of_receiver(receiver, recv_expected, &method.name, ctx)?;
-    // #4193: a `fold`'s result is its accumulator, so what the call is expected to
-    // produce is what an empty `init` (`Set.empty()`) should take its type from.
-    ctx.kernel_call_expected = expected;
-    ctx.fold_init_expected = if method.name == "fold" {
-        expected
-    } else {
-        None
-    };
+    super::kernel_hint::note_expected(ctx, &method.name, expected);
     if type_args_pending && !receiver_has_generic_instance_method(recv_ty, method, ctx) {
         reject_method_type_args(method, args, span, ctx);
         return None;

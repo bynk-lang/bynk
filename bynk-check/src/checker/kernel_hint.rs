@@ -11,6 +11,14 @@
 
 use super::*;
 
+/// Record what the built-in method call about to be dispatched is expected to produce. #4193: a
+/// `fold`'s result is its accumulator, so that is what an empty `init` (`Set.empty()`) should take
+/// its type from. #5145: the other combinators read it for the type their lambda returns.
+pub(super) fn note_expected(ctx: &mut Ctx, method: &str, expected: Option<TyId>) {
+    ctx.kernel_call_expected = expected;
+    ctx.fold_init_expected = if method == "fold" { expected } else { None };
+}
+
 /// What `pick` reads out of the type the call being typed is expected to produce, or `None` when
 /// there is no usable expected type.
 pub(super) fn ret_hint(ctx: &Ctx, pick: impl FnOnce(&Ty) -> Option<TyId>) -> Option<TyId> {
