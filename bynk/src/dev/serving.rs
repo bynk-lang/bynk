@@ -20,9 +20,10 @@ pub struct Serving {
     pub worker: String,
     pub port: Option<u16>,
     pub inspector_port: Option<u16>,
-    /// #4578: wrangler is to take its inspector on a free port of its own, by `--inspector-port 0`
-    /// ([`assign_free_inspector`]). The port is workerd's to pick, so `inspector_port` stays `None`.
-    pub any_inspector: bool,
+    /// #4578: workerd picks the inspector port (`--inspector-port 0`, [`assign_free_inspector`]),
+    /// so there is no port of ours to report and `inspector_port` stays `None`. Set only for a
+    /// worker whose `inspector_port` is `None`: an allocated port always wins in `serve_args`.
+    pub inspector_any_port: bool,
     pub inspect: bool,
 }
 
@@ -56,7 +57,7 @@ pub fn allocate(workers: &[String], base_port: Option<u16>, opts: &DevOptions) -
             worker: worker.clone(),
             port: (!lone).then(|| base.saturating_add(i as u16)),
             inspector_port: inspectors.then(|| inspect_base.saturating_add(i as u16)),
-            any_inspector: false,
+            inspector_any_port: false,
             inspect: opts.inspect,
         })
         .collect()
@@ -84,7 +85,7 @@ pub fn assign_free_inspector(serving: &mut [Serving]) {
     if let [only] = serving
         && only.inspector_port.is_none()
     {
-        only.any_inspector = true;
+        only.inspector_any_port = true;
     }
 }
 
@@ -118,8 +119,10 @@ fn port_is_in_use(port: u16) -> bool {
 /// under `--inspect` (slice 3, ADR 0104), so a JavaScript debugger can attach and
 /// `.bynk` breakpoints resolve through the emitted source maps.
 ///
-/// A lone worker without `--base-port` or `--inspect` gets no port flag — the
-/// pre-#552 invocation, so that path keeps its `-- --port N` passthrough.
+/// A lone worker without `--base-port` gets no `--port` flag — the pre-#552 invocation, so that
+/// path keeps its `-- --port N` passthrough. Its inspector is a different matter (#4578): with
+/// no `--inspect` and no `--inspect-port` it gets `--inspector-port 0` ([`assign_free_inspector`]),
+/// so workerd picks the port, and with either flag the port they name.
 ///
 /// I2 (#1971): and the local key for each edge the Worker is on (`edge_keys`,
 /// its [`crate::deploy::local_edge_keys`]), as `--var`s rather than a file:
@@ -179,7 +182,7 @@ pub(super) fn serve_args(s: &Serving, edge_keys: &[String]) -> Vec<String> {
     if let Some(port) = s.inspector_port {
         args.push("--inspector-port".to_string());
         args.push(port.to_string());
-    } else if s.any_inspector {
+    } else if s.inspector_any_port {
         args.push("--inspector-port".to_string());
         args.push("0".to_string());
     }
