@@ -510,15 +510,7 @@ fn deploy(
     // `--secrets-file`, so a passthrough one would be a second, with
     // wrangler deciding which wins. Refused before the plan, as `--env`'s
     // clash is.
-    if let Some(refusal) =
-        secrets_file_passthrough_refusal(&opts.wrangler_args, &order, &lock, &opts.environment)
-    {
-        colour::eprint(&refusal);
-        return Err(run_stop(
-            Stop::refused(refusals::secrets_file_passthrough(&refusal)),
-            &warnings,
-        ));
-    }
+    secrets_file_clash(opts, &order, &lock).map_err(|stop| run_stop(stop, &warnings))?;
 
     // #3319: each `Postgres` binding's connection string is read now, from the
     // environment variable `bynk.toml` names, so a missing variable fails the
@@ -720,6 +712,21 @@ fn with_gradual_deployment<'a>(
         plan.with_refusal(refusals::split_not_yet(
             "a gradual deployment is planned but not applied yet: run with `--dry-run` to see the plan",
         ))
+    }
+}
+
+/// #2055: a `--secrets-file` passed through after `--` clashes with the one a first deploy uploads.
+fn secrets_file_clash(
+    opts: &DeployOptions,
+    order: &[String],
+    lock: &DeployLock,
+) -> Result<(), Stop> {
+    match secrets_file_passthrough_refusal(&opts.wrangler_args, order, lock, &opts.environment) {
+        Some(refusal) => {
+            colour::eprint(&refusal);
+            Err(Stop::refused(refusals::secrets_file_passthrough(&refusal)))
+        }
+        None => Ok(()),
     }
 }
 

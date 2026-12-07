@@ -987,6 +987,8 @@ four version pairs meet over RPC and `fetch` (P9); the facts variable round-trip
    state the other wrote, or call the methods the other serves, because an object can move between
    versions (when `p` is lowered, or on revert).
 
+8. **Secrets at apply time (slice 4).** Slice 3b-1 plans `bynk.split.secrets` by reading the Worker's secret *names* (`GET …/secrets`, names only) and refusing a run that would set one: a secret the user supplied, a declared or mint-if-missing key (an actor's signing key or pepper, a foreign caller's secret) the Worker lacks, or a list that cannot be read (failing closed). It never derives a refusal from declared names alone, so a Worker whose secrets are all present stays splittable. The account can change between the plan and the apply, so slice 4 must read the list again immediately before the upload and refuse in the same way.
+
    **In:** the class name; the key type; the `store` fields as the schema lock records them (kind,
    structural type, refinements, per-path nodes with defaulted flags, `replaces` names), with each
    field's initialiser (a never-written field reads each build's own default, so an object moving between builds would see its value change) and storage annotations (`@indexed`, `@ttl`, `@retain`, `@bounded`: `STORAGE_LAYOUT` is one
