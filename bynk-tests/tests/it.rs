@@ -145,6 +145,8 @@ mod integration {
     mod locals_capture;
     #[path = "method_index.rs"]
     mod method_index;
+    #[path = "mixed_system_suite_note.rs"]
+    mod mixed_system_suite_note;
     #[path = "multi_file_commons_barrel.rs"]
     mod multi_file_commons_barrel;
     #[path = "observe_generic_note.rs"]
