@@ -572,29 +572,47 @@ mod tests {
         );
     }
 
-    /// #5130: a record that fits only without the split-only sections is written without them
-    /// (shapes first, then crons), so the version stays revertible.
+    /// #5130: a record that fits only without the split-only sections is written without them,
+    /// the agent shapes first and the crons only if that is not enough, so the version stays
+    /// revertible. The record is padded to an exact size, so each case is the one it names.
     #[test]
     fn crons_are_cut_after_the_agent_shapes_never_the_whole_record() {
         let mut f = sample();
         let mut i = 0;
-        while f.encode().is_some_and(|t| t.len() < MAX_FACTS_BYTES - 40) {
+        while f.encode().is_some_and(|t| t.len() < MAX_FACTS_BYTES - 120) {
             f.provides
                 .insert(format!("service{i}"), "0123456789abcdef".into());
             i += 1;
         }
-        let fits = f.encode().unwrap();
-        // Crons alone tip it over: written without them.
+        // Pad with the build identity to exactly 20 bytes under the cap: the `[]` of a known empty
+        // cron set (11 bytes) still fits, a list of cron schedules does not.
+        f.build = Some(String::new());
+        let base = f.encode().unwrap().len();
+        let target = MAX_FACTS_BYTES - 20;
+        f.build = Some("x".repeat(target - base));
+        let padded = f.encode().unwrap();
+        assert_eq!(padded.len(), target);
+
+        // Crons that do not fit are cut, the record is not: written as it was without them.
         f.crons = Some(vec!["*/5 * * * *".into(); 4]);
         let text = f.encode().expect("still written, without the crons");
-        assert!(!text.contains("crons"), "{}", text.len());
-        assert_eq!(text, fits);
-        // Shapes alone: cut first, crons kept when that is enough.
+        assert_eq!(text, padded);
+
+        // Shapes that do not fit are cut first, and the crons, which fit, are kept.
         f.crons = Some(vec![]);
         f.agent_shapes
             .insert("shop.orders.Cart".into(), "0123456789abcdef".into());
+        assert!(serde_json::to_string(&f).unwrap().len() > MAX_FACTS_BYTES);
         let text = f.encode().unwrap();
-        assert!(!text.contains("agent_shapes"));
+        assert!(!text.contains("agent_shapes"), "{}", text.len());
+        assert!(text.contains(r#""crons":[]"#), "{text}");
+        assert!(text.len() <= MAX_FACTS_BYTES);
+
+        // Both over the cap together: the shapes go first, and the crons too when still needed.
+        f.crons = Some(vec!["*/5 * * * *".into(); 4]);
+        let text = f.encode().unwrap();
+        assert!(!text.contains("agent_shapes") && !text.contains("crons"));
+        assert_eq!(text, padded);
     }
 
     #[test]

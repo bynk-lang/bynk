@@ -437,6 +437,15 @@ fn a_trigger_set_nobody_recorded_is_unknown() {
     let mut case = Case::clean();
     case.candidate.as_mut().unwrap().crons = None;
     assert_eq!(case.codes(), ["bynk.split.trigger_set_unknown"]);
+    // Both sides unrecorded: one refusal that names both.
+    case.stable.as_mut().unwrap().crons = None;
+    let d = deployment(&[("s", 100)]);
+    let found = case.start(AccountState::Newest(&d)).findings;
+    assert_eq!(found.refusal_codes(), ["bynk.split.trigger_set_unknown"]);
+    assert_eq!(
+        found.refusals[0].subject["sides"],
+        serde_json::json!(["stable", "candidate"])
+    );
 }
 
 /// An unchanged cron set warns and does not refuse; no crons, no warning.

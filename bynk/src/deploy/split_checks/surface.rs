@@ -66,17 +66,22 @@ pub(crate) fn check_surface(run: &Run<'_>, declared: &Resources, sides: Sides<'_
             .with("candidate", now.clone()),
         ),
         (was, now) => {
-            let side = if was.is_none() { "stable" } else { "candidate" };
-            let _ = now;
+            // Name every side that records none, so one redeploy of each clears it.
+            let unrecorded: Vec<&str> = [("stable", was), ("candidate", now)]
+                .into_iter()
+                .filter(|(_, crons)| crons.is_none())
+                .map(|(side, _)| side)
+                .collect();
             findings.refuse(
                 Entry::new(
                     code::TRIGGER_SET_UNKNOWN,
                     format!(
-                        "the {side} version records no trigger set, so a changed one cannot be ruled out: one ordinary `bynk deploy` records it, then split"
+                        "the {} version records no trigger set, so a changed one cannot be ruled out: one ordinary `bynk deploy` records it, then split",
+                        unrecorded.join(" and the ")
                     ),
                 )
                 .with("worker", run.worker)
-                .with("side", side),
+                .with("sides", unrecorded),
             );
         }
     }
