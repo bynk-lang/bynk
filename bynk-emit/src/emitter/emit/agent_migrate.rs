@@ -480,10 +480,7 @@ pub(super) fn migration_step_decl(
                             vec![bynk_ts::TsStmt::expr_stmt(
                                 call(
                                     ident(f),
-                                    vec![
-                                        ident("__c"),
-                                        persist_recast(ident("__one"), state_ty()),
-                                    ],
+                                    vec![ident("__c"), persist_recast(ident("__one"), state_ty())],
                                 ),
                                 None,
                             )],
