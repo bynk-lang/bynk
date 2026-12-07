@@ -18,6 +18,7 @@ bynk.actor.binder_shadows_param
 bynk.actor.by_on_agent
 bynk.actor.caller_not_admitted
 bynk.actor.claim_predicate_deprecated
+bynk.actor.claim_predicate_retired
 bynk.actor.duplicate_sum_scheme
 bynk.actor.foreign_context_name_unkeyable
 bynk.actor.foreign_duplicate_secret
