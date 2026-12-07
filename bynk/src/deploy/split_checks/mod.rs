@@ -18,7 +18,7 @@ mod surface;
 mod tests;
 
 pub(crate) use contracts::{ContractCheck, Version, check_foreign, check_pair};
-pub(crate) use facts::check_facts;
+pub(crate) use facts::{check_facts, check_promotion_facts};
 pub(crate) use reconcile::{Reconciled, reconcile};
 pub(crate) use surface::{AUDITED_SURFACE, check_surface};
 
@@ -32,6 +32,7 @@ use crate::deploy::plan::Entry;
 
 /// The registered `bynk.split.*` codes (`bynk explain <code>`).
 pub(crate) mod code {
+    pub(crate) const NONE: &str = "bynk.split.none";
     pub(crate) const NO_STABLE: &str = "bynk.split.no_stable";
     pub(crate) const OPEN: &str = "bynk.split.open";
     pub(crate) const UNRECORDED: &str = "bynk.split.unrecorded";
@@ -260,4 +261,59 @@ fn same_candidate(
         )
         .with("worker", run.worker),
     );
+}
+
+/// A promote's verdict for one Worker.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PromoteVerdict {
+    pub(crate) findings: Findings,
+    /// The Worker has an open split that promoting would settle.
+    pub(crate) promotes: bool,
+}
+
+/// The §8.1 step 2 and 3 checks for `bynk deploy --promote` on one Worker: there must be an open
+/// split the ledger records and the account has (`bynk.split.none`, `unrecorded`, `ledger_stale`
+/// otherwise), and with the stable leaving, the candidate's resource ids and its D1 migrations
+/// against what the account has applied are judged again. The contract check over the project's
+/// edges is the caller's (`check_pair`), since it needs the peers' versions.
+pub(crate) fn check_promote(
+    run: &Run<'_>,
+    sides: Sides<'_>,
+    account: AccountState<'_>,
+    ledger: Option<&SplitRecord>,
+) -> PromoteVerdict {
+    let mut findings = Findings::default();
+    if !run.credentials {
+        findings.refuse(
+            Entry::new(
+                code::CREDENTIALS_MISSING,
+                "promoting reads the account first: set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID",
+            )
+            .with("worker", run.worker),
+        );
+        return PromoteVerdict {
+            findings,
+            promotes: false,
+        };
+    }
+    let (reconciled, found) = reconcile(run.worker, account, ledger);
+    findings.extend(found);
+    let promotes = match reconciled {
+        Reconciled::Refused => false,
+        Reconciled::Clear | Reconciled::ResumeRoute => {
+            let why = if reconciled == Reconciled::ResumeRoute {
+                "the candidate is uploaded but not routed, so there is no gradual deployment to promote: route it with `--percentage`, or `bynk revert` it"
+            } else {
+                "no gradual deployment is open for this Worker: start one with `--percentage`"
+            };
+            findings.refuse(Entry::new(code::NONE, why).with("worker", run.worker));
+            false
+        }
+        Reconciled::Open { .. } => {
+            findings.extend(check_promotion_facts(run, sides));
+            true
+        }
+    };
+    let promotes = promotes && !findings.refused();
+    PromoteVerdict { findings, promotes }
 }

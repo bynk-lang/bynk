@@ -73,6 +73,8 @@ pub(super) enum Planned {
     Adjust { from: u8, to: u8 },
     /// Already split at the requested percentage.
     Open { percentage: u8 },
+    /// The open split, at `percentage`, would be promoted: the candidate alone at 100%.
+    Promote { percentage: u8 },
 }
 
 impl PlanSplit {
@@ -87,6 +89,7 @@ impl PlanSplit {
             Planned::Start { percentage } => ("would_start", percentage, None),
             Planned::Adjust { from, to } => ("would_adjust", from, Some(to)),
             Planned::Open { percentage } => ("open", percentage, None),
+            Planned::Promote { percentage } => ("would_promote", percentage, None),
         };
         PlanSplit {
             worker,
@@ -128,6 +131,10 @@ impl PlanSplit {
                 self.worker,
                 self.percentage,
                 self.requested.unwrap_or(self.percentage)
+            ),
+            ("would_promote", Some(candidate)) => format!(
+                "{}  stable {stable}  candidate {candidate}  {}%  would promote the candidate to 100%",
+                self.worker, self.percentage
             ),
             (_, candidate) => {
                 let share = if self.percentage == 0 {

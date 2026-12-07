@@ -78,6 +78,34 @@ pub(crate) fn check_facts(run: &Run<'_>, sides: Sides<'_>) -> Findings {
     findings
 }
 
+/// What a promote judges again with the stable leaving (§8.1 step 3): both versions' facts must be
+/// readable, and the candidate's resource ids and D1 migrations (against what the account has
+/// applied) are checked as for a start. A promote sets no secret, so none is checked.
+pub(crate) fn check_promotion_facts(run: &Run<'_>, sides: Sides<'_>) -> Findings {
+    let mut findings = Findings::default();
+    let missing = |side: &str| {
+        Entry::new(
+            code::FACTS_MISSING,
+            format!(
+                "the {side} version records no readable deploy facts, so promoting it cannot be checked"
+            ),
+        )
+        .with("worker", run.worker)
+        .with("side", side)
+    };
+    if sides.stable.is_none() {
+        findings.refuse(missing("stable"));
+    }
+    if sides.candidate.is_none() {
+        findings.refuse(missing("candidate"));
+    }
+    if let (Some(stable), Some(candidate)) = (sides.stable, sides.candidate) {
+        resources(run, stable, candidate, &mut findings);
+        migrations(run, stable, candidate, &mut findings);
+    }
+    findings
+}
+
 /// Schema, layout and surface of each agent class.
 fn agents(worker: &str, stable: &Facts, candidate: &Facts, findings: &mut Findings) {
     // A class on both sides whose schema version differs, or a storage layout that differs.

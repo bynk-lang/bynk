@@ -1,0 +1,10 @@
+{
+  "blurb": "`bynk deploy --promote` makes the open candidate a Worker's only version at 100%. It needs a gradual deployment that is open: one the ledger records and the account has, with both versions serving. A Worker with none (it was never split, was already promoted, or was reverted), or whose candidate is uploaded but not yet routed (`percentage = 0`), has nothing to promote. Start a split with `--percentage`, or route an uploaded candidate with the same `--percentage` and build.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.none",
+  "constructs": [],
+  "example": "bynk deploy --promote --dry-run\n  refused: no gradual deployment is open for this Worker\n\nbynk deploy --percentage 10   # start one, then promote it",
+  "severity": "error",
+  "summary": "`bynk deploy --promote` was refused for a Worker because no gradual deployment is open for it, or its candidate is uploaded but not routed."
+}
