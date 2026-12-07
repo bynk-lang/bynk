@@ -145,6 +145,7 @@ export function __bynkIntShr(l: number, n: number): number {
 export const __rangeCap = 1_000_000;
 
 export function __bynkRange(start: number, end: number): number[] {
+  if (start >= end) return [];
   const count = end - start;
   if (!Number.isSafeInteger(count) || count > __rangeCap) {
     throw new Error(`List.range: more than ${__rangeCap} elements (${start} to ${end})`);

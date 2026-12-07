@@ -133,6 +133,8 @@ test("#5158 __bynkRange is half open, ascending, and empty when start >= end", (
   assert.deepEqual(__bynkRange(-2, 2), [-2, -1, 0, 1]);
   assert.deepEqual(__bynkRange(2, 2), []);
   assert.deepEqual(__bynkRange(5, 1), []);
+  // a reversed range is empty however far apart the bounds are, never a fault
+  assert.deepEqual(__bynkRange(Number.MAX_SAFE_INTEGER, -Number.MAX_SAFE_INTEGER), []);
 });
 
 test("#5158 __bynkRange allows the largest size and faults above it", () => {
