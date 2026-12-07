@@ -590,6 +590,7 @@ mod tests {
             worker: "shop-billing".to_string(),
             port: None,
             inspector_port: None,
+            any_inspector: false,
             inspect: false,
         }];
         publish_dev_configs(&dir, &serving, &plans).unwrap();

@@ -20,6 +20,9 @@ pub struct Serving {
     pub worker: String,
     pub port: Option<u16>,
     pub inspector_port: Option<u16>,
+    /// #4578: wrangler is to take its inspector on a free port of its own, by `--inspector-port 0`
+    /// ([`assign_free_inspector`]). The port is workerd's to pick, so `inspector_port` stays `None`.
+    pub any_inspector: bool,
     pub inspect: bool,
 }
 
@@ -53,6 +56,7 @@ pub fn allocate(workers: &[String], base_port: Option<u16>, opts: &DevOptions) -
             worker: worker.clone(),
             port: (!lone).then(|| base.saturating_add(i as u16)),
             inspector_port: inspectors.then(|| inspect_base.saturating_add(i as u16)),
+            any_inspector: false,
             inspect: opts.inspect,
         })
         .collect()
@@ -67,30 +71,21 @@ pub(super) fn port_clash(serving: &[Serving]) -> Option<u16> {
         .find(|p| serving.iter().any(|s| s.inspector_port == Some(*p)))
 }
 
-/// #3237: a lone worker with no `--inspect` and no `--inspect-port` has no
-/// inspector port of its own, so `wrangler dev` takes 9229 — and two sessions
-/// started together both see it free and both bind it, one dying with `Address
-/// already in use`. Give it the free port the OS hands out instead. `free` is
-/// `None` when no port could be found, or when the `--` passthrough already
-/// carries `--inspector-port` (wrangler rejects it twice, and the caller chose
-/// it); the worker then keeps wrangler's own default, as before.
-pub fn assign_free_inspector(serving: &mut [Serving], free: Option<u16>) {
+/// #3237, #4578: a lone worker with no `--inspect` and no `--inspect-port` has no inspector
+/// port of its own, so `wrangler dev` takes 9229, and two sessions started together both see it
+/// free and both bind it, one dying with `Address already in use`. It is told `--inspector-port 0`
+/// instead, so workerd takes a free port in the same step that binds it. The driver must not pick
+/// the port: one it picked and released (`bind(":0")`) stayed unbound for the whole wrangler boot,
+/// seconds on a loaded machine, in the OS's ephemeral range that every outgoing connection and
+/// every workerd `bind(":0")` draws from, and a booting wrangler lost it ("Address already in use
+/// (socket direct:1:default)"). Callers skip this when the `--` passthrough already carries
+/// `--inspector-port`, which is theirs.
+pub fn assign_free_inspector(serving: &mut [Serving]) {
     if let [only] = serving
         && only.inspector_port.is_none()
     {
-        only.inspector_port = free;
+        only.any_inspector = true;
     }
-}
-
-/// A free localhost port, as the OS reports it right now. The listener is
-/// dropped before wrangler binds the port, so another process could still take
-/// it in between; that window is milliseconds, against the seconds in which two
-/// sessions starting together both saw 9229 free.
-pub(super) fn free_local_port() -> Option<u16> {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .and_then(|l| l.local_addr())
-        .map(|a| a.port())
-        .ok()
 }
 
 /// The first inspector port in the allocation that something is already
@@ -184,6 +179,9 @@ pub(super) fn serve_args(s: &Serving, edge_keys: &[String]) -> Vec<String> {
     if let Some(port) = s.inspector_port {
         args.push("--inspector-port".to_string());
         args.push(port.to_string());
+    } else if s.any_inspector {
+        args.push("--inspector-port".to_string());
+        args.push("0".to_string());
     }
     args
 }
@@ -280,20 +278,24 @@ mod tests {
         assert!(local.session_args("shop", &eq_form).is_empty());
     }
 
+    /// #4578: a lone worker with no inspector flags has wrangler start its inspector anyway,
+    /// so it is told to bind port 0: workerd takes a free port in one step. A port the driver
+    /// picked and released first (`bind(":0")`) was a seconds-long gap, in the OS's ephemeral
+    /// range, that a booting wrangler lost to other processes ("Address already in use (socket
+    /// direct:1:default)").
     #[test]
-    fn a_lone_worker_with_no_inspector_flags_is_given_a_free_port() {
+    fn a_lone_worker_with_no_inspector_flags_lets_workerd_choose_its_inspector_port() {
         let mut lone = allocate(&names(&["links"]), None, &DevOptions::default());
         assert_eq!(lone[0].inspector_port, None);
-        assign_free_inspector(&mut lone, Some(40123));
-        assert_eq!(lone[0].inspector_port, Some(40123));
-        assert_eq!(
-            serve_args(&lone[0], &[]),
-            names(&["--inspector-port", "40123"])
-        );
-        // No free port found (or `--inspector-port` passed through): unchanged.
-        let mut none = allocate(&names(&["links"]), None, &DevOptions::default());
-        assign_free_inspector(&mut none, None);
-        assert_eq!(none[0].inspector_port, None);
+        assign_free_inspector(&mut lone);
+        // No port of ours: the event still says none was allocated, as the docs do.
+        assert_eq!(lone[0].inspector_port, None);
+        assert_eq!(serve_args(&lone[0], &[]), names(&["--inspector-port", "0"]));
+        let event = crate::dev::events::serving_event(&lone, &[]);
+        let crate::dev::events::DevEvent::Serving { contexts } = event else {
+            panic!("a serving event");
+        };
+        assert_eq!(contexts[0].inspector_port, None);
     }
 
     #[test]
@@ -303,11 +305,16 @@ mod tests {
             ..Default::default()
         };
         let mut lone = allocate(&names(&["links"]), None, &given);
-        assign_free_inspector(&mut lone, Some(40123));
+        assign_free_inspector(&mut lone);
         assert_eq!(lone[0].inspector_port, Some(9300));
+        assert_eq!(
+            serve_args(&lone[0], &[]),
+            names(&["--inspector-port", "9300"])
+        );
         let mut two = allocate(&names(&["a", "b"]), None, &DevOptions::default());
-        assign_free_inspector(&mut two, Some(40123));
+        assign_free_inspector(&mut two);
         assert_eq!(two[0].inspector_port, Some(9229));
+        assert!(!serve_args(&two[0], &[]).contains(&"0".to_string()));
     }
 
     #[test]
@@ -324,7 +331,6 @@ mod tests {
         // A worker with no inspector port has nothing to find.
         let plain = allocate(&names(&["links"]), None, &DevOptions::default());
         assert_eq!(inspector_port_in_use(&plain), None);
-        assert!(free_local_port().is_some());
     }
 
     #[test]
