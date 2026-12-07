@@ -1,0 +1,7 @@
+suite demo
+
+case "refuses" {
+	expect refuse().error == "no"
+	expect claim().who == "me"
+	expect cookie().jar == "j"
+}
