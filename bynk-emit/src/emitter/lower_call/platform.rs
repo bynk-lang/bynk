@@ -343,18 +343,23 @@ pub(in crate::emitter) fn lower_d1_peek_call(
     e: &Expr,
     cx: &mut LowerCtx,
 ) -> Option<bynk_ts::TsExpr> {
-    let (participant, binding, local, read_only) = match cx.commons().callees.get(&e.id).cloned()? {
-        Callee::D1Peek {
-            participant,
-            binding,
-            local,
-        } => (participant, binding, local, true),
-        Callee::D1Seed {
-            participant,
-            binding,
-            local,
-        } => (participant, binding, local, false),
-        _ => return None,
+    let callee = cx.commons().callees.get(&e.id).cloned()?;
+    let (participant, binding, local, read_only) = if let Callee::D1Peek {
+        participant,
+        binding,
+        local,
+    } = callee
+    {
+        (participant, binding, local, true)
+    } else if let Callee::D1Seed {
+        participant,
+        binding,
+        local,
+    } = callee
+    {
+        (participant, binding, local, false)
+    } else {
+        return None;
     };
     let ns = test_scaffold_ns(&participant);
     let database = chain(ident("deps"), &[&format!("env_{ns}"), &binding]);
@@ -1082,7 +1087,7 @@ pub(in crate::emitter) fn lower_capability_call(
     // #3147: a read through a `D1.peek` handle, whatever the handle is called:
     // the call is recorded on the capability the case holds as `deps.<cap>`.
     if let Some(Callee::Capability { cap, .. }) = cx.commons().callee(e.id)
-        && bynk_check::checker::peek::is_handle_local(&cap)
+        && bynk_check::checker::peek::is_handle_local(cap)
     {
         let cap = cap.clone();
         let args_lowered = lower_args(args, cx, pre);
