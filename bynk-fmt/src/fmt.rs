@@ -3095,9 +3095,9 @@ impl<'a> Formatter<'a> {
                 let spread = format!("...{}", expr_with_prec(base, 0));
                 self.format_field_inits(overrides.iter(), Some(&spread), trivia.as_deref());
             }
-            // A call's arguments, one per line. Unlike a record body an
-            // argument list does NOT accept a trailing comma (the grammar
-            // rejects it), so the wrapped form never emits one.
+            // A call's arguments, one per line. The parser accepts a trailing comma
+            // (#5062) but the canonical wrapped form never emits one: formatting
+            // drops it, and the output stays stable.
             ExprKind::Call {
                 name,
                 type_args,
@@ -3319,8 +3319,8 @@ impl<'a> Formatter<'a> {
     /// line is short. It is taken only if every line it produces fits;
     /// otherwise each argument goes on its own indented line.
     ///
-    /// Never a trailing comma — the grammar rejects one in an argument list,
-    /// and the wrapped output has to re-parse.
+    /// Never a trailing comma: the canonical wrapped form has none, though the parser
+    /// accepts one (#5062).
     fn format_arg_list(
         &mut self,
         args: &[Expr],

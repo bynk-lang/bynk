@@ -1356,10 +1356,10 @@ impl<'a> Parser<'a> {
     /// The arguments of a call by name, then (#3959) its capability bindings:
     /// see [`CallArgs`].
     ///
-    /// `"(" ( args | (args ",")? "given" binding ("," binding)* )? ")"`, with
+    /// `"(" ( args ","? | (args ",")? "given" binding ("," binding)* )? ")"`, with
     /// `binding = Name "=" CapRef`. `given` cannot start an expression, so it
-    /// ends the ordinary arguments; no trailing comma follows the last binding,
-    /// as none follows an argument.
+    /// ends the ordinary arguments; a trailing comma may follow the last argument (#5062),
+    /// but none follows the last binding.
     pub(crate) fn parse_call_arg_list_body(&mut self) -> Result<CallArgs, CompileError> {
         let mut args = Vec::new();
         let mut items = Vec::new();
@@ -1378,6 +1378,10 @@ impl<'a> Parser<'a> {
                     trailing: self.take_trailing_trivia(),
                 });
                 if comma.is_none() {
+                    break;
+                }
+                // #5062: a trailing comma, as in a record or a list: `f(a, b,)`.
+                if self.peek_kind() == Some(TokenKind::RParen) {
                     break;
                 }
             }

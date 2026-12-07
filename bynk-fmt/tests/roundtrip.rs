@@ -290,3 +290,32 @@ fn round_trip_preserves_consumes_type_alias() {
     let twice = format_source(&out, &opts).expect("second format must succeed");
     assert_eq!(out, twice, "formatter not idempotent");
 }
+
+/// #5062: a trailing comma after the last call argument is accepted, as in a record or a list.
+/// The formatter's canonical form has none, so formatting drops it, and the result is stable.
+#[test]
+fn a_trailing_comma_in_call_arguments_parses_and_formats_without_it() {
+    let opts = FormatOptions::default();
+    let source = "commons demo {\n  type Box = { n: Int }\n\n  fn wrap(b: Box) -> Box {\n    b\n  }\n\n  fn add(a: Int, b: Int) -> Int {\n    a + b\n  }\n\n  fn run() -> Int {\n    let one = wrap(\n      Box { n: 1 },\n    )\n    let two = add(1, 2,)\n    let three = add(\n      two, // keep\n      3,\n    )\n    let four = [1, 2].map((x) => x + three,)\n    one.n + three + four.length()\n  }\n}\n";
+    let once = format_source(source, &opts).expect("a trailing comma in a call parses and formats");
+    assert!(
+        !once.contains(",\n    )") && !once.contains(",)"),
+        "the canonical form has no trailing comma:\n{once}"
+    );
+    assert!(once.contains("// keep"), "{once}");
+    let twice = format_source(&once, &opts).expect("the output formats again");
+    assert_eq!(once, twice, "formatting is idempotent");
+    let tokens = tokenize(&once).expect("tokenise the output");
+    parse_units(&tokens, &once).expect("the output re-parses");
+
+    // A trailing comma still does not follow a capability binding (§4.6.10a).
+    let after_binding = "context shop\n\nservice s {\n  on call() -> Effect[()] by Caller {\n    f(1, given Store = Sessions,)\n  }\n}\n";
+    assert!(
+        format_source(&after_binding.replace("Sessions,)", "Sessions)"), &opts).is_ok(),
+        "the control without the trailing comma must parse"
+    );
+    assert!(
+        format_source(after_binding, &opts).is_err(),
+        "no trailing comma after a binding"
+    );
+}

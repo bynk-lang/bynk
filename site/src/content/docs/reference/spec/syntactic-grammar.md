@@ -1185,8 +1185,9 @@ of a function-typed value** in scope. Well-formedness: §5.
 {{#grammar _call_arguments}}
 
 The ordinary arguments, then (#3959, experimental) the capability bindings. `given`
-cannot start an expression, so it ends the ordinary arguments; no trailing comma
-follows the last binding.
+cannot start an expression, so it ends the ordinary arguments. As in a record or a list
+literal, a trailing comma may follow the last ordinary argument; the formatter drops it.
+No trailing comma follows the last binding.
 
 ### §4.6.10b capability_bindings
 
