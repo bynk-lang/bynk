@@ -1,0 +1,351 @@
+{
+  "schema": 1,
+  "run_id": 47845295149,
+  "run_attempt": 1,
+  "event": "push",
+  "conclusion": "failure",
+  "head_branch": "main",
+  "head_sha": "38ae29759b99acb090ec5dae7d1053b74179fadb",
+  "fork": false,
+  "created_at": "2026-12-07T14:43:31Z",
+  "run_started_at": "2026-12-07T14:43:31Z",
+  "updated_at": "2026-12-07T15:47:51Z",
+  "duration_s": 3860,
+  "pr": null,
+  "jobs": [
+    {
+      "name": "Detect changed paths",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 2,
+      "duration_s": 12
+    },
+    {
+      "name": "Test suite (ubuntu-latest)",
+      "conclusion": "failure",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 845
+    },
+    {
+      "name": "Lint (clippy -D warnings)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 14,
+      "duration_s": 72
+    },
+    {
+      "name": "API docs (cargo doc)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 59
+    },
+    {
+      "name": "wasm32 build (bynk-wasm)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 45,
+      "duration_s": 76
+    },
+    {
+      "name": "Browser artefacts (package)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 553
+    },
+    {
+      "name": "Registry core wasm (build, size, parity)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 62
+    },
+    {
+      "name": "Runtime package (@bynk/runtime)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 4,
+      "duration_s": 38
+    },
+    {
+      "name": "Lints (fmt, audit, deny, npm, installers)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 52
+    },
+    {
+      "name": "Docs site (astro build)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 95
+    },
+    {
+      "name": "Installers (PSScriptAnalyzer)",
+      "conclusion": "success",
+      "os": "windows",
+      "queue_s": 3,
+      "duration_s": 37
+    },
+    {
+      "name": "tree-sitter grammar (corpus)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 43,
+      "duration_s": 29
+    },
+    {
+      "name": "Apple targets (cross-build)",
+      "conclusion": "skipped",
+      "os": "macos",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Dev Container feature (test)",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Dependency review (PRs)",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Cross-component drift guards",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Installer smoke (${{ matrix.os }})",
+      "conclusion": "skipped",
+      "os": "other",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Coverage (report-only)",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "CI fast gates",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 4
+    },
+    {
+      "name": "Ready-stage gate",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 7
+    },
+    {
+      "name": "Mark green draft ready for review",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Node floor (oldest supported Node)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 4,
+      "duration_s": 437
+    },
+    {
+      "name": "MSRV (cargo check on declared rust-version)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 4,
+      "duration_s": 54
+    },
+    {
+      "name": "Test suite (windows-latest)",
+      "conclusion": "failure",
+      "os": "windows",
+      "queue_s": 4,
+      "duration_s": 1908
+    },
+    {
+      "name": "System tests (Linux)",
+      "conclusion": "failure",
+      "os": "linux",
+      "queue_s": 2,
+      "duration_s": 721
+    },
+    {
+      "name": "Test suite (macos-latest)",
+      "conclusion": "failure",
+      "os": "macos",
+      "queue_s": 304,
+      "duration_s": 1497
+    },
+    {
+      "name": "CI green",
+      "conclusion": "failure",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 12
+    },
+    {
+      "name": "Record the suite result",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 2,
+      "duration_s": 11
+    },
+    {
+      "name": "Report a failed nightly",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Decide what the suite record says",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 9
+    },
+    {
+      "name": "Report the suite record to the CI-health issue / Record on the CI health issue",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 40,
+      "duration_s": 45
+    }
+  ],
+  "failed_jobs": [
+    "Test suite (ubuntu-latest)",
+    "Test suite (windows-latest)",
+    "System tests (Linux)",
+    "Test suite (macos-latest)",
+    "CI green"
+  ],
+  "runner_s": {
+    "linux": 3193,
+    "macos": 1497,
+    "windows": 1945
+  },
+  "ejection": false,
+  "merge": {
+    "number": 5110,
+    "opened_at": "2026-12-07T05:44:40Z",
+    "ready_at": null,
+    "merged_at": "2026-12-07T14:43:29Z",
+    "time_to_merge_s": 32329
+  },
+  "junit": {
+    "available": true,
+    "artifacts": [
+      "nextest-junit-windows-latest",
+      "nextest-junit-ubuntu-latest",
+      "nextest-junit-macos-latest",
+      "nextest-junit-system"
+    ],
+    "unreadable": [],
+    "testcases": 23817,
+    "flaky_tests": 0,
+    "flaky": [],
+    "failed_tests": 20,
+    "failed": [
+      {
+        "test": "bynk-tests::it system::wrangler_prewarm::the_harness_runs_the_version_the_manifest_pins",
+        "artifact": "nextest-junit-windows-latest"
+      },
+      {
+        "test": "xtask::feature_sync a_missing_lock_fails_the_check_and_sync_records_the_pair_without_a_bump",
+        "artifact": "nextest-junit-windows-latest"
+      },
+      {
+        "test": "xtask::feature_sync a_version_below_the_locks_with_nothing_changed_goes_back_to_the_locks",
+        "artifact": "nextest-junit-windows-latest"
+      },
+      {
+        "test": "xtask::feature_sync a_version_bump_with_no_change_to_ship_fails_the_check",
+        "artifact": "nextest-junit-windows-latest"
+      },
+      {
+        "test": "xtask::feature_sync an_edit_and_a_bump_by_hand_with_a_stale_lock_fail_until_the_lock_is_recorded",
+        "artifact": "nextest-junit-windows-latest"
+      },
+      {
+        "test": "xtask::wrangler_pin_sync a_version_written_for_a_tool_in_tools_toml_fails_the_sync_check",
+        "artifact": "nextest-junit-windows-latest"
+      },
+      {
+        "test": "xtask::wrangler_pin_sync the_wrangler_pin_has_no_drift",
+        "artifact": "nextest-junit-windows-latest"
+      },
+      {
+        "test": "xtask::feature_sync a_missing_lock_fails_the_check_and_sync_records_the_pair_without_a_bump",
+        "artifact": "nextest-junit-ubuntu-latest"
+      },
+      {
+        "test": "xtask::feature_sync a_version_below_the_locks_with_nothing_changed_goes_back_to_the_locks",
+        "artifact": "nextest-junit-ubuntu-latest"
+      },
+      {
+        "test": "xtask::feature_sync a_version_bump_with_no_change_to_ship_fails_the_check",
+        "artifact": "nextest-junit-ubuntu-latest"
+      },
+      {
+        "test": "xtask::feature_sync an_edit_and_a_bump_by_hand_with_a_stale_lock_fail_until_the_lock_is_recorded",
+        "artifact": "nextest-junit-ubuntu-latest"
+      },
+      {
+        "test": "xtask::wrangler_pin_sync a_version_written_for_a_tool_in_tools_toml_fails_the_sync_check",
+        "artifact": "nextest-junit-ubuntu-latest"
+      },
+      {
+        "test": "xtask::wrangler_pin_sync the_wrangler_pin_has_no_drift",
+        "artifact": "nextest-junit-ubuntu-latest"
+      },
+      {
+        "test": "bynk-tests::it system::wrangler_prewarm::the_harness_runs_the_version_the_manifest_pins",
+        "artifact": "nextest-junit-macos-latest"
+      },
+      {
+        "test": "xtask::feature_sync a_missing_lock_fails_the_check_and_sync_records_the_pair_without_a_bump",
+        "artifact": "nextest-junit-macos-latest"
+      },
+      {
+        "test": "xtask::feature_sync a_version_below_the_locks_with_nothing_changed_goes_back_to_the_locks",
+        "artifact": "nextest-junit-macos-latest"
+      },
+      {
+        "test": "xtask::feature_sync a_version_bump_with_no_change_to_ship_fails_the_check",
+        "artifact": "nextest-junit-macos-latest"
+      },
+      {
+        "test": "xtask::feature_sync an_edit_and_a_bump_by_hand_with_a_stale_lock_fail_until_the_lock_is_recorded",
+        "artifact": "nextest-junit-macos-latest"
+      },
+      {
+        "test": "xtask::wrangler_pin_sync a_version_written_for_a_tool_in_tools_toml_fails_the_sync_check",
+        "artifact": "nextest-junit-macos-latest"
+      },
+      {
+        "test": "xtask::wrangler_pin_sync the_wrangler_pin_has_no_drift",
+        "artifact": "nextest-junit-macos-latest"
+      }
+    ],
+    "os_tier": []
+  }
+}
