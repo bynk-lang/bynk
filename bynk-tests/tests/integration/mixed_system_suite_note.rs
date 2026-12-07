@@ -58,4 +58,6 @@ fn a_unit_case_in_a_system_suite_is_still_told_to_move_out() {
         note.contains("move this case into a separate `suite events` without `as system`"),
         "{note}"
     );
+    // The shared opening says where a `system` case runs.
+    assert!(note.contains("bynk test --against"), "{note}");
 }
