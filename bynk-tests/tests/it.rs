@@ -423,6 +423,8 @@ mod system {
     mod eval_behaviour;
     #[path = "events_behaviour.rs"]
     mod events_behaviour;
+    #[path = "events_emit_payload_behaviour.rs"]
+    mod events_emit_payload_behaviour;
     #[path = "events_envelope_behaviour.rs"]
     mod events_envelope_behaviour;
     #[path = "events_pattern_behaviour.rs"]

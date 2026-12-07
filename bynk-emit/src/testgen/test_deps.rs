@@ -47,13 +47,29 @@ fn double_args(
 /// `for (const ev of events) await this.Events.emit(ev.payload);`, the body of `__eventsDispatch`.
 fn events_emit_loop() -> TsStmt {
     use crate::ts_build::{await_expr, expr_stmt, for_of, ident, member, method_call};
+    // #5060: the call carries the event's type as the trailing `{ __bynkTypeKey }` marker of a
+    // generic capability call (#3945), so `expect Events.emit[Done] called …` counts it.
+    let key = TsExpr::TemplateLit {
+        parts: vec!["[".to_string(), "]".to_string()],
+        exprs: vec![member(ident("ev"), "type")],
+    };
+    let marker = TsExpr::Spread(Box::new(TsExpr::As {
+        expr: Box::new(TsExpr::As {
+            expr: Box::new(TsExpr::array(vec![TsExpr::object(vec![(
+                "__bynkTypeKey".to_string(),
+                key,
+            )])])),
+            ty: TsType::named("unknown"),
+        }),
+        ty: TsType::named("[]"),
+    }));
     for_of(
         "ev",
         ident("events"),
         expr_stmt(await_expr(method_call(
             member(ident("this"), "Events"),
             "emit",
-            vec![member(ident("ev"), "payload")],
+            vec![member(ident("ev"), "payload"), marker],
         ))),
     )
 }

@@ -1,0 +1,9 @@
+// #5060: `Events.emit` is generic over the event, so a `with` predicate on its payload needs the
+// type argument: `Events.emit[Done] called with …`.
+suite demo.feed {
+  case "payload" {
+    let r <- api.POST("/finish") by Visitor
+    expect r is Ok(_)
+    expect Events.emit called with event == Done { n: 1 }
+  }
+}

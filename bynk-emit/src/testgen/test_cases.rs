@@ -957,26 +957,13 @@ pub(super) fn observation_call_record_types(
                 })
                 .map(|p| TsTypeMember::Prop {
                     name: p.name.name.clone(),
-                    ty: {
-                        // A generic operation's own type parameter (`Events.emit[E]`)
-                        // has no binding here, so a field mentioning one is `unknown`.
-                        let ty = emitter::ts_types::ts_type_ref_qualified_multi_ts_type(
-                            &p.type_ref,
-                            &type_ns,
-                        );
-                        // The operation's own type parameters are reported even when one is spelled
-                        // like a global type (`Error`, `Map`): it is the parameter here, not the global.
-                        let used = bynk_ts::unbound_names_in(
-                            &[const_typed("__t", ty.clone(), ident("__v"))],
-                            |n| op.type_params.iter().any(|tp| tp.name.name == n),
-                        );
-                        let generic = op.type_params.iter().any(|tp| used.contains(&tp.name.name));
-                        if generic {
-                            TsType::named("unknown")
-                        } else {
-                            ty
-                        }
-                    },
+                    // #5060: the alias is generic over the operation's type parameters (below), so
+                    // a field naming one keeps it; an observation that gives the type arguments
+                    // reads the payload, and one that names none sees `unknown`.
+                    ty: emitter::ts_types::ts_type_ref_qualified_multi_ts_type(
+                        &p.type_ref,
+                        &type_ns,
+                    ),
                     optional: false,
                     readonly: false,
                 })
@@ -987,7 +974,12 @@ pub(super) fn observation_call_record_types(
             stmts.push(TsStmt::decl(
                 TsDecl::TypeAlias {
                     name,
-                    type_params: Vec::new(),
+                    // Each defaults to `unknown`, for an observation that names none.
+                    type_params: op
+                        .type_params
+                        .iter()
+                        .map(|tp| [tp.name.name.as_str(), " = unknown"].concat())
+                        .collect(),
                     ty,
                 },
                 None,
