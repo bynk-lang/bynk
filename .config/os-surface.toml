@@ -351,6 +351,9 @@ triage = true
 [files."bynk/src/sweep.rs"]
 triage = true
 
+[files."bynk/src/tail_dir.rs"]
+covers = ["bynk tail_dir::tests::os::concurrent_runs_get_distinct_directories_and_neither_disturbs_the_other", "bynk tail_dir::tests::os::a_stale_directory_is_swept_and_a_live_one_is_not", "bynk tail_dir::tests::os::a_lockless_directory_is_given_a_grace_period", "bynk tail_dir::tests::os::the_flat_layout_of_earlier_versions_is_swept_but_node_modules_is_kept", "bynk tail_dir::tests::os::the_directory_is_removed_when_the_run_ends"]
+
 [files."bynk/src/tail.rs"]
 triage = true
 

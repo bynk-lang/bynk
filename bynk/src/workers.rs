@@ -37,6 +37,19 @@ pub fn compile_once(project_root: &Path, build_dir: &Path, schema_registry: bool
     )
 }
 
+/// #5084: [`compile_once`] for `bynk tail`, which needs no npm package: it emits Worker files for
+/// their source maps and runs `wrangler tail`, which does not bundle. Each run builds in a
+/// directory of its own, so a missing package could never be installed "in the build directory"
+/// for a later run to find.
+pub fn compile_for_tail(project_root: &Path, build_dir: &Path, schema_registry: bool) -> bool {
+    compile_once_reporting(
+        project_root,
+        build_dir,
+        Build::new(schema_registry, false).packages_not_needed(),
+        None,
+    )
+}
+
 /// How a build is made: whether it reconciles `bynk.schema.lock`, whether it
 /// only reports what a deploy would do (`--dry-run`), which never installs, and
 /// whether a missing npm package stops it instead of being installed (#3350).
@@ -48,6 +61,8 @@ pub struct Build {
     environment: String,
     dry_run: bool,
     no_install: bool,
+    /// #5084: the build's npm packages are not looked for (`bynk tail`).
+    packages_not_needed: bool,
     /// #3580: record per-request traces (`bynk dev --trace-events`).
     trace_requests: bool,
     /// #3790: a deploy build records the sample of requests its environment's `trace_sample`
@@ -69,6 +84,7 @@ impl Build {
             environment: bynk_project::vars::DEFAULT_ENVIRONMENT.to_string(),
             dry_run,
             no_install: false,
+            packages_not_needed: false,
             trace_requests: false,
             sampled_traces: false,
             inspect_agents: false,
@@ -126,6 +142,14 @@ impl Build {
         };
         Build {
             environment: environment.to_string(),
+            ..self
+        }
+    }
+
+    /// #5084: the build needs no npm package, so none is looked for or installed.
+    fn packages_not_needed(self) -> Self {
+        Build {
+            packages_not_needed: true,
             ..self
         }
     }
@@ -298,7 +322,11 @@ pub fn compile_built(
     // #3350: install the emitted `package.json`'s packages with the project's
     // own package manager before wrangler runs. A dry run reports instead, and
     // `--no-install` stops, naming the detected command.
-    let mode = bynk_driver::npm_install::Mode::of(build.dry_run, build.no_install);
+    let mode = if build.packages_not_needed {
+        bynk_driver::npm_install::Mode::Skip
+    } else {
+        bynk_driver::npm_install::Mode::of(build.dry_run, build.no_install)
+    };
     let setting = bynk_driver::npm_install::configured_manager(project_root);
     // #3796: a dry run builds in a scratch directory; its report names where a
     // real deploy installs.
