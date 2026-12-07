@@ -1,0 +1,12 @@
+{
+  "blurb": "`D1.seed` writes a D1 database, so it names a capability derived from `D1` (`capability Orders = D1`). A capability on another binding, such as `Kv`, has no database for it to seed.",
+  "category": "Tests",
+  "categoryAnchor": "tests",
+  "code": "bynk.test.seed_not_a_database",
+  "constructs": [
+    "case"
+  ],
+  "example": "// shop/orders.bynk\ncapability Orders = D1\ncapability Sessions = Kv\n\n// tests/orders.test.bynk\nsuite shop.orders as system {\n  case \"seeds\" {\n    let db = D1.seed(shop.orders.Sessions)   // ✗ a `Kv`, not a `D1`\n    let ok = D1.seed(shop.orders.Orders)     // ✓\n    expect true\n  }\n}",
+  "severity": "error",
+  "summary": "`D1.seed` names a capability that is not derived from `D1`; only a D1 binding has a test database to seed."
+}

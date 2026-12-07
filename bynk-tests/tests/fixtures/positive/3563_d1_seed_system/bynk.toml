@@ -1,0 +1,6 @@
+[project]
+name = "3563-d1-seed-system"
+version = "0.1.0"
+
+[paths]
+include = ["src", "tests"]

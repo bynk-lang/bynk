@@ -12,6 +12,11 @@
 //! The handle is a case-local value, bound by `let` (`let db =
 //! D1.peek(shop.orders.Orders)`, `bynk.test.peek_not_bound` otherwise), whose
 //! only use is as the receiver of those four operations.
+//!
+//! #3563: `D1.seed(<participant>.<Cap>)` is the same shape for the other
+//! direction: a handle on the same database whose only operations are `run` and
+//! `batch`, and whose literal SQL may write data but not change the schema. The
+//! two are one `Kind` of handle, with their own type, codes and operations.
 
 use super::*;
 use std::collections::BTreeMap;
@@ -23,18 +28,114 @@ use std::collections::BTreeMap;
 /// leaves the outer one as it was.
 const PEEK_TYPE: &str = "D1Peek";
 
-fn peek_type_name(participant: &str, cap: &str) -> String {
-    format!("{PEEK_TYPE}[{participant}.{cap}]")
+/// #3563: the type of a seed handle, `D1Seed[shop.orders.Orders]`; as [`PEEK_TYPE`].
+const SEED_TYPE: &str = "D1Seed";
+
+/// Which handle a `D1.<kind>(…)` call builds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
+    /// `D1.peek`: reads.
+    Peek,
+    /// `D1.seed` (#3563): writes data.
+    Seed,
 }
 
-/// The participant and capability a handle type names.
-fn parse_peek_type(name: &str) -> Option<(String, String)> {
-    let path = name
-        .strip_prefix(PEEK_TYPE)?
-        .strip_prefix('[')?
-        .strip_suffix(']')?;
+impl Kind {
+    /// The built-in's name after `D1.`.
+    fn method(self) -> &'static str {
+        match self {
+            Kind::Peek => "peek",
+            Kind::Seed => "seed",
+        }
+    }
+
+    fn type_prefix(self) -> &'static str {
+        match self {
+            Kind::Peek => PEEK_TYPE,
+            Kind::Seed => SEED_TYPE,
+        }
+    }
+
+    /// The operations the handle offers, as the capability declares them.
+    fn ops(self) -> &'static [&'static str] {
+        match self {
+            Kind::Peek => READ_OPS,
+            Kind::Seed => WRITE_OPS,
+        }
+    }
+
+    /// The operations of the other direction, named so the refusal can say why.
+    fn other_ops(self) -> &'static [&'static str] {
+        match self {
+            Kind::Peek => WRITE_OPS,
+            Kind::Seed => READ_OPS,
+        }
+    }
+
+    /// What the handle offers, for a note.
+    fn offers(self) -> &'static str {
+        match self {
+            Kind::Peek => "the handle offers `all`, `first`, `select[T]` and `firstAs[T]`",
+            Kind::Seed => "the handle offers `run` and `batch`",
+        }
+    }
+
+    fn outside_case(self) -> &'static str {
+        match self {
+            Kind::Peek => "bynk.test.peek_outside_case",
+            Kind::Seed => "bynk.test.seed_outside_case",
+        }
+    }
+
+    fn not_bound(self) -> &'static str {
+        match self {
+            Kind::Peek => "bynk.test.peek_not_bound",
+            Kind::Seed => "bynk.test.seed_not_bound",
+        }
+    }
+
+    fn unknown_capability(self) -> &'static str {
+        match self {
+            Kind::Peek => "bynk.test.peek_unknown_capability",
+            Kind::Seed => "bynk.test.seed_unknown_capability",
+        }
+    }
+
+    fn not_a_database(self) -> &'static str {
+        match self {
+            Kind::Peek => "bynk.test.peek_not_a_database",
+            Kind::Seed => "bynk.test.seed_not_a_database",
+        }
+    }
+
+    /// The refusal of a seed statement that is not a single row write.
+    fn not_a_row_write() -> &'static str {
+        "bynk.test.seed_not_a_row_write"
+    }
+
+    /// The operation of the other direction is asked for.
+    fn wrong_direction(self) -> &'static str {
+        match self {
+            Kind::Peek => "bynk.test.peek_write",
+            Kind::Seed => "bynk.test.seed_read",
+        }
+    }
+}
+
+fn handle_type_name(kind: Kind, participant: &str, cap: &str) -> String {
+    format!("{}[{participant}.{cap}]", kind.type_prefix())
+}
+
+/// The kind, participant and capability a handle type names.
+fn parse_handle_type(name: &str) -> Option<(Kind, String, String)> {
+    let (kind, rest) = if let Some(rest) = name.strip_prefix(PEEK_TYPE) {
+        (Kind::Peek, rest)
+    } else {
+        (Kind::Seed, name.strip_prefix(SEED_TYPE)?)
+    };
+    let path = rest.strip_prefix('[')?.strip_suffix(']')?;
     let (participant, cap) = path.rsplit_once('.')?;
-    Some((participant.to_string(), cap.to_string()))
+    Some((kind, participant.to_string(), cap.to_string()))
 }
 
 /// The operations a handle offers: the reads, as the capability declares them.
@@ -45,7 +146,9 @@ const READ_OPS: &[&str] = &["all", "first", "select", "firstAs"];
 const WRITE_OPS: &[&str] = &["run", "batch"];
 
 /// The capabilities a case can peek: each participant's own, by participant
-/// name. Present only while checking an `integration` or `system` case.
+/// name. Present only while checking a case of a suite the harness stands up: a
+/// `system` suite (#3563: an `integration` or `unit` case is checked in its own unit's
+/// scope, where there is none).
 #[derive(Debug, Clone, Default)]
 pub struct PeekEnv {
     pub participants: BTreeMap<String, BTreeMap<String, PeekCap>>,
@@ -63,13 +166,33 @@ pub struct PeekCap {
 /// `deps.<local>`. It is made from the participant and capability alone, so
 /// two peeks of one database share it (and the one provider it holds), and no
 /// binding's name can collide with it.
-fn local_name(participant: &str, cap: &str) -> String {
-    format!("__peek_{}_{}", participant.replace('.', "_"), cap)
+fn local_name(kind: Kind, participant: &str, cap: &str) -> String {
+    format!(
+        "{}{}_{}",
+        local_prefix(kind),
+        participant.replace('.', "_"),
+        cap
+    )
+}
+
+fn local_prefix(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Peek => LOCAL_PREFIX,
+        Kind::Seed => SEED_LOCAL_PREFIX,
+    }
 }
 
 /// Whether `cap` is the name of a peeked capability on `deps` (see
 /// `local_name`), as a call on a handle records it.
 pub const LOCAL_PREFIX: &str = "__peek_";
+
+/// #3563: as [`LOCAL_PREFIX`], for a seeded capability.
+pub const SEED_LOCAL_PREFIX: &str = "__seed_";
+
+/// Whether `cap` names a handle's capability on `deps`, peeked or seeded.
+pub fn is_handle_local(cap: &str) -> bool {
+    cap.starts_with(LOCAL_PREFIX) || cap.starts_with(SEED_LOCAL_PREFIX)
+}
 
 /// The dotted path an expression spells (`shop.orders.Orders`), as segments.
 fn path_of(e: &Expr) -> Option<Vec<String>> {
@@ -122,6 +245,78 @@ pub(crate) fn begins_with_write(sql: &str) -> bool {
     )
 }
 
+/// Skip whitespace and SQL comments (`-- …` to the end of the line, `/* … */`) from `at`.
+fn skip_trivia(b: &[u8], mut at: usize) -> usize {
+    loop {
+        match b.get(at) {
+            Some(c) if c.is_ascii_whitespace() => at += 1,
+            Some(b'-') if b.get(at + 1) == Some(&b'-') => {
+                at = b[at..]
+                    .iter()
+                    .position(|&c| c == b'\n')
+                    .map_or(b.len(), |n| at + n + 1);
+            }
+            Some(b'/') if b.get(at + 1) == Some(&b'*') => {
+                at = b[at + 2..]
+                    .windows(2)
+                    .position(|w| w == b"*/")
+                    .map_or(b.len(), |n| at + 2 + n + 2);
+            }
+            _ => return at,
+        }
+    }
+}
+
+/// #3563: whether `sql` is exactly one `INSERT`, `UPDATE`, `DELETE` or `REPLACE` statement, the
+/// only things a seed may run. An allowlist on the leading keyword (after whitespace and
+/// comments), so a schema change, a `SELECT`, a transaction statement (`BEGIN`, `SAVEPOINT`), a
+/// `PRAGMA` and a `WITH … INSERT` are all refused; and a statement that continues after its
+/// terminating `;` (outside a string, a quoted name or a comment) is refused too, so a second
+/// statement cannot ride behind a data one. A leading `;` is no keyword, so SQLite's "empty
+/// statement then a `DROP`" is refused with the rest. It needs no schema, so it holds under
+/// `[check] d1_sql = false`, as [`begins_with_write`] does.
+pub(crate) fn is_single_row_write(sql: &str) -> bool {
+    let b = sql.as_bytes();
+    let mut at = skip_trivia(b, 0);
+    let start = at;
+    while b.get(at).is_some_and(u8::is_ascii_alphabetic) {
+        at += 1;
+    }
+    let word = sql[start..at].to_ascii_uppercase();
+    if !matches!(word.as_str(), "INSERT" | "UPDATE" | "DELETE" | "REPLACE") {
+        return false;
+    }
+    while let Some(&c) = b.get(at) {
+        match c {
+            // A string, a quoted name: to its closing quote, a doubled quote being its own.
+            b'\'' | b'"' | b'`' => {
+                at += 1;
+                while let Some(&d) = b.get(at) {
+                    at += 1;
+                    if d == c {
+                        if b.get(at) == Some(&c) {
+                            at += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            }
+            b'[' => {
+                at = b[at..]
+                    .iter()
+                    .position(|&d| d == b']')
+                    .map_or(b.len(), |n| at + n + 1)
+            }
+            b'-' | b'/' if skip_trivia(b, at) != at => at = skip_trivia(b, at),
+            // The statement ends here: only whitespace and comments may follow.
+            b';' => return skip_trivia(b, at + 1) == b.len(),
+            _ => at += 1,
+        }
+    }
+    true
+}
+
 fn is_d1(info: &CapabilityInfo) -> bool {
     matches!(&info.derived_from, Some((unit, base))
         if unit == crate::firstparty::CLOUDFLARE_UNIT && base == "D1")
@@ -145,15 +340,20 @@ pub(super) fn check_peek_call(
     };
     if let Some(ty) = ctx.lookup(&root.name) {
         let handle = match &*ctx.tys.get(ty) {
-            Ty::Named { name, .. } => parse_peek_type(name),
+            Ty::Named { name, .. } => parse_handle_type(name),
             _ => None,
         }?;
         return Some(check_handle_op(
             &handle, root, method, type_args, args, span, expected, expr_id, ctx,
         ));
     }
-    if root.name == "D1" && method.name == "peek" && !ctx.input.types.contains_key("D1") {
-        return Some(check_create(args, span, expr_id, ctx));
+    if root.name == "D1" && !ctx.input.types.contains_key("D1") {
+        let kind = match method.name.as_str() {
+            "peek" => Kind::Peek,
+            "seed" => Kind::Seed,
+            _ => return None,
+        };
+        return Some(check_create(kind, args, span, expr_id, ctx));
     }
     None
 }
@@ -163,14 +363,29 @@ fn refuse(code: &'static str, span: Span, message: String, note: &str, ctx: &mut
         .push(CompileError::new(code, span, message).with_note(note.to_string()));
 }
 
-fn check_create(args: &[Expr], span: Span, expr_id: ExprId, ctx: &mut Ctx) -> Option<TyId> {
+fn check_create(
+    kind: Kind,
+    args: &[Expr],
+    span: Span,
+    expr_id: ExprId,
+    ctx: &mut Ctx,
+) -> Option<TyId> {
+    let name = kind.method();
     let tys = ctx.tys;
     let Some(env) = ctx.caps.peek_env.clone() else {
+        let note = match kind {
+            Kind::Peek => {
+                "it reads a participant's test database, which only a `system` suite stands up; a `unit` or `integration` case reads the capability it stubs or names, and the deployed app has no such handle"
+            }
+            Kind::Seed => {
+                "it seeds a participant's test database, which only a `system` suite stands up; a `unit` or `integration` case seeds through a helper `fn` that names the capability, and the deployed app has no such handle"
+            }
+        };
         refuse(
-            "bynk.test.peek_outside_case",
+            kind.outside_case(),
             span,
-            "`D1.peek` is only valid inside an `integration` or `system` case".to_string(),
-            "it reads a participant's test database, which only those tiers stand up; a `unit` case reads the capability it stubs, and the deployed app has no such handle",
+            format!("`D1.{name}` is only valid inside a `system` case"),
+            note,
             ctx,
         );
         return None;
@@ -178,36 +393,48 @@ fn check_create(args: &[Expr], span: Span, expr_id: ExprId, ctx: &mut Ctx) -> Op
     // The handle is a value of its own, held by a `let`: the emitted case
     // keeps it under a name made from that binding.
     if ctx.caps.peek_let_value != Some(expr_id) {
+        let note = match kind {
+            Kind::Peek => {
+                "write `let db = D1.peek(<participant>.<Capability>)` and call `db.all(…)`"
+            }
+            Kind::Seed => {
+                "write `let db = D1.seed(<participant>.<Capability>)` and call `db.run(…)`"
+            }
+        };
         refuse(
-            "bynk.test.peek_not_bound",
+            kind.not_bound(),
             span,
-            "`D1.peek` is bound with `let`, and is used only through the handle it binds"
-                .to_string(),
-            "write `let db = D1.peek(<participant>.<Capability>)` and call `db.all(…)`",
+            format!(
+                "`D1.{name}` is bound with `let`, and is used only through the handle it binds"
+            ),
+            note,
             ctx,
         );
         return None;
     }
     let [arg] = args else {
         refuse(
-            "bynk.test.peek_unknown_capability",
+            kind.unknown_capability(),
             span,
             format!(
-                "`D1.peek` takes one argument, a participant's D1 capability, but {} given",
+                "`D1.{name}` takes one argument, a participant's D1 capability, but {} given",
                 crate::arity_text::count_given(args.len())
             ),
-            "write `D1.peek(<participant>.<Capability>)`, for example `D1.peek(shop.orders.Orders)`",
+            &format!(
+                "write `D1.{name}(<participant>.<Capability>)`, for example `D1.{name}(shop.orders.Orders)`"
+            ),
             ctx,
         );
         return None;
     };
     let Some(path) = path_of(arg).filter(|p| p.len() >= 2) else {
         refuse(
-            "bynk.test.peek_unknown_capability",
+            kind.unknown_capability(),
             arg.span,
-            "`D1.peek` names a capability by its participant, as `<participant>.<Capability>`"
-                .to_string(),
-            "for example `D1.peek(shop.orders.Orders)`",
+            format!(
+                "`D1.{name}` names a capability by its participant, as `<participant>.<Capability>`"
+            ),
+            &format!("for example `D1.{name}(shop.orders.Orders)`"),
             ctx,
         );
         return None;
@@ -218,7 +445,7 @@ fn check_create(args: &[Expr], span: Span, expr_id: ExprId, ctx: &mut Ctx) -> Op
     );
     let Some(caps) = env.participants.get(&participant) else {
         refuse(
-            "bynk.test.peek_unknown_capability",
+            kind.unknown_capability(),
             arg.span,
             format!("`{participant}` is not a participant of this suite"),
             &format!(
@@ -235,7 +462,7 @@ fn check_create(args: &[Expr], span: Span, expr_id: ExprId, ctx: &mut Ctx) -> Op
     };
     let Some(PeekCap { info, binding }) = caps.get(&cap) else {
         refuse(
-            "bynk.test.peek_unknown_capability",
+            kind.unknown_capability(),
             arg.span,
             format!("`{participant}` declares no capability `{cap}`"),
             "name a capability the participant declares, `capability <Name> = D1`",
@@ -244,27 +471,48 @@ fn check_create(args: &[Expr], span: Span, expr_id: ExprId, ctx: &mut Ctx) -> Op
         return None;
     };
     if !is_d1(info) {
+        let (verb, note) = match kind {
+            Kind::Peek => (
+                "reads",
+                "only a capability derived from `D1` has a test database to read",
+            ),
+            Kind::Seed => (
+                "writes",
+                "only a capability derived from `D1` has a test database to seed",
+            ),
+        };
         refuse(
-            "bynk.test.peek_not_a_database",
+            kind.not_a_database(),
             arg.span,
-            format!("`D1.peek` reads a D1 database, but `{participant}.{cap}` is not a D1 binding"),
-            "only a capability derived from `D1` has a test database to read",
+            format!(
+                "`D1.{name}` {verb} a D1 database, but `{participant}.{cap}` is not a D1 binding"
+            ),
+            note,
             ctx,
         );
         return None;
     }
+    // A `D1` capability always has a binding: `not_a_database` refused any
+    // other above.
+    let binding = binding.clone().expect("a D1 capability has a binding");
+    let local = local_name(kind, &participant, &cap);
     ctx.callees.insert(
         expr_id,
-        Callee::D1Peek {
-            participant: participant.clone(),
-            // A `D1` capability always has a binding: `peek_not_a_database`
-            // refused any other above.
-            binding: binding.clone().expect("a D1 capability has a binding"),
-            local: local_name(&participant, &cap),
+        match kind {
+            Kind::Peek => Callee::D1Peek {
+                participant: participant.clone(),
+                binding,
+                local,
+            },
+            Kind::Seed => Callee::D1Seed {
+                participant: participant.clone(),
+                binding,
+                local,
+            },
         },
     );
     Some(tys.intern(Ty::Named {
-        name: peek_type_name(&participant, &cap),
+        name: handle_type_name(kind, &participant, &cap),
         kind: NamedKind::Record,
         args: Vec::new(),
     }))
@@ -277,7 +525,7 @@ pub(super) fn expect_let(value: &Expr, ctx: &mut Ctx) {
 
 #[allow(clippy::too_many_arguments)]
 fn check_handle_op(
-    handle: &(String, String),
+    handle: &(Kind, String, String),
     receiver: &Ident,
     method: &Ident,
     type_args: &[TypeRef],
@@ -287,7 +535,7 @@ fn check_handle_op(
     expr_id: ExprId,
     ctx: &mut Ctx,
 ) -> Option<TyId> {
-    let (participant, cap) = handle;
+    let (kind, participant, cap) = (handle.0, &handle.1, &handle.2);
     let info = ctx
         .caps
         .peek_env
@@ -296,24 +544,29 @@ fn check_handle_op(
         .and_then(|c| c.get(cap))
         .map(|c| c.info.clone());
     let info = info?;
-    if !READ_OPS.contains(&method.name.as_str()) {
-        if WRITE_OPS.contains(&method.name.as_str()) {
-            refuse(
-                "bynk.test.peek_write",
-                method.span,
-                format!("`{}` writes, and `D1.peek` is read-only", method.name),
-                "the handle offers `all`, `first`, `select[T]` and `firstAs[T]`; a case makes the app write by driving the app",
-                ctx,
-            );
+    let name = kind.method();
+    if !kind.ops().contains(&method.name.as_str()) {
+        if kind.other_ops().contains(&method.name.as_str()) {
+            let (message, note) = match kind {
+                Kind::Peek => (
+                    format!("`{}` writes, and `D1.peek` is read-only", method.name),
+                    "the handle offers `all`, `first`, `select[T]` and `firstAs[T]`; a case makes the app write by driving the app, or seeds with `D1.seed`".to_string(),
+                ),
+                Kind::Seed => (
+                    format!("`{}` reads, and a `D1.seed` handle only writes", method.name),
+                    "the handle offers `run` and `batch`; read what the app stored with `D1.peek`".to_string(),
+                ),
+            };
+            refuse(kind.wrong_direction(), method.span, message, &note, ctx);
         } else {
             refuse(
                 "bynk.capability.unknown_operation",
                 method.span,
                 format!(
-                    "a `D1.peek` handle has no operation named `{}`",
+                    "a `D1.{name}` handle has no operation named `{}`",
                     method.name
                 ),
-                "the handle offers `all`, `first`, `select[T]` and `firstAs[T]`",
+                kind.offers(),
                 ctx,
             );
         }
@@ -324,14 +577,14 @@ fn check_handle_op(
     }
     // The ordinary capability call, over the participant's own signatures, on
     // the name the emitted case holds the capability under (`deps.<local>`).
-    let local = local_name(participant, cap);
+    let local = local_name(kind, participant, cap);
     let present = ctx.caps.capabilities.insert(local.clone(), info);
-    let name = Ident {
+    let ident = Ident {
         name: local.clone(),
         span: receiver.span,
     };
     let out = super::calls::check_static_call(
-        &name, method, type_args, args, span, expected, expr_id, ctx,
+        &ident, method, type_args, args, span, expected, expr_id, ctx,
     );
     match present {
         Some(p) => {
@@ -341,36 +594,145 @@ fn check_handle_op(
             ctx.caps.capabilities.remove(&local);
         }
     }
-    // A statement that writes is refused whether or not there is a schema to
-    // prepare it against.
-    if let Some(sql) = args.first()
-        && let Some(text) = super::d1::sql_literal_text(sql, ctx)
-        && begins_with_write(&text)
+    // Each literal statement of the call: the one a `run` takes, or the ones a
+    // `batch` list literal holds.
+    // #3563: a seed's `batch` is a list literal of inline `SqlStatement` records, so every
+    // statement that reaches the writable database is seen here; a statement built elsewhere
+    // (`let s = SqlStatement { … }`, `batch(s)`) would reach it unchecked.
+    if kind == Kind::Seed
+        && method.name == "batch"
+        && let Some(list) = args.first()
+        && !is_inline_statement_list(list)
     {
         refuse(
-            "bynk.test.peek_write",
-            sql.span,
-            format!(
-                "the SQL of `D1.peek` reads, but this statement of `{}.{}` would write",
-                receiver.name, method.name
-            ),
-            "a peeked database is read-only: a case makes the app write by driving the app",
+            "bynk.test.seed_batch_not_inline",
+            list.span,
+            "a `D1.seed` batch is a list literal of `SqlStatement` records written inline, so every statement is seen at check time".to_string(),
+            "write `db.batch([SqlStatement { sql: \"…\", params: […] }, …])`; a statement held in a `let` or a list built elsewhere is not checked",
             ctx,
         );
     }
-    // The statement is the participant's: the project phase prepares it
-    // against that participant's migrations, and refuses a write.
-    if let Some(sql) = args.first()
-        && let Some(callee) = ctx.callees.get_mut(&sql.id)
-    {
-        let site = match callee {
-            Callee::D1Sql(site) => Some(site),
-            Callee::Const(_, Some(site)) => Some(site.as_mut()),
-            _ => None,
+    let statements = statement_exprs(method, args);
+    for sql in &statements {
+        // A statement of the wrong kind is refused whether or not there is a
+        // schema to prepare it against.
+        let Some(text) = super::d1::sql_literal_text(sql, ctx) else {
+            continue;
         };
-        if let Some(site) = site {
-            site.peek = Some((participant.clone(), cap.clone()));
+        match kind {
+            Kind::Peek if begins_with_write(&text) => refuse(
+                "bynk.test.peek_write",
+                sql.span,
+                format!(
+                    "the SQL of `D1.peek` reads, but this statement of `{}.{}` would write",
+                    receiver.name, method.name
+                ),
+                "a peeked database is read-only: a case makes the app write by driving the app",
+                ctx,
+            ),
+            Kind::Seed if !is_single_row_write(&text) => refuse(
+                Kind::not_a_row_write(),
+                sql.span,
+                format!(
+                    "the SQL of `D1.seed` may only insert, update or delete rows, in one statement; this statement of `{}.{}` is not one",
+                    receiver.name, method.name
+                ),
+                "a seed is an `INSERT`, `UPDATE`, `DELETE` or `REPLACE`; change the schema in a migration, and read with `D1.peek`",
+                ctx,
+            ),
+            _ => {}
+        }
+    }
+    // The statement is the participant's: the project phase prepares it
+    // against that participant's migrations (and, for a peek, refuses a write).
+    for sql in &statements {
+        if let Some(callee) = ctx.callees.get_mut(&sql.id) {
+            let site = match callee {
+                Callee::D1Sql(site) => Some(site),
+                Callee::Const(_, Some(site)) => Some(site.as_mut()),
+                _ => None,
+            };
+            if let Some(site) = site {
+                site.peek = Some((participant.clone(), cap.clone()));
+                site.seed = kind == Kind::Seed;
+            }
         }
     }
     out
+}
+
+/// Whether `list` is a list literal whose every item is an inline `SqlStatement { … }` record.
+fn is_inline_statement_list(list: &Expr) -> bool {
+    let ExprKind::ListLit(items, ..) = &list.kind else {
+        return false;
+    };
+    items.iter().all(|item| {
+        matches!(&item.kind, ExprKind::RecordConstruction { type_name, .. } if type_name.name == "SqlStatement")
+    })
+}
+
+/// The SQL expressions a handle call carries: a statement call's first argument
+/// (`all`, `run`, …), or each `sql` of the `SqlStatement`s a `batch` list
+/// literal writes inline.
+fn statement_exprs<'a>(method: &Ident, args: &'a [Expr]) -> Vec<&'a Expr> {
+    if method.name != "batch" {
+        return args.first().into_iter().collect();
+    }
+    let Some(Expr {
+        kind: ExprKind::ListLit(items, ..),
+        ..
+    }) = args.first()
+    else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| match &item.kind {
+            ExprKind::RecordConstruction { fields, .. } => fields
+                .iter()
+                .find(|f| f.name.name == "sql")
+                .and_then(|f| f.value.as_ref()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_single_row_write;
+
+    /// #3563: the statements a seed may be, and every way one of them was smuggled past a
+    /// denylist: a leading `;`, a second statement, a transaction or read statement.
+    #[test]
+    fn a_seed_statement_is_one_insert_update_delete_or_replace() {
+        for ok in [
+            "INSERT INTO t (a) VALUES (1)",
+            "insert into t values (1);",
+            "  /* c */ UPDATE t SET a = 1 WHERE b = ';'  -- trailing",
+            "DELETE FROM t;\n-- done\n",
+            "REPLACE INTO t VALUES (1)",
+            "INSERT INTO t VALUES ('a;b', \"c;d\", `e;f`, [g;h]); /* x */",
+            "INSERT INTO t VALUES ('it''s; fine')",
+        ] {
+            assert!(is_single_row_write(ok), "{ok}");
+        }
+        for bad in [
+            "; DROP TABLE t",
+            "/**/;CREATE TABLE x(a)",
+            "INSERT INTO t VALUES (1); DROP TABLE t",
+            "INSERT INTO t VALUES (1);;",
+            "SELECT 1",
+            "BEGIN",
+            "SAVEPOINT s",
+            "PRAGMA foreign_keys = OFF",
+            "WITH o AS (SELECT 1) INSERT INTO t SELECT * FROM o",
+            "CREATE TABLE x (a)",
+            "DROP TABLE t",
+            "INSERTED INTO t",
+            "",
+            "-- only a comment",
+        ] {
+            assert!(!is_single_row_write(bad), "{bad}");
+        }
+    }
 }

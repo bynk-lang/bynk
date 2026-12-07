@@ -369,7 +369,7 @@
     },
     {
       "code": "bynk.test.peek_outside_case",
-      "summary": "`D1.peek` is used outside an `integration` or `system` case; only those tiers stand up a participant's test database."
+      "summary": "`D1.peek` is used outside a `system` case; only a `system` suite stands up a participant's test database."
     },
     {
       "code": "bynk.test.peek_unknown_capability",
@@ -437,11 +437,39 @@
     },
     {
       "code": "bynk.test.remote_unsupported_seed",
-      "summary": "A `system` case seeds a participant's storage with `seed`, which a run against a real runtime (`bynk test --against`) can't honour: a deployment's storage is out of the runner's reach."
+      "summary": "A `system` case seeds a participant's storage with `seed` or `D1.seed`, which a run against a real runtime (`bynk test --against`) can't honour: a deployment's storage is out of the runner's reach, and reaching it would make a test run write real data."
     },
     {
       "code": "bynk.test.revoked_needs_sessions_route",
       "summary": "A case drives `by Revoked` at an address that is not an http route guarded by a single `SignedCookie` actor with `sessions = true` or a single `ApiKey` actor; it sends a revoked session's correctly signed cookie, or a revoked key, so only a seam that keeps sessions or keys can refuse it."
+    },
+    {
+      "code": "bynk.test.seed_batch_not_inline",
+      "summary": "The `batch` of a `D1.seed` handle is not a list literal of inline `SqlStatement` records; every seeded statement must be seen at check time."
+    },
+    {
+      "code": "bynk.test.seed_not_a_database",
+      "summary": "`D1.seed` names a capability that is not derived from `D1`; only a D1 binding has a test database to seed."
+    },
+    {
+      "code": "bynk.test.seed_not_a_row_write",
+      "summary": "A `D1.seed` statement is not a single `INSERT`, `UPDATE`, `DELETE` or `REPLACE`: it changes the schema, reads, manages a transaction, or holds a second statement."
+    },
+    {
+      "code": "bynk.test.seed_not_bound",
+      "summary": "`D1.seed` is used anywhere but as the value of a `let`; the handle is what a case writes through."
+    },
+    {
+      "code": "bynk.test.seed_outside_case",
+      "summary": "A seed (`D1.seed`) is used outside a `system` case, or a `seed` statement outside a test `case` body (in a service, an agent, a function or a property); only a case starts from seeded state."
+    },
+    {
+      "code": "bynk.test.seed_read",
+      "summary": "A `D1.seed` handle is asked to read (`all`, `first`, `select`, `firstAs`); the handle only writes, and `D1.peek` reads."
+    },
+    {
+      "code": "bynk.test.seed_unknown_capability",
+      "summary": "`D1.seed` names a participant or a capability that the suite does not have."
     },
     {
       "code": "bynk.test.service_bad_address",
@@ -1929,7 +1957,7 @@
     },
     {
       "code": "bynk.test.seed_outside_case",
-      "summary": "A `seed` statement appears outside a test `case` body (in a service, an agent, a function or a property); only a case starts from a seeded record."
+      "summary": "A seed (`D1.seed`) is used outside a `system` case, or a `seed` statement outside a test `case` body (in a service, an agent, a function or a property); only a case starts from seeded state."
     }
   ],
   "self_expr": [

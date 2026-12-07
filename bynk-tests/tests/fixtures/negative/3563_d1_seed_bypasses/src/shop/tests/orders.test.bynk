@@ -1,0 +1,22 @@
+// #3563 review: a seed writes rows, in one statement, and every statement is seen at check time.
+suite shop.orders as system
+
+case "only an insert, update or delete is a seed" {
+  let db = D1.seed(shop.orders.Orders)
+  let a <- db.run("; DROP TABLE orders", [])
+  let b <- db.run("/**/;CREATE TABLE x(a)", [])
+  let c <- db.run("INSERT INTO orders (id, owner, qty) VALUES ('a', 'b', 1); DROP TABLE orders", [])
+  let d <- db.run("SELECT id FROM orders", [])
+  let e <- db.run("BEGIN", [])
+  let f <- db.run("WITH o AS (SELECT 1) INSERT INTO orders (id, owner, qty) SELECT 'a', 'b', 1", [])
+  expect true
+}
+
+case "a batch is written inline" {
+  let db = D1.seed(shop.orders.Orders)
+  let s = SqlStatement { sql: "DROP TABLE orders", params: [] }
+  let one <- db.batch([s])
+  let l = [SqlStatement { sql: "DROP TABLE orders", params: [] }]
+  let many <- db.batch(l)
+  expect true
+}

@@ -1,12 +1,13 @@
 {
-  "blurb": "A `seed` starts a test `case` from known state in a participant's test storage (an agent's stored record), and only a `case` has a state of its own to prepare: that storage starts empty for each case and is reset between them. A `property` runs its body once per generated input, so a seed there would run again for each, and production code (a service, an agent, a function) has no case to seed for. Put the `seed` in a `case`. The rule is the same for every kind of seed.",
+  "blurb": "A seed starts a case from known rows in a participant's test storage: `D1.seed(<participant>.<Capability>)` gives a `system` case a write handle on a participant's test D1 database. Only a `system` suite stands one up, so a seed is refused in a `unit` or `integration` case, a `property`, and in the app's own code. A `unit` or `integration` case seeds through a helper `fn` that names the capability. The `seed` statement that writes an agent instance's stored record (`seed Cart(\"a\") raw \"{…}\"`) is a statement of a `case` body at any tier, so it is refused in a service, an agent, a function and a `property`.",
   "category": "Tests",
   "categoryAnchor": "tests",
   "code": "bynk.test.seed_outside_case",
   "constructs": [
+    "case",
     "seed_stmt"
   ],
-  "example": "property \"an owner is never empty\" {\n  for all n: Int {\n    seed Cart(\"a\") raw \"{\\\"owner\\\":\\\"ann\\\"}\"   // ✗ a property has no case to seed for\n    expect n == n\n  }\n}\n\ncase \"an old cart loads\" {\n  seed Cart(\"a\") raw \"{\\\"owner\\\":\\\"ann\\\"}\"     // ✓\n  let o <- Cart(\"a\").owner()\n  expect o == \"ann\"\n}",
+  "example": "// tests/orders.test.bynk\nsuite shop.orders {\n  case \"seeds\" {\n    let db = D1.seed(shop.orders.Orders)   // ✗ a unit suite has no participant database\n    expect true\n  }\n}\n\nsuite shop.orders as system {\n  case \"seeds\" {\n    let db = D1.seed(shop.orders.Orders)   // ✓\n    expect true\n  }\n}",
   "severity": "error",
-  "summary": "A `seed` statement appears outside a test `case` body (in a service, an agent, a function or a property); only a case starts from a seeded record."
+  "summary": "A seed (`D1.seed`) is used outside a `system` case, or a `seed` statement outside a test `case` body (in a service, an agent, a function or a property); only a case starts from seeded state."
 }

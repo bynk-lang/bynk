@@ -1554,6 +1554,14 @@ mod tests {
         assert!(h.contains("peek(<participant>.<Capability>)"), "{h}");
     }
 
+    /// #3563: the case-only `D1.seed` hovers with its signature.
+    #[test]
+    fn d1_seed_hovers_with_its_signature() {
+        let src = "suite shop.orders as system\n\ncase \"c\" {\n  let db = D1.seed(shop.orders.Orders)\n  expect true\n}\n";
+        let h = hover_at(src, "seed", 0).expect("`seed` hovers");
+        assert!(h.contains("seed(<participant>.<Capability>)"), "{h}");
+    }
+
     /// #2866: the built-in `ValidationError` hovers with its fields, not `value`.
     #[test]
     fn validation_error_hovers_with_its_fields() {

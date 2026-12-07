@@ -1,0 +1,7 @@
+suite shop.orders as system {
+  case "seeds" {
+    let db = D1.seed(shop.orders.Orders)
+    let a <- db.all("SELECT id FROM orders WHERE owner = ?1", [Text("a")])
+    expect true
+  }
+}

@@ -3699,6 +3699,17 @@ pub fn remote_unsupported(
             "a deployment has no in-process test database, and reaching a deployed D1 would make a test run touch real data",
         );
     }
+    // #3563: and a write to it, which would, against a deployment, change real data.
+    if callee_list
+        .iter()
+        .any(|c| matches!(c, Callee::D1Seed { .. }))
+    {
+        return refusal(
+            "bynk.test.remote_unsupported_seed",
+            "seeds a participant's database with `D1.seed`".to_string(),
+            "a deployment has no in-process test database, and seeding a deployed D1 would make a test run write real data",
+        );
+    }
     if let Some(svc) = named(&|c| match c {
         Callee::TestAssetFetch { service } => Some(service.clone()),
         _ => None,

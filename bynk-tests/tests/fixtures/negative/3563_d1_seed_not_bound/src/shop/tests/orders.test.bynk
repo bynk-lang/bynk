@@ -1,0 +1,6 @@
+suite shop.orders as system
+
+case "a handle is bound by let" {
+  let r <- D1.seed(shop.orders.Orders).run("INSERT INTO orders (id, owner, qty) VALUES (?1, ?2, ?3)", [Text("a"), Text("bob"), Integer(1)])
+  expect r is Ok(_)
+}

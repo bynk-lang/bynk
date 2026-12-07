@@ -290,9 +290,10 @@ mod native {
             }))
         }
 
-        /// #3147: check every `D1.peek` read the callees recorded, each against
-        /// its own participant's migrations; and refuse one that would write,
-        /// as the prepared statement's `readonly` flag says.
+        /// #3147: check every `D1.peek` read the callees recorded (and, #3563, every
+        /// `D1.seed` write), each against its own participant's migrations; and
+        /// refuse a read that would write, as the prepared statement's `readonly`
+        /// flag says.
         pub fn check_peek_sites(
             &self,
             unit_tables: &HashMap<String, UnitTable>,
@@ -329,7 +330,8 @@ mod native {
                 let conn = conn.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(err) = check_site(&conn, site, &database, source) {
                     out.push(err);
-                } else if !crate::checker::peek::begins_with_write(&site.text)
+                } else if !site.seed
+                    && !crate::checker::peek::begins_with_write(&site.text)
                     && conn.prepare(&site.text).is_ok_and(|stmt| !stmt.readonly())
                 {
                     out.push(
@@ -717,7 +719,10 @@ mod native {
     /// through `D1.peek` (#3147), `D1.peek(shop.orders.Orders).all`.
     fn site_name(site: &D1SqlSite) -> String {
         match &site.peek {
-            Some((participant, cap)) => format!("`D1.peek({participant}.{cap}).{}`", site.op),
+            Some((participant, cap)) => {
+                let built_in = if site.seed { "seed" } else { "peek" };
+                format!("`D1.{built_in}({participant}.{cap}).{}`", site.op)
+            }
             None => format!("`{}.{}`", site.cap, site.op),
         }
     }
@@ -1014,6 +1019,7 @@ mod tests {
             literal: None,
             batch: None,
             peek: None,
+            seed: false,
         };
         let warn = |text: &str, field: &str| {
             native::check_decimal_affinity(
@@ -1300,6 +1306,7 @@ mod tests {
             literal: literal.map(|(l, o)| (l.to_string(), o)),
             batch: None,
             peek: None,
+            seed: false,
         }
     }
 
@@ -1332,6 +1339,7 @@ mod tests {
             op: "batch".into(),
             batch: Some(crate::checker::BatchPosition { group: 7, index }),
             peek: None,
+            seed: false,
             // A distinct span per statement, as in source.
             ..site(text, None, (index * 100, index * 100 + 50))
         }
