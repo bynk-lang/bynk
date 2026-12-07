@@ -85,7 +85,7 @@ and [Gradual deployments](https://developers.cloudflare.com/workers/configuratio
 |---|---|
 | Whether percentages may be fractional | Integers only, 1 to 99 (D4). |
 | What `wrangler deploy` does to an open split | Assumed to replace it with the new version at 100% (it "sets its deployment to 100%"). A plain `bynk deploy` is therefore refused while a split is open (D5), never allowed to do it by accident. P7 measures it. |
-| Whether a secret change alters an open split | `secret put` "creates a new version of the Worker and deploys it immediately", so it replaces the split. A run that would set a secret on a split Worker is refused (D9); `versions secret put` exists but is not used. |
+| Whether a secret change alters an open split | `secret put` "creates a new version of the Worker and deploys it immediately" ([wrangler `secret`](https://developers.cloudflare.com/workers/wrangler/commands/workers/)), so it replaces the split. A run that would set a secret on a split Worker is refused (D9); `versions secret put` exists but is not used. |
 | Which version consumes a **queue** or runs a **cron** during a split | Both pages are silent ([queues](https://developers.cloudflare.com/queues/), [cron triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/)). A Worker with either is **refused** in v1 (D1). P5 and P6 measure it. |
 | Which version a **service-binding** call reaches | The docs say only that "the two Workers may be at different points in their own gradual deployment"; version overrides "only apply to `fetch()`-based service binding calls" and not to RPC. So caller and callee may meet in **any** of four version pairs, and all four are checked (§6.2). |
 | Whether `wrangler tail` or Workers Logs name the version | Only Logpush's `ScriptVersion` is documented. Bynk's #5049 reads `scriptVersion.id` from the tail message, which works today; if a message lacks it the event simply has no `version`. |
@@ -105,7 +105,7 @@ What the docs say ([Gradual deployments with Durable Objects](https://developers
    serves both versions at once, instance by instance, and a request that lands on version X of the
    Worker may call an object running version Y.
 2. Raising a percentage in the same order keeps objects already assigned to the new version on it;
-   an object is "only reset when it is assigned a different version".
+   an object "will only be reset … when it is assigned a different version".
 3. "Versions of Worker bundles that change Durable Object class lifecycle cannot be uploaded. This
    applies to both the declarative `exports` field and the legacy `migrations` array." Lifecycle
    changes "should be deployed independently of other code changes" and need `wrangler deploy`.
@@ -325,7 +325,7 @@ refused with `bynk.split.unsupported_surface`, naming the construct:
 | An **agent** (Durable Object class) | One version per object, assigned per object; schema and stub skew (§2.3); `versions upload` may reject `exports`; a new object's version is undocumented | §2.3; P1, P2 |
 | A **queue consumer**, including an event subscriber and a dead-letter consumer | Which version consumes is undocumented; message-shape skew; a consumer is attached by script name (`WorkerRecord::consumes`) | §2.2; P6 |
 | A **cron trigger** | Which version runs it is undocumented; `versions upload` does not apply triggers | §2.2; P5 |
-| An **email handler**, a **container**, a **static-assets** binding, a **Hyperdrive / Vectorize / AI Search / mTLS / stored-secret** binding | Not audited under two versions; an asset or container image is versioned with the code and a request may mix versions | no evidence either way |
+| An **email handler**, a **container**, a **static-assets** binding, a **Hyperdrive / Vectorize / AI Search / mTLS / stored-secret** binding | Not audited under two versions; an asset or container image is versioned with the code and a request may mix versions | For static assets the gradual-deployments page itself warns of version skew: "during a gradual rollout, different versions of your application will have different asset filenames", so one version's HTML can reference another's files ([gradual deployments](https://developers.cloudflare.com/workers/configuration/versions-and-deployments/gradual-deployments/)); the others have no evidence either way |
 | A **changed trigger set**: any route, custom domain or cron differing from the stable's | `versions upload` does not apply them, so the candidate could not own them | §2.1; P4 |
 
 The list is closed and named in the code as the audited set; everything else is "unsupported until
