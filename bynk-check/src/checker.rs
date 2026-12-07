@@ -1030,6 +1030,14 @@ pub enum Callee {
         binding: String,
         local: String,
     },
+    /// #3563: `D1.seed(<participant>.<Cap>)`. As [`Callee::D1Peek`], but the
+    /// handle writes: it is the participant's own database (not its read-only
+    /// view), and its calls are the capability's `run` and `batch`.
+    D1Seed {
+        participant: String,
+        binding: String,
+        local: String,
+    },
     /// #3139: a `Json.decodeSql[T](x)` whose `x` is the rows of a literal D1 read,
     /// recorded under the argument's id, so the project phase can check `T`'s
     /// fields against the statement's result columns.

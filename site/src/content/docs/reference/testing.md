@@ -687,7 +687,9 @@ service, delivers a queue message or an event, runs a cron handler, or fetches a
 [`D1.peek`](#peek-a-database) is refused the same way
 (`bynk.test.remote_unsupported_peek`), and skipped, naming why, under
 `--skip-unsupported`: a deployment has no in-process database, and reaching a
-deployed one would make a test run touch real data. See
+deployed one would make a test run touch real data. A case that seeds one with
+[`D1.seed`](#seed-a-database) is refused and skipped the same way
+(`bynk.test.remote_unsupported_seed`), since seeding would write it. See
 [Running against a deployment](/reference/tooling/bynk-cli/#running-against-a-deployment).
 
 ### The run's identity — `run.id` {#run-id}
@@ -2132,8 +2134,53 @@ case "placing an order stores it" {
   (`bynk.test.remote_unsupported_peek`), or skipped under `--skip-unsupported`.
 - **A guide.** [Check what a request stored](/book/guides/testing/check-what-the-app-stored/)
   walks through an example.
-- **Seeding is not part of it.** Starting a case from a known row is tracked in
-  [#3563](https://github.com/bynk-lang/bynk/issues/3563).
+- **Seeding is `D1.seed`.** To start a case from known rows, see
+  [Seeding a participant's database](#seed-a-database).
+
+## Seeding a participant's database {#seed-a-database}
+
+`D1.seed` is the write counterpart of `D1.peek`: it gives a `system` case a
+**write handle** on one participant's test D1 database, to start the case from
+known rows instead of placing them through the app's own routes:
+
+```bynk,fragment
+case "an existing order blocks a second one" {
+  let seed = D1.seed(shop.orders.Orders)
+  let s <- seed.run("INSERT INTO orders (id, owner, qty) VALUES (?1, ?2, ?3)", [Text("o1"), Text("bob"), Integer(5)])
+  expect s is Ok(_)
+
+  let r <- api.POST("/orders/:id", "o1") by Visitor
+  expect r is BadRequest("no")
+}
+```
+
+- **It names a participant and its D1 capability**, as
+  `D1.seed(<participant>.<Capability>)`, in the same cases `D1.peek` resolves in
+  (`bynk.test.seed_outside_case` elsewhere), on a capability derived from `D1`
+  (`bynk.test.seed_not_a_database`) that the participant declares
+  (`bynk.test.seed_unknown_capability`). It is bound by `let`
+  (`bynk.test.seed_not_bound`).
+- **It offers the writes**: `run` and `batch`, with the capability's own
+  signatures. A read on it (`all`, `first`, `select`, `firstAs`) is
+  `bynk.test.seed_read`: read what the app stored with `D1.peek`.
+- **Its SQL is checked against the migrations.** A statement is a literal, prepared
+  against that participant's migrations as the app's own statements are, so a seed
+  that names a column the migrations lack is an error at `bynk check`
+  (`bynk.d1.sql_invalid`). It writes data (`INSERT`, `UPDATE`, `DELETE`); a
+  statement that changes the schema (`CREATE`, `ALTER`, `DROP`, a `PRAGMA`) is
+  `bynk.test.seed_schema_change`, so a seeded database can't drift from the
+  migrations. The database's own constraints and foreign keys still apply.
+- **It writes the database the app uses.** It is the same in-memory database the
+  participant's own D1 calls and `D1.peek` run against in this case, so a seed
+  runs in case order: seed before driving the app to start from known rows.
+- **Each case starts from an empty database.** A seed is per case: what one case
+  seeds is gone in the next, and nothing is shared between cases or suites.
+- **A seed is the case's claim.** It can write a row the app's own code never
+  would, so it is the arrangement the case chooses, not something the app produced.
+  Prefer driving the app where that is cheap, and seed what the app cannot reach.
+- **It is local.** Under `bynk test --against`, a case that uses it is refused
+  (`bynk.test.remote_unsupported_seed`), or skipped under `--skip-unsupported`:
+  seeding a deployed database would write real data.
 
 ## `Val[T]` — value fabrication {#val}
 

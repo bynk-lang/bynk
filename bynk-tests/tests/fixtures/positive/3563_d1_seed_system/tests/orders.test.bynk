@@ -1,0 +1,40 @@
+suite shop.orders as system {
+  case "a seeded row is there before the app runs" {
+    let seed = D1.seed(shop.orders.Orders)
+    let s <- seed.run("INSERT INTO orders (id, owner, qty) VALUES (?1, ?2, ?3)", [Text("o1"), Text("bob"), Integer(5)])
+    expect s is Ok(_)
+
+    let db = D1.peek(shop.orders.Orders)
+    let rows <- db.select[Order]("FROM orders WHERE owner = ?1", [Text("bob")])
+    expect rows is Ok([Order { id: "o1", owner: "bob", qty: 5, .. }])
+  }
+
+  case "the app sees what was seeded" {
+    let seed = D1.seed(shop.orders.Orders)
+    let s <- seed.run("INSERT INTO orders (id, owner, qty) VALUES (?1, ?2, ?3)", [Text("o1"), Text("bob"), Integer(5)])
+    expect s is Ok(_)
+
+    // The route inserts the same primary key, so the seeded row makes it refuse.
+    let r <- api.POST("/orders/:id", "o1") by Visitor
+    expect r is BadRequest("no")
+  }
+
+  case "a batch seeds several rows" {
+    let seed = D1.seed(shop.orders.Orders)
+    let b <- seed.batch([
+      SqlStatement { sql: "INSERT INTO orders (id, owner, qty) VALUES (?1, ?2, ?3)", params: [Text("a"), Text("bob"), Integer(1)] },
+      SqlStatement { sql: "INSERT INTO orders (id, owner, qty) VALUES (?1, ?2, ?3)", params: [Text("b"), Text("bob"), Integer(2)] },
+    ])
+    expect b is Ok(_)
+
+    let db = D1.peek(shop.orders.Orders)
+    let rows <- db.select[Order]("FROM orders WHERE owner = ?1 ORDER BY id", [Text("bob")])
+    expect rows is Ok([Order { id: "a", owner: "bob", qty: 1, .. }, Order { id: "b", owner: "bob", qty: 2, .. }])
+  }
+
+  case "a seed does not leak into the next case" {
+    let db = D1.peek(shop.orders.Orders)
+    let rows <- db.select[Order]("FROM orders WHERE owner = ?1", [Text("bob")])
+    expect rows is Ok([])
+  }
+}

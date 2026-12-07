@@ -2027,6 +2027,24 @@
   "bynk.test.principal_required": [
     "/reference/testing/#call-site-by"
   ],
+  "bynk.test.seed_not_a_database": [
+    "/reference/testing/#seed-a-database"
+  ],
+  "bynk.test.seed_not_bound": [
+    "/reference/testing/#seed-a-database"
+  ],
+  "bynk.test.seed_outside_case": [
+    "/reference/testing/#seed-a-database"
+  ],
+  "bynk.test.seed_read": [
+    "/reference/testing/#seed-a-database"
+  ],
+  "bynk.test.seed_schema_change": [
+    "/reference/testing/#seed-a-database"
+  ],
+  "bynk.test.seed_unknown_capability": [
+    "/reference/testing/#seed-a-database"
+  ],
   "bynk.test.service_bad_address": [
     "/reference/testing/#suite-blocks"
   ],

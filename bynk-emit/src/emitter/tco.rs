@@ -288,6 +288,7 @@ fn self_call_args<'e>(
         | Callee::VectorValueRead { .. }
         | Callee::D1Sql(_)
         | Callee::D1Peek { .. }
+        | Callee::D1Seed { .. }
         | Callee::D1Decode(_)
         | Callee::CrossCap { .. }
         | Callee::Cross { .. }

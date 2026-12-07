@@ -3074,6 +3074,9 @@ pub fn signed_cookie_members(a: &bynk_syntax::ast::ActorDecl) -> Vec<(&'static s
 /// `system` case that is no operation of the capability.
 pub(crate) const D1_PEEK_SIGNATURE: &str = "peek(<participant>.<Capability>) -> D1Peek - a read-only handle on a participant's test database";
 
+/// #3563: the signature of `D1.seed`, the write counterpart of `D1.peek`.
+pub(crate) const D1_SEED_SIGNATURE: &str = "seed(<participant>.<Capability>) -> D1Seed - a write handle on a participant's test database, to start a case from known rows";
+
 fn member_candidates(
     receiver: &str,
     doc_text: &str,
@@ -3085,6 +3088,13 @@ fn member_candidates(
             "peek",
             CompletionKind::Member,
             Some(D1_PEEK_SIGNATURE.to_string()),
+        ));
+    }
+    if receiver == "D1" && !out.iter().any(|c| c.label == "seed") {
+        out.push(Completion::item(
+            "seed",
+            CompletionKind::Member,
+            Some(D1_SEED_SIGNATURE.to_string()),
         ));
     }
     out
@@ -5499,6 +5509,15 @@ mod tests {
         let items = complete("    let db = D1.", doc, None);
         let peek = find(&items, "peek", CompletionKind::Member).expect("`peek` offered");
         assert_eq!(peek.detail.as_deref(), Some(D1_PEEK_SIGNATURE));
+    }
+
+    /// #3563: `D1.` offers `seed` beside `peek`, the case-only write handle.
+    #[test]
+    fn the_d1_name_offers_seed() {
+        let doc = "suite a.b as system {\n  case \"c\" {\n    let db = D1.\n  }\n}\n";
+        let items = complete("    let db = D1.", doc, None);
+        let seed = find(&items, "seed", CompletionKind::Member).expect("`seed` offered");
+        assert_eq!(seed.detail.as_deref(), Some(D1_SEED_SIGNATURE));
     }
 
     /// Hyperdrive H3 (#3320): a derived `Postgres` offers the typed reads and

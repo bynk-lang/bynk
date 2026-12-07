@@ -260,6 +260,10 @@ pub fn resolve_label(
         if callee == "D1.peek" {
             return Some(crate::completion::D1_PEEK_SIGNATURE.to_string());
         }
+        // #3563: and `D1.seed(…)`, its write counterpart.
+        if callee == "D1.seed" {
+            return Some(crate::completion::D1_SEED_SIGNATURE.to_string());
+        }
         // Built-in type statics — already display-ready signature strings.
         if let Some((_, statics)) = BUILTIN_STATICS.iter().find(|(n, _)| *n == recv)
             && let Some((_, sig)) = statics.iter().find(|(n, _)| *n == member)
@@ -810,6 +814,11 @@ mod tests {
         assert!(
             resolve_label("D1.peek", DOC, None)
                 .is_some_and(|l| l.starts_with("peek(<participant>"))
+        );
+        // #3563: and `D1.seed`, its write counterpart.
+        assert!(
+            resolve_label("D1.seed", DOC, None)
+                .is_some_and(|l| l.starts_with("seed(<participant>"))
         );
         assert!(resolve_label("Orders.all", DOC, None).is_some());
     }

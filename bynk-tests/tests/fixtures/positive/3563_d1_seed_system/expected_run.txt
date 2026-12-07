@@ -1,0 +1,2 @@
+# #3563: a `system` case seeds, through `D1.seed`, the database the app and `D1.peek` use; each case starts empty.
+passed=4 failed=0

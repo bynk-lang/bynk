@@ -91,8 +91,10 @@ from the prepared statement; and the test database refuses a write again at
 run time. A peek that could write would let a case put the database in a state
 the app's own invariants never saw, so to get state in, drive the app.
 
-Starting a case from a known row without driving the app is tracked in
-[#3563](https://github.com/bynk-lang/bynk/issues/3563).
+To start a case from a known row without driving the app, seed it with `D1.seed`:
+see [Seeding a participant's database](/reference/testing/#seed-a-database). A seed
+is the case's claim about the database, not something the app produced, so prefer
+driving the app where that is cheap, and seed what the app cannot reach.
 
 ## 5. Where it runs
 

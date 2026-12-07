@@ -1,0 +1,7 @@
+# exact
+bynk.test.seed_read `all` reads, and a `D1.seed` handle only writes
+bynk.test.seed_schema_change the SQL of `D1.seed` writes data, but this statement of `db.run` changes the schema
+bynk.test.seed_schema_change the SQL of `D1.seed` writes data, but this statement of `db.batch` changes the schema
+bynk.test.seed_not_a_database `D1.seed` writes a D1 database, but `shop.orders.Sessions` is not a D1 binding
+bynk.test.seed_unknown_capability `shop.orders` declares no capability `Missing`
+bynk.d1.sql_invalid the SQL of `D1.seed(shop.orders.Orders).run` doesn't prepare: table orders has no column named nope
