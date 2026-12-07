@@ -2059,9 +2059,9 @@ pub(crate) fn check_lambda(
 
 /// v0.20a: the syntactic pre-scan deciding a lambda's effectfulness in an
 /// unconstrained position, run after the lambda's params are in scope and
-/// before typing. True on: an `<-` bind; a capability static-call; a call on
-/// a scope binding or named function whose type/signature returns `Effect`;
-/// `Effect.pure`. Does **not** descend into nested lambdas — an inner
+/// before typing. True on: an `<-` bind; a capability static-call; a cross-context service call
+/// (#5061); a call on a scope binding or named function whose type/signature returns `Effect`;
+/// `Effect.pure`; the effect terminals (`forEach`, `traverse` and the rest of the family). Does **not** descend into nested lambdas — an inner
 /// lambda's effects are its own.
 fn body_performs_effects(e: &Expr, ctx: &Ctx) -> bool {
     fn block_performs(b: &Block, ctx: &Ctx) -> bool {
@@ -2113,18 +2113,25 @@ fn body_performs_effects(e: &Expr, ctx: &Ctx) -> bool {
             {
                 return true;
             }
+            // #5061: a cross-context service call (`polls.cast(…)`) yields an `Effect`, like a
+            // capability call (spec §5.5 treats the two alike).
+            if super::calls::cross_context_prefix(receiver, ctx).is_some() {
+                return true;
+            }
             // v0.20b: the effectful kernel fold returns `Effect[Acc]`.
             // Detected by name (the pre-scan is syntactic); a false positive
             // only *permits* effect syntax — a pure body still types pure.
             // v0.146 (ADR 0170): `forEach` (List/Query) is likewise an effect
             // terminal returning `Effect[()]`; v0.147 (ADR 0171): so is the
             // parallel `parTraverse`; v0.148 (ADR 0172): so are the collect-all
-            // `traverseAll`/`parTraverseAll`.
+            // `traverseAll`/`parTraverseAll`; #5061: so is the plain sequential `traverse`, which
+            // a lambda body can be (`xs.traverse((i) => ys.traverse(…))`).
             if matches!(
                 method.name.as_str(),
                 FOLD_EFF
                     | FOR_EACH
                     | PAR_FOR_EACH
+                    | TRAVERSE
                     | PAR_TRAVERSE
                     | TRAVERSE_ALL
                     | PAR_TRAVERSE_ALL
