@@ -84,7 +84,7 @@ jobs:
       # No Rust toolchain or tsc here any more: the test run moved to the
       # cross-OS `test` job below, and what is left reads manifests (`node -p`)
       # and walks history, so this leg stays cheap.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: "24"
       - name: Check tag/version match
@@ -221,7 +221,7 @@ jobs:
           tool: nextest
       # #1671: Node 22 (the floor, NODE_MAJOR_FLOOR) so tsc_verify's strip-types
       # checks run here; under BYNK_REQUIRE_TSC they fail rather than skip.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: "24"
       # Range-pinned to major 7 (TYPESCRIPT_MAJOR_TESTED, #3420), as in the test jobs above — see #828.
@@ -370,7 +370,7 @@ jobs:
           key: ${{ matrix.target }}
       # #2463: `bynk book` embeds the Book (site/public/llms-full.txt, via
       # bynk/build.rs); the generator needs only Node's standard library.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: "24"
       # The diagnostic index is assembled from the per-code files, not committed
@@ -479,7 +479,7 @@ jobs:
       # wasm-opt (binaryen) shrinks the module (-Oz, the size budget);
       # build-wasm.sh applies it only when present.
       - uses: ./.github/actions/binaryen
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: "24"
       # The CLI binary, and the wasi-sdk + binaryen its `build --wasm` uses,
@@ -645,7 +645,7 @@ jobs:
       # attestation token, still builds and runs nothing from the crates or npm
       # (#727, the comment on `release-notes`). The notes cross into the shell only
       # on stdin and through files, never interpolated into it.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: "24"
       - name: Release notes
@@ -815,7 +815,7 @@ jobs:
         working-directory: tree-sitter-bynk
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           # npm@latest (>=12) requires Node >=22.22.2; Node 20 is too old for it.
           node-version: "24"
