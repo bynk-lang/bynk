@@ -287,7 +287,7 @@ Decision A ruled: split each Worker separately, in the dependency order `deploy`
    as `deploy` sets it. The version id is read from the output file. **Record
    `{ stable, candidate, percentage = 0 }` before the next step** and flush the ledger, so an
    interrupted run knows the candidate exists.
-4. **Route.** `wrangler versions deploy <stable>@<100-p>% <candidate>@<p>% --name <script> -y`.
+4. **Route.** `wrangler versions deploy <stable>@<100-p>% <candidate>@<p>% --name <script> --message "bynk split" -y`.
 5. **Confirm and record.** Read the deployments again; the newest must be exactly those two
    versions at those percentages, else `bynk.split.unconfirmed` and the record stays as written in
    step 3. Then record `percentage = p` and the candidate's `contracts` and `expects`.
@@ -393,7 +393,7 @@ and `provides`, from the ledger for a recorded split and from the version's fact
 | `bynk.split.agent_surface_unknown` | the stable or the candidate records no surface hash for a class it declares (a stable deployed before slice 2b) | none: one ordinary deploy records it, then split |
 | `bynk.split.classes_changed` | the class set differs (a lifecycle change, which `versions upload` cannot carry, §2.3; **not probed**, so refused on the docs) | none: ordinary deploy, alone |
 | `bynk.split.migrations_pending` | the candidate has D1 migrations not yet applied to a database the stable also uses | `--accept-schema-ahead <BINDING>` (§6.4) |
-| `bynk.split.resource_changed` | the candidate's pushed id for a binding (KV, D1, rate-limit namespace, Hyperdrive) differs from the stable's, or the plan would create one | none |
+| `bynk.split.resource_changed` | the candidate's pushed id for a binding (KV, D1, rate-limit namespace; a Hyperdrive id would join this list only once §6.1 stops refusing Hyperdrive bindings) differs from the stable's, or the plan would create one | none |
 | `bynk.split.secrets` | the run would set, rotate or delete a secret on a Worker that has, or is about to have, a split (D9); Cloudflare refuses a plain `secret put` then anyway (**measured, P7**), and Bynk says why before calling it | none |
 | `bynk.split.membership_changed` | a group's candidate has other members than the stable (a context moved in or out) | none: ordinary deploy |
 | `bynk.split.move_open` | an agent move touches the Worker, or `--percentage` is combined with a move flag | none |
@@ -444,7 +444,8 @@ that already has a candidate.
 (compared by `build`, #5049) runs step 4 and 5 only: no upload, no migrations, no provisioning. It
 re-runs the §6 checks, because live peers may have changed since. Raising and lowering are the same
 operation. Cloudflare keeps objects already assigned to the candidate on it when `p` rises (§2.3
-item 2); nothing in Bynk depends on that, since v1 refuses agents.
+item 2); lowering `p` reassigns some of them to the stable, which is safe only because D1 requires
+the agent's class set, schema, layout and surface to be unchanged (§6.1, §6.3).
 
 ### 7.3 Reconciliation
 
@@ -483,7 +484,8 @@ Semantics, exactly: make the **candidate** the Worker's only version at 100%.
    own; re-run `bynk.split.migrations_pending` against the account (a migration applied by a
    *different* Worker's deploy since is fine, an unapplied one is not); refuse on a changed
    `resource_changed`/`secrets`.
-4. `wrangler versions deploy <candidate>@100% -y --name <script>`. **Not** `wrangler deploy`: a
+4. `wrangler versions deploy <candidate>@100% -y --name <script> --message "bynk split promote"`
+   (recorded as the deployment's `workers/message`, P8, which §8.2 reads). **Not** `wrangler deploy`: a
    deploy would rebuild, re-apply routes and rewrite the version.
 5. Read the deployments: the newest is the candidate at 100%, else `bynk.split.unconfirmed`.
 6. Ledger: the candidate's `contracts`, `expects`, `build` and `trace_sample` replace the Worker's `WorkerRecord`
@@ -766,11 +768,11 @@ does not send it, and the reverse) and changes the route's body marker.
 | L9 | edit to `v3`, `--percentage 10 --yes`, then `bynk revert --env split --yes` | exit 0; each Worker back to the version before the split at 100%; the ledger has no `splits`; 200 requests all `v2` |
 | L10 | edit to `v3`, `--percentage 10 --yes`, kill `bynk` during the second Worker's `versions deploy` | non-zero exit on the next run's read; re-run the same command: completes, no second upload for the first Worker |
 | L11 | with `v3` at 10%, add a queue consumer to `shop.orders`, `--percentage 10 --dry-run --format json` | `bynk.split.unsupported_surface` naming the consumer. Remove it |
-| L12 | add an agent (`Counter`, one handler) to `shop.orders` in an ordinary deploy first (this records its surface), then edit only a handler **body**, `--percentage 10 --yes` | exit 0; `splits` has the Worker; 50 object names each keep one marker over three rounds |
-| L13 | change that agent's handler **signature** (or add a state field), `--percentage 10 --dry-run --format json` | refused, `bynk.split.agent_surface_changed` (and `agent_schema` for a state field with a version advance); nothing uploaded. Revert the edit |
-| L14 | add a cron to `shop.orders` in an ordinary deploy, then change only the route body, `--percentage 10 --dry-run --format json` | exit 0 with a `bynk.split.cron_both_versions` **warning**, not a refusal; changing the cron's schedule instead is refused `bynk.split.unsupported_surface` (changed trigger set) |
-| L15 | with an open split, `bynk deploy --env split --secret X --yes` | refused by Bynk before wrangler is called, `bynk.split.secrets` |
-| L16 | clean up | `wrangler queues consumer remove` for any queue consumer first, then `wrangler delete` each `splitprobe-*` Worker, then the queue (the coordinator, by hand); `bynk.deploy.lock` for `--env split` removed |
+| L12 | `bynk revert --env split --yes` to close L10's split (a plain deploy is refused while one is open, D5). Then add an agent (`Counter`, one handler) to `shop.orders` and run an ordinary `bynk deploy --env split --yes` (this records its surface). Then edit only a handler **body** and run `--percentage 10 --yes` | exit 0; `splits` has the Worker; 50 object names each keep one marker over three rounds |
+| L13 | with L12's split open, change that agent's handler **signature** (or add a state field), `--percentage 10 --dry-run --format json` | refused, `bynk.split.agent_surface_changed` (and `agent_schema` for a state field with a version advance); nothing uploaded. Revert the edit |
+| L14 | `bynk deploy --env split --promote --yes` to close L12's split. Then add a cron to `shop.orders` in an ordinary deploy, change only the route body, and run `--percentage 10 --yes` | exit 0 with a `bynk.split.cron_both_versions` **warning**, not a refusal; the split is open. (A dry run that changes the cron's schedule instead is refused `bynk.split.unsupported_surface`, changed trigger set) |
+| L15 | with L14's split open, `bynk deploy --env split --secret X --yes` | refused by Bynk before wrangler is called, `bynk.split.secrets` |
+| L16 | clean up | `bynk revert --env split --yes` to close L14's split, then `wrangler queues consumer remove` for any queue consumer first, then `wrangler delete` each `splitprobe-*` Worker, then the queue (the coordinator, by hand); `bynk.deploy.lock` for `--env split` removed |
 
 L3's assertion is deliberately a band: per-request routing is random (§2.1).
 
