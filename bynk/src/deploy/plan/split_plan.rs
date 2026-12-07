@@ -32,6 +32,8 @@ pub(crate) trait SplitReads {
     -> Result<Option<String>, CloudflareError>;
     /// The migration files a D1 database has applied, in order.
     fn applied_migrations(&self, database_id: &str) -> Result<Vec<String>, CloudflareError>;
+    /// The names of the secrets the Worker has set: names only, never values.
+    fn secret_names(&self, script: &str) -> Result<BTreeSet<String>, CloudflareError>;
 }
 
 /// [`SplitReads`] over Cloudflare's REST API.
@@ -63,6 +65,24 @@ impl SplitReads for RestReads {
     fn applied_migrations(&self, database_id: &str) -> Result<Vec<String>, CloudflareError> {
         rest_applied_migrations(&self.0, database_id)
     }
+
+    /// `GET /accounts/{account}/workers/scripts/{script}/secrets`: a list of `{name, type}`.
+    fn secret_names(&self, script: &str) -> Result<BTreeSet<String>, CloudflareError> {
+        let body = self.0.get(&format!("/workers/scripts/{script}/secrets"))?;
+        let entries = body["result"]
+            .as_array()
+            .ok_or_else(|| format!("GET /workers/scripts/{script}/secrets: no `result` list"))?;
+        entries
+            .iter()
+            .map(|e| {
+                e["name"].as_str().map(str::to_string).ok_or_else(|| {
+                    CloudflareError::from(format!(
+                        "GET /workers/scripts/{script}/secrets: an entry has no `name`"
+                    ))
+                })
+            })
+            .collect()
+    }
 }
 
 /// What the plan of a start reads from the run.
@@ -78,6 +98,10 @@ pub(super) struct Cx<'a> {
     pub(super) percentage: u8,
     /// `--accept-schema-ahead`, one per binding.
     pub(super) accepted_schema_ahead: &'a [String],
+    /// What the user supplied to set (`--secret NAME`, `--secrets-file`, `--force`); a split sets
+    /// none of it, so any is refused as `bynk.split.secrets`. (The flags conflict with
+    /// `--percentage` at parse time; this is the check behind them.)
+    pub(super) supplied_secrets: &'a [String],
 }
 
 /// What the plan of a start adds to the plan.
@@ -107,7 +131,7 @@ pub(super) fn plan_start(cx: &Cx<'_>, reads: Result<&dyn SplitReads, &Cloudflare
             Ok(reads) => Some(read_account(
                 reads,
                 &name,
-                &candidate,
+                (&candidate, declared),
                 ledger.map(|l| l.stable.as_str()),
             )),
             Err(_) => None,
@@ -141,12 +165,27 @@ pub(super) fn plan_start(cx: &Cx<'_>, reads: Result<&dyn SplitReads, &Cloudflare
             continue;
         }
         let would_create = would_create(declared, &candidate);
+        // Never derived from declared names alone: a declared or mint-if-missing secret the
+        // Worker already has is not set again, so only an absent one is a change; a list that
+        // cannot be read is refused.
+        let mut secret_changes: Vec<String> = cx.supplied_secrets.to_vec();
+        let mut secrets_unreadable = false;
+        let wanted = wanted_secrets(declared);
+        if let (Some(read), false) = (&read, wanted.is_empty()) {
+            match &read.secrets {
+                Some(Ok(held)) => {
+                    secret_changes.extend(wanted.difference(held).cloned());
+                }
+                _ => secrets_unreadable = true,
+            }
+        }
         let run = Run {
             worker: &name,
             credentials: reads.is_ok(),
             // `deploy` has already refused a wrangler below `WRANGLER_MIN` in its preflight.
             wrangler_ok: true,
-            secret_changes: &[],
+            secret_changes: &secret_changes,
+            secrets_unreadable,
             would_create: &would_create,
             agent_move_open: false,
             accepted_schema_ahead: &accepted,
@@ -233,6 +272,19 @@ fn candidate_facts(cx: &Cx<'_>, worker: &str, worker_dir: &Path, declared: &Reso
     .attached(cx.project_root, worker)
 }
 
+/// The secrets a run would set if the Worker lacks them: what the compiler proved a handler reads,
+/// and the keys `deploy` mints when unset (an actor's signing key or pepper, a foreign caller's
+/// secret). The queue edge keys are left out: a Worker with a queue is refused outright.
+fn wanted_secrets(declared: &Resources) -> BTreeSet<String> {
+    declared
+        .declared_secrets
+        .iter()
+        .cloned()
+        .chain(declared.session_keys.iter().map(|k| k.binding.clone()))
+        .chain(declared.foreign_callers.iter().map(|c| c.binding.clone()))
+        .collect()
+}
+
 /// The bindings whose resource the run would create: declared, with no id the ledger records.
 fn would_create(declared: &Resources, candidate: &Facts) -> Vec<String> {
     let mut bindings: Vec<String> = Vec::new();
@@ -253,12 +305,14 @@ struct Read {
     stable_version: Option<String>,
     stable_facts: Option<Facts>,
     applied: BTreeMap<String, Vec<String>>,
+    /// The Worker's secret names; `None` when the list was not read (nothing to check).
+    secrets: Option<Result<BTreeSet<String>, String>>,
 }
 
 fn read_account(
     reads: &dyn SplitReads,
     script: &str,
-    candidate: &Facts,
+    (candidate, declared): (&Facts, &Resources),
     ledger_stable: Option<&str>,
 ) -> Read {
     let newest = reads
@@ -288,11 +342,17 @@ fn read_account(
             applied.insert(binding.clone(), done);
         }
     }
+    let secrets = (!wanted_secrets(declared).is_empty()).then(|| {
+        reads
+            .secret_names(script)
+            .map_err(|e| format!("could not list `{script}`'s secrets ({e})"))
+    });
     Read {
         newest,
         stable_version,
         stable_facts,
         applied,
+        secrets,
     }
 }
 
@@ -307,6 +367,9 @@ mod tests {
         deployments: BTreeMap<String, Result<Vec<Deployment>, String>>,
         facts: BTreeMap<(String, String), String>,
         applied: BTreeMap<String, Vec<String>>,
+        /// Each Worker's secret names, or why they cannot be listed; a Worker not named here has
+        /// none.
+        secrets: BTreeMap<String, Result<BTreeSet<String>, String>>,
         asked: RefCell<Vec<String>>,
     }
 
@@ -336,6 +399,14 @@ mod tests {
                 .get(database_id)
                 .cloned()
                 .ok_or_else(|| "no such database".into())
+        }
+
+        fn secret_names(&self, script: &str) -> Result<BTreeSet<String>, CloudflareError> {
+            match self.secrets.get(script) {
+                Some(Ok(names)) => Ok(names.clone()),
+                Some(Err(e)) => Err(e.as_str().into()),
+                None => Ok(BTreeSet::new()),
+            }
         }
     }
 
@@ -384,6 +455,7 @@ mod tests {
                     lock: &self.lock,
                     percentage: 10,
                     accepted_schema_ahead: &[],
+                    supplied_secrets: &[],
                 },
                 reads,
             )
@@ -401,6 +473,7 @@ mod tests {
                 lock: &self.lock,
                 percentage: 10,
                 accepted_schema_ahead: &[],
+                supplied_secrets: &[],
             };
             let facts = candidate_facts(
                 &cx,
@@ -551,5 +624,84 @@ mod tests {
         fake.applied
             .insert("db-1".into(), vec!["0001.sql".into(), "0002.sql".into()]);
         assert!(p.plan(Ok(&fake)).refusals.is_empty());
+    }
+
+    /// §6.5 / D9, failing closed: a declared or mint-if-missing secret the Worker lacks is a secret
+    /// the run would set; one it has is not, so a Worker whose secrets are all present stays
+    /// splittable; a list that cannot be read is refused. Never derived from declared names alone.
+    #[test]
+    fn a_missing_secret_is_a_change_a_held_one_is_not_and_an_unreadable_list_is_refused() {
+        let mut p = project("secrets", &["shop-orders"]);
+        {
+            let declared = p.resources.get_mut("shop-orders").unwrap();
+            declared.declared_secrets = vec!["STRIPE_KEY".into()];
+            declared.session_keys = vec![crate::deploy::config::SessionKey {
+                actor: "User".into(),
+                binding: "SESSION_KEY".into(),
+                kind: crate::deploy::config::SessionKeyKind::Cookie,
+                previous: None,
+            }];
+        }
+        let mut fake = live(&p, &["shop-orders"]);
+        // Present: both held, so nothing would be set.
+        fake.secrets.insert(
+            "shop-orders".into(),
+            Ok(BTreeSet::from([
+                "STRIPE_KEY".into(),
+                "SESSION_KEY".into(),
+                "OTHER".into(),
+            ])),
+        );
+        let held = p.plan(Ok(&fake));
+        assert!(held.refusals.is_empty(), "{:?}", held.refusals);
+        assert_eq!(held.splits.len(), 1);
+        // Absent: the minted key is missing, so the run would set it; named in the fact.
+        fake.secrets.insert(
+            "shop-orders".into(),
+            Ok(BTreeSet::from(["STRIPE_KEY".into()])),
+        );
+        let absent = p.plan(Ok(&fake));
+        assert_eq!(codes(&absent), ["bynk.split.secrets"]);
+        assert_eq!(
+            absent.refusals[0].subject["secrets"],
+            serde_json::json!(["SESSION_KEY"])
+        );
+        assert_eq!(absent.refusals[0].subject["unreadable"], false);
+        // Unreadable: refused, with the fact saying it could not be checked.
+        fake.secrets
+            .insert("shop-orders".into(), Err("403 from Cloudflare".into()));
+        let unreadable = p.plan(Ok(&fake));
+        assert_eq!(codes(&unreadable), ["bynk.split.secrets"]);
+        assert_eq!(unreadable.refusals[0].subject["unreadable"], true);
+        // Nothing declared, nothing to check: the list is not even read.
+        let none = project("nosecrets", &["shop-orders"]);
+        let mut quiet = live(&none, &["shop-orders"]);
+        quiet
+            .secrets
+            .insert("shop-orders".into(), Err("never asked".into()));
+        assert!(none.plan(Ok(&quiet)).refusals.is_empty());
+    }
+
+    /// A secret the user supplied is refused whatever the account holds.
+    #[test]
+    fn a_supplied_secret_is_refused() {
+        let p = project("supplied", &["shop-orders"]);
+        let fake = live(&p, &["shop-orders"]);
+        let workers_dir = p.root.join("workers");
+        let report = plan_start(
+            &Cx {
+                environment: "default",
+                project_root: &p.root,
+                workers_dir: &workers_dir,
+                order: &p.order,
+                resources: &p.resources,
+                lock: &p.lock,
+                percentage: 10,
+                accepted_schema_ahead: &[],
+                supplied_secrets: &["--secret STRIPE_KEY".to_string()],
+            },
+            Ok(&fake),
+        );
+        assert_eq!(codes(&report), ["bynk.split.secrets"]);
     }
 }

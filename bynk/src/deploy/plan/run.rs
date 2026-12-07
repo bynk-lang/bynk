@@ -709,6 +709,7 @@ fn with_gradual_deployment<'a>(
             lock,
             percentage,
             accepted_schema_ahead: &opts.accept_schema_ahead,
+            supplied_secrets: &supplied_secrets(opts),
         },
         reads.as_ref().map(|r| r as &dyn split_plan::SplitReads),
     );
@@ -720,6 +721,23 @@ fn with_gradual_deployment<'a>(
             "a gradual deployment is planned but not applied yet: run with `--dry-run` to see the plan",
         ))
     }
+}
+
+/// What the user asked this run to set: a split sets none of it (clap refuses the flags together
+/// with `--percentage`; this is the check behind them).
+fn supplied_secrets(opts: &DeployOptions) -> Vec<String> {
+    let mut supplied: Vec<String> = opts
+        .secrets
+        .iter()
+        .map(|n| format!("--secret {n}"))
+        .collect();
+    if opts.secrets_file.is_some() {
+        supplied.push("--secrets-file".to_string());
+    }
+    if opts.force {
+        supplied.push("--force".to_string());
+    }
+    supplied
 }
 
 /// #5130: a plan of a gradual deployment that carries a refusal stops the run (`--dry-run`

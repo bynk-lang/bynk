@@ -37,6 +37,7 @@ fn facts() -> Facts {
 
 struct Case {
     secrets: Vec<String>,
+    secrets_unreadable: bool,
     create: Vec<String>,
     accepted: BTreeSet<String>,
     applied: BTreeMap<String, Vec<String>>,
@@ -54,6 +55,7 @@ impl Case {
     fn clean() -> Case {
         Case {
             secrets: vec![],
+            secrets_unreadable: false,
             create: vec![],
             accepted: BTreeSet::new(),
             applied: BTreeMap::from([("DB".into(), vec!["0001.sql".into()])]),
@@ -76,6 +78,7 @@ impl Case {
             credentials: self.credentials,
             wrangler_ok: self.wrangler_ok,
             secret_changes: &self.secrets,
+            secrets_unreadable: self.secrets_unreadable,
             would_create: &self.create,
             agent_move_open: self.move_open,
             accepted_schema_ahead: &self.accepted,
@@ -338,6 +341,25 @@ fn secrets() {
     let mut case = Case::clean();
     case.secrets.push("STRIPE_KEY".into());
     assert_eq!(case.codes(), ["bynk.split.secrets"]);
+    let d = deployment(&[("s", 100)]);
+    let found = case.start(AccountState::Newest(&d)).findings;
+    assert_eq!(
+        found.refusals[0].subject["secrets"],
+        serde_json::json!(["STRIPE_KEY"])
+    );
+    assert_eq!(found.refusals[0].subject["unreadable"], false);
+}
+
+/// Secrets that could not be listed are refused too, with a fact saying so: never a pass.
+#[test]
+fn secrets_that_could_not_be_listed_are_refused() {
+    let mut case = Case::clean();
+    case.secrets_unreadable = true;
+    assert_eq!(case.codes(), ["bynk.split.secrets"]);
+    let d = deployment(&[("s", 100)]);
+    let found = case.start(AccountState::Newest(&d)).findings;
+    assert_eq!(found.refusals[0].subject["unreadable"], true);
+    assert!(found.refusals[0].message.contains("could not be read"));
 }
 
 #[test]

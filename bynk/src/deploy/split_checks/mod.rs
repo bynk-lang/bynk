@@ -98,6 +98,9 @@ pub(crate) struct Run<'a> {
     pub(crate) wrangler_ok: bool,
     /// The secrets the run would set, rotate or delete on this Worker (D9).
     pub(crate) secret_changes: &'a [String],
+    /// The account's secret names could not be read, so whether the run would set one is not
+    /// known: refused, never passed (an unknown is a refusal).
+    pub(crate) secrets_unreadable: bool,
     /// The bindings whose resource the run would create or replace.
     pub(crate) would_create: &'a [String],
     /// An agent move touches this Worker.
