@@ -1,0 +1,8 @@
+suite shop.orders as system {
+  case "seeds" {
+    let db = D1.seed(shop.orders.Orders)
+    let s = SqlStatement { sql: "DELETE FROM orders", params: [] }
+    let b <- db.batch([SqlStatement { sql: "DELETE FROM orders", params: [] }])
+    expect true
+  }
+}

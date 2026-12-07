@@ -621,8 +621,8 @@ fn a_case_that_seeds_is_refused_or_skipped_against_a_target() {
   }
   case "the database is seeded" {
     let db = D1.seed(shop.api.Notes)
-    let r <- db.run("SELECT 1", [])
-    expect r is Ok(_)
+    let r <- db.run("INSERT INTO notes (id) VALUES (?1)", [Text("a")])
+    expect true
   }
 }
 "#;

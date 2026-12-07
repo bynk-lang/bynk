@@ -2170,10 +2170,15 @@ case "an existing order blocks a second one" {
 - **Its SQL is checked against the migrations.** A statement is a literal, prepared
   against that participant's migrations as the app's own statements are, so a seed
   that names a column the migrations lack is an error at `bynk check`
-  (`bynk.d1.sql_invalid`). It writes data (`INSERT`, `UPDATE`, `DELETE`); a
-  statement that changes the schema (`CREATE`, `ALTER`, `DROP`, a `PRAGMA`) is
-  `bynk.test.seed_schema_change`, so a seeded database can't drift from the
-  migrations. The database's own constraints and foreign keys still apply.
+  (`bynk.d1.sql_invalid`). A statement is one `INSERT`, `UPDATE`, `DELETE` or
+  `REPLACE`: anything else (a schema change, a `SELECT`, `BEGIN`, a `PRAGMA`, a
+  `WITH … INSERT`, or a second statement after a `;`) is
+  `bynk.test.seed_not_a_row_write`, so a seeded database can't drift from the
+  migrations and nothing rides behind a data statement. That holds under
+  `[check] d1_sql = false` too. A `batch` is a list literal of `SqlStatement`
+  records written inline, so every statement is seen
+  (`bynk.test.seed_batch_not_inline`). The database's own constraints and foreign
+  keys still apply.
 - **It writes the database the app uses.** It is the same in-memory database the
   participant's own D1 calls and `D1.peek` run against in this case, so a seed
   runs in case order: seed before driving the app to start from known rows.

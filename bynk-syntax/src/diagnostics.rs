@@ -6459,6 +6459,23 @@ npm install --save-dev wrangler@latest",
                   let r <- api.GET(\"/me\") by Revoked   // ✓ once the actor keeps sessions",
     },
     Explain {
+        code: "bynk.test.seed_batch_not_inline",
+        blurb: "The `batch` of a `D1.seed` handle is a list literal of \
+                `SqlStatement` records written inline, so every statement that \
+                reaches the test database is seen at check time. A statement held \
+                in a `let`, or a list built elsewhere, would reach it unchecked.",
+        example: "// tests/orders.test.bynk\n\
+                  suite shop.orders as system {\n\
+                  \x20\x20case \"seeds\" {\n\
+                  \x20\x20\x20\x20let db = D1.seed(shop.orders.Orders)\n\
+                  \x20\x20\x20\x20let s = SqlStatement { sql: \"DELETE FROM orders\", params: [] }\n\
+                  \x20\x20\x20\x20let a <- db.batch([s])   // ✗ the statement is not written inline\n\
+                  \x20\x20\x20\x20let b <- db.batch([SqlStatement { sql: \"DELETE FROM orders\", params: [] }])   // ✓\n\
+                  \x20\x20\x20\x20expect true\n\
+                  \x20\x20}\n\
+                  }",
+    },
+    Explain {
         code: "bynk.test.seed_not_a_database",
         blurb: "`D1.seed` writes a D1 database, so it names a capability derived \
                 from `D1` (`capability Orders = D1`). A capability on another \
@@ -6472,6 +6489,28 @@ npm install --save-dev wrangler@latest",
                   \x20\x20case \"seeds\" {\n\
                   \x20\x20\x20\x20let db = D1.seed(shop.orders.Sessions)   // ✗ a `Kv`, not a `D1`\n\
                   \x20\x20\x20\x20let ok = D1.seed(shop.orders.Orders)     // ✓\n\
+                  \x20\x20\x20\x20expect true\n\
+                  \x20\x20}\n\
+                  }",
+    },
+    Explain {
+        code: "bynk.test.seed_not_a_row_write",
+        blurb: "A `D1.seed` statement is one `INSERT`, `UPDATE`, `DELETE` or \
+                `REPLACE`: it adds, changes or removes rows in the schema the \
+                migrations make. A statement that does anything else is refused, \
+                whether it changes the schema (`CREATE`, `ALTER`, `DROP`, \
+                `PRAGMA`), reads (`SELECT`), manages a transaction (`BEGIN`, \
+                `SAVEPOINT`), or is a `WITH … INSERT`; and so is a string that \
+                holds a second statement after a `;`. A seeded database can't \
+                drift from the migrations the app ships, and nothing rides behind \
+                a data statement. Change the schema in a migration, and read with \
+                `D1.peek`.",
+        example: "// tests/orders.test.bynk\n\
+                  suite shop.orders as system {\n\
+                  \x20\x20case \"seeds\" {\n\
+                  \x20\x20\x20\x20let db = D1.seed(shop.orders.Orders)\n\
+                  \x20\x20\x20\x20let a <- db.run(\"DROP TABLE orders\", [])      // ✗ the statement is not a row write\n\
+                  \x20\x20\x20\x20let w <- db.run(\"DELETE FROM orders\", [])     // ✓\n\
                   \x20\x20\x20\x20expect true\n\
                   \x20\x20}\n\
                   }",
@@ -6527,24 +6566,6 @@ npm install --save-dev wrangler@latest",
                   \x20\x20\x20\x20let db = D1.seed(shop.orders.Orders)\n\
                   \x20\x20\x20\x20let a <- db.all(\"SELECT id FROM orders WHERE owner = ?1\", [Text(\"a\")])   // ✗ a seed handle does not read\n\
                   \x20\x20\x20\x20let w <- db.run(\"DELETE FROM orders\", [])      // ✓\n\
-                  \x20\x20\x20\x20expect true\n\
-                  \x20\x20}\n\
-                  }",
-    },
-    Explain {
-        code: "bynk.test.seed_schema_change",
-        blurb: "A `D1.seed` statement writes data (`INSERT`, `UPDATE`, `DELETE`) \
-                into the schema the migrations make; it does not change the \
-                schema. A statement that does (`CREATE`, `ALTER`, `DROP`, a \
-                `PRAGMA`, and the like) is refused, so a seeded database can't \
-                drift from the migrations the app ships. Change the schema in a \
-                migration.",
-        example: "// tests/orders.test.bynk\n\
-                  suite shop.orders as system {\n\
-                  \x20\x20case \"seeds\" {\n\
-                  \x20\x20\x20\x20let db = D1.seed(shop.orders.Orders)\n\
-                  \x20\x20\x20\x20let a <- db.run(\"DROP TABLE orders\", [])      // ✗ the statement changes the schema\n\
-                  \x20\x20\x20\x20let w <- db.run(\"DELETE FROM orders\", [])     // ✓\n\
                   \x20\x20\x20\x20expect true\n\
                   \x20\x20}\n\
                   }",
@@ -12581,8 +12602,18 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         &["case"],
     ),
     dg(
+        "bynk.test.seed_batch_not_inline",
+        "The `batch` of a `D1.seed` handle is not a list literal of inline `SqlStatement` records; every seeded statement must be seen at check time.",
+        &["case"],
+    ),
+    dg(
         "bynk.test.seed_not_a_database",
         "`D1.seed` names a capability that is not derived from `D1`; only a D1 binding has a test database to seed.",
+        &["case"],
+    ),
+    dg(
+        "bynk.test.seed_not_a_row_write",
+        "A `D1.seed` statement is not a single `INSERT`, `UPDATE`, `DELETE` or `REPLACE`: it changes the schema, reads, manages a transaction, or holds a second statement.",
         &["case"],
     ),
     dg(
@@ -12598,11 +12629,6 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     dg(
         "bynk.test.seed_read",
         "A `D1.seed` handle is asked to read (`all`, `first`, `select`, `firstAs`); the handle only writes, and `D1.peek` reads.",
-        &["case"],
-    ),
-    dg(
-        "bynk.test.seed_schema_change",
-        "A `D1.seed` statement changes the schema (`CREATE`, `ALTER`, `DROP`, `PRAGMA`, and the like); a seed writes data into the schema the migrations make.",
         &["case"],
     ),
     dg(

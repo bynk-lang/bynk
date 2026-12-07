@@ -1,0 +1,12 @@
+{
+  "blurb": "The `batch` of a `D1.seed` handle is a list literal of `SqlStatement` records written inline, so every statement that reaches the test database is seen at check time. A statement held in a `let`, or a list built elsewhere, would reach it unchecked.",
+  "category": "Tests",
+  "categoryAnchor": "tests",
+  "code": "bynk.test.seed_batch_not_inline",
+  "constructs": [
+    "case"
+  ],
+  "example": "// tests/orders.test.bynk\nsuite shop.orders as system {\n  case \"seeds\" {\n    let db = D1.seed(shop.orders.Orders)\n    let s = SqlStatement { sql: \"DELETE FROM orders\", params: [] }\n    let a <- db.batch([s])   // ✗ the statement is not written inline\n    let b <- db.batch([SqlStatement { sql: \"DELETE FROM orders\", params: [] }])   // ✓\n    expect true\n  }\n}",
+  "severity": "error",
+  "summary": "The `batch` of a `D1.seed` handle is not a list literal of inline `SqlStatement` records; every seeded statement must be seen at check time."
+}

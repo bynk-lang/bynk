@@ -37,4 +37,20 @@ suite shop.orders as system {
     let rows <- db.select[Order]("FROM orders WHERE owner = ?1", [Text("bob")])
     expect rows is Ok([])
   }
+
+  case "a trailing semicolon, a comment, update, delete and replace are seeds" {
+    let seed = D1.seed(shop.orders.Orders)
+    let a <- seed.run("/* o1 */ INSERT INTO orders (id, owner, qty) VALUES (?1, ?2, ?3); -- done", [Text("o1"), Text("bob"), Integer(1)])
+    expect a is Ok(_)
+    let u <- seed.run("UPDATE orders SET qty = 7 WHERE id = ?1", [Text("o1")])
+    expect u is Ok(_)
+    let r <- seed.run("REPLACE INTO orders (id, owner, qty) VALUES (?1, ?2, ?3)", [Text("o2"), Text("bob"), Integer(2)])
+    expect r is Ok(_)
+    let d <- seed.run("DELETE FROM orders WHERE id = ?1", [Text("o2")])
+    expect d is Ok(_)
+
+    let db = D1.peek(shop.orders.Orders)
+    let rows <- db.select[Order]("FROM orders WHERE owner = ?1", [Text("bob")])
+    expect rows is Ok([Order { id: "o1", owner: "bob", qty: 7, .. }])
+  }
 }

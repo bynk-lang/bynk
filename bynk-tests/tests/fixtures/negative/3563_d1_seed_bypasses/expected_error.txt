@@ -1,0 +1,10 @@
+# exact
+bynk.test.seed_not_a_row_write the SQL of `D1.seed` may only insert, update or delete rows, in one statement; this statement of `db.run` is not one
+bynk.test.seed_not_a_row_write the SQL of `D1.seed` may only insert, update or delete rows, in one statement; this statement of `db.run` is not one
+bynk.test.seed_not_a_row_write the SQL of `D1.seed` may only insert, update or delete rows, in one statement; this statement of `db.run` is not one
+bynk.test.seed_not_a_row_write the SQL of `D1.seed` may only insert, update or delete rows, in one statement; this statement of `db.run` is not one
+bynk.test.seed_not_a_row_write the SQL of `D1.seed` may only insert, update or delete rows, in one statement; this statement of `db.run` is not one
+bynk.test.seed_not_a_row_write the SQL of `D1.seed` may only insert, update or delete rows, in one statement; this statement of `db.run` is not one
+bynk.test.seed_batch_not_inline a `D1.seed` batch is a list literal of `SqlStatement` records written inline, so every statement is seen at check time
+bynk.test.seed_batch_not_inline a `D1.seed` batch is a list literal of `SqlStatement` records written inline, so every statement is seen at check time
+bynk.d1.sql_invalid the SQL of `D1.seed(shop.orders.Orders).run` doesn't prepare: Multiple statements provided

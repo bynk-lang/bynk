@@ -1,0 +1,12 @@
+{
+  "blurb": "A `D1.seed` statement is one `INSERT`, `UPDATE`, `DELETE` or `REPLACE`: it adds, changes or removes rows in the schema the migrations make. A statement that does anything else is refused, whether it changes the schema (`CREATE`, `ALTER`, `DROP`, `PRAGMA`), reads (`SELECT`), manages a transaction (`BEGIN`, `SAVEPOINT`), or is a `WITH … INSERT`; and so is a string that holds a second statement after a `;`. A seeded database can't drift from the migrations the app ships, and nothing rides behind a data statement. Change the schema in a migration, and read with `D1.peek`.",
+  "category": "Tests",
+  "categoryAnchor": "tests",
+  "code": "bynk.test.seed_not_a_row_write",
+  "constructs": [
+    "case"
+  ],
+  "example": "// tests/orders.test.bynk\nsuite shop.orders as system {\n  case \"seeds\" {\n    let db = D1.seed(shop.orders.Orders)\n    let a <- db.run(\"DROP TABLE orders\", [])      // ✗ the statement is not a row write\n    let w <- db.run(\"DELETE FROM orders\", [])     // ✓\n    expect true\n  }\n}",
+  "severity": "error",
+  "summary": "A `D1.seed` statement is not a single `INSERT`, `UPDATE`, `DELETE` or `REPLACE`: it changes the schema, reads, manages a transaction, or holds a second statement."
+}

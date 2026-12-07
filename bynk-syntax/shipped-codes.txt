@@ -935,11 +935,12 @@ bynk.test.remote_unsupported_schedule
 bynk.test.remote_unsupported_seed
 bynk.test.rest_argument
 bynk.test.revoked_needs_sessions_route
+bynk.test.seed_batch_not_inline
 bynk.test.seed_not_a_database
+bynk.test.seed_not_a_row_write
 bynk.test.seed_not_bound
 bynk.test.seed_outside_case
 bynk.test.seed_read
-bynk.test.seed_schema_change
 bynk.test.seed_unknown_capability
 bynk.test.service_bad_address
 bynk.test.service_call_arity

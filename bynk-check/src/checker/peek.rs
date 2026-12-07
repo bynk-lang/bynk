@@ -108,6 +108,11 @@ impl Kind {
         }
     }
 
+    /// The refusal of a seed statement that is not a single row write.
+    fn not_a_row_write() -> &'static str {
+        "bynk.test.seed_not_a_row_write"
+    }
+
     /// The operation of the other direction is asked for.
     fn wrong_direction(self) -> &'static str {
         match self {
@@ -240,40 +245,76 @@ pub(crate) fn begins_with_write(sql: &str) -> bool {
     )
 }
 
-/// #3563: whether `sql` begins with a statement that changes the schema or the
-/// connection, by its leading keyword: what a seed may not do, since a seeded
-/// schema would no longer be the migrations'. Like [`begins_with_write`] it needs no
-/// schema; the data statements (`INSERT`, `UPDATE`, `DELETE`, `REPLACE`, `WITH`)
-/// are what a seed is for.
-pub(crate) fn begins_with_schema_change(sql: &str) -> bool {
-    let mut rest = sql;
+/// Skip whitespace and SQL comments (`-- …` to the end of the line, `/* … */`) from `at`.
+fn skip_trivia(b: &[u8], mut at: usize) -> usize {
     loop {
-        rest = rest.trim_start();
-        if let Some(after) = rest.strip_prefix("--") {
-            rest = after.split_once('\n').map_or("", |(_, tail)| tail);
-        } else if let Some(after) = rest.strip_prefix("/*") {
-            rest = after.split_once("*/").map_or("", |(_, tail)| tail);
-        } else {
-            break;
+        match b.get(at) {
+            Some(c) if c.is_ascii_whitespace() => at += 1,
+            Some(b'-') if b.get(at + 1) == Some(&b'-') => {
+                at = b[at..]
+                    .iter()
+                    .position(|&c| c == b'\n')
+                    .map_or(b.len(), |n| at + n + 1);
+            }
+            Some(b'/') if b.get(at + 1) == Some(&b'*') => {
+                at = b[at + 2..]
+                    .windows(2)
+                    .position(|w| w == b"*/")
+                    .map_or(b.len(), |n| at + 2 + n + 2);
+            }
+            _ => return at,
         }
     }
-    let word: String = rest
-        .chars()
-        .take_while(char::is_ascii_alphabetic)
-        .collect::<String>()
-        .to_ascii_uppercase();
-    matches!(
-        word.as_str(),
-        "CREATE"
-            | "DROP"
-            | "ALTER"
-            | "VACUUM"
-            | "REINDEX"
-            | "ANALYZE"
-            | "ATTACH"
-            | "DETACH"
-            | "PRAGMA"
-    )
+}
+
+/// #3563: whether `sql` is exactly one `INSERT`, `UPDATE`, `DELETE` or `REPLACE` statement, the
+/// only things a seed may run. An allowlist on the leading keyword (after whitespace and
+/// comments), so a schema change, a `SELECT`, a transaction statement (`BEGIN`, `SAVEPOINT`), a
+/// `PRAGMA` and a `WITH … INSERT` are all refused; and a statement that continues after its
+/// terminating `;` (outside a string, a quoted name or a comment) is refused too, so a second
+/// statement cannot ride behind a data one. A leading `;` is no keyword, so SQLite's "empty
+/// statement then a `DROP`" is refused with the rest. It needs no schema, so it holds under
+/// `[check] d1_sql = false`, as [`begins_with_write`] does.
+pub(crate) fn is_single_row_write(sql: &str) -> bool {
+    let b = sql.as_bytes();
+    let mut at = skip_trivia(b, 0);
+    let start = at;
+    while b.get(at).is_some_and(u8::is_ascii_alphabetic) {
+        at += 1;
+    }
+    let word = sql[start..at].to_ascii_uppercase();
+    if !matches!(word.as_str(), "INSERT" | "UPDATE" | "DELETE" | "REPLACE") {
+        return false;
+    }
+    while let Some(&c) = b.get(at) {
+        match c {
+            // A string, a quoted name: to its closing quote, a doubled quote being its own.
+            b'\'' | b'"' | b'`' => {
+                at += 1;
+                while let Some(&d) = b.get(at) {
+                    at += 1;
+                    if d == c {
+                        if b.get(at) == Some(&c) {
+                            at += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            }
+            b'[' => {
+                at = b[at..]
+                    .iter()
+                    .position(|&d| d == b']')
+                    .map_or(b.len(), |n| at + n + 1)
+            }
+            b'-' | b'/' if skip_trivia(b, at) != at => at = skip_trivia(b, at),
+            // The statement ends here: only whitespace and comments may follow.
+            b';' => return skip_trivia(b, at + 1) == b.len(),
+            _ => at += 1,
+        }
+    }
+    true
 }
 
 fn is_d1(info: &CapabilityInfo) -> bool {
@@ -555,6 +596,22 @@ fn check_handle_op(
     }
     // Each literal statement of the call: the one a `run` takes, or the ones a
     // `batch` list literal holds.
+    // #3563: a seed's `batch` is a list literal of inline `SqlStatement` records, so every
+    // statement that reaches the writable database is seen here; a statement built elsewhere
+    // (`let s = SqlStatement { … }`, `batch(s)`) would reach it unchecked.
+    if kind == Kind::Seed
+        && method.name == "batch"
+        && let Some(list) = args.first()
+        && !is_inline_statement_list(list)
+    {
+        refuse(
+            "bynk.test.seed_batch_not_inline",
+            list.span,
+            "a `D1.seed` batch is a list literal of `SqlStatement` records written inline, so every statement is seen at check time".to_string(),
+            "write `db.batch([SqlStatement { sql: \"…\", params: […] }, …])`; a statement held in a `let` or a list built elsewhere is not checked",
+            ctx,
+        );
+    }
     let statements = statement_exprs(method, args);
     for sql in &statements {
         // A statement of the wrong kind is refused whether or not there is a
@@ -573,14 +630,14 @@ fn check_handle_op(
                 "a peeked database is read-only: a case makes the app write by driving the app",
                 ctx,
             ),
-            Kind::Seed if begins_with_schema_change(&text) => refuse(
-                "bynk.test.seed_schema_change",
+            Kind::Seed if !is_single_row_write(&text) => refuse(
+                Kind::not_a_row_write(),
                 sql.span,
                 format!(
-                    "the SQL of `D1.seed` writes data, but this statement of `{}.{}` changes the schema",
+                    "the SQL of `D1.seed` may only insert, update or delete rows, in one statement; this statement of `{}.{}` is not one",
                     receiver.name, method.name
                 ),
-                "a seed adds rows to the schema the migrations make: change the schema in a migration",
+                "a seed is an `INSERT`, `UPDATE`, `DELETE` or `REPLACE`; change the schema in a migration, and read with `D1.peek`",
                 ctx,
             ),
             _ => {}
@@ -602,6 +659,16 @@ fn check_handle_op(
         }
     }
     out
+}
+
+/// Whether `list` is a list literal whose every item is an inline `SqlStatement { … }` record.
+fn is_inline_statement_list(list: &Expr) -> bool {
+    let ExprKind::ListLit(items, ..) = &list.kind else {
+        return false;
+    };
+    items.iter().all(|item| {
+        matches!(&item.kind, ExprKind::RecordConstruction { type_name, .. } if type_name.name == "SqlStatement")
+    })
 }
 
 /// The SQL expressions a handle call carries: a statement call's first argument
@@ -628,4 +695,44 @@ fn statement_exprs<'a>(method: &Ident, args: &'a [Expr]) -> Vec<&'a Expr> {
             _ => None,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_single_row_write;
+
+    /// #3563: the statements a seed may be, and every way one of them was smuggled past a
+    /// denylist: a leading `;`, a second statement, a transaction or read statement.
+    #[test]
+    fn a_seed_statement_is_one_insert_update_delete_or_replace() {
+        for ok in [
+            "INSERT INTO t (a) VALUES (1)",
+            "insert into t values (1);",
+            "  /* c */ UPDATE t SET a = 1 WHERE b = ';'  -- trailing",
+            "DELETE FROM t;\n-- done\n",
+            "REPLACE INTO t VALUES (1)",
+            "INSERT INTO t VALUES ('a;b', \"c;d\", `e;f`, [g;h]); /* x */",
+            "INSERT INTO t VALUES ('it''s; fine')",
+        ] {
+            assert!(is_single_row_write(ok), "{ok}");
+        }
+        for bad in [
+            "; DROP TABLE t",
+            "/**/;CREATE TABLE x(a)",
+            "INSERT INTO t VALUES (1); DROP TABLE t",
+            "INSERT INTO t VALUES (1);;",
+            "SELECT 1",
+            "BEGIN",
+            "SAVEPOINT s",
+            "PRAGMA foreign_keys = OFF",
+            "WITH o AS (SELECT 1) INSERT INTO t SELECT * FROM o",
+            "CREATE TABLE x (a)",
+            "DROP TABLE t",
+            "INSERTED INTO t",
+            "",
+            "-- only a comment",
+        ] {
+            assert!(!is_single_row_write(bad), "{bad}");
+        }
+    }
 }

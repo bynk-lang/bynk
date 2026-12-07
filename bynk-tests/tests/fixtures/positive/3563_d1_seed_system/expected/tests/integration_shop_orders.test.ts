@@ -191,9 +191,56 @@ async function test_a_seed_does_not_leak_into_the_next_case() {
   }
 }
 
+async function test_a_trailing_semicolon__a_comment__update__delete_and_replace_are_seeds() {
+  try {
+    __bynkHarness = undefined;
+    __bynkClockNow = 0;
+    const deps: any = __makeHarness();
+    const { Order } = __ns_shop_orders;
+    type Order = __ns_shop_orders.Order;
+    const { SqlValue } = __ns_bynk_cloudflare;
+    type SqlValue = __ns_bynk_cloudflare.SqlValue;
+    const seed = (deps.__seed_shop_orders_Orders = new bynk_cloudflare__binding.WorkersD1({ D1_ORDERS: deps.env___ns_shop_orders.D1_ORDERS }, "D1_ORDERS"));
+    const a = await deps.__seed_shop_orders_Orders.run("/* o1 */ INSERT INTO orders (id, owner, qty) VALUES (?1, ?2, ?3); -- done", [SqlValue.Text("o1"), SqlValue.Text("bob"), SqlValue.Integer(1)]);
+    if (!(((__c: boolean) => __c)(a.tag === "Ok"))) { throw __bynkExpectFailure("tests/orders.test.bynk:44:12", 1996, 2006, "expect a is Ok(_)", "a", () => __bynkShow(a)); }
+    const u = await deps.__seed_shop_orders_Orders.run("UPDATE orders SET qty = 7 WHERE id = ?1", [SqlValue.Text("o1")]);
+    if (!(((__c: boolean) => __c)(u.tag === "Ok"))) { throw __bynkExpectFailure("tests/orders.test.bynk:46:12", 2097, 2107, "expect u is Ok(_)", "u", () => __bynkShow(u)); }
+    const r = await deps.__seed_shop_orders_Orders.run("REPLACE INTO orders (id, owner, qty) VALUES (?1, ?2, ?3)", [SqlValue.Text("o2"), SqlValue.Text("bob"), SqlValue.Integer(2)]);
+    if (!(((__c: boolean) => __c)(r.tag === "Ok"))) { throw __bynkExpectFailure("tests/orders.test.bynk:48:12", 2240, 2250, "expect r is Ok(_)", "r", () => __bynkShow(r)); }
+    const d = await deps.__seed_shop_orders_Orders.run("DELETE FROM orders WHERE id = ?1", [SqlValue.Text("o2")]);
+    if (!(((__c: boolean) => __c)(d.tag === "Ok"))) { throw __bynkExpectFailure("tests/orders.test.bynk:50:12", 2334, 2344, "expect d is Ok(_)", "d", () => __bynkShow(d)); }
+    const db = (deps.__peek_shop_orders_Orders = new bynk_cloudflare__binding.WorkersD1({ D1_ORDERS: deps.env___ns_shop_orders.D1_ORDERS.readOnly() }, "D1_ORDERS"));
+    const rows = await (async () => {
+      const __decode = (__s: string): Result<readonly Order[], DecodeError> => {
+        let __j: __JsonValue;
+        try {
+          __j = globalThis.JSON.parse(__s) as __JsonValue;
+        } catch (__e) {
+          return Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) });
+        }
+        const __r = __deserialise_List_Order(__j, "$");
+        if (__r.tag === "Ok") return Ok(__r.value as readonly Order[]);
+        const __be = __r.error;
+        return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
+      };
+      const __r = await deps.__peek_shop_orders_Orders.all("SELECT \"id\", \"owner\", \"qty\" FROM orders WHERE owner = ?1", [SqlValue.Text("bob")]);
+      if (__r.tag === "Err") return Err({ tag: "Sql" as const, error: __r.error });
+      const __d = __decode(__r.value);
+      return __d.tag === "Ok" ? Ok(__d.value) : Err({ tag: "Decode" as const, error: __d.error });
+    })();
+    if (!(((__c: boolean) => __c)(rows.tag === "Ok" && rows.value.length === 1 && rows.value[0].id === "o1" && rows.value[0].owner === "bob" && rows.value[0].qty === 7))) { throw __bynkExpectFailure("tests/orders.test.bynk:54:12", 2478, 2536, "expect rows is Ok([Order { id: \"o1\", owner: \"bob\", qty: 7, .. }])", "rows", () => __bynkShow(rows)); }
+    return { pass: true };
+  } catch (e) {
+    if (e instanceof ExpectationError) {
+      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+    }
+    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
+  }
+}
+
 <<bynk-shared: testing/case_timing>>
 
-export const __bynkCases: readonly string[] = ["a seeded row is there before the app runs", "the app sees what was seeded", "a batch seeds several rows", "a seed does not leak into the next case"];
+export const __bynkCases: readonly string[] = ["a seeded row is there before the app runs", "the app sees what was seeded", "a batch seeds several rows", "a seed does not leak into the next case", "a trailing semicolon, a comment, update, delete and replace are seeds"];
 
 export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
@@ -219,6 +266,12 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   if (want("a seed does not leak into the next case")) {
     const started = __bynkCaseNow();
     const r = { name: "a seed does not leak into the next case", ...(await test_a_seed_does_not_leak_into_the_next_case()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("a trailing semicolon, a comment, update, delete and replace are seeds")) {
+    const started = __bynkCaseNow();
+    const r = { name: "a trailing semicolon, a comment, update, delete and replace are seeds", ...(await test_a_trailing_semicolon__a_comment__update__delete_and_replace_are_seeds()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

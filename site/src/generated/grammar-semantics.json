@@ -444,8 +444,16 @@
       "summary": "A case drives `by Revoked` at an address that is not an http route guarded by a single `SignedCookie` actor with `sessions = true` or a single `ApiKey` actor; it sends a revoked session's correctly signed cookie, or a revoked key, so only a seam that keeps sessions or keys can refuse it."
     },
     {
+      "code": "bynk.test.seed_batch_not_inline",
+      "summary": "The `batch` of a `D1.seed` handle is not a list literal of inline `SqlStatement` records; every seeded statement must be seen at check time."
+    },
+    {
       "code": "bynk.test.seed_not_a_database",
       "summary": "`D1.seed` names a capability that is not derived from `D1`; only a D1 binding has a test database to seed."
+    },
+    {
+      "code": "bynk.test.seed_not_a_row_write",
+      "summary": "A `D1.seed` statement is not a single `INSERT`, `UPDATE`, `DELETE` or `REPLACE`: it changes the schema, reads, manages a transaction, or holds a second statement."
     },
     {
       "code": "bynk.test.seed_not_bound",
@@ -458,10 +466,6 @@
     {
       "code": "bynk.test.seed_read",
       "summary": "A `D1.seed` handle is asked to read (`all`, `first`, `select`, `firstAs`); the handle only writes, and `D1.peek` reads."
-    },
-    {
-      "code": "bynk.test.seed_schema_change",
-      "summary": "A `D1.seed` statement changes the schema (`CREATE`, `ALTER`, `DROP`, `PRAGMA`, and the like); a seed writes data into the schema the migrations make."
     },
     {
       "code": "bynk.test.seed_unknown_capability",
