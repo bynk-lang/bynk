@@ -183,7 +183,7 @@ always starts an inspector, so without a port of its own every session would
 claim 9229 and two `bynk dev` sessions started together (two terminals, two
 projects) would collide. A single context with neither flag is therefore told to
 take any free port, which `wrangler` picks as it starts; `--inspect` (or several contexts) starts from 9229. If the port is
-already taken, `bynk dev` says so before starting wrangler.
+already taken, `bynk dev` says so before starting wrangler, and it does the same for a context's HTTP port (`--base-port`), so a server already answering there is never mistaken for your Worker.
 
 It prints an inspector URL per context on start. Attach any CDP client — VS Code's built-in
 JavaScript debugger, Chrome DevTools — and breakpoints set in `.bynk` bind and

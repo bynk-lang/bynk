@@ -450,12 +450,43 @@ pub fn remove_stale(ready: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Two distinct localhost ports, free when asked: the base of the HTTP and
-/// the inspector allocations `bynk dev` makes.
+/// The ports `bynk test --against dev` picks for its session come from this band (#4578). It sits
+/// below every OS's ephemeral range (Linux's starts at 32768, macOS's and Windows's at 49152),
+/// which every outgoing connection and every `bind(":0")` of a booting workerd draws from, so a
+/// port picked there and released was often taken by the time wrangler, seconds later, bound it.
+/// It also sits below the test suite's own allocator band (28000..30000, `bynk-tests`'s
+/// `support/ports.rs`, whose claims this crate cannot see), so a suite that runs this command in
+/// its tests does not fight its own allocator. A port taken in the gap that is left is caught by
+/// `bynk dev`, which refuses a port already in use and says so, instead of reading a stranger's
+/// answer as its Worker's.
+const SESSION_PORT_BAND: std::ops::Range<u16> = 24_000..28_000;
+
+/// Two distinct localhost ports from [`SESSION_PORT_BAND`], each bindable when asked: the base of
+/// the HTTP and the inspector allocations `bynk dev` makes.
 fn free_ports() -> std::io::Result<(u16, u16)> {
-    let a = std::net::TcpListener::bind("127.0.0.1:0")?;
-    let b = std::net::TcpListener::bind("127.0.0.1:0")?;
-    Ok((a.local_addr()?.port(), b.local_addr()?.port()))
+    let width = SESSION_PORT_BAND.len();
+    // Differs between processes and calls, so concurrent sessions rarely scan the same ports.
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos() as usize);
+    let from = nanos.wrapping_mul(2_654_435_761) ^ std::process::id() as usize;
+    let mut held = Vec::with_capacity(2);
+    for step in 0..width {
+        let port = SESSION_PORT_BAND.start + ((from + step) % width) as u16;
+        if let Ok(listener) = std::net::TcpListener::bind(("127.0.0.1", port)) {
+            held.push(listener);
+            if held.len() == 2 {
+                break;
+            }
+        }
+    }
+    match held.as_slice() {
+        [a, b] => Ok((a.local_addr()?.port(), b.local_addr()?.port())),
+        _ => Err(std::io::Error::new(
+            std::io::ErrorKind::AddrInUse,
+            format!("no two free ports in {SESSION_PORT_BAND:?} for the `bynk dev` session"),
+        )),
+    }
 }
 
 /// A running `bynk dev`, stopped on drop.
@@ -663,6 +694,24 @@ mod tests {
         assert_eq!(vars["PAYMENTS"], "fake");
         assert_eq!(vars["AUTH_SECRET"], "s3");
         assert_eq!(vars["HOOK_SECRET"], TEST_SECRET);
+    }
+
+    /// #4578: the session's ports are two distinct ports from the band below every OS's ephemeral
+    /// range, not from `bind(":0")`. Each was bound when it was picked; binding it again here would
+    /// race the other tests of this process that start a session.
+    #[test]
+    fn a_sessions_ports_come_from_the_band_below_the_ephemeral_range() {
+        for _ in 0..50 {
+            let (a, b) = free_ports().expect("ports in the band");
+            assert_ne!(a, b);
+            for port in [a, b] {
+                assert!(
+                    SESSION_PORT_BAND.contains(&port),
+                    "{port} is outside the band"
+                );
+                assert!(port < 28_000, "{port} reaches the test allocator's band");
+            }
+        }
     }
 
     #[test]
