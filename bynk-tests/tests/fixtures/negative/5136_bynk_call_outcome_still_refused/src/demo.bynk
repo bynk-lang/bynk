@@ -1,0 +1,11 @@
+context demo
+
+consumes bynk { CallOutcome }
+
+// #5136: `bynk`'s own `CallOutcome` is still refused: only a call's `.outcome(…)` makes one.
+service probe {
+  on call() -> Effect[Int] by Caller {
+    let o = Handled(1)
+    Effect.pure(0)
+  }
+}

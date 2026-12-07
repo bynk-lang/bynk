@@ -70,7 +70,13 @@ fn wrap_in_call_outcome(call: TyId, method: &Ident, ctx: &mut Ctx) -> Option<TyI
     let Ty::Effect(handled) = *tys.get(call) else {
         return Some(call);
     };
-    let Some(decl) = ctx.input.types.get(CALL_OUTCOME).cloned() else {
+    let Some(decl) = ctx
+        .input
+        .types
+        .get(CALL_OUTCOME)
+        .filter(|_| is_call_outcome_type(CALL_OUTCOME, ctx))
+        .cloned()
+    else {
         ctx.errors.push(
             CompileError::new(
                 "bynk.call.outcome_not_in_scope",
@@ -87,18 +93,30 @@ fn wrap_in_call_outcome(call: TyId, method: &Ident, ctx: &mut Ctx) -> Option<TyI
     Some(tys.intern(Ty::Effect(outcome)))
 }
 
-/// Whether `type_name` is a type only `.outcome(…)` and a test `stub` make: `CallOutcome` and
-/// `CallFailure` (ADR for #3894, Decision F). `Refusal` is a plain enum of reasons, and a
-/// refusal alone is no outcome, so it is not one.
-fn is_call_outcome_type(type_name: &str) -> bool {
+/// The unit that declares `CallOutcome` and `CallFailure`.
+const BYNK: &str = "bynk";
+
+/// Whether `type_name` is, in this unit, `bynk`'s `CallOutcome` or `CallFailure`, the types only
+/// `.outcome(…)` and a test `stub` make (ADR for #3894, Decision F). It is the owner that
+/// decides, not the name (#5136): a context's own type of that name is an ordinary type, and so
+/// is any other unit's. `Refusal` is a plain enum of reasons, and a refusal alone is no outcome,
+/// so it is not one.
+fn is_call_outcome_type(type_name: &str, ctx: &Ctx) -> bool {
     matches!(type_name, CALL_OUTCOME | "CallFailure")
+        && !ctx.input.is_local_type(type_name)
+        && ctx
+            .input
+            .cross_context
+            .consumed_types
+            .get(BYNK)
+            .is_some_and(|exported| exported.contains_key(type_name))
 }
 
 /// Refuse the construction of a variant of `type_name` in a context, when it is a `bynk` call
 /// outcome type: a value of it says what a call came to, which only the compiled call knows.
 /// Matching one is unaffected. Returns whether it was refused.
 pub(super) fn reject_outcome_construction(type_name: &str, span: Span, ctx: &mut Ctx) -> bool {
-    if !ctx.input.is_context || !is_call_outcome_type(type_name) {
+    if !ctx.input.is_context || !is_call_outcome_type(type_name, ctx) {
         return false;
     }
     ctx.errors.push(
