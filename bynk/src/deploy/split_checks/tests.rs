@@ -168,6 +168,25 @@ fn open_for_a_different_build_or_one_that_cannot_be_told_apart() {
     );
 }
 
+/// §7.1: a candidate uploaded but not routed (`percentage = 0`) belongs to its build, so a run with
+/// another build, or one that cannot be told apart, is refused rather than routed to it.
+#[test]
+fn a_different_build_is_not_routed_to_an_uploaded_candidate() {
+    let d = deployment(&[("s", 100)]);
+    let mut case = Case::clean();
+    case.ledger = Some(recorded(0, Some("b-1")));
+    let v = case.start(AccountState::Newest(&d));
+    assert_eq!(v.findings.refusal_codes(), ["bynk.split.open"]);
+    assert_eq!(v.disposition, Disposition::Refused);
+    case.ledger = Some(recorded(0, None));
+    assert_eq!(
+        case.start(AccountState::Newest(&d))
+            .findings
+            .refusal_codes(),
+        ["bynk.split.open"]
+    );
+}
+
 #[test]
 fn the_same_candidate_resumes_adjusts_or_is_left_alone() {
     let mut case = Case::clean();

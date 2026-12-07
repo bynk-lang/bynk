@@ -196,7 +196,12 @@ pub(crate) fn check_start(
     let disposition = match reconciled {
         Reconciled::Refused => return refused(findings),
         Reconciled::Clear => Disposition::WouldStart,
-        Reconciled::ResumeRoute => Disposition::WouldResume,
+        Reconciled::ResumeRoute => {
+            // §7.1: a Worker recorded at 0% already has a candidate, so a different build is
+            // `bynk.split.open`, never a route to the candidate uploaded earlier.
+            same_candidate(run, ledger, sides.candidate, &mut findings);
+            Disposition::WouldResume
+        }
         Reconciled::Open { percentage: open } => {
             same_candidate(run, ledger, sides.candidate, &mut findings);
             match open {
