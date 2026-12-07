@@ -254,7 +254,7 @@ mod tests {
 
     /// #2138 (track §3.6): a target with a safe and an unsafe route, for the
     /// `--settle` segmentation tests.
-    const ORDERS: &str = "context shop.api\n\ntype Pair = { a: Int, b: Int }\n\nservice api from http {\n  on GET(\"/n\") () -> Effect[HttpResult[Int]] by Visitor {\n    Ok(1)\n  }\n\n  on POST(\"/n\") (body: Int) -> Effect[HttpResult[Int]] by Visitor {\n    Ok(body)\n  }\n\n  on GET(\"/p\") () -> Effect[HttpResult[Pair]] by Visitor {\n    Ok(Pair { a: 1, b: 2 })\n  }\n}\n";
+    const ORDERS: &str = "context shop.api\n\ntype Pos = Int where Positive\n\ntype Pair = { a: Int, b: Int }\n\nservice api from http {\n  on GET(\"/n\") () -> Effect[HttpResult[Int]] by Visitor {\n    Ok(1)\n  }\n\n  on POST(\"/n\") (body: Int) -> Effect[HttpResult[Int]] by Visitor {\n    Ok(body)\n  }\n\n  on GET(\"/p\") () -> Effect[HttpResult[Pair]] by Visitor {\n    Ok(Pair { a: 1, b: 2 })\n  }\n}\n";
 
     /// The system module a remote build emits for `body`.
     fn settle_ts(body: &str) -> String {
@@ -362,6 +362,64 @@ mod tests {
         assert_eq!(tries.len(), 1, "{ts}");
         assert!(tries[0].contains("return { a, b };"), "{ts}");
         assert!(ts.contains("const { a, b } = await __bynkSettle("), "{ts}");
+    }
+
+    /// #5055: what the attempt returns is what the lowering declared for each `is`, not a second
+    /// walk of the pattern: a nested pattern binds nothing the attempt could return, a refined
+    /// subject is re-bound under a fresh name, and a shadowing binder is the renamed local.
+    #[test]
+    fn a_settle_attempt_returns_what_an_expect_is_declared() {
+        // A nested pattern (ADR 0169: `is` binds flat names only): `s` is not declared.
+        let ts = settle_ts(
+            "    let a <- api.GET(\"/p\") by Visitor\n    expect a is Ok(Pair { a: s, .. })\n    expect a is Ok(_)",
+        );
+        let tries = attempts(&ts);
+        assert_eq!(tries.len(), 1, "{ts}");
+        assert!(!tries[0].contains("return { a, s }"), "{ts}");
+        assert!(tries[0].contains("return { a };"), "{ts}");
+
+        // A refined subject is re-bound under a fresh name that the attempt returns.
+        let ts = settle_ts(
+            "    let a <- api.GET(\"/n\") by Visitor\n    expect a is Ok(_)\n    let n = 3\n    expect n is Pos\n    expect n == 3",
+        );
+        let tries = attempts(&ts);
+        assert_eq!(tries.len(), 1, "{ts}");
+        let ret = tries[0]
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("return { "))
+            .and_then(|r| r.strip_suffix(" };"))
+            .unwrap_or_else(|| panic!("the attempt returns its bindings: {ts}"));
+        let names: Vec<&str> = ret.split(", ").collect();
+        for n in &names {
+            assert!(
+                tries[0].contains(&format!("const {n} = ")),
+                "`{n}` is declared in the attempt: {ts}"
+            );
+        }
+        assert!(names.len() >= 3, "`a`, `n` and the refined re-bind: {ts}");
+
+        // A shadowing binder is returned as the renamed local.
+        let ts = settle_ts(
+            "    let b = 1\n    let a <- api.GET(\"/n\") by Visitor\n    expect a is Ok(b)\n    expect b == 1",
+        );
+        let tries = attempts(&ts);
+        assert_eq!(tries.len(), 1, "{ts}");
+        let ret = tries[0]
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("return { "))
+            .and_then(|r| r.strip_suffix(" };"))
+            .unwrap_or_else(|| panic!("the attempt returns its bindings: {ts}"));
+        for n in ret.split(", ") {
+            assert!(
+                tries[0].contains(&format!("const {n} = ")),
+                "`{n}` is declared in the attempt: {ts}"
+            );
+        }
+        assert_eq!(
+            ret.split(", ").count(),
+            3,
+            "`b`, `a` and the renamed `b`: {ts}"
+        );
     }
 
     /// #2138 review: a `let … else` desugars into a hidden binding and a

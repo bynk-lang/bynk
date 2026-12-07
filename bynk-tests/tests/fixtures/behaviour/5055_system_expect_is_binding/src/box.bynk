@@ -8,4 +8,3 @@ service api from http {
   }
 }
 
-fn find(n: Int) -> Result[Option[Int], String] { Ok(Some(n)) }
