@@ -1,0 +1,11 @@
+context demo.cart
+
+agent Cart {
+  key id: String
+
+  store owner: Cell[String] = "nobody"
+
+  on call owner() -> Effect[String] {
+    owner
+  }
+}

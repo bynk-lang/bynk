@@ -1,0 +1,1 @@
+bynk.test.seed_not_an_instance `seed` writes into one agent instance

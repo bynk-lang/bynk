@@ -867,6 +867,7 @@ fn emit_par(body: &mut Body, p: &bynk_syntax::ast::ParStmt, cx: &mut LowerCtx) {
             | Statement::Expect(..)
             | Statement::Assign(..)
             | Statement::Advance(..)
+            | Statement::Seed(..)
             | Statement::Par(..) => {
                 cx.emitted_await = saved_await;
                 continue;
@@ -1162,6 +1163,22 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                 },
                 None,
             )));
+        }
+        Statement::Seed(s) => {
+            // #5157: write the instance's stored record before the case first touches it
+            // (`testgen/test_runtime/agent_seed.ts`). The instance is built as the case's own
+            // `Agent(key)` is; the first call then loads the record through the real `loadState`.
+            let mut pre = Pre::new();
+            let instance = pre.lower_node(&s.instance, cx);
+            let json = match &s.body {
+                bynk_syntax::ast::SeedBody::Raw { json, .. } => pre.lower_node(json, cx),
+            };
+            body.extend(pre.items());
+            cx.emitted_await = true;
+            body.push(do_item(bynk_ts::TsExpr::Call {
+                callee: Box::new(bynk_ts::TsExpr::Ident("__bynkSeedAgent".to_string())),
+                args: vec![instance, json],
+            }));
         }
         Statement::Do(d) => {
             // v0.146 (ADR 0170): `do expr` → `await expr;`. The binder-free

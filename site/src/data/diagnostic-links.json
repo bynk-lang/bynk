@@ -2027,6 +2027,15 @@
   "bynk.test.principal_required": [
     "/reference/testing/#call-site-by"
   ],
+  "bynk.test.remote_unsupported_seed": [
+    "/reference/testing/#seeding-agent-state"
+  ],
+  "bynk.test.seed_not_an_instance": [
+    "/reference/testing/#seeding-agent-state"
+  ],
+  "bynk.test.seed_outside_case": [
+    "/reference/testing/#seeding-agent-state"
+  ],
   "bynk.test.service_bad_address": [
     "/reference/testing/#suite-blocks"
   ],

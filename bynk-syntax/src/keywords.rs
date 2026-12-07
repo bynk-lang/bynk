@@ -269,6 +269,10 @@ pub const CONTEXTUAL_KEYWORDS: &[KeywordInfo] = &[
         "Before a `fn`, `type`, `messages`, `asset`, `embed`, `template` or `const` declaration in a commons or context: visible only within its own unit (and that unit's suites), never through `uses` (`private fn helper(…)`).",
     ),
     k(
+        "raw",
+        "In a `seed` statement, introduces the stored record as JSON text, written as given and unchecked (`seed Cart(\"a\") raw \"{…}\"`); an ordinary name everywhere else.",
+    ),
+    k(
         "removed",
         "Declares an agent class gone (`removed agent Old`): its stored data is deleted at the next deploy, after a named confirmation.",
     ),
@@ -277,6 +281,10 @@ pub const CONTEXTUAL_KEYWORDS: &[KeywordInfo] = &[
         "Renames an agent class (`agent New replaces Old`): the old class's stored data and schema history move to the new one. After a field's type (`name: T replaces old`, `store name: Cell[T] replaces old`) it renames the field: the old name is read where the field is stored, locked or decoded, and the new one is written.",
     ),
     k("store", "A persisted agent-state field."),
+    k(
+        "seed",
+        "In a test `case`, write an agent instance's stored record before the case first touches it (`seed Cart(\"a\") raw \"{…}\"`); the first call then loads it through the real `loadState`, so a `migrate` step runs. An ordinary name everywhere else.",
+    ),
     k(
         "template",
         "At item position, declares an HTML template read from `embeds/` (`template shell: PageFields = \"embeds/page.html\"`): its `\\(name)` placeholders are checked against the fields record, each escaped for its context, and `shell.fill(fields)` is `Html` (experimental, behind `bynk.html.typed`). An ordinary name everywhere else.",

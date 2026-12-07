@@ -106,6 +106,9 @@ module.exports = grammar({
     // picks the builtin only on the exact `trace ( Ident . Ident )` shape). GLR
     // keeps both; `trace_expr`'s dynamic precedence wins when both complete.
     [$.trace_expr, $._contextual_identifier],
+    // #5157: `seed (x) raw …` is a `seed_stmt`, and `seed(x)` a call of something named `seed`;
+    // the `raw` the statement needs settles which, as the next tokens do for `trace`.
+    [$.seed_stmt, $._contextual_identifier],
     // v0.140: inside `agent_decl`, a `store` field's own trailing
     // `@annotation`s are the same rule as the handler-position annotation
     // prefix that can immediately follow the last store field — one token of
@@ -1763,6 +1766,7 @@ module.exports = grammar({
         $.do_stmt,
         $.assign_stmt,
         $.advance_stmt,
+        $.seed_stmt,
         $.par_stmt,
         prec(1, $.expect_expr),
       ),
@@ -1910,6 +1914,17 @@ module.exports = grammar({
         field("amount", $._expression),
       ),
 
+    // #5157: `seed <instance> raw <json>` — write an agent instance's stored record before the
+    // case first touches it. The compiler admits it only in a `case` body, on `Agent(key)`;
+    // `seed` and `raw` are contextual.
+    seed_stmt: ($) =>
+      seq(
+        "seed",
+        field("instance", $._expression),
+        "raw",
+        field("record", $._expression),
+      ),
+
     // #2640 (concurrent effects, slice 0): `par { let a <- e1  let b <- e2 }` —
     // issue every effect, then wait for them all. `par` is contextual: it opens
     // a statement only before `{`. The grammar stays permissive about the
@@ -1927,6 +1942,7 @@ module.exports = grammar({
         $.do_stmt,
         $.assign_stmt,
         $.advance_stmt,
+        $.seed_stmt,
         $.par_stmt,
         prec(1, $.expect_expr),
       ),
@@ -2324,7 +2340,7 @@ module.exports = grammar({
     // followed by an identifier can only open an `advance_stmt`, and `trace (`
     // is a declared conflict that `trace_expr`'s dynamic precedence settles.
     _contextual_identifier: ($) =>
-      alias(choice("trace", "advance", "par", "by"), $.identifier),
+      alias(choice("trace", "advance", "seed", "raw", "par", "by"), $.identifier),
 
     // v0.20a: a lambda — `(params) => expr | block`. Conflicts with
     // paren_expr/unit_literal until the `=>` disambiguates (GLR conflict

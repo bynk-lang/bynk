@@ -305,6 +305,13 @@
           }
         },
         {
+          "comment": "#5157: `seed` is a CONTEXTUAL keyword opening a test case's `seed <instance> raw <json>` statement, and `raw` the word after the instance; both are highlighted only in that shape, so each stays an ordinary identifier elsewhere.",
+          "match": "\\b(seed)\\s+(?=[A-Za-z_][A-Za-z0-9_]*\\b)(?=.*\\s(raw)\\s)",
+          "captures": {
+            "1": { "name": "keyword.control.bynk" }
+          }
+        },
+        {
           "comment": "#3191: `by` is a CONTEXTUAL keyword — a clause word only where an actor follows it, `by <Actor>`, `by <binder>: <Actor>` or a call's `by <Actor>(…)` — and an ordinary name (a parameter, a binding, a field) everywhere else, so it is highlighted only before a capitalised actor name, optionally behind a binder and its colon.",
           "name": "keyword.control.bynk",
           "match": "\\bby\\b(?=\\s+(?:[A-Za-z_][A-Za-z0-9_]*\\s*:\\s*)?[A-Z])"

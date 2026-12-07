@@ -1,0 +1,79 @@
+================================================================================
+seed: an agent instance's stored record, raw
+================================================================================
+
+suite shop {
+  case "a version-1 cart loads" {
+    seed Cart("a") raw "{\"owner\":\"ann\"}"
+    let o <- Cart("a").owner()
+    expect o == "ann"
+  }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (suite_decl
+    (qualified_name
+      (identifier))
+    (case
+      (string_literal)
+      (seed_stmt
+        (call
+          (identifier)
+          (string_literal))
+        (string_literal
+          (escape_sequence)
+          (escape_sequence)
+          (escape_sequence)
+          (escape_sequence)))
+      (effect_let_stmt
+        (identifier)
+        (method_call
+          (call
+            (identifier)
+            (string_literal))
+          (identifier)))
+      (expect_expr
+        (binary_expr
+          (identifier)
+          (string_literal))))))
+
+================================================================================
+seed and raw stay ordinary identifiers elsewhere
+================================================================================
+
+suite shop {
+  case "names" {
+    let seed = 1
+    let raw = seed + 1
+    let n = seed(raw)
+    expect raw == 2
+  }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (suite_decl
+    (qualified_name
+      (identifier))
+    (case
+      (string_literal)
+      (let_stmt
+        (identifier)
+        (number_literal))
+      (let_stmt
+        (identifier)
+        (binary_expr
+          (identifier)
+          (number_literal)))
+      (let_stmt
+        (identifier)
+        (call
+          (identifier)
+          (identifier)))
+      (expect_expr
+        (binary_expr
+          (identifier)
+          (number_literal))))))

@@ -1011,6 +1011,13 @@ fn stmt_to_string(s: &Statement) -> String {
         Statement::Advance(a) => {
             format!("advance {} by {}", a.cap.name, expr_with_prec(&a.amount, 0))
         }
+        Statement::Seed(s) => match &s.body {
+            SeedBody::Raw { json, .. } => format!(
+                "seed {} raw {}",
+                expr_with_prec(&s.instance, 0),
+                expr_with_prec(json, 0)
+            ),
+        },
         Statement::Par(p) => {
             let body: Vec<String> = p.statements.iter().map(stmt_to_string).collect();
             format!("par {{ {} }}", body.join(" "))

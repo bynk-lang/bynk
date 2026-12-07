@@ -95,6 +95,7 @@ mod query_par;
 mod refined_range;
 mod refinements;
 mod result_more;
+mod seed;
 mod session_calls;
 mod sql_decimal_param;
 mod sum_bad_principal;
@@ -6015,6 +6016,7 @@ pub(crate) fn type_of_block(block: &Block, expected: Option<TyId>, ctx: &mut Ctx
                 }
             }
             Statement::Advance(a) => check_advance(a, ctx),
+            Statement::Seed(s) => seed::check_seed(s, ctx),
             Statement::Par(p) => par::check_par(p, block.span.end, ctx),
             Statement::Do(d) => check_do(d, true, ctx),
             Statement::Assign(a) => {

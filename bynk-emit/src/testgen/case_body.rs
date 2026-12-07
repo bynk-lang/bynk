@@ -219,6 +219,7 @@ pub fn lower_integration_case_body(
                         | bynk_syntax::ast::Statement::Do(..)
                         | bynk_syntax::ast::Statement::Assign(..)
                         | bynk_syntax::ast::Statement::Advance(..)
+                        | bynk_syntax::ast::Statement::Seed(..)
                         | bynk_syntax::ast::Statement::Par(..) => None,
                     })
                     .collect(),
@@ -237,6 +238,7 @@ pub fn lower_integration_case_body(
                 | bynk_syntax::ast::Statement::EffectLet(..)
                 | bynk_syntax::ast::Statement::Do(..)
                 | bynk_syntax::ast::Statement::Assign(..)
+                | bynk_syntax::ast::Statement::Seed(..)
                 | bynk_syntax::ast::Statement::Advance(..) => Vec::new(),
             });
         }
@@ -356,6 +358,7 @@ fn settle_kind(
         | Statement::Do(..)
         | Statement::Assign(..)
         | Statement::Advance(..)
+        | Statement::Seed(..)
         | Statement::Par(..) => SettleKind::Unsafe,
     }
 }

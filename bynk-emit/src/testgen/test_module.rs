@@ -402,6 +402,14 @@ pub(super) fn emit_test_module(
             .test()
             .is_some_and(|t| t.cases.iter().any(|c| case_advances_clock(&c.body)))
     });
+    // #5157: a module whose cases `seed` an agent instance gets the helper that writes the record.
+    if indices.iter().any(|&i| {
+        parsed[i]
+            .test()
+            .is_some_and(|t| t.cases.iter().any(|c| case_seeds_agent(&c.body)))
+    }) {
+        stmts.push(TestRuntimeModule::AgentSeed.splice());
+    }
     // #2138: `run.id`, for a module whose cases read it.
     if indices.iter().any(|&i| {
         parsed[i]
@@ -1327,10 +1335,18 @@ pub(super) fn case_reads_run_id(block: &Block) -> bool {
 /// emit the harness clock and the `Clock` double that reads it. It decides emission, not an
 /// import (1B.5e, #4054 Decision G).
 pub(super) fn case_advances_clock(b: &Block) -> bool {
-    if b.statements
-        .iter()
-        .any(|s| matches!(s, bynk_syntax::ast::Statement::Advance(_)))
-    {
+    block_holds_statement(b, &|s| matches!(s, bynk_syntax::ast::Statement::Advance(_)))
+}
+
+/// #5157: whether a case body (or a block nested in it) holds a `seed` — the signal to splice
+/// `__bynkSeedAgent`.
+pub(super) fn case_seeds_agent(b: &Block) -> bool {
+    block_holds_statement(b, &|s| matches!(s, bynk_syntax::ast::Statement::Seed(_)))
+}
+
+/// Whether `b`, or a block nested in one of its expressions, holds a statement `wanted` accepts.
+fn block_holds_statement(b: &Block, wanted: &dyn Fn(&bynk_syntax::ast::Statement) -> bool) -> bool {
+    if b.statements.iter().any(wanted) {
         return true;
     }
     let mut exprs = Vec::new();
@@ -1342,14 +1358,17 @@ pub(super) fn case_advances_clock(b: &Block) -> bool {
     for e in exprs {
         bynk_model::walk_exprs(e, &mut |x: &Expr| {
             found |= match &x.kind {
-                ExprKind::Block(inner) => case_advances_clock(inner),
+                ExprKind::Block(inner) => block_holds_statement(inner, wanted),
                 ExprKind::If {
                     then_block,
                     else_block,
                     ..
-                } => case_advances_clock(then_block) || case_advances_clock(else_block),
+                } => {
+                    block_holds_statement(then_block, wanted)
+                        || block_holds_statement(else_block, wanted)
+                }
                 ExprKind::Match { arms, .. } => arms.iter().any(|a| {
-                    matches!(&a.body, bynk_syntax::ast::MatchBody::Block(b) if case_advances_clock(b))
+                    matches!(&a.body, bynk_syntax::ast::MatchBody::Block(b) if block_holds_statement(b, wanted))
                 }),
                 ExprKind::IntLit { .. } | ExprKind::FloatLit { .. } | ExprKind::DecimalLit { .. } | ExprKind::DurationLit { .. } | ExprKind::StrLit(..) | ExprKind::InterpStr(..) | ExprKind::HtmlLit(..) | ExprKind::BoolLit(..) | ExprKind::Ident(..) | ExprKind::Call { .. } | ExprKind::Lambda(..) | ExprKind::BinOp(..) | ExprKind::UnaryOp(..) | ExprKind::Paren(..) | ExprKind::Ok(..) | ExprKind::Err(..) | ExprKind::Question(..) | ExprKind::RecordConstruction { .. } | ExprKind::FieldAccess { .. } | ExprKind::MethodCall { .. } | ExprKind::Is { .. } | ExprKind::Some(..) | ExprKind::None | ExprKind::UnitLit | ExprKind::RecordSpread { .. } | ExprKind::EffectPure(..) | ExprKind::Expect(..) | ExprKind::Val { .. } | ExprKind::Wire(..) | ExprKind::ListLit(..) | ExprKind::Observation(..) | ExprKind::Faults(..) | ExprKind::Trace { .. } => false,
             };

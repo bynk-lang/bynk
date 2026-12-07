@@ -8329,6 +8329,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "seed_stmt"
+        },
+        {
+          "type": "SYMBOL",
           "name": "par_stmt"
         },
         {
@@ -9138,6 +9142,35 @@
         }
       ]
     },
+    "seed_stmt": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "seed"
+        },
+        {
+          "type": "FIELD",
+          "name": "instance",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_expression"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": "raw"
+        },
+        {
+          "type": "FIELD",
+          "name": "record",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_expression"
+          }
+        }
+      ]
+    },
     "par_stmt": {
       "type": "SEQ",
       "members": [
@@ -9184,6 +9217,10 @@
         {
           "type": "SYMBOL",
           "name": "advance_stmt"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "seed_stmt"
         },
         {
           "type": "SYMBOL",
@@ -10928,6 +10965,14 @@
           {
             "type": "STRING",
             "value": "advance"
+          },
+          {
+            "type": "STRING",
+            "value": "seed"
+          },
+          {
+            "type": "STRING",
+            "value": "raw"
           },
           {
             "type": "STRING",
@@ -12724,6 +12769,10 @@
     ],
     [
       "trace_expr",
+      "_contextual_identifier"
+    ],
+    [
+      "seed_stmt",
       "_contextual_identifier"
     ],
     [

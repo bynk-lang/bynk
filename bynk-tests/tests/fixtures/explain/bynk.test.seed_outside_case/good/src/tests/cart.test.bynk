@@ -1,0 +1,7 @@
+suite demo.cart {
+  case "an old cart loads" {
+    seed Cart("a") raw "{\"owner\":\"ann\"}"
+    let o <- Cart("a").owner()
+    expect o == "ann"
+  }
+}

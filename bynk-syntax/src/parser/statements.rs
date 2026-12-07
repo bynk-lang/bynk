@@ -327,7 +327,8 @@ impl<'a> Parser<'a> {
                     | Some(TokenKind::Do)
             ) || self.assign_ahead()
                 || self.advance_ahead()
-                || self.par_ahead();
+                || self.par_ahead()
+                || self.seed_ahead();
             if self.peek_kind() == Some(TokenKind::Let) && self.let_pattern_ahead() {
                 self.enter_recursion("this chain of `let … else` steps")?;
                 *let_else_depth += 1;
@@ -788,6 +789,56 @@ impl<'a> Parser<'a> {
                 .is_some_and(|t| self.slice(t.span) == "by")
     }
 
+    /// #5157: `seed <Ident>` opens a seed statement. `seed` is contextual, and two identifiers in
+    /// a row continue no expression, so the lookahead is unambiguous: a call of a function named
+    /// `seed` is `seed(`, and a binding named `seed` is followed by an operator or a newline.
+    fn seed_ahead(&self) -> bool {
+        self.peek_kind() == Some(TokenKind::Ident)
+            && self
+                .tokens
+                .get(self.pos)
+                .is_some_and(|t| self.slice(t.span) == "seed")
+            && self.tokens.get(self.pos + 1).map(|t| t.kind) == Some(TokenKind::Ident)
+    }
+
+    /// #5157: `seed <instance> raw <json>`.
+    fn parse_seed_stmt(&mut self) -> Result<Statement, CompileError> {
+        let keyword = self.expect_ident("to start a `seed` statement")?.span;
+        let instance = self.parse_expr()?;
+        let is_raw = self.peek_kind() == Some(TokenKind::Ident)
+            && self
+                .tokens
+                .get(self.pos)
+                .is_some_and(|t| self.slice(t.span) == "raw");
+        if !is_raw {
+            return Err(match self.peek() {
+                Some(t) => CompileError::new(
+                    "bynk.parse.expected_token",
+                    t.span,
+                    format!(
+                        "expected `raw` after the instance in `seed`, found {}",
+                        t.kind.describe()
+                    ),
+                ),
+                None => CompileError::new(
+                    "bynk.parse.unexpected_eof",
+                    self.eof_span(),
+                    "expected `raw` after the instance in `seed`, found end of file",
+                ),
+            });
+        }
+        let raw = self.expect_ident("as `raw` in the `seed` statement")?.span;
+        let json = self.parse_expr()?;
+        let span = keyword.merge(json.span);
+        Ok(Statement::Seed(SeedStmt {
+            keyword,
+            instance,
+            body: SeedBody::Raw { keyword: raw, json },
+            span,
+            trivia: Trivia::default(),
+        }))
+    }
+
     /// #2640: `par {` opens a concurrent binding block. `par` is contextual, and
     /// `<Ident> {` is no other statement or expression start, so the lookahead
     /// is unambiguous.
@@ -821,7 +872,8 @@ impl<'a> Parser<'a> {
                     | Some(TokenKind::Do)
             ) || self.assign_ahead()
                 || self.advance_ahead()
-                || self.par_ahead();
+                || self.par_ahead()
+                || self.seed_ahead();
             if !is_statement {
                 let (span, found) = match self.peek() {
                     Some(t) => (t.span, t.kind.describe().to_string()),
@@ -1002,6 +1054,9 @@ impl<'a> Parser<'a> {
         }
         if self.par_ahead() {
             return self.parse_par_stmt();
+        }
+        if self.seed_ahead() {
+            return self.parse_seed_stmt();
         }
         if self.advance_ahead() {
             let keyword = self.expect_ident("to start an advance statement")?.span;
@@ -1458,6 +1513,7 @@ fn attach_trivia(stmt: &mut Statement, leading: Vec<Comment>, trailing: Option<S
         Statement::Do(d) => &mut d.trivia,
         Statement::Assign(a) => &mut a.trivia,
         Statement::Advance(a) => &mut a.trivia,
+        Statement::Seed(s) => &mut s.trivia,
         Statement::Par(p) => &mut p.trivia,
     };
     trivia.leading = leading;

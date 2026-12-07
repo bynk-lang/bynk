@@ -6458,6 +6458,28 @@ npm install --save-dev wrangler@latest",
                   let r <- api.GET(\"/me\") by Revoked   // ✓ once the actor keeps sessions",
     },
     Explain {
+        code: "bynk.test.seed_not_an_instance",
+        blurb: "`seed` writes the stored record of one agent instance, so it names the instance as the agent class applied to its key, `Cart(\"a\")`. A key on its own, or any other value, is not an instance: there is no storage to write it into. Name the agent and pass the key, as a call of that agent does.",
+        example: "let key = \"a\"\n\
+                  seed key raw \"{}\"          // ✗ a key is not an instance\n\
+                  seed Cart(key) raw \"{}\"    // ✓ the agent class applied to the key",
+    },
+    Explain {
+        code: "bynk.test.seed_outside_case",
+        blurb: "A `seed` prepares the storage one test `case` starts from, and only a `case` has a state of its own to prepare: agent state starts empty for each case and is reset between them. A `property` runs its body once per generated input, so a seed there would run again for each, and production code (a service, an agent, a function) has no case to seed for. Put the `seed` in a `case`. The rule is the same for every kind of seed.",
+        example: "property \"an owner is never empty\" {\n\
+                  \x20\x20for all n: Int {\n\
+                  \x20\x20\x20\x20seed Cart(\"a\") raw \"{\\\"owner\\\":\\\"ann\\\"}\"   // ✗ a property has no case to seed for\n\
+                  \x20\x20\x20\x20expect n == n\n\
+                  \x20\x20}\n\
+                  }\n\n\
+                  case \"an old cart loads\" {\n\
+                  \x20\x20seed Cart(\"a\") raw \"{\\\"owner\\\":\\\"ann\\\"}\"     // ✓\n\
+                  \x20\x20let o <- Cart(\"a\").owner()\n\
+                  \x20\x20expect o == \"ann\"\n\
+                  }",
+    },
+    Explain {
         code: "bynk.test.service_bad_address",
         blurb: "A test addresses an http route by method and route pattern, as in \
                 `api.POST(\"/items\", body)`. The first argument must be that \
@@ -12460,6 +12482,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A `system` case runs a cron handler with `svc.schedule(…)`, which a run against a real runtime (`bynk test --against`) can't honour: no public wire reaches a cron handler.",
         &["case"],
     ),
+    dg(
+        "bynk.test.remote_unsupported_seed",
+        "A `system` case seeds a participant's storage with `seed`, which a run against a real runtime (`bynk test --against`) can't honour: a deployment's storage is out of the runner's reach.",
+        &["case"],
+    ),
     d(
         "bynk.test.rest_argument",
         "A test case gives a route's `*name` rest a literal the router could never bind: not `\"\"` or `/…`, `\"\"` under a root rest, or holding `?`, `#` or a dot segment.",
@@ -12468,6 +12495,16 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.test.revoked_needs_sessions_route",
         "A case drives `by Revoked` at an address that is not an http route guarded by a single `SignedCookie` actor with `sessions = true` or a single `ApiKey` actor; it sends a revoked session's correctly signed cookie, or a revoked key, so only a seam that keeps sessions or keys can refuse it.",
         &["case"],
+    ),
+    dg(
+        "bynk.test.seed_not_an_instance",
+        "A `seed` statement names something other than one agent instance, written `Agent(key)`.",
+        &["seed_stmt"],
+    ),
+    dg(
+        "bynk.test.seed_outside_case",
+        "A `seed` statement appears outside a test `case` body (in a service, an agent, a function or a property); only a case starts from a seeded record.",
+        &["seed_stmt"],
     ),
     dg(
         "bynk.test.service_bad_address",

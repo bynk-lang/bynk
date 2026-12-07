@@ -4424,6 +4424,12 @@ fn check_statement_references(stmt: &Statement, cx: &mut RefCheckCtx) {
         Statement::Advance(a) => {
             check_expr_references(&a.amount, cx);
         }
+        Statement::Seed(s) => {
+            check_expr_references(&s.instance, cx);
+            match &s.body {
+                bynk_syntax::ast::SeedBody::Raw { json, .. } => check_expr_references(json, cx),
+            }
+        }
         // #2640: the bindings of a `par` block are checked against the scope
         // outside it. Every name is declared up front so a sibling mention reads
         // as the checker's `bynk.par.sibling_name`, not as an unresolved name too.

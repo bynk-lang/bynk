@@ -67,6 +67,7 @@ fn statement_erases(s: &Statement, ctx: &Ctx) -> bool {
         | Statement::Expect(_)
         | Statement::Assign(_)
         | Statement::Advance(_)
+        | Statement::Seed(_)
         | Statement::Par(_) => false,
     }
 }
@@ -96,6 +97,7 @@ pub(crate) fn warn_writes_after_erase(block: &Block, erased: bool, ctx: &mut Ctx
                 Statement::Let(_)
                 | Statement::Expect(_)
                 | Statement::Advance(_)
+                | Statement::Seed(_)
                 | Statement::Par(_) => None,
             };
             if let Some((span, name)) = target {
@@ -124,7 +126,9 @@ fn statement_exprs(s: &Statement) -> Vec<&Expr> {
         Statement::Let(l) | Statement::EffectLet(l) => vec![&l.value],
         Statement::Do(d) => vec![&d.value],
         Statement::Assign(a) => vec![&a.value],
-        Statement::Expect(_) | Statement::Advance(_) | Statement::Par(_) => Vec::new(),
+        Statement::Expect(_) | Statement::Advance(_) | Statement::Seed(_) | Statement::Par(_) => {
+            Vec::new()
+        }
     }
 }
 

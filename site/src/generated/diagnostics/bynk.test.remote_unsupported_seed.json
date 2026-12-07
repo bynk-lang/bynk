@@ -1,0 +1,12 @@
+{
+  "blurb": null,
+  "category": "Tests",
+  "categoryAnchor": "tests",
+  "code": "bynk.test.remote_unsupported_seed",
+  "constructs": [
+    "case"
+  ],
+  "example": null,
+  "severity": "error",
+  "summary": "A `system` case seeds a participant's storage with `seed`, which a run against a real runtime (`bynk test --against`) can't honour: a deployment's storage is out of the runner's reach."
+}

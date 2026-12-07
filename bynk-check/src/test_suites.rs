@@ -2463,6 +2463,7 @@ fn check_test_bodies(
             );
             crossing.check_property_stubbed(stubs, target_name, prop, &mut errors);
             check_advance_in_property(prop, &mut errors);
+            check_seed_in_property(prop, &mut errors);
             check_snapshot_in_property(prop, &mut errors);
         }
     }
@@ -2603,56 +2604,10 @@ fn check_advance_in_property(
     prop: &bynk_syntax::ast::PropertyDecl,
     errors: &mut Vec<CompileError>,
 ) {
-    fn collect(b: &Block, out: &mut Vec<Span>) {
-        for s in &b.statements {
-            if let Statement::Advance(a) = s {
-                out.push(a.keyword.merge(a.cap.span));
-            }
-        }
-        let mut exprs = Vec::new();
-        for s in &b.statements {
-            bynk_syntax::ast::statement_exprs(s, &mut exprs);
-        }
-        exprs.push(&b.tail);
-        for e in exprs {
-            walk(e, out);
-        }
-    }
-    // Descend through every expression, entering a nested block through
-    // `collect` so its statements are seen once.
-    fn walk(e: &Expr, out: &mut Vec<Span>) {
-        match &e.kind {
-            ExprKind::Block(inner) => collect(inner, out),
-            ExprKind::If {
-                cond,
-                then_block,
-                else_block,
-            } => {
-                walk(cond, out);
-                collect(then_block, out);
-                collect(else_block, out);
-            }
-            ExprKind::Match { discriminant, arms } => {
-                walk(discriminant, out);
-                for arm in arms {
-                    if let Some(g) = &arm.guard {
-                        walk(g, out);
-                    }
-                    match &arm.body {
-                        bynk_syntax::ast::MatchBody::Block(b) => collect(b, out),
-                        bynk_syntax::ast::MatchBody::Expr(x) => walk(x, out),
-                    }
-                }
-            }
-            _ => {
-                for c in bynk_syntax::ast::expr_children(e) {
-                    walk(c, out);
-                }
-            }
-        }
-    }
-    let mut spans = Vec::new();
-    collect(&prop.forall.body, &mut spans);
+    let spans = statement_spans_in_property(prop, &|s| match s {
+        Statement::Advance(a) => Some(a.keyword.merge(a.cap.span)),
+        _ => None,
+    });
     for span in spans {
         errors.push(
             CompileError::new(
@@ -2668,6 +2623,86 @@ fn check_advance_in_property(
             ),
         );
     }
+}
+
+/// #5157: `seed <instance> raw …` writes an agent instance's stored record for one `case`. A
+/// `property` runs its body once per generated input, so a seed there would be written again for
+/// each, and is `bynk.test.seed_outside_case`, as it is anywhere else outside a `case` body.
+fn check_seed_in_property(prop: &bynk_syntax::ast::PropertyDecl, errors: &mut Vec<CompileError>) {
+    let spans = statement_spans_in_property(prop, &|s| match s {
+        Statement::Seed(seed) => Some(seed.keyword),
+        _ => None,
+    });
+    for span in spans {
+        errors.push(
+            CompileError::new(
+                "bynk.test.seed_outside_case",
+                span,
+                format!(
+                    "`seed` is only valid inside a `case` body, but this is in property `\"{}\"`",
+                    prop.name
+                ),
+            )
+            .with_note(
+                "a property runs its body once per generated input, against agent state that is reset for each; seed the record in a `case`",
+            ),
+        );
+    }
+}
+
+/// The spans `pick` finds among the statements of a property's body, descending through every
+/// nested block, `if` and `match` so each statement is seen once.
+fn statement_spans_in_property(
+    prop: &bynk_syntax::ast::PropertyDecl,
+    pick: &dyn Fn(&Statement) -> Option<Span>,
+) -> Vec<Span> {
+    fn collect(b: &Block, pick: &dyn Fn(&Statement) -> Option<Span>, out: &mut Vec<Span>) {
+        out.extend(b.statements.iter().filter_map(pick));
+        let mut exprs = Vec::new();
+        for s in &b.statements {
+            bynk_syntax::ast::statement_exprs(s, &mut exprs);
+        }
+        exprs.push(&b.tail);
+        for e in exprs {
+            walk(e, pick, out);
+        }
+    }
+    // Descend through every expression, entering a nested block through
+    // `collect` so its statements are seen once.
+    fn walk(e: &Expr, pick: &dyn Fn(&Statement) -> Option<Span>, out: &mut Vec<Span>) {
+        match &e.kind {
+            ExprKind::Block(inner) => collect(inner, pick, out),
+            ExprKind::If {
+                cond,
+                then_block,
+                else_block,
+            } => {
+                walk(cond, pick, out);
+                collect(then_block, pick, out);
+                collect(else_block, pick, out);
+            }
+            ExprKind::Match { discriminant, arms } => {
+                walk(discriminant, pick, out);
+                for arm in arms {
+                    if let Some(g) = &arm.guard {
+                        walk(g, pick, out);
+                    }
+                    match &arm.body {
+                        bynk_syntax::ast::MatchBody::Block(b) => collect(b, pick, out),
+                        bynk_syntax::ast::MatchBody::Expr(x) => walk(x, pick, out),
+                    }
+                }
+            }
+            _ => {
+                for c in bynk_syntax::ast::expr_children(e) {
+                    walk(c, pick, out);
+                }
+            }
+        }
+    }
+    let mut spans = Vec::new();
+    collect(&prop.forall.body, pick, &mut spans);
+    spans
 }
 
 /// v0.118: wrap a single expression as a `{ tail: e }` block, so a `stub`
@@ -3526,6 +3561,7 @@ fn check_call_address_tier(
 /// - an `on call` address, its own or another context's — internal, and
 ///   signed per pair (#2004, #2012);
 /// - `advance Clock` — the deployed Workers read wall-clock time (§3.4);
+/// - a `seed` — a deployment's storage is out of the runner's reach (#5157);
 /// - `svc.schedule(…)` and `q.message(…)` — no public wire reaches a cron
 ///   handler or a queue consumer;
 /// - an asset fetch (`svc.GET(asset)`) — answered in process from the files
@@ -3585,6 +3621,16 @@ pub fn remote_unsupported(
             "bynk.test.remote_unsupported_advance",
             "moves the harness clock with `advance Clock`".to_string(),
             "a deployed Worker reads wall-clock time, which the test can't move",
+        );
+    }
+    // #5157: a deployed instance's storage is out of the runner's reach, and reaching it would
+    // make a test run write real data. The code is shared with D1 seeding (#3563): the case
+    // seeds a participant's storage, which a deployment does not let a test write.
+    if block_has_seed(&case.body) {
+        return refusal(
+            "bynk.test.remote_unsupported_seed",
+            "seeds a participant's storage with `seed`".to_string(),
+            "a deployment's storage is out of the runner's reach, and reaching it would make a test run write real data",
         );
     }
     for (address, code, what) in [
@@ -3893,32 +3939,42 @@ fn walk_expr_tree(e: &Expr, f: &mut dyn FnMut(&Expr)) {
 
 /// #2138: whether `block` (or a block nested in it) holds an `advance`.
 fn block_has_advance(block: &Block) -> bool {
-    fn walk(e: &Expr) -> bool {
+    block_has_statement(block, &|s| matches!(s, Statement::Advance(_)))
+}
+
+/// #5157: whether `block` (or a block nested in it) holds a `seed`.
+fn block_has_seed(block: &Block) -> bool {
+    block_has_statement(block, &|s| matches!(s, Statement::Seed(_)))
+}
+
+/// Whether `block`, or a block nested in one of its expressions, holds a statement `wanted` accepts.
+fn block_has_statement(block: &Block, wanted: &dyn Fn(&Statement) -> bool) -> bool {
+    fn walk(e: &Expr, wanted: &dyn Fn(&Statement) -> bool) -> bool {
         match &e.kind {
-            ExprKind::Block(b) => block_has_advance(b),
+            ExprKind::Block(b) => block_has_statement(b, wanted),
             ExprKind::If {
                 cond,
                 then_block,
                 else_block,
-            } => walk(cond) || block_has_advance(then_block) || block_has_advance(else_block),
+            } => {
+                walk(cond, wanted)
+                    || block_has_statement(then_block, wanted)
+                    || block_has_statement(else_block, wanted)
+            }
             ExprKind::Match { discriminant, arms } => {
-                walk(discriminant)
+                walk(discriminant, wanted)
                     || arms.iter().any(|a| {
-                        a.guard.as_ref().is_some_and(walk)
+                        a.guard.as_ref().is_some_and(|g| walk(g, wanted))
                             || match &a.body {
-                                MatchBody::Block(b) => block_has_advance(b),
-                                MatchBody::Expr(x) => walk(x),
+                                MatchBody::Block(b) => block_has_statement(b, wanted),
+                                MatchBody::Expr(x) => walk(x, wanted),
                             }
                     })
             }
-            _ => expr_children(e).into_iter().any(walk),
+            _ => expr_children(e).into_iter().any(|c| walk(c, wanted)),
         }
     }
-    if block
-        .statements
-        .iter()
-        .any(|s| matches!(s, Statement::Advance(_)))
-    {
+    if block.statements.iter().any(wanted) {
         return true;
     }
     let mut exprs = Vec::new();
@@ -3926,7 +3982,7 @@ fn block_has_advance(block: &Block) -> bool {
         statement_exprs(s, &mut exprs);
     }
     exprs.push(&block.tail);
-    exprs.into_iter().any(walk)
+    exprs.into_iter().any(|e| walk(e, wanted))
 }
 
 /// #3052: at `system` the driver mints an `Oidc` actor's token, so the claims

@@ -1638,6 +1638,16 @@ move of the test case's harness clock. `advance` opens a statement only before
 `<Ident> by`. Well-formedness — only in a `case` body, only on `Clock`, by a
 `Duration`: §5.
 
+### §4.8.7a′ seed_stmt (#5157)
+
+{{#grammar seed_stmt}}
+
+The contextual word `seed`, an expression naming an agent instance, the contextual word
+`raw`, and an expression for the record — a write of one agent instance's stored record
+for the test case. `seed` opens a statement only before an identifier, which no
+expression continues with, so a binding or a function named `seed` or `raw` is unaffected.
+Well-formedness — only in a `case` body, on `Agent(key)`, with a `String` record: §5.
+
 ### §4.8.7b par_stmt (#2640)
 
 {{#grammar par_stmt}}

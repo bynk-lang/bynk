@@ -1,0 +1,8 @@
+suite demo.cart {
+  property "an owner is never empty" {
+    for all n: Int {
+      seed Cart("a") raw "{\"owner\":\"ann\"}"
+      expect n == n
+    }
+  }
+}

@@ -62,6 +62,7 @@ bynk.test.remote_unsupported_env: needs the network, git, a registry, lockfile s
 bynk.test.remote_unsupported_peek: needs the network, git, a registry, lockfile state or a live deployment: not expressible as a compiled example
 bynk.test.remote_unsupported_queue: needs the network, git, a registry, lockfile state or a live deployment: not expressible as a compiled example
 bynk.test.remote_unsupported_schedule: needs the network, git, a registry, lockfile state or a live deployment: not expressible as a compiled example
+bynk.test.remote_unsupported_seed: needs the network, git, a registry, lockfile state or a live deployment: not expressible as a compiled example
 bynk.asset.unreadable_file: needs an unreadable, oversized or corrupt file: not expressible as a compiled example
 bynk.embed.unreadable_file: needs an unreadable, oversized or corrupt file: not expressible as a compiled example
 bynk.embed.too_large: needs an unreadable, oversized or corrupt file: not expressible as a compiled example
