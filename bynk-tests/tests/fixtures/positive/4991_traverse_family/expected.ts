@@ -3,6 +3,7 @@
 
 import { Ok, Err, type Result } from "./__bynk_runtime/result.js";
 import { __bynkSettleAll } from "./__bynk_runtime/settle.js";
+import { __bynkThen } from "./__bynk_runtime/entries.js";
 
 export async function all(xs: readonly number[]): globalThis.Promise<readonly Result<number, string>[]> {
   return (async (__xs: readonly number[]) => {
@@ -44,4 +45,46 @@ export async function par_tried(xs: readonly number[]): globalThis.Promise<Resul
     }
     return Ok(__out);
   })(xs);
+}
+
+export async function query_all(q: (() => readonly number[] | globalThis.Promise<readonly number[]>)): globalThis.Promise<readonly Result<number, string>[]> {
+  return __bynkThen((q)(), (__q) => (async () => {
+    const __out: Result<number, string>[] = [];
+    for (const __x of __q) {
+      __out.push(await (async (x: number) => globalThis.Promise.resolve(Ok(x)))(__x));
+    }
+    return __out;
+  })());
+}
+
+export async function query_par_all(q: (() => readonly number[] | globalThis.Promise<readonly number[]>)): globalThis.Promise<readonly Result<number, string>[]> {
+  return __bynkThen((q)(), (__q) => (async () => await __bynkSettleAll(__q.map((__x) => () => (async (x: number) => globalThis.Promise.resolve(Ok(x)))(__x))))());
+}
+
+export async function query_tried(q: (() => readonly number[] | globalThis.Promise<readonly number[]>)): globalThis.Promise<Result<readonly number[], string>> {
+  return __bynkThen((q)(), (__q) => (async () => {
+    const __out: number[] = [];
+    for (const __x of __q) {
+      const __r = await (async (x: number) => globalThis.Promise.resolve(Ok(x)))(__x);
+      if (__r.tag === "Err") {
+        return Err(__r.error);
+      }
+      __out.push(__r.value);
+    }
+    return Ok(__out);
+  })());
+}
+
+export async function query_par_tried(q: (() => readonly number[] | globalThis.Promise<readonly number[]>)): globalThis.Promise<Result<readonly number[], string>> {
+  return __bynkThen((q)(), (__q) => (async () => {
+    const __rs = await __bynkSettleAll(__q.map((__x) => () => (async (x: number) => globalThis.Promise.resolve(Err("no")))(__x)));
+    const __out: number[] = [];
+    for (const __r of __rs) {
+      if (__r.tag === "Err") {
+        return Err(__r.error);
+      }
+      __out.push(__r.value);
+    }
+    return Ok(__out);
+  })());
 }

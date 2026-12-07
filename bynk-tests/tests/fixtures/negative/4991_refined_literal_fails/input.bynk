@@ -1,0 +1,9 @@
+commons probe
+
+// #4991: a literal that fails the refinement is still refused, once, at the same place: the retry
+// against the declared element reports the failure, so the lambda is typed as before.
+type Pos = Int where Positive
+
+fn zero(xs: List[Int]) -> List[Pos] {
+  xs.map((x) => 0)
+}

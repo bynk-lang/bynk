@@ -18,3 +18,19 @@ fn tried(xs: List[Int]) -> Effect[Result[List[Int], String]] {
 fn par_tried(xs: List[Int]) -> Effect[Result[List[Int], String]] {
   xs.parTraverseTry((x) => Effect.pure(Err("no")))
 }
+
+fn query_all(q: Query[Int]) -> Effect[List[Result[Int, String]]] {
+  q.traverseAll((x) => Effect.pure(Ok(x)))
+}
+
+fn query_par_all(q: Query[Int]) -> Effect[List[Result[Int, String]]] {
+  q.parTraverseAll((x) => Effect.pure(Ok(x)))
+}
+
+fn query_tried(q: Query[Int]) -> Effect[Result[List[Int], String]] {
+  q.traverseTry((x) => Effect.pure(Ok(x)))
+}
+
+fn query_par_tried(q: Query[Int]) -> Effect[Result[List[Int], String]] {
+  q.parTraverseTry((x) => Effect.pure(Err("no")))
+}

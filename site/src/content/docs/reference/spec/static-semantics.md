@@ -3648,6 +3648,10 @@ and `concat` propagate an expected collection type down their receiver chain,
 so `let m: Map[String, Int] = Map.empty().insert("a", 1)` infers, and so does
 `let xs: List[Int] = [].append(1)`. `concat`'s argument checks against the
 receiver's `List[T]`, so `xs.concat([])` needs no annotation.
+The seed of a `fold` is an expected-type position too: an empty `[]` (or `List.empty()`,
+`Set.empty()`, `Map.empty()`) that is the seed of `xs.fold([], f)` takes the type the
+fold is declared to produce, since a fold's result is its accumulator (#4193, #4991); with
+no declared type it is still `bynk.types.uninferable_element_type`.
 
 **The kernel.** The built-in operations are compiler-known special forms,
 dispatched on the receiver's checked type before declared-method lookup;

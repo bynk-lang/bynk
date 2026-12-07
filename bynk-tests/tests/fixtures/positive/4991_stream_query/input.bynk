@@ -12,7 +12,7 @@ fn queried(q: Query[Int]) -> Query[Option[Int]] {
 }
 
 fn flat(q: Query[Int]) -> Query[Int] {
-  q.flatMap((x) => q.filter((y) => y > x))
+  q.flatMap((x) => q.filterMap((y) => None))
 }
 
 fn kept(q: Query[Int]) -> Query[Int] {

@@ -24,7 +24,10 @@ export function queried(q: (() => readonly number[] | globalThis.Promise<readonl
 
 export function flat(q: (() => readonly number[] | globalThis.Promise<readonly number[]>)): (() => readonly number[] | globalThis.Promise<readonly number[]>) {
   return (() => __bynkThen((q)(), async (__q) => {
-    const __parts = await globalThis.Promise.all(__q.map((__x) => ((x: number) => (() => __bynkThen((q)(), (__q) => __q.filter((__x) => ((y: number) => y > x)(__x)))))(__x)()));
+    const __parts = await globalThis.Promise.all(__q.map((__x) => ((x: number) => (() => __bynkThen((q)(), (__q) => __q.flatMap((__x) => {
+      const __o = ((y: number) => None)(__x);
+      return __o.tag === "Some" ? [__o.value] : [];
+    }))))(__x)()));
     return __parts.flat();
   }));
 }

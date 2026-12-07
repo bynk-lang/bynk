@@ -3304,21 +3304,21 @@ pub(super) fn check_kernel_fn_arg_hinted(
     // The hint only ever adds. The lambda is typed first exactly as it was before the hint
     // existed; a program that types that way keeps its outcome and its diagnostics (an `Effect`
     // expected for a pure body would otherwise lift it, a faulting body would satisfy any shape).
-    // Only a lambda that reports an error that way, because it has no type for its
-    // `Ok`/`Err`/`None`, is typed again against the hint, and is accepted only if that is clean.
+    // It is typed again against the hint in two cases: it reports an error that way, because it has
+    // no type for its `Ok`/`Err`/`None`; or it types cleanly but returns something the declared type
+    // does not accept (an `Int` where a refined element is declared), so a literal the refinement
+    // admits can be typed from it. The retry is accepted only if it is clean and the body is typed
+    // as written; otherwise the lambda is typed once more as before.
     let mark = TypingMark::take(ctx);
     let mut actual = type_of(arg, Some(tys.intern(expected.clone())), ctx);
-    // A retry inside a retry is bounded: the nested lambdas of a program that is wrong
-    // anyway would otherwise be typed once more at each level.
-    // A lambda that types cleanly but returns something the declared type does not accept (an
-    // `Int` where a refined element is declared) is typed against that type too, for a literal
-    // the refinement admits; one that still does not fit is typed again as before.
     let returns_off_hint = |actual: Option<TyId>, ctx: &Ctx| {
         ret_hint.is_some_and(|hint| match actual.map(|a| tys.get(a)).as_deref() {
             Some(Ty::Fn { ret, .. }) => !compatible(*ret, hint, ctx.tys),
             _ => false,
         })
     };
+    // A retry inside a retry is bounded: the nested lambdas of a program that is wrong
+    // anyway would otherwise be typed once more at each level.
     if let Some(ret) = ret_hint
         && (mark.has_error_since(ctx) || returns_off_hint(actual, ctx))
         && ctx.kernel_retry_depth < MAX_KERNEL_RETRY_DEPTH
