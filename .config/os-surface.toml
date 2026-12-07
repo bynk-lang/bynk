@@ -75,6 +75,9 @@ triage = true
 [files."bynk-driver/src/source_overlay.rs"]
 triage = true
 
+[files."bynk-driver/src/run_timeout.rs"]
+covers = ["bynk-driver run_timeout::output_within_tests::os::a_zero_timeout_is_always_a_timeout", "bynk-driver run_timeout::output_within_tests::os::an_expired_deadline_is_a_timeout_even_for_a_child_that_has_already_ended", "bynk-driver run_timeout::output_within_tests::os::output_within_kills_a_process_that_outlives_its_timeout"]
+
 [files."bynk-driver/src/test_filter.rs"]
 triage = true
 
