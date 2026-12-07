@@ -36,7 +36,8 @@ fn driver_name(what: &str, service: &str) -> String {
 /// - `__sysdrive_ws_open_<S>(tc, ...route, sub)` performs the upgrade with a valid credential.
 /// - `__sysdrive_ws_<variant>_<S>(tc, ...route, sub)` performs it with the bad one `variant` names; `noauth`
 ///   offers none.
-/// - `__sysdrive_ws_message_<S>(tc, frame)` and `__sysdrive_ws_close_<S>(tc, info)` write on the open connection.
+/// - `__sysdrive_ws_message_<S>(tc, frame)` (only when the service has `on message`, #5116) and
+///   `__sysdrive_ws_close_<S>(tc, info)` write on the open connection.
 ///
 /// An actor this driver cannot yet present (`Oidc`, `SignedCookie`, an actor sum) gets an `open` driver that
 /// fails the case with a message saying so, never an upgrade the Worker would refuse for the wrong reason.
