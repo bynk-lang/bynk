@@ -334,7 +334,18 @@ fn migrate_step_try_body(
                                     } else {
                                         call(persist_global("String"), vec![ident("__k")])
                                     },
-                                    ident("__v"),
+                                    // #5026: the step's value may be an older view of the
+                                    // element (`Int` carried into a narrowed `Quantity`). That is
+                                    // sound because the migrated record is encoded and then
+                                    // re-validated against the current type by `loadState`'s
+                                    // `__rehydrate…State`, so the handle's element type is
+                                    // asserted here, not trusted.
+                                    as_expr(
+                                        as_expr(ident("__v"), bynk_ts::TsType::named("unknown")),
+                                        bynk_ts::TsType::named(
+                                            "globalThis.Parameters<typeof __h.put>[1]",
+                                        ),
+                                    ),
                                 ],
                             ),
                             None,

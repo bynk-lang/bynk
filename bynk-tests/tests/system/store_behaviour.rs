@@ -2988,3 +2988,88 @@ fn a_migrate_step_carries_a_store_map_through_old() {
         Some(&lock),
     );
 }
+
+// #5026: a step carrying a stored `Map[String, Int]` into a narrowed `Map[String, Quantity]`
+// must emit TypeScript that passes `tsc --strict`, with each carried value validated on load
+// (the `bynk.agent.refinement_changed` note's promise).
+const NARROW_MAP_V1: &str = "context shop\n\
+\n\
+type Quantity = Int where InRange(1, 100)\n\
+\n\
+agent Basket {\n\
+\x20 key owner: String\n\
+\x20 store lines: Map[String, Quantity]\n\
+\n\
+\x20 on call put(sku: String, q: Quantity) -> Effect[()] {\n\
+\x20   do lines.put(sku, q)\n\
+\x20 }\n\
+}\n";
+
+const NARROW_MAP_V2: &str = "context shop\n\
+\n\
+type Quantity = Int where InRange(1, 10)\n\
+\n\
+type BasketV1 = { lines: Map[String, Int] }\n\
+\n\
+agent Basket {\n\
+\x20 key owner: String\n\
+\x20 store lines: Map[String, Quantity]\n\
+\n\
+\x20 migrate from 1 (old: BasketV1) {\n\
+\x20   lines := old.lines\n\
+\x20 }\n\
+\n\
+\x20 on call count() -> Effect[Int] {\n\
+\x20   let n <- lines.size()\n\
+\x20   Effect.pure(n)\n\
+\x20 }\n\
+}\n";
+
+const NARROW_MAP_DRIVER_TS: &str = r#"
+import { Basket } from "./shop.js";
+
+function assert(cond: boolean, msg: string): void {
+  if (!cond) {
+    throw new Error(`assertion failed: ${msg}`);
+  }
+}
+
+function fake(seed: Record<string, unknown>) {
+  const m = new Map<string, unknown>([["state", seed]]);
+  return {
+    storage: {
+      async get(key: any): Promise<any> { if (typeof key === "string") return structuredClone(m.get(key)); const out = new Map<string, unknown>(); for (const k of key as string[]) if (m.has(k)) out.set(k, structuredClone(m.get(k))); return out; },
+      async put(a: any, v?: unknown): Promise<void> { if (typeof a === "string") m.set(a, structuredClone(v)); else for (const [k, x] of Object.entries(a)) m.set(k, structuredClone(x)); },
+      async delete(a: any): Promise<any> { if (typeof a === "string") return m.delete(a); let n = 0; for (const k of a as string[]) if (m.delete(k)) n++; return n; },
+      async list(o: any = {}): Promise<Map<string, unknown>> { const keys = [...m.keys()].filter((k) => (o.prefix === undefined || k.startsWith(o.prefix)) && (o.start === undefined || k >= o.start) && (o.end === undefined || k < o.end)).sort(); if (o.reverse) keys.reverse(); const out = new Map<string, unknown>(); for (const k of keys.slice(0, o.limit ?? keys.length)) out.set(k, structuredClone(m.get(k))); return out; },
+      async transaction(f: (txn: unknown) => Promise<unknown>): Promise<unknown> { const before = new Map(m); try { return await f(this); } catch (e) { m.clear(); for (const [k, x] of before) m.set(k, x); throw e; } },
+    },
+  };
+}
+
+console.error = () => {};
+console.warn = () => {};
+
+const ok = new Basket(fake({ lines: { a: 5, b: 10 } }) as never);
+assert((await ok.count({})) === 2, "in-range stored values carry through the step");
+
+let faulted = false;
+try {
+  await new Basket(fake({ lines: { a: 5, b: 50 } }) as never).count({});
+} catch (e) {
+  faulted = (e as { rehydrationViolation?: unknown }).rehydrationViolation !== undefined;
+}
+assert(faulted, "a stored value outside the narrowed refinement faults on load");
+console.log("ALL OK");
+"#;
+
+#[test]
+fn a_migrate_step_carries_a_map_into_a_narrowed_refinement() {
+    let lock = lock_through("narrow_map", &[NARROW_MAP_V1]);
+    verify_with_lock(
+        "migrate_narrow_map",
+        NARROW_MAP_V2,
+        NARROW_MAP_DRIVER_TS,
+        Some(&lock),
+    );
+}
