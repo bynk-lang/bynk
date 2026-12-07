@@ -5512,6 +5512,14 @@ bynk deploy --cancel-move   # or finish it",
 bynk deploy   # first deploy, then split",
     },
     Explain {
+        code: "bynk.split.not_yet",
+        blurb: "A gradual deployment is planned in stages. `bynk deploy --percentage N --dry-run` runs every check and shows what the run would do to each Worker, in the plan's `splits` and `refusals`. This build does not apply a split yet, so a real run is refused after the plan is printed, and `--promote` is not available yet. Use `--dry-run` to see the plan; a later release applies it.",
+        example: "bynk deploy --percentage 10\n\
+\x20\x20refused: a gradual deployment is planned but not applied yet\n\
+\n\
+bynk deploy --percentage 10 --dry-run   # shows the plan",
+    },
+    Explain {
         code: "bynk.split.open",
         blurb: "While a split is open a plain deploy would replace it with 100% of the new build, which is the sudden rollout a split exists to avoid. `--promote` it, `bynk revert` it, or `--percentage` again for the same build to adjust it.",
         example: "bynk deploy --percentage 10 --dry-run\n\
@@ -11885,6 +11893,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.split.no_stable",
         "`bynk deploy --percentage` refused because the Worker is not on the account, so it has no stable version to split from.",
+    ),
+    d(
+        "bynk.split.not_yet",
+        "`bynk deploy --percentage` or `--promote` was refused because this build plans a gradual deployment but does not apply one yet; `--percentage N --dry-run` shows the plan.",
     ),
     d(
         "bynk.split.open",

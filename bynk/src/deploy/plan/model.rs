@@ -1421,6 +1421,24 @@ impl<'a> Plan<'a> {
         self
     }
 
+    /// #5130: the refusals the plan carries so far.
+    pub(crate) fn refusals(&self) -> &[super::Entry] {
+        &self.refusals
+    }
+
+    /// #5130: what planning `--percentage` found: an entry for each Worker the run would split
+    /// (replacing the ledger's record of it), and the refusals, warnings and notes of its checks.
+    pub(super) fn with_split_report(mut self, report: super::split_plan::Report) -> Self {
+        for split in report.splits {
+            self.splits.retain(|open| open.worker() != split.worker());
+            self.splits.push(split);
+        }
+        self.refusals.extend(report.refusals);
+        self.warnings.extend(report.warnings);
+        self.account_notes.extend(report.notes);
+        self
+    }
+
     /// #3565: the agent move sets the run plans, listed in the plan; #3790: and the sample rate
     /// (parts per million) the environment's Workers record requests at, `None` for none.
     pub(crate) fn with_moves(

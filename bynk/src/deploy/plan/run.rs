@@ -1,16 +1,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::model::GroupNames;
 use super::model::account_name_problem;
 use super::model::confirm;
 use super::model::confirm_destructive;
 use super::model::derive_plan;
 use super::model::recreate_refusal;
+use super::model::{GroupNames, Plan};
 use super::shared::{
     SharedWithDefault, comparison_skipped, has_comparable_bindings, shared_bindings,
     shared_constants, strict_refusal, without_deliberate,
 };
-use super::{Entry, Stop, code, refusals, refused_report};
+use super::{Entry, Stop, code, refusals, refused_report, split_plan};
 use crate::cloudflare::{Account, Wrangler};
 use crate::deploy::LOCK_FILE;
 use crate::deploy::agent_move::{AgentGate, checked_agent_moves};
@@ -560,7 +560,14 @@ fn deploy(
         script_names(&workers_dir, &available).into_keys().collect();
     let shared = shared_with_default(project_root, opts, &model, &own_scripts)
         .map_err(|stop| run_stop(stop, &warnings))?;
-    let mut plan = plan.with_shared(shared);
+    let plan = plan.with_shared(shared);
+    // #5130: `--percentage` and `--promote` plan a gradual deployment; slice 4 applies it.
+    let mut plan = with_gradual_deployment(
+        plan,
+        opts,
+        (&order, &resources, &lock),
+        (project_root, &workers_dir),
+    );
     // P5 (#2323): a changed `@jurisdiction` is a new bucket beside the old,
     // whose objects do not move, so it is only made on an explicit `--yes`. #3797: known before
     // the plan is printed, so the JSON plan lists it; a dry run only shows the plan.
@@ -570,6 +577,7 @@ fn deploy(
     }
     let plan = print_plan_then_forward_warnings(plan, opts, &order, &resources, project_root);
     note_cancel(cancelling, placed.as_ref(), opts.dry_run);
+    gradual_deployment_refused(&plan, opts)?;
     if opts.dry_run {
         return Ok(());
     }
@@ -671,6 +679,70 @@ fn deploy(
     apply_plan(&apply, &mut writer)?;
     prune_plan(&apply, &mut writer)?;
     Ok(())
+}
+
+/// #5130: the plan of a gradual deployment: for `--percentage`, each Worker's checks and what the
+/// run would do; a real run is then refused with `bynk.split.not_yet` (slice 4 applies it), and
+/// `--promote` is refused as not planned yet (slice 3b-2).
+fn with_gradual_deployment<'a>(
+    plan: Plan<'a>,
+    opts: &DeployOptions,
+    (order, resources, lock): (&[String], &BTreeMap<String, Resources>, &DeployLock),
+    (project_root, workers_dir): (&Path, &Path),
+) -> Plan<'a> {
+    if opts.promote {
+        return plan.with_refusal(refusals::split_not_yet(
+            "`--promote` is not available yet: a gradual deployment can be planned with `--percentage --dry-run`, not yet promoted",
+        ));
+    }
+    let Some(percentage) = opts.percentage else {
+        return plan;
+    };
+    let reads = split_plan::RestReads::from_env();
+    let report = split_plan::plan_start(
+        &split_plan::Cx {
+            environment: &opts.environment,
+            project_root,
+            workers_dir,
+            order,
+            resources,
+            lock,
+            percentage,
+            accepted_schema_ahead: &opts.accept_schema_ahead,
+        },
+        reads.as_ref().map(|r| r as &dyn split_plan::SplitReads),
+    );
+    let plan = plan.with_split_report(report);
+    if opts.dry_run {
+        plan
+    } else {
+        plan.with_refusal(refusals::split_not_yet(
+            "a gradual deployment is planned but not applied yet: run with `--dry-run` to see the plan",
+        ))
+    }
+}
+
+/// #5130: a plan of a gradual deployment that carries a refusal stops the run (`--dry-run`
+/// included, as every `bynk.split.*` refusal is), printing each refusal on stderr when the plan
+/// was printed as text.
+fn gradual_deployment_refused(plan: &Plan<'_>, opts: &DeployOptions) -> Result<(), Stop> {
+    if opts.percentage.is_none() && !opts.promote {
+        return Ok(());
+    }
+    let refused: Vec<&Entry> = plan
+        .refusals()
+        .iter()
+        .filter(|e| e.code.starts_with("bynk.split."))
+        .collect();
+    if refused.is_empty() {
+        return Ok(());
+    }
+    if opts.format != DeployFormat::Json {
+        for entry in refused {
+            emsg!("bynk: error: {}", entry.line());
+        }
+    }
+    Err(ExitCode::FAILURE.into())
 }
 
 /// #3562 (G5), #3565: the agent moves of the run, refused before anything is pushed (`--dry-run`
@@ -1106,6 +1178,92 @@ fn shared_with_default(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A plan of no Workers, for the gradual deployment steps that only add to a plan.
+    fn empty_plan<'a>(
+        lock: &'a DeployLock,
+        resources: &'a BTreeMap<String, Resources>,
+    ) -> Plan<'a> {
+        super::derive_plan(
+            &[],
+            resources,
+            lock,
+            &crate::deploy::secrets::SecretSource::default(),
+            false,
+            "default",
+        )
+    }
+
+    fn split_codes(plan: &Plan<'_>) -> Vec<String> {
+        plan.refusals().iter().map(|e| e.code.clone()).collect()
+    }
+
+    /// #5130 (3b-1): a real run of `--percentage` is planned and then refused with
+    /// `bynk.split.not_yet`; a dry run is not, whatever the checks found.
+    #[test]
+    fn a_real_percentage_run_is_refused_as_not_applied_yet_and_a_dry_run_is_not() {
+        let lock: DeployLock = toml::from_str("version = 1\n").unwrap();
+        let (root, workers) = (std::path::Path::new("."), std::path::Path::new("./workers"));
+        let resources = BTreeMap::new();
+        let scope = (&[][..], &resources, &lock);
+        let real = DeployOptions {
+            environment: "default".into(),
+            percentage: Some(10),
+            ..DeployOptions::default()
+        };
+        let plan = super::with_gradual_deployment(
+            empty_plan(&lock, &resources),
+            &real,
+            scope,
+            (root, workers),
+        );
+        assert_eq!(split_codes(&plan), ["bynk.split.not_yet"]);
+        assert!(super::gradual_deployment_refused(&plan, &real).is_err());
+        let dry = DeployOptions {
+            dry_run: true,
+            ..real.clone()
+        };
+        let plan = super::with_gradual_deployment(
+            empty_plan(&lock, &resources),
+            &dry,
+            scope,
+            (root, workers),
+        );
+        assert!(split_codes(&plan).is_empty());
+        assert!(super::gradual_deployment_refused(&plan, &dry).is_ok());
+        // A plain deploy is untouched.
+        let plain = DeployOptions::default();
+        let plan = super::with_gradual_deployment(
+            empty_plan(&lock, &resources),
+            &plain,
+            scope,
+            (root, workers),
+        );
+        assert!(split_codes(&plan).is_empty());
+        assert!(super::gradual_deployment_refused(&plan, &plain).is_ok());
+    }
+
+    /// `--promote` is not planned yet (slice 3b-2): refused as not available, dry run included.
+    #[test]
+    fn promote_is_refused_as_not_available_yet_even_in_a_dry_run() {
+        let lock: DeployLock = toml::from_str("version = 1\n").unwrap();
+        let (root, workers) = (std::path::Path::new("."), std::path::Path::new("./workers"));
+        let resources = BTreeMap::new();
+        let opts = DeployOptions {
+            environment: "default".into(),
+            promote: true,
+            dry_run: true,
+            ..DeployOptions::default()
+        };
+        let plan = super::with_gradual_deployment(
+            empty_plan(&lock, &resources),
+            &opts,
+            (&[][..], &resources, &lock),
+            (root, workers),
+        );
+        assert_eq!(split_codes(&plan), ["bynk.split.not_yet"]);
+        assert!(super::gradual_deployment_refused(&plan, &opts).is_err());
+    }
 
     /// #3565 (Scratch run, item 4): `--cancel-move` with no move under way is refused as unused,
     /// before the moves are judged, whatever `bynk.toml` still says; a move under way that moves

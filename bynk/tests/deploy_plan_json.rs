@@ -1147,3 +1147,56 @@ fn a_plan_with_no_split_has_no_splits_key_or_section() {
         String::from_utf8_lossy(&short.stdout)
     );
 }
+
+/// #5130 (3b-1): `--percentage --dry-run` plans a gradual deployment; without account credentials
+/// every Worker is refused (`bynk.split.credentials_missing`), in the plan's `refusals`, and the run
+/// exits non-zero.
+#[test]
+fn a_percentage_dry_run_without_credentials_is_refused_in_the_plan() {
+    let dir = plain_project("percentage_no_creds");
+    let out = deploy(&dir, &["--percentage", "10", "--format", "json"]);
+    assert!(!out.status.success(), "a refused plan exits non-zero");
+    let doc = stdout_json(&out);
+    let codes: Vec<&str> = doc["refusals"]
+        .as_array()
+        .expect("refusals is an array")
+        .iter()
+        .map(|e| e["code"].as_str().unwrap())
+        .collect();
+    assert_eq!(codes, ["bynk.split.credentials_missing"], "{doc}");
+    assert_eq!(doc["refusals"][0]["worker"], "shop-orders", "{doc}");
+    assert!(doc.get("splits").is_none(), "nothing is planned: {doc}");
+}
+
+/// Short format: the refusal is on stderr, one line, as every `bynk.split.*` refusal is.
+#[test]
+fn a_percentage_dry_run_prints_its_refusal_on_stderr_in_the_short_format() {
+    let dir = plain_project("percentage_short");
+    let out = deploy(&dir, &["--percentage", "10"]);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("bynk: error: bynk.split.credentials_missing: "),
+        "{stderr}"
+    );
+}
+
+/// `--promote` is not planned yet: refused as `bynk.split.not_yet`, dry run included.
+#[test]
+fn a_promote_dry_run_is_refused_as_not_available_yet() {
+    let dir = plain_project("promote_not_yet");
+    let out = deploy(&dir, &["--promote", "--format", "json"]);
+    assert!(!out.status.success());
+    let doc = stdout_json(&out);
+    assert_eq!(doc["refusals"][0]["code"], "bynk.split.not_yet", "{doc}");
+}
+
+/// A plain dry run with a recorded split is unchanged (the plan shows it, nothing is refused).
+#[test]
+fn flags_that_do_not_apply_leave_a_plain_plan_alone() {
+    let dir = split_project("plain_with_split");
+    let out = deploy(&dir, &["--format", "json"]);
+    assert!(out.status.success());
+    let doc = stdout_json(&out);
+    assert_eq!(doc["refusals"], serde_json::json!([]), "{doc}");
+}

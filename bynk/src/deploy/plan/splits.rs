@@ -24,12 +24,18 @@ pub(crate) struct PlanSplit {
     state: &'static str,
     /// The Cloudflare version id serving `100 - percentage` of the traffic.
     stable: String,
-    /// The Cloudflare version id serving `percentage` of the traffic.
-    candidate: String,
-    /// 0 to 99; 0 is "uploaded, not routed".
+    /// The Cloudflare version id serving `percentage` of the traffic; absent for a split that
+    /// has not uploaded its candidate yet (`would_start`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    candidate: Option<String>,
+    /// 0 to 99; 0 is "uploaded, not routed". For `would_start`, the share the run asks for.
     percentage: u8,
-    /// `ledger`: what `bynk.deploy.lock` records, not what the account was read to say.
+    /// `ledger`: what `bynk.deploy.lock` records, not what the account was read to say;
+    /// `account`: what it was read to say.
     source: &'static str,
+    /// `would_adjust` only: the percentage the run asks for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    requested: Option<u8>,
 }
 
 /// The splits `lock` records in `environment`, in Worker order.
@@ -51,11 +57,53 @@ pub(super) fn recorded(
             }),
             state: "open",
             stable: split.stable.clone(),
-            candidate: split.candidate.clone(),
+            candidate: Some(split.candidate.clone()),
             percentage: split.percentage,
             source: "ledger",
+            requested: None,
         })
         .collect()
+}
+
+/// What a run of `--percentage` would do to one Worker, from what the account said (§4.3).
+pub(super) enum Planned {
+    /// Upload a candidate and route `percentage` to it (also a resume: route without uploading).
+    Start { percentage: u8 },
+    /// The same candidate, now at `from`, would be routed `to`.
+    Adjust { from: u8, to: u8 },
+    /// Already split at the requested percentage.
+    Open { percentage: u8 },
+}
+
+impl PlanSplit {
+    /// The entry for `worker` (its deployed name, hosting `contexts`) whose stable version is
+    /// `stable` and whose candidate, when it exists, is `candidate`.
+    pub(super) fn planned(
+        (worker, contexts): (String, Vec<String>),
+        (stable, candidate): (String, Option<String>),
+        planned: Planned,
+    ) -> PlanSplit {
+        let (state, percentage, requested) = match planned {
+            Planned::Start { percentage } => ("would_start", percentage, None),
+            Planned::Adjust { from, to } => ("would_adjust", from, Some(to)),
+            Planned::Open { percentage } => ("open", percentage, None),
+        };
+        PlanSplit {
+            worker,
+            contexts,
+            state,
+            stable,
+            candidate,
+            percentage,
+            source: "account",
+            requested,
+        }
+    }
+
+    /// The Worker this entry is for, by its deployed name.
+    pub(super) fn worker(&self) -> &str {
+        &self.worker
+    }
 }
 
 impl PlanSplit {
@@ -63,18 +111,37 @@ impl PlanSplit {
     /// A version id is cut to its first eight characters (a shorter one is shown whole), and a
     /// split not yet routed says so (`0% (uploaded, not routed)`).
     pub(super) fn line(&self) -> String {
-        let share = if self.percentage == 0 {
-            "0% (uploaded, not routed)".to_string()
-        } else {
-            format!("{}%", self.percentage)
-        };
-        format!(
-            "{}  stable {}  candidate {}  {}  (recorded)",
-            self.worker,
-            short(&self.stable),
-            short(&self.candidate),
-            share
-        )
+        let stable = short(&self.stable);
+        let candidate = self.candidate.as_deref().map(short);
+        match (self.state, candidate) {
+            ("would_start", _) => format!(
+                "{}  would upload a candidate and route {}% to it (stable {stable})",
+                self.worker, self.percentage
+            ),
+            ("would_adjust", Some(candidate)) => format!(
+                "{}  stable {stable}  candidate {candidate}  {}%  would route {}% to the candidate",
+                self.worker,
+                self.percentage,
+                self.requested.unwrap_or(self.percentage)
+            ),
+            (_, candidate) => {
+                let share = if self.percentage == 0 {
+                    "0% (uploaded, not routed)".to_string()
+                } else {
+                    format!("{}%", self.percentage)
+                };
+                let how = if self.source == "ledger" {
+                    "recorded"
+                } else {
+                    "on the account"
+                };
+                format!(
+                    "{}  stable {stable}  candidate {}  {share}  ({how})",
+                    self.worker,
+                    candidate.unwrap_or("-")
+                )
+            }
+        }
     }
 }
 

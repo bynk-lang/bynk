@@ -1,0 +1,10 @@
+{
+  "blurb": "A gradual deployment is planned in stages. `bynk deploy --percentage N --dry-run` runs every check and shows what the run would do to each Worker, in the plan's `splits` and `refusals`. This build does not apply a split yet, so a real run is refused after the plan is printed, and `--promote` is not available yet. Use `--dry-run` to see the plan; a later release applies it.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.not_yet",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10\n  refused: a gradual deployment is planned but not applied yet\n\nbynk deploy --percentage 10 --dry-run   # shows the plan",
+  "severity": "error",
+  "summary": "`bynk deploy --percentage` or `--promote` was refused because this build plans a gradual deployment but does not apply one yet; `--percentage N --dry-run` shows the plan."
+}

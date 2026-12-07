@@ -7,6 +7,7 @@
 //! - `messages.rs` — the messages a run prints as it goes.
 //! - `report.rs` — the `refusals` and `warnings` entries of the JSON plan (#3797).
 //! - `splits.rs` — the gradual deployments a plan shows (#5127).
+//! - `split_plan.rs` — the plan of `--percentage`: what it would do to each Worker (#5130).
 //!
 //! This parent only declares them and re-exports what the rest of `deploy` names.
 
@@ -21,6 +22,7 @@ mod report;
 mod run;
 mod shared;
 mod skew;
+mod split_plan;
 mod splits;
 #[cfg(test)]
 pub(crate) mod tests;
