@@ -154,7 +154,7 @@ pub const FIRST_PARTY_NPM: &[FirstPartyNpm] = &[
     // (the version ADR 0799 A measured) to 4.0.0.
     FirstPartyNpm {
         package: "postgres",
-        version: "4.1.1",
+        version: "4.2.0",
         runtime_module: "postgres",
         reached_by: Reach::CapabilityInstance("Postgres"),
     },
