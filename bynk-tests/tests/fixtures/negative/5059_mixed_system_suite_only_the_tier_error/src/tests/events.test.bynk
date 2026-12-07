@@ -1,0 +1,26 @@
+// #5059: a `system` case added to a unit suite is the tier error and nothing else. The unit cases
+// name a type the target gets through `uses` (`Event`), and keep compiling.
+suite events
+
+case "constructs" {
+  let e = Event { at: 20, kind: "x" }
+  expect weight(e) == 20
+}
+
+case "annotated" {
+  let e: Event = make(3)
+  expect e.at == 3
+}
+
+case "matches" {
+  let e = make(4)
+  let w = match e {
+    Event { at: a, .. } => a
+  }
+  expect w == 4
+}
+
+case "sys" as system {
+  let r <- api.GET("/events/last-day") by Visitor
+  expect r is Ok(0)
+}

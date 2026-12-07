@@ -1052,14 +1052,14 @@ pub fn phase_integration_bodies(
                             case.name
                         ),
                         format!(
-                            "move this case into its own `suite {suite_target} as system {{ … }}`, addressing services by context path (`{suite_target}.<service>(…)`)"
+                            "move this case into its own `suite {suite_target} as system {{ … }}`, addressing the target's own services by name (`api.GET(…)`) and a consumed context's services by context path (`<context>.<service>(…)`)"
                         ),
                     )
                 };
                 errors.push(
                     CompileError::new("bynk.tier.mixed_system_suite", case.name_span, message)
                         .with_note(format!(
-                            "a `system` case runs against deployed Workers, so its suite holds `system` cases only; {advice}"
+                            "a `system` case runs against the Workers runtime (a local one, or deployed Workers with `bynk test --against`), so its suite holds `system` cases only; {advice}"
                         )),
                 );
             }

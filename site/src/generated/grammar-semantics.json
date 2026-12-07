@@ -509,7 +509,7 @@
     },
     {
       "code": "bynk.tier.mixed_system_suite",
-      "summary": "A suite mixes `system` cases with `unit` or `integration` ones; a `system` case runs against deployed Workers and addresses services by context path, so it needs a `suite … as system` of its own."
+      "summary": "A suite mixes `system` cases with `unit` or `integration` ones; a `system` case runs against the Workers runtime and addresses services across the real wire, so it needs a `suite … as system` of its own."
     }
   ],
   "const_decl": [
