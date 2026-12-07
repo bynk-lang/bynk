@@ -1562,6 +1562,30 @@ fn kill_tree(child: &mut std::process::Child) {
     let _ = child.kill();
 }
 
+/// Wait for `child` to end, or until `deadline`, whichever the loop sees first, and kill it (and
+/// reap it) at the deadline. `None` is a timeout.
+///
+/// #5164: the deadline is looked at before the child, so one that has passed is decisive: a child
+/// that ended after it, but before the loop first looked, is still a timeout. Looking at the child
+/// first made a zero timeout depend on how fast the child ended against how soon this ran.
+fn wait_until(
+    child: &mut std::process::Child,
+    deadline: std::time::Instant,
+) -> std::io::Result<Option<std::process::ExitStatus>> {
+    loop {
+        if std::time::Instant::now() >= deadline {
+            kill_tree(child);
+            // Reaped here, so a child that had already ended is not left a zombie.
+            let _ = child.wait();
+            return Ok(None);
+        }
+        if let Some(status) = child.try_wait()? {
+            return Ok(Some(status));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
 /// `cmd.output()`, except that a process still running after `timeout` is
 /// killed and the call fails with [`std::io::ErrorKind::TimedOut`] (#3069).
 /// `cmd`'s stdout and stderr must be piped.
@@ -1600,18 +1624,7 @@ fn output_within(
             .take()
             .map(|p| Box::new(p) as Box<dyn Read + Send>),
     );
-    let deadline = std::time::Instant::now() + timeout;
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break Some(status);
-        }
-        if std::time::Instant::now() >= deadline {
-            kill_tree(&mut child);
-            let _ = child.wait();
-            break None;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    };
+    let status = wait_until(&mut child, std::time::Instant::now() + timeout)?;
     let stdout = out_reader.join().unwrap_or_default();
     let stderr = err_reader.join().unwrap_or_default();
     match status {
@@ -1960,6 +1973,37 @@ mod exit_from_document_tests {
 #[cfg(test)]
 mod output_within_tests {
     use super::*;
+
+    /// #5164: a deadline that has passed is decisive. A child that has already ended when the
+    /// loop first looks used to be reported as an ordinary result, so `--mutate-timeout 0` gave a
+    /// mutant's own outcome now and then (a loaded machine delays the first look past the run).
+    /// The ordering is forced here: the child has ended and is not yet reaped, the deadline has
+    /// passed.
+    #[cfg(unix)]
+    #[test]
+    fn an_expired_deadline_is_a_timeout_even_for_a_child_that_has_already_ended() {
+        let mut child = ProcCommand::new("true").spawn().unwrap();
+        // Ended, and still a zombie: nothing has waited for it.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let status = wait_until(&mut child, std::time::Instant::now()).unwrap();
+        assert!(status.is_none(), "an expired deadline is a timeout");
+        assert!(
+            child.try_wait().unwrap().is_some(),
+            "the timed-out child was reaped by the call"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_zero_timeout_is_always_a_timeout() {
+        for i in 0..50 {
+            let mut cmd = ProcCommand::new("true");
+            cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+            let err = output_within(&mut cmd, Some(std::time::Duration::ZERO))
+                .expect_err(&format!("iteration {i}: a zero timeout has always expired"));
+            assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+        }
+    }
 
     #[cfg(unix)]
     #[test]
