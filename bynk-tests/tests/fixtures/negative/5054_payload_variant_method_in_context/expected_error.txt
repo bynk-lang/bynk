@@ -1,0 +1,2 @@
+bynk.types.variant_missing_payload
+variant `Shape.Circle` has a payload — call it with arguments
