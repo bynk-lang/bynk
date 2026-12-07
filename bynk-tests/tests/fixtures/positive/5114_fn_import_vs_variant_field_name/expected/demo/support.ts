@@ -4,4 +4,3 @@
 export function text(s: string): string {
   return s;
 }
-//# sourceMappingURL=support.ts.map
