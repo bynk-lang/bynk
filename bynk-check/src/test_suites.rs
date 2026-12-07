@@ -7964,3 +7964,44 @@ mod event_address_tests {
         a.assert_reports("bynk.test.event_publisher_ambiguous");
     }
 }
+
+/// #5157: a case that holds a `seed` is refused in a run against a real runtime
+/// (`bynk.test.remote_unsupported_seed`): a deployment's storage is out of the runner's reach. The
+/// code has no compiled explain example (a remote run needs a live deployment), so it is held here.
+#[cfg(test)]
+mod remote_seed_tests {
+    use super::*;
+
+    fn suite_case(body: &str) -> Case {
+        let source = format!("suite app.cart {{\n  case \"c\" as system {{\n{body}\n  }}\n}}\n");
+        let tokens = bynk_syntax::lexer::tokenize(&source).expect("lexes");
+        let unit = bynk_syntax::parser::parse_unit(&tokens, &source).expect("parses");
+        let bynk_syntax::ast::SourceUnit::Suite(suite) = unit else {
+            panic!("a suite")
+        };
+        suite.cases.into_iter().next().expect("one case")
+    }
+
+    #[test]
+    fn a_seed_is_refused_under_against() {
+        let case = suite_case("    seed Cart(\"a\") raw \"{}\"\n    expect true");
+        let refusal = remote_unsupported(&case, &HashMap::new()).expect("refused");
+        assert_eq!(refusal.category, "bynk.test.remote_unsupported_seed");
+    }
+
+    #[test]
+    fn a_seed_nested_in_a_branch_is_refused_too() {
+        let case = suite_case(
+            "    let _ = if true {\n      seed Cart(\"a\") raw \"{}\"\n      1\n    } else {\n      2\n    }\n    expect true",
+        );
+        assert!(block_has_seed(&case.body));
+        assert!(remote_unsupported(&case, &HashMap::new()).is_some());
+    }
+
+    #[test]
+    fn a_case_with_no_seed_is_not_refused_for_one() {
+        let case = suite_case("    expect true");
+        assert!(!block_has_seed(&case.body));
+        assert!(remote_unsupported(&case, &HashMap::new()).is_none());
+    }
+}
