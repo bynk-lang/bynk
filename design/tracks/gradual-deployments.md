@@ -1,11 +1,11 @@
 # Gradual deployments: split, promote and revert with Bynk's safety checks
 
-- **Status:** Settling (7 December 2026). Spine bynk-lang/bynk#3789 (the issue is the spine; it
+- **Status:** Settled (7 December 2026): the maintainer ruled D1 option 1 and accepted D2–D10 as recommended (§12). Slice 0 (the ADRs) is next; P11, P12 and the other unmeasured items (§13) stay open as probes and risks. Spine bynk-lang/bynk#3789 (the issue is the spine; it
   carries the `track` role for this doc). The maintainer accepted Decisions A, B and C as
   recommended and, on 7 December 2026, ruled that this is wanted **before v1**, replacing the
   2 December "after v1" ruling ([ruling](https://github.com/bynk-lang/bynk/issues/3789)). The
   VS Code extension's gradual-rollout work (bynk-lang/vscode-bynk#222, part 2) waits on it.
-  Decisions D1–D10 below are new and open for review. The coordinator's live probes P1–P10
+  Decisions D1–D10 below are **ruled** (maintainer, 7 December 2026). The coordinator's live probes P1–P10
   (Scratch account, wrangler 4.171.0, 7 December 2026) are folded in, each marked **(measured)**.
 - **Posture:** feature track per [ADR 0076](../decisions/0076-feature-track-posture.md), run
   GitHub-native per [ADR 0167](../decisions/0167-feature-tracks-run-github-native.md). It spans
@@ -603,6 +603,66 @@ queue consumer (P6; needs a recorded payload shape for a plain queue), an agent 
 events, a changed class set or trigger set (needs probes P11 and P12, §13), per-Worker percentages, and a
 0% candidate for header-only testing.
 
+### 10.1 Slice scopes (one paragraph each, for filing as sub-issues)
+
+**Slice 0, ADRs and probes.** Write ADR 1 (the split ledger and the account as truth) and ADR 2 (the
+audited splittable surface, with D1's option 1 and how a row is relaxed), each with its `design/pending`
+file. The probe half is **done** (P1 to P10, §11.2); fold any later P11 or P12 result into §2 and §6.
+No code. Done when both ADRs are merged and the track's status line records slice 0 done.
+
+**Slice 1, ledger shape and the plan's `splits`.** Add `Environment::splits` (stable, candidate,
+percentage, and the optional `deployment`, `contracts`, `expects`, `build`, `trace_sample`) with no
+`lock_version` change, round-trip it, and show it in `bynk deploy --plan` (short and JSON `splits`,
+omitted when empty). Nothing creates a split yet; the extension builds its view against fixtures. Done
+when a no-split ledger and plan are byte-identical to today's and a recorded split round-trips and shows.
+
+**Slice 2, the account seam.** Add `CloudflareApi::versions_upload`, `versions_deploy` and
+`deployments_status` with their `Op` lines, the `Recording` and on-disk fake-wrangler answers, and the
+parsing of the NDJSON output file and of `deployments status`/`versions list` JSON (§2.1) into
+`Deployment`. No behaviour calls them. Done when each argument line is pinned by a test and a malformed
+answer is an error, never "no split".
+
+**Slice 2b, agent surface in the deploy facts.** Have the emitter compute a surface hash per agent
+class (class name, state shape, `migrate` chain, handler names and wire signatures) and record it in
+`Facts` as an additive `agent_shapes` field, omitted when there are no agents. Nothing refuses on it
+yet; mind the 4000-byte facts cap (§13, item 5). Done when `Facts` round-trips with and without it, an
+older reader ignores it, and a golden fixture per change kind moves the hash while a handler-body edit
+does not.
+
+**Slice 3, the splittable rule and the refusals, as a plan.** Parse `--percentage` and `--promote`,
+run every §6 check against the ledger, the facts and a fake account, and report them as `bynk.split.*`
+entries and `would_*` states in `--dry-run` and `--format json`, with the cron warning; a real run is
+refused with `bynk.split.not_yet`. Add a `bynk explain` page per code. Needs slices 1, 2 and 2b. Done
+when each §6.3 code has a test, the four-way contract check passes its 8-case table, and an unchanged
+cron set warns without refusing.
+
+**Slice 4, apply: start, adjust, resume.** Implement §5 and §7: per Worker upload, record, route,
+confirm, in dependency order and for groups; adjusting without an upload; resume from every ledger
+state in §7.3; `bynk.split.partial` and `bynk.split.unconfirmed`; remove `bynk.split.not_yet`. Done
+when a kill at each step resumes by repeating that step and never re-uploads after step 3, a failure at
+Worker `k` leaves the rest as §5.4 says, and an end-to-end run against the fake wrangler passes.
+
+**Slice 5, promote.** Implement `bynk deploy --promote` (§8.1) with its re-run checks, its
+`versions deploy ... --message "bynk split promote"`, the ledger move, and `locate`'s change to read a
+Bynk-made `versions deploy` as the live code's upload. Done when promote works end to end on the fake
+account, a promote a changed peer now makes unsafe is refused, and the first `bynk revert` after a
+promote goes back to the stable.
+
+**Slice 6, revert and the plain deploy while split.** Implement §8.2 and §8.4: `bynk revert` on a split
+Worker by `versions deploy` of the stable, the one selection rule with `--all`, the revert JSON's split
+vocabulary, and `bynk.split.open` for a plain deploy. Done when each §8.2 row has a `revert.rs` test, a
+plain deploy against an open split changes nothing and exits non-zero, and a project-wide revert with a
+split touches only the split Workers.
+
+**Slice 7, docs, explain, release.** Write the guide, the CLI reference and ledger-format pages (§9),
+the `bynk explain` fixtures not already added, and the revert guide's changed rows; each slice's pending
+file carries its `level` and `changelog` and none edits a version. Done when the docs-consistency and
+explain-coverage checks pass and the guide's worked sequence is §11.3's script.
+
+**Live check, part 2 (coordinator).** Run §11.3's L1 to L16 on the Scratch account after slice 6 and
+record the results on the spine. Done when every row passes or a failure is filed against its slice.
+
+
 ## 11. Testing and the live check
 
 ### 11.1 Offline
@@ -779,15 +839,16 @@ L3's assertion is deliberately a band: per-request routing is random (§2.1).
 ## 12. Decisions
 
 A, B and C were ruled by the maintainer (recommended options) and are folded into §4, §5.2 and
-§6. D1–D10 are open; each states a recommendation and what was rejected.
+§6. **D1–D10 were ruled on 7 December 2026: D1 option 1 (the recommended one), D2–D10 as
+recommended.** Each states the ruling, the reasoning, and what was rejected.
 
-### D1. Which Workers can split in v1 — **[DECISION]**
+### D1. Which Workers can split in v1 — **Ruled** (maintainer, 7 December 2026: option 1)
 
 The probes changed this question. P1 and P2 show an agent-hosting Worker with an unchanged class
 set **can** be uploaded and split, with each object pinned to one version; P5 and P6 show crons and
 queue consumers run on **both** versions.
 
-**Recommend (option 1):** allow agent Workers whose **class set, schema version, storage layout and
+**Ruled, option 1:** allow agent Workers whose **class set, schema version, storage layout and
 surface hash are all unchanged** (§6.1, §6.3), and refuse a change to any of them; allow a Worker
 with an unchanged cron set **with a warning**; refuse queue consumers, event publishers, email,
 containers, static assets and other bindings. The surface hash is new (slice 2b), and a stable
@@ -799,18 +860,18 @@ and queues no:* a cron firing runs once on one version, like a request routed by
 carries no wire contract; a queue message crosses from a producer on one version to a consumer on
 either, and Bynk records no payload shape for a plain queue, so the same check cannot be made.
 
-**Alternative (option 2), the conservative one:** keep refusing every Worker that hosts an agent,
+**Rejected (option 2), the conservative one:** keep refusing every Worker that hosts an agent,
 and refuse crons too, in v1, relaxing later. It needs no surface hash and ships sooner, and it
 makes v1 useless to a project whose every context hosts an agent (the common Bynk shape).
 
-*Rejected:* **a flag per construct to accept the skew** (an assertion is for a fact the user knows
+*Also rejected:* **a flag per construct to accept the skew** (an assertion is for a fact the user knows
 and Bynk cannot, like "these migrations are additive"; for an agent the user cannot know which
 version an object reaches); **allow everything Cloudflare does not forbid** (inverts Decision C);
 **allow agents with no surface hash** (two builds with different handlers meeting on one object is
-exactly the unknown that revert refuses). *Open under option 1:* a restarted object's version is
+exactly the unknown that revert refuses). *Open risks under option 1, not decisions:* a restarted object's version is
 inferred, not observed (§2.3 item 5), and a changed class set was not probed (§13).
 
-### D2. Wrangler, not REST — **[DECISION]**
+### D2. Wrangler, not REST — **Ruled** (maintainer, 7 December 2026: as recommended)
 
 **Recommend** `wrangler versions upload`, `versions deploy` and `deployments status` through
 `CloudflareApi`, as the push and rollback already are (ADR 1075 keeps them on wrangler), with the
@@ -819,7 +880,7 @@ version id read from `WRANGLER_OUTPUT_FILE_PATH` (NDJSON: each line parsed, filt
 API (a new write surface for a feature that wrangler covers; the listing stays on what it uses
 today).
 
-### D3. No ledger version bump; the account is the truth — **[DECISION]**
+### D3. No ledger version bump; the account is the truth — **Ruled** (maintainer, 7 December 2026: as recommended)
 
 **Recommend** §4.2. *Rejected:* **`version = 2` while a split is open**, as for moves (H11): it
 would stop a teammate on an older bynk from deploying an unrelated Worker, and the hazard it
@@ -828,7 +889,7 @@ breaking anything, since an older bynk would then refuse, which is only stricter
 nothing and reading the account every time** (a CI checkout would have no `--plan` view, and
 the extension needs the offline one).
 
-### D4. Percentages — **[DECISION]**
+### D4. Percentages — **Ruled** (maintainer, 7 December 2026: as recommended)
 
 **Recommend** one integer, 1–99, the same for every Worker in a run; `0` and `100` refused
 (`--promote` is 100, `bynk revert` is 0); the same build with a new `N` adjusts; a different build
@@ -839,28 +900,28 @@ Cloudflare, but one more thing for a UI and a ledger to carry for no stated need
 percentages (the VS Code view has one control; add later); a 0% candidate (useful with the
 `Cloudflare-Workers-Version-Overrides` header, which P9 shows works on `fetch`; a follow-on).
 
-### D5. A plain deploy while a split is open — **[DECISION]**
+### D5. A plain deploy while a split is open — **Ruled** (maintainer, 7 December 2026: as recommended)
 
 **Recommend** refuse (§8.4). *Rejected:* **replace** (ends a split with a full rollout without the
 user choosing it, and loses the candidate on the account's side without the ledger's knowing);
 **promote implicitly** (changes the meaning of the same command); **adjust implicitly** (a
 different build is a different candidate).
 
-### D6. Promote without a rebuild, through `versions deploy` — **[DECISION]**
+### D6. Promote without a rebuild, through `versions deploy` — **Ruled** (maintainer, 7 December 2026: as recommended)
 
 **Recommend** §8.1: the candidate already on the account, re-judged, no build tree. *Rejected:*
 `wrangler deploy` of a fresh build (a different build to the one watched at 10%); promoting
 without re-running the contract check (the set of versions that can meet changes when the stable
 leaves).
 
-### D7. Revert during a split — **[DECISION]**
+### D7. Revert during a split — **Ruled** (maintainer, 7 December 2026: as recommended)
 
 **Recommend** §8.2: back to the stable by `versions deploy`, only the split Workers in a plain
 `bynk revert` while any split is open, the old project-wide behaviour behind `--all`. *Rejected:*
 `wrangler rollback` (the stable is not "the previous deployment"); reverting every Worker as
 today (an unsplit Worker would be rolled back by a command a user meant for the split ones).
 
-### D8. A half-failed split stops and is resumable, never auto-undone — **[DECISION]**
+### D8. A half-failed split stops and is resumable, never auto-undone — **Ruled** (maintainer, 7 December 2026: as recommended)
 
 **Recommend** §5.4. *Rejected:* automatic roll-back of earlier Workers (an action that can itself
 fail, mid-traffic); all-or-nothing by uploading every Worker first and routing after (an upload
@@ -869,7 +930,7 @@ attractive, and is a possible refinement: upload all candidates, then route in o
 remove the half-way case in the *routing* step, which is the one that matters, and it holds
 uploaded versions the user may never route).
 
-### D9. Secrets while a split is open — **[DECISION]**
+### D9. Secrets while a split is open — **Ruled** (maintainer, 7 December 2026: as recommended)
 
 **Recommend** a Bynk-level refusal (`bynk.split.secrets`) of a split run, or a plain deploy on a
 split Worker, that would set, rotate or delete a secret, **before** wrangler is called, with a
@@ -882,7 +943,7 @@ holds at most two versions, so using it would need a new deployment to carry it,
 different feature. It can be revisited as "set secrets as part of the candidate" once a version
 captures its secrets (P7 did not measure whether the candidate inherits them).
 
-### D10. CLI surface and exit codes — **[DECISION]**
+### D10. CLI surface and exit codes — **Ruled** (maintainer, 7 December 2026: as recommended)
 
 **Recommend** §5.1: two flags on `deploy`, `revert` extended; **no new exit codes**: `0` success,
 `1` on any refusal or failure, as `deploy` and `revert` do (`ExitCode::FAILURE` in
@@ -897,7 +958,7 @@ extension polls the plan).
 
 ## 13. Questions still open after the probes
 
-Resolved by the probes (7 December 2026): `versions upload` accepts an unchanged `exports` map
+Resolved by the probes (7 December 2026), and by the maintainer's rulings on D1–D10 the same day: `versions upload` accepts an unchanged `exports` map
 (P1); objects, new ones included, are pinned per object (P2); percentages are not limited to
 integers by Cloudflare (P3); crons and queue consumers run on both versions (P5, P6); `wrangler
 deploy` replaces a split and `secret put` is refused during one (P7); the output shapes (P8); all
@@ -918,11 +979,13 @@ four version pairs meet over RPC and `fetch` (P9); the facts variable round-trip
 7. **The Bynk-specific agent surface.** Slice 2b's hash is new; which constructs belong in it is
    settled in that slice's proposal against the emitter, not here.
 
-### Decisions for the maintainer
+### The rulings, one line each
 
-| # | Recommendation | Main alternative |
+All ruled on 7 December 2026 by the maintainer: D1 option 1, D2–D10 as recommended.
+
+| # | Ruling | Rejected alternative |
 |---|---|---|
-| D1 | Allow agent Workers with an unchanged class set, schema, layout and surface hash (new hash, slice 2b); allow crons with a warning; refuse queue consumers, event publishers, email, containers, assets | Keep refusing every agent Worker and every cron in v1 (ships sooner, useless to agent-heavy projects) |
+| D1 | Allow agent Workers with an unchanged class set, schema, layout and surface hash (new hash, slice 2b); allow crons with a warning; refuse queue consumers, event publishers, email, containers, static assets and other bindings | Refuse every agent Worker and every cron in v1 (ships sooner, useless to agent-heavy projects) |
 | D2 | `versions upload`, `versions deploy`, `deployments status` through wrangler, as push and rollback are | The REST versions and deployments API |
 | D3 | No ledger version bump; `splits` is additive and the account is the truth | `version = 2` while a split is open, as for moves |
 | D4 | One integer 1–99 for every Worker (Bynk's rule, not Cloudflare's); `--promote` is 100, `revert` is 0 | Decimals, per-Worker percentages or a 0% candidate |
