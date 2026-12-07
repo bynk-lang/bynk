@@ -89,39 +89,11 @@ fn matches(pattern: &str, path: &str) -> bool {
     go(&p, &s)
 }
 
-/// Every file `cargo xtask sync` (and the tool-pin check it runs) reads, relative to the root.
-fn sync_inputs() -> Vec<String> {
-    use xtask::sync;
-    let mut inputs: Vec<String> = [
-        sync::MANIFEST,
-        sync::PINS_RS,
-        sync::FEATURE_SCRIPT,
-        sync::FEATURE_JSON,
-        sync::LOCK,
-        sync::TYPESCRIPT_MANIFEST,
-        sync::TYPESCRIPT_MAJOR_FILE,
-        sync::SPEC_SCRIPT,
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect();
-    inputs.extend(sync::PIN_PRINTERS.iter().map(|s| s.to_string()));
-    inputs.extend(
-        sync::PIN_WORKFLOWS
-            .iter()
-            .map(|name| format!(".github/workflows/{name}")),
-    );
-    inputs.extend(xtask::tools::input_files(&root()));
-    inputs.sort();
-    inputs.dedup();
-    inputs
-}
-
 #[test]
 fn the_rust_filter_covers_every_input_of_the_sync_check() {
     let ci = fs::read_to_string(root().join(".github/workflows/ci.yml")).unwrap();
     let patterns = filter_patterns(&ci, "rust");
-    let uncovered: Vec<String> = sync_inputs()
+    let uncovered: Vec<String> = xtask::sync::input_files(&root())
         .into_iter()
         .filter(|input| !patterns.iter().any(|p| matches(p, input)))
         .collect();

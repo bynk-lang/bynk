@@ -347,6 +347,40 @@ pub fn feature_state(root: &Path) -> Result<feature_lock::State, String> {
     )
 }
 
+/// Every file `cargo xtask sync` reads (`plan`, `drift` and the tool-pin check they run), relative to
+/// `root`, sorted. Two tests build on it, so a new read added to `plan` or `drift` is listed here,
+/// next to them, and nowhere else: the scratch copy `wrangler_pin_sync` tries a bump on, and the
+/// `ci.yml` filter check (`sync_ci_filter`, #5150) that a change to any of these starts the Rust test
+/// job. A file read and not listed here is a file whose change CI would not run the check for (#5110).
+pub fn input_files(root: &Path) -> Vec<String> {
+    let mut files: Vec<String> = [
+        MANIFEST,
+        PINS_RS,
+        SPEC_SCRIPT,
+        FEATURE_SCRIPT,
+        FEATURE_JSON,
+        // The feature follows TypeScript's manifest within the tested major, and records its
+        // version and digest in the lock (S4.3).
+        TYPESCRIPT_MANIFEST,
+        TYPESCRIPT_MAJOR_FILE,
+        LOCK,
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    files.extend(PIN_PRINTERS.iter().map(|s| s.to_string()));
+    files.extend(
+        PIN_WORKFLOWS
+            .iter()
+            .map(|name| format!(".github/workflows/{name}")),
+    );
+    // `drift` also checks the other tool pins (S4.2), which read these.
+    files.extend(crate::tools::input_files(root));
+    files.sort();
+    files.dedup();
+    files
+}
+
 /// What is out of step with the manifest, one line each: a file [`plan`] would change, and a
 /// workflow whose pre-warm step is not the one that reads the manifest.
 pub fn drift(root: &Path) -> Result<Vec<String>, String> {
