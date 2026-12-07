@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "provides": {},
+  "expects": {},
+  "agent_shapes": {
+    "shop.fulfil.Tally": "36a4f5c8aa49f473"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "provides": {},
+  "expects": {},
+  "agent_shapes": {
+    "echo.Room": "18ee0e03f50dbb45"
+  }
+}

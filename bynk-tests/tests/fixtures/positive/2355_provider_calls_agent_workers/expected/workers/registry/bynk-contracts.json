@@ -6,5 +6,8 @@
   "expects": {},
   "provides_shapes": {
     "yank": "Svc(\"yank\",Ret(B(\"Bool\")))"
+  },
+  "agent_shapes": {
+    "registry.PackageIndex": "538b52e455c84604"
   }
 }

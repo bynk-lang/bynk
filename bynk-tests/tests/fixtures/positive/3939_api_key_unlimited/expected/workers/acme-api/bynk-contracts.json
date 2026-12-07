@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "provides": {},
+  "expects": {},
+  "agent_shapes": {
+    "acme.api.ClientKeyOwner": "3b2cad7b7be8194c",
+    "acme.api.ClientKeys": "7156b2e73516c898"
+  }
+}

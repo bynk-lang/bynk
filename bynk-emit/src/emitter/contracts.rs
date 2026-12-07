@@ -46,6 +46,10 @@ pub struct Shapes {
     /// names services only, so this is what tells a reader whose each one is. Empty for a
     /// Worker of one context, whose manifest is then byte-identical to before.
     pub owners: BTreeMap<String, String>,
+    /// #5129: agent class (`<context>.<Agent>`) to the hash of its surface
+    /// ([`bynk_check::agent_surface`]), which `deploy` records in the facts a version carries.
+    /// Empty (and so absent) for a Worker with no agents.
+    pub agent_shapes: BTreeMap<String, String>,
 }
 
 /// Render a context's contract manifest: what it **provides**, and what it
@@ -84,7 +88,9 @@ pub fn emit_contracts_manifest(
     foreign: &BTreeMap<String, BTreeMap<String, String>>,
     shapes: &Shapes,
 ) -> Option<String> {
-    if provides.is_empty() && expects.is_empty() {
+    // #5129: a Worker that hosts agents gets a manifest even with no `on call` service, because it
+    // carries the agents' surface hashes.
+    if provides.is_empty() && expects.is_empty() && shapes.agent_shapes.is_empty() {
         return None;
     }
     // Hand-rendered rather than via serde: this crate does not depend on
@@ -116,6 +122,11 @@ pub fn emit_contracts_manifest(
             part.push_str(",\n  \"provides_owners\": ");
             part.push_str(&json_map(&shapes.owners, 2));
         }
+        // #5129: additive within version 1, and absent for a Worker with no agents.
+        if !shapes.agent_shapes.is_empty() {
+            part.push_str(",\n  \"agent_shapes\": ");
+            part.push_str(&json_map(&shapes.agent_shapes, 2));
+        }
         part
     };
     Some(format!(
@@ -139,6 +150,8 @@ pub struct ContractParts {
     /// #5025: service to the context providing it. Set by [`ContractParts::merged`] for a
     /// group of more than one context; empty on one context's own parts.
     pub provides_owner: BTreeMap<String, String>,
+    /// #5129: agent class to the hash of its surface.
+    pub agent_shapes: BTreeMap<String, String>,
 }
 
 impl ContractParts {
@@ -152,6 +165,7 @@ impl ContractParts {
                 expects: self.expects_shapes.clone(),
                 accepts: self.accepts.clone(),
                 owners: self.provides_owner.clone(),
+                agent_shapes: self.agent_shapes.clone(),
             },
         )
     }
@@ -176,6 +190,7 @@ impl ContractParts {
             all.provides.extend(part.provides);
             all.provides_shapes.extend(part.provides_shapes);
             all.accepts.extend(part.accepts);
+            all.agent_shapes.extend(part.agent_shapes);
             for (dep, services) in part.expects {
                 if !members.contains(&dep) {
                     all.expects.entry(dep).or_default().extend(services);
@@ -234,6 +249,58 @@ fn json_map(m: &BTreeMap<String, String>, indent: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #5129: an agents-only Worker (no `on call` service) still gets a manifest, carrying the
+    /// surface hashes; one without agents is byte-identical to before.
+    #[test]
+    fn agent_shapes_are_recorded_and_absent_without_agents() {
+        let agents = Shapes {
+            agent_shapes: BTreeMap::from([(
+                "shop.Cart".to_string(),
+                "0123456789abcdef".to_string(),
+            )]),
+            ..Shapes::default()
+        };
+        let out = emit_contracts_manifest(
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            &agents,
+        )
+        .expect("a Worker with agents has a manifest");
+        assert!(out.contains("\"agent_shapes\""), "{out}");
+        assert!(out.contains("\"shop.Cart\": \"0123456789abcdef\""), "{out}");
+        assert!(
+            emit_contracts_manifest(
+                &BTreeMap::new(),
+                &BTreeMap::new(),
+                &BTreeMap::new(),
+                &Shapes::default()
+            )
+            .is_none()
+        );
+        let h = BTreeMap::from([("quote".to_string(), "ab12".to_string())]);
+        let plain =
+            emit_contracts_manifest(&h, &BTreeMap::new(), &BTreeMap::new(), &Shapes::default())
+                .unwrap();
+        assert!(!plain.contains("agent_shapes"), "{plain}");
+    }
+
+    /// #5129: a group's merged manifest carries every member's agents.
+    #[test]
+    fn a_groups_manifest_merges_its_members_agent_shapes() {
+        let part = |ctx: &str| ContractParts {
+            agent_shapes: BTreeMap::from([(
+                format!("{ctx}.Thing"),
+                "0123456789abcdef".to_string(),
+            )]),
+            ..ContractParts::default()
+        };
+        let merged =
+            ContractParts::merged([part("a"), part("b")], &["a".to_string(), "b".to_string()]);
+        assert_eq!(merged.agent_shapes.len(), 2);
+        assert!(merged.render().unwrap().contains("b.Thing"));
+    }
 
     #[test]
     fn absent_when_a_context_neither_provides_nor_consumes() {

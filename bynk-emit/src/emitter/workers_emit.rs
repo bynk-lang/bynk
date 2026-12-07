@@ -765,6 +765,15 @@ impl WorkersEmit<'_> {
             expects_shapes,
             accepts: accepted.hashes.clone(),
             provides_owner: std::collections::BTreeMap::new(),
+            // #5129: each agent class's surface hash, keyed as the schema lock keys a class.
+            agent_shapes: bynk_check::agent_surface::own_agent_surfaces(
+                &table.agents,
+                &bynk_check::symbols::combined_types_for(ctx_name, unit_tables, unit_uses),
+                own_types,
+            )
+            .into_iter()
+            .map(|(agent, hash)| (ctx_name.to_string() + "." + &agent, hash))
+            .collect(),
         };
         // A group's members share one Worker and so one manifest, merged by
         // `finish_worker` (#3562).

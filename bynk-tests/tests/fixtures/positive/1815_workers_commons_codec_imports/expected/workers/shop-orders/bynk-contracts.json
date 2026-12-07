@@ -15,5 +15,8 @@
     "shop.payment": {
       "authorise": "Svc(\"authorise\",P(\"cents\",Rf(\"Cents\",\"Int\",\"Positive\")),Ret(B(\"Bool\")))"
     }
+  },
+  "agent_shapes": {
+    "shop.orders.Order": "573777d05e636645"
   }
 }

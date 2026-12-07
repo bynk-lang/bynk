@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "provides": {},
+  "expects": {},
+  "agent_shapes": {
+    "shop.account.Account": "14f0e0999b5113a7"
+  }
+}

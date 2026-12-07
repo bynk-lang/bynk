@@ -38,6 +38,12 @@ pub(crate) struct Facts {
     /// a record from a build that did not know about layouts reads the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) layout: Option<i64>,
+    /// #5129: each agent class's surface hash (`<context>.<Agent>` → hash): what a gradual
+    /// deployment compares to tell whether two builds can share an object
+    /// (`design/tracks/gradual-deployments.md` §13 item 7). Additive: omitted when the Worker has
+    /// no agents, ignored by a reader that predates it, and absent from a version pushed before it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) agent_shapes: BTreeMap<String, String>,
     /// The Durable Object classes the push declared, sorted.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) classes: Vec<String>,
@@ -135,8 +141,24 @@ impl Facts {
     }
 
     /// The compact JSON a push sets, or `None` when it would not fit.
+    ///
+    /// #5129: `agent_shapes` is the one section a revert does not need, so a record that only
+    /// goes over the cap because of it is written without it rather than not at all: the
+    /// version stays revertible, and a gradual deployment (which reads the field) sees it as
+    /// unrecorded and refuses with `bynk.split.agent_surface_unknown` (track §6.3).
     pub(crate) fn encode(&self) -> Option<String> {
         let text = serde_json::to_string(self).ok()?;
+        if text.len() <= MAX_FACTS_BYTES {
+            return Some(text);
+        }
+        if self.agent_shapes.is_empty() {
+            return None;
+        }
+        let without = Facts {
+            agent_shapes: BTreeMap::new(),
+            ..self.clone()
+        };
+        let text = serde_json::to_string(&without).ok()?;
         (text.len() <= MAX_FACTS_BYTES).then_some(text)
     }
 
@@ -187,6 +209,7 @@ pub(crate) fn build_facts(
             .map(|(c, v)| (c.clone(), *v))
             .collect(),
         layout: (bynk_emit::STORAGE_LAYOUT > 1).then_some(bynk_emit::STORAGE_LAYOUT),
+        agent_shapes: manifest.agent_shapes.clone(),
         classes,
         provides: manifest.provides.clone(),
         expects: manifest.expects.clone(),
@@ -348,6 +371,126 @@ mod tests {
         let before: Before = serde_json::from_str(&phase_2.encode().unwrap()).unwrap();
         assert_eq!(before.v, FACTS_VERSION);
         assert_eq!(before.classes, ["Other"]);
+    }
+
+    /// #5129: agent surface hashes round-trip, are left out when there are no agents (so the
+    /// record is byte-identical to before), and a reader that predates them ignores them.
+    #[test]
+    fn agent_shapes_round_trip_and_are_omitted_without_agents() {
+        let plain = sample();
+        assert!(!plain.encode().unwrap().contains("agent_shapes"));
+        let with = Facts {
+            agent_shapes: BTreeMap::from([(
+                "shop.Cart".to_string(),
+                "0123456789abcdef".to_string(),
+            )]),
+            ..sample()
+        };
+        let text = with.encode().unwrap();
+        assert!(
+            text.contains(r#""agent_shapes":{"shop.Cart":"0123456789abcdef"}"#),
+            "{text}"
+        );
+        assert_eq!(Facts::decode(&text), Some(with));
+        // A record from before the field reads with none.
+        assert_eq!(
+            Facts::decode(&plain.encode().unwrap())
+                .unwrap()
+                .agent_shapes,
+            BTreeMap::new()
+        );
+        // A reader without the field (unknown fields ignored) still reads the record.
+        #[derive(Deserialize)]
+        struct Before {
+            v: u32,
+            #[serde(default)]
+            agents: BTreeMap<String, i64>,
+        }
+        let before: Before = serde_json::from_str(&text).unwrap();
+        assert_eq!((before.v, before.agents.len()), (FACTS_VERSION, 1));
+    }
+
+    /// #5129 (track §13 item 5): what the hashes add to the record for a realistic multi-agent
+    /// Worker, and that it still fits the variable.
+    #[test]
+    fn agent_shapes_for_a_multi_agent_worker_still_fit() {
+        let classes = [
+            "Cart",
+            "Wishlist",
+            "Inventory",
+            "Session",
+            "Checkout",
+            "Shipment",
+            "Refund",
+            "Loyalty",
+        ];
+        let base = Facts {
+            v: FACTS_VERSION,
+            agents: classes
+                .iter()
+                .map(|c| (format!("shop.orders.{c}"), 3))
+                .collect(),
+            classes: classes.iter().map(|c| c.to_string()).collect(),
+            provides: BTreeMap::from([
+                ("quote".to_string(), "ab12cd34ef56ab78".to_string()),
+                ("reserve".to_string(), "ab12cd34ef56ab78".to_string()),
+                ("release".to_string(), "ab12cd34ef56ab78".to_string()),
+            ]),
+            expects: BTreeMap::from([(
+                "shop.pricing".to_string(),
+                BTreeMap::from([("price".to_string(), "ab12cd34ef56ab78".to_string())]),
+            )]),
+            ids: BTreeMap::from([(
+                "KV".to_string(),
+                "0123456789abcdef0123456789abcdef".to_string(),
+            )]),
+            build: Some("0123456789abcdef".into()),
+            ..Default::default()
+        };
+        let with = Facts {
+            agent_shapes: classes
+                .iter()
+                .map(|c| (format!("shop.orders.{c}"), "0123456789abcdef".to_string()))
+                .collect(),
+            ..base.clone()
+        };
+        let (before, after) = (base.encode().unwrap().len(), with.encode().unwrap().len());
+        eprintln!(
+            "facts bytes: {before} -> {after} (+{}) for 8 agents",
+            after - before
+        );
+        assert!(after <= MAX_FACTS_BYTES);
+        // About 45 bytes an agent, and the cap leaves room for dozens.
+        assert!(after - before < 8 * 60, "{}", after - before);
+    }
+
+    /// #5129: a record that fits only without the surface hashes is written without them, so the
+    /// version stays revertible; one that does not fit either way is still not written.
+    #[test]
+    fn agent_shapes_never_cost_a_version_its_facts() {
+        let mut f = sample();
+        // Fill to just under the cap with `provides`, then add hashes that tip it over.
+        let mut i = 0;
+        while f.encode().is_some_and(|t| t.len() < MAX_FACTS_BYTES - 120) {
+            f.provides
+                .insert(format!("service{i}"), "0123456789abcdef".into());
+            i += 1;
+        }
+        let fits = f.encode().unwrap();
+        for n in 0..8 {
+            f.agent_shapes
+                .insert(format!("shop.orders.Agent{n}"), "0123456789abcdef".into());
+        }
+        let text = f.encode().expect("still written, without the hashes");
+        assert!(!text.contains("agent_shapes"), "{}", text.len());
+        assert_eq!(text, fits);
+        assert!(!var_args(&f).is_empty());
+        // Over the cap even without them: no record, as before.
+        for j in 0..400 {
+            f.provides
+                .insert(format!("more{j}"), "0123456789abcdef".into());
+        }
+        assert!(f.encode().is_none());
     }
 
     #[test]

@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "provides": {},
+  "expects": {},
+  "agent_shapes": {
+    "counter.Tally": "86d5c11c2ca76ccc"
+  }
+}

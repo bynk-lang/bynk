@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "provides": {},
+  "expects": {},
+  "agent_shapes": {
+    "shop.ledger.Audit": "6e77c3df078c507a",
+    "shop.ledger.Learner": "5d1de0e7507c075c",
+    "shop.ledger.Plain": "299096a5abe07469"
+  }
+}

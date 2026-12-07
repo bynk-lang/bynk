@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "provides": {},
+  "expects": {},
+  "agent_shapes": {
+    "shop.api.ClientKeyOwner": "116e9421f522c175",
+    "shop.api.ClientKeys": "838852426c8ee0fe"
+  }
+}

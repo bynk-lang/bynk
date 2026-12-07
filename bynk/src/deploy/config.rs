@@ -960,6 +960,10 @@ pub(crate) struct ContractsManifest {
     /// a build by an older compiler.
     #[serde(default)]
     pub(crate) provides_owners: BTreeMap<String, String>,
+    /// #5129: each agent class's surface hash (`<context>.<Agent>` → hash). Additive within
+    /// version 1: absent for a Worker with no agents, and from a build by an older compiler.
+    #[serde(default)]
+    pub(crate) agent_shapes: BTreeMap<String, String>,
 }
 
 const CONTRACTS_MANIFEST_VERSION: u32 = 1;

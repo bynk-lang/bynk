@@ -8,5 +8,8 @@
   "provides_shapes": {
     "bump": "Svc(\"bump\",P(\"id\",Rf(\"CounterId\",\"String\",\"Matches(\\\"[a-z0-9]{1,16}\\\")\")),Ret(R(B(\"Int\"),Sum(\"CounterError\",V(\"Overflow\")))))",
     "read": "Svc(\"read\",P(\"id\",Rf(\"CounterId\",\"String\",\"Matches(\\\"[a-z0-9]{1,16}\\\")\")),Ret(R(B(\"Int\"),Sum(\"CounterError\",V(\"Overflow\")))))"
+  },
+  "agent_shapes": {
+    "demo.counter.Counter": "b99ca24dd65054a8"
   }
 }

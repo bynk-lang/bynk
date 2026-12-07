@@ -6,5 +6,8 @@
   "expects": {},
   "provides_shapes": {
     "bump": "Svc(\"bump\",P(\"id\",B(\"String\")),Ret(R(B(\"Int\"),Sum(\"CounterError\",V(\"Overflow\")))))"
+  },
+  "agent_shapes": {
+    "demo.counter.Counter": "5f0c32536f58e767"
   }
 }

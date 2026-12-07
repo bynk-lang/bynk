@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "provides": {},
+  "expects": {},
+  "agent_shapes": {
+    "rid.orders.Order": "c6ef7ef210f7f02c"
+  }
+}

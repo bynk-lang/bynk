@@ -12,5 +12,8 @@
     "many": "Svc(\"many\",P(\"xs\",L(Rec(\"Batch\",F(\"id\",B(\"String\")),F(\"size\",B(\"Int\"))))),P(\"o\",O(Rec(\"Batch\",F(\"id\",B(\"String\")),F(\"size\",B(\"Int\"))))),Ret(O(Rec(\"Batch\",F(\"id\",B(\"String\")),F(\"size\",B(\"Int\"))))))",
     "relay": "Svc(\"relay\",P(\"b\",Rec(\"Batch\",F(\"id\",B(\"String\")),F(\"size\",B(\"Int\")))),Ret(B(\"Int\")))",
     "shelve": "Svc(\"shelve\",P(\"b\",Rec(\"Batch\",F(\"id\",B(\"String\")),F(\"size\",B(\"Int\")))),Ret(Rec(\"Batch\",F(\"id\",B(\"String\")),F(\"size\",B(\"Int\")))))"
+  },
+  "agent_shapes": {
+    "ev.relay.Shelf": "33a52492a9d279e3"
   }
 }

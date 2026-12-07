@@ -12,5 +12,11 @@
     "label": "Svc(\"label\",P(\"id\",B(\"String\")),Ret(B(\"String\")))",
     "name": "Svc(\"name\",P(\"id\",Rf(\"OrderId\",\"String\",\"MinLength(1)\")),Ret(Rf(\"OrderId\",\"String\",\"MinLength(1)\")))",
     "sum": "Svc(\"sum\",P(\"x\",B(\"Int\")),P(\"y\",B(\"Int\")),Ret(B(\"Int\")))"
+  },
+  "agent_shapes": {
+    "shop.one.Grid": "1e5a9b5010d50adb",
+    "shop.one.Label": "dd2df8667831486f",
+    "shop.one.Order": "804d1c4722710199",
+    "shop.one.Tally": "6ab68e4d92d2db3e"
   }
 }

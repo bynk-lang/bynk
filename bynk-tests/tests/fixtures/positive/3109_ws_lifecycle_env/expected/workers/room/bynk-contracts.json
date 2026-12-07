@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "provides": {},
+  "expects": {},
+  "agent_shapes": {
+    "room.Audit": "75a9c0714943ebbe",
+    "room.Room": "bb12581098e1a89d"
+  }
+}

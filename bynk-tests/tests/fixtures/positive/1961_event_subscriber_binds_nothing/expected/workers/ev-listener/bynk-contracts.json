@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "provides": {},
+  "expects": {},
+  "agent_shapes": {
+    "ev.listener.Tally": "4550fc725c6bc83c"
+  }
+}

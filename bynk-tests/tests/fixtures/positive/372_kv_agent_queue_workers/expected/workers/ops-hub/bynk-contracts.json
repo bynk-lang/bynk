@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "provides": {},
+  "expects": {},
+  "agent_shapes": {
+    "ops.hub.JobLedger": "a41e581ffe4e4d7a"
+  }
+}
