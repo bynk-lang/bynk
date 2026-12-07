@@ -1,0 +1,6 @@
+commons probe
+
+// #5158: `List.range` takes a start and an end.
+fn one() -> List[Int] {
+  List.range(3)
+}

@@ -402,6 +402,21 @@ pub(in crate::emitter) fn lower_scalar_static_call(
         };
         return Some(member(member_node("globalThis", "Math"), constant));
     }
+    // #5158: `List.range(start, end)`, through the runtime helper that caps its size.
+    if let ExprKind::Ident(_) = &receiver.kind
+        && matches!(
+            cx.commons().callee(e.id),
+            Some(Callee::Intrinsic {
+                op: StaticOp::List(ListStatic::Range),
+                ..
+            })
+        )
+        && args.len() == 2
+    {
+        let start = pre.lower_node(&args[0], cx);
+        let end = pre.lower_node(&args[1], cx);
+        return Some(call(ident("__bynkRange"), vec![start, end]));
+    }
     // v0.22a: the numeric parse statics — `Int.parse(s)` / `Float.parse(s)`
     // (ADR 0048; the grammar is on [`parse_iife`]).
     // P6.21 (partial, continued): reads `Callee::Intrinsic` instead of

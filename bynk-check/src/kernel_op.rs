@@ -628,6 +628,8 @@ kernel_ops! {
 /// `List.empty()`.
     ListStatic {
         Empty = "empty", "List.empty() -> List[T]";
+        // #5158: the integers from `start` up to but not including `end`.
+        Range = "range", "List.range(start: Int, end: Int) -> List[Int]";
     }
 /// `Map.empty()`.
     MapStatic {

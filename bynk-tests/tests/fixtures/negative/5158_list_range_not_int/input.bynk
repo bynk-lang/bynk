@@ -1,0 +1,6 @@
+commons probe
+
+// #5158: both bounds are `Int`.
+fn bad() -> List[Int] {
+  List.range("a", 3)
+}

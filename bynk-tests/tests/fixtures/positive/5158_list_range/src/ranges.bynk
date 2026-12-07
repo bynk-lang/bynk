@@ -1,0 +1,27 @@
+context ranges
+
+type Row = { id: Int, label: String }
+
+fn rows(n: Int) -> List[Row] {
+  List.range(0, n).map((i) => Row { id: i, label: "row".concat(i.toString()) })
+}
+
+fn squares(n: Int) -> List[Int] {
+  List.range(1, n + 1).map((i) => i * i)
+}
+
+fn repeated(n: Int) -> List[String] {
+  List.range(0, n).map((_) => "x")
+}
+
+service spread {
+  on call(start: Int, end: Int) -> Effect[Int] by Caller {
+    Effect.pure(List.range(start, end).length())
+  }
+}
+
+service api from http {
+  on GET("/count") () -> Effect[HttpResult[Int]] by Visitor {
+    Ok(List.range(0, 5).length())
+  }
+}

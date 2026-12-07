@@ -44,6 +44,10 @@ pub(crate) fn check_collection_static(
     if type_name.name == MAP && method.name == "of" {
         return super::collections::check_map_of(args, span, expected, ctx);
     }
+    // #5158: `List.range(start, end)`.
+    if type_name.name == LIST && method.name == "range" {
+        return super::list_basics::check_list_range(args, span, ctx);
+    }
     for a in args {
         let _ = type_of(a, None, ctx);
     }
@@ -5229,5 +5233,26 @@ fn f(xs: List[Int]) -> List[Int] {
         assert_eq!(a.type_at("demo.bynk", "None"), "Option[Int]");
         assert_eq!(a.type_at("demo.bynk", "Ok(x)"), "Result[Int, String]");
         assert_eq!(a.type_at("demo.bynk", "5"), "Pos");
+    }
+
+    /// #5158: `List.range(start, end)` is a `List[Int]`, and its bounds are `Int`.
+    #[test]
+    fn list_range_is_a_list_of_int_and_takes_two_ints() {
+        let a = analyse(&[(
+            "demo.bynk",
+            "commons demo\n\nfn r() -> List[Int] {\n  List.range(0, 3)\n}\n",
+        )]);
+        a.assert_clean();
+        assert_eq!(a.type_at("demo.bynk", "List.range(0, 3)"), "List[Int]");
+        let a = analyse(&[(
+            "demo.bynk",
+            "commons demo\n\nfn r() -> List[Int] {\n  List.range(1)\n}\n",
+        )]);
+        a.assert_reports("bynk.types.method_arity");
+        let a = analyse(&[(
+            "demo.bynk",
+            "commons demo\n\nfn r() -> List[Int] {\n  List.range(1.5, 3)\n}\n",
+        )]);
+        a.assert_reports("bynk.types.type_mismatch");
     }
 }

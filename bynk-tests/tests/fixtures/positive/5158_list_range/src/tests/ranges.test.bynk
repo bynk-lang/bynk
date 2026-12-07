@@ -1,0 +1,43 @@
+// #5158: `List.range(start, end)` at the unit and integration tiers.
+suite ranges
+
+case "a range is half open and ascending" {
+  expect List.range(0, 3) == [0, 1, 2]
+}
+
+case "an empty range is empty" {
+  expect List.range(2, 2) == []
+  expect List.range(5, 1) == []
+}
+
+case "a range may start below zero" {
+  expect List.range(-2, 2) == [-2, -1, 0, 1]
+}
+
+case "an inclusive range is written by the caller" {
+  expect squares(3) == [1, 4, 9]
+}
+
+case "N rows come from a range" {
+  expect rows(3).length() == 3
+  expect rows(3).map((r) => r.id) == [0, 1, 2]
+  expect repeated(2) == ["x", "x"]
+}
+
+case "a range at the largest size is allowed" {
+  let n <- spread.call(0, 1000000)
+  expect n == 1000000
+}
+
+case "a range over the largest size faults" {
+  expect spread.call(0, 1000001) faults
+}
+
+case "a range whose size is not a safe integer faults" {
+  expect spread.call(-9007199254740991, 9007199254740991) faults
+}
+
+case "a range builds rows at the integration tier" as integration {
+  expect rows(2).length() == 2
+  expect List.range(0, 3) == [0, 1, 2]
+}
