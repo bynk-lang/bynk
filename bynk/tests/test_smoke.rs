@@ -102,7 +102,7 @@ fn outcomes(doc: &serde_json::Value) -> Vec<(String, String)> {
 /// What both runs report: every case of the routes `Val` can fill passes but
 /// the 500, the `Matches` route is skipped, and the project's own case is not
 /// there.
-fn assert_smoke_outcomes(doc: &serde_json::Value) {
+fn assert_smoke_outcomes(doc: &serde_json::Value, context: &str) {
     let pairs = |v: &[(&str, &str)]| -> Vec<(String, String)> {
         v.iter()
             .map(|(a, b)| (a.to_string(), b.to_string()))
@@ -127,11 +127,11 @@ fn assert_smoke_outcomes(doc: &serde_json::Value) {
             ("smoke: PUT /cart/:sku refuses no credential", "pass"),
             ("smoke: PUT /cart/:sku rejects a malformed body", "pass"),
         ]),
-        "{doc:#}"
+        "{doc:#}\n{context}"
     );
-    assert_eq!(doc["passed"], 12, "{doc:#}");
-    assert_eq!(doc["failed"], 1, "{doc:#}");
-    assert_eq!(doc["skipped"], 2, "{doc:#}");
+    assert_eq!(doc["passed"], 12, "{doc:#}\n{context}");
+    assert_eq!(doc["failed"], 1, "{doc:#}\n{context}");
+    assert_eq!(doc["skipped"], 2, "{doc:#}\n{context}");
     assert_clash_warning(doc);
 }
 
@@ -281,7 +281,7 @@ fn a_smoke_run_in_process_calls_every_route_and_leaves_the_projects_suites_out()
     let o = p.test(&["--smoke", "--format", "json"]);
     let doc = document(&o);
     assert!(!o.status.success(), "the 500 fails the run\n{doc:#}");
-    assert_smoke_outcomes(&doc);
+    assert_smoke_outcomes(&doc, "");
     let stderr = String::from_utf8_lossy(&o.stderr);
     assert!(
         stderr.contains("smoke: 13 cases from 10 routes, 2 skipped"),
@@ -303,7 +303,11 @@ fn a_smoke_run_against_dev_calls_every_route_on_a_real_runtime() {
     let doc = document(&o);
     assert!(!o.status.success(), "the 500 fails the run\n{doc:#}");
     assert_eq!(doc["transport"], "remote:dev", "{doc}");
-    assert_smoke_outcomes(&doc);
+    // The dev session's own output, kept so a failure names what answered on its port (#4578:
+    // every route once answered 404 because another process held the port).
+    let dev_log = std::fs::read_to_string(p.dir.join("out").join(".bynk-dev-0.log"))
+        .unwrap_or_else(|e| format!("(no dev session log: {e})"));
+    assert_smoke_outcomes(&doc, &format!("the dev session's output:\n{dev_log}"));
 }
 
 #[test]

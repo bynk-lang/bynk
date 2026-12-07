@@ -162,3 +162,73 @@ fn a_taken_inspector_port_is_reported_by_bynk_not_wrangler() {
     drop(held);
     let _ = std::fs::remove_dir_all(proj);
 }
+
+/// #4578: a context's HTTP port already held by something that answers HTTP is reported by bynk
+/// before wrangler starts, and the session is never written as ready. The readiness probe takes any
+/// HTTP status line, a 404 included, as "this Worker is up", so a stranger on the port made `bynk
+/// dev --ready-json` report ready within a second, while wrangler was still booting and about to
+/// die with `Address already in use`; `bynk test --against dev` then ran its whole suite against the
+/// stranger (every route answered 404: `test_smoke`, run 47390241670).
+#[test]
+fn a_taken_http_port_is_reported_by_bynk_and_never_reads_as_ready() {
+    use std::io::{Read, Write};
+    if unavailable() {
+        return;
+    }
+    // Something else answering HTTP 404 on the port, as another process's Worker would.
+    let held = std::net::TcpListener::bind("127.0.0.1:0").expect("hold a port");
+    let port = held.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in held.incoming().flatten() {
+            let mut stream = stream;
+            let mut buf = [0u8; 512];
+            let _ = stream.read(&mut buf);
+            let _ = stream.write_all(
+                b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            );
+        }
+    });
+    let proj = project("taken-http");
+    let ready = proj.join("ready.json");
+    let log = proj.join("bynk-dev.log");
+    let (out, err) = dev_child::log_to(&log);
+    let mut cmd = dev_child::bynk_command();
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    let mut dev = Group(
+        cmd.arg("dev")
+            .arg(&proj)
+            .arg("--base-port")
+            .arg(port.to_string())
+            .arg("--ready-json")
+            .arg(&ready)
+            .stdin(Stdio::null())
+            .stdout(out)
+            .stderr(err)
+            .spawn()
+            .expect("spawn bynk dev"),
+    );
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let status = loop {
+        if let Ok(Some(status)) = dev.0.try_wait() {
+            break status;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "bynk dev kept running with its port held by another server (ready file present: {})\n{}",
+            ready.exists(),
+            std::fs::read_to_string(&log).unwrap_or_default()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let output = std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(!status.success(), "bynk dev should refuse\n{output}");
+    assert!(
+        output.contains(&format!("port {port} is already in use")),
+        "expected bynk's own message, got:\n{output}"
+    );
+    assert!(
+        !ready.exists(),
+        "a session on someone else's port was reported ready"
+    );
+    let _ = std::fs::remove_dir_all(proj);
+}

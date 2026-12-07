@@ -35,6 +35,7 @@ pub mod progress;
 pub mod project;
 pub mod remote;
 pub mod render;
+pub mod run_timeout;
 pub mod schema_lock;
 pub mod smoke;
 pub mod snapshots;
