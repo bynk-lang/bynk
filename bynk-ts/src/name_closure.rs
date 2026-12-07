@@ -15,13 +15,15 @@
 //! #1778, #1815, #1818, #1823 and #1829: the emitter names a type, or calls a
 //! codec, that the module never imports.
 //!
-//! **Scope is module-wide for values, node-local for type parameters.** A
-//! parameter or local declared anywhere in the module counts as bound
-//! everywhere in it, and a destructuring pattern binds every identifier in it.
-//! A type parameter (of a function, arrow, method, interface or alias) and a
-//! mapped type's key are bound only inside their own node (1A.36a): the same
-//! name used outside it is a use of something else. Each approximation can
-//! only hide a defect, never invent one.
+//! **Scope is function-local for parameters and locals, module-wide for
+//! declarations.** A parameter or local is bound only inside its own function,
+//! arrow, method, constructor or method signature (#5114): the same name used
+//! elsewhere is a use of something else, and still needs its import. Only a
+//! module-level declaration or import binds module-wide. A destructuring
+//! pattern binds every identifier in it. A type parameter (of a function,
+//! arrow, method, interface or alias) and a mapped type's key are bound only
+//! inside their own node (1A.36a). Each approximation can only hide a defect,
+//! never invent one.
 //!
 //! **Opaque text is mostly a blind spot.** `Raw` and `Verbatim` statements
 //! and `VerbatimExpr` expressions are pre-rendered TypeScript. A name they
@@ -930,13 +932,15 @@ impl Walk {
     /// Uses recorded inside `f` that a name bound inside `f` answers are dropped on exit; the
     /// rest propagate, and are judged against the module's own bindings at the end.
     fn local_scope(&mut self, f: impl FnOnce(&mut Self)) {
-        let saved_bound = self.bound.clone();
-        let saved_value_bound = self.value_bound.clone();
+        // `bound` and `value_bound` are only read once the walk ends, so the scope starts them
+        // empty: everything bound inside `f`, a shadowing name included, is local to it.
+        let saved_bound = std::mem::take(&mut self.bound);
+        let saved_value_bound = std::mem::take(&mut self.value_bound);
         let outer_values = std::mem::take(&mut self.used_values);
         let outer_types = std::mem::take(&mut self.used_types);
         let outer_declared = std::mem::take(&mut self.used_declared);
         f(self);
-        let local: BTreeSet<String> = self.bound.difference(&saved_bound).cloned().collect();
+        let local = std::mem::replace(&mut self.bound, saved_bound);
         let merge = |inner: &mut BTreeSet<String>, mut outer: BTreeSet<String>| {
             outer.extend(inner.iter().filter(|n| !local.contains(*n)).cloned());
             *inner = outer;
@@ -944,7 +948,6 @@ impl Walk {
         merge(&mut self.used_values, outer_values);
         merge(&mut self.used_types, outer_types);
         merge(&mut self.used_declared, outer_declared);
-        self.bound = saved_bound;
         self.value_bound = saved_value_bound;
     }
 
@@ -2082,6 +2085,39 @@ mod tests {
         assert_eq!(unbound_names(&p), ["text"]);
         // The use inside the function that binds it stays answered.
         let p = program(vec![func("make", "text", "text")]);
+        assert!(unbound_names(&p).is_empty(), "{:?}", unbound_names(&p));
+    }
+
+    /// #5114 review: a shadowing parameter is local too, so a parameter named like a type-only
+    /// import neither reports a false `TS1361` nor leaks its binding.
+    #[test]
+    fn a_shadowing_parameter_is_local_and_invents_no_type_only_use() {
+        let import = TsStmt::decl(
+            TsDecl::Import {
+                type_only: true,
+                names: vec!["X".to_string()],
+                from: "./x.js".to_string(),
+            },
+            None,
+        );
+        let func = TsStmt::decl(
+            TsDecl::Function {
+                name: "f".to_string(),
+                generics: vec![],
+                params: vec![TsParam::new("X".to_string(), None)],
+                return_type: None,
+                body: vec![TsStmt::expr_stmt(TsExpr::Ident("X".to_string()), None)],
+                is_async: false,
+                inline: false,
+            },
+            None,
+        );
+        let p = program(vec![import, func]);
+        assert!(
+            type_only_value_uses(&p).is_empty(),
+            "{:?}",
+            type_only_value_uses(&p)
+        );
         assert!(unbound_names(&p).is_empty(), "{:?}", unbound_names(&p));
     }
 
