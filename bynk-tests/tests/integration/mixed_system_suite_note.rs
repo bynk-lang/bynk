@@ -37,13 +37,10 @@ fn a_system_case_among_unit_cases_is_told_how_to_address_a_service() {
     let note = note_of(
         "suite events\n\ncase \"unit\" {\n  expect one() == 1\n}\n\ncase \"sys\" as system {\n  let r <- api.GET(\"/last\") by Visitor\n  expect r is Ok(0)\n}\n",
     );
-    // The target's own service is addressed by name; a consumed context's by context path.
+    // An `http` service is addressed by name; an `on call` handler by its context path.
+    assert!(note.contains("by its name (`api.GET(…)`"), "{note}");
     assert!(
-        note.contains("the target's own services by name (`api.GET(…)`)"),
-        "{note}"
-    );
-    assert!(
-        note.contains("a consumed context's services by context path"),
+        note.contains("`<context>.<service>.<handler>(…)`"),
         "{note}"
     );
     assert!(!note.contains("`events.<service>(…)`"), "{note}");

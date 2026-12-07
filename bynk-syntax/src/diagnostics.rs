@@ -6469,7 +6469,7 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
     },
     Explain {
         code: "bynk.tier.mixed_system_suite",
-        blurb: "A `system` case runs against the Workers runtime (a local one, or deployed Workers with `bynk test --against`) and addresses a service across the real wire: the target's own services by name (`api.GET(…)`), a consumed context's by context path, which no `unit` or `integration` case can. So a suite holds either `system` cases only or none: a case of another tier in a `system` suite, or a `system` case among others, is refused. Move it into a suite of its own.",
+        blurb: "A `system` case runs against the Workers runtime (a local one, or deployed Workers with `bynk test --against`) and addresses a service across the real wire: an `http`, `queue` or `email` service by its name (`api.GET(…)`), an `on call` handler by its context path (`demo.api.tick(…)`), which no `unit` or `integration` case can. So a suite holds either `system` cases only or none: a case of another tier in a `system` suite, or a `system` case among others, is refused. Move it into a suite of its own.",
         example: "suite demo.desk as system {\n    case \"a local one\" as unit {   // ✗ not `system`, in a `system` suite\n        let n <- local.call(1)\n    }\n}\n\nsuite demo.desk {\n    case \"a local one\" {   // ✓ in a suite of its own\n        let n <- local.call(1)\n    }\n}",
     },
     Explain {

@@ -348,7 +348,7 @@ suite shop.orders as system {                                // contexts wired a
 
 Reach for `as integration` when the point is a unit with its **real** collaborators
 in one process (no stub), and a `suite … as system` when the flow crosses
-**contexts**. A `system` case addresses a service by its context path, and its
+**contexts**. A `system` case addresses an `http`, `queue` or `email` service by its name (`api.GET(…)`) and an `on call` handler by its context path, and its
 participants are inferred from the `consumes` graph, so there is no list to
 maintain. Below `system` a case can't reach another context
 (`bynk.tier.cross_context_needs_system`). A green `unit` case that *fails* when promoted means a real collaborator's

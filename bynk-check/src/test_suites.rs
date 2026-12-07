@@ -1052,7 +1052,7 @@ pub fn phase_integration_bodies(
                             case.name
                         ),
                         format!(
-                            "move this case into its own `suite {suite_target} as system {{ … }}`, addressing the target's own services by name (`api.GET(…)`) and a consumed context's services by context path (`<context>.<service>(…)`)"
+                            "move this case into its own `suite {suite_target} as system {{ … }}`, addressing an `http`, `queue` or `email` service by its name (`api.GET(…)`, `jobs.message(…)`) and an `on call` handler by its context path (`<context>.<service>.<handler>(…)`)"
                         ),
                     )
                 };
