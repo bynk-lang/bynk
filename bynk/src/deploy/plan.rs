@@ -22,7 +22,9 @@ mod report;
 mod run;
 mod shared;
 mod skew;
+mod split_edges;
 mod split_plan;
+mod split_promote;
 mod splits;
 #[cfg(test)]
 pub(crate) mod tests;

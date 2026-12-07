@@ -1360,9 +1360,25 @@ impl DeployLock {
             .map(|(worker, record)| (worker.as_str(), record.expects.as_ref()))
     }
 
+    /// #5130: the shape filed under `hash`, trusted only while it hashes to it (`bynk.split.*`
+    /// contract checks look both sides of a pair up by the hash a version records).
+    pub(crate) fn shape_of(&self, hash: &str) -> Option<ServiceShape> {
+        self.shape_for(hash)
+    }
+
+    /// #5130: what the ledger records `worker` provides and was compiled against, as of its last
+    /// push; `None` unless both are recorded (a push from before either was).
+    pub(crate) fn live_contract_record(
+        &self,
+        environment: &str,
+        worker: &str,
+    ) -> Option<(&BTreeMap<String, String>, &Expects)> {
+        let record = self.environments.get(environment)?.workers.get(worker)?;
+        Some((record.contracts.as_ref()?, record.expects.as_ref()?))
+    }
+
     /// I4 (#1970): what the ledger recorded `worker`'s foreign callers may call
     /// it at, empty when it recorded none.
-    #[cfg(test)]
     pub(crate) fn live_foreign(
         &self,
         environment: &str,
