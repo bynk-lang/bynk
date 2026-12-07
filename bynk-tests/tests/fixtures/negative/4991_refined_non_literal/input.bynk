@@ -1,0 +1,12 @@
+commons probe
+
+// #4991: a body that is not a literal is not validated by the declared type: an `Int` is not a `Pos`.
+type Pos = Int where Positive
+
+fn same(xs: List[Int]) -> List[Pos] {
+  xs.map((x) => x)
+}
+
+fn plus(xs: List[Int]) -> List[Pos] {
+  xs.map((x) => x + 1)
+}

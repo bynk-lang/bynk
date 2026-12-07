@@ -665,7 +665,7 @@ Request, from the client to the upstream:
 
 | Header | Policy |
 |---|---|
-| Hop-by-hop: `connection`, `keep-alive`, `proxy-connection`, `te`, `trailer`, `transfer-encoding`, `upgrade`, and every name listed in `Connection` | Always stripped (RFC 9110 §7.6.1). |
+| Hop-by-hop: `connection`, `keep-alive`, `proxy-connection`, `te`, `trailer`, `transfer-encoding`, `upgrade`, and every name listed in `Connection` | Always stripped (RFC 9110 §7.6.1). **Platform limit (S3, 7 December 2026):** on Workers the runtime consumes `Connection` before the handler runs, so the names it lists can't be seen and are forwarded. The fixed list above is still stripped. |
 | Platform-owned: `host`, `content-length`, `expect` | Never copied. The platform sets `Host` to the upstream's host and frames the body. The original `Host` goes in `X-Forwarded-Host`. |
 | `proxy-authorization` | Always stripped. |
 | `cf-*` (`cf-connecting-ip`, `cf-ipcountry`, `cf-ray`, `cf-visitor`, `cf-worker`, `cf-access-jwt-assertion`, …) | Always stripped. They describe the visitor to *this* Worker; `cf-access-*` is a credential. |
@@ -942,6 +942,15 @@ the slice that needs it and named in its "Done when":
 - **S3.** What Cloudflare itself sets on a subrequest to another zone:
   `CF-Connecting-IP`, `X-Forwarded-For`, and whether `cf-*` request headers
   can be set or are dropped.
+  *Result (7 December 2026, Scratch, #3752):* a client's `x-forwarded-for` and
+  `cf-*` don't reach the upstream. The edge refuses a client's `cf-connecting-ip`
+  with `403`. Cloudflare sets its own `cf-*`, `x-real-ip` and
+  `cf-connecting-ip` on the subrequest. A header named in the client's
+  `Connection` (`Connection: x-hop`, `x-hop: 1`) **does** arrive: workerd
+  removes `Connection` before the Worker runs, so `forward` can't tell which
+  names it listed. Ruled a platform limit (D14 row above), not something to
+  work around: a guess-based strip would drop end-to-end headers, and the
+  platform frames the upstream request itself.
 - **S4.** `EdgeCache` storing a pass-through answer: `cf-cache-status`, a
   `private` answer not stored, an answer with `Vary: accept-language` not stored, and whether the Cache API honours any `Vary` at all.
 - **S5.** A `PUT` with `Content-Length` arriving at the upstream with the

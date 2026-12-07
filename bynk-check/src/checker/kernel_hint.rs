@@ -36,6 +36,41 @@ pub(super) fn ret_hint(ctx: &mut Ctx, pick: impl FnOnce(&Ty) -> Option<TyId>) ->
     (!matches!(&*tys.get(hint), Ty::Error | Ty::Never)).then_some(hint)
 }
 
+/// What the lambda of `traverse`/`parTraverse` returns, from an expected `Effect[List[U]]`: `Effect[U]`.
+pub(super) fn traverse_ret(ctx: &mut Ctx) -> Option<TyId> {
+    let tys = ctx.tys;
+    ret_hint(ctx, |t| {
+        effect_inner(t).and_then(|l| list_elem(&tys.get(l)))
+    })
+    .map(|u| tys.intern(Ty::Effect(u)))
+}
+
+/// What the lambda of `traverseAll`/`parTraverseAll` returns, from an expected
+/// `Effect[List[Result[U, E]]]`: `Effect[Result[U, E]]`.
+pub(super) fn traverse_all_ret(ctx: &mut Ctx) -> Option<TyId> {
+    let tys = ctx.tys;
+    ret_hint(ctx, |t| {
+        effect_inner(t).and_then(|l| list_elem(&tys.get(l)))
+    })
+    .filter(|r| matches!(&*tys.get(*r), Ty::Result(..)))
+    .map(|r| tys.intern(Ty::Effect(r)))
+}
+
+/// What the lambda of `traverseTry`/`parTraverseTry` returns, from an expected
+/// `Effect[Result[List[U], E]]`: `Effect[Result[U, E]]`.
+pub(super) fn traverse_try_ret(ctx: &mut Ctx) -> Option<TyId> {
+    let tys = ctx.tys;
+    let pair = ret_hint(ctx, |t| {
+        let inner = effect_inner(t)?;
+        let Ty::Result(list, err) = &*tys.get(inner) else {
+            return None;
+        };
+        let u = list_elem(&tys.get(*list))?;
+        Some(tys.intern(Ty::Result(u, *err)))
+    })?;
+    Some(tys.intern(Ty::Effect(pair)))
+}
+
 /// The expected type itself, when `keep` accepts its shape: for a combinator whose lambda returns the
 /// whole container the result is (`flatMap`, `andThen`).
 pub(super) fn same_shape(ctx: &mut Ctx, keep: impl FnOnce(&Ty) -> bool) -> Option<TyId> {
@@ -71,6 +106,22 @@ pub(super) fn option_inner(t: &Ty) -> Option<TyId> {
 pub(super) fn effect_inner(t: &Ty) -> Option<TyId> {
     match t {
         Ty::Effect(e) => Some(*e),
+        _ => None,
+    }
+}
+
+/// The element of an expected `Query[T]`.
+pub(super) fn query_inner(t: &Ty) -> Option<TyId> {
+    match t {
+        Ty::Query(e) => Some(*e),
+        _ => None,
+    }
+}
+
+/// The element of an expected `Stream[T]`.
+pub(super) fn stream_inner(t: &Ty) -> Option<TyId> {
+    match t {
+        Ty::Stream(e) => Some(*e),
         _ => None,
     }
 }

@@ -1,0 +1,1 @@
+bynk.types.cannot_infer_option_type_param

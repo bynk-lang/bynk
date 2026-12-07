@@ -1,0 +1,7 @@
+commons probe
+
+// #4991: with no declared type for the fold's result, an empty `[]` seed is still uninferable.
+fn unknown(xs: List[Int]) -> Int {
+  let r = xs.fold([], (acc, x) => acc.append(x))
+  r.length()
+}

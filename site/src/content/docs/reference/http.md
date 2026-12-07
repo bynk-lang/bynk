@@ -2621,11 +2621,19 @@ distinction as a sum type, or keep that route `tagged`.
 ### What plain mode does not change
 
 Only `Ok`, `Created` and `Accepted` **response bodies** of `from http` routes.
-Request bodies already decode plain JSON. Cross-context calls, queue messages,
+Request bodies already decode plain JSON, and they do under the default `tagged` mode
+too: an `Option` is read from an absent field, `null`, a bare value or the tagged
+form ([ADR 0450](/reference/types/#the-json-codec)). So the policy decides what a response **writes** and never what a request
+may **send**; without `plain`, a response writes an `Option` and an `enum` as
+`{"kind": …}` objects. Cross-context calls, queue messages,
 agent state, `Json.encode`, `Streaming` (SSE) events and the contract hashes keep
 the tagged form (`Json.encodePlain` is the plain form outside a route), so `decode(encode(x)) == x` still holds everywhere else.
 `bynk openapi` describes a plain route's `Option` as nullable, and `bynk client`
 generates it as `T | null` (see the [HTTP client](/reference/http-client/)).
+The OpenAPI **response** schema follows the policy (`Reply.plain` for a plain route);
+the **request** schema lists the tagged form. That form is accepted, and so are the
+lenient forms above, so a client written from the schema works, and one that sends
+plain JSON works too even though the schema does not list it.
 
 ## Rate limiting
 

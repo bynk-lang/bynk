@@ -42,10 +42,7 @@ pub(super) fn check_effect_iter(
     let unit = tys.intern(Ty::Unit);
     let result = if op == ListOp::ParTraverse {
         // The expected `Effect[List[U]]`: the lambda returns `Effect[U]`.
-        let hint = kernel_hint::ret_hint(ctx, |t| {
-            kernel_hint::effect_inner(t).and_then(|l| kernel_hint::list_elem(&tys.get(l)))
-        })
-        .map(|u| tys.intern(Ty::Effect(u)));
+        let hint = kernel_hint::traverse_ret(ctx);
         let ret = check_kernel_fn_arg_hinted(&args[0], vec![elem], hint, &what, ctx)?;
         let Ty::Effect(inner) = &*tys.get(ret) else {
             ctx.errors.push(CompileError::new(

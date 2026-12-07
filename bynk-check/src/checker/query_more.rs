@@ -8,7 +8,8 @@
 //! `bynk.query.while_needs_order` rather than a guess.
 
 use super::calls::check_arg;
-use super::kernels::check_kernel_fn_arg;
+use super::kernel_hint;
+use super::kernels::check_kernel_fn_arg_hinted;
 use super::*;
 use crate::kernel_op::QueryOp;
 
@@ -50,6 +51,43 @@ pub(super) fn check_query_more(
         check_arg(&args[0], tys.intern(p), what, ctx);
     };
     match op {
+        // #4991: the builders whose lambda returns the result's element, with the declared type
+        // reaching the lambda (moved here from `check_query_kernel_method` to keep it short).
+        QueryOp::Map => {
+            let hint = kernel_hint::ret_hint(ctx, kernel_hint::query_inner);
+            let ret = check_kernel_fn_arg_hinted(
+                &args[0],
+                vec![elem],
+                hint,
+                "the `Query.map` function",
+                ctx,
+            )?;
+            Some(tys.intern(Ty::Query(ret)))
+        }
+        QueryOp::FlatMap => {
+            let hint = kernel_hint::same_shape(ctx, |t| matches!(t, Ty::Query(_)));
+            let ret = check_kernel_fn_arg_hinted(
+                &args[0],
+                vec![elem],
+                hint,
+                "the `Query.flatMap` function",
+                ctx,
+            )?;
+            match &*tys.get(ret) {
+                Ty::Query(_) => Some(ret),
+                _ => {
+                    ctx.errors.push(CompileError::new(
+                        "bynk.types.combinator_return_mismatch",
+                        args[0].span,
+                        format!(
+                            "the `Query.flatMap` function must return a `Query`, but returns `{}`",
+                            ret.display(tys)
+                        ),
+                    ));
+                    None
+                }
+            }
+        }
         QueryOp::TakeWhile | QueryOp::SkipWhile => {
             predicate(&format!("the `Query.{name}` predicate"), ctx);
             if let Some(receiver) = receiver
@@ -65,8 +103,16 @@ pub(super) fn check_query_more(
             Some(tys.intern(Ty::Effect(tys.intern(Ty::Base(BaseType::Int)))))
         }
         QueryOp::FilterMap => {
-            let ret =
-                check_kernel_fn_arg(&args[0], vec![elem], "the `Query.filterMap` function", ctx)?;
+            // The lambda returns `Option[U]` for the expected `Query[U]`.
+            let hint = kernel_hint::ret_hint(ctx, kernel_hint::query_inner)
+                .map(|u| ctx.tys.intern(Ty::Option(u)));
+            let ret = check_kernel_fn_arg_hinted(
+                &args[0],
+                vec![elem],
+                hint,
+                "the `Query.filterMap` function",
+                ctx,
+            )?;
             let Ty::Option(inner) = &*tys.get(ret) else {
                 ctx.errors.push(
                     CompileError::new(

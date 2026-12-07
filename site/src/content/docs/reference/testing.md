@@ -35,6 +35,32 @@ A route/schedule the service does not declare is `bynk.test.service_unknown_rout
 `svc.call(...)` on a service with no `on call` handler is
 `bynk.test.service_no_call_handler`.
 
+### Call a route that has path parameters {#path-parameters}
+
+A `from http` route is addressed by its **declared pattern**, with the value of
+each path parameter passed as an argument after it, in the order the parameters
+appear in the path, then the body if the handler takes one:
+
+```bynk,fragment
+// on GET("/events/last-hour/:kind") (kind: String) -> …
+let r <- api.GET("/events/last-hour/:kind", "signup") by Visitor
+```
+
+The pattern is the route as it is written, `:name` and `*rest` segments included.
+A URL with the values filled in, `"/events/last-hour/signup"`, is not the route, and
+is `bynk.test.service_unknown_route`. A rest is passed as the raw rest of the path
+(`files.GET("/files/*key", "/a/b.png")`).
+
+**An empty value.** The router ignores empty path segments (see
+[Routing](/reference/http/#route-order)). At `system`, where the case goes through the
+Worker's router, an empty value for `:id` makes the path `/items`, which a route
+`/items/:id` does not match: the answer is `NotFound` (or `405` where another
+method matches `/items`), and the handler, with whatever check it makes for an
+empty id, is never reached. At `unit` and `integration` the case calls the handler
+directly with the typed argument, so the empty value reaches it. A case that
+wants the handler's own rejection of an empty or malformed id therefore asserts it
+at `unit`, and a case about what a client sees asserts the `404` at `system`.
+
 At `unit` and `integration` the `schedule` and `message` addresses run the
 handler in process. At `system` they run it through the deployable Worker's own
 entry points; see [Cron and queue at `system`](#cron-queue-system).
@@ -834,7 +860,7 @@ same as a wrong one" is pinned by every run, not by timing. `Malformed`, `Unknow
 
 An `ApiKey` key's expiry and last use are stamped by `mint` with the program's `Clock`, so at
 `system` they follow the harness clock: `advance Clock by 91.days` expires a key whose actor has
-`ttl = 90.days`, and `advance Clock by 1.hours` lets the next admission record its use again. (A JWT
+`ttl = 90.days`, and `advance Clock by 1.hour` lets the next admission record its use again. (A JWT
 `exp` or a `Signature` tolerance stays on wall-clock time, as below.)
 
 On an [actor sum](/book/guides/actors/multiple-callers/) a bad credential is presented to

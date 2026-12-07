@@ -1,0 +1,8 @@
+commons probe
+
+// #4991: a lambda whose context really is unknown (bound by a `let` with no annotation) is still
+// refused, at the same place, with the same note.
+fn unknown() -> Int {
+  let f = (x: Int) => None
+  1
+}

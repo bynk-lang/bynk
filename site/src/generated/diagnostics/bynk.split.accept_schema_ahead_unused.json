@@ -1,0 +1,10 @@
+{
+  "blurb": "`--accept-schema-ahead <BINDING>` asserts that a D1 binding's pending migrations are additive for the version now live, so the candidate may apply them. A name that no Worker in the run declares as a D1 binding asserts nothing, so a typo would leave `bynk.split.migrations_pending` firing with no hint why. Binding names are case-sensitive: use the name the plan prints for the database.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.accept_schema_ahead_unused",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10 --accept-schema-ahead Db --dry-run\n  warning: `--accept-schema-ahead Db` names no D1 binding of the Workers in this run\n\nbynk deploy --percentage 10 --accept-schema-ahead DB --dry-run",
+  "severity": "warning",
+  "summary": "`--accept-schema-ahead` names a D1 binding that no Worker in the gradual deployment declares, so it asserts nothing (warning)."
+}
