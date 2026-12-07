@@ -406,7 +406,7 @@ fn a_failed_project_build_does_not_print_the_hint() {
 
 /// #5036: `bynk explain bynk.parse.let_else_staircase` shows a staircase and its flat form.
 /// A hint cannot be held by the explain-example gate (it compiles the bad side and wants an
-/// error), so this holds the example: its `✗` side raises the hint, and its `✓` side compiles
+/// error), so this holds the example: its staircase raises the hint, and its `✓` side compiles
 /// and is quiet.
 #[test]
 fn the_explanation_example_is_a_staircase_and_its_flat_form_compiles() {

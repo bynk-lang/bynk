@@ -1108,10 +1108,10 @@ pub enum Command {
             conflicts_with = "section"
         )]
         detail: BookDetail,
-        /// With `--search`: also search release notes, which are left out by default.
+        /// With a search: also search release notes, which are left out by default.
         #[arg(long, requires = "searching", conflicts_with = "section")]
         releases: bool,
-        /// With `--search` or `--section`: `text` (Markdown, the default) or `json`.
+        /// With a search or `--section`: `text` (Markdown, the default) or `json`.
         #[arg(
             long,
             value_name = "FORMAT",
