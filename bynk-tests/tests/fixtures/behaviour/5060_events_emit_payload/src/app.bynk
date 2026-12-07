@@ -1,6 +1,6 @@
-// #2050: an agent handler that emits (release-at-commit) under `bynkc test`.
-// The harness's deps carry the `__eventsDispatch` the flush calls, handing
-// each released event to the `Events` double, so `expect Events.emit` sees it.
+// #5060: an agent handler and a service handler that emit, under `bynk test`. The harness's
+// `__eventsDispatch` hands each released event to the `Events` double with its type key, so
+// `expect Events.emit[Bumped] called with …` observes the payload.
 context app
 
 consumes bynk { Events }

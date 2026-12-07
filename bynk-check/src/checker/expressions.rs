@@ -953,7 +953,14 @@ pub(crate) fn check_observation(o: &ObservationExpr, _span: Span, ctx: &mut Ctx)
                     );
                     let fresh: Vec<_> = ctx.errors.drain(typed_errors..).collect();
                     ctx.errors.extend(fresh.into_iter().map(|e| {
-                        if e.category == "bynk.types.type_mismatch" {
+                        // Only a mismatch that names one of the rigid type parameters: another
+                        // one is not fixed by naming the type argument.
+                        if e.category == "bynk.types.type_mismatch"
+                            && info
+                                .type_params
+                                .iter()
+                                .any(|tp| e.message.contains(&format!("`{tp}`")))
+                        {
                             e.with_note(note.clone())
                         } else {
                             e
