@@ -1,0 +1,11 @@
+context box
+
+type Box = { n: Int }
+
+service api from http {
+  on GET("/box/:id") (id: String) -> Effect[HttpResult[Box]] by Visitor {
+    Ok(Box { n: 0 })
+  }
+}
+
+fn find(n: Int) -> Result[Option[Int], String] { Ok(Some(n)) }

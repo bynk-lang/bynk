@@ -193,6 +193,9 @@ pub fn lower_integration_case_body(
         );
         cx.harness_bound = harness_bound;
         cx.soft_expect = eval;
+        // #5055: a system case keeps the names a statement-form `expect … is P(x)` binds, as a
+        // unit case does (the checker scopes both the same way).
+        cx.expect_is_bindings = true;
         for stmt in &block.statements {
             let mut sink = StatementSink::new();
             sink.statement(stmt, &mut cx);
@@ -227,9 +230,24 @@ pub fn lower_integration_case_body(
                             .unwrap_or_else(|| crate::emitter::ts_ident(&l.name.name)),
                     ]
                 }
+                // #5055: the names an `expect … is P(x)` binds, as emitted, so a settle attempt
+                // returns them for the statements after it.
+                bynk_syntax::ast::Statement::Expect(a) => {
+                    let mut names = Vec::new();
+                    for test in bynk_check::narrowing::matched_is_tests(&a.value, true) {
+                        if let bynk_syntax::ast::ExprKind::Is { pattern, .. } = &test.kind {
+                            for id in pattern.bound_names() {
+                                names.push(
+                                    cx.resolved_local_name(&id.name)
+                                        .unwrap_or_else(|| crate::emitter::ts_ident(&id.name)),
+                                );
+                            }
+                        }
+                    }
+                    names
+                }
                 bynk_syntax::ast::Statement::Let(..)
                 | bynk_syntax::ast::Statement::EffectLet(..)
-                | bynk_syntax::ast::Statement::Expect(..)
                 | bynk_syntax::ast::Statement::Do(..)
                 | bynk_syntax::ast::Statement::Assign(..)
                 | bynk_syntax::ast::Statement::Advance(..) => Vec::new(),
