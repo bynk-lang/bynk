@@ -180,6 +180,7 @@ deployment = "d3f…"       # the deployment id that made the split, for the sta
 contracts = { Quote = "ab12…" }              # the candidate's `provides` hashes, as WorkerRecord::contracts
 expects  = { "shop.pricing" = { Quote = "ab12…" } }   # its `expects`, as WorkerRecord::expects
 build = "…"               # the candidate's build identity (#5049)
+trace_sample = 1000       # the candidate's sampling rate in ppm (#5052), absent when none
 ```
 
 `contracts` and `expects` are what other Workers' deploys check against while the split is open
@@ -418,13 +419,21 @@ item 2); nothing in Bynk depends on that, since v1 refuses agents.
 ### 7.3 Reconciliation
 
 Before every step that acts, the run reads the Worker's deployments (as revert does just before a
-rollback and stops "if anything was deployed since the plan"). Three states:
+rollback and stops "if anything was deployed since the plan"). The ledger can lag the account by
+one step, because a record is written after the step it describes (§5.2), so the table compares the
+account against **every state the ledger could be in after a stop**, not only the settled one:
 
-| Ledger | Account | Result |
+| Ledger | Account's newest deployment | Result |
 |---|---|---|
-| open split | the same two versions at the same percentages | proceed |
-| open split | a different deployment (someone deployed, rolled back, or changed a secret) | `bynk.split.ledger_stale`: nothing changes; `bynk revert` or `--promote` settle it from the account |
+| no split | the stable alone at 100% | proceed: nothing is open |
+| open, `percentage = 0` (uploaded, not routed) | the recorded stable alone at 100% | resume at step 4 (route), no re-upload |
+| open, at `p` or `0` | exactly the recorded stable and candidate at some `q` | step 4 landed and step 5's record did not: record `q`, then continue (for an adjustment, this is also how a lost `p` → `q` write is found) |
+| open | the same two versions at the same percentages | proceed |
+| open | any version id the ledger does not know (someone deployed, rolled back, or changed a secret) | `bynk.split.ledger_stale`: nothing changes; `bynk revert` or `--promote` settle it from the account |
 | no split | a deployment of two versions | `bynk.split.unrecorded`: the same, working from the account: `--promote` and `revert` read the candidate and its facts from the account, so a lost or old-bynk-rewritten ledger does not strand a split |
+
+`ledger_stale` is for a version id the ledger cannot account for; a known pair at an unrecorded
+percentage is a resume, never a refusal.
 
 A second checkout's ledger is not this one's; the account decides. There is no lock between
 deploys, as ever (agent-context-moves §7.2): the re-read is an optimistic check, not a guarantee.
@@ -447,7 +456,7 @@ Semantics, exactly: make the **candidate** the Worker's only version at 100%.
 4. `wrangler versions deploy <candidate>@100% -y --name <script>`. **Not** `wrangler deploy`: a
    deploy would rebuild, re-apply routes and rewrite the version.
 5. Read the deployments: the newest is the candidate at 100%, else `bynk.split.unconfirmed`.
-6. Ledger: the candidate's `contracts`, `expects` and `build` replace the Worker's `WorkerRecord`
+6. Ledger: the candidate's `contracts`, `expects`, `build` and `trace_sample` replace the Worker's `WorkerRecord`
    entries; the split entry is removed. One atomic write.
 
 Order is the deploy order (callee first). With the four-way check holding, any order is safe for
@@ -472,17 +481,18 @@ Today revert refuses a split (H4). The new behaviour, and **only** for a Worker 
   `bynk.revert.facts_missing`. Every unknown is a refusal, as before.
 - **The ledger.** The split entry is removed; `WorkerRecord` is untouched, since it was never
   changed.
-- **Callers first**, as revert orders today; a Worker with no split in a project-wide revert is
-  reverted as before (to its previous deployment) **unless** `--context`/`--worker` names only
-  split Workers. To avoid reverting an unrelated, unsplit Worker by accident, a plain `bynk revert`
-  in an environment with open splits reverts **only the split Workers** and says so; the existing
-  whole-project behaviour needs `--all` while a split is open (D7).
+- **One selection rule.** Callers first, as revert orders today. With any open split in the
+  environment, a plain `bynk revert` touches **only the split Workers**, and says so; `--all`
+  restores the whole-project behaviour (every Worker to its previous deployment); and
+  `--context`/`--worker` act on the named Worker whether or not it is split (a split one goes back
+  to its stable, an unsplit one to its previous deployment as before). D7 records the reason: an
+  unsplit Worker should not be rolled back by a command meant for the split ones.
 - **A revert of a promoted split** is an ordinary revert, and `locate` must cope with the history a
   `versions deploy` leaves: the promoted version has **no upload deployment** (an upload makes a
   version, not a deployment) and the deployment that promoted it has trigger `deployment`, which
   `locate` already reads as a re-activation (`revert.rs`, the #3112 comment and its
   `a_version_deployed_outside_bynk_is_refused_with_the_to_hint` test). Without a change, the first
-  revert after a promote would say "name the target with `--to`". Slice 6 teaches `locate` to read
+  revert after a promote would say "name the target with `--to`". Slice 5 teaches `locate` to read
   a `versions deploy` that Bynk recorded (the deployment's `message`, `bynk split promote`, or the
   version's `tag`, `bynk-<build>`) as the live code's upload, so a revert after a promote goes back
   to the stable the promote left.
@@ -512,7 +522,11 @@ A guide, `Gradual deployments`, under `site/src/content/docs/book/guides/project
 controls (per-request routing, no stickiness, version affinity and overrides headers, per-object
 assignment); what Bynk refuses and the code of each (a table like revert's); the worked sequence
 `--percentage 10`, watch `bynk tail`, `--percentage 50`, `--promote`; revert during a split; and
-the plain-deploy rule. Plus:
+the plain-deploy rule. The guide must say that a whole-project split of a callee and its caller needs contract changes
+that are compatible **in both directions**, because the caller's candidate can meet the callee's
+stable (§6.2): the most common change, a new required response field, fails that check. The way
+through is an optional or defaulted field, or splitting and promoting the callee alone first
+(`--worker`), then the caller. Plus:
 
 - `reference/tooling/bynk-cli.md`: `--percentage`, `--promote`, the new `bynk revert` behaviour
   and `--all`, the conflicting flags, the JSON `splits` and its `state` words.
@@ -522,7 +536,7 @@ the plain-deploy rule. Plus:
 - `bynk explain` entries and fixtures for every `bynk.split.*` code, as the revert codes have.
 - The revert guide's `history` row (a gradual deployment is no longer a refusal for a Worker the
   ledger records as split) and the "what it does to `bynk.deploy.lock`" section.
-- Release notes, and the version bump (the issue's Done-when).
+- Release notes and the version, which no slice writes by hand: each slice's `design/pending/<slug>.md` carries its `level` and `changelog`, and the merge-time stamp picks the version and writes the changelog row (the issue's "version bump" Done-when is met that way).
 
 **ADRs the slices need (named, not written here).**
 
@@ -531,13 +545,13 @@ the plain-deploy rule. Plus:
 2. *A split is refused outside an audited surface* (§6.1, D1): the closed list, the default
    refusal, how a row is relaxed. Slice 0.
 3. *Promote and revert during a split* (§8): `versions deploy`, not `deploy`/`rollback`; the
-   `--all` rule. Slice 5.
+   `--all` rule. Slices 5 and 6.
 
 ## 10. Slices
 
 Each is one reviewable PR with its own `design/pending/<slug>.md`, citing this doc. Ordered so the
 extension can show a split as early as possible: the ledger and `--plan` come first, and nothing
-creates a real split until slice 4. Slices 1–3 can merge in any order after 0.
+creates a real split until slice 4. Slices 1 and 2 can merge in either order after 0; slice 3 needs both (it uses slice 1's `Environment::splits` and plan array and slice 2's `CloudflareApi` methods and `Recording` answers); 4 needs 3; 5 and 6 need 4; 7 closes.
 
 | # | Slice | Done when |
 |---|---|---|
@@ -548,7 +562,7 @@ creates a real split until slice 4. Slices 1–3 can merge in any order after 0.
 | 4 | **Apply: start, adjust, resume.** §5: steps 1–5 per Worker, dependency order, groups, the record at step 3 and 5, `bynk.split.partial`, `bynk.split.unconfirmed`, reconciliation (§7.3), adjusting (§7.2); `bynk.split.not_yet` removed | `apply_tests.rs` fixtures with a ledger watch pin each write; a kill at each step resumes by repeating that step (never skipping it) and never re-uploads after step 3; a failure at Worker `k` leaves 1..k−1 split, `k` as far as it got, the rest untouched; an end-to-end run against the fake wrangler (as `move_e2e_tests.rs` does) |
 | 5 | **Promote.** §8.1, including the re-run checks, the ledger move, and `locate`'s change that reads a Bynk-made `versions deploy` as the live code's upload | `--promote` end to end against the fake account; a promote that a changed peer now makes unsafe is refused; the first `bynk revert` after a promote goes back to the stable |
 | 6 | **Revert and the plain deploy while split.** §8.2 and §8.4: `bynk revert` on a split Worker, `--all`, `bynk.split.open` for a plain deploy, the revert JSON's split vocabulary | `revert.rs` tests for each row of §8.2; a plain deploy against an open split changes nothing and exits non-zero; a project-wide revert with a split reverts only the split Workers |
-| 7 | **Docs, explain, release.** §9 in full; the version bump | docs-consistency and explain-coverage pass; the guide's worked sequence is the live check's script (§11.3) |
+| 7 | **Docs, explain, release.** §9 in full | docs-consistency and explain-coverage pass; the guide's worked sequence is the live check's script (§11.3); every slice's pending file sets its `level` and `changelog`, and no slice edits a version |
 | — | **Live check part 2** (§11.3), run by the coordinator after slice 6 | every row passes on the Scratch account |
 
 **Follow-ons, not in v1, each its own proposal and gated on a live-check result:** allow a Worker
@@ -687,8 +701,9 @@ A two-context HTTP project, `splitprobe`, with `shop.pricing` (callee, `on call 
 `shop.orders` (caller, an HTTP route that calls it and returns `pricing_version` and
 `orders_version`), no agents, queues, crons or assets. Scratch account, `CLOUDFLARE_API_TOKEN` and
 `CLOUDFLARE_ACCOUNT_ID` set, `--env split` so nothing touches `default`. Version `v1` is first
-deployed with `bynk deploy --env split --yes`; the edit for `v2` adds a field to `Quote`'s response
-(compatible) and changes the route's body marker.
+deployed with `bynk deploy --env split --yes`; the edit for `v2` adds an `Option` field to `Quote`'s
+response (compatible in both directions: a caller that expects it can be served by a callee that
+does not send it, and the reverse) and changes the route's body marker.
 
 | # | Command | Expected |
 |---|---|---|
