@@ -7,6 +7,8 @@ the next one. Each increment's row is added here when it merges.
 
 | Version | Highlights |
 |---|---|
+| **v0.909.1** | Hover, go-to-definition, find-references and semantic colouring now work on a local or parameter named after a reserved-contextual keyword (`event`, `service`, `on`, …) (#5092) |
+| **v0.909.0** | The declaration keywords (`actor`, `adapter`, `agent`, `binding`, `capability`, `commons`, `consumes`, `context`, `cron`, `exports`, `http`, `invariant`, `property`, `provides`, `queue`, `service`, `transition`, `transparent`, `uses`) are reserved only where they open a unit or an item, and are ordinary names everywhere else, including field shorthand (`Route { service }`) |
 | **v0.908.22** | `bynk tail --format json` reports on `tail_started` whether its build matches the last deploy recorded in `bynk.deploy.lock` (`mapping`: `same`, `differs` or `unknown`) and the sampling rate that deploy used (`trace_sample`); `bynk revert` restores both recorded values from the restored version, and the build identity covers the shared modules' source maps (#5049, #5052) |
 | **v0.908.21** | `bynk-wasm` exports `bynk_type_model_project`, the project's declared-type graph in the shape `bynk/typeModel` returns, so the web build can draw the domain model (#5088) |
 | **v0.908.20** | `bynk deploy` records each Worker's build identity (a hash of the sources its source maps name) and its `trace_sample` rate in `bynk.deploy.lock` and in the deploy facts of the version it pushes (#5049, #5052) |

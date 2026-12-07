@@ -17,6 +17,7 @@ or a row links to no file. Summaries and statuses are curated by hand; the
 
 | # | Decision | Status |
 |---|---|---|
+| [1225](1225-declaration-keywords-are-contextual.md) | **A keyword that only opens a unit or an item is reserved only there** (v0.909) — The declaration keywords join the reserved-contextual tier; words that can open or continue an expression or a statement stay hard | Accepted (v0.909) |
 | [1224](1224-one-ts-identity-per-commons-type.md) | **A commons type has one TypeScript identity across the contexts that use it** (v0.908.11) — Supersedes ADR 0432 and reverses design R4.10/R8.5: a context's re-declaration of a used commons type carries no per-context brand | Accepted (v0.908.11) |
 | [1223](1223-claim-catalogue-retired.md) | **The claim catalogue is retired: an error with an exact-or-absent fix** (v0.907) — hasClaim and claimEquals are refused in any form; the fix is exact or absent, and every refinement is an admission at the seam | Accepted (v0.907) |
 | [1222](1222-generated-content-checks-at-release.md) | **Committed tables and snapshots are derived and checked at the release, not on pull requests** (v0.903.3) — Three checks move to a release-only test binary, and the stamp absorbs unacknowledged probe moves visibly | Accepted (v0.903.3) |

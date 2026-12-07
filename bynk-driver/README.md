@@ -58,7 +58,7 @@ no standalone CLI of its own.
 
 ```toml
 [dependencies]
-bynk-driver = "0.908"
+bynk-driver = "0.909"
 ```
 
 See the [API docs](https://docs.rs/bynk-driver) for the full surface.
