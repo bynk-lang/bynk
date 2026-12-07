@@ -126,6 +126,35 @@ case "a real issues delivery decodes" {
 The file is never part of the deployable. See
 [Test fixtures](/reference/fixtures/).
 
+## Call a route that has path parameters
+
+A case addresses an HTTP route by the **pattern its handler declares**, not by a
+URL, and passes the value of each path parameter as an argument after it:
+
+```bynk,fragment
+// the service declares: on GET("/events/last-hour/:kind") (kind: String) -> …
+case "signups in the last hour" {
+	let r <- api.GET("/events/last-hour/:kind", "signup") by Visitor
+	expect r is Ok(_)
+}
+```
+
+`"/events/last-hour/:kind"` is the route exactly as it is declared, `:kind`
+included, and `"signup"` is the value of `kind`. Writing the URL a client would
+send, `"/events/last-hour/signup"`, matches no declared route and is
+[`bynk.test.service_unknown_route`](/reference/diagnostics/bynk.test.service_unknown_route/).
+A route with several parameters takes several arguments, in the order they appear
+in the path, and then the request body if the handler takes one.
+
+Two things to know when a value is empty or malformed. The router ignores empty
+path segments, so at `system` an empty value turns `/items/:id` into `/items`, which
+that route does not match (`NotFound`, or `405` when another method answers
+`/items`), and the handler's own check never runs; at `unit` and `integration` the
+case calls the handler directly, so an empty `""` does reach it. To test the
+router's rejection of a value that cannot be a path segment, pass it as a
+[`Wire`](/reference/testing/#driving-a-rejection-with-wire). The full rule is in
+[Call a route that has path parameters](/reference/testing/#path-parameters).
+
 ## Unwrap a fixture with `?`
 
 In a `case`, `?` unwraps a `Result` or an `Option`, and an `Err` or a `None` **fails the
@@ -322,6 +351,29 @@ stub Net.fetch(_) returns each [fails, fails, ok(resp)]  // fails twice, then su
 `stub` is capability-only, at suite scope (every case) and case scope
 (precedence: case > suite > the tier default). See the
 [`stub` reference](/reference/testing/#stub).
+
+## Move the clock with `advance Clock by`
+
+A case has one clock that starts at the epoch and moves only when the case says so.
+`stub Clock.now() returns …` fixes what `Clock.now` answers; to let time pass
+instead, `advance` the clock, and a window, an expiry or a rate limit that depends
+on it moves with it:
+
+```bynk,fragment
+case "a hold older than fifteen minutes has expired" {
+	let r <- api.POST("/holds/:id", "h1") by Visitor
+	expect r is Ok(true)           // the hold is placed
+	advance Clock by 16.minutes
+	let e <- api.GET("/holds/:id", "h1") by Visitor
+	expect e is Ok(true)           // this route answers whether it has expired
+}
+```
+
+A `Log` read is cut from the same clock: `Log.append` stamps each entry with it,
+so `advance Clock by 1.hour` between two appends puts them an hour apart for a
+later `since`, `before` or `between`. See
+[Time in tests](/reference/testing/#time-in-tests) for what each tier does with it
+(`advance Clock` is refused against a deployment).
 
 ## Aliased types in a suite
 

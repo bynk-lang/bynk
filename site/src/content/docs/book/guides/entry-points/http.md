@@ -671,7 +671,14 @@ service api from http {
 ```
 
 `GET /activity/1` answers `{"id":"1","action":"opened","deleted":null}`. A Bynk
-client still reads it. Plain mode refuses an `Option[Option[T]]` or `Option[()]` in a response
+client still reads it.
+
+Without `json { options: plain }` (or an `@json(options: plain)` on the route) a
+response is **tagged**, whatever the type: an `Option` is `{"kind": "Some", "value":
+"opened"}` or `{"kind": "None"}`, and an `enum` value is a `{"kind": …}` object too,
+not the bare string. The policy is the response's alone: a request body is read leniently either way (a
+missing field, `null`, a bare value or the tagged form all read as an `Option`), so a
+client that sends plain JSON works against a tagged service. Plain mode refuses an `Option[Option[T]]` or `Option[()]` in a response
 type (`Some(None)` and `None` would both be `null`).
 
 See [HTTP → JSON for non-Bynk clients](/reference/http/#json-for-non-bynk-clients).
