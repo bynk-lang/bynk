@@ -1,0 +1,16 @@
+commons probe
+
+// #5145: the declared return type reaches the lambda a List combinator takes, so `Ok`/`Err`/`None` in its body
+// is typed from the call's expected type (no inference from sibling expressions).
+
+fn mapped(xs: List[Int]) -> List[Result[Int, String]] {
+  xs.map((x) => Ok(x))
+}
+
+fn flat(xs: List[Int]) -> List[Result[Int, String]] {
+  xs.flatMap((x) => [Ok(x), Err("e")])
+}
+
+fn some(xs: List[Int]) -> List[Result[Int, String]] {
+  xs.filterMap((x) => if x > 0 { Some(Ok(x)) } else { None })
+}

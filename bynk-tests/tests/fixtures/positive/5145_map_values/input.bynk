@@ -1,0 +1,8 @@
+commons probe
+
+// #5145: the declared return type reaches the lambda a Map combinator takes, so `Ok`/`Err`/`None` in its body
+// is typed from the call's expected type (no inference from sibling expressions).
+
+fn mapped(m: Map[String, Int]) -> Map[String, Result[Int, String]] {
+  m.mapValues((x) => Ok(x))
+}

@@ -1,9 +1,11 @@
 commons demo
 
-// #4996: `None` in a lambda's match arm has nothing to infer its type from.
-fn pick(xs: List[Int]) -> List[Option[Int]] {
-  xs.map((x) => match x {
+// #4996: `None` in a lambda's match arm has nothing to infer its type from. A declared type for the
+// call to produce would settle it (#5145), so here the result is bound with no annotation.
+fn pick(xs: List[Int]) -> Int {
+  let picked = xs.map((x) => match x {
     0 => None
     _ => Some(x)
   })
+  picked.length()
 }

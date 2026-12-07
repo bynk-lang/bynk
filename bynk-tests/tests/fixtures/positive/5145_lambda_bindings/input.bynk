@@ -1,0 +1,21 @@
+commons probe
+
+// #5145: a lambda that needs the declared type for its `Ok`/`Err` is typed twice (once as before,
+// once against the declared type). What the first pass saw must leave no trace in the second: an
+// `is` binding and a `let … else` binder are declared once in the emitted TypeScript, and a nested
+// hinted lambda inside a hinted lambda is typed from its own declared element.
+
+fn with_is(xs: List[Option[Int]]) -> List[Result[Int, String]] {
+  xs.map((o) => if o is Some(v) { Ok(v) } else { Err("none") })
+}
+
+fn with_let_else(xs: List[Option[Int]]) -> List[Result[Int, String]] {
+  xs.map((o) => {
+    let Some(v) = o else { Err("none") }
+    Ok(v + 1)
+  })
+}
+
+fn nested(xss: List[List[Int]]) -> List[List[Result[Int, String]]] {
+  xss.map((xs) => xs.map((x) => if x > 0 { Ok(x) } else { Err("neg") }))
+}

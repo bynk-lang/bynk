@@ -1,0 +1,20 @@
+commons probe
+
+// #5145: the declared return type reaches the lambda an Effect combinator takes, so `Ok` in its
+// body is typed from the call's expected type (no inference from sibling expressions).
+
+fn mapped(e: Effect[Int]) -> Effect[Result[Int, String]] {
+  e.map((x) => Ok(x))
+}
+
+fn chained(e: Effect[Int]) -> Effect[Result[Int, String]] {
+  e.andThen((x) => Effect.pure(Ok(x)))
+}
+
+fn ok_side(e: Effect[Result[Int, String]]) -> Effect[Result[Result[Int, String], String]] {
+  e.mapOk((x) => Ok(x))
+}
+
+fn err_side(e: Effect[Result[Int, String]]) -> Effect[Result[Int, Result[Int, String]]] {
+  e.mapErr((x) => Err(x))
+}

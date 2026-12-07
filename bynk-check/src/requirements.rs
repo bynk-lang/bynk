@@ -171,6 +171,20 @@ impl RequirementSink {
         self.files.entry(file.clone()).or_default().push(req);
     }
 
+    /// How many requirements the current file has so far, for [`RequirementSink::rollback`] (#5145).
+    pub fn mark(&self) -> usize {
+        self.current().len()
+    }
+
+    /// Drop what the current file recorded since `mark`, for a body that is typed again.
+    pub fn rollback(&mut self, mark: usize) {
+        if let Some(file) = &self.file
+            && let Some(reqs) = self.files.get_mut(file)
+        {
+            reqs.truncate(mark);
+        }
+    }
+
     /// The requirements recorded so far for the file being checked.
     pub fn current(&self) -> &[Requirement] {
         self.file

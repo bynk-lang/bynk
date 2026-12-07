@@ -1,0 +1,7 @@
+commons probe
+
+// #5145: `traverse` takes a function returning an `Effect`; a pure body with a bare `Ok` is not
+// accepted by lifting it against the declared `Effect[List[…]]`.
+fn all(xs: List[Int]) -> Effect[List[Result[Int, String]]] {
+  xs.traverse((x) => Ok(x))
+}

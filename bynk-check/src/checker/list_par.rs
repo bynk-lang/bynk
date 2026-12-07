@@ -4,7 +4,8 @@
 //! does not grow.
 
 use super::calls::check_arg;
-use super::kernels::check_kernel_fn_arg;
+use super::kernel_hint;
+use super::kernels::check_kernel_fn_arg_hinted;
 use super::*;
 use crate::kernel_op::ListOp;
 
@@ -40,7 +41,12 @@ pub(super) fn check_effect_iter(
     let what = format!("the `List.{}` function", method.name);
     let unit = tys.intern(Ty::Unit);
     let result = if op == ListOp::ParTraverse {
-        let ret = check_kernel_fn_arg(&args[0], vec![elem], &what, ctx)?;
+        // The expected `Effect[List[U]]`: the lambda returns `Effect[U]`.
+        let hint = kernel_hint::ret_hint(ctx, |t| {
+            kernel_hint::effect_inner(t).and_then(|l| kernel_hint::list_elem(&tys.get(l)))
+        })
+        .map(|u| tys.intern(Ty::Effect(u)));
+        let ret = check_kernel_fn_arg_hinted(&args[0], vec![elem], hint, &what, ctx)?;
         let Ty::Effect(inner) = &*tys.get(ret) else {
             ctx.errors.push(CompileError::new(
                 "bynk.types.combinator_return_mismatch",

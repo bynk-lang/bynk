@@ -1,0 +1,7 @@
+commons probe
+
+// #5145: an expected `Effect` lifts a pure lambda body, which `andThen` refuses (`map` is the form to
+// write). A bare `Ok` in that body must not make the lifted body acceptable: the hint is not taken.
+fn then(e: Effect[Int]) -> Effect[Result[Int, String]] {
+  e.andThen((x) => Ok(x))
+}
