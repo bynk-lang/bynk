@@ -3591,7 +3591,23 @@ fn check_method_call_inner(
         {
             let info = &ctx.input.cross_context;
             let in_context = info.self_context.is_some();
-            if in_context && info.resolve_prefix(&chain).is_none() {
+            // #5054: `Enum.Variant.method()` is a method on a qualified variant
+            // value, not a dotted context prefix.
+            let names_variant = match &receiver.kind {
+                ExprKind::FieldAccess {
+                    receiver: owner,
+                    field,
+                    ..
+                } => {
+                    matches!(&owner.kind, ExprKind::Ident(t)
+                    if ctx.input.types.get(&t.name).is_some_and(|d| matches!(
+                        &d.body,
+                        TypeBody::Sum(b) if b.variants.iter().any(|v| v.name.name == field.name)
+                    )))
+                }
+                _ => false,
+            };
+            if in_context && !names_variant && info.resolve_prefix(&chain).is_none() {
                 ctx.errors.push(
                     CompileError::new(
                         "bynk.resolve.unconsumed_context",
