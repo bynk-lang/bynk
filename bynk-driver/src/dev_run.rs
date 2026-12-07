@@ -450,12 +450,61 @@ pub fn remove_stale(ready: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Two distinct localhost ports, free when asked: the base of the HTTP and
-/// the inspector allocations `bynk dev` makes.
+/// The ports `bynk test --against dev` picks for its session come from this band (#4578). It sits
+/// below every OS's ephemeral range (Linux's starts at 32768, macOS's and Windows's at 49152),
+/// which every outgoing connection and every `bind(":0")` of a booting workerd draws from, so a
+/// port picked there and released was often taken by the time wrangler, seconds later, bound it.
+/// It also sits below the test suite's own allocator band (28000..30000, `bynk-tests`'s
+/// `support/ports.rs`, whose claims this crate cannot see), so a suite that runs this command in
+/// its tests does not fight its own allocator. A port taken in the gap that is left is caught by
+/// `bynk dev`, which refuses a port already in use and says so, instead of reading a stranger's
+/// answer as its Worker's.
+const SESSION_PORT_BAND: std::ops::Range<u16> = 24_000..28_000;
+
+// The band ends where the test allocator's begins (`bynk-tests`'s `support/ports.rs`, 28000).
+const _: () = assert!(SESSION_PORT_BAND.end <= 28_000);
+
+/// How many contexts a session has room for.
+const SESSION_PORT_SPAN: usize = 32;
+
+/// The bases of the HTTP and the inspector allocations `bynk dev` makes for this session, each with
+/// room for [`SESSION_PORT_SPAN`] contexts. `bynk dev` serves context `i` on `base + i` and its
+/// inspector on `inspect_base + i`, and `bynk test --against dev` serves every context, so a base is
+/// the start of a block that must be free whole, and the two blocks must not meet: the HTTP block
+/// comes from the lower half of [`SESSION_PORT_BAND`] and the inspector block from the upper half,
+/// which also keeps the last block inside the band, below the test allocator's. Every port of a block
+/// was bound when it was picked.
 fn free_ports() -> std::io::Result<(u16, u16)> {
-    let a = std::net::TcpListener::bind("127.0.0.1:0")?;
-    let b = std::net::TcpListener::bind("127.0.0.1:0")?;
-    Ok((a.local_addr()?.port(), b.local_addr()?.port()))
+    let half = SESSION_PORT_BAND.len() / 2;
+    let lower = SESSION_PORT_BAND.start..SESSION_PORT_BAND.start + half as u16;
+    let upper = lower.end..SESSION_PORT_BAND.end;
+    Ok((free_block(lower)?, free_block(upper)?))
+}
+
+/// The first port of [`SESSION_PORT_SPAN`] consecutive bindable ports inside `within`, scanning from
+/// a start that differs between processes and calls so concurrent sessions rarely meet.
+fn free_block(within: std::ops::Range<u16>) -> std::io::Result<u16> {
+    let starts = within.len() - SESSION_PORT_SPAN + 1;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos() as usize);
+    let from = (nanos.wrapping_mul(2_654_435_761) ^ std::process::id() as usize) % starts;
+    for step in 0..starts {
+        let first = within.start + ((from + step) % starts) as u16;
+        // Held until the whole block is found, so the block is free at the same moment.
+        let held: Vec<_> = (first..first + SESSION_PORT_SPAN as u16)
+            .map_while(|port| std::net::TcpListener::bind(("127.0.0.1", port)).ok())
+            .collect();
+        if held.len() == SESSION_PORT_SPAN {
+            return Ok(first);
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AddrInUse,
+        format!(
+            "no {SESSION_PORT_SPAN} consecutive free ports in {within:?} for the `bynk dev` session"
+        ),
+    ))
 }
 
 /// A running `bynk dev`, stopped on drop.
@@ -663,6 +712,30 @@ mod tests {
         assert_eq!(vars["PAYMENTS"], "fake");
         assert_eq!(vars["AUTH_SECRET"], "s3");
         assert_eq!(vars["HOOK_SECRET"], TEST_SECRET);
+    }
+
+    /// #4578: the session's ports are the bases of two blocks in the band below the ephemeral
+    /// range, with room for every context: `bynk dev` serves each context on `base + i` and its
+    /// inspector on `inspect_base + i`, so two bases that sit next to each other collide as soon as
+    /// there are two contexts. Each block stays inside the band, below the test allocator's.
+    #[test]
+    fn a_sessions_ports_leave_room_for_every_context_and_stay_in_the_band() {
+        for _ in 0..50 {
+            let (http, inspector) = free_ports().expect("ports in the band");
+            let span = SESSION_PORT_SPAN as u16;
+            assert!(
+                http + span <= inspector,
+                "the HTTP block {http}+{span} reaches the inspector block at {inspector}"
+            );
+            assert!(
+                SESSION_PORT_BAND.contains(&http),
+                "{http} is outside the band"
+            );
+            assert!(
+                inspector + span <= SESSION_PORT_BAND.end,
+                "the inspector block {inspector}+{span} leaves the band, whose end is the test allocator's"
+            );
+        }
     }
 
     #[test]

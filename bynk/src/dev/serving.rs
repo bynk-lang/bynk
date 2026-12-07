@@ -96,6 +96,20 @@ pub(super) fn inspector_port_in_use(serving: &[Serving]) -> Option<u16> {
     first_inspector_port_where(serving, port_is_in_use)
 }
 
+/// #4578: the first HTTP port in the allocation that something is already listening on. Without
+/// this the readiness probe, which takes any HTTP status line as "up", read a stranger's answer on
+/// the port as the Worker's, within a second, while wrangler was still booting and about to die with
+/// `Address already in use`.
+pub(super) fn http_port_in_use(serving: &[Serving]) -> Option<u16> {
+    first_http_port_where(serving, port_is_in_use)
+}
+
+/// The first HTTP port in the allocation for which `in_use` holds (a parameter for the reason
+/// [`first_inspector_port_where`] gives).
+fn first_http_port_where(serving: &[Serving], in_use: impl Fn(u16) -> bool) -> Option<u16> {
+    serving.iter().filter_map(|s| s.port).find(|p| in_use(*p))
+}
+
 /// The first inspector port in the allocation for which `in_use` holds. The
 /// probe is a parameter so a test can say "this port is free" without relying
 /// on the OS leaving a port it just released alone (#3526).
@@ -318,6 +332,23 @@ mod tests {
         assign_free_inspector(&mut two);
         assert_eq!(two[0].inspector_port, Some(9229));
         assert!(!serve_args(&two[0], &[]).contains(&"0".to_string()));
+    }
+
+    /// #4578: each context's HTTP port is checked, a lone worker left on wrangler's default has
+    /// none of ours to check, and the first taken one is the one reported.
+    #[test]
+    fn a_taken_http_port_is_found() {
+        let two = allocate(&names(&["a", "b"]), Some(30010), &DevOptions::default());
+        assert_eq!(first_http_port_where(&two, |p| p == 30011), Some(30011));
+        assert_eq!(first_http_port_where(&two, |p| p == 30010), Some(30010));
+        assert_eq!(first_http_port_where(&two, |_| false), None);
+        let lone = allocate(&names(&["a"]), None, &DevOptions::default());
+        assert_eq!(first_http_port_where(&lone, |_| true), None);
+        // The real check: a port held for the whole test is found.
+        let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let taken = held.local_addr().unwrap().port();
+        let one = allocate(&names(&["a"]), Some(taken), &DevOptions::default());
+        assert_eq!(http_port_in_use(&one), Some(taken));
     }
 
     #[test]
