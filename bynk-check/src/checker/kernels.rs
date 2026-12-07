@@ -3313,14 +3313,28 @@ pub(super) fn check_kernel_fn_arg_hinted(
         params: params.clone(),
         ret: tys.intern(Ty::Var(RET_VAR.to_string())),
     };
-    let typed_against = match ret_hint {
-        Some(ret) => tys.intern(Ty::Fn {
+    // The hint only ever adds: a lambda that reports an error typed against it is typed again
+    // exactly as it was before the hint existed, so a program that type-checked, or that was
+    // refused, keeps its outcome and its diagnostic. Only one that could not be typed without a
+    // type for its `Ok`/`Err`/`None` is now accepted.
+    let hinted = ret_hint.and_then(|ret| {
+        let errors_before = ctx.errors.len();
+        let against = tys.intern(Ty::Fn {
             params: params.clone(),
             ret,
-        }),
-        None => tys.intern(expected.clone()),
+        });
+        match type_of(arg, Some(against), ctx) {
+            Some(actual) if ctx.errors.len() == errors_before => Some(actual),
+            _ => {
+                ctx.errors.truncate(errors_before);
+                None
+            }
+        }
+    });
+    let actual = match hinted {
+        Some(actual) => actual,
+        None => type_of(arg, Some(tys.intern(expected.clone())), ctx)?,
     };
-    let actual = type_of(arg, Some(typed_against), ctx)?;
     let mut subst: HashMap<String, TyId> = HashMap::new();
     // #2727: `unify` never binds a variable to the bottom type, so a lambda
     // that only faults leaves the return unbound; its return is `Never`, and the
