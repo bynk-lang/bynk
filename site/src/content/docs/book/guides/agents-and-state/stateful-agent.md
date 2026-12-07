@@ -153,6 +153,11 @@ on call recent_count(since: Instant) -> Effect[Int] {
 }
 ```
 
+`since(t)` **includes** an entry stamped exactly at `t`, `before(t)` **excludes** one,
+and `between(from, to)` includes both ends (see
+[the `Log` windows](/reference/agents/#storage-kinds-and-their-operations)). To move the stamps in a test,
+[`advance Clock by`](/book/guides/testing/write-tests/#move-the-clock-with-advance-clock-by).
+
 A map query yields values by default, but `map.entries` exposes each entry as a
 [`MapEntry[K, V]`](/reference/types/#map-key-accessors) record — read the key
 with `.key` and the value with `.value`, so a stored value need not carry a

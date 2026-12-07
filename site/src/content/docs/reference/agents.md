@@ -144,6 +144,21 @@ as a plain value keeps its pure-collection methods).
 | `Cache[K, V]` | the `Map` op set, with per-entry TTL expiry | requires `@ttl`; an expired entry reads as absent (check-on-read, needs `given Clock`) and is deleted when a handler that uses a `Cache` commits (at most 64 per commit, shared by all the agent's `Cache` fields) |
 | `Log[T]` | `append`; lazy `Query` reads via `since`/`before`/`between`/`recent`/`reversed` | `append` stamps the time (`given Clock`); the window roots take explicit `Instant`s, so reads need no clock |
 
+**A `Log` window's edges.** Each entry carries the `Instant` its `append` stamped, and a
+window compares that stamp with the `Instant`s it is given:
+
+| Read | Includes an entry stamped exactly at the edge? |
+|---|---|
+| `since(t)` | **Yes**: entries stamped at `t` or later |
+| `before(t)` | **No**: entries stamped strictly earlier than `t` |
+| `between(from, to)` | **Yes at both ends**: `from <= stamp <= to` |
+
+So `since(t)` and `before(t)` split a log exactly at `t` with no entry in both and none in
+neither, and `between(t, t)` is the entries stamped at `t` alone. `recent(n)` takes the `n`
+newest entries and has no time edge. In a test the stamp is the harness clock, which only
+`advance Clock by` moves (see [Time in tests](/reference/testing/#time-in-tests)), so two
+appends with no `advance` between them carry the same stamp.
+
 A `Map`'s or `Cache`'s key and a `Set`'s element may be any [`Key`](/reference/types/#keys)
 type, as for a value `Map` or `Set`: a record, a sum, an `Option`, a `Decimal`, `Bytes`.
 Two keys are the same entry exactly when they are `==`. A `String` or `Int` key (or a refined
