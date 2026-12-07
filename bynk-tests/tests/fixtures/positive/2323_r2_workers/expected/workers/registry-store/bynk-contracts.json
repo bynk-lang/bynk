@@ -12,5 +12,8 @@
     "fetch": "Svc(\"fetch\",P(\"key\",B(\"String\")),Ret(O(B(\"Bytes\"))))",
     "packaged": "Svc(\"packaged\",P(\"key\",B(\"String\")),Ret(O(B(\"Bytes\"))))",
     "touch": "Svc(\"touch\",P(\"id\",B(\"String\")),Ret(O(Rec(\"R2Object\",F(\"contentType\",O(B(\"String\"))),F(\"etag\",B(\"String\")),F(\"key\",B(\"String\")),F(\"metadata\",M(B(\"String\"),B(\"String\"))),F(\"size\",B(\"Int\")),F(\"uploaded\",B(\"Instant\"))))))"
+  },
+  "agent_shapes": {
+    "registry.store.Projection": "bb8278dab0814738"
   }
 }

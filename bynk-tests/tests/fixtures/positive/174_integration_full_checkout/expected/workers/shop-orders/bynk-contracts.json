@@ -15,5 +15,8 @@
     "shop.payment": {
       "authorise": "Svc(\"authorise\",P(\"cents\",B(\"Int\")),Ret(R(B(\"Int\"),Sum(\"PayError\",V(\"Declined\")))))"
     }
+  },
+  "agent_shapes": {
+    "shop.orders.Ledger": "090c37e3ef6f230f"
   }
 }

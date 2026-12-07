@@ -21,5 +21,9 @@
     "shop.payment": {
       "authorise": "Svc(\"authorise\",P(\"qty\",B(\"Int\")),Ret(B(\"Bool\")))"
     }
+  },
+  "agent_shapes": {
+    "shop.orders.Book": "42290d9637e282d1",
+    "shop.orders.Tally": "5f92c8e8ffe675cf"
   }
 }

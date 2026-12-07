@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "provides": {},
+  "expects": {},
+  "agent_shapes": {
+    "rt.jobs.Tally": "e81c597c3dfced92"
+  }
+}

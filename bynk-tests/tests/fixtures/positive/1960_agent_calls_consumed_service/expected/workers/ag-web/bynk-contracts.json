@@ -17,5 +17,9 @@
     "ag.doubler": {
       "double": "Svc(\"double\",P(\"n\",B(\"Int\")),Ret(B(\"Int\")))"
     }
+  },
+  "agent_shapes": {
+    "ag.web.Acc": "46e98212fc784458",
+    "ag.web.Calls": "80c30b82c4b984fa"
   }
 }

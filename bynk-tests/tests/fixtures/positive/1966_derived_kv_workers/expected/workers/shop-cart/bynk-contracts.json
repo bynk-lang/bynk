@@ -12,5 +12,8 @@
     "price": "Svc(\"price\",P(\"sku\",B(\"String\")),Ret(O(B(\"String\"))))",
     "remember": "Svc(\"remember\",P(\"k\",B(\"String\")),P(\"v\",B(\"String\")),Ret(O(B(\"String\"))))",
     "touch": "Svc(\"touch\",P(\"id\",B(\"String\")),Ret(O(B(\"String\"))))"
+  },
+  "agent_shapes": {
+    "shop.cart.Cart": "dc0222022ebfd5fb"
   }
 }

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "provides": {},
+  "expects": {},
+  "agent_shapes": {
+    "shop.basket.Basket": "60e045bc4c3531d7",
+    "shop.basket.Ledger": "e199bfb4ae9d50fc"
+  }
+}

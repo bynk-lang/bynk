@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "provides": {},
+  "expects": {},
+  "agent_shapes": {
+    "cr.jobs.Window": "0dcc13c14eac5a8f"
+  }
+}

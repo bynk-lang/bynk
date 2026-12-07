@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "provides": {},
+  "expects": {},
+  "agent_shapes": {
+    "cr.jobs.Counter": "d97e32975fca9193",
+    "cr.jobs.Ledger": "8fb7bfe01c42e3c6"
+  }
+}

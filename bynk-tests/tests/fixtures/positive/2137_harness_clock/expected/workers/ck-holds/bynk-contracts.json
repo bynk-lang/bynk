@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "provides": {},
+  "expects": {},
+  "agent_shapes": {
+    "ck.holds.Hold": "5cb263061327ebc3"
+  }
+}

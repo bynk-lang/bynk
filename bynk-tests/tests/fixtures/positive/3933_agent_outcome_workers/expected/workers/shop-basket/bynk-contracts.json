@@ -8,5 +8,8 @@
   "provides_shapes": {
     "place": "Svc(\"place\",P(\"id\",B(\"String\")),P(\"n\",B(\"Int\")),Ret(R(B(\"Int\"),B(\"String\"))))",
     "placeBound": "Svc(\"placeBound\",P(\"id\",B(\"String\")),Ret(R(B(\"Int\"),B(\"String\"))))"
+  },
+  "agent_shapes": {
+    "shop.basket.Basket": "e5116c4bd07289fd"
   }
 }

@@ -6,5 +6,8 @@
   "expects": {},
   "provides_shapes": {
     "gate": "Svc(\"gate\",P(\"id\",B(\"String\")),P(\"job\",B(\"String\")),Ret(R(B(\"String\"),B(\"String\"))))"
+  },
+  "agent_shapes": {
+    "shop.gate.Gate": "961e9d5f1fb4c0a1"
   }
 }

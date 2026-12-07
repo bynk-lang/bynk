@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "provides": {},
+  "expects": {},
+  "agent_shapes": {
+    "app.Counter": "6e2c33ccf9af8c99"
+  }
+}

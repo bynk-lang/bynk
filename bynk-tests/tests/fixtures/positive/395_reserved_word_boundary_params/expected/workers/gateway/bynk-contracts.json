@@ -8,5 +8,8 @@
   "provides_shapes": {
     "echo": "Svc(\"echo\",P(\"void\",B(\"String\")),Ret(R(B(\"String\"),U())))",
     "registry": "Svc(\"registry\",P(\"class\",B(\"String\")),P(\"static\",B(\"String\")),Ret(R(B(\"String\"),U())))"
+  },
+  "agent_shapes": {
+    "gateway.Room": "170aae11d4fa9ca6"
   }
 }

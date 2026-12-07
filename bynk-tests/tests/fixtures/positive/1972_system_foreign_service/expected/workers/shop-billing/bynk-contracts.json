@@ -10,5 +10,8 @@
     "audit": "Svc(\"audit\",Ret(B(\"String\")))",
     "charge": "Svc(\"charge\",P(\"id\",B(\"String\")),Ret(B(\"Int\")))",
     "settle": "Svc(\"settle\",P(\"id\",B(\"String\")),Ret(B(\"Int\")))"
+  },
+  "agent_shapes": {
+    "shop.billing.Account": "0fcb5a0726749f05"
   }
 }

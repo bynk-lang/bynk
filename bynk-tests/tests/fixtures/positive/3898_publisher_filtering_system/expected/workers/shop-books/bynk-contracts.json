@@ -8,5 +8,8 @@
   "provides_shapes": {
     "bump": "Svc(\"bump\",P(\"key\",B(\"String\")),Ret(B(\"Int\")))",
     "count": "Svc(\"count\",P(\"key\",B(\"String\")),Ret(B(\"Int\")))"
+  },
+  "agent_shapes": {
+    "shop.books.Counter": "0fd6284ec56f0521"
   }
 }

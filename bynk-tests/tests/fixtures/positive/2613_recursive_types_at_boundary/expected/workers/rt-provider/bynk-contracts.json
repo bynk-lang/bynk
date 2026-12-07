@@ -14,5 +14,8 @@
     "gardener": "Svc(\"gardener\",P(\"t\",Sum(\"Tree\",V(\"Leaf\"),V(\"Node\",F(\"left\",Ref(\"Tree\")),F(\"right\",Ref(\"Tree\")),F(\"value\",B(\"Int\"))))),Ret(U()))",
     "indexes": "Svc(\"indexes\",P(\"i\",Rec(\"Index\",F(\"entries\",M(B(\"String\"),Ref(\"Index\"))))),Ret(Rec(\"Index\",F(\"entries\",M(B(\"String\"),Ref(\"Index\"))))))",
     "trees": "Svc(\"trees\",P(\"t\",Sum(\"Tree\",V(\"Leaf\"),V(\"Node\",F(\"left\",Ref(\"Tree\")),F(\"right\",Ref(\"Tree\")),F(\"value\",B(\"Int\"))))),Ret(Sum(\"Tree\",V(\"Leaf\"),V(\"Node\",F(\"left\",Ref(\"Tree\")),F(\"right\",Ref(\"Tree\")),F(\"value\",B(\"Int\"))))))"
+  },
+  "agent_shapes": {
+    "rt.provider.Keeper": "58d774e8e4a9e8a5"
   }
 }

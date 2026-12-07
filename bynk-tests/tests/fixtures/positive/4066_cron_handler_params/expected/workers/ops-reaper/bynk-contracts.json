@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "provides": {},
+  "expects": {},
+  "agent_shapes": {
+    "ops.reaper.Seen": "88e119a99e544b70"
+  }
+}

@@ -10,5 +10,8 @@
     "key": "Svc(\"key\",Ret(B(\"Bool\")))",
     "mode": "Svc(\"mode\",Ret(B(\"String\")))",
     "voice": "Svc(\"voice\",Ret(B(\"String\")))"
+  },
+  "agent_shapes": {
+    "app.Gate": "109c9367bdd2e29e"
   }
 }

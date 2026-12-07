@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "provides": {},
+  "expects": {},
+  "agent_shapes": {
+    "shop.api.BrowserSessions": "48c6cc5154ee591a"
+  }
+}

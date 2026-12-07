@@ -6,5 +6,8 @@
   "expects": {},
   "provides_shapes": {
     "place": "Svc(\"place\",P(\"id\",B(\"String\")),Ret(B(\"Int\")))"
+  },
+  "agent_shapes": {
+    "shop.order.Tally": "373c5e28648d1cc7"
   }
 }

@@ -10,5 +10,8 @@
     "ledger": {
       "tally": "Svc(\"tally\",P(\"text\",B(\"String\")),Ret(B(\"Int\")))"
     }
+  },
+  "agent_shapes": {
+    "room.Room": "bb12581098e1a89d"
   }
 }

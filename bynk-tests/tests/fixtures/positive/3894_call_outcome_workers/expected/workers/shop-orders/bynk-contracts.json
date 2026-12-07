@@ -25,5 +25,8 @@
       "release": "Svc(\"release\",P(\"sku\",B(\"String\")),Ret(R(U(),B(\"String\"))))",
       "reserve": "Svc(\"reserve\",P(\"sku\",B(\"String\")),Ret(R(U(),B(\"String\"))))"
     }
+  },
+  "agent_shapes": {
+    "shop.orders.Basket": "80749818d2100f41"
   }
 }

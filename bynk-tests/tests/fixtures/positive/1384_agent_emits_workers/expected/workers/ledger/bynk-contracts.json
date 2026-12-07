@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "provides": {},
+  "expects": {},
+  "agent_shapes": {
+    "ledger.Ledger": "0793df2e6b0bec4d"
+  }
+}
