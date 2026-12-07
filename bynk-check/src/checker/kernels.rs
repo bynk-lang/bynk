@@ -3313,28 +3313,30 @@ pub(super) fn check_kernel_fn_arg_hinted(
         params: params.clone(),
         ret: tys.intern(Ty::Var(RET_VAR.to_string())),
     };
-    // The hint only ever adds: a lambda that reports an error typed against it is typed again
-    // exactly as it was before the hint existed, so a program that type-checked, or that was
-    // refused, keeps its outcome and its diagnostic. Only one that could not be typed without a
-    // type for its `Ok`/`Err`/`None` is now accepted.
-    let hinted = ret_hint.and_then(|ret| {
-        let errors_before = ctx.errors.len();
+    // The hint only ever adds. The lambda is typed first exactly as it was before the hint
+    // existed; a program that types that way keeps its outcome and its diagnostics (an `Effect`
+    // expected for a pure body would otherwise lift it, a faulting body would satisfy any shape).
+    // Only a lambda that reports an error that way, because it has no type for its
+    // `Ok`/`Err`/`None`, is typed again against the hint, and is accepted only if that is clean.
+    let errors_before = ctx.errors.len();
+    let mut actual = type_of(arg, Some(tys.intern(expected.clone())), ctx);
+    if let Some(ret) = ret_hint
+        && ctx.errors.len() > errors_before
+    {
+        let unhinted_errors = ctx.errors.split_off(errors_before);
         let against = tys.intern(Ty::Fn {
             params: params.clone(),
             ret,
         });
         match type_of(arg, Some(against), ctx) {
-            Some(actual) if ctx.errors.len() == errors_before => Some(actual),
+            Some(hinted) if ctx.errors.len() == errors_before => actual = Some(hinted),
             _ => {
                 ctx.errors.truncate(errors_before);
-                None
+                ctx.errors.extend(unhinted_errors);
             }
         }
-    });
-    let actual = match hinted {
-        Some(actual) => actual,
-        None => type_of(arg, Some(tys.intern(expected.clone())), ctx)?,
-    };
+    }
+    let actual = actual?;
     let mut subst: HashMap<String, TyId> = HashMap::new();
     // #2727: `unify` never binds a variable to the bottom type, so a lambda
     // that only faults leaves the return unbound; its return is `Never`, and the

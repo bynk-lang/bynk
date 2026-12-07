@@ -58,5 +58,5 @@ export function annotated_map(xs: readonly number[]): number {
 }
 
 export function mapped_err(r: Result<number, string>): Result<number, string> {
-  return ((__r: Result<number, string>, __f: (e: string) => string) => __r.tag === "Err" ? Err(__f(__r.error)) : __r)(r, (e: string) => __fault("Unreachable", "errors are impossible here", "demo/shapes.bynk:57:19"));
+  return ((__r: Result<number, string>, __f: (e: string) => never) => __r.tag === "Err" ? Err(__f(__r.error)) : __r)(r, (e: string) => __fault("Unreachable", "errors are impossible here", "demo/shapes.bynk:57:19"));
 }
