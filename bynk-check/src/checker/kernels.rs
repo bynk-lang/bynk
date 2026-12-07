@@ -982,20 +982,6 @@ pub(crate) fn check_query_kernel_method(
     let eff = |t: TyId| tys.intern(Ty::Effect(t));
     match op {
         // -- builders (return Query) --
-        Some(QueryOp::Map) => {
-            if !arity(1, ctx) {
-                return None;
-            }
-            let hint = kernel_hint::ret_hint(ctx, kernel_hint::query_inner);
-            let ret = check_kernel_fn_arg_hinted(
-                &args[0],
-                vec![elem],
-                hint,
-                "the `Query.map` function",
-                ctx,
-            )?;
-            Some(query(ret))
-        }
         Some(QueryOp::Filter) => {
             if !arity(1, ctx) {
                 return None;
@@ -1011,33 +997,6 @@ pub(crate) fn check_query_kernel_method(
                 ctx,
             );
             Some(query(elem))
-        }
-        Some(QueryOp::FlatMap) => {
-            if !arity(1, ctx) {
-                return None;
-            }
-            let hint = kernel_hint::same_shape(ctx, |t| matches!(t, Ty::Query(_)));
-            let ret = check_kernel_fn_arg_hinted(
-                &args[0],
-                vec![elem],
-                hint,
-                "the `Query.flatMap` function",
-                ctx,
-            )?;
-            match &*tys.get(ret) {
-                Ty::Query(_) => Some(ret),
-                _ => {
-                    ctx.errors.push(CompileError::new(
-                        "bynk.types.combinator_return_mismatch",
-                        args[0].span,
-                        format!(
-                            "the `Query.flatMap` function must return a `Query`, but returns `{}`",
-                            ret.display(tys)
-                        ),
-                    ));
-                    None
-                }
-            }
         }
         Some(QueryOp::SortBy | QueryOp::SortByDescending) => {
             if !arity(1, ctx) {
@@ -1096,9 +1055,13 @@ pub(crate) fn check_query_kernel_method(
             check_arg(&args[0], elem, "the `Query.firstOrElse` fallback", ctx);
             Some(eff(elem))
         }
-        Some(o @ (QueryOp::FilterMap | QueryOp::TakeWhile | QueryOp::SkipWhile)) => {
-            super::query_more::check_query_more(method, o, args, elem, receiver, span, ctx)
-        }
+        Some(
+            o @ (QueryOp::Map
+            | QueryOp::FlatMap
+            | QueryOp::FilterMap
+            | QueryOp::TakeWhile
+            | QueryOp::SkipWhile),
+        ) => super::query_more::check_query_more(method, o, args, elem, receiver, span, ctx),
         Some(o @ QueryOp::Count) if !args.is_empty() => {
             super::query_more::check_query_more(method, o, args, elem, receiver, span, ctx)
         }
