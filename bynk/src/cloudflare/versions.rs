@@ -79,6 +79,9 @@ pub(crate) fn deployment(value: &Value) -> Result<Deployment, CloudflareError> {
     if !(1..=2).contains(&versions.len()) {
         return Err(unreadable("a deployment holds one or two versions"));
     }
+    if versions.len() == 2 && versions[0].0 == versions[1].0 {
+        return Err(unreadable("a deployment lists the same version twice"));
+    }
     if versions.iter().map(|(_, p)| p).sum::<u32>() != 100 {
         return Err(unreadable("a deployment's percentages do not total 100"));
     }
@@ -229,6 +232,7 @@ mod tests {
             one(r#"[{"version_id":"a","percentage":99.5},{"version_id":"b","percentage":0.5}]"#),
             one(r#"[{"version_id":"a","percentage":90}]"#),
             one(r#"[{"version_id":"a","percentage":-10},{"version_id":"b","percentage":110}]"#),
+            one(r#"[{"version_id":"a","percentage":50},{"version_id":"a","percentage":50}]"#),
             one(
                 r#"[{"version_id":"a","percentage":50},{"version_id":"b","percentage":25},{"version_id":"c","percentage":25}]"#,
             ),
