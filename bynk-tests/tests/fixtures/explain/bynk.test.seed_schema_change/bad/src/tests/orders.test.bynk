@@ -1,0 +1,7 @@
+suite shop.orders as system {
+  case "seeds" {
+    let db = D1.seed(shop.orders.Orders)
+    let a <- db.run("DROP TABLE orders", [])
+    expect true
+  }
+}

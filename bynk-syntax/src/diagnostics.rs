@@ -6438,7 +6438,7 @@ npm install --save-dev wrangler@latest",
                   suite shop.orders as system {\n\
                   \x20\x20case \"seeds\" {\n\
                   \x20\x20\x20\x20let db = D1.seed(shop.orders.Orders)\n\
-                  \x20\x20\x20\x20let a <- db.all(\"SELECT id FROM orders\", [])   // ✗ a seed handle does not read\n\
+                  \x20\x20\x20\x20let a <- db.all(\"SELECT id FROM orders WHERE owner = ?1\", [Text(\"a\")])   // ✗ a seed handle does not read\n\
                   \x20\x20\x20\x20let w <- db.run(\"DELETE FROM orders\", [])      // ✓\n\
                   \x20\x20\x20\x20expect true\n\
                   \x20\x20}\n\
