@@ -1,0 +1,10 @@
+context votes
+
+consumes polls
+
+service tally {
+  on call(ns: List[Int]) -> Effect[List[Int]] by Caller {
+    let r <- ns.traverse((n) => polls.cast(n))
+    r
+  }
+}

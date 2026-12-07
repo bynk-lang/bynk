@@ -2084,6 +2084,10 @@ fn body_performs_effects(e: &Expr, ctx: &Ctx) -> bool {
             {
                 return true;
             }
+            // #5061: a cross-context service call (`polls.cast(…)`) yields an `Effect`.
+            if super::calls::cross_context_prefix(receiver, ctx).is_some() {
+                return true;
+            }
             // v0.20b: the effectful kernel fold returns `Effect[Acc]`.
             // Detected by name (the pre-scan is syntactic); a false positive
             // only *permits* effect syntax — a pure body still types pure.
@@ -2096,6 +2100,7 @@ fn body_performs_effects(e: &Expr, ctx: &Ctx) -> bool {
                 FOLD_EFF
                     | FOR_EACH
                     | PAR_FOR_EACH
+                    | TRAVERSE
                     | PAR_TRAVERSE
                     | TRAVERSE_ALL
                     | PAR_TRAVERSE_ALL
