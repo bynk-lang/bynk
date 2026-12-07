@@ -864,7 +864,15 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
         return ExitCode::FAILURE;
     }
 
-    let build_dir = project_root.join(".bynk").join("tail");
+    // #5084: this run's own directory, removed when `run` returns (a stop signal returns too).
+    let run_dir = match crate::tail_dir::RunDir::create(project_root) {
+        Ok(d) => d,
+        Err(e) => {
+            emsg!("bynk: error: could not prepare build directory: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let build_dir = run_dir.path().to_path_buf();
     if let Err(e) = workers::prepare_build_dir(project_root, &build_dir) {
         emsg!("bynk: error: could not prepare build directory: {e}");
         return ExitCode::FAILURE;
