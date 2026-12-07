@@ -13,7 +13,6 @@ use super::events::session_of;
 use super::serving::LocalKeys;
 use super::serving::allocate;
 use super::serving::assign_free_inspector;
-use super::serving::free_local_port;
 use super::serving::inspector_port_in_use;
 use super::serving::port_clash;
 use super::serving::serve_args;
@@ -70,7 +69,7 @@ pub struct DevOptions {
     /// `--inspect-port N` — the base inspector port, allocated per context
     /// exactly as `base_port` is. `None` means it was not given: the base is
     /// 9229 under `--inspect` or with several contexts, and a lone worker
-    /// without `--inspect` is given a free port of its own
+    /// without `--inspect` has wrangler take a free port of its own
     /// ([`assign_free_inspector`]). wrangler's inspector is always on, so left
     /// on its default every session would race for 9229 (#1954, #3237).
     pub inspect_port: Option<u16>,
@@ -243,11 +242,12 @@ pub fn run(
         return ExitCode::FAILURE;
     };
     let mut serving = allocate(&workers, opts.base_port, opts);
-    // #3237: a lone worker would otherwise take wrangler's default inspector,
-    // 9229, which two sessions starting together both claim. Not when the
+    // #3237, #4578: a lone worker would otherwise take wrangler's default inspector,
+    // 9229, which two sessions starting together both claim; it is told to take any free
+    // port instead (`--inspector-port 0`). Not when the
     // caller put `--inspector-port` in the `--` passthrough: that is theirs.
     if !passthrough_has(&opts.wrangler_args, "--inspector-port") {
-        assign_free_inspector(&mut serving, free_local_port());
+        assign_free_inspector(&mut serving);
     }
     if let Some(port) = inspector_port_in_use(&serving) {
         emsg!(
