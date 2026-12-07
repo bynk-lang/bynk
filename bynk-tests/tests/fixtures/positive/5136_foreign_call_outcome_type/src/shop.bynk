@@ -1,0 +1,10 @@
+context shop
+
+consumes bynk { Logger }
+consumes other
+
+service mine {
+  on call() -> Effect[CallOutcome] by Caller {
+    Done
+  }
+}
