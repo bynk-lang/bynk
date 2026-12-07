@@ -616,7 +616,7 @@ custom headers) passes as received, with these exceptions, compared case-insensi
 
 | Header | Policy |
 |---|---|
-| Hop-by-hop (`connection`, `keep-alive`, `proxy-connection`, `te`, `trailer`, `transfer-encoding`, `upgrade`) and every name `Connection` lists | Always stripped. |
+| Hop-by-hop (`connection`, `keep-alive`, `proxy-connection`, `te`, `trailer`, `transfer-encoding`, `upgrade`) and every name `Connection` lists | Always stripped. On Workers, the runtime removes `Connection` before the handler runs, so a header that only the client's `Connection` names as hop-by-hop can't be identified and is forwarded. |
 | `host`, `content-length`, `expect` | Never copied: the platform sets `Host` to the upstream's and frames the body. |
 | `proxy-authorization`, `cf-*` (`cf-access-*` among them) | Always stripped. |
 | `x-forwarded-*`, `forwarded`, `x-real-ip` | Always stripped, and replaced: a client's value never reaches the upstream. |
