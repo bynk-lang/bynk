@@ -438,8 +438,23 @@ fn a_result_that_only_its_match_arms_would_complete_says_how_to_annotate() {
     for err in cannot {
         let note = err.notes.join("\n");
         assert!(
-            note.contains("sibling arm") && note.contains("let r: Result[T, E] = match"),
+            note.contains("another branch") && note.contains("let r: Result[T, E] = match"),
             "the note explains that arms do not complete one another and how to annotate: {note}"
         );
     }
+}
+
+/// #5062 review: a plain `let r = Ok(1)` has no `match`, so its note leads with the plain fix and
+/// mentions a branch only as a condition.
+#[test]
+fn a_bare_ok_note_does_not_blame_a_sibling_arm() {
+    let e = errors("commons demo {\n  fn run() -> Int {\n    let r = Ok(1)\n    1\n  }\n}\n");
+    let err = sole(&e, "bynk.types.cannot_infer_result_type_params");
+    let note = err.notes.join("\n");
+    assert!(
+        note.starts_with(
+            "`Ok(...)` fixes only the success type, so the error type has to come from context"
+        ) && !note.contains("sibling"),
+        "{note}"
+    );
 }

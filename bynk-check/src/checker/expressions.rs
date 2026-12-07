@@ -2817,10 +2817,12 @@ pub(crate) fn check_ok(
                     "cannot infer the type parameter of `Ok(...)`",
                 )
                 .with_note(
-                    "`Ok(...)` fixes only the success type, and a sibling arm's `Err(...)` does \
-                     not supply the other half: annotate the binding (`let r: Result[T, E] = Ok(...)`, \
-                     or `let r: Result[T, E] = match ... { ... }`, which reaches every arm) \
-                     or declare the enclosing function's return type as `Result[T, E]` or `HttpResult[T]`",
+                    "`Ok(...)` fixes only the success type, so the error type has to come from context: \
+                     annotate the binding (`let r: Result[T, E] = Ok(...)`) or declare the \
+                     enclosing function's return type as `Result[T, E]` or `HttpResult[T]`. \
+                     When the `Ok` is one branch of a `match` or `if`, annotate the `let` that \
+                     binds the whole expression (`let r: Result[T, E] = match ... { ... }`): \
+                     another branch's `Err(...)` does not supply the missing half"
                 ),
             );
             None
@@ -3422,10 +3424,12 @@ pub(crate) fn check_err(
                     "cannot infer the value type parameter of `Err(...)`",
                 )
                 .with_note(
-                    "`Err(...)` fixes only the error type, and a sibling arm's `Ok(...)` does \
-                     not supply the other half: annotate the binding (`let r: Result[T, E] = Err(...)`, \
-                     or `let r: Result[T, E] = match ... { ... }`, which reaches every arm) \
-                     or declare the enclosing function's return type as `Result[T, E]`",
+                    "`Err(...)` fixes only the error type, so the success type has to come from context: \
+                     annotate the binding (`let r: Result[T, E] = Err(...)`) or declare the \
+                     enclosing function's return type as `Result[T, E]`. \
+                     When the `Err` is one branch of a `match` or `if`, annotate the `let` that \
+                     binds the whole expression (`let r: Result[T, E] = match ... { ... }`): \
+                     another branch's `Ok(...)` does not supply the missing half"
                 ),
             );
             None
