@@ -1,0 +1,5 @@
+commons shared {
+  type Cookie = {
+    jar: String,
+  }
+}

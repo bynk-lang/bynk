@@ -1,0 +1,9 @@
+context demo
+
+uses shared
+
+consumes bynk { Clock }
+
+fn cookie() -> Cookie {
+	Cookie { jar: "j" }
+}
