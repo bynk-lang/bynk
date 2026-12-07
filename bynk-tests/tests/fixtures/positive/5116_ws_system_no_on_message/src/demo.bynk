@@ -1,0 +1,35 @@
+context demo
+
+type Hello = {
+	hello: String,
+}
+
+type Event = {
+	kind: String,
+}
+
+service live from websocket(in: Hello, out: Event) {
+	on open() -> Effect[()] by v: Visitor {
+		let _ <- Room("a").join(connection)
+	}
+
+	on close() -> Effect[()] by v: Visitor {
+		Effect.pure(())
+	}
+}
+
+agent Room {
+	key id: String
+
+	store conns: Cell[Int] = 0
+
+	on call join(conn: Connection[Event]) -> Effect[()] {
+		conn.close()
+	}
+}
+
+service api from http {
+	on GET("/") () -> Effect[HttpResult[String]] by v: Visitor {
+		Ok("hi")
+	}
+}
