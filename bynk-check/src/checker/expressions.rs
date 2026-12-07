@@ -1942,7 +1942,9 @@ pub(crate) fn check_lambda(
     // gate) fire during typing off `ctx.effectful`.
     let body_effectful = match &expected_fn {
         Some((_, er)) if ret_constrained => er.is_effect(tys),
-        _ => body_performs_effects(&lambda.body, ctx),
+        // #5061: a lambda handed where a function is expected (a `traverse` step) is effectful when
+        // it makes a cross-context call; a free-standing one stays pure (#1662).
+        _ => body_performs_effects(&lambda.body, ctx, expected_fn.is_some()),
     };
 
     // Frame swap (save/restore — the capability map and given-tracking stay
@@ -2034,24 +2036,24 @@ pub(crate) fn check_lambda(
 /// a scope binding or named function whose type/signature returns `Effect`;
 /// `Effect.pure`. Does **not** descend into nested lambdas — an inner
 /// lambda's effects are its own.
-fn body_performs_effects(e: &Expr, ctx: &Ctx) -> bool {
-    fn block_performs(b: &Block, ctx: &Ctx) -> bool {
+fn body_performs_effects(e: &Expr, ctx: &Ctx, cross: bool) -> bool {
+    fn block_performs(b: &Block, ctx: &Ctx, cross: bool) -> bool {
         for s in &b.statements {
             match s {
                 Statement::EffectLet(_) => return true,
                 Statement::Let(l) => {
-                    if body_performs_effects(&l.value, ctx) {
+                    if body_performs_effects(&l.value, ctx, cross) {
                         return true;
                     }
                 }
                 Statement::Expect(a) => {
-                    if body_performs_effects(&a.value, ctx) {
+                    if body_performs_effects(&a.value, ctx, cross) {
                         return true;
                     }
                 }
                 Statement::Do(_) => return true,
                 Statement::Assign(a) => {
-                    if body_performs_effects(&a.value, ctx) {
+                    if body_performs_effects(&a.value, ctx, cross) {
                         return true;
                     }
                 }
@@ -2060,17 +2062,17 @@ fn body_performs_effects(e: &Expr, ctx: &Ctx) -> bool {
                 Statement::Par(_) => return true,
             }
         }
-        body_performs_effects(&b.tail, ctx)
+        body_performs_effects(&b.tail, ctx, cross)
     }
     match &e.kind {
         ExprKind::Lambda(_) => false,
         // Slice C: `Wire(<String>)` wraps a pure string literal — never effectful.
-        ExprKind::Wire(inner) => body_performs_effects(inner, ctx),
+        ExprKind::Wire(inner) => body_performs_effects(inner, ctx, cross),
         // v0.43: an interpolated string is effectful iff one of its holes is.
         ExprKind::InterpStr(parts) | ExprKind::HtmlLit(parts) => parts
             .iter()
-            .any(|part| matches!(part, InterpPart::Hole(hole) if body_performs_effects(hole, ctx))),
-        ExprKind::Block(b) => block_performs(b, ctx),
+            .any(|part| matches!(part, InterpPart::Hole(hole) if body_performs_effects(hole, ctx, cross))),
+        ExprKind::Block(b) => block_performs(b, ctx, cross),
         ExprKind::EffectPure(_) => true,
         // A capability operation call (`Cap.op(…)`) or `Effect.pure` shape.
         ExprKind::MethodCall {
@@ -2084,8 +2086,9 @@ fn body_performs_effects(e: &Expr, ctx: &Ctx) -> bool {
             {
                 return true;
             }
-            // #5061: a cross-context service call (`polls.cast(…)`) yields an `Effect`.
-            if super::calls::cross_context_prefix(receiver, ctx).is_some() {
+            // #5061: a cross-context service call (`polls.cast(…)`) yields an `Effect` — in a lambda
+            // passed where a function type is expected only; see the caller.
+            if cross && super::calls::cross_context_prefix(receiver, ctx).is_some() {
                 return true;
             }
             // v0.20b: the effectful kernel fold returns `Effect[Acc]`.
@@ -2113,8 +2116,8 @@ fn body_performs_effects(e: &Expr, ctx: &Ctx) -> bool {
             ) {
                 return true;
             }
-            body_performs_effects(receiver, ctx)
-                || args.iter().any(|a| body_performs_effects(a, ctx))
+            body_performs_effects(receiver, ctx, cross)
+                || args.iter().any(|a| body_performs_effects(a, ctx, cross))
         }
         ExprKind::Call { name, args, .. } => {
             if let Some(f) = ctx.lookup(&name.name)
@@ -2128,60 +2131,60 @@ fn body_performs_effects(e: &Expr, ctx: &Ctx) -> bool {
             {
                 return true;
             }
-            args.iter().any(|a| body_performs_effects(a, ctx))
+            args.iter().any(|a| body_performs_effects(a, ctx, cross))
         }
         ExprKind::If {
             cond,
             then_block,
             else_block,
         } => {
-            body_performs_effects(cond, ctx)
-                || block_performs(then_block, ctx)
-                || block_performs(else_block, ctx)
+            body_performs_effects(cond, ctx, cross)
+                || block_performs(then_block, ctx, cross)
+                || block_performs(else_block, ctx, cross)
         }
         // #1800: a guard runs like any arm body, so an effect in one (`if x > 0
         // { let t <- Clock.now(); true } …`) makes the lambda effectful too.
         ExprKind::Match { discriminant, arms } => {
-            body_performs_effects(discriminant, ctx)
+            body_performs_effects(discriminant, ctx, cross)
                 || arms.iter().any(|a| {
                     a.guard
                         .as_ref()
-                        .is_some_and(|g| body_performs_effects(g, ctx))
+                        .is_some_and(|g| body_performs_effects(g, ctx, cross))
                         || match &a.body {
-                            MatchBody::Expr(e) => body_performs_effects(e, ctx),
-                            MatchBody::Block(b) => block_performs(b, ctx),
+                            MatchBody::Expr(e) => body_performs_effects(e, ctx, cross),
+                            MatchBody::Block(b) => block_performs(b, ctx, cross),
                         }
                 })
         }
-        ExprKind::BinOp(_, l, r) => body_performs_effects(l, ctx) || body_performs_effects(r, ctx),
+        ExprKind::BinOp(_, l, r) => body_performs_effects(l, ctx, cross) || body_performs_effects(r, ctx, cross),
         ExprKind::UnaryOp(_, i)
         | ExprKind::Paren(i)
         | ExprKind::Ok(i)
         | ExprKind::Err(i)
         | ExprKind::Some(i)
         | ExprKind::Question(i)
-        | ExprKind::Expect(i) => body_performs_effects(i, ctx),
+        | ExprKind::Expect(i) => body_performs_effects(i, ctx, cross),
         // #1706: a fault claim awaits its call — always an effect.
         ExprKind::Faults(_) => true,
         ExprKind::RecordConstruction { fields, .. } => fields.iter().any(|f| {
             f.value
                 .as_ref()
-                .is_some_and(|v| body_performs_effects(v, ctx))
+                .is_some_and(|v| body_performs_effects(v, ctx, cross))
         }),
         ExprKind::RecordSpread {
             base, overrides, ..
         } => {
-            body_performs_effects(base, ctx)
+            body_performs_effects(base, ctx, cross)
                 || overrides.iter().any(|f| {
                     f.value
                         .as_ref()
-                        .is_some_and(|v| body_performs_effects(v, ctx))
+                        .is_some_and(|v| body_performs_effects(v, ctx, cross))
                 })
         }
-        ExprKind::FieldAccess { receiver, .. } => body_performs_effects(receiver, ctx),
-        ExprKind::Is { value, .. } => body_performs_effects(value, ctx),
-        ExprKind::Val { args, .. } => args.iter().any(|a| body_performs_effects(a, ctx)),
-        ExprKind::ListLit(elems, ..) => elems.iter().any(|e| body_performs_effects(e, ctx)),
+        ExprKind::FieldAccess { receiver, .. } => body_performs_effects(receiver, ctx, cross),
+        ExprKind::Is { value, .. } => body_performs_effects(value, ctx, cross),
+        ExprKind::Val { args, .. } => args.iter().any(|a| body_performs_effects(a, ctx, cross)),
+        ExprKind::ListLit(elems, ..) => elems.iter().any(|e| body_performs_effects(e, ctx, cross)),
         // v0.117: observations and `trace` read the recorded call log — the
         // recording rides the *real* capability calls elsewhere in the body; the
         // observation expression itself performs no effect.
