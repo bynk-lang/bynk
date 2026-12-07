@@ -138,3 +138,19 @@ export function __bynkIntShr(l: number, n: number): number {
   return Math.floor(l / 2 ** n);
 }
 
+// #5158: `List.range(start, end)`, the integers from `start` up to but not including `end`.
+// The count is capped, so a huge range is a fault with a message rather than a Worker that runs
+// out of memory; `end - start` is taken first, and a count that is not a safe integer (the
+// bounds are `Int`s, so only their difference can leave the domain) is over the cap too.
+export const __BYNK_RANGE_MAX = 1_000_000;
+
+export function __bynkRange(start: number, end: number): number[] {
+  const count = end - start;
+  if (!Number.isSafeInteger(count) || count > __BYNK_RANGE_MAX) {
+    throw new Error(`List.range: more than ${__BYNK_RANGE_MAX} elements (${start} to ${end})`);
+  }
+  const out: number[] = [];
+  for (let i = start; i < end; i += 1) out.push(i);
+  return out;
+}
+

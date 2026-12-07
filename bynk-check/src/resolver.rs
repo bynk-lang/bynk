@@ -4596,7 +4596,7 @@ pub(crate) fn builtin_static_methods(name: &str) -> Option<&'static [&'static st
         return None;
     }
     Some(match name {
-        "List" => &["empty"],
+        "List" => &["empty", "range"],
         // K6a (#2596): `Set.empty()` and `Set.of(xs)`; #3961: `Map.of(entries)`.
         "Map" | "Set" => &["empty", "of"],
         // P4c (#2628): `decodeSql`, `decode` with SQLite's `0`/`1` flags.

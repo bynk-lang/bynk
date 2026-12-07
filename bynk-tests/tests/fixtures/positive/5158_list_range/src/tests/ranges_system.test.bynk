@@ -1,0 +1,7 @@
+// #5158: the same range, behind the real wire.
+suite ranges as system {
+  case "a range is counted behind the wire" {
+    let r <- api.GET("/count") by Visitor
+    expect r is Ok(5)
+  }
+}

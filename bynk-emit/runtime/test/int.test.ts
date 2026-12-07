@@ -12,6 +12,7 @@ import {
   __bynkIntShl,
   __bynkIntShr,
   __bynkIntXor,
+  __bynkRange,
   __bynkToInt,
 } from "../src/int.ts";
 
@@ -125,4 +126,23 @@ test("a negative operand faults in every bitwise operation", () => {
   assert.throws(() => __bynkIntAndNot(1, -1), /negative operand/);
   assert.throws(() => __bynkIntShl(-1, 1), /negative operand/);
   assert.throws(() => __bynkIntShr(-1, 1), /negative operand/);
+});
+
+test("#5158 __bynkRange is half open, ascending, and empty when start >= end", () => {
+  assert.deepEqual(__bynkRange(0, 3), [0, 1, 2]);
+  assert.deepEqual(__bynkRange(-2, 2), [-2, -1, 0, 1]);
+  assert.deepEqual(__bynkRange(2, 2), []);
+  assert.deepEqual(__bynkRange(5, 1), []);
+});
+
+test("#5158 __bynkRange allows the largest size and faults above it", () => {
+  assert.equal(__bynkRange(0, 1_000_000).length, 1_000_000);
+  assert.throws(() => __bynkRange(0, 1_000_001), /more than 1000000 elements/);
+});
+
+test("#5158 __bynkRange faults on a count that is not a safe integer", () => {
+  assert.throws(
+    () => __bynkRange(-Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER),
+    /more than 1000000 elements/,
+  );
 });
