@@ -2817,8 +2817,12 @@ pub(crate) fn check_ok(
                     "cannot infer the type parameter of `Ok(...)`",
                 )
                 .with_note(
-                    "add a `let` annotation (`let x: Result[T, E] = Ok(...)`) \
-                     or declare the enclosing function's return type as `Result[T, E]` or `HttpResult[T]`",
+                    "`Ok(...)` fixes only the success type, so the error type has to come from context: \
+                     annotate the binding (`let r: Result[T, E] = Ok(...)`) or declare the \
+                     enclosing function's return type as `Result[T, E]` or `HttpResult[T]`. \
+                     When the `Ok` is one branch of a `match` or `if`, annotate the `let` that \
+                     binds the whole expression (`let r: Result[T, E] = match ... { ... }`): \
+                     another branch's `Err(...)` does not supply the missing half"
                 ),
             );
             None
@@ -3420,7 +3424,12 @@ pub(crate) fn check_err(
                     "cannot infer the value type parameter of `Err(...)`",
                 )
                 .with_note(
-                    "add a `let` annotation or declare the enclosing function's return type as `Result[T, E]`",
+                    "`Err(...)` fixes only the error type, so the success type has to come from context: \
+                     annotate the binding (`let r: Result[T, E] = Err(...)`) or declare the \
+                     enclosing function's return type as `Result[T, E]`. \
+                     When the `Err` is one branch of a `match` or `if`, annotate the `let` that \
+                     binds the whole expression (`let r: Result[T, E] = match ... { ... }`): \
+                     another branch's `Ok(...)` does not supply the missing half"
                 ),
             );
             None
