@@ -1,0 +1,8 @@
+context demo
+
+type Reply =
+	| Answered(text: String)
+
+fn shout(s: String) -> String {
+	text(s)
+}
