@@ -114,8 +114,13 @@ impl PlanSplit {
         let stable = short(&self.stable);
         let candidate = self.candidate.as_deref().map(short);
         match (self.state, candidate) {
-            ("would_start", _) => format!(
+            ("would_start", None) => format!(
                 "{}  would upload a candidate and route {}% to it (stable {stable})",
+                self.worker, self.percentage
+            ),
+            // A resume: the candidate is already uploaded (recorded at 0%), so it is routed to.
+            ("would_start", Some(candidate)) => format!(
+                "{}  would route {}% to the uploaded candidate {candidate} (stable {stable})",
                 self.worker, self.percentage
             ),
             ("would_adjust", Some(candidate)) => format!(

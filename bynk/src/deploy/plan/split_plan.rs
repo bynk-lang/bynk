@@ -119,6 +119,8 @@ pub(crate) struct Report {
 pub(super) fn plan_start(cx: &Cx<'_>, reads: Result<&dyn SplitReads, &CloudflareError>) -> Report {
     let mut report = Report::default();
     let accepted: BTreeSet<String> = cx.accepted_schema_ahead.iter().cloned().collect();
+    let edges = crate::deploy::secrets::project_edges(cx.resources);
+    let moving = workers_in_a_move(cx.lock, cx.environment);
     for worker in cx.order {
         let Some(declared) = cx.resources.get(worker) else {
             continue;
@@ -131,7 +133,10 @@ pub(super) fn plan_start(cx: &Cx<'_>, reads: Result<&dyn SplitReads, &Cloudflare
             Ok(reads) => Some(read_account(
                 reads,
                 &name,
-                (&candidate, declared),
+                (
+                    &candidate,
+                    !wanted_secrets(declared, worker, &edges).is_empty(),
+                ),
                 ledger.map(|l| l.stable.as_str()),
             )),
             Err(_) => None,
@@ -153,11 +158,10 @@ pub(super) fn plan_start(cx: &Cx<'_>, reads: Result<&dyn SplitReads, &Cloudflare
         let none = BTreeMap::new();
         let stable_facts = read.as_ref().and_then(|r| r.stable_facts.as_ref());
         let applied = read.as_ref().map_or(&none, |r| &r.applied);
-        // §5.3: a Worker whose build is the stable's is skipped with a note, not split.
+        // §5.3: a Worker that would deploy exactly what is live is skipped with a note, not split.
         if ledger.is_none()
             && account.is_some()
-            && candidate.build.is_some()
-            && candidate.build.as_deref() == stable_facts.and_then(|f| f.build.as_deref())
+            && stable_facts.is_some_and(|stable| already_live(&candidate, stable))
         {
             report.notes.push(format!(
                 "bynk: note: `{name}` is not split: its build is the one already live"
@@ -170,7 +174,7 @@ pub(super) fn plan_start(cx: &Cx<'_>, reads: Result<&dyn SplitReads, &Cloudflare
         // cannot be read is refused.
         let mut secret_changes: Vec<String> = cx.supplied_secrets.to_vec();
         let mut secrets_unreadable = false;
-        let wanted = wanted_secrets(declared);
+        let wanted = wanted_secrets(declared, worker, &edges);
         if let (Some(read), false) = (&read, wanted.is_empty()) {
             match &read.secrets {
                 Some(Ok(held)) => {
@@ -187,7 +191,7 @@ pub(super) fn plan_start(cx: &Cx<'_>, reads: Result<&dyn SplitReads, &Cloudflare
             secret_changes: &secret_changes,
             secrets_unreadable,
             would_create: &would_create,
-            agent_move_open: false,
+            agent_move_open: moving.contains(worker),
             accepted_schema_ahead: &accepted,
             applied,
         };
@@ -242,7 +246,40 @@ pub(super) fn plan_start(cx: &Cx<'_>, reads: Result<&dyn SplitReads, &Cloudflare
             )),
         }
     }
+    // A binding asserted additive that no Worker of the run declares is a typo, not an assertion.
+    let declared_bindings: BTreeSet<&str> = cx
+        .order
+        .iter()
+        .filter_map(|w| cx.resources.get(w))
+        .flat_map(|r| r.d1_databases.iter().map(|d| d.binding.as_str()))
+        .collect();
+    for binding in &accepted {
+        if !declared_bindings.contains(binding.as_str()) {
+            report.warnings.push(
+                Entry::new(
+                    "bynk.split.accept_schema_ahead_unused",
+                    format!(
+                        "`--accept-schema-ahead {binding}` names no D1 binding of the Workers in this run, so it asserts nothing"
+                    ),
+                )
+                .with("binding", binding.as_str()),
+            );
+        }
+    }
     report
+}
+
+/// Whether deploying `candidate` would change nothing the stable's facts record. The source
+/// identity alone is not enough (`build` covers the `.bynk` sources, not `bynk.toml` or the emitted
+/// config), so the whole record is compared: a new cron, binding, migration or route is a change.
+/// Only the trace sampling rate is left out, which a split does not vary. A candidate with no
+/// build identity is never "already live": an unknown is not a match.
+fn already_live(candidate: &Facts, stable: &Facts) -> bool {
+    let same = |facts: &Facts| Facts {
+        trace_sample: None,
+        ..facts.clone()
+    };
+    candidate.build.is_some() && same(candidate) == same(stable)
 }
 
 /// The contexts a Worker hosts: a group's members, or the one context of a Worker of its own.
@@ -274,14 +311,37 @@ fn candidate_facts(cx: &Cx<'_>, worker: &str, worker_dir: &Path, declared: &Reso
 
 /// The secrets a run would set if the Worker lacks them: what the compiler proved a handler reads,
 /// and the keys `deploy` mints when unset (an actor's signing key or pepper, a foreign caller's
-/// secret). The queue edge keys are left out: a Worker with a queue is refused outright.
-fn wanted_secrets(declared: &Resources) -> BTreeSet<String> {
+/// secret, a managed edge key).
+fn wanted_secrets(
+    declared: &Resources,
+    worker: &str,
+    edges: &[crate::deploy::secrets::Edge],
+) -> BTreeSet<String> {
     declared
         .declared_secrets
         .iter()
         .cloned()
         .chain(declared.session_keys.iter().map(|k| k.binding.clone()))
         .chain(declared.foreign_callers.iter().map(|c| c.binding.clone()))
+        // The managed edge keys (`BYNK_CALL_FROM_*`, `BYNK_CALL_TO_*`): a deploy mints one onto
+        // both ends of a service binding when either end lacks it.
+        .chain(crate::deploy::secrets::edge_keys_of(worker, edges))
+        .collect()
+}
+
+/// The Workers an agent move under way in `environment` touches: each Worker of the set, and each
+/// move's source and receiver.
+fn workers_in_a_move(lock: &DeployLock, environment: &str) -> BTreeSet<String> {
+    lock.open_moves(environment)
+        .iter()
+        .flat_map(|record| {
+            record.deployments.keys().cloned().chain(
+                record
+                    .moves
+                    .iter()
+                    .flat_map(|m| [m.from_worker.clone(), m.to_worker.clone()]),
+            )
+        })
         .collect()
 }
 
@@ -312,7 +372,7 @@ struct Read {
 fn read_account(
     reads: &dyn SplitReads,
     script: &str,
-    (candidate, declared): (&Facts, &Resources),
+    (candidate, wants_secrets): (&Facts, bool),
     ledger_stable: Option<&str>,
 ) -> Read {
     let newest = reads
@@ -342,7 +402,7 @@ fn read_account(
             applied.insert(binding.clone(), done);
         }
     }
-    let secrets = (!wanted_secrets(declared).is_empty()).then(|| {
+    let secrets = wants_secrets.then(|| {
         reads
             .secret_names(script)
             .map_err(|e| format!("could not list `{script}`'s secrets ({e})"))
@@ -703,5 +763,175 @@ mod tests {
             Ok(&fake),
         );
         assert_eq!(codes(&report), ["bynk.split.secrets"]);
+    }
+
+    /// §5.3, tightened: the source identity alone (`build`) does not say a Worker is unchanged, so
+    /// a candidate that differs from the stable in any other recorded fact (a cron, a binding's
+    /// id, a migration, a class) is not "already live"; only a record identical but for the trace
+    /// sampling rate is. A candidate with no build identity is never skipped.
+    #[test]
+    fn only_a_candidate_identical_to_the_live_facts_is_already_live() {
+        let stable = Facts {
+            build: Some("b-1".into()),
+            crons: Some(vec![]),
+            migrations: BTreeMap::from([("DB".into(), vec!["0001.sql".into()])]),
+            ..Facts::default()
+        };
+        assert!(already_live(&stable.clone(), &stable));
+        // Only the sampling rate differs: still the same Worker.
+        let resampled = Facts {
+            trace_sample: Some(1000),
+            ..stable.clone()
+        };
+        assert!(already_live(&resampled, &stable));
+        // The same sources, a changed config: not live.
+        let with_cron = Facts {
+            crons: Some(vec!["*/5 * * * *".into()]),
+            ..stable.clone()
+        };
+        let with_migration = Facts {
+            migrations: BTreeMap::from([("DB".into(), vec!["0001.sql".into(), "0002.sql".into()])]),
+            ..stable.clone()
+        };
+        let with_binding = Facts {
+            ids: BTreeMap::from([("KV".into(), "kv-2".into())]),
+            ..stable.clone()
+        };
+        for changed in [with_cron, with_migration, with_binding] {
+            assert!(!already_live(&changed, &stable), "{changed:?}");
+        }
+        // No build identity to compare: an unknown is not a match.
+        let unbuilt = Facts {
+            build: None,
+            ..stable.clone()
+        };
+        assert!(!already_live(&unbuilt, &unbuilt));
+    }
+
+    /// The managed edge keys are mint-if-missing secrets like the others: one a Worker lacks is
+    /// a secret the run would set, and a Worker holding them all stays splittable.
+    #[test]
+    fn a_missing_edge_key_is_a_secret_the_run_would_set() {
+        let mut p = project("edgekeys", &["shop-pricing", "shop-orders"]);
+        p.resources.get_mut("shop-orders").unwrap().binds_to = vec!["shop-pricing".into()];
+        let edges = crate::deploy::secrets::project_edges(&p.resources);
+        let pricing_keys = crate::deploy::secrets::edge_keys_of("shop-pricing", &edges);
+        let orders_keys = crate::deploy::secrets::edge_keys_of("shop-orders", &edges);
+        assert!(!pricing_keys.is_empty() && !orders_keys.is_empty());
+        let mut fake = live(&p, &["shop-pricing", "shop-orders"]);
+        let report = p.plan(Ok(&fake));
+        assert_eq!(
+            codes(&report),
+            ["bynk.split.secrets", "bynk.split.secrets"],
+            "{:?}",
+            report.refusals
+        );
+        assert_eq!(
+            report.refusals[0].subject["secrets"],
+            serde_json::json!(pricing_keys)
+        );
+        fake.secrets.insert(
+            "shop-pricing".into(),
+            Ok(pricing_keys.iter().cloned().collect()),
+        );
+        fake.secrets.insert(
+            "shop-orders".into(),
+            Ok(orders_keys.iter().cloned().collect()),
+        );
+        let held = p.plan(Ok(&fake));
+        assert!(held.refusals.is_empty(), "{:?}", held.refusals);
+    }
+
+    /// A Worker in an agent move under way in the ledger is refused `bynk.split.move_open`, whatever
+    /// else is true of it; one outside the move is not.
+    #[test]
+    fn a_worker_in_an_open_agent_move_is_refused() {
+        let mut p = project("moveopen", &["shop-pricing", "shop-orders"]);
+        p.lock = toml::from_str(
+            r#"
+version = 2
+
+[[environments.default.agent_moves]]
+move = "m1"
+step = "received"
+started = "2026-12-07T10:00:00Z"
+bynk = "0.909.12"
+
+[environments.default.agent_moves.deployments]
+shop-orders = "d1"
+
+[[environments.default.agent_moves.moves]]
+context = "shop.orders"
+classes = ["Cart"]
+from_worker = "shop-orders"
+from_script = "shop-orders"
+to_worker = "shop-pricing"
+to_script = "shop-pricing"
+"#,
+        )
+        .unwrap();
+        let fake = live(&p, &["shop-pricing", "shop-orders"]);
+        let report = p.plan(Ok(&fake));
+        assert!(
+            codes(&report).contains(&"bynk.split.move_open"),
+            "{:?}",
+            codes(&report)
+        );
+        let outside = project("moveclear", &["shop-pricing"]);
+        let fake = live(&outside, &["shop-pricing"]);
+        assert!(outside.plan(Ok(&fake)).refusals.is_empty());
+    }
+
+    /// A resume says the candidate is already uploaded.
+    #[test]
+    fn a_resume_says_it_routes_to_the_uploaded_candidate() {
+        let at = ("shop-orders".to_string(), vec!["shop.orders".to_string()]);
+        let resume = PlanSplit::planned(
+            at.clone(),
+            ("s1".into(), Some("c1".into())),
+            Planned::Start { percentage: 10 },
+        );
+        assert_eq!(
+            resume.line(),
+            "shop-orders  would route 10% to the uploaded candidate c1 (stable s1)"
+        );
+        let fresh = PlanSplit::planned(at, ("s1".into(), None), Planned::Start { percentage: 10 });
+        assert!(fresh.line().contains("would upload a candidate"));
+    }
+
+    /// An `--accept-schema-ahead` binding no Worker of the run declares warns, and one that does not.
+    #[test]
+    fn an_assertion_about_a_binding_nobody_declares_warns() {
+        let mut p = project("acceptunused", &["shop-orders"]);
+        p.resources.get_mut("shop-orders").unwrap().d1_databases =
+            vec![crate::deploy::config::D1Decl {
+                binding: "DB".into(),
+                name: "shop-orders".into(),
+                migrations: vec![],
+                jurisdiction: None,
+            }];
+        let fake = live(&p, &["shop-orders"]);
+        let workers_dir = p.root.join("workers");
+        let accepted = ["DB".to_string(), "Db".to_string()];
+        let report = plan_start(
+            &Cx {
+                environment: "default",
+                project_root: &p.root,
+                workers_dir: &workers_dir,
+                order: &p.order,
+                resources: &p.resources,
+                lock: &p.lock,
+                percentage: 10,
+                accepted_schema_ahead: &accepted,
+                supplied_secrets: &[],
+            },
+            Ok(&fake),
+        );
+        assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+        assert_eq!(
+            report.warnings[0].code,
+            "bynk.split.accept_schema_ahead_unused"
+        );
+        assert_eq!(report.warnings[0].subject["binding"], "Db");
     }
 }
