@@ -1,0 +1,12 @@
+{
+  "blurb": "A seed starts a case from known rows in a participant's test storage: `D1.seed(<participant>.<Capability>)` gives a `system` case a write handle on a participant's test D1 database. Only a `system` suite stands one up, so a seed is refused in a `unit` or `integration` case, a `property`, and in the app's own code. A `unit` or `integration` case seeds through a helper `fn` that names the capability.",
+  "category": "Tests",
+  "categoryAnchor": "tests",
+  "code": "bynk.test.seed_outside_case",
+  "constructs": [
+    "case"
+  ],
+  "example": "// tests/orders.test.bynk\nsuite shop.orders {\n  case \"seeds\" {\n    let db = D1.seed(shop.orders.Orders)   // ✗ a unit suite has no participant database\n    expect true\n  }\n}\n\nsuite shop.orders as system {\n  case \"seeds\" {\n    let db = D1.seed(shop.orders.Orders)   // ✓\n    expect true\n  }\n}",
+  "severity": "error",
+  "summary": "A seed (`D1.seed`) is used outside a `system` case; only a `system` suite stands up a participant's test storage."
+}

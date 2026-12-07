@@ -369,7 +369,7 @@
     },
     {
       "code": "bynk.test.peek_outside_case",
-      "summary": "`D1.peek` is used outside an `integration` or `system` case; only those tiers stand up a participant's test database."
+      "summary": "`D1.peek` is used outside a `system` case; only a `system` suite stands up a participant's test database."
     },
     {
       "code": "bynk.test.peek_unknown_capability",
@@ -436,8 +436,36 @@
       "summary": "A `system` case runs a cron handler with `svc.schedule(…)`, which a run against a real runtime (`bynk test --against`) can't honour: no public wire reaches a cron handler."
     },
     {
+      "code": "bynk.test.remote_unsupported_seed",
+      "summary": "A `system` case seeds a participant's test database with `D1.seed`, which a run against a real runtime (`bynk test --against`) can't honour: a deployment has no in-process database, and seeding a deployed D1 would write real data."
+    },
+    {
       "code": "bynk.test.revoked_needs_sessions_route",
       "summary": "A case drives `by Revoked` at an address that is not an http route guarded by a single `SignedCookie` actor with `sessions = true` or a single `ApiKey` actor; it sends a revoked session's correctly signed cookie, or a revoked key, so only a seam that keeps sessions or keys can refuse it."
+    },
+    {
+      "code": "bynk.test.seed_not_a_database",
+      "summary": "`D1.seed` names a capability that is not derived from `D1`; only a D1 binding has a test database to seed."
+    },
+    {
+      "code": "bynk.test.seed_not_bound",
+      "summary": "`D1.seed` is used anywhere but as the value of a `let`; the handle is what a case writes through."
+    },
+    {
+      "code": "bynk.test.seed_outside_case",
+      "summary": "A seed (`D1.seed`) is used outside a `system` case; only a `system` suite stands up a participant's test storage."
+    },
+    {
+      "code": "bynk.test.seed_read",
+      "summary": "A `D1.seed` handle is asked to read (`all`, `first`, `select`, `firstAs`); the handle only writes, and `D1.peek` reads."
+    },
+    {
+      "code": "bynk.test.seed_schema_change",
+      "summary": "A `D1.seed` statement changes the schema (`CREATE`, `ALTER`, `DROP`, `PRAGMA`, and the like); a seed writes data into the schema the migrations make."
+    },
+    {
+      "code": "bynk.test.seed_unknown_capability",
+      "summary": "`D1.seed` names a participant or a capability that the suite does not have."
     },
     {
       "code": "bynk.test.service_bad_address",

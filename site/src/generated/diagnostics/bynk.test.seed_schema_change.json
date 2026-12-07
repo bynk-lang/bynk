@@ -1,0 +1,12 @@
+{
+  "blurb": "A `D1.seed` statement writes data (`INSERT`, `UPDATE`, `DELETE`) into the schema the migrations make; it does not change the schema. A statement that does (`CREATE`, `ALTER`, `DROP`, a `PRAGMA`, and the like) is refused, so a seeded database can't drift from the migrations the app ships. Change the schema in a migration.",
+  "category": "Tests",
+  "categoryAnchor": "tests",
+  "code": "bynk.test.seed_schema_change",
+  "constructs": [
+    "case"
+  ],
+  "example": "// tests/orders.test.bynk\nsuite shop.orders as system {\n  case \"seeds\" {\n    let db = D1.seed(shop.orders.Orders)\n    let a <- db.run(\"DROP TABLE orders\", [])      // ✗ the statement changes the schema\n    let w <- db.run(\"DELETE FROM orders\", [])     // ✓\n    expect true\n  }\n}",
+  "severity": "error",
+  "summary": "A `D1.seed` statement changes the schema (`CREATE`, `ALTER`, `DROP`, `PRAGMA`, and the like); a seed writes data into the schema the migrations make."
+}

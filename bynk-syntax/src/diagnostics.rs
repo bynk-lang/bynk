@@ -6372,6 +6372,93 @@ npm install --save-dev wrangler@latest",
                   }",
     },
     Explain {
+        code: "bynk.test.principal_claims_not_oidc",
+        blurb: "`TokenClaims.of([…])` supplies the claims an `Oidc` or `Bearer` \
+                actor's token carries, which the handler reads and the actor's rules \
+                check. A `SignedCookie` actor's credential holds an identity and \
+                nothing else, so there is no claim set to fill, and the argument is \
+                refused. Drop the claims, or test a route guarded by an `Oidc` or \
+                `Bearer` actor. See `bynk.test.actor_no_identity` for the other extra \
+                argument.",
+        example: "// tests/api.test.bynk\n\
+                  let r <- api.GET(\"/me\") by User(\"bob\", TokenClaims.of([\"repository: acme/money\"]))   // ✗ a SignedCookie actor\n\
+                  let r <- api.GET(\"/me\") by User(\"bob\")                                               // ✓",
+    },
+    Explain {
+        code: "bynk.test.principal_identity_mismatch",
+        blurb: "A handler guarded by an actor runs as that actor, so a case must \
+                act as it, with the identity type it declares. `by Visitor` \
+                carries no identity, so it cannot stand in for `User`, and an \
+                actor outside the handler's `by` sum is no member of it. Act as \
+                the actor the handler names. To exercise an unauthenticated \
+                request instead, use `by Nobody` in a `system` case.",
+        example: "// demo/api.bynk\n\
+                  actor User { … }\n\n\
+                  // tests/api.test.bynk\n\
+                  let r <- api.GET(\"/a\") by Visitor        // ✗ the handler is `by u: User`\n\
+                  let r <- api.GET(\"/a\") by User(\"bob\")    // ✓",
+    },
+    Explain {
+        code: "bynk.test.principal_on_asset",
+        blurb: "An asset is public: the platform serves it before the Worker runs, so no actor's seam ever sees the request. A `by` clause on an asset fetch would name a principal that nothing checks, so it is refused. Drop the `by`. To test who may reach something, drive a route, not an asset. A method other than `GET` is `bynk.test.asset_address_method`.",
+        example: "// demo/web.bynk\nasset style = \"assets/board.css\"\n\n// tests/web.test.bynk\nlet r <- api.GET(style) by Visitor    // ✗ an asset has no principal\nlet r <- api.GET(style)               // ✓",
+    },
+    Explain {
+        code: "bynk.test.principal_on_wrong_method",
+        blurb: "A wrong-method test, such as `DELETE` on a path declared only for \
+                `GET`, expects the `405` the router returns before any handler is \
+                chosen. No handler runs, so there is no actor to act as, and a \
+                `by` clause would suggest otherwise. Drop the `by` clause. To test \
+                who may call a route, address a method it does declare.",
+        example: "// tests/api.test.bynk\n\
+                  let r <- api.DELETE(\"/a\") by User(\"bob\")   // ✗ no handler runs\n\
+                  let r <- api.DELETE(\"/a\")                  // ✓\n\
+                  expect r is Rejected(MethodNotAllowed)",
+    },
+    Explain {
+        code: "bynk.test.principal_required",
+        blurb: "A handler declared `by u: User` runs as a verified actor, and \
+                a `case` has no real caller, so it must say who is calling \
+                with a call-site `by`. The same applies to a handler guarded \
+                by an actor sum: name one of its members. Append `by \
+                <Actor>(<identity>)` to the call.",
+        example: "// tests/api.test.bynk\n\
+                  let r <- api.GET(\"/items\")                  // ✗ who is calling?\n\
+                  let r <- api.GET(\"/items\") by User(\"ada\")   // ✓",
+    },
+    Explain {
+        code: "bynk.test.queue_address_mismatch",
+        blurb: "A queue consumer is addressed by the way it consumes: `svc.message(m)` for an `on message` handler, which takes one message, and `svc.batch(messages)` for an `on batch` handler, which takes the whole list and answers with a `BatchOutcome` (`acked`, `retried` and `skipped`, each the positions of the messages settled that way). A case that uses the other form is refused. `svc.batch` also pairs each message with an optional `QueueDelivery`, so a second list of a different length than the first has a delivery too many or too few: give one per message, or none to deliver each as a first attempt.",
+        example: "let r <- single.batch([Job { id: \"a\" }])   // ✗ `single` consumes with `on message`\n\nlet r <- bulk.batch([Job { id: \"a\" }])   // ✓ `bulk` consumes with `on batch`",
+    },
+    Explain {
+        code: "bynk.test.queue_type_shadowed",
+        blurb: "`svc.batch(messages)` answers with `bynk.cloudflare`'s `BatchOutcome`, and `svc.batch(messages, deliveries)` takes its `QueueDelivery`. A type is known by its name, so a unit that declares its own `BatchOutcome` (or, for the two-argument form, its own `QueueDelivery`) would have the address read its type in the prelude's place: `r.acked` would be looked up on a record that has no such field. The case is refused instead. Rename your own type.",
+        example: "type BatchOutcome = { done: Int }\n\nlet r <- bulk.batch([Job { id: \"a\" }])   // ✗ `BatchOutcome` is the unit's own\n\ntype Outcome = { done: Int }\n\nlet r <- bulk.batch([Job { id: \"a\" }])   // ✓ the prelude's `BatchOutcome`",
+    },
+    Explain {
+        code: "bynk.test.rest_argument",
+        blurb: "A test case addresses a rest route by its pattern and then the rest, which the case gives as the router would bind it: `\"\"`, or text that starts with `/`, as a request carries it. At the `system` tier the rest is sent as written after the prefix, so a rest without its leading `/` would request another path (`/raw/*path` with `\"a/b\"` asks for `/rawa/b`), and the case would mean one thing at one tier and another at the next. So a literal rest is refused when it is neither `\"\"` nor starts with `/`, when it is `\"\"` under a root rest (which always holds at least `/`), or when it holds `?`, `#` or a `.` or `..` segment, which a path never brings to a rest. Write the rest as the request would.",
+        example: "let r <- api.GET(\"/raw/*path\", \"a/b\") by Visitor   // ✗\n\nlet r <- api.GET(\"/raw/*path\", \"/a/b\") by Visitor   // ✓",
+    },
+    Explain {
+        code: "bynk.test.revoked_needs_sessions_route",
+        blurb: "`by Revoked` sends a cookie for a session that was issued and then \
+                revoked in the session agent, so it needs a route whose seam \
+                checks one: a `SignedCookie` actor declared with `sessions = true`. \
+                On a route an `ApiKey` actor guards, it sends a key that was minted \
+                and then revoked. A stateless cookie keeps no session to revoke, a \
+                route guarded by another scheme has nothing to revoke, and a public \
+                route has no seam. Declare `sessions = true` on the actor, or test \
+                the cookie's signature and expiry with `by Forged` and `by Expired`.",
+        example: "// demo/api.bynk\n\
+                  actor User { auth = SignedCookie(secret = \"S\", ttl = 12.hours), identity = UserId }\n\
+                  actor User { auth = SignedCookie(secret = \"S\", ttl = 12.hours, sessions = true), identity = UserId }\n\n\
+                  // tests/api.test.bynk\n\
+                  let r <- api.GET(\"/me\") by Revoked   // ✗ without `sessions = true` there is no session to revoke\n\
+                  let r <- api.GET(\"/me\") by Revoked   // ✓ once the actor keeps sessions",
+    },
+    Explain {
         code: "bynk.test.seed_not_a_database",
         blurb: "`D1.seed` writes a D1 database, so it names a capability derived \
                 from `D1` (`capability Orders = D1`). A capability on another \
@@ -6475,93 +6562,6 @@ npm install --save-dev wrangler@latest",
                   \x20\x20\x20\x20expect true\n\
                   \x20\x20}\n\
                   }",
-    },
-    Explain {
-        code: "bynk.test.principal_claims_not_oidc",
-        blurb: "`TokenClaims.of([…])` supplies the claims an `Oidc` or `Bearer` \
-                actor's token carries, which the handler reads and the actor's rules \
-                check. A `SignedCookie` actor's credential holds an identity and \
-                nothing else, so there is no claim set to fill, and the argument is \
-                refused. Drop the claims, or test a route guarded by an `Oidc` or \
-                `Bearer` actor. See `bynk.test.actor_no_identity` for the other extra \
-                argument.",
-        example: "// tests/api.test.bynk\n\
-                  let r <- api.GET(\"/me\") by User(\"bob\", TokenClaims.of([\"repository: acme/money\"]))   // ✗ a SignedCookie actor\n\
-                  let r <- api.GET(\"/me\") by User(\"bob\")                                               // ✓",
-    },
-    Explain {
-        code: "bynk.test.principal_identity_mismatch",
-        blurb: "A handler guarded by an actor runs as that actor, so a case must \
-                act as it, with the identity type it declares. `by Visitor` \
-                carries no identity, so it cannot stand in for `User`, and an \
-                actor outside the handler's `by` sum is no member of it. Act as \
-                the actor the handler names. To exercise an unauthenticated \
-                request instead, use `by Nobody` in a `system` case.",
-        example: "// demo/api.bynk\n\
-                  actor User { … }\n\n\
-                  // tests/api.test.bynk\n\
-                  let r <- api.GET(\"/a\") by Visitor        // ✗ the handler is `by u: User`\n\
-                  let r <- api.GET(\"/a\") by User(\"bob\")    // ✓",
-    },
-    Explain {
-        code: "bynk.test.principal_on_asset",
-        blurb: "An asset is public: the platform serves it before the Worker runs, so no actor's seam ever sees the request. A `by` clause on an asset fetch would name a principal that nothing checks, so it is refused. Drop the `by`. To test who may reach something, drive a route, not an asset. A method other than `GET` is `bynk.test.asset_address_method`.",
-        example: "// demo/web.bynk\nasset style = \"assets/board.css\"\n\n// tests/web.test.bynk\nlet r <- api.GET(style) by Visitor    // ✗ an asset has no principal\nlet r <- api.GET(style)               // ✓",
-    },
-    Explain {
-        code: "bynk.test.principal_on_wrong_method",
-        blurb: "A wrong-method test, such as `DELETE` on a path declared only for \
-                `GET`, expects the `405` the router returns before any handler is \
-                chosen. No handler runs, so there is no actor to act as, and a \
-                `by` clause would suggest otherwise. Drop the `by` clause. To test \
-                who may call a route, address a method it does declare.",
-        example: "// tests/api.test.bynk\n\
-                  let r <- api.DELETE(\"/a\") by User(\"bob\")   // ✗ no handler runs\n\
-                  let r <- api.DELETE(\"/a\")                  // ✓\n\
-                  expect r is Rejected(MethodNotAllowed)",
-    },
-    Explain {
-        code: "bynk.test.principal_required",
-        blurb: "A handler declared `by u: User` runs as a verified actor, and \
-                a `case` has no real caller, so it must say who is calling \
-                with a call-site `by`. The same applies to a handler guarded \
-                by an actor sum: name one of its members. Append `by \
-                <Actor>(<identity>)` to the call.",
-        example: "// tests/api.test.bynk\n\
-                  let r <- api.GET(\"/items\")                  // ✗ who is calling?\n\
-                  let r <- api.GET(\"/items\") by User(\"ada\")   // ✓",
-    },
-    Explain {
-        code: "bynk.test.queue_address_mismatch",
-        blurb: "A queue consumer is addressed by the way it consumes: `svc.message(m)` for an `on message` handler, which takes one message, and `svc.batch(messages)` for an `on batch` handler, which takes the whole list and answers with a `BatchOutcome` (`acked`, `retried` and `skipped`, each the positions of the messages settled that way). A case that uses the other form is refused. `svc.batch` also pairs each message with an optional `QueueDelivery`, so a second list of a different length than the first has a delivery too many or too few: give one per message, or none to deliver each as a first attempt.",
-        example: "let r <- single.batch([Job { id: \"a\" }])   // ✗ `single` consumes with `on message`\n\nlet r <- bulk.batch([Job { id: \"a\" }])   // ✓ `bulk` consumes with `on batch`",
-    },
-    Explain {
-        code: "bynk.test.queue_type_shadowed",
-        blurb: "`svc.batch(messages)` answers with `bynk.cloudflare`'s `BatchOutcome`, and `svc.batch(messages, deliveries)` takes its `QueueDelivery`. A type is known by its name, so a unit that declares its own `BatchOutcome` (or, for the two-argument form, its own `QueueDelivery`) would have the address read its type in the prelude's place: `r.acked` would be looked up on a record that has no such field. The case is refused instead. Rename your own type.",
-        example: "type BatchOutcome = { done: Int }\n\nlet r <- bulk.batch([Job { id: \"a\" }])   // ✗ `BatchOutcome` is the unit's own\n\ntype Outcome = { done: Int }\n\nlet r <- bulk.batch([Job { id: \"a\" }])   // ✓ the prelude's `BatchOutcome`",
-    },
-    Explain {
-        code: "bynk.test.rest_argument",
-        blurb: "A test case addresses a rest route by its pattern and then the rest, which the case gives as the router would bind it: `\"\"`, or text that starts with `/`, as a request carries it. At the `system` tier the rest is sent as written after the prefix, so a rest without its leading `/` would request another path (`/raw/*path` with `\"a/b\"` asks for `/rawa/b`), and the case would mean one thing at one tier and another at the next. So a literal rest is refused when it is neither `\"\"` nor starts with `/`, when it is `\"\"` under a root rest (which always holds at least `/`), or when it holds `?`, `#` or a `.` or `..` segment, which a path never brings to a rest. Write the rest as the request would.",
-        example: "let r <- api.GET(\"/raw/*path\", \"a/b\") by Visitor   // ✗\n\nlet r <- api.GET(\"/raw/*path\", \"/a/b\") by Visitor   // ✓",
-    },
-    Explain {
-        code: "bynk.test.revoked_needs_sessions_route",
-        blurb: "`by Revoked` sends a cookie for a session that was issued and then \
-                revoked in the session agent, so it needs a route whose seam \
-                checks one: a `SignedCookie` actor declared with `sessions = true`. \
-                On a route an `ApiKey` actor guards, it sends a key that was minted \
-                and then revoked. A stateless cookie keeps no session to revoke, a \
-                route guarded by another scheme has nothing to revoke, and a public \
-                route has no seam. Declare `sessions = true` on the actor, or test \
-                the cookie's signature and expiry with `by Forged` and `by Expired`.",
-        example: "// demo/api.bynk\n\
-                  actor User { auth = SignedCookie(secret = \"S\", ttl = 12.hours), identity = UserId }\n\
-                  actor User { auth = SignedCookie(secret = \"S\", ttl = 12.hours, sessions = true), identity = UserId }\n\n\
-                  // tests/api.test.bynk\n\
-                  let r <- api.GET(\"/me\") by Revoked   // ✗ without `sessions = true` there is no session to revoke\n\
-                  let r <- api.GET(\"/me\") by Revoked   // ✓ once the actor keeps sessions",
     },
     Explain {
         code: "bynk.test.service_bad_address",
