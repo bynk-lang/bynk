@@ -9,8 +9,18 @@
 use super::calls::check_arg;
 use super::*;
 
+/// Check a statement only a test `case` has: `advance` and `seed`. Both are refused outside a case
+/// (`bynk.test.advance_outside_case`, `bynk.test.seed_outside_case`).
+pub(super) fn check_test_statement(stmt: &Statement, ctx: &mut Ctx) {
+    match stmt {
+        Statement::Advance(a) => super::check_advance(a, ctx),
+        Statement::Seed(s) => check_seed(s, ctx),
+        _ => {}
+    }
+}
+
 /// Check one `seed` statement.
-pub(super) fn check_seed(s: &SeedStmt, ctx: &mut Ctx) {
+fn check_seed(s: &SeedStmt, ctx: &mut Ctx) {
     let tys = ctx.tys;
     if !ctx.in_test_body {
         ctx.errors.push(

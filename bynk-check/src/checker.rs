@@ -6015,8 +6015,7 @@ pub(crate) fn type_of_block(block: &Block, expected: Option<TyId>, ctx: &mut Ctx
                     }
                 }
             }
-            Statement::Advance(a) => check_advance(a, ctx),
-            Statement::Seed(s) => seed::check_seed(s, ctx),
+            Statement::Advance(_) | Statement::Seed(_) => seed::check_test_statement(stmt, ctx),
             Statement::Par(p) => par::check_par(p, block.span.end, ctx),
             Statement::Do(d) => check_do(d, true, ctx),
             Statement::Assign(a) => {
