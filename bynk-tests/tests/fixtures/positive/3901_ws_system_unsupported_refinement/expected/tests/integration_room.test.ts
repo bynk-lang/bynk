@@ -33,9 +33,6 @@ function __makeHarness() {
 async function __sysdrive_ws_open_staff(tc: any, room: any, __sub: string) {
   throw new globalThis.Error("`staff.open` at `system`: this service's actor is not one a `system` case presents yet (only `Bearer` and public services are); drive it at `unit` or `integration`");
 }
-async function __sysdrive_ws_message_staff(tc: any, frame: any) {
-  return __bynkWsMessage(tc, "staff", __ns_room.__serialise_Frame(frame));
-}
 async function __sysdrive_ws_close_staff(tc: any, info: any) {
   return __bynkWsClose(tc, "staff", info);
 }

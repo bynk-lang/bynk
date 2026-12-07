@@ -233,27 +233,37 @@ pub(super) fn ws_service_drivers(
         }
     }
 
-    let frame_in = if is_plain_bytes(in_type) {
-        ident("frame")
-    } else {
-        crate::emitter::serialisation::serialise_expr_via(
-            in_type,
-            &TsExpr::Ident("frame".to_string()),
-            &type_ns,
-            runtime_use,
-        )
-    };
-    code.push(async_driver(
-        driver_name("message", sname),
-        vec![
-            TsParam::new("tc", Some(any_type())),
-            TsParam::new("frame", Some(any_type())),
-        ],
-        vec![ret(call(
-            ident("__bynkWsMessage"),
-            vec![ident("tc"), str_lit(sname.to_string()), frame_in],
-        ))],
-    ));
+    // #5116: `on message` is the one optional lifecycle handler (`on open` is what makes the service
+    // driven at all, and the checker requires an `on close` beside the `connection` it hands over). The
+    // `in` frame's codec is a boundary type only through that handler's parameter, so a service without
+    // one has no encoder to call, and no handler for a `message` address to reach.
+    let has_message = decl
+        .handlers
+        .iter()
+        .any(|h| matches!(lower_handler_kind_ir(&h.kind), IrHandlerKind::Message));
+    if has_message {
+        let frame_in = if is_plain_bytes(in_type) {
+            ident("frame")
+        } else {
+            crate::emitter::serialisation::serialise_expr_via(
+                in_type,
+                &TsExpr::Ident("frame".to_string()),
+                &type_ns,
+                runtime_use,
+            )
+        };
+        code.push(async_driver(
+            driver_name("message", sname),
+            vec![
+                TsParam::new("tc", Some(any_type())),
+                TsParam::new("frame", Some(any_type())),
+            ],
+            vec![ret(call(
+                ident("__bynkWsMessage"),
+                vec![ident("tc"), str_lit(sname.to_string()), frame_in],
+            ))],
+        ));
+    }
     code.push(async_driver(
         driver_name("close", sname),
         vec![
