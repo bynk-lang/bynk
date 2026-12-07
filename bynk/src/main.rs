@@ -498,12 +498,15 @@ fn run() -> ExitCode {
         Command::Explain { code } => bynk::explain::run(&code),
         Command::Mcp { path } => bynk::mcp::run(&path),
         Command::Book {
+            topic,
             search,
             section,
             detail,
             releases,
             format,
         } => {
+            // #5036: bare words are a search, as `--search` with the words joined.
+            let search = search.or_else(|| (!topic.is_empty()).then(|| topic.join(" ")));
             let ask = match (&search, &section) {
                 (Some(query), _) => bynk::book::Ask::Search {
                     query,

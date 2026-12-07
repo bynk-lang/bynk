@@ -1081,8 +1081,16 @@ pub enum Command {
     /// (the page path, then the heading's anchor); an unknown id is an error.
     /// Used by the editor's `bynk_search_book` language-model tool; a build made
     /// without the bundle says so and exits non-zero.
-    #[command(group(clap::ArgGroup::new("lookup").args(["search", "section"])))]
+    ///
+    /// Bare words are a search: `bynk book Clock` is `bynk book --search Clock`, and
+    /// `bynk book Log since` searches `Log since`. They cannot be combined with
+    /// `--search` or `--section`.
+    #[command(group(clap::ArgGroup::new("lookup").args(["topic", "search", "section"])))]
+    #[command(group(clap::ArgGroup::new("searching").args(["topic", "search"])))]
     Book {
+        /// Search the Book for these words, as `--search` does (`bynk book Clock`).
+        #[arg(value_name = "WORDS")]
+        topic: Vec<String>,
         /// Print the sections of the Book that best match these words.
         #[arg(long, value_name = "QUERY")]
         search: Option<String>,
@@ -1090,18 +1098,18 @@ pub enum Command {
         /// search prints (for example `reference/agents#erase`).
         #[arg(long, value_name = "ID")]
         section: Option<String>,
-        /// With `--search`: `full` (an excerpt per section, the default) or
+        /// With a search: `full` (an excerpt per section, the default) or
         /// `titles` (one line each: heading, section id in backticks, first sentence).
         #[arg(
             long,
             value_name = "DETAIL",
             default_value = "full",
-            requires = "search",
+            requires = "searching",
             conflicts_with = "section"
         )]
         detail: BookDetail,
         /// With `--search`: also search release notes, which are left out by default.
-        #[arg(long, requires = "search", conflicts_with = "section")]
+        #[arg(long, requires = "searching", conflicts_with = "section")]
         releases: bool,
         /// With `--search` or `--section`: `text` (Markdown, the default) or `json`.
         #[arg(
