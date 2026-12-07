@@ -431,6 +431,35 @@ fn a_newest_deployment_that_is_not_the_split_is_unconfirmed() {
     assert_eq!(newest(&model), split(&[("outside", 100)]));
 }
 
+/// Re-running after something deployed on top: the account is `outside` at 100%, the ledger holds
+/// the 0% record, so the re-run is refused stale with no upload and no routing.
+#[test]
+fn a_rerun_after_unconfirmed_is_refused_stale_and_touches_nothing() {
+    let (model, mut ledger, _) = killed_then_rerun(Kill::SomeoneDeploysAfter, None);
+    {
+        let mut m = model.borrow_mut();
+        m.kill = Kill::None;
+        m.log.clear();
+    }
+    let stopped = start(&api(&model), &mut ledger, 10, &recorded()).expect_err("refused");
+    assert_eq!(stopped.codes(), vec![code::LEDGER_STALE]);
+    assert_eq!(uploads(&model), 0, "no second upload");
+    assert!(!calls(&model).iter().any(|c| c.contains("versions deploy")));
+}
+
+/// A percentage outside 1 to 99 is refused before anything is called.
+#[test]
+fn a_percentage_outside_one_to_ninety_nine_is_refused_before_any_call() {
+    for p in [0u8, 100, 101, 255] {
+        let model = Model::new("s1");
+        let mut ledger = Mem::default();
+        let stopped = start(&api(&model), &mut ledger, p, &recorded()).expect_err("refused");
+        assert_eq!(stopped.step(), Some(Step::Read), "{p}");
+        assert!(calls(&model).is_empty(), "{p}");
+        assert!(ledger.writes.is_empty(), "{p}");
+    }
+}
+
 // ---- adjusting and resuming --------------------------------------------------------------------
 
 fn open_at(percentage: u32) -> (Rc<RefCell<Model>>, Mem) {
@@ -470,7 +499,7 @@ fn a_lost_adjustment_record_is_found_from_the_account() {
     let (model, mut ledger) = open_at(10);
     model.borrow_mut().deployments = vec![dep("d2", &[("s1", 50), ("v1", 50)])];
     let applied = start(&api(&model), &mut ledger, 50, &recorded()).unwrap();
-    assert_eq!(applied.outcome, Outcome::Unchanged);
+    assert_eq!(applied.outcome, Outcome::Adjusted { from: 10, to: 50 });
     assert_eq!(ledger.splits[SCRIPT].percentage, 50);
     assert!(
         !calls(&model)
@@ -551,4 +580,27 @@ fn the_ledger_writer_records_a_split_in_the_lock_file() {
     let read = crate::deploy::ledger::read_lock(&path).unwrap();
     assert_eq!(read.splits("default")[SCRIPT].percentage, 0);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Something deployed on top of an adjustment: unconfirmed, and the ledger keeps the earlier
+/// routed percentage (not a 0% record).
+#[test]
+fn an_unconfirmed_adjustment_keeps_the_earlier_routed_record() {
+    let (model, mut ledger) = open_at(10);
+    model.borrow_mut().kill = Kill::SomeoneDeploysAfter;
+    let stopped = start(&api(&model), &mut ledger, 50, &recorded()).expect_err("unconfirmed");
+    assert!(matches!(stopped, Stopped::Unconfirmed(_)), "{stopped}");
+    assert_eq!(ledger.splits[SCRIPT].percentage, 10);
+    assert_eq!(uploads(&model), 0);
+}
+
+/// A refused adjustment: the account is unchanged and so is the ledger.
+#[test]
+fn a_refused_adjustment_keeps_the_earlier_routed_record() {
+    let (model, mut ledger) = open_at(10);
+    model.borrow_mut().kill = Kill::DeployRefused;
+    let stopped = start(&api(&model), &mut ledger, 50, &recorded()).expect_err("refused");
+    assert_eq!(stopped.step(), Some(Step::Route));
+    assert_eq!(ledger.splits[SCRIPT].percentage, 10);
+    assert_eq!(newest(&model), split(&[("s1", 90), ("v1", 10)]));
 }

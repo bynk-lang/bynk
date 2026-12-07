@@ -286,6 +286,15 @@ pub(crate) fn apply_start(
     ledger: &mut dyn SplitLedger,
     req: &Request<'_>,
 ) -> Result<Applied, Stopped> {
+    if !(1..=99).contains(&req.percentage) {
+        return Err(failed(
+            Step::Read,
+            format!(
+                "a split's percentage is 1 to 99, not {}: nothing was read or changed",
+                req.percentage
+            ),
+        ));
+    }
     let status = read(api, req.script)?;
     let record = ledger.split(req.worker);
     let (reconciled, found) = reconcile(req.script, AccountState::Newest(&status), record.as_ref());
@@ -330,6 +339,8 @@ pub(crate) fn apply_start(
         }
         Reconciled::Open { percentage: now } => {
             let record = record.expect("an open split has a record");
+            // The recorded stable is not compared with the plan's: once a split is open the plan
+            // derives its stable from the ledger, so the two cannot differ (unlike a resume).
             same_build(req, &record)?;
             let pair = (record.stable.as_str(), record.candidate.as_str());
             let candidate = record.candidate.clone();
@@ -341,10 +352,13 @@ pub(crate) fn apply_start(
                         .record(req.worker, routed(req, pair, &status))
                         .map_err(|e| failed(Step::RecordRouted, e))?;
                 }
-                let outcome = if record.percentage == 0 {
-                    Outcome::Started { percentage: now }
-                } else {
-                    Outcome::Unchanged
+                let outcome = match record.percentage {
+                    0 => Outcome::Started { percentage: now },
+                    recorded if recorded != now => Outcome::Adjusted {
+                        from: recorded,
+                        to: now,
+                    },
+                    _ => Outcome::Unchanged,
                 };
                 return Ok(Applied { outcome, candidate });
             }
@@ -421,7 +435,7 @@ fn route(
             Entry::new(
                 code::UNCONFIRMED,
                 format!(
-                    "the account's newest deployment is not `{stable}` at {}% and `{candidate}` at {}%: it holds {}; the record is as the upload left it, so a re-run settles it",
+                    "the account's newest deployment is not `{stable}` at {}% and `{candidate}` at {}%: it holds {}; the ledger is unchanged, so a re-run records the split if the account comes to show it, and otherwise `bynk revert` or `bynk deploy --promote` settles it from the account",
                     100 - u32::from(req.percentage),
                     req.percentage,
                     after

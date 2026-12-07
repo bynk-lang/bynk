@@ -5598,7 +5598,7 @@ bynk deploy   # records it, then split",
     },
     Explain {
         code: "bynk.split.unconfirmed",
-        blurb: "After routing traffic with `wrangler versions deploy`, `bynk` reads the Worker's deployments back and requires the newest to be exactly the stable and the candidate at the asked percentages. When it is not, because something else was deployed on top, or the routing did not land, nothing is assumed: the ledger keeps the record the upload wrote (`percentage = 0`: uploaded, not routed), and a re-run settles it from the account. If the account shows the two versions at the asked percentages the next run records it, and if it shows something else, `bynk revert` or `bynk deploy --promote` settles the split from the account.",
+        blurb: "After routing traffic with `wrangler versions deploy`, `bynk` reads the Worker's deployments back and requires the newest to be exactly the stable and the candidate at the asked percentages. When it is not, because something else was deployed on top, or the routing did not land, nothing is assumed: the ledger is left as it was (the upload's record at `percentage = 0`, or the earlier routed share for an adjustment). A re-run records the split if the account comes to show the two versions at the asked percentages; if it shows something else, the re-run is refused until `bynk revert` or `bynk deploy --promote` settles the split from the account.",
         example: "bynk deploy --percentage 10\n\
 \x20\x20bynk.split.unconfirmed: the account's newest deployment is not `9b1c` at 90% and `4e7a` at 10%\n\
 \n\
