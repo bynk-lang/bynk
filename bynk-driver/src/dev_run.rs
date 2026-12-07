@@ -461,6 +461,9 @@ pub fn remove_stale(ready: &Path) -> std::io::Result<()> {
 /// answer as its Worker's.
 const SESSION_PORT_BAND: std::ops::Range<u16> = 24_000..28_000;
 
+// The band ends where the test allocator's begins (`bynk-tests`'s `support/ports.rs`, 28000).
+const _: () = assert!(SESSION_PORT_BAND.end <= 28_000);
+
 /// How many contexts a session has room for.
 const SESSION_PORT_SPAN: usize = 32;
 
@@ -732,7 +735,6 @@ mod tests {
                 inspector + span <= SESSION_PORT_BAND.end,
                 "the inspector block {inspector}+{span} leaves the band, whose end is the test allocator's"
             );
-            assert!(SESSION_PORT_BAND.end <= 28_000);
         }
     }
 
