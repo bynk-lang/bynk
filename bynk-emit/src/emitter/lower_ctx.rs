@@ -62,6 +62,11 @@ pub(crate) struct LowerCtx<'a> {
     /// #3981: whether a statement-form `expect … is P(x)` declares `x` for the statements after
     /// it: a case body, not a `property` body (mirrors the checker's `expect_is_bindings`).
     pub(crate) expect_is_bindings: bool,
+    /// #5055: the local names the last statement-form `expect … is P(x)` declared, as emitted,
+    /// for a settled segment to return; filled while its bindings are lowered
+    /// (`bind_local_name` records into `expect_declaring`).
+    pub(crate) expect_declared: Vec<String>,
+    pub(crate) expect_declaring: bool,
     /// #3776: a `bynk eval` snippet's `expect` records its outcome and goes on, instead of ending
     /// the case at the first failure (`lower_stmt::soften_expect`).
     pub(crate) soft_expect: bool,
@@ -196,6 +201,8 @@ impl<'a> LowerCtx<'a> {
             shadow_scopes: vec![HashMap::new()],
             scrutinee_frames: Vec::new(),
             expect_is_bindings: false,
+            expect_declared: Vec::new(),
+            expect_declaring: false,
             soft_expect: false,
             narrowed_reads: HashSet::new(),
             harness_bound: HashSet::new(),
@@ -1544,6 +1551,9 @@ impl<'a> LowerCtx<'a> {
             .last_mut()
             .expect("shadow_scopes always has a root frame")
             .insert(name.to_string(), js_name.clone());
+        if self.expect_declaring {
+            self.expect_declared.push(js_name.clone());
+        }
         js_name
     }
     /// #908: the emitted JS identifier currently bound to a local name, if a

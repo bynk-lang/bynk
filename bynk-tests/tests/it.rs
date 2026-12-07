@@ -599,6 +599,8 @@ mod system {
     mod stream_request_body_workerd;
     #[path = "suite_filter.rs"]
     mod suite_filter;
+    #[path = "system_expect_is_binding_behaviour.rs"]
+    mod system_expect_is_binding_behaviour;
     #[path = "system_suite_heading_behaviour.rs"]
     mod system_suite_heading_behaviour;
     #[path = "template_workerd.rs"]

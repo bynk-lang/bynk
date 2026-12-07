@@ -1,0 +1,9 @@
+// #5055: driven by system/system_expect_is_binding_behaviour.rs. A statement-form
+// `expect r is Ok(b)` keeps `b` bound at the `system` tier too (ADR 0921).
+suite box as system {
+  case "a name an expect is binds" {
+    let r <- api.GET("/box/:id", "p") by Visitor
+    expect r is Ok(b)
+    expect b.n == 0
+  }
+}
