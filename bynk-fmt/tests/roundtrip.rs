@@ -311,6 +311,10 @@ fn a_trailing_comma_in_call_arguments_parses_and_formats_without_it() {
     // A trailing comma still does not follow a capability binding (§4.6.10a).
     let after_binding = "context shop\n\nservice s {\n  on call() -> Effect[()] by Caller {\n    f(1, given Store = Sessions,)\n  }\n}\n";
     assert!(
+        format_source(&after_binding.replace("Sessions,)", "Sessions)"), &opts).is_ok(),
+        "the control without the trailing comma must parse"
+    );
+    assert!(
         format_source(after_binding, &opts).is_err(),
         "no trailing comma after a binding"
     );
