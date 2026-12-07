@@ -4285,6 +4285,35 @@ agent Cart {
                   }",
     },
     Explain {
+        code: "bynk.parse.let_else_staircase",
+        blurb: "Each `match` here carries on in one arm and gives up in the other, \
+                and the carrying-on arm holds the next `match`, so the code steps \
+                to the right with every fallible step. `let … else` says the same \
+                thing flat: `let Some(x) = a else { … }` binds the value, or runs \
+                the `else` and leaves, so the next step needs no new level. It is \
+                a hint, not an error: it never fails a build and `bynk check` does \
+                not print it, but the editor offers the rewrite as a quick fix. It \
+                fires from two steps deep, on a `match` with a `Some(x)` or `Ok(x)` \
+                arm and a `None`, `Err(…)` or `_` arm, where the first arm ends in \
+                another such `match`. A single two-arm `match`, a `match` with more \
+                arms, or one with a guard stays as it is.",
+        example: "fn total(a: Option[Int], b: Option[Int]) -> Result[Int, String] {\n\
+                  \x20\x20\x20\x20match a {                          // hint: a staircase\n\
+                  \x20\x20\x20\x20\x20\x20\x20\x20None => Err(\"no a\"),\n\
+                  \x20\x20\x20\x20\x20\x20\x20\x20Some(x) => match b {\n\
+                  \x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20None => Err(\"no b\"),\n\
+                  \x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20Some(y) => Ok(x + y)\n\
+                  \x20\x20\x20\x20\x20\x20\x20\x20}\n\
+                  \x20\x20\x20\x20}\n\
+                  }\n\
+                  \n\
+                  fn total(a: Option[Int], b: Option[Int]) -> Result[Int, String] {\n\
+                  \x20\x20\x20\x20let Some(x) = a else { Err(\"no a\") }   // ✓ flat\n\
+                  \x20\x20\x20\x20let Some(y) = b else { Err(\"no b\") }\n\
+                  \x20\x20\x20\x20Ok(x + y)\n\
+                  }",
+    },
+    Explain {
         code: "bynk.parse.let_pattern_annotation",
         blurb: "A `let` that takes a value apart with a pattern gives its names \
                 the types they have in the value, so it has no place for an \

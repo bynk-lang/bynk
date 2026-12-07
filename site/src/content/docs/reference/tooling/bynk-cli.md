@@ -2719,16 +2719,17 @@ editor's `bynk_search_book` [language-model tool](/reference/tooling/vscode-bynk
 calls it.
 
 ```text
-bynk book [--search QUERY [--detail full|titles] [--releases] | --section ID]
+bynk book [WORDS… | --search QUERY [--detail full|titles] [--releases] | --section ID]
           [--format text|json]
 ```
 
 | Argument | Default | Meaning |
 |---|---|---|
 | *(none)* | | Print the whole Book as plain text. The first line names the version (`Bynk Book v0.406.0`). |
+| `WORDS…` | | Bare words are a search: `bynk book Clock` is `bynk book --search Clock`, and `bynk book Log since` searches `Log since`. They take the same `--detail`, `--releases` and `--format`, and are not combined with `--search` or `--section`. |
 | `--search QUERY` | | Print the five sections that best match the words in `QUERY` instead, each with its page link and the version it came from. A word in a heading counts for more than one in the body, and a section holding every word beats one holding some. A section's page also weighs on its score: recipes (pages under `/by-example/recipes/`, when the Book has them) rank a little higher, the specification and the diagnostic index a little lower, and release notes are left out (see `--releases`). |
-| `--detail` | `full` | With `--search`: `full` prints an excerpt of each of the best five sections; `titles` prints one line for each of the best ten, ``n. Page › Heading — `<section id>` — first sentence``, so you can choose before reading. |
-| `--releases` | off | With `--search`: also search the release notes, which a search leaves out so that plain words do not land on one. Use it for "when did this change?". |
+| `--detail` | `full` | With a search: `full` prints an excerpt of each of the best five sections; `titles` prints one line for each of the best ten, ``n. Page › Heading — `<section id>` — first sentence``, so you can choose before reading. |
+| `--releases` | off | With a search: also search the release notes, which a search leaves out so that plain words do not land on one. Use it for "when did this change?". |
 | `--section ID` | | Print one section, and the headings under it, by the id a titles search printed. An unknown id is an error. Not with `--search`. |
 | `--format` | `text` | With `--search` or `--section`: `text` is Markdown; `json` is one document with `version`, `results` (each with `trail`, `id`, `url` and `text`, or `summary` at `--detail titles`) and, for a search, `query` and `detail`. |
 

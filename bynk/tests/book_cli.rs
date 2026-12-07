@@ -71,3 +71,46 @@ fn a_titles_search_prints_ids_a_section_fetch_accepts() {
     let doc: serde_json::Value = serde_json::from_slice(&json.stdout).expect("JSON");
     assert_eq!(doc["section"], id);
 }
+
+/// #5036: agents reach for `bynk book Clock` before `--search`. Bare words are a search, so
+/// the two forms print the same text, and a bundle-less build says the same thing to both.
+#[test]
+fn bare_words_are_a_search() {
+    for (bare, flag) in [
+        (&["Clock"][..], &["--search", "Clock"][..]),
+        (&["Log", "since"][..], &["--search", "Log since"][..]),
+        (
+            &["Clock", "--detail", "titles"][..],
+            &["--search", "Clock", "--detail", "titles"][..],
+        ),
+        (
+            &["Clock", "--format", "json"][..],
+            &["--search", "Clock", "--format", "json"][..],
+        ),
+        (
+            &["--releases", "refined", "types"][..],
+            &["--search", "refined types", "--releases"][..],
+        ),
+    ] {
+        let (a, b) = (book(bare), book(flag));
+        assert_eq!(a.status.code(), b.status.code(), "{bare:?}: {}", stderr(&a));
+        assert_eq!(a.stdout, b.stdout, "{bare:?}");
+        assert_eq!(a.stderr, b.stderr, "{bare:?}");
+    }
+}
+
+/// Words and `--search` or `--section` are two lookups, so they are refused together, as
+/// `--search` and `--section` are; and the modifiers still need a lookup.
+#[test]
+fn bare_words_and_a_flag_lookup_are_refused_together() {
+    for args in [
+        &["Clock", "--search", "Log"][..],
+        &["Clock", "--section", "a/b#c"][..],
+    ] {
+        let o = book(args);
+        assert_eq!(o.status.code(), Some(2), "{args:?}: {}", stderr(&o));
+        assert!(stderr(&o).contains("cannot be used with"), "{}", stderr(&o));
+    }
+    let o = book(&["--section", "a/b#c", "--detail", "titles"]);
+    assert_eq!(o.status.code(), Some(2), "{}", stderr(&o));
+}
