@@ -2818,7 +2818,7 @@ impl Gate<'_> {
                 // #3147: `D1.peek(…)` is a case-only built-in, not a use of the
                 // `D1` capability, so it needs no `consumes bynk.cloudflare`.
                 if let ExprKind::Ident(id) = &receiver.kind
-                    && !(id.name == "D1" && method.name == "peek")
+                    && !(id.name == "D1" && (method.name == "peek" || method.name == "seed"))
                     && !self.local_receiver(id, Some(method), None)
                 {
                     self.name(id);
@@ -4474,29 +4474,38 @@ fn check_http_result_call(
     true
 }
 
-/// #3147: `D1.peek(…)` reads a participant's test database, from an
-/// `integration` or `system` case. A function body is none: report it, and say
+/// #3147: `D1.peek(…)` reads a participant's test database, from a
+/// `system` case (and, #3563, `D1.seed(…)` writes it). A function body is none: report it, and say
 /// whether `receiver.method` was it.
 fn refuse_peek_in_fn(receiver: &Expr, method: &Ident, cx: &mut RefCheckCtx) -> bool {
     let ExprKind::Ident(id) = &receiver.kind else {
         return false;
     };
     if id.name != "D1"
-        || method.name != "peek"
+        || !matches!(method.name.as_str(), "peek" | "seed")
         || name_in_scope(&id.name, cx.params, &cx.scopes)
         || cx.types.contains_key(&id.name)
     {
         return false;
     }
+    // #3563: `D1.seed` is the same case-only built-in, for writing.
+    let (code, verb) = if method.name == "peek" {
+        ("bynk.test.peek_outside_case", "reads")
+    } else {
+        ("bynk.test.seed_outside_case", "seeds")
+    };
     cx.errors.push(
         CompileError::new(
-            "bynk.test.peek_outside_case",
+            code,
             receiver.span.merge(method.span),
-            "`D1.peek` is only valid inside an `integration` or `system` case",
+            format!(
+                "`D1.{}` is only valid inside a `system` case",
+                method.name
+            ),
         )
-        .with_note(
-            "it reads a participant's test database, which only those tiers stand up; the deployed app has no such handle",
-        ),
+        .with_note(format!(
+            "it {verb} a participant's test database, which only a `system` suite stands up; the deployed app has no such handle"
+        )),
     );
     true
 }

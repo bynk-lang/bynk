@@ -1,0 +1,2 @@
+# exact
+bynk.test.seed_not_bound `D1.seed` is bound with `let`, and is used only through the handle it binds

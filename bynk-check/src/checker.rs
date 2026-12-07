@@ -1030,6 +1030,14 @@ pub enum Callee {
         binding: String,
         local: String,
     },
+    /// #3563: `D1.seed(<participant>.<Cap>)`. As [`Callee::D1Peek`], but the
+    /// handle writes: it is the participant's own database (not its read-only
+    /// view), and its calls are the capability's `run` and `batch`.
+    D1Seed {
+        participant: String,
+        binding: String,
+        local: String,
+    },
     /// #3139: a `Json.decodeSql[T](x)` whose `x` is the rows of a literal D1 read,
     /// recorded under the argument's id, so the project phase can check `T`'s
     /// fields against the statement's result columns.
@@ -4036,7 +4044,7 @@ pub struct CapabilityCtx {
     /// line); the fix is then offered only when entries already exist.
     pub given_anchor: Option<Span>,
     /// #3147: the participants' D1 capabilities a case may `D1.peek`. `Some`
-    /// only while checking an `integration` or `system` case.
+    /// only while checking a `system` case (a suite the harness stands up).
     pub peek_env: Option<Arc<peek::PeekEnv>>,
     /// #3147: the value of the `let` being checked, the one place a
     /// `D1.peek` may stand.

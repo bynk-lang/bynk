@@ -76,6 +76,10 @@ pub struct D1SqlSite {
     /// database it reads (`shop.orders`) and its capability (`Orders`; `cap`
     /// is the handle's own name). Such a statement must not write.
     pub peek: Option<(String, String)>,
+    /// #3563: set with `peek` for a statement written through `D1.seed`: it
+    /// belongs to the participant's database all the same, but it must write
+    /// data, and must not change the schema.
+    pub seed: bool,
 }
 
 /// #3197: where a statement sits in its `batch` list literal.
@@ -374,6 +378,7 @@ pub(crate) fn check_sql_argument(
                     literal: None,
                     batch: None,
                     peek: None,
+                    seed: false,
                 }),
             );
         } else {
@@ -544,6 +549,7 @@ fn record_batch_sites(cap: &str, list: Option<&Expr>, ctx: &mut Ctx) {
                 literal: None,
                 batch: Some(BatchPosition { group, index }),
                 peek: None,
+                seed: false,
             }),
         );
     }
@@ -1060,6 +1066,7 @@ pub(crate) fn check_typed_read(
                 literal: select_literal,
                 batch: None,
                 peek: None,
+                seed: false,
             }),
         );
     }

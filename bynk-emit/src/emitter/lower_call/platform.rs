@@ -335,26 +335,42 @@ pub(in crate::emitter) fn tracked_claim_call(
 /// `WorkersD1` the app's code calls, over the very database object the
 /// participant's `env` holds, so a call on the handle (an ordinary capability
 /// call on `deps.<local>`) sees what the app wrote.
+///
+/// #3563: `D1.seed(<participant>.<Cap>)` lowers the same way over the database
+/// object itself, not its read-only view, so what the case writes is what the app
+/// then reads (and what a `D1.peek` then sees).
 pub(in crate::emitter) fn lower_d1_peek_call(
     e: &Expr,
     cx: &mut LowerCtx,
 ) -> Option<bynk_ts::TsExpr> {
-    let Some(Callee::D1Peek {
+    let callee = cx.commons().callees.get(&e.id).cloned()?;
+    let (participant, binding, local, read_only) = if let Callee::D1Peek {
         participant,
         binding,
         local,
-    }) = cx.commons().callees.get(&e.id).cloned()
-    else {
+    } = callee
+    {
+        (participant, binding, local, true)
+    } else if let Callee::D1Seed {
+        participant,
+        binding,
+        local,
+    } = callee
+    {
+        (participant, binding, local, false)
+    } else {
         return None;
     };
     let ns = test_scaffold_ns(&participant);
-    let read_only = call(
-        chain(ident("deps"), &[&format!("env_{ns}"), &binding, "readOnly"]),
-        vec![],
-    );
+    let database = chain(ident("deps"), &[&format!("env_{ns}"), &binding]);
+    let database = if read_only {
+        call(chain(database, &["readOnly"]), vec![])
+    } else {
+        database
+    };
     let workers_d1 = TsExpr::New {
         callee: Box::new(chain(ident("bynk_cloudflare__binding"), &["WorkersD1"])),
-        args: vec![object(vec![(&binding, read_only)]), str_lit(&binding)],
+        args: vec![object(vec![(&binding, database)]), str_lit(&binding)],
     };
     Some(paren(TsExpr::Assign {
         target: Box::new(member(ident("deps"), &local)),
@@ -421,7 +437,7 @@ pub(in crate::emitter) fn lower_d1_select_call(
     let decoder = json_decoder_fn(target, source, cx)
         .unwrap_or_else(|| cx.missing_fact(e.span, "JSON decoder for a `select` row type"));
     let params = pre.lower_node(params, cx);
-    let in_test = cx.in_test_case() || cap.starts_with(bynk_check::checker::peek::LOCAL_PREFIX);
+    let in_test = cx.in_test_case() || bynk_check::checker::peek::is_handle_local(&cap);
     let deps_node = deps_receiver(in_test, cx);
     let op = if first { "first" } else { "all" };
     Some({
@@ -1071,7 +1087,7 @@ pub(in crate::emitter) fn lower_capability_call(
     // #3147: a read through a `D1.peek` handle, whatever the handle is called:
     // the call is recorded on the capability the case holds as `deps.<cap>`.
     if let Some(Callee::Capability { cap, .. }) = cx.commons().callee(e.id)
-        && cap.starts_with(bynk_check::checker::peek::LOCAL_PREFIX)
+        && bynk_check::checker::peek::is_handle_local(cap)
     {
         let cap = cap.clone();
         let args_lowered = lower_args(args, cx, pre);

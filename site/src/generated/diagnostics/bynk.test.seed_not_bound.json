@@ -1,0 +1,12 @@
+{
+  "blurb": "`D1.seed(<participant>.<Capability>)` gives a case a handle on a participant's test database, and the handle is a value of its own: bind it with `let`, and write through it (`let db = D1.seed(…)`, then `db.run(…)`). `D1.seed` anywhere else, as an argument or the receiver of a call, has no handle to keep.",
+  "category": "Tests",
+  "categoryAnchor": "tests",
+  "code": "bynk.test.seed_not_bound",
+  "constructs": [
+    "case"
+  ],
+  "example": "// tests/orders.test.bynk\nsuite shop.orders as system {\n  case \"seeds\" {\n    let r <- D1.seed(shop.orders.Orders).run(\"INSERT INTO orders (id) VALUES (?1)\", [Text(\"a\")])   // ✗ the handle is not bound\n    let db = D1.seed(shop.orders.Orders)                                                          // ✓\n    expect true\n  }\n}",
+  "severity": "error",
+  "summary": "`D1.seed` is used anywhere but as the value of a `let`; the handle is what a case writes through."
+}

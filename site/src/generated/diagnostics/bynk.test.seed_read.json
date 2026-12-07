@@ -1,0 +1,12 @@
+{
+  "blurb": "A `D1.seed` handle only writes: it offers `run` and `batch`. To read what the app stored, use `D1.peek`, which offers `all`, `first`, `select[T]` and `firstAs[T]`.",
+  "category": "Tests",
+  "categoryAnchor": "tests",
+  "code": "bynk.test.seed_read",
+  "constructs": [
+    "case"
+  ],
+  "example": "// tests/orders.test.bynk\nsuite shop.orders as system {\n  case \"seeds\" {\n    let db = D1.seed(shop.orders.Orders)\n    let a <- db.all(\"SELECT id FROM orders WHERE owner = ?1\", [Text(\"a\")])   // ✗ a seed handle does not read\n    let w <- db.run(\"DELETE FROM orders\", [])      // ✓\n    expect true\n  }\n}",
+  "severity": "error",
+  "summary": "A `D1.seed` handle is asked to read (`all`, `first`, `select`, `firstAs`); the handle only writes, and `D1.peek` reads."
+}

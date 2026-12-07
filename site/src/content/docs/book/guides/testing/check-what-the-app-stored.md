@@ -91,14 +91,18 @@ from the prepared statement; and the test database refuses a write again at
 run time. A peek that could write would let a case put the database in a state
 the app's own invariants never saw, so to get state in, drive the app.
 
-Starting a case from a known row without driving the app is tracked in
-[#3563](https://github.com/bynk-lang/bynk/issues/3563).
+To start a case from a known row without driving the app, seed it with `D1.seed`:
+see [Seeding a participant's database](/reference/testing/#seed-a-database). A seed
+is the case's claim about the database, not something the app produced, so prefer
+driving the app where that is cheap, and seed what the app cannot reach.
 
 ## 5. Where it runs
 
-`D1.peek` is valid in an `integration` or `system` case, on a capability
-derived from `D1` that the participant declares. Elsewhere it is refused, each
-with its own diagnostic: `bynk.test.peek_outside_case`,
+`D1.peek` is valid in a `system` case, on a capability derived from `D1` that the
+participant declares. A `system` suite is the one the harness stands up, with a
+database per participant; a `unit` or `integration` case is checked in its own
+unit's scope, where it reads the capability it names instead. Elsewhere it is
+refused, each with its own diagnostic: `bynk.test.peek_outside_case`,
 `bynk.test.peek_not_a_database`, `bynk.test.peek_unknown_capability`.
 
 Under `bynk test --against`, a case that uses it is refused

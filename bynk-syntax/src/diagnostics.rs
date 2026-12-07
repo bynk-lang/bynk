@@ -6328,11 +6328,12 @@ npm install --save-dev wrangler@latest",
     },
     Explain {
         code: "bynk.test.peek_outside_case",
-        blurb: "`D1.peek(<participant>.<Capability>)` gives an `integration` or \
-                `system` case a read-only handle on a participant's test \
-                database. Only those tiers stand one up, so the handle is \
-                refused in a `unit` case, a `property`, and in the app's own \
-                code. A `unit` case reads the capability it stubs.",
+        blurb: "`D1.peek(<participant>.<Capability>)` gives a `system` case a \
+                read-only handle on a participant's test database. Only a \
+                `system` suite stands one up, so the handle is refused in a \
+                `unit` or `integration` case, a `property`, and in the app's own \
+                code. A `unit` or `integration` case reads the capability it \
+                stubs or names.",
         example: "// tests/orders.test.bynk\n\
                   suite shop.orders {\n\
                   \x20\x20case \"peeks\" {\n\
@@ -6464,6 +6465,132 @@ npm install --save-dev wrangler@latest",
                   // tests/api.test.bynk\n\
                   let r <- api.GET(\"/me\") by Revoked   // ✗ without `sessions = true` there is no session to revoke\n\
                   let r <- api.GET(\"/me\") by Revoked   // ✓ once the actor keeps sessions",
+    },
+    Explain {
+        code: "bynk.test.seed_batch_not_inline",
+        blurb: "The `batch` of a `D1.seed` handle is a list literal of \
+                `SqlStatement` records written inline, so every statement that \
+                reaches the test database is seen at check time. A statement held \
+                in a `let`, or a list built elsewhere, would reach it unchecked.",
+        example: "// tests/orders.test.bynk\n\
+                  suite shop.orders as system {\n\
+                  \x20\x20case \"seeds\" {\n\
+                  \x20\x20\x20\x20let db = D1.seed(shop.orders.Orders)\n\
+                  \x20\x20\x20\x20let s = SqlStatement { sql: \"DELETE FROM orders\", params: [] }\n\
+                  \x20\x20\x20\x20let a <- db.batch([s])   // ✗ the statement is not written inline\n\
+                  \x20\x20\x20\x20let b <- db.batch([SqlStatement { sql: \"DELETE FROM orders\", params: [] }])   // ✓\n\
+                  \x20\x20\x20\x20expect true\n\
+                  \x20\x20}\n\
+                  }",
+    },
+    Explain {
+        code: "bynk.test.seed_not_a_database",
+        blurb: "`D1.seed` writes a D1 database, so it names a capability derived \
+                from `D1` (`capability Orders = D1`). A capability on another \
+                binding, such as `Kv`, has no database for it to seed.",
+        example: "// shop/orders.bynk\n\
+                  capability Orders = D1\n\
+                  capability Sessions = Kv\n\
+                  \n\
+                  // tests/orders.test.bynk\n\
+                  suite shop.orders as system {\n\
+                  \x20\x20case \"seeds\" {\n\
+                  \x20\x20\x20\x20let db = D1.seed(shop.orders.Sessions)   // ✗ a `Kv`, not a `D1`\n\
+                  \x20\x20\x20\x20let ok = D1.seed(shop.orders.Orders)     // ✓\n\
+                  \x20\x20\x20\x20expect true\n\
+                  \x20\x20}\n\
+                  }",
+    },
+    Explain {
+        code: "bynk.test.seed_not_a_row_write",
+        blurb: "A `D1.seed` statement is one `INSERT`, `UPDATE`, `DELETE` or \
+                `REPLACE`: it adds, changes or removes rows in the schema the \
+                migrations make. A statement that does anything else is refused, \
+                whether it changes the schema (`CREATE`, `ALTER`, `DROP`, \
+                `PRAGMA`), reads (`SELECT`), manages a transaction (`BEGIN`, \
+                `SAVEPOINT`), or is a `WITH … INSERT`; and so is a string that \
+                holds a second statement after a `;`. A seeded database can't \
+                drift from the migrations the app ships, and nothing rides behind \
+                a data statement. Change the schema in a migration, and read with \
+                `D1.peek`.",
+        example: "// tests/orders.test.bynk\n\
+                  suite shop.orders as system {\n\
+                  \x20\x20case \"seeds\" {\n\
+                  \x20\x20\x20\x20let db = D1.seed(shop.orders.Orders)\n\
+                  \x20\x20\x20\x20let a <- db.run(\"DROP TABLE orders\", [])      // ✗ the statement is not a row write\n\
+                  \x20\x20\x20\x20let w <- db.run(\"DELETE FROM orders\", [])     // ✓\n\
+                  \x20\x20\x20\x20expect true\n\
+                  \x20\x20}\n\
+                  }",
+    },
+    Explain {
+        code: "bynk.test.seed_not_bound",
+        blurb: "`D1.seed(<participant>.<Capability>)` gives a case a handle on a \
+                participant's test database, and the handle is a value of its own: \
+                bind it with `let`, and write through it (`let db = D1.seed(…)`, \
+                then `db.run(…)`). `D1.seed` anywhere else, as an argument or the \
+                receiver of a call, has no handle to keep.",
+        example: "// tests/orders.test.bynk\n\
+                  suite shop.orders as system {\n\
+                  \x20\x20case \"seeds\" {\n\
+                  \x20\x20\x20\x20let r <- D1.seed(shop.orders.Orders).run(\"INSERT INTO orders (id) VALUES (?1)\", [Text(\"a\")])   // ✗ the handle is not bound\n\
+                  \x20\x20\x20\x20let db = D1.seed(shop.orders.Orders)                                                          // ✓\n\
+                  \x20\x20\x20\x20expect true\n\
+                  \x20\x20}\n\
+                  }",
+    },
+    Explain {
+        code: "bynk.test.seed_outside_case",
+        blurb: "A seed starts a case from known rows in a participant's test \
+                storage: `D1.seed(<participant>.<Capability>)` gives a `system` \
+                case a write handle on a participant's test D1 database. Only a \
+                `system` suite stands one up, so a seed is refused in a `unit` \
+                or `integration` case, a `property`, and in the app's own code. \
+                A `unit` or `integration` case seeds through a helper `fn` that \
+                names the capability.",
+        example: "// tests/orders.test.bynk\n\
+                  suite shop.orders {\n\
+                  \x20\x20case \"seeds\" {\n\
+                  \x20\x20\x20\x20let db = D1.seed(shop.orders.Orders)   // ✗ a unit suite has no participant database\n\
+                  \x20\x20\x20\x20expect true\n\
+                  \x20\x20}\n\
+                  }\n\
+                  \n\
+                  suite shop.orders as system {\n\
+                  \x20\x20case \"seeds\" {\n\
+                  \x20\x20\x20\x20let db = D1.seed(shop.orders.Orders)   // ✓\n\
+                  \x20\x20\x20\x20expect true\n\
+                  \x20\x20}\n\
+                  }",
+    },
+    Explain {
+        code: "bynk.test.seed_read",
+        blurb: "A `D1.seed` handle only writes: it offers `run` and `batch`. To \
+                read what the app stored, use `D1.peek`, which offers `all`, \
+                `first`, `select[T]` and `firstAs[T]`.",
+        example: "// tests/orders.test.bynk\n\
+                  suite shop.orders as system {\n\
+                  \x20\x20case \"seeds\" {\n\
+                  \x20\x20\x20\x20let db = D1.seed(shop.orders.Orders)\n\
+                  \x20\x20\x20\x20let a <- db.all(\"SELECT id FROM orders WHERE owner = ?1\", [Text(\"a\")])   // ✗ a seed handle does not read\n\
+                  \x20\x20\x20\x20let w <- db.run(\"DELETE FROM orders\", [])      // ✓\n\
+                  \x20\x20\x20\x20expect true\n\
+                  \x20\x20}\n\
+                  }",
+    },
+    Explain {
+        code: "bynk.test.seed_unknown_capability",
+        blurb: "`D1.seed` names a capability as `<participant>.<Capability>`, \
+                where the participant is one of the suite's and declares the \
+                capability. The participant or the capability is not one.",
+        example: "// tests/orders.test.bynk\n\
+                  suite shop.orders as system {\n\
+                  \x20\x20case \"seeds\" {\n\
+                  \x20\x20\x20\x20let db = D1.seed(shop.orders.Missing)   // ✗ `shop.orders` declares no `Missing`\n\
+                  \x20\x20\x20\x20let ok = D1.seed(shop.orders.Orders)    // ✓\n\
+                  \x20\x20\x20\x20expect true\n\
+                  \x20\x20}\n\
+                  }",
     },
     Explain {
         code: "bynk.test.service_bad_address",
@@ -12381,7 +12508,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     dg(
         "bynk.test.peek_outside_case",
-        "`D1.peek` is used outside an `integration` or `system` case; only those tiers stand up a participant's test database.",
+        "`D1.peek` is used outside a `system` case; only a `system` suite stands up a participant's test database.",
         &["case"],
     ),
     dg(
@@ -12472,6 +12599,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A `system` case runs a cron handler with `svc.schedule(…)`, which a run against a real runtime (`bynk test --against`) can't honour: no public wire reaches a cron handler.",
         &["case"],
     ),
+    dg(
+        "bynk.test.remote_unsupported_seed",
+        "A `system` case seeds a participant's test database with `D1.seed`, which a run against a real runtime (`bynk test --against`) can't honour: a deployment has no in-process database, and seeding a deployed D1 would write real data.",
+        &["case"],
+    ),
     d(
         "bynk.test.rest_argument",
         "A test case gives a route's `*name` rest a literal the router could never bind: not `\"\"` or `/…`, `\"\"` under a root rest, or holding `?`, `#` or a dot segment.",
@@ -12479,6 +12611,41 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     dg(
         "bynk.test.revoked_needs_sessions_route",
         "A case drives `by Revoked` at an address that is not an http route guarded by a single `SignedCookie` actor with `sessions = true` or a single `ApiKey` actor; it sends a revoked session's correctly signed cookie, or a revoked key, so only a seam that keeps sessions or keys can refuse it.",
+        &["case"],
+    ),
+    dg(
+        "bynk.test.seed_batch_not_inline",
+        "The `batch` of a `D1.seed` handle is not a list literal of inline `SqlStatement` records; every seeded statement must be seen at check time.",
+        &["case"],
+    ),
+    dg(
+        "bynk.test.seed_not_a_database",
+        "`D1.seed` names a capability that is not derived from `D1`; only a D1 binding has a test database to seed.",
+        &["case"],
+    ),
+    dg(
+        "bynk.test.seed_not_a_row_write",
+        "A `D1.seed` statement is not a single `INSERT`, `UPDATE`, `DELETE` or `REPLACE`: it changes the schema, reads, manages a transaction, or holds a second statement.",
+        &["case"],
+    ),
+    dg(
+        "bynk.test.seed_not_bound",
+        "`D1.seed` is used anywhere but as the value of a `let`; the handle is what a case writes through.",
+        &["case"],
+    ),
+    dg(
+        "bynk.test.seed_outside_case",
+        "A seed (`D1.seed`) is used outside a `system` case; only a `system` suite stands up a participant's test storage.",
+        &["case"],
+    ),
+    dg(
+        "bynk.test.seed_read",
+        "A `D1.seed` handle is asked to read (`all`, `first`, `select`, `firstAs`); the handle only writes, and `D1.peek` reads.",
+        &["case"],
+    ),
+    dg(
+        "bynk.test.seed_unknown_capability",
+        "`D1.seed` names a participant or a capability that the suite does not have.",
         &["case"],
     ),
     dg(

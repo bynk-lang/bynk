@@ -408,7 +408,10 @@ pub(super) fn emit_integration_module(
     // #3147: a case that `D1.peek`s reaches each participant's database through
     // that participant's `env`, so the harness hands those back too, and the
     // module imports the `D1` binding the handle is built on.
-    let peeks = cases.iter().any(|c| c.source.contains("D1.peek("));
+    // #3563: and one that `D1.seed`s does, for the same reason.
+    let peeks = cases
+        .iter()
+        .any(|c| c.source.contains("D1.peek(") || c.source.contains("D1.seed("));
     let mut exposed: Vec<String> = if job_support.code.is_empty() {
         Vec::new()
     } else {
@@ -674,10 +677,13 @@ pub(super) fn emit_integration_module(
             &mut throwaway_refs,
             tys,
         );
-        let peeks_d1 = typed
-            .callees
-            .values()
-            .any(|c| matches!(c, bynk_check::checker::Callee::D1Peek { .. }));
+        let peeks_d1 = typed.callees.values().any(|c| {
+            matches!(
+                c,
+                bynk_check::checker::Callee::D1Peek { .. }
+                    | bynk_check::checker::Callee::D1Seed { .. }
+            )
+        });
         case_out.push(crate::ts_build::const_typed(
             "deps",
             peeks_d1.then(|| TsType::named("any")),

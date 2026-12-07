@@ -1,0 +1,3 @@
+# exact
+bynk.test.seed_outside_case `D1.seed` is only valid inside a `system` case
+bynk.test.peek_outside_case `D1.peek` is only valid inside a `system` case

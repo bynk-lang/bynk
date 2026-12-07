@@ -1,0 +1,13 @@
+suite shop.orders as system
+
+case "a seed handle writes data, and only writes" {
+  let db = D1.seed(shop.orders.Orders)
+  let ok <- db.run("INSERT INTO orders (id, owner, qty) VALUES (?1, ?2, ?3)", [Text("a"), Text("bob"), Integer(1)])
+  let r1 <- db.all("SELECT id FROM orders WHERE owner = ?1", [Text("bob")])
+  let ddl <- db.run("CREATE TABLE extra (id TEXT)", [])
+  let b <- db.batch([SqlStatement { sql: "DROP TABLE orders", params: [] }])
+  let bad <- db.run("INSERT INTO orders (nope) VALUES (?1)", [Text("x")])
+  let kv = D1.seed(shop.orders.Sessions)
+  let missing = D1.seed(shop.orders.Missing)
+  expect ok is Ok(_)
+}
