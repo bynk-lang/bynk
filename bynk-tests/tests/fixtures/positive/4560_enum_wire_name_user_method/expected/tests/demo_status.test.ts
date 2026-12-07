@@ -44,9 +44,26 @@ async function test_the_declared_static_answers__not_the_built_in() {
   }
 }
 
+// case tier: unit
+async function test_the_declared_method_answers_on_a_qualified_variant___5054_() {
+  try {
+    const deps = {};
+    const { Status } = __ns_demo_status;
+    type Status = __ns_demo_status.Status;
+    if (!(Status.wireName(Status.Open) === "mine-open")) { throw __bynkExpectFailure("tests/demo/status.bynk:17:10", 483, 520, "expect Status.Open.wireName() == \"mine-open\"\n  expected: Status.Open.wireName() == \"mine-open\"\n  actual:   " + __bynkShow((Status.wireName(Status.Open))) + " == " + __bynkShow(("mine-open"))); }
+    if (!(Status.wireName(Status.Shipped) === "mine-shipped")) { throw __bynkExpectFailure("tests/demo/status.bynk:18:10", 530, 573, "expect Status.Shipped.wireName() == \"mine-shipped\"\n  expected: Status.Shipped.wireName() == \"mine-shipped\"\n  actual:   " + __bynkShow((Status.wireName(Status.Shipped))) + " == " + __bynkShow(("mine-shipped"))); }
+    return { pass: true };
+  } catch (e) {
+    if (e instanceof ExpectationError) {
+      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+    }
+    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
+  }
+}
+
 <<bynk-shared: testing/case_timing>>
 
-export const __bynkCases: readonly string[] = ["the declared method answers, not the built-in", "the declared static answers, not the built-in"];
+export const __bynkCases: readonly string[] = ["the declared method answers, not the built-in", "the declared static answers, not the built-in", "the declared method answers on a qualified variant (#5054)"];
 
 export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
@@ -60,6 +77,12 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   if (want("the declared static answers, not the built-in")) {
     const started = __bynkCaseNow();
     const r = { name: "the declared static answers, not the built-in", ...(await test_the_declared_static_answers__not_the_built_in()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("the declared method answers on a qualified variant (#5054)")) {
+    const started = __bynkCaseNow();
+    const r = { name: "the declared method answers on a qualified variant (#5054)", ...(await test_the_declared_method_answers_on_a_qualified_variant___5054_()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -3472,8 +3472,10 @@ fn receiver_is_value_chain(receiver: &Expr, ctx: &Ctx) -> bool {
     ctx.root_ident_is_asset(receiver) || receiver_names_qualified_variant(receiver, ctx)
 }
 
-/// #5054: whether a receiver is `Enum.Variant`, a qualified variant value: a method on it is an
-/// ordinary method call, not a dotted context prefix naming a cross-context service.
+/// #5054: whether a receiver is `Type.Variant` of a sum type. A method on it is an ordinary method
+/// call, not a dotted context prefix naming a cross-context service: a payload-free variant is a
+/// value, and a payload variant is a constructor that the general path refuses with
+/// `variant_missing_payload`, a clearer message than the consumes guess.
 fn receiver_names_qualified_variant(receiver: &Expr, ctx: &Ctx) -> bool {
     let ExprKind::FieldAccess {
         receiver: owner,
