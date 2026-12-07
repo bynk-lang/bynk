@@ -28,7 +28,7 @@ static COUNTER: AtomicU32 = AtomicU32::new(0);
 pub struct RunDir {
     path: PathBuf,
     /// Held for the run's life: its lock marks the directory live.
-    _lock: File,
+    lock: Option<File>,
 }
 
 impl RunDir {
@@ -47,7 +47,10 @@ impl RunDir {
             }
             let lock = File::create(path.join(LOCK))?;
             lock.lock()?;
-            return Ok(RunDir { path, _lock: lock });
+            return Ok(RunDir {
+                path,
+                lock: Some(lock),
+            });
         }
     }
 
@@ -58,8 +61,10 @@ impl RunDir {
 
 impl Drop for RunDir {
     fn drop(&mut self) {
-        // Best effort. On Windows an open handle in the directory can refuse the removal; the
-        // next run's sweep takes it then.
+        // Close the lock file first: Windows will not remove a directory holding an open, locked
+        // file. Best effort after that; if something still holds the directory, the next run's
+        // sweep takes it.
+        drop(self.lock.take());
         let _ = std::fs::remove_dir_all(&self.path);
     }
 }
@@ -128,12 +133,12 @@ mod tests {
             let root = project("sweep");
             let live = RunDir::create(&root).unwrap();
             // A killed run: its directory and lock file remain, its lock does not.
-            let stale = root.join(".bynk/tail/run-999999-0");
+            let stale = root.join(".bynk").join("tail").join("run-999999-0");
             std::fs::create_dir_all(&stale).unwrap();
             std::fs::write(stale.join(LOCK), "").unwrap();
             std::fs::write(stale.join("leftover"), "x").unwrap();
             // Something that is not a run directory is left alone.
-            let other = root.join(".bynk/tail/keep");
+            let other = root.join(".bynk").join("tail").join("keep");
             std::fs::create_dir_all(&other).unwrap();
 
             let next = RunDir::create(&root).unwrap();
@@ -147,7 +152,7 @@ mod tests {
         #[test]
         fn a_lockless_directory_is_given_a_grace_period() {
             let root = project("grace");
-            let young = root.join(".bynk/tail/run-1-1");
+            let young = root.join(".bynk").join("tail").join("run-1-1");
             std::fs::create_dir_all(&young).unwrap();
             let _run = RunDir::create(&root).unwrap();
             assert!(
@@ -162,7 +167,7 @@ mod tests {
             let root = project("drop");
             let run = RunDir::create(&root).unwrap();
             let path = run.path().to_path_buf();
-            std::fs::create_dir_all(path.join("workers/x")).unwrap();
+            std::fs::create_dir_all(path.join("workers").join("x")).unwrap();
             drop(run);
             assert!(!path.exists());
             let _ = std::fs::remove_dir_all(&root);
