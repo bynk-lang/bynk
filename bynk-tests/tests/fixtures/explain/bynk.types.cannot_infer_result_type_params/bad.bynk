@@ -4,3 +4,11 @@ fn run() -> Int {
     let r = Ok(1)
     1
 }
+
+fn pick(n: Int) -> Int {
+    let r = match n {
+        1 => Ok(n),
+        _ => Err("bad"),
+    }
+    1
+}
