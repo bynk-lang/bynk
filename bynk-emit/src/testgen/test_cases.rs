@@ -971,19 +971,29 @@ pub(super) fn observation_call_record_types(
             // A zero-param capability op's call record is the empty object type, printed `{}`
             // (1B.5e; the ruled 1A.40 class `{  }` to `{}`).
             let ty = TsType::Object(fields);
-            stmts.push(TsStmt::decl(
+            // #5060: a generic operation's alias is generic over its type parameters, each
+            // defaulting to `unknown` for an observation that names none.
+            let decl = if op.type_params.is_empty() {
                 TsDecl::TypeAlias {
                     name,
-                    // Each defaults to `unknown`, for an observation that names none.
-                    type_params: op
+                    type_params: Vec::new(),
+                    ty,
+                }
+            } else {
+                TsDecl::GenericTypeAlias {
+                    name,
+                    params: op
                         .type_params
                         .iter()
-                        .map(|tp| [tp.name.name.as_str(), " = unknown"].concat())
+                        .map(|tp| bynk_ts::TsTypeParam {
+                            name: tp.name.name.clone(),
+                            default: Some(TsType::named("unknown")),
+                        })
                         .collect(),
                     ty,
-                },
-                None,
-            ));
+                }
+            };
+            stmts.push(TsStmt::decl(decl, None));
         }
     }
     stmts
