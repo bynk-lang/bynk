@@ -1,0 +1,16 @@
+// #5060: driven by system/events_emit_payload_behaviour.rs. A released event reaches the `Events`
+// double with its type, so `Events.emit[E] called with …` observes the payload.
+suite app
+
+case "an agent's released event is observed by payload" {
+  let _ <- Counter("c").bump()
+  expect Events.emit[Bumped] called with event == Bumped { n: 1 }
+  expect Events.emit[Bumped] called once
+}
+
+case "a service handler's own emit is observed by payload" {
+  let r <- api.POST("/note") by Visitor
+  expect r is Ok(_)
+  expect Events.emit[Bumped] called with event == Bumped { n: 0 }
+  expect Events.emit[Bumped] called with event.n == 0
+}

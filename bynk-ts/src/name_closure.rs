@@ -1136,6 +1136,21 @@ impl Walk {
                 self.bind(name);
                 self.scoped(type_params, |w| w.ty(ty));
             }
+            TsDecl::GenericTypeAlias { name, params, ty } => {
+                self.bind(name);
+                // The parameters are in scope in their defaults and in the aliased type.
+                let depth = self.scope.len();
+                for p in params {
+                    self.scope.push(p.name.clone());
+                }
+                for p in params {
+                    if let Some(d) = &p.default {
+                        self.ty(d);
+                    }
+                }
+                self.ty(ty);
+                self.scope.truncate(depth);
+            }
             TsDecl::ConstDecl { name, ty, init } => {
                 self.bind(name);
                 self.opt_ty(ty);
@@ -1935,6 +1950,28 @@ mod tests {
             codec("__serialise_Note", "Note", "__serialise_Note"),
         ]);
         assert!(unbound_names(&p).is_empty(), "{:?}", unbound_names(&p));
+    }
+
+    #[test]
+    fn a_generic_alias_binds_its_parameters_in_its_type_and_defaults() {
+        let alias = |body: &str| {
+            program(vec![TsStmt::decl(
+                TsDecl::GenericTypeAlias {
+                    name: "Call".to_string(),
+                    params: vec![crate::TsTypeParam {
+                        name: "E".to_string(),
+                        default: Some(TsType::named("unknown")),
+                    }],
+                    ty: TsType::named(body),
+                },
+                None,
+            )])
+        };
+        let p = alias("{ event: E }");
+        assert!(unbound_names(&p).is_empty(), "{:?}", unbound_names(&p));
+        // The parameter is scoped to the alias: a name it does not declare stays unbound.
+        let p = alias("{ event: Other }");
+        assert_eq!(unbound_names(&p), ["Other"]);
     }
 
     #[test]

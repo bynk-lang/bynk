@@ -389,6 +389,24 @@ pub(super) fn render_decl_body(
             render_type(out, ty);
             out.push_str(";\n");
         }
+        TsDecl::GenericTypeAlias { name, params, ty } => {
+            out.push_str("type ");
+            out.push_str(name);
+            out.push('<');
+            for (i, p) in params.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                out.push_str(&p.name);
+                if let Some(d) = &p.default {
+                    out.push_str(" = ");
+                    render_type(out, d);
+                }
+            }
+            out.push_str("> = ");
+            render_type(out, ty);
+            out.push_str(";\n");
+        }
         TsDecl::ExportDefault(expr) => {
             out.push_str("export default ");
             render_stmt_level_expr(out, expr, depth, &mut None);

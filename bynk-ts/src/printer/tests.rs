@@ -2843,6 +2843,33 @@ fn prints_a_top_level_type_alias() {
 }
 
 #[test]
+fn prints_a_generic_type_alias_with_a_parameter_default() {
+    let mut program = TsProgram::new();
+    program.push(TsStmt::decl(
+        TsDecl::GenericTypeAlias {
+            name: "Call".to_string(),
+            params: vec![
+                crate::TsTypeParam {
+                    name: "E".to_string(),
+                    default: Some(TsType::named("unknown")),
+                },
+                crate::TsTypeParam {
+                    name: "K".to_string(),
+                    default: None,
+                },
+            ],
+            ty: TsType::named("{ event: E; key: K }"),
+        },
+        None,
+    ));
+    let printed = print(&program, "x.bynk", "", "x.ts");
+    assert_eq!(
+        printed.text,
+        "type Call<E = unknown, K> = { event: E; key: K };\n"
+    );
+}
+
+#[test]
 fn prints_a_namespace_import_adjacent_to_a_named_import_with_no_blank_line() {
     let mut program = TsProgram::new();
     program.push(TsStmt::decl(

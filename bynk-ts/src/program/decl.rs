@@ -1,6 +1,13 @@
 use super::{TsExpr, TsStmt, TsType, TsTypeMember};
 use bynk_syntax::span::Span;
 
+/// One type parameter of a generic type alias, with its optional default (`E = unknown`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TsTypeParam {
+    pub name: String,
+    pub default: Option<TsType>,
+}
+
 /// One function/method/constructor parameter.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TsParam {
@@ -386,6 +393,14 @@ pub enum TsDecl {
     TypeAlias {
         name: String,
         type_params: Vec<String>,
+        ty: TsType,
+    },
+    /// `type name<E = unknown> = ty;` — a type alias whose type parameters may carry a default.
+    /// [`TsDecl::TypeAlias`]'s `type_params` are bare names; this is the structured form for the
+    /// ones with a default, which scope by `name` and read the default as a type.
+    GenericTypeAlias {
+        name: String,
+        params: Vec<TsTypeParam>,
         ty: TsType,
     },
     /// `export default <expr>;` — a default export of an *expression*, not

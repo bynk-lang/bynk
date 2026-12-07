@@ -147,6 +147,8 @@ mod integration {
     mod method_index;
     #[path = "multi_file_commons_barrel.rs"]
     mod multi_file_commons_barrel;
+    #[path = "observe_generic_note.rs"]
+    mod observe_generic_note;
     #[path = "ord_bound_fixes.rs"]
     mod ord_bound_fixes;
     #[path = "platform_nodes.rs"]
@@ -423,6 +425,8 @@ mod system {
     mod eval_behaviour;
     #[path = "events_behaviour.rs"]
     mod events_behaviour;
+    #[path = "events_emit_payload_behaviour.rs"]
+    mod events_emit_payload_behaviour;
     #[path = "events_envelope_behaviour.rs"]
     mod events_envelope_behaviour;
     #[path = "events_pattern_behaviour.rs"]

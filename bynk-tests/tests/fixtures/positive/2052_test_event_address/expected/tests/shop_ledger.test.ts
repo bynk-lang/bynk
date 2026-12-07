@@ -9,9 +9,9 @@ import * as __ns_shop_order from "./../shop/order.js";
 <<bynk-shared: testing/expectation>>
 <<bynk-shared: testing/observation>>
 
-type __Idempotency_dedup_Call = { key: unknown };
-type __Idempotency_remember_Call = { key: unknown; value: unknown; expiresAfter: number };
-type __Idempotency_claim_Call = { key: unknown; expiresAfter: number };
+type __Idempotency_dedup_Call<T = unknown, K = unknown> = { key: K };
+type __Idempotency_remember_Call<T = unknown, K = unknown> = { key: K; value: T; expiresAfter: number };
+type __Idempotency_claim_Call<K = unknown> = { key: K; expiresAfter: number };
 
 function __bynkTest_Idempotency(): __ns_bynk.Idempotency {
   const store = new globalThis.Map<string, { value: unknown; until: number }>();
