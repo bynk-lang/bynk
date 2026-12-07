@@ -878,7 +878,7 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
         return ExitCode::FAILURE;
     }
     // `schema_registry` off: tailing must not touch `bynk.schema.lock`.
-    if !workers::compile_once(project_root, &build_dir, false) {
+    if !workers::compile_for_tail(project_root, &build_dir, false) {
         return ExitCode::FAILURE;
     }
     let workers_dir = build_dir.join("workers");

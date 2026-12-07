@@ -8,8 +8,9 @@
 //! lock when the owner dies however it dies, and a recycled pid cannot make a dead run look live.
 //! A run that was killed (SIGKILL, power loss) leaves its directory behind; the next run's
 //! [`RunDir::create`] sweeps every directory whose lock it can take, and never one that is held.
-//! A directory with no lock file yet is a run that is still creating it, so it is swept only once
-//! it is more than a minute old.
+//! A directory younger than a minute is never swept: its run may be between creating its lock file
+//! and locking it. An older one with no lock file belongs to a run that died before it made one.
+//! The flat layout earlier versions built into (`workers/`, `package.json`) is removed too.
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -36,7 +37,7 @@ impl RunDir {
     pub fn create(project_root: &Path) -> std::io::Result<RunDir> {
         let parent = project_root.join(".bynk").join("tail");
         std::fs::create_dir_all(&parent)?;
-        sweep(&parent);
+        sweep(&parent, GRACE);
         loop {
             let n = COUNTER.fetch_add(1, Ordering::Relaxed);
             let path = parent.join(format!("{PREFIX}{}-{n}", std::process::id()));
@@ -70,7 +71,10 @@ impl Drop for RunDir {
 }
 
 /// Remove the run directories under `parent` whose owner is gone.
-fn sweep(parent: &Path) {
+fn sweep(parent: &Path, grace: Duration) {
+    // Builds before #5084 wrote straight into `.bynk/tail/`. `node_modules` is left alone.
+    let _ = std::fs::remove_dir_all(parent.join("workers"));
+    let _ = std::fs::remove_file(parent.join("package.json"));
     let Ok(entries) = std::fs::read_dir(parent) else {
         return;
     };
@@ -80,22 +84,28 @@ fn sweep(parent: &Path) {
             .file_name()
             .to_str()
             .is_some_and(|n| n.starts_with(PREFIX));
-        if ours && path.is_dir() && abandoned(&path) {
+        if ours && path.is_dir() && abandoned(&path, grace) {
             let _ = std::fs::remove_dir_all(&path);
         }
     }
 }
 
-fn abandoned(dir: &Path) -> bool {
+fn abandoned(dir: &Path, grace: Duration) -> bool {
+    // A directory younger than GRACE may belong to a run between creating its lock file and
+    // locking it, which a sweep must not take from it.
+    let old = std::fs::metadata(dir)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age >= grace);
+    if !old {
+        return false;
+    }
     match File::options().write(true).open(dir.join(LOCK)) {
         // Taking the lock means no live run holds it.
         Ok(file) => matches!(file.try_lock(), Ok(())),
-        // No lock file: a run mid-creation, unless it has been like that for a while.
-        Err(_) => std::fs::metadata(dir)
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| t.elapsed().ok())
-            .is_some_and(|age| age > GRACE),
+        // No lock file, and old: a run that died before it made one.
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
     }
 }
 
@@ -141,7 +151,11 @@ mod tests {
             let other = root.join(".bynk").join("tail").join("keep");
             std::fs::create_dir_all(&other).unwrap();
 
+            let tail = root.join(".bynk").join("tail");
+            // Younger than the grace period, even a free lock is not swept.
             let next = RunDir::create(&root).unwrap();
+            assert!(stale.exists(), "a young directory is left to its run");
+            sweep(&tail, Duration::ZERO);
             assert!(!stale.exists(), "the dead run's directory is swept");
             assert!(live.path().exists(), "a live run's directory is kept");
             assert!(other.exists());
@@ -159,6 +173,22 @@ mod tests {
                 young.exists(),
                 "a run still creating its directory is not swept"
             );
+            sweep(young.parent().unwrap(), Duration::ZERO);
+            assert!(!young.exists(), "once old, one that never got a lock is");
+            let _ = std::fs::remove_dir_all(&root);
+        }
+
+        #[test]
+        fn the_flat_layout_of_earlier_versions_is_swept_but_node_modules_is_kept() {
+            let root = project("legacy");
+            let tail = root.join(".bynk").join("tail");
+            std::fs::create_dir_all(tail.join("workers").join("w")).unwrap();
+            std::fs::create_dir_all(tail.join("node_modules")).unwrap();
+            std::fs::write(tail.join("package.json"), "{}").unwrap();
+            let _run = RunDir::create(&root).unwrap();
+            assert!(!tail.join("workers").exists());
+            assert!(!tail.join("package.json").exists());
+            assert!(tail.join("node_modules").exists());
             let _ = std::fs::remove_dir_all(&root);
         }
 

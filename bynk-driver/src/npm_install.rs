@@ -430,6 +430,9 @@ pub enum Mode {
     NoInstall,
     /// `--dry-run`: report what would be installed, and run nothing.
     DryRun,
+    /// #5084: the build's packages are not needed at all, so none is checked for. Only
+    /// `bynk tail` asks for it: it emits files for their source maps and never bundles them.
+    Skip,
 }
 
 impl Mode {
@@ -576,6 +579,9 @@ fn ensure_installed_in(
     modules_root: &Path,
     mode: Mode,
 ) -> Result<Outcome, InstallError> {
+    if mode == Mode::Skip {
+        return Ok(Outcome::Present);
+    }
     let missing = missing_npm_dependencies_in(build_dir, modules_root);
     if missing.is_empty() {
         return Ok(Outcome::Present);
@@ -590,6 +596,7 @@ fn ensure_installed_in(
             missing,
             dir: build_dir.to_path_buf(),
         }),
+        (Mode::Skip, _) => unreachable!("a skipped build returns before looking for packages"),
         (Mode::Install, Err(e)) => Err(InstallError::Detect(e)),
         (Mode::Install, Ok(detection)) => run_install(install, build_dir, detection),
     }
@@ -1054,6 +1061,15 @@ mod tests {
                 && !text.contains("`npm install"),
             "{text}"
         );
+        assert!(spy.calls.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_skipped_build_neither_checks_nor_installs() {
+        let d = build_dir("skip", &["postal-mime"], &[]);
+        let spy = Spy::default();
+        let got = run_mode(&with_pnpm(), &spy, &d, Mode::Skip).unwrap();
+        assert_eq!(got, Outcome::Present);
         assert!(spy.calls.borrow().is_empty());
     }
 
