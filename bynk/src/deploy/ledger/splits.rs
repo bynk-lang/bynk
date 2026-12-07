@@ -19,7 +19,10 @@ pub(crate) struct SplitRecord {
     pub(crate) stable: String,
     /// The Cloudflare version id serving `percentage` of the traffic.
     pub(crate) candidate: String,
-    /// An integer from 0 to 99; 0 is "uploaded, not yet routed".
+    /// An integer from 0 to 99; 0 is "uploaded, not yet routed". A ledger naming another value
+    /// does not read ([`MAX_PERCENTAGE`]), so what later slices compute from it (`100 -
+    /// percentage`) cannot underflow.
+    #[serde(deserialize_with = "in_range")]
     pub(crate) percentage: u8,
     /// The deployment id that made the split.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -36,6 +39,19 @@ pub(crate) struct SplitRecord {
     /// The candidate's sampling rate in parts per million (#5052); absent when none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) trace_sample: Option<u32>,
+}
+
+/// The largest share a candidate can have while the stable still serves some: 100 is a promote.
+const MAX_PERCENTAGE: u8 = 99;
+
+fn in_range<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u8, D::Error> {
+    let percentage = u8::deserialize(deserializer)?;
+    if percentage > MAX_PERCENTAGE {
+        return Err(serde::de::Error::custom(format!(
+            "a split's `percentage` is {percentage}; it must be 0 to {MAX_PERCENTAGE} (0 is uploaded, not yet routed)"
+        )));
+    }
+    Ok(percentage)
 }
 
 impl DeployLock {
@@ -155,6 +171,33 @@ mod tests {
         }
         assert_eq!(read_lock(&path).unwrap().splits("default")["api"], minimal);
         let _ = std::fs::remove_file(path);
+    }
+
+    /// A percentage outside 0 to 99 is a ledger that does not read, with a message saying why.
+    #[test]
+    fn a_percentage_outside_0_to_99_does_not_read() {
+        for bad in ["100", "150", "256", "-1"] {
+            let text = format!(
+                "version = 1\n\n[environments.default.splits.api]\nstable = \"a\"\ncandidate = \"b\"\npercentage = {bad}\n"
+            );
+            let err = toml::from_str::<DeployLock>(&text).unwrap_err().to_string();
+            assert!(
+                err.contains("percentage") || err.contains("u8"),
+                "{bad}: {err}"
+            );
+        }
+        let err = toml::from_str::<DeployLock>(
+            "version = 1\n\n[environments.default.splits.api]\nstable = \"a\"\ncandidate = \"b\"\npercentage = 100\n",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("must be 0 to 99"), "{err}");
+        assert!(
+            toml::from_str::<DeployLock>(
+                "version = 1\n\n[environments.default.splits.api]\nstable = \"a\"\ncandidate = \"b\"\npercentage = 99\n"
+            )
+            .is_ok()
+        );
     }
 
     /// A ledger written before splits (and one with unknown tables) reads with none open.

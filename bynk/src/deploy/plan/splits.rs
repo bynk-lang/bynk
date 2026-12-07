@@ -59,8 +59,9 @@ pub(super) fn recorded(
 }
 
 impl PlanSplit {
-    /// The short format's line: `shop-orders  stable 9b1c…  candidate 4e7a…  10%  (recorded)`.
-    /// A version id is cut to its first eight characters, and a split not yet routed says so.
+    /// The short format's line: `shop-orders  stable 9b1c0000  candidate 4e7a1111  10%  (recorded)`.
+    /// A version id is cut to its first eight characters (a shorter one is shown whole), and a
+    /// split not yet routed says so (`0% (uploaded, not routed)`).
     pub(super) fn line(&self) -> String {
         let share = if self.percentage == 0 {
             "0% (uploaded, not routed)".to_string()
