@@ -34,11 +34,14 @@
 //!
 //! So the ports are not taken from the ephemeral range at all. [`BAND`] is a
 //! band below it, which no connection and no `bind(":0")` is ever given, and
-//! which the fixed per-test bands in `system/` do not use. A port in it is
-//! tried for being bound, claimed across processes by a file in the temp
-//! directory (nextest runs each test in its own process; the claim ends with its
-//! owner, or after [`CLAIM_FOR`] where that cannot be told), which also refuses a port another
-//! copy of this module in the same process issued. The in-memory set is only this copy's shortcut.
+//! which no test takes a fixed port from. A port in it is claimed across processes
+//! by a file in the temp directory (nextest runs each test in its own process; the
+//! claim ends with its owner, or after [`CLAIM_FOR`] where that cannot be told), which
+//! also refuses a port another copy of this module in the same process issued, and
+//! only then is it tried for being bound. The order matters (#4578): the other way round,
+//! the probe listener briefly occupies a port that another process has been issued and whose
+//! child has not bound it yet, and that bind is refused. The in-memory set is only this copy's
+//! shortcut.
 
 // Each test binary includes this whole module and uses part of it.
 #![allow(dead_code)]
@@ -49,9 +52,10 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
 /// The band the ports come from: below every OS's ephemeral range (Linux's starts
-/// at 32768), and between the fixed bands of the tests that still take one from
-/// their process id (20 000 + 2·pid, 30 000 + 4·pid, and the rest).
-const BAND: std::ops::Range<u16> = 28_000..30_000;
+/// at 32768). No test takes a fixed port or one derived from its process id in it (the pid-derived
+/// bands this comment used to name are gone; #4578 checked), so the registry's claims are the
+/// only thing that decides who holds a port here.
+pub const BAND: std::ops::Range<u16> = 28_000..30_000;
 
 /// How long a claim stays valid where a dead owner cannot be told (off Linux, which has no
 /// `/proc`): a test's whole run, with room to spare. On Linux a claim also ends with its owner.
@@ -129,6 +133,15 @@ fn claim(port: u16) -> bool {
     true
 }
 
+/// Drop this process's claim on `port`, so another process may take it.
+fn release(port: u16) {
+    let mine = std::env::temp_dir()
+        .join("bynk-test-ports")
+        .join(port.to_string())
+        .join(std::process::id().to_string());
+    let _ = std::fs::remove_file(mine);
+}
+
 /// A start for the scan of [`BAND`] that differs between processes and calls.
 fn start() -> usize {
     let nanos = SystemTime::now()
@@ -142,12 +155,17 @@ fn start() -> usize {
 /// claimed by another test process, from [`BAND`]; from the OS (the old way)
 /// only if the whole band is taken.
 pub fn free_ports<const N: usize>() -> [u16; N] {
+    free_ports_from(start())
+}
+
+/// [`free_ports`] with the scan of [`BAND`] starting at `from` (taken modulo the band's width), so
+/// a test can make the scan reach a particular port.
+pub fn free_ports_from<const N: usize>(from: usize) -> [u16; N] {
     // Held until the batch is complete, so a port can't be given out twice.
     let mut held: Vec<TcpListener> = Vec::with_capacity(N);
     let mut ports = [0u16; N];
     let mut issued = issued().lock().unwrap_or_else(|e| e.into_inner());
     let width = BAND.len();
-    let from = start();
     for step in 0..width {
         if held.len() == N {
             break;
@@ -156,14 +174,20 @@ pub fn free_ports<const N: usize>() -> [u16; N] {
         if issued.contains(&port) {
             continue;
         }
+        // The claim comes first: binding a port to see that it is free would briefly occupy one
+        // that another process has been issued and whose child has not bound it yet, and that
+        // child's bind would be refused (#4578).
+        if !claim(port) {
+            continue;
+        }
         let Ok(listener) = TcpListener::bind(("127.0.0.1", port)) else {
+            // Taken by something outside the registry: not ours to hold.
+            release(port);
             continue;
         };
-        if claim(port) {
-            issued.insert(port);
-            ports[held.len()] = port;
-            held.push(listener);
-        }
+        issued.insert(port);
+        ports[held.len()] = port;
+        held.push(listener);
     }
     if held.len() < N {
         eprintln!(
