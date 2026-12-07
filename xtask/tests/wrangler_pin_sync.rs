@@ -7,9 +7,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use xtask::sync::{
-    self, FEATURE_JSON, LOCK, MANIFEST, PIN_PRINTERS, PIN_WORKFLOWS, PINS_RS, SPEC_SCRIPT,
-    TYPESCRIPT_MAJOR_FILE, TYPESCRIPT_MANIFEST, drift, is_exact, pinned_version, with_bumped_patch,
-    with_spec_constant, with_spec_tokens,
+    self, FEATURE_JSON, MANIFEST, PIN_PRINTERS, PIN_WORKFLOWS, PINS_RS, SPEC_SCRIPT, drift,
+    is_exact, pinned_version, with_bumped_patch, with_spec_constant, with_spec_tokens,
 };
 
 fn real_root() -> PathBuf {
@@ -22,23 +21,7 @@ fn workflow(name: &str) -> String {
 
 /// Every file `sync` reads, relative to the repository root.
 fn inputs() -> Vec<String> {
-    let mut files = vec![
-        MANIFEST.to_string(),
-        PINS_RS.to_string(),
-        SPEC_SCRIPT.to_string(),
-        // The feature follows TypeScript's manifest within the tested major, and records its
-        // version and digest in the lock (S4.3).
-        TYPESCRIPT_MANIFEST.to_string(),
-        TYPESCRIPT_MAJOR_FILE.to_string(),
-        LOCK.to_string(),
-    ];
-    files.extend(PIN_PRINTERS.iter().map(|p| p.to_string()));
-    files.extend(PIN_WORKFLOWS.iter().map(|n| workflow(n)));
-    // `sync --check` also checks the other tool pins (S4.2), which read these.
-    files.extend(xtask::tools::input_files(&real_root()));
-    files.sort();
-    files.dedup();
-    files
+    xtask::sync::input_files(&real_root())
 }
 
 /// A scratch copy of the files `sync` reads, so a bump can be tried without touching the tree.
