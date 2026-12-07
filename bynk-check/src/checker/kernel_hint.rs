@@ -21,9 +21,12 @@ pub(super) fn note_expected(ctx: &mut Ctx, method: &str, expected: Option<TyId>)
 
 /// What `pick` reads out of the type the call being typed is expected to produce, or `None` when
 /// there is no usable expected type.
-pub(super) fn ret_hint(ctx: &Ctx, pick: impl FnOnce(&Ty) -> Option<TyId>) -> Option<TyId> {
+///
+/// The expected type is taken, as the `fold` arms take `fold_init_expected`: a hint is read once, by
+/// the arm of the call it was recorded for, and cannot be read again by anything typed after it.
+pub(super) fn ret_hint(ctx: &mut Ctx, pick: impl FnOnce(&Ty) -> Option<TyId>) -> Option<TyId> {
     let tys = ctx.tys;
-    let expected = ctx.kernel_call_expected?;
+    let expected = ctx.kernel_call_expected.take()?;
     if matches!(&*tys.get(expected), Ty::Error | Ty::Never)
         || contains_flexible_var(expected, &ctx.type_vars, tys)
     {
@@ -35,7 +38,7 @@ pub(super) fn ret_hint(ctx: &Ctx, pick: impl FnOnce(&Ty) -> Option<TyId>) -> Opt
 
 /// The expected type itself, when `keep` accepts its shape: for a combinator whose lambda returns the
 /// whole container the result is (`flatMap`, `andThen`).
-pub(super) fn same_shape(ctx: &Ctx, keep: impl FnOnce(&Ty) -> bool) -> Option<TyId> {
+pub(super) fn same_shape(ctx: &mut Ctx, keep: impl FnOnce(&Ty) -> bool) -> Option<TyId> {
     let expected = ctx.kernel_call_expected?;
     ret_hint(ctx, |t| keep(t).then_some(expected))
 }
@@ -121,10 +124,30 @@ impl TypingMark {
         }
     }
 
+    /// Whether an error (not a warning or a hint) was reported since the mark.
+    pub(super) fn has_error_since(&self, ctx: &Ctx) -> bool {
+        ctx.errors[self.errors..].iter().any(|e| {
+            bynk_syntax::error::Severity::for_error(e) == bynk_syntax::error::Severity::Error
+        })
+    }
+
     pub(super) fn rollback(&self, ctx: &mut Ctx) {
         ctx.errors.truncate(self.errors);
         ctx.refs.rollback(self.refs);
         ctx.hints.rollback(self.hints);
         ctx.requirements.rollback(self.requirements);
     }
+}
+
+/// Whether the lambda `arg`, typed against `hint`, was typed as written: its own body has a type
+/// the hint accepts, not one a wrapper was added around. An `Effect` expected for a pure body
+/// lifts it; that lift is not what the combinator asks for (`e.andThen((x) => Ok(x))` is still
+/// refused, with `map` the form to write), so such a retry is not accepted.
+pub(super) fn typed_as_written(arg: &Expr, hint: TyId, ctx: &Ctx) -> bool {
+    let ExprKind::Lambda(l) = &arg.kind else {
+        return true;
+    };
+    ctx.expr_types
+        .get(&l.body.id)
+        .is_none_or(|te| compatible(te.ty, hint, ctx.tys))
 }

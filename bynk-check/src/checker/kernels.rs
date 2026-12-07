@@ -3324,7 +3324,7 @@ pub(super) fn check_kernel_fn_arg_hinted(
     // A retry inside a retry is bounded: the nested lambdas of a program that is wrong
     // anyway would otherwise be typed once more at each level.
     if let Some(ret) = ret_hint
-        && ctx.errors.len() > mark.errors
+        && mark.has_error_since(ctx)
         && ctx.kernel_retry_depth < MAX_KERNEL_RETRY_DEPTH
     {
         mark.rollback(ctx);
@@ -3336,9 +3336,13 @@ pub(super) fn check_kernel_fn_arg_hinted(
         let hinted = type_of(arg, Some(against), ctx);
         ctx.kernel_retry_depth -= 1;
         match hinted {
-            Some(h) if ctx.errors.len() == mark.errors => actual = Some(h),
+            Some(h)
+                if !mark.has_error_since(ctx) && kernel_hint::typed_as_written(arg, ret, ctx) =>
+            {
+                actual = Some(h);
+            }
             _ => {
-                // Not clean: type it once more as before, so the errors, hints, references and
+                // Not accepted: type it once more as before, so the errors, hints, references and
                 // requirements are exactly those of a lambda that was never retried.
                 mark.rollback(ctx);
                 ctx.kernel_retry_depth += 1;
@@ -5188,5 +5192,30 @@ fn f(xs: List[Int]) -> List[Int] {
                 h.label
             );
         }
+    }
+
+    /// #5145: a warning in the lambda neither starts the retry nor spoils it, and is reported once.
+    #[test]
+    fn a_warning_in_a_retried_lambda_does_not_discard_the_hint() {
+        let a = analyse(&[(
+            "demo.bynk",
+            "commons demo\n\nfn f(xs: List[Int]) -> List[Result[Int, String]] {\n  xs.map((x) => {\n    let n = match x {\n      _ as w => w\n    }\n    Ok(n)\n  })\n}\n",
+        )]);
+        assert!(
+            a.error_categories().is_empty(),
+            "{:?}",
+            a.error_categories()
+        );
+        let warned = a
+            .categories()
+            .iter()
+            .filter(|c| **c == "bynk.match.as_on_wildcard")
+            .count();
+        assert_eq!(
+            warned,
+            1,
+            "the warning is reported once: {:?}",
+            a.categories()
+        );
     }
 }
