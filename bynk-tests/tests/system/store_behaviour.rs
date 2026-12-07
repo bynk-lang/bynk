@@ -3184,13 +3184,13 @@ assert((await outcome({ most: 5, other: 50 })) === \"fault\", \"a carried field 
 }
 
 #[test]
-fn a_bare_read_of_an_assigned_field_that_no_longer_fits_reads_as_its_zero() {
+fn a_bare_read_of_an_assigned_field_that_no_longer_fits_faults() {
     let lock = lock_through("repair_neg", &[REPAIR_V1]);
     verify_with_lock(
         "migrate_repair_neg",
         &repair_v2("most"),
         &repair_driver(
-            "assert((await outcome({ most: 50, other: 5 })) === \"1\", \"a stored value that no longer fits reads as the field's zero, never as an invalid value\");\n\
+            "assert((await outcome({ most: 50, other: 5 })) === \"fault\", \"a bare read of a stored value that no longer fits faults at the read\");\n\
 assert((await outcome({ most: 7, other: 5 })) === \"7\", \"an in-range value still loads\");",
         ),
         Some(&lock),
@@ -3250,8 +3250,13 @@ console.warn = () => {};
 
 const kept = new Basket(fake({ lines: [["a", 5], ["b", 7]] }) as never);
 assert((await kept.count({})) === 2, "a bare read of an assigned Cell map is decoded, not the entries array");
-const unfit = new Basket(fake({ lines: [["a", 5], ["b", 50]] }) as never);
-assert((await unfit.count({})) === 0, "a stored map that no longer fits reads as the field's zero");
+let faulted = false;
+try {
+  await new Basket(fake({ lines: [["a", 5], ["b", 50]] }) as never).count({});
+} catch (e) {
+  faulted = (e as { rehydrationViolation?: unknown }).rehydrationViolation !== undefined;
+}
+assert(faulted, "a bare read of a stored map that no longer fits faults at the read");
 console.log("ALL OK");
 "#;
 

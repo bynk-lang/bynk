@@ -253,8 +253,8 @@ agent Cart {
   stored value through `old` and assign a corrected value to the same field, for
   example `most := match Quantity.of(old.most) { Ok(q) => q, Err(_) => 10 }`. A field
   the step doesn't assign is still validated on load. A bare read of a field you
-  assign gives its stored value when that fits the current type and the field's zero
-  when it doesn't.
+  assign faults with `RehydrationViolation` if the stored value doesn't fit the
+  current type, so use `old.f` to repair it.
 - **Every change must be accounted for.** A removed field must be read (`old.f`) or
   dropped with `drop f`. A retyped field must be assigned. A `Set`, `Log` or `Cache`
   field can't be read or assigned in a step, so a change to one is covered by

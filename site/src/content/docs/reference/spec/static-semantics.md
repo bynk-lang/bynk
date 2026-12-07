@@ -1301,9 +1301,9 @@ between its `store` fields and its handlers.
   field whose refinement narrowed by assigning that field a corrected value. Only the
   step's output is validated against the current type on load. A carried field the step
   neither assigns nor drops is validated before the body runs. A bare read of a field the
-  step assigns yields its carried value when that value satisfies the current type, and
-  otherwise the field's zero. It never yields an invalid value, so read the stored value
-  through `old` and validate it with `T.of(old.f)` to repair it.
+  step assigns yields its carried value, decoded. When the stored value does not satisfy
+  the current type, that read faults with `RehydrationViolation` naming the field; a step
+  that never reads the field bare (it uses `T.of(old.f)`) is unaffected.
 - **Coverage.** Against the current shape, a step MUST read (`old.f`) or `drop`
   every field version `N` recorded that no longer exists. It MUST assign every field
   whose structure or storage kind changed; a `Set`, `Log` or `Cache` field may
