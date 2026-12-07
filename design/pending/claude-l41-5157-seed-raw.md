@@ -1,7 +1,7 @@
 ---
 level: minor
 changelog: A test case seeds an agent instance's stored record with `seed Cart("a") raw "{…}"`, so a case can start from a record an earlier build wrote and prove a `migrate` step or the version-marker checks
-probes: diagnostic_coverage
+probes: diagnostic_coverage, emit_diagnostics, explained_codes
 ---
 
 ## ADR: test-seeding-agent-state
