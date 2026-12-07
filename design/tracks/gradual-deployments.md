@@ -976,8 +976,30 @@ four version pairs meet over RPC and `fetch` (P9); the facts variable round-trip
    (`MAX_FACTS_BYTES` is 4000, and slice 2b adds `agent_shapes`, so the record grows).
 6. **Whether a candidate inherits its secrets**, which decides whether D9's deferred alternative can
    ever work.
-7. **The Bynk-specific agent surface.** Slice 2b's hash is new; which constructs belong in it is
-   settled in that slice's proposal against the emitter, not here.
+7. **The Bynk-specific agent surface. Settled by slice 2b (#5129).** The hash is one FNV-1a
+   (`contract_hash`) per agent class, in `bynk-check/src/agent_surface.rs`, written to
+   `bynk-contracts.json` as `agent_shapes` (`<context>.<Agent>` → hash) and copied into
+   `Facts::agent_shapes`. The test is what decides whether one build can safely read or write
+   state the other wrote, or call the methods the other serves, because an object can move between
+   versions (when `p` is lowered, or on revert).
+
+   **In:** the class name; the key type; the `store` fields as the schema lock records them (kind,
+   structural type, refinements, per-path nodes with defaulted flags, `replaces` names), with each
+   field's storage annotations (`@indexed`, `@ttl`, `@retain`, `@bounded`: `STORAGE_LAYOUT` is one
+   global number and does not cover them, and an index a build stops maintaining goes stale on a
+   revert); every invariant and transition (they decide which states a build accepts, as
+   refinements do); every `migrate from N`, its `old` record type **and its body**, rendered from
+   the AST so comments and layout are not in it; every `on call` handler's name, parameter names
+   and wire shapes, and return shape (the same walk contract hashes use).
+
+   **Out:** handler bodies; `given` lists; `store` initialisers; agent-level and handler-level
+   annotations (`@busyAfter`, `@cache`); the key's name; doc comments and trivia; handler order;
+   the schema `version`/`floor` (already `Facts::agents`, checked by `bynk.split.agent_schema`).
+
+   **Size (item 5).** About 43 bytes an agent: 8 agents in one Worker with typical `provides`,
+   `expects`, ids and build grew the record from 533 to 879 bytes (+346) against the 4000 cap. A
+   Worker with agents but no `on call` service now gets a `bynk-contracts.json`, which it did not
+   before.
 
 ### The rulings, one line each
 
