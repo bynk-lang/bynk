@@ -1,11 +1,6 @@
----
-level: minor
-changelog: The declaration keywords (`actor`, `adapter`, `agent`, `binding`, `capability`, `commons`, `consumes`, `context`, `cron`, `exports`, `http`, `invariant`, `property`, `provides`, `queue`, `service`, `transition`, `transparent`, `uses`) are reserved only where they open a unit or an item, and are ordinary names everywhere else, including field shorthand (`Route { service }`)
----
+# 1225 — A keyword that only opens a unit or an item is reserved only there
 
-## ADR: declaration-keywords-are-contextual
-title: A keyword that only opens a unit or an item is reserved only there
-summary: The declaration keywords join the reserved-contextual tier; words that can open or continue an expression or a statement stay hard
+- **Status:** Accepted (v0.909)
 
 **Context.** Bynk had 61 hard keywords. Many of them name the very concepts a
 Bynk program is about: `actor`, `agent`, `service`, `context`, `capability`,

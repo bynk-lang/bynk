@@ -72,8 +72,8 @@ directly.
 
 ```toml
 [dependencies]
-bynk-check = "0.908"
-bynk-syntax = "0.908"
+bynk-check = "0.909"
+bynk-syntax = "0.909"
 ```
 
 ```rust

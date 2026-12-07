@@ -1951,3 +1951,5 @@ l12-5085-tidy-after-5033 7e744ce56a4eff36 0.908.19
 deploy-records-build-identity 8b8879e7e79a2007 0.908.20
 claude-l3-wasm-typemodel 9cab96633607bcbd 0.908.21
 tail-mapping-matches-deploy 8218f0d9414dea02 0.908.22
+declaration-keywords-are-contextual c01c26a64a57c72b 0.909.0 adr:1225
+claude-l3-reserved-contextual-locals 6f2dfdfae57432c4 0.909.1
