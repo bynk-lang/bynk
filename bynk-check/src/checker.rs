@@ -4044,7 +4044,7 @@ pub struct CapabilityCtx {
     /// line); the fix is then offered only when entries already exist.
     pub given_anchor: Option<Span>,
     /// #3147: the participants' D1 capabilities a case may `D1.peek`. `Some`
-    /// only while checking an `integration` or `system` case.
+    /// only while checking a `system` case (a suite the harness stands up).
     pub peek_env: Option<Arc<peek::PeekEnv>>,
     /// #3147: the value of the `let` being checked, the one place a
     /// `D1.peek` may stand.

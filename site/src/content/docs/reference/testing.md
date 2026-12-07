@@ -2111,8 +2111,11 @@ case "placing an order stores it" {
 ```
 
 - **It names a participant and its D1 capability**, as
-  `D1.peek(<participant>.<Capability>)`. It is valid only in an `integration` or
-  `system` case (`bynk.test.peek_outside_case`), on a capability derived from
+  `D1.peek(<participant>.<Capability>)`. It is valid only in a `system` case
+  (`bynk.test.peek_outside_case` in a `unit` or `integration` case, a `property`
+  or a function body, none of which has a participant database: a single-context
+  `integration` case is checked in its own unit's scope, and reads the capability
+  it names), on a capability derived from
   `D1` (`bynk.test.peek_not_a_database`) that the participant declares
   (`bynk.test.peek_unknown_capability`).
 - **It is bound by `let`**: `let db = D1.peek(…)`, then `db.all(…)`. A `D1.peek`
@@ -2155,8 +2158,9 @@ case "an existing order blocks a second one" {
 ```
 
 - **It names a participant and its D1 capability**, as
-  `D1.seed(<participant>.<Capability>)`, in the same cases `D1.peek` resolves in
-  (`bynk.test.seed_outside_case` elsewhere), on a capability derived from `D1`
+  `D1.seed(<participant>.<Capability>)`, in a `system` case, where `D1.peek`
+  resolves (`bynk.test.seed_outside_case` elsewhere: a `unit` or `integration`
+  case seeds through a helper `fn` that names the capability), on a capability derived from `D1`
   (`bynk.test.seed_not_a_database`) that the participant declares
   (`bynk.test.seed_unknown_capability`). It is bound by `let`
   (`bynk.test.seed_not_bound`).

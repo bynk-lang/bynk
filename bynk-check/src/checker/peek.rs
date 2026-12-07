@@ -141,7 +141,9 @@ const READ_OPS: &[&str] = &["all", "first", "select", "firstAs"];
 const WRITE_OPS: &[&str] = &["run", "batch"];
 
 /// The capabilities a case can peek: each participant's own, by participant
-/// name. Present only while checking an `integration` or `system` case.
+/// name. Present only while checking a case of a suite the harness stands up: a
+/// `system` suite (#3563: an `integration` or `unit` case is checked in its own unit's
+/// scope, where there is none).
 #[derive(Debug, Clone, Default)]
 pub struct PeekEnv {
     pub participants: BTreeMap<String, BTreeMap<String, PeekCap>>,
@@ -332,16 +334,16 @@ fn check_create(
     let Some(env) = ctx.caps.peek_env.clone() else {
         let note = match kind {
             Kind::Peek => {
-                "it reads a participant's test database, which only those tiers stand up; a `unit` case reads the capability it stubs, and the deployed app has no such handle"
+                "it reads a participant's test database, which only a `system` suite stands up; a `unit` or `integration` case reads the capability it stubs or names, and the deployed app has no such handle"
             }
             Kind::Seed => {
-                "it seeds a participant's test database, which only those tiers stand up; a `unit` case seeds through a helper `fn` that names the capability, and the deployed app has no such handle"
+                "it seeds a participant's test database, which only a `system` suite stands up; a `unit` or `integration` case seeds through a helper `fn` that names the capability, and the deployed app has no such handle"
             }
         };
         refuse(
             kind.outside_case(),
             span,
-            format!("`D1.{name}` is only valid inside an `integration` or `system` case"),
+            format!("`D1.{name}` is only valid inside a `system` case"),
             note,
             ctx,
         );

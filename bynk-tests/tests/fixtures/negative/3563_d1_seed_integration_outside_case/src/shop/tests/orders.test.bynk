@@ -1,0 +1,13 @@
+// #3563: a single-context `integration` suite is checked in its own unit's scope, not in a harness
+// with participants, so neither handle resolves there: a helper `fn` that names the capability seeds.
+suite shop.orders as integration
+
+case "an integration case has no participant database to seed" {
+  let db = D1.seed(shop.orders.Orders)
+  expect true
+}
+
+case "nor one to read" {
+  let db = D1.peek(shop.orders.Orders)
+  expect true
+}

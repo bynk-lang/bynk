@@ -6320,11 +6320,12 @@ npm install --save-dev wrangler@latest",
     },
     Explain {
         code: "bynk.test.peek_outside_case",
-        blurb: "`D1.peek(<participant>.<Capability>)` gives an `integration` or \
-                `system` case a read-only handle on a participant's test \
-                database. Only those tiers stand one up, so the handle is \
-                refused in a `unit` case, a `property`, and in the app's own \
-                code. A `unit` case reads the capability it stubs.",
+        blurb: "`D1.peek(<participant>.<Capability>)` gives a `system` case a \
+                read-only handle on a participant's test database. Only a \
+                `system` suite stands one up, so the handle is refused in a \
+                `unit` or `integration` case, a `property`, and in the app's own \
+                code. A `unit` or `integration` case reads the capability it \
+                stubs or names.",
         example: "// tests/orders.test.bynk\n\
                   suite shop.orders {\n\
                   \x20\x20case \"peeks\" {\n\
@@ -6406,11 +6407,12 @@ npm install --save-dev wrangler@latest",
     },
     Explain {
         code: "bynk.test.seed_outside_case",
-        blurb: "`D1.seed(<participant>.<Capability>)` gives an `integration` or \
-                `system` case a write handle on a participant's test database, to \
-                start the case from known rows. Only those tiers stand one up, so \
-                the handle is refused in a `unit` case, a `property`, and in the \
-                app's own code. A `unit` case seeds through a helper `fn` that \
+        blurb: "A seed starts a case from known rows in a participant's test \
+                storage: `D1.seed(<participant>.<Capability>)` gives a `system` \
+                case a write handle on a participant's test D1 database. Only a \
+                `system` suite stands one up, so a seed is refused in a `unit` \
+                or `integration` case, a `property`, and in the app's own code. \
+                A `unit` or `integration` case seeds through a helper `fn` that \
                 names the capability.",
         example: "// tests/orders.test.bynk\n\
                   suite shop.orders {\n\
@@ -12473,7 +12475,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     dg(
         "bynk.test.peek_outside_case",
-        "`D1.peek` is used outside an `integration` or `system` case; only those tiers stand up a participant's test database.",
+        "`D1.peek` is used outside a `system` case; only a `system` suite stands up a participant's test database.",
         &["case"],
     ),
     dg(
@@ -12590,7 +12592,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     dg(
         "bynk.test.seed_outside_case",
-        "`D1.seed` is used outside an `integration` or `system` case; only those tiers stand up a participant's test database.",
+        "A seed (`D1.seed`) is used outside a `system` case; only a `system` suite stands up a participant's test storage.",
         &["case"],
     ),
     dg(

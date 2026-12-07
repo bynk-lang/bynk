@@ -4474,8 +4474,8 @@ fn check_http_result_call(
     true
 }
 
-/// #3147: `D1.peek(…)` reads a participant's test database, from an
-/// `integration` or `system` case (and, #3563, `D1.seed(…)` writes it). A function body is none: report it, and say
+/// #3147: `D1.peek(…)` reads a participant's test database, from a
+/// `system` case (and, #3563, `D1.seed(…)` writes it). A function body is none: report it, and say
 /// whether `receiver.method` was it.
 fn refuse_peek_in_fn(receiver: &Expr, method: &Ident, cx: &mut RefCheckCtx) -> bool {
     let ExprKind::Ident(id) = &receiver.kind else {
@@ -4499,12 +4499,12 @@ fn refuse_peek_in_fn(receiver: &Expr, method: &Ident, cx: &mut RefCheckCtx) -> b
             code,
             receiver.span.merge(method.span),
             format!(
-                "`D1.{}` is only valid inside an `integration` or `system` case",
+                "`D1.{}` is only valid inside a `system` case",
                 method.name
             ),
         )
         .with_note(format!(
-            "it {verb} a participant's test database, which only those tiers stand up; the deployed app has no such handle"
+            "it {verb} a participant's test database, which only a `system` suite stands up; the deployed app has no such handle"
         )),
     );
     true
