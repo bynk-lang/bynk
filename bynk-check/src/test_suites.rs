@@ -2214,20 +2214,22 @@ fn check_test_bodies(
                     if errs.is_empty() {
                         return;
                     }
-                    let unresolved = stub_name_errors(errs);
+                    let unresolved = stub_name_errors(&errs);
                     if !unresolved.is_empty() {
                         errors.extend(unresolved);
                     } else {
-                        errors.push(CompileError::new(
-                            "bynk.stub.rhs_type",
-                            e.span,
-                            format!(
-                                "the value provided for `{}.{}` does not match the operation's declared return type `{}`",
-                                rp.cap,
-                                op.name.name,
-                                ts_type_ref_display(&op.return_type),
-                            ),
-                        ));
+                        // #5062: the throwaway check found the real cause (a missing record
+                        // field, a mistyped one); say so rather than only the mismatch.
+                        let mut message = format!(
+                            "the value provided for `{}.{}` does not match the operation's declared return type `{}`",
+                            rp.cap,
+                            op.name.name,
+                            ts_type_ref_display(&op.return_type),
+                        );
+                        if let Some(cause) = errs.first() {
+                            message.push_str(&format!(": {}", cause.message));
+                        }
+                        errors.push(CompileError::new("bynk.stub.rhs_type", e.span, message));
                     }
                 };
                 match &clause.rhs {
@@ -2713,8 +2715,8 @@ fn stub_value_given_calls(e: &Expr, resolved: &ResolvedCommons, errors: &mut Vec
 /// #2907: a name a `stub` value cannot resolve is that, not a mismatch with
 /// the operation's return type. #3344: nor is a variant name several sums
 /// declare that the operation's type does not settle.
-fn stub_name_errors(errs: Vec<CompileError>) -> Vec<CompileError> {
-    errs.into_iter()
+fn stub_name_errors(errs: &[CompileError]) -> Vec<CompileError> {
+    errs.iter()
         .filter(|e| {
             matches!(
                 e.category,
@@ -2724,6 +2726,7 @@ fn stub_name_errors(errs: Vec<CompileError>) -> Vec<CompileError> {
                     | "bynk.given.missing_for_call"
             )
         })
+        .cloned()
         .collect()
 }
 

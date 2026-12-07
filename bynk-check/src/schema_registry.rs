@@ -509,6 +509,12 @@ fn describe_non_additive_event(
     lost_default: &[String],
 ) -> String {
     let mut parts = Vec::new();
+    let (retyped, nested_added) = split_added_without_default(retyped);
+    let added_without_default: Vec<String> = added_without_default
+        .iter()
+        .cloned()
+        .chain(nested_added)
+        .collect();
     if !removed.is_empty() {
         parts.push(format!("field(s) removed: {}", removed.join(", ")));
     }
@@ -2117,6 +2123,31 @@ fn non_additive_state_data(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// #5062: splits the `retyped` entries into those that really are a retype or a removal and
+/// those whose only problems are a nested field added without a default (`items (items#1.size
+/// added without a default)`), which read as `items (items#1.size)` under the label for an added
+/// field rather than being called retyped.
+fn split_added_without_default(entries: &[String]) -> (Vec<String>, Vec<String>) {
+    const ADDED: &str = " added without a default";
+    let mut retyped = Vec::new();
+    let mut added = Vec::new();
+    for entry in entries {
+        let only_added = entry.split_once(" (").and_then(|(name, rest)| {
+            let problems = rest.strip_suffix(')')?;
+            let paths: Option<Vec<&str>> = problems
+                .split(", ")
+                .map(|p| p.strip_suffix(ADDED))
+                .collect();
+            Some(format!("{name} ({})", paths?.join(", ")))
+        });
+        match only_added {
+            Some(a) => added.push(a),
+            None => retyped.push(entry.clone()),
+        }
+    }
+    (retyped, added)
+}
+
 fn non_additive_state_error(
     agent: &AgentDecl,
     key: &str,
@@ -2128,11 +2159,18 @@ fn non_additive_state_error(
     hint: &RenameHint<'_>,
 ) -> CompileError {
     let mut parts = Vec::new();
+    let (retyped, nested_added) = split_added_without_default(retyped);
     if !removed.is_empty() {
         parts.push(format!("field(s) removed: {}", removed.join(", ")));
     }
     if !retyped.is_empty() {
         parts.push(format!("field(s) retyped: {}", retyped.join(", ")));
+    }
+    if !nested_added.is_empty() {
+        parts.push(format!(
+            "field(s) added without a default: {}",
+            nested_added.join(", ")
+        ));
     }
     if !rekinded.is_empty() {
         parts.push(format!(

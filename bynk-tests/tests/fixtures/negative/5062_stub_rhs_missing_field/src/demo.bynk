@@ -1,0 +1,20 @@
+context demo
+
+type Reply = { status: Int, body: String, headers: String }
+
+capability Mailer {
+  fn send() -> Effect[Reply]
+}
+
+provides Mailer = FixedMailer {
+  fn send() -> Effect[Reply] {
+    Effect.pure(Reply { status: 200, body: "", headers: "" })
+  }
+}
+
+service probe {
+  on call() -> Effect[Int] by Caller given Mailer {
+    let r <- Mailer.send()
+    r.status
+  }
+}
