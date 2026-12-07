@@ -411,6 +411,20 @@ jobs:
               # the textmate_keywords test reads the site's copy of the
               # TextMate grammar (under site/, which `rust` does not cover).
               - 'site/src/grammars/bynk.tmLanguage.json'
+              # #5150: the inputs of `cargo xtask sync`, which the `feature_sync`
+              # tests and the sync drift check read. A bump of a pinned tool edits
+              # only a manifest (#5110: Wrangler's `package.json`), so without these
+              # the Rust test job skipped and `main` went red. xtask's
+              # `sync_ci_filter` test checks this filter against `xtask::sync`'s
+              # constants and `xtask::tools::input_files`: a new input fails there
+              # until it is listed here.
+              - 'bynk-tests/tests/wrangler/package.json'
+              - 'bynk-emit/runtime/package.json'
+              - 'features/bynk.lock'
+              - 'features/src/bynk/install.sh'
+              - 'features/src/bynk/devcontainer-feature.json'
+              - 'bynk/tests/golden/dev-preflight.txt'
+              - 'bynk/tests/golden/doctor.short'
             grammar:
               - *global
               - 'tree-sitter-bynk/**'
