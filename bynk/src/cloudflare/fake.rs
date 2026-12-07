@@ -11,6 +11,7 @@ use std::path::Path;
 use super::api::{CloudflareApi, Op, PushCall, PushRun, VectorizeOp};
 use super::error::{CloudflareError, Exit, Failure, WranglerError};
 use super::rest::vectorize::IndexConfig;
+use crate::deploy::Deployment;
 
 /// What the fake answers a call with: what the operation returns on success (an id, the printed
 /// JSON, or for `kv_list` the ids separated by whitespace; ignored by the methods that return
@@ -305,6 +306,38 @@ impl CloudflareApi for Recording {
         self.call(Op::Rollback { script, version }).map(drop)
     }
 
+    /// The reply is the output file `versions upload` wrote (NDJSON), read as the adapter reads
+    /// it: a reply with no readable `version-upload` line is an error.
+    fn versions_upload(
+        &self,
+        _worker_dir: &Path,
+        args: &[String],
+        environment: &str,
+    ) -> Result<String, CloudflareError> {
+        let reply = self.rest(Op::VersionsUpload { args, environment })?;
+        super::versions::upload_version_id(&reply)
+    }
+
+    fn versions_deploy(
+        &self,
+        script: &str,
+        versions: &[(&str, u32)],
+        message: &str,
+    ) -> Result<(), WranglerError> {
+        self.call(Op::VersionsDeploy {
+            script,
+            versions,
+            message,
+        })
+        .map(drop)
+    }
+
+    /// The reply is the JSON `deployments status --json` printed, read as the adapter reads it.
+    fn deployments_status(&self, script: &str) -> Result<Deployment, CloudflareError> {
+        let reply = self.rest(Op::DeploymentsStatus { script })?;
+        super::versions::deployment_status(&reply)
+    }
+
     fn secret_list(&self, _worker_dir: &Path, environment: &str) -> Result<String, WranglerError> {
         self.call(Op::SecretList { environment })
     }
@@ -361,4 +394,59 @@ fn result(reply: &str) -> serde_json::Value {
 /// A fake reply that holds no `what`, as the account renders an unreadable answer.
 fn unreadable(what: &str) -> CloudflareError {
     CloudflareError::Other(format!("Cloudflare's answer has no {what}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const UPLOADED: &str =
+        "{\"type\":\"wrangler-session\"}\n{\"type\":\"version-upload\",\"version_id\":\"4e7a\"}\n";
+    const SPLIT: &str = r#"{"id":"d3f","created_on":"t","annotations":{"workers/triggered_by":"deployment"},"versions":[{"version_id":"9b1c","percentage":90},{"version_id":"4e7a","percentage":10}]}"#;
+
+    #[test]
+    fn the_version_calls_log_their_wrangler_arguments_and_read_their_answers() {
+        let api = Recording::new(|op: &Op<'_>| -> Result<String, WranglerError> {
+            Ok(match op {
+                Op::VersionsUpload { .. } => UPLOADED.to_string(),
+                Op::DeploymentsStatus { .. } => SPLIT.to_string(),
+                _ => String::new(),
+            })
+        });
+        let args = ["--tag".to_string(), "bynk-b1".to_string()];
+        let dir = Path::new(".");
+        assert_eq!(api.versions_upload(dir, &args, "staging").unwrap(), "4e7a");
+        api.versions_deploy("shop", &[("9b1c", 90), ("4e7a", 10)], "bynk split")
+            .unwrap();
+        let live = api.deployments_status("shop").unwrap();
+        assert_eq!(live.versions.len(), 2);
+        assert_eq!(live.trigger.as_deref(), Some("deployment"));
+        assert_eq!(
+            api.calls(),
+            [
+                "versions upload --tag bynk-b1 --env staging",
+                "versions deploy 9b1c@90% 4e7a@10% --name shop --message bynk split -y",
+                "deployments status --name shop --json",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_malformed_answer_is_an_error_never_no_split() {
+        let api = Recording::new(|_: &Op<'_>| -> Result<String, WranglerError> { Ok("{}".into()) });
+        assert!(api.versions_upload(Path::new("."), &[], "default").is_err());
+        assert!(api.deployments_status("shop").is_err());
+        let empty =
+            Recording::new(|_: &Op<'_>| -> Result<String, WranglerError> { Ok(String::new()) });
+        assert!(empty.deployments_status("shop").is_err());
+    }
+
+    #[test]
+    fn a_failed_exit_is_wranglers_error() {
+        let api = Recording::new(|op: &Op<'_>| Err(failed(op, "", "must total exactly 100%")));
+        let e = api.versions_deploy("shop", &[("a", 90)], "m").unwrap_err();
+        assert!(e.said().contains("must total exactly 100%"));
+        assert!(api.versions_upload(Path::new("."), &[], "default").is_err());
+        assert!(api.deployments_status("shop").is_err());
+    }
 }

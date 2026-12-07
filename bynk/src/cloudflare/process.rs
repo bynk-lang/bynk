@@ -14,7 +14,8 @@ use std::thread::JoinHandle;
 use crate::probe::Provenance;
 
 use super::api::{Op, PushCall, PushRun};
-use super::error::{Exit, Failure, WranglerError};
+use super::error::{CloudflareError, Exit, Failure, WranglerError};
+use crate::deploy::Deployment;
 
 /// The process adapter: wrangler as `provenance` resolves it, run from `project_root`.
 pub(crate) struct Wrangler<'a> {
@@ -232,6 +233,44 @@ pub(crate) fn tee_stderr(child: &mut Child) -> Option<JoinHandle<String>> {
     }))
 }
 
+/// The file `WRANGLER_OUTPUT_FILE_PATH` names for one call: created empty and exclusively (so
+/// nothing else's file is ever written through), removed when dropped.
+struct OutputFile(std::path::PathBuf);
+
+impl OutputFile {
+    fn create() -> std::io::Result<Self> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos());
+        let path = std::env::temp_dir().join(format!(
+            "bynk-wrangler-output-{}-{nanos}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+        Ok(OutputFile(path))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+
+    fn read(&self) -> std::io::Result<String> {
+        std::fs::read_to_string(&self.0)
+    }
+}
+
+impl Drop for OutputFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 /// Each operation that still runs as a wrangler process; [`super::Account`] routes the trait's
 /// methods here.
 impl Wrangler<'_> {
@@ -318,6 +357,61 @@ impl Wrangler<'_> {
     pub(crate) fn rollback(&self, script: &str, version: &str) -> Result<(), WranglerError> {
         self.run_from_root(Op::Rollback { script, version })
             .map(drop)
+    }
+
+    /// `versions upload`, with `WRANGLER_OUTPUT_FILE_PATH` pointing at a file only this call
+    /// uses: the version it made is read from there, and the file is removed either way. Stdin is
+    /// closed so wrangler never waits on a prompt.
+    #[allow(dead_code)] // no caller until slice 4
+    pub(crate) fn versions_upload(
+        &self,
+        worker_dir: &Path,
+        args: &[String],
+        environment: &str,
+    ) -> Result<String, CloudflareError> {
+        let op = Op::VersionsUpload { args, environment };
+        let output = OutputFile::create().map_err(|e| WranglerError::new(&op, Failure::Io(e)))?;
+        let mut command = self.command(&op, worker_dir)?;
+        command
+            .env("WRANGLER_OUTPUT_FILE_PATH", output.path())
+            .stdin(Stdio::null());
+        let ran = command
+            .output()
+            .map_err(|e| WranglerError::new(&op, Failure::Start(e)))?;
+        if !ran.status.success() {
+            return Err(WranglerError::exit(
+                &op,
+                Exit::of(&ran.status),
+                &String::from_utf8_lossy(&ran.stdout),
+                &String::from_utf8_lossy(&ran.stderr),
+            )
+            .into());
+        }
+        let written = output
+            .read()
+            .map_err(|e| WranglerError::new(&op, Failure::Io(e)))?;
+        super::versions::upload_version_id(&written)
+    }
+
+    #[allow(dead_code)] // no caller until slice 4
+    pub(crate) fn versions_deploy(
+        &self,
+        script: &str,
+        versions: &[(&str, u32)],
+        message: &str,
+    ) -> Result<(), WranglerError> {
+        self.run_from_root(Op::VersionsDeploy {
+            script,
+            versions,
+            message,
+        })
+        .map(drop)
+    }
+
+    #[allow(dead_code)] // no caller until slice 4
+    pub(crate) fn deployments_status(&self, script: &str) -> Result<Deployment, CloudflareError> {
+        let printed = self.run_from_root(Op::DeploymentsStatus { script })?;
+        super::versions::deployment_status(&printed)
     }
 
     pub(crate) fn secret_list(
@@ -543,5 +637,70 @@ mod tests {
             api.worker_deployments("q").unwrap_err().to_string(),
             "wrangler not found"
         );
+    }
+
+    /// `versions upload` hands wrangler an output file, reads the version from it, and runs from
+    /// the Worker's directory; the other two run from the root. Unix: it runs `sh`.
+    #[cfg(unix)]
+    #[test]
+    fn versions_calls_run_where_they_should_and_read_their_answers() {
+        let root = scratch("versions");
+        let worker = root.join("workers/api");
+        std::fs::create_dir_all(&worker).unwrap();
+        let log = root.join("calls.log");
+        let script = format!(
+            r#"echo "$PWD $*" >> '{log}'
+case "$1 $2" in
+  "versions upload") printf '%s\n' '{{"type":"wrangler-session"}}' '{{"type":"version-upload","version_id":"4e7a"}}' >> "$WRANGLER_OUTPUT_FILE_PATH" ;;
+  "deployments status") echo '{{"id":"d","created_on":"t","versions":[{{"version_id":"4e7a","percentage":100}}]}}' ;;
+esac"#,
+            log = log.display()
+        );
+        let api = Wrangler::scripted(&script, &root);
+        let args = ["--tag".to_string(), "bynk-b1".to_string()];
+        assert_eq!(
+            api.versions_upload(&worker, &args, "default").unwrap(),
+            "4e7a"
+        );
+        api.versions_deploy("api", &[("9b1c", 90), ("4e7a", 10)], "bynk split")
+            .unwrap();
+        let live = api.deployments_status("api").unwrap();
+        assert_eq!(live.versions, vec![("4e7a".to_string(), 100)]);
+        let root_at = std::fs::canonicalize(&root).unwrap();
+        let worker_at = std::fs::canonicalize(&worker).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap(),
+            format!(
+                "{} versions upload --tag bynk-b1\n{} versions deploy 9b1c@90% 4e7a@10% --name api --message bynk split -y\n{} deployments status --name api --json\n",
+                worker_at.display(),
+                root_at.display(),
+                root_at.display()
+            )
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A clean exit is not enough: an output file with no readable version, or a status that is
+    /// not a deployment, is an error. A failed exit (bad percentage: exit 1) is wrangler's error.
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_answer_or_a_failed_exit_is_an_error() {
+        let root = scratch("versions-bad");
+        let silent = Wrangler::scripted("exit 0", &root);
+        assert!(silent.versions_upload(&root, &[], "default").is_err());
+        let junk = Wrangler::scripted(
+            "echo 'garbage' >> \"$WRANGLER_OUTPUT_FILE_PATH\"; echo '{}'",
+            &root,
+        );
+        assert!(junk.versions_upload(&root, &[], "default").is_err());
+        assert!(junk.deployments_status("api").is_err());
+        let failing = Wrangler::scripted("echo 'add up to 90%' >&2; exit 1", &root);
+        let e = failing
+            .versions_deploy("api", &[("a", 90)], "m")
+            .unwrap_err();
+        assert!(e.said().contains("add up to 90%"));
+        let e = failing.versions_upload(&root, &[], "default").unwrap_err();
+        assert!(e.to_string().contains("add up to 90%"), "{e}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

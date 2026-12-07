@@ -63,6 +63,9 @@ pub(crate) enum OpKind {
     SecretPut,
     NamedSecret,
     Rollback,
+    VersionsUpload,
+    VersionsDeploy,
+    DeploymentsStatus,
     D1MigrationsApplyLocal,
     SecretsStoreListLocal,
 }

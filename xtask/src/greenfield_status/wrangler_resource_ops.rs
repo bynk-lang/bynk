@@ -18,12 +18,14 @@ use std::path::Path;
 use super::Probe;
 
 /// The operations that stay on wrangler, by their `OpKind` names: the push, `triggers deploy`,
-/// `rollback`, D1 migrations (remote and `bynk dev`'s local ones), `whoami` and `bynk dev`'s
+/// `rollback`, the gradual-deployment versions calls (`versions upload`, `versions deploy`,
+/// `deployments status`; D2 of the gradual-deployments track keeps them on wrangler), D1 migrations (remote and `bynk dev`'s local ones), `whoami` and `bynk dev`'s
 /// local Secrets Store listing (Q4: wrangler builds and runs code), and the Worker-scoped
 /// deployments listing and secrets (Decision B).
-pub(crate) const KEPT_ON_WRANGLER: [&str; 11] = [
+pub(crate) const KEPT_ON_WRANGLER: [&str; 14] = [
     "D1MigrationsApply",
     "D1MigrationsApplyLocal",
+    "DeploymentsStatus",
     "NamedSecret",
     "Push",
     "Rollback",
@@ -31,6 +33,8 @@ pub(crate) const KEPT_ON_WRANGLER: [&str; 11] = [
     "SecretPut",
     "SecretsStoreListLocal",
     "TriggersDeploy",
+    "VersionsDeploy",
+    "VersionsUpload",
     "Whoami",
     "WorkerDeployments",
 ];

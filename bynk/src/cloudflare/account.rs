@@ -17,6 +17,7 @@ use super::paging::{MissingTotal, Numbered, Page};
 use super::process::Wrangler;
 use super::rest::vectorize::IndexConfig;
 use super::rest::{self, Purpose, Request, Rest};
+use crate::deploy::Deployment;
 
 /// The account, over both transports.
 pub(crate) struct Account<'a> {
@@ -526,6 +527,28 @@ impl CloudflareApi for Account<'_> {
 
     fn rollback(&self, script: &str, version: &str) -> Result<(), WranglerError> {
         self.wrangler.rollback(script, version)
+    }
+
+    fn versions_upload(
+        &self,
+        worker_dir: &Path,
+        args: &[String],
+        environment: &str,
+    ) -> Result<String, CloudflareError> {
+        self.wrangler.versions_upload(worker_dir, args, environment)
+    }
+
+    fn versions_deploy(
+        &self,
+        script: &str,
+        versions: &[(&str, u32)],
+        message: &str,
+    ) -> Result<(), WranglerError> {
+        self.wrangler.versions_deploy(script, versions, message)
+    }
+
+    fn deployments_status(&self, script: &str) -> Result<Deployment, CloudflareError> {
+        self.wrangler.deployments_status(script)
     }
 
     fn secret_list(&self, worker_dir: &Path, environment: &str) -> Result<String, WranglerError> {
