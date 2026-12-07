@@ -2223,6 +2223,7 @@
 /reference/diagnostics/bynk.split.resource_changed/
 /reference/diagnostics/bynk.split.secrets/
 /reference/diagnostics/bynk.split.trigger_set_unknown/
+/reference/diagnostics/bynk.split.unconfirmed/
 /reference/diagnostics/bynk.split.unrecorded/
 /reference/diagnostics/bynk.split.unsupported_surface/
 /reference/diagnostics/bynk.split.wrangler_old/

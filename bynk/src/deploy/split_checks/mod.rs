@@ -33,6 +33,7 @@ use crate::deploy::plan::Entry;
 /// The registered `bynk.split.*` codes (`bynk explain <code>`).
 pub(crate) mod code {
     pub(crate) const NONE: &str = "bynk.split.none";
+    pub(crate) const UNCONFIRMED: &str = "bynk.split.unconfirmed";
     pub(crate) const NO_STABLE: &str = "bynk.split.no_stable";
     pub(crate) const OPEN: &str = "bynk.split.open";
     pub(crate) const UNRECORDED: &str = "bynk.split.unrecorded";
