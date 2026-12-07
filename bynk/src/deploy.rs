@@ -92,6 +92,7 @@ mod pins;
 mod plan;
 mod provisioning;
 mod revert;
+pub(crate) use revert::Deployment;
 mod secrets;
 mod senders;
 mod vectorize;
