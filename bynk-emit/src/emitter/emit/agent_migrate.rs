@@ -426,9 +426,12 @@ pub(super) fn migration_step_decl(
         None,
     ));
     // #5027: the step reads the raw old view, and only its output is validated against the
-    // current type. A field the step assigns or drops is therefore left out of the pre-body
-    // validation; every other carried field is still validated before the body runs. The
-    // migrated record is re-validated whole on load (`loadState`'s rehydrate).
+    // current type. A field the step assigns or drops is therefore not validated before the
+    // body; every other carried field still is. The rehydrate also *decodes* each field into
+    // `__c`, so an assigned field is decoded on its own, and when its stored value no longer
+    // satisfies the current type a bare read of it sees the field's zero rather than an
+    // undecoded or invalid value. The migrated record is re-validated whole on load
+    // (`loadState`'s rehydrate), so the step's output is what faults.
     let rewritten: HashSet<&str> = step
         .items
         .iter()
@@ -438,12 +441,11 @@ pub(super) fn migration_step_decl(
             bynk_syntax::ast::MigrateItem::Let(_) => None,
         })
         .collect();
-    let validated: Vec<String> = plan
+    let (rewritten_carried, validated): (Vec<String>, Vec<String>) = plan
         .carried
         .iter()
-        .filter(|n| !rewritten.contains(n.as_str()))
         .cloned()
-        .collect();
+        .partition(|n| rewritten.contains(n.as_str()));
     body.push(empty_record_const("__checked"));
     body.push(copy_stored_keys(
         hist_str_array(&validated),
@@ -458,6 +460,68 @@ pub(super) fn migration_step_decl(
             ),
             None,
         ));
+        if !rewritten_carried.is_empty() {
+            // `for (const __k of [..]) if (has(__k)) { const __one = {}; __one[__k] = stored[__k];
+            //   try { rehydrate(__c, __one) } catch { __c[__k] = zero()[__k] } }`
+            let record_at = |obj: bynk_ts::TsExpr, key: &str| bynk_ts::TsExpr::Index {
+                object: Box::new(obj),
+                index: Box::new(ident(key)),
+            };
+            let one = bynk_ts::TsStmt::block(
+                vec![
+                    empty_record_const("__one"),
+                    bynk_ts::TsStmt::assign(
+                        record_at(ident("__one"), "__k"),
+                        stored_at(ident("__k")),
+                        None,
+                    ),
+                    bynk_ts::TsStmt::try_catch(
+                        bynk_ts::TsStmt::block(
+                            vec![bynk_ts::TsStmt::expr_stmt(
+                                call(
+                                    ident(f),
+                                    vec![
+                                        ident("__c"),
+                                        persist_recast(ident("__one"), state_ty()),
+                                    ],
+                                ),
+                                None,
+                            )],
+                            None,
+                        ),
+                        None::<String>,
+                        bynk_ts::TsStmt::block(
+                            vec![bynk_ts::TsStmt::assign(
+                                record_at(
+                                    bynk_ts::TsExpr::Paren(Box::new(persist_recast(
+                                        ident("__c"),
+                                        persist_record_ty(),
+                                    ))),
+                                    "__k",
+                                ),
+                                record_at(
+                                    bynk_ts::TsExpr::Paren(Box::new(persist_recast(
+                                        call(ident(names.zero_fn), Vec::new()),
+                                        persist_record_ty(),
+                                    ))),
+                                    "__k",
+                                ),
+                                None,
+                            )],
+                            None,
+                        ),
+                        None,
+                    ),
+                ],
+                None,
+            );
+            body.push(bynk_ts::TsStmt::for_of(
+                "__k",
+                hist_str_array(&rewritten_carried),
+                bynk_ts::TsStmt::if_stmt(has_own(ident("__k")), one, None),
+                None,
+            ));
+        }
     }
     if let Some(f) = names.hydrate_fn {
         body.push(bynk_ts::TsStmt::expr_stmt(

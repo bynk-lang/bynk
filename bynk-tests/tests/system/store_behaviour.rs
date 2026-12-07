@@ -3184,15 +3184,84 @@ assert((await outcome({ most: 5, other: 50 })) === \"fault\", \"a carried field 
 }
 
 #[test]
-fn a_migrate_step_output_is_still_validated_against_the_current_type() {
+fn a_bare_read_of_an_assigned_field_that_no_longer_fits_reads_as_its_zero() {
     let lock = lock_through("repair_neg", &[REPAIR_V1]);
     verify_with_lock(
         "migrate_repair_neg",
         &repair_v2("most"),
         &repair_driver(
-            "assert((await outcome({ most: 50, other: 5 })) === \"fault\", \"a step output that keeps the raw carried value faults on load\");\n\
+            "assert((await outcome({ most: 50, other: 5 })) === \"1\", \"a stored value that no longer fits reads as the field's zero, never as an invalid value\");\n\
 assert((await outcome({ most: 7, other: 5 })) === \"7\", \"an in-range value still loads\");",
         ),
+        Some(&lock),
+    );
+}
+
+// #5027 review: a carried field the step assigns is still decoded before the body, so a bare read
+// of it sees the in-memory value even where the stored form differs (a `Cell` holding a map is
+// stored as an entries array).
+const REPAIR_MAP_V1: &str = "context shop\n\
+\n\
+type Quantity = Int where InRange(1, 100)\n\
+\n\
+agent Basket {\n\
+\x20 key owner: String\n\
+\x20 store lines: Cell[Map[String, Quantity]] = Map.empty()\n\
+\n\
+\x20 on call count() -> Effect[Int] {\n\
+\x20   let c: Map[String, Quantity] = lines\n\
+\x20   c.length()\n\
+\x20 }\n\
+}\n";
+
+const REPAIR_MAP_V2: &str = "context shop\n\
+\n\
+type Quantity = Int where InRange(1, 10)\n\
+\n\
+type BasketV1 = { lines: Map[String, Int] }\n\
+\n\
+agent Basket {\n\
+\x20 key owner: String\n\
+\x20 store lines: Cell[Map[String, Quantity]] = Map.empty()\n\
+\n\
+\x20 migrate from 1 (old: BasketV1) {\n\
+\x20   lines := lines\n\
+\x20 }\n\
+\n\
+\x20 on call count() -> Effect[Int] {\n\
+\x20   let c: Map[String, Quantity] = lines\n\
+\x20   c.length()\n\
+\x20 }\n\
+}\n";
+
+const REPAIR_MAP_DRIVER_TS: &str = r#"
+import { Basket } from "./shop.js";
+
+function assert(cond: boolean, msg: string): void {
+  if (!cond) {
+    throw new Error(`assertion failed: ${msg}`);
+  }
+}
+
+FAKE_FN
+
+console.error = () => {};
+console.warn = () => {};
+
+const kept = new Basket(fake({ lines: [["a", 5], ["b", 7]] }) as never);
+assert((await kept.count({})) === 2, "a bare read of an assigned Cell map is decoded, not the entries array");
+const unfit = new Basket(fake({ lines: [["a", 5], ["b", 50]] }) as never);
+assert((await unfit.count({})) === 0, "a stored map that no longer fits reads as the field's zero");
+console.log("ALL OK");
+"#;
+
+#[test]
+fn a_migrate_step_reads_an_assigned_cell_map_decoded() {
+    let lock = lock_through("repair_map", &[REPAIR_MAP_V1]);
+    verify_with_lock(
+        "migrate_repair_map",
+        REPAIR_MAP_V2,
+        &REPAIR_MAP_DRIVER_TS.replace("FAKE_FN", FAKE_STORAGE_TS),
         Some(&lock),
     );
 }
