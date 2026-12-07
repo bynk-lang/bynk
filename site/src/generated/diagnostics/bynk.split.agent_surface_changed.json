@@ -1,0 +1,10 @@
+{
+  "blurb": "Two builds of a Worker can reach one Durable Object at the same time during a split, because a request that lands on one version may call an object pinned to the other. Two builds with different handler signatures meeting on one object is a wire skew Bynk cannot show to be safe, so the split is refused. Make the change in two releases, or deploy it alone with an ordinary `bynk deploy`.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.agent_surface_changed",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10 --dry-run\n  shop-orders  refused: an agent's surface differs (shop.Cart)\n\nbynk deploy   # ordinary deploy, alone",
+  "severity": "error",
+  "summary": "`bynk deploy --percentage` refused because an agent's surface hash (its handlers, state shape and `migrate` chain) differs between the stable and the candidate."
+}

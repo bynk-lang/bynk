@@ -1,0 +1,10 @@
+{
+  "blurb": "A first deploy has nothing to split. Run an ordinary `bynk deploy` first.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.no_stable",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10 --dry-run\n  shop-orders  refused: the Worker is not on the account\n\nbynk deploy   # first deploy, then split",
+  "severity": "error",
+  "summary": "`bynk deploy --percentage` refused because the Worker is not on the account, so it has no stable version to split from."
+}

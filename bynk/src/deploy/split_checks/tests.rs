@@ -1,0 +1,685 @@
+//! One test per `bynk.split.*` code of §6.3 (and the two of §6.1), the cron warning, and the
+//! four-way contract table.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use bynk_check::contract_compat::{ServiceShape, Shape};
+
+use super::*;
+use crate::deploy::config::{ContainerDecl, Resources};
+use crate::deploy::ledger::Expects;
+
+fn deployment(versions: &[(&str, u32)]) -> Deployment {
+    Deployment {
+        id: "d".into(),
+        created_on: "t".into(),
+        trigger: None,
+        versions: versions.iter().map(|(v, p)| (v.to_string(), *p)).collect(),
+    }
+}
+
+/// Facts for a Worker with one agent, one database and no crons (`Some([])`).
+fn facts() -> Facts {
+    Facts {
+        v: 1,
+        migrations: BTreeMap::from([("DB".into(), vec!["0001.sql".into()])]),
+        agents: BTreeMap::from([("shop.Cart".into(), 3)]),
+        agent_shapes: BTreeMap::from([("shop.Cart".into(), "aaaa".into())]),
+        crons: Some(vec![]),
+        classes: vec!["Cart".into()],
+        ids: BTreeMap::from([("DB".into(), "db-1".into())]),
+        build: Some("b-2".into()),
+        ..Facts::default()
+    }
+}
+
+struct Case {
+    secrets: Vec<String>,
+    create: Vec<String>,
+    accepted: BTreeSet<String>,
+    applied: BTreeMap<String, Vec<String>>,
+    credentials: bool,
+    wrangler_ok: bool,
+    move_open: bool,
+    declared: Resources,
+    stable: Option<Facts>,
+    candidate: Option<Facts>,
+    ledger: Option<SplitRecord>,
+}
+
+impl Case {
+    /// A clean start: the stable is on the account alone, every check passes.
+    fn clean() -> Case {
+        Case {
+            secrets: vec![],
+            create: vec![],
+            accepted: BTreeSet::new(),
+            applied: BTreeMap::from([("DB".into(), vec!["0001.sql".into()])]),
+            credentials: true,
+            wrangler_ok: true,
+            move_open: false,
+            declared: Resources::default(),
+            stable: Some(Facts {
+                build: Some("b-1".into()),
+                ..facts()
+            }),
+            candidate: Some(facts()),
+            ledger: None,
+        }
+    }
+
+    fn start(&self, account: AccountState<'_>) -> StartVerdict {
+        let run = Run {
+            worker: "shop-orders",
+            credentials: self.credentials,
+            wrangler_ok: self.wrangler_ok,
+            secret_changes: &self.secrets,
+            would_create: &self.create,
+            agent_move_open: self.move_open,
+            accepted_schema_ahead: &self.accepted,
+            applied: &self.applied,
+        };
+        check_start(
+            &run,
+            10,
+            &self.declared,
+            Sides {
+                stable: self.stable.as_ref(),
+                candidate: self.candidate.as_ref(),
+            },
+            account,
+            self.ledger.as_ref(),
+        )
+    }
+
+    fn codes(&self) -> Vec<String> {
+        let d = deployment(&[("s", 100)]);
+        self.start(AccountState::Newest(&d))
+            .findings
+            .refusals
+            .into_iter()
+            .map(|e| e.code)
+            .collect()
+    }
+}
+
+#[test]
+fn a_clean_start_passes_every_check() {
+    let case = Case::clean();
+    let d = deployment(&[("s", 100)]);
+    let v = case.start(AccountState::Newest(&d));
+    assert_eq!(v.findings, Findings::default());
+    assert_eq!(v.disposition, Disposition::WouldStart);
+}
+
+#[test]
+fn credentials_missing() {
+    let mut case = Case::clean();
+    case.credentials = false;
+    assert_eq!(case.codes(), ["bynk.split.credentials_missing"]);
+}
+
+#[test]
+fn wrangler_old() {
+    let mut case = Case::clean();
+    case.wrangler_ok = false;
+    assert_eq!(case.codes(), ["bynk.split.wrangler_old"]);
+}
+
+#[test]
+fn move_open() {
+    let mut case = Case::clean();
+    case.move_open = true;
+    assert_eq!(case.codes(), ["bynk.split.move_open"]);
+}
+
+#[test]
+fn no_stable() {
+    let v = Case::clean().start(AccountState::NotDeployed);
+    assert_eq!(v.disposition, Disposition::Refused);
+    assert_eq!(v.findings.refusal_codes(), ["bynk.split.no_stable"]);
+}
+
+fn recorded(percentage: u8, build: Option<&str>) -> SplitRecord {
+    SplitRecord {
+        stable: "s".into(),
+        candidate: "c".into(),
+        percentage,
+        build: build.map(str::to_string),
+        ..SplitRecord::default()
+    }
+}
+
+#[test]
+fn open_for_a_different_build_or_one_that_cannot_be_told_apart() {
+    let d = deployment(&[("s", 90), ("c", 10)]);
+    let mut case = Case::clean();
+    // The candidate's build is `b-2`; the open split was another.
+    case.ledger = Some(recorded(10, Some("b-1")));
+    let v = case.start(AccountState::Newest(&d));
+    assert_eq!(v.findings.refusal_codes(), ["bynk.split.open"]);
+    // No build identity on the record to compare: an unknown, so refused too.
+    case.ledger = Some(recorded(10, None));
+    assert_eq!(
+        case.start(AccountState::Newest(&d))
+            .findings
+            .refusal_codes(),
+        ["bynk.split.open"]
+    );
+}
+
+#[test]
+fn the_same_candidate_resumes_adjusts_or_is_left_alone() {
+    let mut case = Case::clean();
+    // Same build as the candidate's (`b-2`).
+    let at = |pct: u32| deployment(&[("s", 100 - pct), ("c", pct)]);
+    // Already at the requested 10%.
+    case.ledger = Some(recorded(10, Some("b-2")));
+    let d = at(10);
+    assert_eq!(
+        case.start(AccountState::Newest(&d)).disposition,
+        Disposition::Unchanged
+    );
+    // At 25% on the account: an adjustment from there.
+    let d = at(25);
+    assert_eq!(
+        case.start(AccountState::Newest(&d)).disposition,
+        Disposition::WouldAdjust { from: 25 }
+    );
+    // Uploaded, not routed, the stable alone: route without uploading.
+    case.ledger = Some(recorded(0, Some("b-2")));
+    let d = deployment(&[("s", 100)]);
+    assert_eq!(
+        case.start(AccountState::Newest(&d)).disposition,
+        Disposition::WouldResume
+    );
+}
+
+#[test]
+fn unrecorded_and_ledger_stale() {
+    let case = Case::clean();
+    let d = deployment(&[("s", 90), ("c", 10)]);
+    assert_eq!(
+        case.start(AccountState::Newest(&d))
+            .findings
+            .refusal_codes(),
+        ["bynk.split.unrecorded"]
+    );
+    let mut stale = Case::clean();
+    stale.ledger = Some(recorded(10, Some("b-2")));
+    let d = deployment(&[("s", 90), ("x", 10)]);
+    assert_eq!(
+        stale
+            .start(AccountState::Newest(&d))
+            .findings
+            .refusal_codes(),
+        ["bynk.split.ledger_stale"]
+    );
+}
+
+#[test]
+fn facts_missing_on_either_side() {
+    let mut case = Case::clean();
+    case.stable = None;
+    assert_eq!(case.codes(), ["bynk.split.facts_missing"]);
+    let mut case = Case::clean();
+    case.candidate = None;
+    assert_eq!(case.codes(), ["bynk.split.facts_missing"]);
+}
+
+#[test]
+fn agent_schema_and_layout() {
+    let mut case = Case::clean();
+    case.candidate
+        .as_mut()
+        .unwrap()
+        .agents
+        .insert("shop.Cart".into(), 4);
+    assert_eq!(case.codes(), ["bynk.split.agent_schema"]);
+    let mut case = Case::clean();
+    case.candidate.as_mut().unwrap().layout = Some(2);
+    assert_eq!(case.codes(), ["bynk.split.agent_schema"]);
+}
+
+#[test]
+fn agent_surface_changed_and_unknown() {
+    let mut case = Case::clean();
+    case.candidate
+        .as_mut()
+        .unwrap()
+        .agent_shapes
+        .insert("shop.Cart".into(), "bbbb".into());
+    assert_eq!(case.codes(), ["bynk.split.agent_surface_changed"]);
+    // A stable deployed before surface hashes recorded none.
+    let mut case = Case::clean();
+    case.stable.as_mut().unwrap().agent_shapes.clear();
+    assert_eq!(case.codes(), ["bynk.split.agent_surface_unknown"]);
+    let mut case = Case::clean();
+    case.candidate.as_mut().unwrap().agent_shapes.clear();
+    assert_eq!(case.codes(), ["bynk.split.agent_surface_unknown"]);
+}
+
+#[test]
+fn classes_changed() {
+    let mut case = Case::clean();
+    case.candidate
+        .as_mut()
+        .unwrap()
+        .classes
+        .push("Wishlist".into());
+    assert_eq!(case.codes(), ["bynk.split.classes_changed"]);
+}
+
+#[test]
+fn migrations_pending_until_applied_or_asserted() {
+    let mut case = Case::clean();
+    case.candidate
+        .as_mut()
+        .unwrap()
+        .migrations
+        .insert("DB".into(), vec!["0001.sql".into(), "0002.sql".into()]);
+    assert_eq!(case.codes(), ["bynk.split.migrations_pending"]);
+    let d = deployment(&[("s", 100)]);
+    let found = case.start(AccountState::Newest(&d)).findings;
+    assert_eq!(
+        found.refusals[0].override_flag.as_deref(),
+        Some("--accept-schema-ahead DB")
+    );
+    // Asserted additive for that binding: allowed.
+    case.accepted.insert("DB".into());
+    assert!(case.codes().is_empty());
+    // Applied already (another Worker's deploy ran it): allowed.
+    case.accepted.clear();
+    case.applied
+        .insert("DB".into(), vec!["0001.sql".into(), "0002.sql".into()]);
+    assert!(case.codes().is_empty());
+    // The applied list could not be read: an unknown, so pending.
+    case.applied.clear();
+    assert_eq!(case.codes(), ["bynk.split.migrations_pending"]);
+}
+
+#[test]
+fn resource_changed_by_a_different_id_or_a_creation() {
+    let mut case = Case::clean();
+    case.candidate
+        .as_mut()
+        .unwrap()
+        .ids
+        .insert("DB".into(), "db-2".into());
+    assert_eq!(case.codes(), ["bynk.split.resource_changed"]);
+    let mut case = Case::clean();
+    case.create.push("KV".into());
+    assert_eq!(case.codes(), ["bynk.split.resource_changed"]);
+}
+
+#[test]
+fn secrets() {
+    let mut case = Case::clean();
+    case.secrets.push("STRIPE_KEY".into());
+    assert_eq!(case.codes(), ["bynk.split.secrets"]);
+}
+
+#[test]
+fn membership_changed() {
+    let mut case = Case::clean();
+    case.candidate.as_mut().unwrap().contexts = vec!["shop.orders".into(), "shop.cart".into()];
+    assert_eq!(case.codes(), ["bynk.split.membership_changed"]);
+}
+
+/// Every construct outside the audited list is refused, naming it.
+#[test]
+fn unsupported_surface_names_each_construct() {
+    let cases: Vec<(Resources, &str)> = vec![
+        (
+            Resources {
+                queues: vec!["jobs".into()],
+                ..Default::default()
+            },
+            "a queue consumer",
+        ),
+        (
+            Resources {
+                consumed_event_queues: BTreeSet::from(["bynk-ev-x".to_string()]),
+                ..Default::default()
+            },
+            "an event subscriber (a queue consumer)",
+        ),
+        (
+            Resources {
+                producer_queues: vec!["jobs".into()],
+                ..Default::default()
+            },
+            "a queue producer",
+        ),
+        (
+            Resources {
+                email_addresses: vec!["a@b.c".into()],
+                ..Default::default()
+            },
+            "an email handler",
+        ),
+        (
+            Resources {
+                containers: vec![ContainerDecl {
+                    capability: "Renderer".into(),
+                    class: "Renderer".into(),
+                    build: "docker".into(),
+                    instance_type: None,
+                    adopt: None,
+                }],
+                ..Default::default()
+            },
+            "a container",
+        ),
+        (
+            Resources {
+                static_assets: true,
+                ..Default::default()
+            },
+            "a static-assets binding",
+        ),
+    ];
+    for (declared, construct) in cases {
+        let mut case = Case::clean();
+        case.declared = declared;
+        let d = deployment(&[("s", 100)]);
+        let found = case.start(AccountState::Newest(&d)).findings;
+        assert_eq!(
+            found.refusal_codes(),
+            ["bynk.split.unsupported_surface"],
+            "{construct}"
+        );
+        assert_eq!(found.refusals[0].subject["construct"], construct);
+    }
+    // What the audited list allows: no refusal.
+    assert!(Case::clean().codes().is_empty());
+    assert!(AUDITED_SURFACE.contains(&"cron triggers (set unchanged)"));
+}
+
+#[test]
+fn a_changed_cron_set_is_unsupported_surface() {
+    let mut case = Case::clean();
+    case.stable.as_mut().unwrap().crons = Some(vec!["0 * * * *".into()]);
+    case.candidate.as_mut().unwrap().crons = Some(vec!["*/5 * * * *".into()]);
+    let d = deployment(&[("s", 100)]);
+    let found = case.start(AccountState::Newest(&d)).findings;
+    assert_eq!(found.refusal_codes(), ["bynk.split.unsupported_surface"]);
+    assert_eq!(
+        found.refusals[0].subject["construct"],
+        "changed trigger set"
+    );
+}
+
+#[test]
+fn a_trigger_set_nobody_recorded_is_unknown() {
+    let mut case = Case::clean();
+    case.stable.as_mut().unwrap().crons = None;
+    assert_eq!(case.codes(), ["bynk.split.trigger_set_unknown"]);
+    let mut case = Case::clean();
+    case.candidate.as_mut().unwrap().crons = None;
+    assert_eq!(case.codes(), ["bynk.split.trigger_set_unknown"]);
+}
+
+/// An unchanged cron set warns and does not refuse; no crons, no warning.
+#[test]
+fn an_unchanged_cron_set_warns_without_refusing() {
+    let mut case = Case::clean();
+    let crons = Some(vec!["*/5 * * * *".to_string()]);
+    case.stable.as_mut().unwrap().crons.clone_from(&crons);
+    case.candidate.as_mut().unwrap().crons = crons;
+    let d = deployment(&[("s", 100)]);
+    let v = case.start(AccountState::Newest(&d));
+    assert!(!v.findings.refused(), "{:?}", v.findings.refusals);
+    assert_eq!(v.disposition, Disposition::WouldStart);
+    assert_eq!(v.findings.warnings.len(), 1);
+    assert_eq!(v.findings.warnings[0].code, "bynk.split.cron_both_versions");
+    let none = Case::clean().start(AccountState::Newest(&d));
+    assert!(none.findings.warnings.is_empty());
+}
+
+// ---- the four-way contract check (§6.2) -------------------------------------------------------
+
+fn shape(ret: &str) -> ServiceShape {
+    ServiceShape {
+        name: "price".into(),
+        params: vec![("sku".into(), Shape::Base("Text".into()))],
+        ret: Shape::Base(ret.into()),
+    }
+}
+
+struct Contract {
+    provides: BTreeMap<String, String>,
+    expects: Expects,
+}
+
+/// A version providing / expecting `price` at the shape returning `ret`.
+fn contract(ret: &str) -> Contract {
+    let hash = shape(ret).hash();
+    Contract {
+        provides: BTreeMap::from([("price".into(), hash.clone())]),
+        expects: BTreeMap::from([(
+            "shop.pricing".into(),
+            BTreeMap::from([("price".into(), hash)]),
+        )]),
+    }
+}
+
+fn lookup(hash: &str) -> Option<ServiceShape> {
+    ["Int", "Bool"]
+        .into_iter()
+        .map(shape)
+        .find(|s| s.hash() == hash)
+}
+
+fn version<'a>(label: &'static str, c: &'a Contract) -> Version<'a> {
+    Version {
+        label,
+        provides: &c.provides,
+        expects: &c.expects,
+    }
+}
+
+/// Caller and callee, each either one version or two, each version `Int` or `Bool`, so
+/// the pairs that meet are the 2x2 of `stable`/`candidate`, in each of the four topologies, and a
+/// compatible or a breaking candidate. `Int` against `Bool` is breaking.
+#[test]
+fn the_four_way_check_passes_its_table_of_eight_cases() {
+    let (int, boolean) = (contract("Int"), contract("Bool"));
+    let edge = ContractCheck {
+        caller: "shop-orders",
+        callee: "shop-pricing",
+        dependency: "shop.pricing",
+    };
+    // (callers, callees, breaking pairs expected)
+    let compatible_candidate = contract("Int");
+    let table: Vec<(&str, Vec<Version<'_>>, Vec<Version<'_>>, usize)> = vec![
+        // Neither side splits: the one pair that meets.
+        (
+            "neither, compatible",
+            vec![version("stable", &int)],
+            vec![version("stable", &int)],
+            0,
+        ),
+        (
+            "neither, breaking",
+            vec![version("stable", &int)],
+            vec![version("stable", &boolean)],
+            1,
+        ),
+        // Only the callee splits: every caller meets both callee versions.
+        (
+            "callee splits, compatible",
+            vec![version("stable", &int)],
+            vec![
+                version("stable", &int),
+                version("candidate", &compatible_candidate),
+            ],
+            0,
+        ),
+        (
+            "callee splits, breaking",
+            vec![version("stable", &int)],
+            vec![version("stable", &int), version("candidate", &boolean)],
+            1,
+        ),
+        // Only the caller splits: the candidate caller may call the stable callee.
+        (
+            "caller splits, compatible",
+            vec![
+                version("stable", &int),
+                version("candidate", &compatible_candidate),
+            ],
+            vec![version("stable", &int)],
+            0,
+        ),
+        (
+            "caller splits, breaking",
+            vec![version("stable", &int), version("candidate", &boolean)],
+            vec![version("stable", &int)],
+            1,
+        ),
+        // Both split: all four pairs meet.
+        (
+            "both split, compatible",
+            vec![
+                version("stable", &int),
+                version("candidate", &compatible_candidate),
+            ],
+            vec![
+                version("stable", &int),
+                version("candidate", &compatible_candidate),
+            ],
+            0,
+        ),
+        (
+            "both split, breaking",
+            vec![version("stable", &int), version("candidate", &boolean)],
+            vec![version("stable", &int), version("candidate", &boolean)],
+            // stable x candidate and candidate x stable; the matched pairs agree.
+            2,
+        ),
+    ];
+    assert_eq!(table.len(), 8);
+    for (name, callers, callees, breaking) in table {
+        let found = check_pair(edge, &callers, &callees, &lookup);
+        assert_eq!(
+            found.refusals.len(),
+            breaking,
+            "{name}: {:?}",
+            found.refusals
+        );
+        assert!(
+            found
+                .refusals
+                .iter()
+                .all(|e| e.code == "bynk.split.contract_breaking"),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_pair_with_no_recorded_shape_is_unknown_and_a_removed_service_is_breaking() {
+    let (int, boolean) = (contract("Int"), contract("Bool"));
+    let edge = ContractCheck {
+        caller: "shop-orders",
+        callee: "shop-pricing",
+        dependency: "shop.pricing",
+    };
+    let nothing = |_: &str| None;
+    let found = check_pair(
+        edge,
+        &[version("stable", &int)],
+        &[version("candidate", &boolean)],
+        &nothing,
+    );
+    assert_eq!(found.refusal_codes(), ["bynk.split.contract_unknown"]);
+    let removed = Contract {
+        provides: BTreeMap::new(),
+        expects: BTreeMap::new(),
+    };
+    let found = check_pair(
+        edge,
+        &[version("stable", &int)],
+        &[version("candidate", &removed)],
+        &lookup,
+    );
+    assert_eq!(found.refusal_codes(), ["bynk.split.contract_breaking"]);
+}
+
+#[test]
+fn a_foreign_caller_is_checked_against_both_callee_versions() {
+    let (int, boolean) = (contract("Int"), contract("Bool"));
+    let foreign = BTreeMap::from([(
+        "Billing".to_string(),
+        BTreeMap::from([("price".to_string(), shape("Int").hash())]),
+    )]);
+    let found = check_foreign(
+        "shop-pricing",
+        &foreign,
+        &[version("stable", &int), version("candidate", &boolean)],
+    );
+    assert_eq!(found.refusal_codes(), ["bynk.split.contract_unknown"]);
+    assert!(found.refusals[0].message.contains("candidate"));
+    assert!(
+        check_foreign("shop-pricing", &foreign, &[version("stable", &int)])
+            .refusals
+            .is_empty()
+    );
+}
+
+/// A pair whose hashes differ but whose shapes are compatible (a response gains a field the caller
+/// does not read) is not a refusal: the check classifies, it does not demand identical hashes.
+#[test]
+fn a_differing_but_compatible_pair_passes() {
+    use bynk_check::contract_compat::Field;
+    let field = |name: &str, ty: Shape| Field {
+        name: name.into(),
+        ty,
+        preds: vec![],
+        defaulted: true,
+        renamed_from: vec![],
+    };
+    let quote = |fields: Vec<Field>| ServiceShape {
+        name: "price".into(),
+        params: vec![("sku".into(), Shape::Base("Text".into()))],
+        ret: Shape::Record {
+            name: "Quote".into(),
+            fields,
+        },
+    };
+    let narrow = quote(vec![field("amount", Shape::Base("Int".into()))]);
+    let wide = quote(vec![
+        field("amount", Shape::Base("Int".into())),
+        field("note", Shape::Option(Box::new(Shape::Base("Text".into())))),
+    ]);
+    assert_ne!(narrow.hash(), wide.hash());
+    let lookup = |hash: &str| {
+        [narrow.clone(), wide.clone()]
+            .into_iter()
+            .find(|s| s.hash() == hash)
+    };
+    let caller = Contract {
+        provides: BTreeMap::new(),
+        expects: BTreeMap::from([(
+            "shop.pricing".into(),
+            BTreeMap::from([("price".into(), narrow.hash())]),
+        )]),
+    };
+    let callee = Contract {
+        provides: BTreeMap::from([("price".into(), wide.hash())]),
+        expects: BTreeMap::new(),
+    };
+    let edge = ContractCheck {
+        caller: "shop-orders",
+        callee: "shop-pricing",
+        dependency: "shop.pricing",
+    };
+    let found = check_pair(
+        edge,
+        &[version("stable", &caller)],
+        &[version("candidate", &callee)],
+        &lookup,
+    );
+    assert!(found.refusals.is_empty(), "{:?}", found.refusals);
+}

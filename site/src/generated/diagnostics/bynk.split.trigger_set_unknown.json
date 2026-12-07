@@ -1,0 +1,10 @@
+{
+  "blurb": "`wrangler versions upload` does not apply triggers, so a candidate with a changed cron could not own it. Each `bynk deploy` records the cron set in the deploy facts; a stable from before that, or whose record was cut to fit, has none, and an unknown is a refusal. One ordinary `bynk deploy` records it; then split.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.trigger_set_unknown",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10 --dry-run\n  shop-orders  refused: the stable version records no trigger set\n\nbynk deploy   # records it, then split",
+  "severity": "error",
+  "summary": "`bynk deploy --percentage` refused because the stable or the candidate records no cron trigger set, so a changed set cannot be ruled out."
+}

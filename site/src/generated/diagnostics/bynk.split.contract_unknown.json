@@ -1,0 +1,10 @@
+{
+  "blurb": "Silence is not a verdict: when the two sides' contract hashes differ and the ledger holds no shape for one of them, the pair is refused rather than assumed compatible. A foreign caller records no shape at all, so any difference is refused. Deploy once with an ordinary `bynk deploy` so the shapes are recorded, then split.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.contract_unknown",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10 --dry-run\n  shop-orders stable against shop-pricing candidate: `price` differs and a contract shape is not on record\n\nbynk deploy   # records the shapes, then split",
+  "severity": "error",
+  "summary": "`bynk deploy --percentage` refused because, for some pair of versions that can meet across a service binding, a contract shape is not on record, so compatibility cannot be shown."
+}

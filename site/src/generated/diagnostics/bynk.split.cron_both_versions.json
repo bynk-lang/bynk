@@ -1,0 +1,10 @@
+{
+  "blurb": "Each cron firing runs once, on whichever version the percentages pick, so a cron behaves like any request routed by percentage. Its work reaches the same shared state the other checks cover and carries no wire contract of its own, so it is allowed, but a job that must run on one build alone should not be split.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.cron_both_versions",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10 --dry-run\n  warning: shop-orders  both versions will run scheduled work during the split\n\n# a job that must run on one build alone: deploy it with an ordinary `bynk deploy`",
+  "severity": "warning",
+  "summary": "A Worker with an unchanged cron set is split with this warning: both versions run scheduled work during the split."
+}

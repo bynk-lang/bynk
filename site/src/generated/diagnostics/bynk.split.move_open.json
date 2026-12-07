@@ -1,0 +1,10 @@
+{
+  "blurb": "An agent move changes which script owns an agent's classes; a split cannot carry that. Finish the move with `bynk deploy`, or cancel it, before a gradual deployment.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.move_open",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10 --dry-run\n  shop-orders  refused: an agent move touches this Worker\n\nbynk deploy --cancel-move   # or finish it",
+  "severity": "error",
+  "summary": "`bynk deploy --percentage` refused because an agent move touches the Worker."
+}

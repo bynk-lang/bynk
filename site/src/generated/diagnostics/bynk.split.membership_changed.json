@@ -1,0 +1,10 @@
+{
+  "blurb": "A `[deploy.workers.<key>]` group is one script, so all its members split together. A candidate with a context moved in or out would take a context's code out from under it, so it must go out with an ordinary `bynk deploy`.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.membership_changed",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10 --dry-run\n  shop  refused: the group's members differ\n\nbynk deploy   # ordinary deploy",
+  "severity": "error",
+  "summary": "`bynk deploy --percentage` refused because a group Worker's candidate has other member contexts than the stable."
+}

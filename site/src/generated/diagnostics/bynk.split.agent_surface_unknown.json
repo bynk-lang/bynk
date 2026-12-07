@@ -1,0 +1,10 @@
+{
+  "blurb": "Every `bynk deploy` records a hash of each agent's surface in the deploy facts it sets on the version. A stable deployed before that was recorded, or whose record was cut to fit the variable's size limit, has none, and an unknown is a refusal. One ordinary `bynk deploy` records it; then split.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.agent_surface_unknown",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10 --dry-run\n  shop-orders  refused: no agent surface hash is recorded for shop.Cart (stable)\n\nbynk deploy   # records the hash, then split",
+  "severity": "error",
+  "summary": "`bynk deploy --percentage` refused because the stable or the candidate records no agent surface hash for an agent class it declares, so a changed surface cannot be ruled out."
+}

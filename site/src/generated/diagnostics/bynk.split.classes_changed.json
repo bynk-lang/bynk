@@ -1,0 +1,10 @@
+{
+  "blurb": "A change to which Durable Object classes a Worker declares is a lifecycle change, which `wrangler versions upload` cannot carry (Cloudflare refuses it). It must go out with an ordinary `bynk deploy`, alone, before the split.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.classes_changed",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10 --dry-run\n  shop-orders  refused: the Durable Object class set differs\n\nbynk deploy   # ordinary deploy, alone",
+  "severity": "error",
+  "summary": "`bynk deploy --percentage` refused because the Durable Object class set differs between the stable and the candidate."
+}

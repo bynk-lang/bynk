@@ -1,0 +1,10 @@
+{
+  "blurb": "D1 migrations only move forward, and the stable keeps serving against the migrated schema, so the candidate's pending migrations must be additive for the stable. Bynk cannot prove that. If each is additive, name the binding with `--accept-schema-ahead`; the migrations are then applied before the upload.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.migrations_pending",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10 --dry-run\n  shop-orders  refused: the candidate has D1 migrations not yet applied to `DB`\n\nbynk deploy --percentage 10 --accept-schema-ahead DB   # only if each is additive",
+  "severity": "error",
+  "summary": "`bynk deploy --percentage` refused because the candidate has D1 migrations not yet applied to a database the stable also uses, or the applied migrations could not be read."
+}

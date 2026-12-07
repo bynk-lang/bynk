@@ -1,0 +1,10 @@
+{
+  "blurb": "Cloudflare pins each Durable Object to one version of the Worker, so during a gradual deployment both builds read and write the same stored state. A candidate that advances an agent's schema version (or changes the storage layout) leaves instances pinned to the stable faulting on records the candidate migrated forward, and `bynk revert` would refuse it for the same reason. Deploy the change alone with an ordinary `bynk deploy`.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.agent_schema",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10 --dry-run\n  shop-orders  refused: the agent schema differs (shop.Cart (schema 3 to 4))\n\nbynk deploy   # ordinary deploy, alone",
+  "severity": "error",
+  "summary": "`bynk deploy --percentage` refused because the candidate's agent schema version or storage layout differs from the stable's, so an instance on one build could fault on the other's records."
+}

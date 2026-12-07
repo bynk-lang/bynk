@@ -1,0 +1,10 @@
+{
+  "blurb": "The stable would not have a resource the candidate binds to, so the two versions would serve against different state. Deploy the change with an ordinary `bynk deploy`.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.resource_changed",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10 --dry-run\n  shop-orders  refused: the candidate's resource id differs from the stable's (KV)\n\nbynk deploy   # ordinary deploy",
+  "severity": "error",
+  "summary": "`bynk deploy --percentage` refused because the candidate's pushed resource id for a binding differs from the stable's, or the run would create one."
+}

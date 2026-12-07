@@ -1,0 +1,10 @@
+{
+  "blurb": "A gradual deployment runs `wrangler versions upload` and `wrangler versions deploy`, which need at least the wrangler version `bynk` requires. Upgrade wrangler.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.wrangler_old",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10 --dry-run\n  shop-orders  refused: wrangler is older than the version needed\n\nnpm install --save-dev wrangler@latest",
+  "severity": "error",
+  "summary": "`bynk deploy --percentage` refused because wrangler is older than the version `bynk` needs for `versions upload` and `versions deploy`."
+}

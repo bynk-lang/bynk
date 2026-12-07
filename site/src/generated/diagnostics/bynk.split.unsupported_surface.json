@@ -1,0 +1,10 @@
+{
+  "blurb": "A Worker splits only if every construct it deploys is one whose behaviour under two concurrent versions is understood: HTTP routes, `on call` services, Service Bindings, KV, R2, D1 and rate-limit bindings, agents whose shape is unchanged, and crons whose set is unchanged. A queue consumer or producer, an event publisher, email, a container, static assets and the other bindings are refused, naming the construct, as is a changed cron set (`versions upload` does not apply triggers). Deploy it with an ordinary `bynk deploy`.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.unsupported_surface",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10 --dry-run\n  shop-orders  refused: the Worker has a queue consumer\n\nbynk deploy   # ordinary deploy",
+  "severity": "error",
+  "summary": "`bynk deploy --percentage` refused because the Worker has a construct a gradual deployment does not support yet, or its trigger set changed."
+}

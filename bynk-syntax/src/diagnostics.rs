@@ -5400,6 +5400,174 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         example: "service gateway from websocket(in: Frame, out: Frame) {\n    on open (room: RoomId, limit: Int) -> Effect[()] by user: Member { … }   // ✗ a query value is a string\n}\n\nservice gateway from websocket(in: Frame, out: Frame) {\n    on open (room: RoomId, limit: String) -> Effect[()] by user: Member { … }   // ✓ parse the number in the body\n}",
     },
     Explain {
+        code: "bynk.split.agent_schema",
+        blurb: "Cloudflare pins each Durable Object to one version of the Worker, so during a gradual deployment both builds read and write the same stored state. A candidate that advances an agent's schema version (or changes the storage layout) leaves instances pinned to the stable faulting on records the candidate migrated forward, and `bynk revert` would refuse it for the same reason. Deploy the change alone with an ordinary `bynk deploy`.",
+        example: "bynk deploy --percentage 10 --dry-run\n\
+\x20\x20shop-orders  refused: the agent schema differs (shop.Cart (schema 3 to 4))\n\
+\n\
+bynk deploy   # ordinary deploy, alone",
+    },
+    Explain {
+        code: "bynk.split.agent_surface_changed",
+        blurb: "Two builds of a Worker can reach one Durable Object at the same time during a split, because a request that lands on one version may call an object pinned to the other. Two builds with different handler signatures meeting on one object is a wire skew Bynk cannot show to be safe, so the split is refused. Make the change in two releases, or deploy it alone with an ordinary `bynk deploy`.",
+        example: "bynk deploy --percentage 10 --dry-run\n\
+\x20\x20shop-orders  refused: an agent's surface differs (shop.Cart)\n\
+\n\
+bynk deploy   # ordinary deploy, alone",
+    },
+    Explain {
+        code: "bynk.split.agent_surface_unknown",
+        blurb: "Every `bynk deploy` records a hash of each agent's surface in the deploy facts it sets on the version. A stable deployed before that was recorded, or whose record was cut to fit the variable's size limit, has none, and an unknown is a refusal. One ordinary `bynk deploy` records it; then split.",
+        example: "bynk deploy --percentage 10 --dry-run\n\
+\x20\x20shop-orders  refused: no agent surface hash is recorded for shop.Cart (stable)\n\
+\n\
+bynk deploy   # records the hash, then split",
+    },
+    Explain {
+        code: "bynk.split.classes_changed",
+        blurb: "A change to which Durable Object classes a Worker declares is a lifecycle change, which `wrangler versions upload` cannot carry (Cloudflare refuses it). It must go out with an ordinary `bynk deploy`, alone, before the split.",
+        example: "bynk deploy --percentage 10 --dry-run\n\
+\x20\x20shop-orders  refused: the Durable Object class set differs\n\
+\n\
+bynk deploy   # ordinary deploy, alone",
+    },
+    Explain {
+        code: "bynk.split.contract_breaking",
+        blurb: "During a split on either side of a service binding, every (caller version, callee version) pair can meet, including a caller's candidate calling a callee's stable. Each pair is checked as `bynk deploy --context` checks one, and a breaking pair is refused. The usual cause is a new required response field: make it optional or defaulted, or split and promote the callee alone first (`--worker`), then the caller.",
+        example: "bynk deploy --percentage 10 --dry-run\n\
+\x20\x20shop-orders stable against shop-pricing candidate: `price` is breaking between these versions\n\
+\n\
+# make the new field optional, or split the callee alone first",
+    },
+    Explain {
+        code: "bynk.split.contract_unknown",
+        blurb: "Silence is not a verdict: when the two sides' contract hashes differ and the ledger holds no shape for one of them, the pair is refused rather than assumed compatible. A foreign caller records no shape at all, so any difference is refused. Deploy once with an ordinary `bynk deploy` so the shapes are recorded, then split.",
+        example: "bynk deploy --percentage 10 --dry-run\n\
+\x20\x20shop-orders stable against shop-pricing candidate: `price` differs and a contract shape is not on record\n\
+\n\
+bynk deploy   # records the shapes, then split",
+    },
+    Explain {
+        code: "bynk.split.credentials_missing",
+        blurb: "A split compares the account's deployments and each version's deploy facts with the ledger before every step, so it needs account credentials even for `--dry-run`. Set both variables.",
+        example: "bynk deploy --percentage 10 --dry-run\n\
+\x20\x20shop-orders  refused: set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID\n\
+\n\
+export CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=…",
+    },
+    Explain {
+        code: "bynk.split.cron_both_versions",
+        blurb: "Each cron firing runs once, on whichever version the percentages pick, so a cron behaves like any request routed by percentage. Its work reaches the same shared state the other checks cover and carries no wire contract of its own, so it is allowed, but a job that must run on one build alone should not be split.",
+        example: "bynk deploy --percentage 10 --dry-run\n\
+\x20\x20warning: shop-orders  both versions will run scheduled work during the split\n\
+\n\
+# a job that must run on one build alone: deploy it with an ordinary `bynk deploy`",
+    },
+    Explain {
+        code: "bynk.split.facts_missing",
+        blurb: "A split judges the two versions by the facts each records about itself. A version from before facts were recorded, one pushed outside Bynk, or one whose record was too large has none, and an unknown is a refusal. Redeploy normally, then split.",
+        example: "bynk deploy --percentage 10 --dry-run\n\
+\x20\x20shop-orders  refused: the stable version records no readable deploy facts\n\
+\n\
+bynk deploy   # records them, then split",
+    },
+    Explain {
+        code: "bynk.split.ledger_stale",
+        blurb: "The account is the truth about a split and the ledger is only the record. When someone deployed, rolled back or changed a secret outside Bynk, the two disagree, and nothing changes. `bynk revert` or `bynk deploy --promote` settle the split from the account.",
+        example: "bynk deploy --percentage 25 --dry-run\n\
+\x20\x20shop-orders  refused: the account's newest deployment holds a version the ledger does not know\n\
+\n\
+bynk revert   # or: bynk deploy --promote",
+    },
+    Explain {
+        code: "bynk.split.membership_changed",
+        blurb: "A `[deploy.workers.<key>]` group is one script, so all its members split together. A candidate with a context moved in or out would take a context's code out from under it, so it must go out with an ordinary `bynk deploy`.",
+        example: "bynk deploy --percentage 10 --dry-run\n\
+\x20\x20shop  refused: the group's members differ\n\
+\n\
+bynk deploy   # ordinary deploy",
+    },
+    Explain {
+        code: "bynk.split.migrations_pending",
+        blurb: "D1 migrations only move forward, and the stable keeps serving against the migrated schema, so the candidate's pending migrations must be additive for the stable. Bynk cannot prove that. If each is additive, name the binding with `--accept-schema-ahead`; the migrations are then applied before the upload.",
+        example: "bynk deploy --percentage 10 --dry-run\n\
+\x20\x20shop-orders  refused: the candidate has D1 migrations not yet applied to `DB`\n\
+\n\
+bynk deploy --percentage 10 --accept-schema-ahead DB   # only if each is additive",
+    },
+    Explain {
+        code: "bynk.split.move_open",
+        blurb: "An agent move changes which script owns an agent's classes; a split cannot carry that. Finish the move with `bynk deploy`, or cancel it, before a gradual deployment.",
+        example: "bynk deploy --percentage 10 --dry-run\n\
+\x20\x20shop-orders  refused: an agent move touches this Worker\n\
+\n\
+bynk deploy --cancel-move   # or finish it",
+    },
+    Explain {
+        code: "bynk.split.no_stable",
+        blurb: "A first deploy has nothing to split. Run an ordinary `bynk deploy` first.",
+        example: "bynk deploy --percentage 10 --dry-run\n\
+\x20\x20shop-orders  refused: the Worker is not on the account\n\
+\n\
+bynk deploy   # first deploy, then split",
+    },
+    Explain {
+        code: "bynk.split.open",
+        blurb: "While a split is open a plain deploy would replace it with 100% of the new build, which is the sudden rollout a split exists to avoid. `--promote` it, `bynk revert` it, or `--percentage` again for the same build to adjust it.",
+        example: "bynk deploy --percentage 10 --dry-run\n\
+\x20\x20shop-orders  refused: a gradual deployment is open and this build is not the open candidate\n\
+\n\
+bynk deploy --promote   # or: bynk revert",
+    },
+    Explain {
+        code: "bynk.split.resource_changed",
+        blurb: "The stable would not have a resource the candidate binds to, so the two versions would serve against different state. Deploy the change with an ordinary `bynk deploy`.",
+        example: "bynk deploy --percentage 10 --dry-run\n\
+\x20\x20shop-orders  refused: the candidate's resource id differs from the stable's (KV)\n\
+\n\
+bynk deploy   # ordinary deploy",
+    },
+    Explain {
+        code: "bynk.split.secrets",
+        blurb: "A secret change is itself a deployment, and Cloudflare refuses a plain `secret put` while a split is open. Bynk refuses first, before calling wrangler, so nothing else has run. Settle the split with `--promote` or `bynk revert`, then change the secret.",
+        example: "bynk deploy --percentage 10 --secret STRIPE_KEY --dry-run\n\
+\x20\x20shop-orders  refused: the run would set a secret\n\
+\n\
+bynk deploy --promote   # then rotate the secret",
+    },
+    Explain {
+        code: "bynk.split.trigger_set_unknown",
+        blurb: "`wrangler versions upload` does not apply triggers, so a candidate with a changed cron could not own it. Each `bynk deploy` records the cron set in the deploy facts; a stable from before that, or whose record was cut to fit, has none, and an unknown is a refusal. One ordinary `bynk deploy` records it; then split.",
+        example: "bynk deploy --percentage 10 --dry-run\n\
+\x20\x20shop-orders  refused: the stable version records no trigger set\n\
+\n\
+bynk deploy   # records it, then split",
+    },
+    Explain {
+        code: "bynk.split.unrecorded",
+        blurb: "The account is the truth about a split. A split the ledger does not record (a lost ledger, or one rewritten by an older `bynk`) is refused and nothing changes; `bynk revert` and `bynk deploy --promote` read the candidate and its facts from the account, so the split is never stranded.",
+        example: "bynk deploy --percentage 10 --dry-run\n\
+\x20\x20shop-orders  refused: the account has a gradual deployment the ledger does not record\n\
+\n\
+bynk revert   # or: bynk deploy --promote",
+    },
+    Explain {
+        code: "bynk.split.unsupported_surface",
+        blurb: "A Worker splits only if every construct it deploys is one whose behaviour under two concurrent versions is understood: HTTP routes, `on call` services, Service Bindings, KV, R2, D1 and rate-limit bindings, agents whose shape is unchanged, and crons whose set is unchanged. A queue consumer or producer, an event publisher, email, a container, static assets and the other bindings are refused, naming the construct, as is a changed cron set (`versions upload` does not apply triggers). Deploy it with an ordinary `bynk deploy`.",
+        example: "bynk deploy --percentage 10 --dry-run\n\
+\x20\x20shop-orders  refused: the Worker has a queue consumer\n\
+\n\
+bynk deploy   # ordinary deploy",
+    },
+    Explain {
+        code: "bynk.split.wrangler_old",
+        blurb: "A gradual deployment runs `wrangler versions upload` and `wrangler versions deploy`, which need at least the wrangler version `bynk` requires. Upgrade wrangler.",
+        example: "bynk deploy --percentage 10 --dry-run\n\
+\x20\x20shop-orders  refused: wrangler is older than the version needed\n\
+\n\
+npm install --save-dev wrangler@latest",
+    },
+    Explain {
         code: "bynk.stability.experimental",
         blurb: "Some standard-library items are experimental: they may change or disappear in any release, and the compatibility promise does not cover them. Using one is an error until the project opts in, so that relying on it is a choice someone made and can find. Add the item's path, as the error gives it, to `allow` under `[unstable]` in `bynk.toml`, or avoid the item. An entry that names no standard-library item is `bynk.project.unstable_unknown_item`.",
         example: "// demo.bynk\nconsumes bynk.cloudflare { Version }    // ✗ experimental\n\n// bynk.toml\n[unstable]\nallow = [\"bynk.cloudflare.Version\"]     // ✓",
@@ -11662,6 +11830,90 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.set.deprecated_function",
         "A `bynk.set` free function is deprecated in favour of the `Set` method form (warning; auto-fixable).",
     )),
+    d(
+        "bynk.split.agent_schema",
+        "`bynk deploy --percentage` refused because the candidate's agent schema version or storage layout differs from the stable's, so an instance on one build could fault on the other's records.",
+    ),
+    d(
+        "bynk.split.agent_surface_changed",
+        "`bynk deploy --percentage` refused because an agent's surface hash (its handlers, state shape and `migrate` chain) differs between the stable and the candidate.",
+    ),
+    d(
+        "bynk.split.agent_surface_unknown",
+        "`bynk deploy --percentage` refused because the stable or the candidate records no agent surface hash for an agent class it declares, so a changed surface cannot be ruled out.",
+    ),
+    d(
+        "bynk.split.classes_changed",
+        "`bynk deploy --percentage` refused because the Durable Object class set differs between the stable and the candidate.",
+    ),
+    d(
+        "bynk.split.contract_breaking",
+        "`bynk deploy --percentage` refused because, for some pair of versions that can meet across a service binding, a caller's contract is breaking against the callee's.",
+    ),
+    d(
+        "bynk.split.contract_unknown",
+        "`bynk deploy --percentage` refused because, for some pair of versions that can meet across a service binding, a contract shape is not on record, so compatibility cannot be shown.",
+    ),
+    d(
+        "bynk.split.credentials_missing",
+        "`bynk deploy --percentage` refused because no `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are set, and a gradual deployment reads the account before it acts.",
+    ),
+    warn(d(
+        "bynk.split.cron_both_versions",
+        "A Worker with an unchanged cron set is split with this warning: both versions run scheduled work during the split.",
+    )),
+    d(
+        "bynk.split.facts_missing",
+        "`bynk deploy --percentage` refused because the stable or the candidate version carries no readable deploy facts (`BYNK_DEPLOY_FACTS`), so nothing can be compared.",
+    ),
+    d(
+        "bynk.split.ledger_stale",
+        "A gradual deployment was refused because the account's newest deployment holds a version the ledger does not know, or the ledger records a split the account no longer has.",
+    ),
+    d(
+        "bynk.split.membership_changed",
+        "`bynk deploy --percentage` refused because a group Worker's candidate has other member contexts than the stable.",
+    ),
+    d(
+        "bynk.split.migrations_pending",
+        "`bynk deploy --percentage` refused because the candidate has D1 migrations not yet applied to a database the stable also uses, or the applied migrations could not be read.",
+    ),
+    d(
+        "bynk.split.move_open",
+        "`bynk deploy --percentage` refused because an agent move touches the Worker.",
+    ),
+    d(
+        "bynk.split.no_stable",
+        "`bynk deploy --percentage` refused because the Worker is not on the account, so it has no stable version to split from.",
+    ),
+    d(
+        "bynk.split.open",
+        "`bynk deploy` refused because a gradual deployment is already open for the Worker and the request is not for the same candidate.",
+    ),
+    d(
+        "bynk.split.resource_changed",
+        "`bynk deploy --percentage` refused because the candidate's pushed resource id for a binding differs from the stable's, or the run would create one.",
+    ),
+    d(
+        "bynk.split.secrets",
+        "`bynk deploy --percentage` refused because the run would set, rotate or delete a secret on a Worker that has or is about to have a split.",
+    ),
+    d(
+        "bynk.split.trigger_set_unknown",
+        "`bynk deploy --percentage` refused because the stable or the candidate records no cron trigger set, so a changed set cannot be ruled out.",
+    ),
+    d(
+        "bynk.split.unrecorded",
+        "A gradual deployment was refused because the account has one the ledger does not record.",
+    ),
+    d(
+        "bynk.split.unsupported_surface",
+        "`bynk deploy --percentage` refused because the Worker has a construct a gradual deployment does not support yet, or its trigger set changed.",
+    ),
+    d(
+        "bynk.split.wrangler_old",
+        "`bynk deploy --percentage` refused because wrangler is older than the version `bynk` needs for `versions upload` and `versions deploy`.",
+    ),
     d(
         "bynk.stability.experimental",
         "An experimental standard-library item is used without an `[unstable] allow` entry in `bynk.toml` covering it.",
