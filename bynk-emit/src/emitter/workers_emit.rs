@@ -772,7 +772,7 @@ impl WorkersEmit<'_> {
                 own_types,
             )
             .into_iter()
-            .map(|(agent, hash)| (format!("{ctx_name}.{agent}"), hash))
+            .map(|(agent, hash)| ([ctx_name.as_str(), ".", &agent].concat(), hash))
             .collect(),
         };
         // A group's members share one Worker and so one manifest, merged by
