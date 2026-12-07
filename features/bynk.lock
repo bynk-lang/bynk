@@ -1,5 +1,5 @@
 # Written by `cargo xtask sync` (CI/CD redesign S4.3, #4945): the Dev Container feature's version and the
 # sha256 of what ships (features/src/bynk/install.sh, and devcontainer-feature.json with its
 # own `version` left out). `sync --check` fails when they drift apart. Don't edit it by hand.
-version = "1.1.4"
-sha256 = "df8e91bb87f962299c01569b881bb5a6a69c6a7c52c85ebb84fd6fd64230b075"
+version = "1.1.5"
+sha256 = "3576d2164ed1438cbe55410f310cd1f7ce09fdfa8f18bdaa5d5c2d480c886f04"
