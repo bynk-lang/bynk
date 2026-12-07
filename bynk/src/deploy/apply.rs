@@ -991,7 +991,8 @@ fn prepare_push(
             &std::collections::HashMap::new(),
         ),
     )
-    .built(run.built);
+    .built(run.built)
+    .attached(project_root, worker);
     Ok(PreparedPush {
         worker: worker.to_string(),
         worker_dir: worker_dir.to_path_buf(),
@@ -1025,7 +1026,8 @@ fn facts_args(
                 &std::collections::HashMap::new(),
             ),
         )
-        .built(built),
+        .built(built)
+        .attached(project_root, worker),
     )
 }
 

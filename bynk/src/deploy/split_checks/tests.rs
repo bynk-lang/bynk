@@ -26,6 +26,8 @@ fn facts() -> Facts {
         agents: BTreeMap::from([("shop.Cart".into(), 3)]),
         agent_shapes: BTreeMap::from([("shop.Cart".into(), "aaaa".into())]),
         crons: Some(vec![]),
+        routes: Some(vec![]),
+        custom_domains: Some(vec![]),
         classes: vec!["Cart".into()],
         ids: BTreeMap::from([("DB".into(), "db-1".into())]),
         build: Some("b-2".into()),
@@ -427,6 +429,60 @@ fn a_changed_cron_set_is_unsupported_surface() {
         found.refusals[0].subject["construct"],
         "changed trigger set"
     );
+}
+
+/// #5130: routes and custom domains are part of the trigger set, compared as sorted sets.
+#[test]
+fn a_changed_route_or_custom_domain_is_a_changed_trigger_set() {
+    let strings = |items: &[&str]| Some(items.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    for (kind, edit) in [
+        (
+            "routes",
+            (|f: &mut Facts, v| f.routes = v) as fn(&mut Facts, Option<Vec<String>>),
+        ),
+        ("custom domains", |f, v| f.custom_domains = v),
+    ] {
+        let mut case = Case::clean();
+        edit(case.stable.as_mut().unwrap(), strings(&["a.example.com"]));
+        edit(
+            case.candidate.as_mut().unwrap(),
+            strings(&["b.example.com"]),
+        );
+        let d = deployment(&[("s", 100)]);
+        let found = case.start(AccountState::Newest(&d)).findings;
+        assert_eq!(
+            found.refusal_codes(),
+            ["bynk.split.unsupported_surface"],
+            "{kind}"
+        );
+        assert_eq!(
+            found.refusals[0].subject["construct"],
+            "changed trigger set"
+        );
+        assert_eq!(
+            found.refusals[0].subject["changed"],
+            serde_json::json!([kind])
+        );
+        // The same set in another order is no change.
+        let mut same = Case::clean();
+        edit(
+            same.stable.as_mut().unwrap(),
+            strings(&["a.example.com", "b.example.com"]),
+        );
+        edit(
+            same.candidate.as_mut().unwrap(),
+            strings(&["b.example.com", "a.example.com"]),
+        );
+        assert!(same.codes().is_empty(), "{kind}");
+        // One side with no record of it is unknown, not "unchanged".
+        let mut unknown = Case::clean();
+        edit(unknown.stable.as_mut().unwrap(), None);
+        assert_eq!(
+            unknown.codes(),
+            ["bynk.split.trigger_set_unknown"],
+            "{kind}"
+        );
+    }
 }
 
 #[test]
