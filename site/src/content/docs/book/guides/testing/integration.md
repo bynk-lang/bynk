@@ -43,13 +43,14 @@ A flow that really crosses belongs in a `system` suite.
 ## `system`: a suite of its own
 
 A `system` case runs against the contexts stood up as the Workers they deploy
-as, so it addresses a service by its **context path** rather than
-`service.call(…)`:
+as, so it addresses an `on call` handler by its **context path** rather than
+`service.call(…)`, and an `http`, `queue` or `email` service by its name
+(`api.GET(…)`, `jobs.message(…)`):
 
 ```bynk,ignore
 suite shop.orders as system {
   case "a small order authorises end to end" {
-    let r <- shop.orders.place(100)   // deployed Workers, real wire
+    let r <- shop.orders.place(100)   // stood-up Workers, real wire
     expect r is Ok(_)
   }
 }

@@ -938,6 +938,35 @@ pub(crate) fn check_observation(o: &ObservationExpr, _span: Span, ctx: &mut Ctx)
                 let typed_errors = ctx.errors.len();
                 let pred_ty = type_of(p, Some(tys.intern(Ty::Base(BaseType::Bool))), ctx);
                 ctx.pop_scope();
+                // #5060: a generic operation observed with no type argument keeps its type
+                // parameters rigid, so a predicate that compares one with a concrete value is a
+                // type mismatch; say how to instantiate it.
+                if let Some(info) = &op_info
+                    && o.type_args.is_empty()
+                    && !info.type_params.is_empty()
+                {
+                    let note = format!(
+                        "`{cap}.{op}` is generic over `{params}`: name the type argument to observe a payload, as `{cap}.{op}[…] called with …`",
+                        cap = o.cap.name,
+                        op = o.op.name,
+                        params = info.type_params.join("`, `"),
+                    );
+                    let fresh: Vec<_> = ctx.errors.drain(typed_errors..).collect();
+                    ctx.errors.extend(fresh.into_iter().map(|e| {
+                        // Only a mismatch that names one of the rigid type parameters: another
+                        // one is not fixed by naming the type argument.
+                        if e.category == "bynk.types.type_mismatch"
+                            && info
+                                .type_params
+                                .iter()
+                                .any(|tp| e.message.contains(&format!("`{tp}`")))
+                        {
+                            e.with_note(note.clone())
+                        } else {
+                            e
+                        }
+                    }));
+                }
                 // #3774: an `Effect`-typed sub-expression (a capability or service
                 // call held in a pure expression) would run once per recorded
                 // call. Reported once: the syntactic gate above, or a typing error, wins.
@@ -2030,9 +2059,9 @@ pub(crate) fn check_lambda(
 
 /// v0.20a: the syntactic pre-scan deciding a lambda's effectfulness in an
 /// unconstrained position, run after the lambda's params are in scope and
-/// before typing. True on: an `<-` bind; a capability static-call; a call on
-/// a scope binding or named function whose type/signature returns `Effect`;
-/// `Effect.pure`. Does **not** descend into nested lambdas — an inner
+/// before typing. True on: an `<-` bind; a capability static-call; a cross-context service call
+/// (#5061); a call on a scope binding or named function whose type/signature returns `Effect`;
+/// `Effect.pure`; the effect terminals (`forEach`, `traverse` and the rest of the family). Does **not** descend into nested lambdas — an inner
 /// lambda's effects are its own.
 fn body_performs_effects(e: &Expr, ctx: &Ctx) -> bool {
     fn block_performs(b: &Block, ctx: &Ctx) -> bool {
@@ -2084,18 +2113,25 @@ fn body_performs_effects(e: &Expr, ctx: &Ctx) -> bool {
             {
                 return true;
             }
+            // #5061: a cross-context service call (`polls.cast(…)`) yields an `Effect`, like a
+            // capability call (spec §5.5 treats the two alike).
+            if super::calls::cross_context_prefix(receiver, ctx).is_some() {
+                return true;
+            }
             // v0.20b: the effectful kernel fold returns `Effect[Acc]`.
             // Detected by name (the pre-scan is syntactic); a false positive
             // only *permits* effect syntax — a pure body still types pure.
             // v0.146 (ADR 0170): `forEach` (List/Query) is likewise an effect
             // terminal returning `Effect[()]`; v0.147 (ADR 0171): so is the
             // parallel `parTraverse`; v0.148 (ADR 0172): so are the collect-all
-            // `traverseAll`/`parTraverseAll`.
+            // `traverseAll`/`parTraverseAll`; #5061: so is the plain sequential `traverse`, which
+            // a lambda body can be (`xs.traverse((i) => ys.traverse(…))`).
             if matches!(
                 method.name.as_str(),
                 FOLD_EFF
                     | FOR_EACH
                     | PAR_FOR_EACH
+                    | TRAVERSE
                     | PAR_TRAVERSE
                     | TRAVERSE_ALL
                     | PAR_TRAVERSE_ALL

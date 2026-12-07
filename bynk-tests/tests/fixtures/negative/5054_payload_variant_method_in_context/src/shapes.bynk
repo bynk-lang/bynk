@@ -1,0 +1,19 @@
+context shapes
+
+// #5054: a method on a payload variant is refused as a constructor used without its payload, not
+// guessed to be a cross-context call.
+
+type Shape = | Circle(radius: Int) | Square(side: Int)
+
+fn Shape.area(self) -> Int {
+  match self {
+    Circle(r) => r * r
+    Square(s) => s * s
+  }
+}
+
+service probe {
+  on call() -> Effect[Int] by Caller {
+    Shape.Circle.area()
+  }
+}

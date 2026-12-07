@@ -1902,8 +1902,8 @@ fn wait() -> Duration { 5.hours }     // ✓",
     },
     Explain {
         code: "bynk.effect.cross_context_in_pure_context",
-        blurb: "A call to a service in a consumed context is an effect, as a capability call is, so it is only allowed in a body that is itself effectful. A handler is effectful, but a lambda inside it is a body of its own, and a service call alone does not make it effectful. Make the call in the handler body, bind it with `<-`, and use the result in the lambda.",
-        example: "on call() -> Effect[Int] by Caller {\n    let f = (n: Int) => pay.charge(n)   // ✗ a service call in a pure lambda\n    Effect.pure(1)\n}\n\non call() -> Effect[Int] by Caller {\n    let paid <- pay.charge(5)           // ✓ the handler makes the call\n    let f = (n: Int) => n + paid\n    Effect.pure(f(1))\n}",
+        blurb: "A call to a service in a consumed context is an effect, as a capability call is, so it is only allowed in a body that is itself effectful. A handler is effectful, but a lambda inside it is a body of its own, and where it is passed to a position that expects a plain value (a `filter` predicate returns a `Bool`) it is pure, so a service call in it is refused. Make the call in the handler body, bind it with `<-`, and use the result in the lambda.",
+        example: "on call() -> Effect[Int] by Caller {\n    let big = [1, 2, 3].filter((n) => {\n        let charged = pay.charge(n)     // ✗ a service call in a pure lambda\n        n > 1\n    })\n    Effect.pure(1)\n}\n\non call() -> Effect[Int] by Caller {\n    let paid <- pay.charge(5)           // ✓ the handler makes the call\n    let f = (n: Int) => n + paid\n    Effect.pure(f(1))\n}",
     },
     Explain {
         code: "bynk.effect.do_discards_result",
@@ -6469,7 +6469,7 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
     },
     Explain {
         code: "bynk.tier.mixed_system_suite",
-        blurb: "A `system` case runs against deployed Workers and addresses services by their context path, which no `unit` or `integration` case can. So a suite holds either `system` cases only or none: a case of another tier in a `system` suite, or a `system` case among others, is refused. Move it into a suite of its own.",
+        blurb: "A `system` case runs against the Workers runtime (a local one, or deployed Workers with `bynk test --against`) and addresses a service across the real wire: an `http`, `queue` or `email` service by its name (`api.GET(…)`), an `on call` handler by its context path (`demo.api.tick(…)`), which no `unit` or `integration` case can. So a suite holds either `system` cases only or none: a case of another tier in a `system` suite, or a `system` case among others, is refused. Move it into a suite of its own.",
         example: "suite demo.desk as system {\n    case \"a local one\" as unit {   // ✗ not `system`, in a `system` suite\n        let n <- local.call(1)\n    }\n}\n\nsuite demo.desk {\n    case \"a local one\" {   // ✓ in a suite of its own\n        let n <- local.call(1)\n    }\n}",
     },
     Explain {
@@ -12280,7 +12280,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     dg(
         "bynk.tier.mixed_system_suite",
-        "A suite mixes `system` cases with `unit` or `integration` ones; a `system` case runs against deployed Workers and addresses services by context path, so it needs a `suite … as system` of its own.",
+        "A suite mixes `system` cases with `unit` or `integration` ones; a `system` case runs against the Workers runtime and addresses services across the real wire, so it needs a `suite … as system` of its own.",
         &["case"],
     ),
     d(

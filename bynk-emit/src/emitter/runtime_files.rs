@@ -216,6 +216,7 @@ fn rewrite_import_statement(stmt: &str) -> Option<Vec<String>> {
             | TsDecl::Class { .. }
             | TsDecl::Function { .. }
             | TsDecl::TypeAlias { .. }
+            | TsDecl::GenericTypeAlias { .. }
             | TsDecl::ExportDefault(_)
             | TsDecl::DeclareConst { .. } => {
                 unreachable!("split_runtime_import yields named imports")
@@ -484,6 +485,7 @@ mod tests {
                     | bynk_ts::TsDecl::Class { .. }
                     | bynk_ts::TsDecl::Function { .. }
                     | bynk_ts::TsDecl::TypeAlias { .. }
+                    | bynk_ts::TsDecl::GenericTypeAlias { .. }
                     | bynk_ts::TsDecl::ExportDefault(_)
                     | bynk_ts::TsDecl::DeclareConst { .. } => unreachable!(),
                 })

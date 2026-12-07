@@ -3466,6 +3466,32 @@ fn unknown_builtin_static(receiver: &Expr, method: &Ident, args: &[Expr], ctx: &
     true
 }
 
+/// Whether a dotted receiver chain is a value rather than a context prefix: rooted in an asset
+/// (#1930), or a qualified variant (#5054).
+fn receiver_is_value_chain(receiver: &Expr, ctx: &Ctx) -> bool {
+    ctx.root_ident_is_asset(receiver) || receiver_names_qualified_variant(receiver, ctx)
+}
+
+/// #5054: whether a receiver is `Type.Variant` of a sum type. A method on it is an ordinary method
+/// call, not a dotted context prefix naming a cross-context service: a payload-free variant is a
+/// value, and a payload variant is a constructor that the general path refuses with
+/// `variant_missing_payload`, a clearer message than the consumes guess.
+fn receiver_names_qualified_variant(receiver: &Expr, ctx: &Ctx) -> bool {
+    let ExprKind::FieldAccess {
+        receiver: owner,
+        field,
+        ..
+    } = &receiver.kind
+    else {
+        return false;
+    };
+    matches!(&owner.kind, ExprKind::Ident(t)
+    if ctx.input.types.get(&t.name).is_some_and(|d| matches!(
+        &d.body,
+        TypeBody::Sum(b) if b.variants.iter().any(|v| v.name.name == field.name)
+    )))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn check_method_call_inner(
     receiver: &Expr,
@@ -3585,7 +3611,7 @@ fn check_method_call_inner(
         // root segment (`shop` beside `consumes shop.payment`) still lets a
         // real cross-context call resolve (review of #1937).
         if let ExprKind::FieldAccess { .. } = &receiver.kind
-            && !ctx.root_ident_is_asset(receiver)
+            && !receiver_is_value_chain(receiver, ctx)
             && let Some(chain) = flatten_ident_chain(receiver)
             && chain.contains('.')
         {

@@ -1,0 +1,5 @@
+suite demo
+
+case "cookie" {
+	expect cookie().jar == "j"
+}

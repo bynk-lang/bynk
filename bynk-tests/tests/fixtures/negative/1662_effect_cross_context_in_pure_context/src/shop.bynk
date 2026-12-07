@@ -1,11 +1,16 @@
 context shop
 
-// #1662: a cross-context call inside a pure lambda.
+// #1662: a cross-context call inside a pure lambda. #5061: the lambda is pure because the position
+// it is passed to expects a `Bool`, not an `Effect`; a free-standing lambda that calls a service is
+// effectful, like one that calls a capability.
 consumes pay
 
 service probe {
   on call() -> Effect[Int] by Caller {
-    let f = (n: Int) => pay.charge(n)
+    let big = [1, 2, 3].filter((n) => {
+      let charged = pay.charge(n)
+      n > 1
+    })
     Effect.pure(1)
   }
 }

@@ -1297,6 +1297,13 @@ between its `store` fields and its handlers.
   once per field (`bynk.agent.migrate_duplicate_assignment`); `let` bindings; and
   `drop f`. A bare field name reads the field's carried value. The body MUST be pure
   and MUST NOT read the agent's key (`bynk.agent.migrate_impure`).
+- **Validation.** A step reads the raw stored view through `old`, so it can repair a
+  field whose refinement narrowed by assigning that field a corrected value. Only the
+  step's output is validated against the current type on load. A carried field the step
+  neither assigns nor drops is validated before the body runs. A bare read of a field the
+  step assigns yields its carried value, decoded. When the stored value does not satisfy
+  the current type, that read faults with `RehydrationViolation` naming the field; a step
+  that never reads the field bare (it uses `T.of(old.f)`) is unaffected.
 - **Coverage.** Against the current shape, a step MUST read (`old.f`) or `drop`
   every field version `N` recorded that no longer exists. It MUST assign every field
   whose structure or storage kind changed; a `Set`, `Log` or `Cache` field may

@@ -82,6 +82,7 @@ pub mod methods {
     pub const FOLD_EFF: &str = "foldEff";
     pub const FOR_EACH: &str = "forEach";
     pub const PAR_FOR_EACH: &str = "parForEach";
+    pub const TRAVERSE: &str = "traverse";
     pub const PAR_TRAVERSE: &str = "parTraverse";
     pub const TRAVERSE_ALL: &str = "traverseAll";
     pub const PAR_TRAVERSE_ALL: &str = "parTraverseAll";

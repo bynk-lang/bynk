@@ -1,0 +1,12 @@
+context events
+
+uses digest
+
+service api from http {
+  on GET("/events/last-day") () -> Effect[HttpResult[Int]] by Visitor {
+    Ok(0)
+  }
+}
+
+fn weight(e: Event) -> Int { e.at }
+fn make(n: Int) -> Event { mk(n) }

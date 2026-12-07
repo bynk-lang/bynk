@@ -664,8 +664,12 @@ bynk tail [PATH] [--context NAME[,NAME…] | --all] [--env NAME] [--format human
 
 Streams a deployed Worker's logs (`wrangler tail`) with stack frames rewritten
 to `.bynk` locations, exactly as [`bynk dev`](#worker-logs) does for the local
-server. The project is compiled into `.bynk/tail/` so the compiler's source
-maps are available; nothing is deployed, provisioned or written to the lock.
+server. The project is compiled into a directory of its own under `.bynk/tail/`
+(`run-<pid>-<n>`) so the compiler's source maps are available and two `bynk tail`
+runs never share a build; nothing is deployed, provisioned or written to the lock.
+The directory is removed when the run ends, including after Ctrl-C. A run that
+was killed outright leaves its directory behind, and the next `bynk tail` removes
+it; a directory a live run holds is never touched.
 
 | Argument | Default | Meaning |
 |---|---|---|

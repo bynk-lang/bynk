@@ -1,0 +1,13 @@
+context demo.feed
+
+consumes bynk { Events }
+exports transparent { Done }
+
+event Done = { n: Int }
+
+service api from http {
+  on POST("/finish") () -> Effect[HttpResult[()]] by Visitor given Events {
+    let _ <- Events.emit[Done](Done { n: 1 })
+    Ok(())
+  }
+}

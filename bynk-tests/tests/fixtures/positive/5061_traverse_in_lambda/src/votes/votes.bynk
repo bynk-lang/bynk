@@ -1,0 +1,13 @@
+context votes
+
+consumes polls
+
+service tally {
+  on call(ns: List[Int]) -> Effect[List[Int]] by Caller {
+    let r <- ns.traverse((n) => polls.cast(n))
+    // A free-standing lambda that calls a service is effectful, as one that calls a capability is.
+    let cast = (n: Int) => polls.cast(n)
+    let one <- cast(1)
+    r
+  }
+}

@@ -19,8 +19,8 @@ type __Kv_putWith_Call = { key: string; value: string; options: __ns_bynk_cloudf
 type __Kv_getBytes_Call = { key: string };
 type __Kv_putBytes_Call = { key: string; value: globalThis.Uint8Array; options: __ns_bynk_cloudflare.KvPut };
 type __Kv_listPage_Call = { options: __ns_bynk_cloudflare.KvList };
-type __Kv_getValue_Call = { key: string };
-type __Kv_putValue_Call = { key: string; value: unknown; options: __ns_bynk_cloudflare.KvPut };
+type __Kv_getValue_Call<T = unknown> = { key: string };
+type __Kv_putValue_Call<T = unknown> = { key: string; value: T; options: __ns_bynk_cloudflare.KvPut };
 
 class __Stub_Kv {
   __case: string | undefined;

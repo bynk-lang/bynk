@@ -1,0 +1,5 @@
+commons digest
+
+type Event = { at: Int, kind: String }
+
+fn mk(n: Int) -> Event { Event { at: n, kind: "k" } }

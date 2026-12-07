@@ -261,15 +261,6 @@ pub(super) fn emit_test_scope_setup(
                 Some(UnitKind::Adapter)
             );
             if let Some(table) = unit_tables.get(q) {
-                // #2702: not a consumed context's `private` types.
-                // #3536: a suite type of the name of a first-party type the
-                // target's braces leave out is the name's meaning here.
-                let types = aliased_types(table, |n| {
-                    is_public_type(table, n)
-                        && !suite_replaces_left_out(unit_tables, target_name, suite_types, n)
-                        && !displaced_by_selected(unit_tables, target_name, consumed, q, n)
-                });
-                let names: Vec<String> = types.iter().map(|(n, _)| n.clone()).collect();
                 // #2887: the types this target renames from `q` bind as their aliases.
                 let renames: HashMap<String, String> = unit_tables
                     .get(target_name)
@@ -278,6 +269,20 @@ pub(super) fn emit_test_scope_setup(
                     .filter(|(_, a)| a.target == *q)
                     .map(|(alias, a)| (a.original.clone(), alias.clone()))
                     .collect();
+                // #2702: not a consumed context's `private` types.
+                // #3536: a suite type of the name of a first-party type the
+                // target's braces leave out is the name's meaning here.
+                // #5115: nor a name the case's scope already binds (the target's own
+                // declaration, a used commons' name): binding it again redeclares it
+                // (TS2451), and the name means the declaration that bound it first. A
+                // renamed type binds under its alias, so it never clashes this way.
+                let types = aliased_types(table, |n| {
+                    is_public_type(table, n)
+                        && !suite_replaces_left_out(unit_tables, target_name, suite_types, n)
+                        && !displaced_by_selected(unit_tables, target_name, consumed, q, n)
+                        && (renames.contains_key(n) || !bound.contains(n))
+                });
+                let names: Vec<String> = types.iter().map(|(n, _)| n.clone()).collect();
                 bound.extend(names.iter().map(|n| renames.get(n).unwrap_or(n).clone()));
                 let declared: HashSet<String> = renames
                     .keys()
@@ -957,26 +962,13 @@ pub(super) fn observation_call_record_types(
                 })
                 .map(|p| TsTypeMember::Prop {
                     name: p.name.name.clone(),
-                    ty: {
-                        // A generic operation's own type parameter (`Events.emit[E]`)
-                        // has no binding here, so a field mentioning one is `unknown`.
-                        let ty = emitter::ts_types::ts_type_ref_qualified_multi_ts_type(
-                            &p.type_ref,
-                            &type_ns,
-                        );
-                        // The operation's own type parameters are reported even when one is spelled
-                        // like a global type (`Error`, `Map`): it is the parameter here, not the global.
-                        let used = bynk_ts::unbound_names_in(
-                            &[const_typed("__t", ty.clone(), ident("__v"))],
-                            |n| op.type_params.iter().any(|tp| tp.name.name == n),
-                        );
-                        let generic = op.type_params.iter().any(|tp| used.contains(&tp.name.name));
-                        if generic {
-                            TsType::named("unknown")
-                        } else {
-                            ty
-                        }
-                    },
+                    // #5060: the alias is generic over the operation's type parameters (below), so
+                    // a field naming one keeps it; an observation that gives the type arguments
+                    // reads the payload, and one that names none sees `unknown`.
+                    ty: emitter::ts_types::ts_type_ref_qualified_multi_ts_type(
+                        &p.type_ref,
+                        &type_ns,
+                    ),
                     optional: false,
                     readonly: false,
                 })
@@ -984,14 +976,29 @@ pub(super) fn observation_call_record_types(
             // A zero-param capability op's call record is the empty object type, printed `{}`
             // (1B.5e; the ruled 1A.40 class `{  }` to `{}`).
             let ty = TsType::Object(fields);
-            stmts.push(TsStmt::decl(
+            // #5060: a generic operation's alias is generic over its type parameters, each
+            // defaulting to `unknown` for an observation that names none.
+            let decl = if op.type_params.is_empty() {
                 TsDecl::TypeAlias {
                     name,
                     type_params: Vec::new(),
                     ty,
-                },
-                None,
-            ));
+                }
+            } else {
+                TsDecl::GenericTypeAlias {
+                    name,
+                    params: op
+                        .type_params
+                        .iter()
+                        .map(|tp| bynk_ts::TsTypeParam {
+                            name: tp.name.name.clone(),
+                            default: Some(TsType::named("unknown")),
+                        })
+                        .collect(),
+                    ty,
+                }
+            };
+            stmts.push(TsStmt::decl(decl, None));
         }
     }
     stmts
