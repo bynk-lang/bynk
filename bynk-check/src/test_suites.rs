@@ -2226,7 +2226,13 @@ fn check_test_bodies(
                             op.name.name,
                             ts_type_ref_display(&op.return_type),
                         );
-                        if let Some(cause) = errs.first() {
+                        // Only the first cause is named, and not the checker's own tail
+                        // mismatch (`bynk.types.return_mismatch`): that is worded for a handler
+                        // body and would restate the mismatch this message already gives.
+                        if let Some(cause) = errs
+                            .iter()
+                            .find(|e| e.category != "bynk.types.return_mismatch")
+                        {
                             message.push_str(&format!(": {}", cause.message));
                         }
                         errors.push(CompileError::new("bynk.stub.rhs_type", e.span, message));

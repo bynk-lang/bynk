@@ -2083,6 +2083,10 @@ fn non_additive_state_data(
             })
         })
         .collect();
+    // #5062: the message files a nested field added without a default under "added", but this
+    // data keeps them in `retyped` on purpose: its shape is the #4983 contract, and each entry's
+    // `detail` still carries the exact problem (`prefs.size added without a default`), so a client
+    // can tell the two apart.
     let retyped: Vec<serde_json::Value> = retyped
         .iter()
         .map(|entry| {
