@@ -1,0 +1,12 @@
+commons probe
+
+// #4991: an empty `[]` seed takes the type the fold is declared to produce (its accumulator), as
+// `List.empty()` already did.
+
+fn collect(xs: List[Int]) -> List[Int] {
+  xs.fold([], (acc, x) => acc.append(x))
+}
+
+fn lists(xs: List[Int]) -> List[List[Int]] {
+  xs.fold([], (acc, x) => acc.append([x]))
+}

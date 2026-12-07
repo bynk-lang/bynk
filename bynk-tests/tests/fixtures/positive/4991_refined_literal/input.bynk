@@ -1,0 +1,23 @@
+commons probe
+
+// #4991: a refined literal in a lambda body is typed from the call's declared type. The lambda types
+// on its own (as `Int`), but the result is then not the declared `List[Pos]`, so the body is typed
+// again against `Pos`, which admits the literal.
+
+type Pos = Int where Positive
+
+fn lit(xs: List[Int]) -> List[Pos] {
+  xs.map((x) => 5)
+}
+
+fn opt(xs: List[Int]) -> List[Option[Pos]] {
+  xs.map((x) => Some(1))
+}
+
+fn one(o: Option[Int]) -> Option[Pos] {
+  o.map((x) => 3)
+}
+
+fn res(r: Result[Int, String]) -> Result[Pos, String] {
+  r.map((x) => 2)
+}

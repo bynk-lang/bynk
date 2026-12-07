@@ -113,12 +113,19 @@ pub(super) fn check_map_more(
 }
 
 /// #4193: the expected type for a `fold`'s seed. Only an empty collection
-/// (`List.empty()`, `Set.empty()`, `Map.empty()`) gains from it, so any other seed is
+/// (`List.empty()`, `Set.empty()`, `Map.empty()`, or an empty list literal `[]`, #4991) gains from it, so any other seed is
 /// typed exactly as before, and a type that still holds a type variable (the fold is
 /// an argument to a generic function) is no expectation yet: the seed is left to
 /// report `bynk.types.uninferable_element_type` with its note.
 pub(super) fn fold_seed_expected(init: &Expr, ctx: &mut Ctx) -> Option<TyId> {
     let expected = ctx.fold_init_expected.take()?;
+    // #4991: an empty list literal `[]` is as uninferable as `List.empty()`, and takes the type the
+    // fold is declared to produce (the fold's result is its accumulator) the same way.
+    if matches!(&init.kind, ExprKind::ListLit(items, ..) if items.is_empty()) {
+        return (matches!(&*ctx.tys.get(expected), Ty::List(_))
+            && !contains_var(expected, ctx.tys))
+        .then_some(expected);
+    }
     let ExprKind::MethodCall {
         receiver, method, ..
     } = &init.kind

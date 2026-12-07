@@ -86,11 +86,7 @@ pub(super) fn check_list_basic(
         }
         ListOp::Traverse => {
             // The expected `Effect[List[U]]`: the lambda returns `Effect[U]`.
-            let tys_ = ctx.tys;
-            let hint = kernel_hint::ret_hint(ctx, |t| {
-                kernel_hint::effect_inner(t).and_then(|l| kernel_hint::list_elem(&tys_.get(l)))
-            })
-            .map(|u| tys.intern(Ty::Effect(u)));
+            let hint = kernel_hint::traverse_ret(ctx);
             let ret = check_kernel_fn_arg_hinted(
                 &args[0],
                 vec![elem],

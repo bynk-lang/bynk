@@ -1,0 +1,7 @@
+commons probe
+
+// #4991: a pure body with a bare `Ok` is not lifted into the declared `Effect` by the rescue:
+// `traverseAll` still wants a function returning an `Effect`.
+fn all(xs: List[Int]) -> Effect[List[Result[Int, String]]] {
+  xs.traverseAll((x) => Ok(x))
+}
