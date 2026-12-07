@@ -5,7 +5,8 @@
   recommended and, on 7 December 2026, ruled that this is wanted **before v1**, replacing the
   2 December "after v1" ruling ([ruling](https://github.com/bynk-lang/bynk/issues/3789)). The
   VS Code extension's gradual-rollout work (bynk-lang/vscode-bynk#222, part 2) waits on it.
-  Decisions D1–D10 below are new and open for review.
+  Decisions D1–D10 below are new and open for review. The coordinator's live probes P1–P10
+  (Scratch account, wrangler 4.171.0, 7 December 2026) are folded in, each marked **(measured)**.
 - **Posture:** feature track per [ADR 0076](../decisions/0076-feature-track-posture.md), run
   GitHub-native per [ADR 0167](../decisions/0167-feature-tracks-run-github-native.md). It spans
   several increments (§10) and is a safety boundary: a split puts two builds in front of real
@@ -75,21 +76,34 @@ and [Gradual deployments](https://developers.cloudflare.com/workers/configuratio
 - `wrangler versions upload` has no `--routes`, `--domain` or `--triggers` flag; **routes, custom
   domains and cron triggers look `wrangler deploy`-only**. The docs do not say so outright; the
   design assumes it and the live check (P4) confirms it.
-- Output: `WRANGLER_OUTPUT_FILE_PATH` receives `{"type": "version-upload", "worker_name", "version_id"}`
-  for an upload; `versions list`, `versions view`, `deployments list` and `deployments status` take
-  `--json`; `versions upload`, `versions deploy` and `rollback` do not. Exit codes are undocumented.
+- Output **(measured, P8)**: `WRANGLER_OUTPUT_FILE_PATH` is **NDJSON**: a `wrangler-session` line,
+  then `{"type":"version-upload","version":1,"worker_name","worker_tag","version_id",…}`; a reader
+  takes each line and filters on `type`. `versions upload` and `versions deploy` exit `0` on
+  success and `1` on a bad percentage ("Could not parse percentage value … Expected format:
+  <version-id>@<percentage>") or a bad total ("add up to 90%, but must total exactly 100%").
+  `deployments status --json` is `{id, source, strategy: "percentage", annotations{workers/message,
+  workers/triggered_by}, versions[{version_id, percentage}], created_on}`; `deployments list --json`
+  is an array of those; `versions list --json` is `[{id, number, metadata, annotations{workers/triggered_by,
+  workers/tag, workers/message}}]`; `versions view --json` exposes `script_runtime.exports` and the
+  bindings. `--message` is recorded as `workers/message` and `--tag` as `workers/tag`. The
+  `workers/triggered_by` values seen are `upload`, `deployment`, `secret`, `version_upload` and
+  `create_version_api`. So a version Bynk promotes is recognisable by its message, which §8.2 uses.
+- Triggers **(measured, P4)**: a cron is unchanged after `versions upload` and after `versions
+  deploy`, and wrangler says "Changes to triggers … must be applied with wrangler triggers deploy".
+  Routes were **not** tested (the Scratch account has no zone), so the route and custom-domain
+  half of "changed trigger set" stays an assumption (§13).
 
 ### 2.2 What the docs do not say (and so what the design must not assume)
 
 | Silence | Consequence in this design |
 |---|---|
-| Whether percentages may be fractional | Integers only, 1 to 99 (D4). |
-| What `wrangler deploy` does to an open split | Assumed to replace it with the new version at 100% (it "sets its deployment to 100%"). A plain `bynk deploy` is therefore refused while a split is open (D5), never allowed to do it by accident. P7 measures it. |
-| Whether a secret change alters an open split | `secret put` "creates a new version of the Worker and deploys it immediately" ([wrangler `secret`](https://developers.cloudflare.com/workers/wrangler/commands/workers/)), so it replaces the split. A run that would set a secret on a split Worker is refused (D9); `versions secret put` exists but is not used. |
-| Which version consumes a **queue** or runs a **cron** during a split | Both pages are silent ([queues](https://developers.cloudflare.com/queues/), [cron triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/)). A Worker with either is **refused** in v1 (D1). P5 and P6 measure it. |
-| Which version a **service-binding** call reaches | The docs say only that "the two Workers may be at different points in their own gradual deployment"; version overrides "only apply to `fetch()`-based service binding calls" and not to RPC. So caller and callee may meet in **any** of four version pairs, and all four are checked (§6.2). |
-| Whether `wrangler tail` or Workers Logs name the version | Only Logpush's `ScriptVersion` is documented. Bynk's #5049 reads `scriptVersion.id` from the tail message, which works today; if a message lacks it the event simply has no `version`. |
-| Whether `versions upload` accepts a bundle with an unchanged `exports` map | See §2.3. This is the largest open fact. |
+| Whether percentages may be fractional | **(measured, P3)** `99.5/0.5` is accepted and stored as given, and so is `100/0` (stored as two entries). So integers 1 to 99 are **Bynk's own rule**, kept for a simple control and a clear "0 is revert, 100 is promote" (D4), not a Cloudflare limit. |
+| What `wrangler deploy` does to an open split | **(measured, P7)** It **replaces** the split with one version at 100%, recorded `triggered_by: upload`. A plain `bynk deploy` is therefore refused while a split is open (D5), never allowed to do it by accident. |
+| Whether a secret change alters an open split | `secret put` "creates a new version of the Worker and deploys it immediately" ([wrangler `secret`](https://developers.cloudflare.com/workers/wrangler/commands/workers/)). **(measured, P7)** While a split is open Cloudflare **refuses** a plain `secret put` (exit 1: "the latest version of your Worker isn't currently deployed … use `wrangler versions secret put`"); `versions secret put` succeeds and makes a new version **without touching the split** (`triggered_by: create_version_api`). Bynk refuses first, with its own message, before calling wrangler (D9). |
+| Which version consumes a **queue** or runs a **cron** during a split | The docs are silent ([queues](https://developers.cloudflare.com/queues/), [cron triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/)). **(measured)** Both versions run them: a cron's `scheduled()` ran once per firing, on a version chosen by the percentages (7 firings: 5 on the candidate, 2 on the stable, P5); queue messages were consumed by both versions, roughly 50/50 (P6; the tail undercounts under load, so the counts are partial). D1 allows a Worker with crons, with a warning, and refuses one with a queue consumer. |
+| Which version a **service-binding** call reaches | The docs say only that "the two Workers may be at different points in their own gradual deployment"; version overrides "only apply to `fetch()`-based service binding calls" and not to RPC. **(measured, P9)** With caller and callee both at 50/50, all four (caller version, callee version) pairs occurred, each about 25%, over both RPC and `fetch`. So all four are checked (§6.2). A caller-set `Cloudflare-Workers-Version-Overrides: callee="<id>"` on a service-binding `fetch` pinned the callee (30/30); a client-sent override naming both Workers pinned both (20/20). Overrides on RPC were not tested. The header is a possible future aid for testing a candidate; v1 does not use it. |
+| Whether `wrangler tail` or Workers Logs name the version | Only Logpush's `ScriptVersion` is documented. **(measured)** Tail messages carry `scriptVersion.id`, and cron messages carry `tailAttributes.cron` and `scheduledTime`, so #5049's `version` works for both versions in a split. A tail can stall silently, so a client re-runs it after a long gap. |
+| Whether `versions upload` accepts a bundle with an unchanged `exports` map | **(measured, P1)** Yes: an unchanged `[exports.Counter] type="durable-object" storage="sqlite"`, as Bynk emits it, uploads with exit 0, and so does an unchanged legacy `[[migrations]] new_sqlite_classes`. A **changed** class set was not tested. See §2.3. |
 
 ### 2.3 Durable Objects
 
@@ -110,43 +124,47 @@ What the docs say ([Gradual deployments with Durable Objects](https://developers
    applies to both the declarative `exports` field and the legacy `migrations` array." Lifecycle
    changes "should be deployed independently of other code changes" and need `wrangler deploy`.
 4. The migrations page says "Gradual deployments are not supported with `exports`". Read with item
-   3 it most likely means *lifecycle changes in* `exports`, but the sentence is broader.
-5. **Silent:** which version a *newly created* or *restarted* object gets while a split is open
-   (the docs cover only the hibernation case: "Starts on the new version on the next request").
+   3 it means *lifecycle changes in* `exports`. **(measured, P1)** That is the reading that holds: an
+   unchanged `exports` map uploads as a version. A changed class set was not probed, and stays
+   refused (§6.3).
+5. **Silent in the docs, measured once (P2):** which version a *newly created* object gets. At
+   50/50, 50 new names went 20 to the stable and 30 to the candidate; each name stayed on its
+   version over three rounds, including after 75 s idle, and kept its state. **True eviction was not
+   proven** to have happened in that time, so a restarted object's version is still inferred from
+   the docs' "based on the percentages", not observed.
 6. The docs tell you to keep Worker and object code "forward and backward compatible for as long
    as any version might still be running".
 
 **What this means for Bynk.** Bynk's emitter writes a live `[exports.<Class>]` entry for every agent
-class (`bynk-emit/src/emitter/wrangler.rs`, the `[exports.<Class>]` loop). Two readings of item 4:
+class (`bynk-emit/src/emitter/wrangler.rs`, the `[exports.<Class>]` loop). **(Measured, P1, P2)** An
+agent-hosting Worker with an unchanged class set **can** be uploaded as a version and split, and each
+object is pinned to one version, per object, as the docs say. So the open question is no longer
+whether such a Worker can split but whether it is *safe* to run two builds of an agent against
+shared state. Three things decide it, all Bynk's own:
 
-- *Narrow:* `versions upload` accepts an `exports` map whose entries are all unchanged (`created`
-  for a class that already exists). Then an agent-hosting Worker can be uploaded as a version, and
-  the question is only whether it is *safe* to run two builds of an agent against shared state.
-- *Broad:* `versions upload` rejects any bundle with `exports`. Then **no Worker that hosts an agent
-  can be split**, whatever Bynk checks.
-
-Either way the safe design is the same and it is what D1 recommends: **v1 refuses a split of any
-Worker that hosts an agent**, and the live check (P1, P2) tells us whether a later slice can relax
-that. The reasons are Bynk's own and hold even in the narrow reading:
-
-- An agent's stored state carries a schema version (`__v`); a candidate that advances it leaves
-  stable instances faulting on `NewerSchema`, and an instance pinned to the candidate may already
-  have migrated records forward (`bynk migrate`, ADR 0545). Revert refuses exactly this
-  (`bynk.revert.agent_schema_older`).
-- Even with an unchanged schema version, a Worker reaches its agents through generated stubs whose
-  method set is part of the build. Two builds with different handlers meeting on one instance is a
-  wire-contract skew that Bynk records no hash for: `Facts` holds `agents` (schema versions) and
-  `classes`, not an agent surface hash. An unknown is a refusal.
-- Item 5: a new object's version is undocumented, so even a perfectly compatible candidate leaves
-  one case unspecified.
+- **Schema.** An agent's stored state carries a schema version (`__v`); a candidate that advances it
+  leaves stable instances faulting on `NewerSchema`, and an instance pinned to the candidate may
+  already have migrated records forward (`bynk migrate`, ADR 0545). Revert refuses exactly this
+  (`bynk.revert.agent_schema_older`). Refused for a split too (§6.3).
+- **Surface.** A Worker reaches its agents through generated stubs whose method set is part of the
+  build, and a request on version X of the Worker may call an object pinned to version Y (§2.3
+  item 1). Two builds with different handler signatures meeting on one object is a wire skew, and
+  `Facts` holds `agents` (schema versions) and `classes`, **not a hash of an agent's surface**. So
+  v1 adds one (D1, slice 2b): without a recorded surface on both versions the split is refused as an
+  unknown.
+- **Alarm-driven machinery.** The agent outbox and storage runtime use Durable Object alarms
+  (`bynk-emit/src/emitter/runtime/outbox.ts`, `storage.ts`), and an alarm runs on the object's pinned
+  version; an agent that publishes events also puts messages on a queue that another Worker consumes.
+  None of that is audited under two versions, so v1 refuses an agent that publishes events (§6.1).
 
 So Bynk **can** control which Workers split, in which order, by how much, and what is checked
 first. It **cannot** control which version a given request, object, queue message or cron
 reaches, whether a client keeps the same version between requests (that needs the
 `Cloudflare-Workers-Version-Key` header, [version affinity](https://developers.cloudflare.com/workers/versions-and-deployments/gradual-deployments/version-affinity/),
 which is the client's or an upstream Worker's to set), or when an object moves to the other
-version. The guide says so (§9), and names the per-request escape hatch for testing a candidate
-before any traffic reaches it: `Cloudflare-Workers-Version-Overrides: <worker>="<version-id>"`.
+version. The guide says so (§9), and may name the per-request escape hatch for testing a candidate
+before any traffic reaches it, `Cloudflare-Workers-Version-Overrides: <worker>="<version-id>"`
+(**measured, P9**, on `fetch`; not used by Bynk in v1).
 
 ## 3. Terms
 
@@ -318,16 +336,24 @@ assertion it is named; it is always per binding or per context, never a blanket.
 
 A Worker may be split only if every construct it deploys is one whose behaviour under two
 concurrent versions is understood. In v1 that is: HTTP routes, `on call` services, Service
-Bindings, and the KV, R2, D1 and rate-limit bindings. A Worker with **any** of the following is
-refused with `bynk.split.unsupported_surface`, naming the construct:
+Bindings, the KV, R2, D1 and rate-limit bindings, **agents whose shape is unchanged** and **cron
+triggers whose set is unchanged**. A Worker with **any** of the following is refused with
+`bynk.split.unsupported_surface`, naming the construct:
 
 | Construct | Why | Evidence |
 |---|---|---|
-| An **agent** (Durable Object class) | One version per object, assigned per object; schema and stub skew (§2.3); `versions upload` may reject `exports`; a new object's version is undocumented | §2.3; P1, P2 |
-| A **queue consumer**, including an event subscriber and a dead-letter consumer | Which version consumes is undocumented; message-shape skew; a consumer is attached by script name (`WorkerRecord::consumes`) | §2.2; P6 |
-| A **cron trigger** | Which version runs it is undocumented; `versions upload` does not apply triggers | §2.2; P5 |
+| An **agent whose class set, schema version, storage layout or surface (§6.3) differs** from the stable's, or either version records no surface | Per-object pinning means both builds touch shared state (§2.3); a changed schema or surface is a skew Bynk cannot show to be safe | §2.3; P1, P2 (an unchanged agent splits) |
+| An **agent that publishes events** (the outbox), or that uses alarms Bynk emits for its own machinery | Alarm-driven delivery onto a queue another Worker consumes; not audited under two versions | §2.3 |
+| A **queue consumer**, including an event subscriber and a dead-letter consumer | **(Measured, P6)** both versions consume, about 50/50, so a message may be read by a build other than the one that produced it, and Bynk records no payload shape for a plain queue to check; a consumer is attached by script name (`WorkerRecord::consumes`) | §2.2; P6 |
 | An **email handler**, a **container**, a **static-assets** binding, a **Hyperdrive / Vectorize / AI Search / mTLS / stored-secret** binding | Not audited under two versions; an asset or container image is versioned with the code and a request may mix versions | For static assets the gradual-deployments page itself warns of version skew: "during a gradual rollout, different versions of your application will have different asset filenames", so one version's HTML can reference another's files ([gradual deployments](https://developers.cloudflare.com/workers/configuration/versions-and-deployments/gradual-deployments/)); the others have no evidence either way |
-| A **changed trigger set**: any route, custom domain or cron differing from the stable's | `versions upload` does not apply them, so the candidate could not own them | §2.1; P4 |
+| A **changed trigger set**: any route, custom domain or cron differing from the stable's | `versions upload` does not apply them (**measured, P4**, for crons), so the candidate could not own them | §2.1; P4 |
+
+**A cron trigger with an unchanged set is allowed, with a warning** (`bynk.split.cron_both_versions`,
+a `warnings` entry, not a refusal): **(measured, P5)** each firing runs once, on whichever version
+the percentages pick, so a cron behaves like any request routed by percentage. Its work reaches the
+same shared state the HTTP checks already cover, and it carries no wire contract of its own. The
+warning says both versions will run scheduled work during the split, so a job that must run on one
+build alone should not be split.
 
 The list is closed and named in the code as the audited set; everything else is "unsupported until
 audited", so a new construct is refused by default. Relaxing a row is its own slice, gated on its
@@ -362,11 +388,13 @@ and `provides`, from the ledger for a recorded split and from the version's fact
 | `bynk.split.open` | a split is already open for the Worker and the build or request is not the same candidate (§7.2) | none: promote or revert |
 | `bynk.split.unrecorded` / `bynk.split.ledger_stale` | the account has a split the ledger does not record, or records one the account does not have (§7.3) | none |
 | `bynk.split.facts_missing` | the stable or candidate has no readable deploy facts (a version from before facts, or too large) | none: redeploy normally |
-| `bynk.split.agent_schema` | the candidate's agent schema version or storage layout differs from the stable's, for any class either declares. Listed under the surface rule too: this is the more specific message when the only change is a schema advance | none in v1 (D1) |
-| `bynk.split.classes_changed` | the class set differs (a lifecycle change, which `versions upload` cannot carry, §2.3) | none: ordinary deploy, alone |
+| `bynk.split.agent_schema` | the candidate's agent schema version or storage layout differs from the stable's, for any class either declares | none |
+| `bynk.split.agent_surface_changed` | an agent's surface hash (class name, state shape, `migrate` chain, handler names and wire signatures; slice 2b) differs between the stable and the candidate | none: ordinary deploy, alone, or make the change in two releases |
+| `bynk.split.agent_surface_unknown` | the stable or the candidate records no surface hash for a class it declares (a stable deployed before slice 2b) | none: one ordinary deploy records it, then split |
+| `bynk.split.classes_changed` | the class set differs (a lifecycle change, which `versions upload` cannot carry, §2.3; **not probed**, so refused on the docs) | none: ordinary deploy, alone |
 | `bynk.split.migrations_pending` | the candidate has D1 migrations not yet applied to a database the stable also uses | `--accept-schema-ahead <BINDING>` (§6.4) |
 | `bynk.split.resource_changed` | the candidate's pushed id for a binding (KV, D1, rate-limit namespace, Hyperdrive) differs from the stable's, or the plan would create one | none |
-| `bynk.split.secrets` | the run would set, rotate or delete a secret on a split Worker (D9) | none |
+| `bynk.split.secrets` | the run would set, rotate or delete a secret on a Worker that has, or is about to have, a split (D9); Cloudflare refuses a plain `secret put` then anyway (**measured, P7**), and Bynk says why before calling it | none |
 | `bynk.split.membership_changed` | a group's candidate has other members than the stable (a context moved in or out) | none: ordinary deploy |
 | `bynk.split.move_open` | an agent move touches the Worker, or `--percentage` is combined with a move flag | none |
 | `bynk.split.wrangler_old` | wrangler below `WRANGLER_MIN` (the run would otherwise fall back to a path that does not exist for splits) | upgrade |
@@ -386,10 +414,12 @@ check run between the candidate (as live) and the stable (as target) (§8.2).
 
 ### 6.5 Other things two concurrent versions make unsafe
 
-- **Secrets and edge keys.** Secrets belong to the Worker, not the version, but a `secret put`
-  deploys at once (H6). A run whose secret plan is not empty is refused (`bynk.split.secrets`),
-  and while a split is open an ordinary deploy that would set one on that Worker is refused for
-  the same reason (D9). A rotation (`--force`) goes through promote or revert first.
+- **Secrets and edge keys.** A secret change is a deployment (H6), and **(measured, P7)** while a
+  split is open Cloudflare refuses a plain `secret put`; `versions secret put` succeeds but makes a
+  third version outside the split. A run whose secret plan is not empty is therefore refused
+  (`bynk.split.secrets`) before wrangler is called, and while a split is open an ordinary deploy
+  that would set one on that Worker is refused for the same reason (D9). A rotation (`--force`)
+  goes through promote or revert first.
 - **Group members.** A group is one script: all members split, promote and revert together, so
   contract skew *between members* is never counted (as in revert); the contracts to other Workers
   are.
@@ -551,23 +581,24 @@ through is an optional or defaulted field, or splitting and promoting the callee
 
 Each is one reviewable PR with its own `design/pending/<slug>.md`, citing this doc. Ordered so the
 extension can show a split as early as possible: the ledger and `--plan` come first, and nothing
-creates a real split until slice 4. Slices 1 and 2 can merge in either order after 0; slice 3 needs both (it uses slice 1's `Environment::splits` and plan array and slice 2's `CloudflareApi` methods and `Recording` answers); 4 needs 3; 5 and 6 need 4; 7 closes.
+creates a real split until slice 4. Slices 1, 2 and 2b can merge in any order after 0; slice 3 needs all three (it uses slice 1's `Environment::splits` and plan array, slice 2's `CloudflareApi` methods and `Recording` answers, and slice 2b's surface hash); 4 needs 3; 5 and 6 need 4; 7 closes.
 
 | # | Slice | Done when |
 |---|---|---|
-| 0 | **ADRs and the pre-build probes.** ADRs 1 and 2 above, and the coordinator's live-check part 1 (§11.2) on the Scratch account, with its results folded into §2 and the splittable rule | the ADRs merged; §11.2's table filled in on the spine; §2.3's reading of `exports` settled to narrow or broad |
+| 0 | **ADRs and the pre-build probes.** ADRs 1 and 2 above, and the coordinator's live-check part 1 (§11.2) on the Scratch account, with its results folded into §2 and the splittable rule | the ADRs merged; §11.2's results are in this doc (**done**, 7 December 2026: P1 narrow, P2–P10 measured); §2.3's reading of `exports` is settled (narrow) |
 | 1 | **Ledger shape and the plan's `splits`.** `Environment::splits`, its optional fields, read/write, the `splits` array in `deploy --plan` (short and JSON), the `would_*` states for a flag the plan has not wired yet are not emitted; `deploy_plan_json.rs` fixtures with a recorded split. **The extension can build its view against this.** | a ledger with no split writes byte-identical to today's (`snapshot_tests.rs`); a recorded split round-trips and shows in short and JSON; an older-format ledger reads; `lock_version()` is still `1`; the plan for a project with no split is byte-identical |
 | 2 | **The account seam.** `CloudflareApi::versions_upload`, `versions_deploy`, `deployments_status`; `Op` lines for each; `Recording` and the on-disk fake wrangler answer them; parsing of the output file and of `deployments status --json` into `Deployment` | `fake.rs` tests pin each argument line; a malformed answer is an error, never "no split"; no behaviour calls them yet |
-| 3 | **The splittable rule and the refusals, as a plan.** `--percentage` and `--promote` parse; the §6 checks run against the ledger, the facts and a fake account, as entries; `--dry-run` and `--format json` show every refusal and every `would_*` state; a non-dry run is refused with `bynk.split.not_yet` | one test per `bynk.split.*` code in §6.3 (schema advance, breaking contract, unapplied migration, agent, consumer, cron, changed triggers, secrets, membership, move open); the four-way contract check passes its table of 8 cases; `bynk explain` covers each code |
+| 2b | **Agent surface in the deploy facts.** The emitter computes a hash per agent class of its surface (class name, state shape, `migrate` chain, handler names and wire signatures) and `Facts` records it as an additive `agent_shapes` field (class → hash), omitted when there are no agents; a `bynk.schema.lock`-independent value, so it needs no lock change | `Facts` round-trips with and without it and an older reader ignores it; a golden fixture per kind of change (a renamed handler, a changed parameter type, a changed state field) changes the hash and a handler-body edit does not; nothing refuses on it yet |
+| 3 | **The splittable rule and the refusals, as a plan.** `--percentage` and `--promote` parse; the §6 checks run against the ledger, the facts and a fake account, as entries; `--dry-run` and `--format json` show every refusal and every `would_*` state; a non-dry run is refused with `bynk.split.not_yet` | one test per `bynk.split.*` code in §6.3 (schema advance, changed and unknown agent surface, the cron warning, breaking contract, unapplied migration, agent, consumer, cron, changed triggers, secrets, membership, move open); the four-way contract check passes its table of 8 cases; `bynk explain` covers each code |
 | 4 | **Apply: start, adjust, resume.** §5: steps 1–5 per Worker, dependency order, groups, the record at step 3 and 5, `bynk.split.partial`, `bynk.split.unconfirmed`, reconciliation (§7.3), adjusting (§7.2); `bynk.split.not_yet` removed | `apply_tests.rs` fixtures with a ledger watch pin each write; a kill at each step resumes by repeating that step (never skipping it) and never re-uploads after step 3; a failure at Worker `k` leaves 1..k−1 split, `k` as far as it got, the rest untouched; an end-to-end run against the fake wrangler (as `move_e2e_tests.rs` does) |
 | 5 | **Promote.** §8.1, including the re-run checks, the ledger move, and `locate`'s change that reads a Bynk-made `versions deploy` as the live code's upload | `--promote` end to end against the fake account; a promote that a changed peer now makes unsafe is refused; the first `bynk revert` after a promote goes back to the stable |
 | 6 | **Revert and the plain deploy while split.** §8.2 and §8.4: `bynk revert` on a split Worker, `--all`, `bynk.split.open` for a plain deploy, the revert JSON's split vocabulary | `revert.rs` tests for each row of §8.2; a plain deploy against an open split changes nothing and exits non-zero; a project-wide revert with a split reverts only the split Workers |
 | 7 | **Docs, explain, release.** §9 in full | docs-consistency and explain-coverage pass; the guide's worked sequence is the live check's script (§11.3); every slice's pending file sets its `level` and `changelog`, and no slice edits a version |
 | — | **Live check part 2** (§11.3), run by the coordinator after slice 6 | every row passes on the Scratch account |
 
-**Follow-ons, not in v1, each its own proposal and gated on a live-check result:** allow a Worker
-with crons (P5), with a queue consumer (P6), with agents whose schema and agent surface are
-unchanged (P1, P2, P3; needs an agent surface hash in `Facts`), per-Worker percentages, and a
+**Follow-ons, not in v1, each its own proposal and gated on a live-check result:** a Worker with a
+queue consumer (P6; needs a recorded payload shape for a plain queue), an agent that publishes
+events, a changed class set or trigger set (needs probes P11 and P12, §13), per-Worker percentages, and a
 0% candidate for header-only testing.
 
 ## 11. Testing and the live check
@@ -608,6 +639,23 @@ gap, logging the body.
 | P8 | **Output shapes** | `versions upload` with `WRANGLER_OUTPUT_FILE_PATH`; `versions deploy -y`; `deployments status --json`; `versions list --json` | the file's `version_id`; the exit code of `versions deploy` on a malformed percentage; a `number` per version; the deployment's `message` and `trigger` after `versions deploy --message`. Settles §2.1 and §8.3 |
 | P9 | **Service-binding RPC during a split** | Caller A (10% candidate) binds to callee B (10% candidate) by RPC and by `fetch`; 400 calls | the four (A version, B version) pairs all occur; the `fetch` path with an override header pins B. Confirms §6.2's premise |
 | P10 | **Facts variable** | `versions upload --var BYNK_DEPLOY_FACTS:<4000 bytes>`; read it with `versions view --json` | the variable is on the version and readable. Confirms the facts variable (H3) can be set on an upload and read back |
+
+#### Results (run 7 December 2026 on the Scratch account, wrangler 4.171.0, free plan, SQLite Durable Objects, this kit unchanged)
+
+| # | Result |
+|---|---|
+| P1 | **Narrow.** `versions upload` accepted an unchanged `[exports.Counter] type="durable-object" storage="sqlite"` (the shape Bynk emits): exit 0 and a version id. An unchanged legacy `[[migrations]] new_sqlite_classes` control was also accepted. A **changed** class set was not tested. |
+| P2 | At 50/50, 50 new object names went 20 to v1 and 30 to v2. Each name stayed on its version over three rounds, including after 75 s idle, and kept its state. True eviction was not proven. |
+| P3 | Fractions are accepted and stored as given (`99.5/0.5`), and so is `100/0` (stored as two entries). Integers 1 to 99 are Bynk's rule, not Cloudflare's (D4). |
+| P4 | The cron was unchanged after `versions upload` and after `versions deploy`; wrangler prints "Changes to triggers … must be applied with wrangler triggers deploy". **Routes were not tested** (no zone on Scratch). |
+| P5 | During a split a cron's `scheduled()` ran on **both** versions, once per firing: 7 firings, 5 on v2, 2 on v1. |
+| P6 | During a split queue messages were consumed by **both** versions, roughly 50/50. The tail undercounts under load, so the counts are partial. |
+| P7 | A plain `wrangler deploy` **replaced** the split (one version at 100%, `triggered_by: upload`). A plain `secret put` during a split was **refused** by Cloudflare (exit 1: "the latest version of your Worker isn't currently deployed … use `wrangler versions secret put`"); `versions secret put` succeeded and made a new version without touching the split (`triggered_by: create_version_api`). |
+| P8 | `WRANGLER_OUTPUT_FILE_PATH` is NDJSON (a session line, then the `version-upload` line); exit 0 on success, 1 on a bad percentage or a bad total; the JSON shapes and `triggered_by` values are in §2.1. `--message` is `workers/message`. `versions view --json` shows `script_runtime.exports` and bindings. |
+| P9 | With caller and callee both at 50/50, all four version pairs occurred on both RPC and `fetch`, each about 25%. A caller-set override on a service-binding `fetch` pinned the callee (30/30); a client-sent override naming both Workers pinned both (20/20). Overrides on RPC were not tested. |
+| P10 | `versions upload --var BYNK_DEPLOY_FACTS:<3996-char base64>` round-tripped byte-identical through `versions view --json`. The limit was not probed. |
+| Tail | Messages carry `scriptVersion.id`; cron messages carry `tailAttributes.cron` and `scheduledTime`. A tail can stall silently, so re-run it after a long gap. |
+| Cleanup | Deleting a queue-consumer Worker fails (`10064`) until `wrangler queues consumer remove`, and deleting the queue fails (`11005`) until the Worker is gone. |
 
 #### The probe kit (P1, P2, P5, P6 and the tail check)
 
@@ -699,7 +747,7 @@ Per case, with `W` = `a` or `b`:
 
 A two-context HTTP project, `splitprobe`, with `shop.pricing` (callee, `on call Quote`) and
 `shop.orders` (caller, an HTTP route that calls it and returns `pricing_version` and
-`orders_version`), no agents, queues, crons or assets. Scratch account, `CLOUDFLARE_API_TOKEN` and
+`orders_version`), no agents, queues, crons or assets at first (L11 to L14 add them). Scratch account, `CLOUDFLARE_API_TOKEN` and
 `CLOUDFLARE_ACCOUNT_ID` set, `--env split` so nothing touches `default`. Version `v1` is first
 deployed with `bynk deploy --env split --yes`; the edit for `v2` adds an `Option` field to `Quote`'s
 response (compatible in both directions: a caller that expects it can be served by a callee that
@@ -718,7 +766,11 @@ does not send it, and the reverse) and changes the route's body marker.
 | L9 | edit to `v3`, `--percentage 10 --yes`, then `bynk revert --env split --yes` | exit 0; each Worker back to the version before the split at 100%; the ledger has no `splits`; 200 requests all `v2` |
 | L10 | edit to `v3`, `--percentage 10 --yes`, kill `bynk` during the second Worker's `versions deploy` | non-zero exit on the next run's read; re-run the same command: completes, no second upload for the first Worker |
 | L11 | with `v3` at 10%, add a queue consumer to `shop.orders`, `--percentage 10 --dry-run --format json` | `bynk.split.unsupported_surface` naming the consumer. Remove it |
-| L12 | clean up | `wrangler delete` each `splitprobe-*` Worker (the coordinator, by hand), `bynk.deploy.lock` for `--env split` removed |
+| L12 | add an agent (`Counter`, one handler) to `shop.orders` in an ordinary deploy first (this records its surface), then edit only a handler **body**, `--percentage 10 --yes` | exit 0; `splits` has the Worker; 50 object names each keep one marker over three rounds |
+| L13 | change that agent's handler **signature** (or add a state field), `--percentage 10 --dry-run --format json` | refused, `bynk.split.agent_surface_changed` (and `agent_schema` for a state field with a version advance); nothing uploaded. Revert the edit |
+| L14 | add a cron to `shop.orders` in an ordinary deploy, then change only the route body, `--percentage 10 --dry-run --format json` | exit 0 with a `bynk.split.cron_both_versions` **warning**, not a refusal; changing the cron's schedule instead is refused `bynk.split.unsupported_surface` (changed trigger set) |
+| L15 | with an open split, `bynk deploy --env split --secret X --yes` | refused by Bynk before wrangler is called, `bynk.split.secrets` |
+| L16 | clean up | `wrangler queues consumer remove` for any queue consumer first, then `wrangler delete` each `splitprobe-*` Worker, then the queue (the coordinator, by hand); `bynk.deploy.lock` for `--env split` removed |
 
 L3's assertion is deliberately a band: per-request routing is random (§2.1).
 
@@ -729,23 +781,39 @@ A, B and C were ruled by the maintainer (recommended options) and are folded int
 
 ### D1. Which Workers can split in v1 — **[DECISION]**
 
-**Recommend** §6.1: a closed, audited surface (HTTP, `on call`, service bindings, KV, R2, D1,
-rate limit); a Worker with agents, queue consumers, crons, email, containers, static assets, or
-other bindings is refused. Relaxed one row at a time, on evidence.
-*Rejected:* **allow agent Workers whose schema is unchanged** (the narrow reading of §2.3 is
-unproven, a new object's version is undocumented, and Bynk records no agent surface hash, so
-"unchanged" cannot be shown); **a flag per construct to accept the skew** (an assertion is for a
-fact the user knows and Bynk cannot, like "these migrations are additive"; for an agent the user
-cannot know which version an object reaches, so there is no truthful assertion); **allow everything
-Cloudflare does not forbid** (inverts Decision C). *Cost, stated plainly:* a project whose every
-context hosts an agent cannot use v1 at all; the live check (P1, P2) says whether that is worth a
-follow-on first.
+The probes changed this question. P1 and P2 show an agent-hosting Worker with an unchanged class
+set **can** be uploaded and split, with each object pinned to one version; P5 and P6 show crons and
+queue consumers run on **both** versions.
+
+**Recommend (option 1):** allow agent Workers whose **class set, schema version, storage layout and
+surface hash are all unchanged** (§6.1, §6.3), and refuse a change to any of them; allow a Worker
+with an unchanged cron set **with a warning**; refuse queue consumers, event publishers, email,
+containers, static assets and other bindings. The surface hash is new (slice 2b), and a stable
+deployed before it records none, so a first split needs one ordinary deploy to record it
+(`bynk.split.agent_surface_unknown`, the unknown-is-a-refusal rule). *Why:* P1 and P2 remove the
+Cloudflare-side objection, and the remaining hazard is Bynk's own and checkable: a changed schema
+or handler surface is exactly what a hash and the existing schema version can catch. *Why crons yes
+and queues no:* a cron firing runs once on one version, like a request routed by percentage, and
+carries no wire contract; a queue message crosses from a producer on one version to a consumer on
+either, and Bynk records no payload shape for a plain queue, so the same check cannot be made.
+
+**Alternative (option 2), the conservative one:** keep refusing every Worker that hosts an agent,
+and refuse crons too, in v1, relaxing later. It needs no surface hash and ships sooner, and it
+makes v1 useless to a project whose every context hosts an agent (the common Bynk shape).
+
+*Rejected:* **a flag per construct to accept the skew** (an assertion is for a fact the user knows
+and Bynk cannot, like "these migrations are additive"; for an agent the user cannot know which
+version an object reaches); **allow everything Cloudflare does not forbid** (inverts Decision C);
+**allow agents with no surface hash** (two builds with different handlers meeting on one object is
+exactly the unknown that revert refuses). *Open under option 1:* a restarted object's version is
+inferred, not observed (§2.3 item 5), and a changed class set was not probed (§13).
 
 ### D2. Wrangler, not REST — **[DECISION]**
 
 **Recommend** `wrangler versions upload`, `versions deploy` and `deployments status` through
 `CloudflareApi`, as the push and rollback already are (ADR 1075 keeps them on wrangler), with the
-version id read from `WRANGLER_OUTPUT_FILE_PATH`. *Rejected:* the REST versions and deployments
+version id read from `WRANGLER_OUTPUT_FILE_PATH` (NDJSON: each line parsed, filtered on `type`,
+**measured**, P8). *Rejected:* the REST versions and deployments
 API (a new write surface for a feature that wrangler covers; the listing stays on what it uses
 today).
 
@@ -762,9 +830,12 @@ the extension needs the offline one).
 
 **Recommend** one integer, 1–99, the same for every Worker in a run; `0` and `100` refused
 (`--promote` is 100, `bynk revert` is 0); the same build with a new `N` adjusts; a different build
-is `bynk.split.open`. *Rejected:* decimals (undocumented, P3 measures); per-Worker percentages
-(the VS Code view has one control; add later); a 0% candidate (useful with the
-`Cloudflare-Workers-Version-Overrides` header; a follow-on).
+is `bynk.split.open`. **(Measured, P3)** Cloudflare accepts fractions and `100/0`, so this is
+Bynk's own rule, chosen for one simple control and unambiguous verbs; there is no platform reason
+for it, and it can be loosened later without breaking anything. *Rejected:* decimals (accepted by
+Cloudflare, but one more thing for a UI and a ledger to carry for no stated need); per-Worker
+percentages (the VS Code view has one control; add later); a 0% candidate (useful with the
+`Cloudflare-Workers-Version-Overrides` header, which P9 shows works on `fetch`; a follow-on).
 
 ### D5. A plain deploy while a split is open — **[DECISION]**
 
@@ -798,10 +869,16 @@ uploaded versions the user may never route).
 
 ### D9. Secrets while a split is open — **[DECISION]**
 
-**Recommend** refuse (`bynk.split.secrets`) a split run or a plain deploy on a split Worker that
-would set, rotate or delete a secret, since `secret put` deploys at once (H6). *Rejected:*
-`versions secret put` (creates a version of unknown relation to the candidate; needs its own
-live check); ignoring it.
+**Recommend** a Bynk-level refusal (`bynk.split.secrets`) of a split run, or a plain deploy on a
+split Worker, that would set, rotate or delete a secret, **before** wrangler is called, with a
+message saying why. **(Measured, P7)** Cloudflare itself refuses a plain `secret put` while a split
+is open, so the refusal protects nothing Cloudflare would let through; its job is a clear message
+and an exit before any other step (an upload, a migration) has run. *Rejected / deferred:*
+`versions secret put`, which succeeds and makes a **third** version outside the split
+(`triggered_by: create_version_api`): neither serving version has the new secret, and a deployment
+holds at most two versions, so using it would need a new deployment to carry it, which is a
+different feature. It can be revisited as "set secrets as part of the candidate" once a version
+captures its secrets (P7 did not measure whether the candidate inherits them).
 
 ### D10. CLI surface and exit codes — **[DECISION]**
 
@@ -816,13 +893,40 @@ print the revert-shaped plan (`ok`, `workers[].checks[]`, ADR 1098) with `"actio
 put on `deploy` and `revert`); a streaming event feed (nothing in deploy has one today; the
 extension polls the plan).
 
-## 13. Open questions the live check can still change
+## 13. Questions still open after the probes
 
-These are not decisions: they are facts. Each has a probe in §11.2.
+Resolved by the probes (7 December 2026): `versions upload` accepts an unchanged `exports` map
+(P1); objects, new ones included, are pinned per object (P2); percentages are not limited to
+integers by Cloudflare (P3); crons and queue consumers run on both versions (P5, P6); `wrangler
+deploy` replaces a split and `secret put` is refused during one (P7); the output shapes (P8); all
+four version pairs meet over RPC and `fetch` (P9); the facts variable round-trips (P10).
 
-1. Does `versions upload` accept `exports`? (P1) Settles whether agent Workers could ever split.
-2. Which version does a new Durable Object get in a split? (P2)
-3. Are percentages integers? (P3)
-4. Which version runs a cron, and which consumes a queue? (P5, P6)
-5. Does `secret put` or `wrangler deploy` replace a split, and what trigger do they record? (P7)
-6. Do all four (caller version, callee version) pairs occur over RPC? (P9)
+**Still unmeasured, each a probe for the coordinator or a risk a slice carries:**
+
+1. **P11, a changed class set.** Does `versions upload` refuse a bundle that adds or removes an
+   `[exports.*]` class, as the docs say? v1 refuses it on the docs (`bynk.split.classes_changed`).
+2. **P12, routes and custom domains.** Does `versions upload` leave them alone as it does crons?
+   (No zone on Scratch.) v1 refuses a changed trigger set on the assumption it does.
+3. **True eviction.** A restarted object's version (P2 did not prove an eviction happened).
+4. **Overrides on RPC.** Only `fetch` was tested (P9).
+5. **The facts variable's size limit.** 3996 characters round-tripped; the limit was not probed
+   (`MAX_FACTS_BYTES` is 4000, and slice 2b adds `agent_shapes`, so the record grows).
+6. **Whether a candidate inherits its secrets**, which decides whether D9's deferred alternative can
+   ever work.
+7. **The Bynk-specific agent surface.** Slice 2b's hash is new; which constructs belong in it is
+   settled in that slice's proposal against the emitter, not here.
+
+### Decisions for the maintainer
+
+| # | Recommendation | Main alternative |
+|---|---|---|
+| D1 | Allow agent Workers with an unchanged class set, schema, layout and surface hash (new hash, slice 2b); allow crons with a warning; refuse queue consumers, event publishers, email, containers, assets | Keep refusing every agent Worker and every cron in v1 (ships sooner, useless to agent-heavy projects) |
+| D2 | `versions upload`, `versions deploy`, `deployments status` through wrangler, as push and rollback are | The REST versions and deployments API |
+| D3 | No ledger version bump; `splits` is additive and the account is the truth | `version = 2` while a split is open, as for moves |
+| D4 | One integer 1–99 for every Worker (Bynk's rule, not Cloudflare's); `--promote` is 100, `revert` is 0 | Decimals, per-Worker percentages or a 0% candidate |
+| D5 | A plain `bynk deploy` is refused while a split is open | Replace the split (what Cloudflare does), or promote implicitly |
+| D6 | Promote needs no rebuild, goes through `versions deploy`, and re-runs the checks | `wrangler deploy` of a fresh build |
+| D7 | Revert during a split goes back to the stable by `versions deploy`; a plain revert touches only split Workers (`--all` for the old behaviour) | `wrangler rollback`, and reverting every Worker as before |
+| D8 | A half-failed split stops, is recorded and resumes; never auto-undone | Automatic roll-back, or upload everything first and route after |
+| D9 | Refuse secret changes on a split Worker in Bynk, before calling wrangler (Cloudflare refuses anyway) | `versions secret put`, which makes a third version outside the split |
+| D10 | Two flags on `deploy`, `revert` extended, no new exit codes, no second JSON document | A new `bynk split` command, or a streaming event feed |
