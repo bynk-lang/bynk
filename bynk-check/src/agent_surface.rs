@@ -68,9 +68,14 @@ pub fn agent_surface_text(
     // storage layout check (`STORAGE_LAYOUT`) is one global number and does not cover
     // `@indexed`/`@ttl`/`@retain`/`@bounded`, which decide what the build keeps beside the value
     // (an index a build stops maintaining goes stale), so they are part of the surface.
+    // The fresh-key initialiser is in too: a field never written reads each build's own default,
+    // so an object moving between builds would see its value change underneath it.
     let mut annotations: BTreeMap<&str, String> = BTreeMap::new();
     for f in &agent.store_fields {
-        let rendered: Vec<String> = f.annotations.iter().map(annotation).collect();
+        let mut rendered: Vec<String> = f.annotations.iter().map(annotation).collect();
+        if let Some(init) = &f.init {
+            rendered.push(format!("= {}", expr_to_string(init)));
+        }
         annotations.insert(&f.name.name, rendered.join(" "));
     }
     for shape in agent_snapshot(agent, state_types) {
@@ -334,8 +339,8 @@ agent Cart {
     }
 
     #[test]
-    fn a_store_initialiser_does_not_move_it() {
-        assert!(!changed(
+    fn a_store_initialiser_moves_it() {
+        assert!(changed(
             "store totalCents: Cell[Int] @ttl(5.minutes)",
             "store totalCents: Cell[Int] @ttl(5.minutes) = 7"
         ));

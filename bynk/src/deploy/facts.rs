@@ -145,7 +145,7 @@ impl Facts {
     /// #5129: `agent_shapes` is the one section a revert does not need, so a record that only
     /// goes over the cap because of it is written without it rather than not at all: the
     /// version stays revertible, and a gradual deployment (which reads the field) sees it as
-    /// unrecorded and refuses.
+    /// unrecorded and refuses with `bynk.split.agent_surface_unknown` (track §6.3).
     pub(crate) fn encode(&self) -> Option<String> {
         let text = serde_json::to_string(self).ok()?;
         if text.len() <= MAX_FACTS_BYTES {
