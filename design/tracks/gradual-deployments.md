@@ -17,7 +17,11 @@
 - **Evidence.** Bynk facts come from `main` at `28593745` and carry a `file:symbol` reference.
   Cloudflare facts carry their developers.cloudflare.com URL and were read from the public docs
   only; **no Cloudflare API was called and no account was touched** to write this. Where the docs
-  are silent this doc says so, and the design treats silence as a refusal (Decision C). The
+  are silent this doc says so, and the design treats silence as a refusal (Decision C). The five
+  claims the design rests on were re-read first-hand from the pages themselves on 7 December 2026:
+  the one-version rule (§2.3 item 1), the `exports` sentence (item 4), lifecycle changes not
+  uploadable (item 3), the two-version maximum (§2.1), and `wrangler deploy` setting 100% (§2.1;
+  the page does not say it replaces an open split, which is why P7 measures it). The
   questions the docs leave open are measured by the live check in §11, which the coordinator runs.
 
 ---
@@ -590,6 +594,92 @@ gap, logging the body.
 | P8 | **Output shapes** | `versions upload` with `WRANGLER_OUTPUT_FILE_PATH`; `versions deploy -y`; `deployments status --json`; `versions list --json` | the file's `version_id`; the exit code of `versions deploy` on a malformed percentage; a `number` per version; the deployment's `message` and `trigger` after `versions deploy --message`. Settles §2.1 and §8.3 |
 | P9 | **Service-binding RPC during a split** | Caller A (10% candidate) binds to callee B (10% candidate) by RPC and by `fetch`; 400 calls | the four (A version, B version) pairs all occur; the `fetch` path with an override header pins B. Confirms §6.2's premise |
 | P10 | **Facts variable** | `versions upload --var BYNK_DEPLOY_FACTS:<4000 bytes>`; read it with `versions view --json` | the variable is on the version and readable. Confirms the facts variable (H3) can be set on an upload and read back |
+
+#### The probe kit (P1, P2, P5, P6 and the tail check)
+
+Two probe Workers, no Bynk build needed. Config files are written as Bynk emits them
+(`bynk-tests/tests/fixtures/positive/1197_agent_held_map_only_write_still_commits/expected/workers/chat/wrangler.toml`
+and `.../4652_queue_exact_route_system/.../rt-jobs/wrangler.toml`). Run in an empty directory with
+`CLOUDFLARE_ACCOUNT_ID` set to the Scratch account.
+
+`index.js` (both Workers; change `MARKER` between versions):
+
+```js
+const MARKER = "v1";
+export class Counter {
+  constructor(state) { this.state = state; }
+  async fetch() {
+    const n = ((await this.state.storage.get("n")) ?? 0) + 1;
+    await this.state.storage.put("n", n);
+    return Response.json({ n, do_marker: MARKER });
+  }
+}
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    if (url.pathname.startsWith("/do/") && env.COUNTER) {
+      const stub = env.COUNTER.get(env.COUNTER.idFromName(url.pathname.slice(4)));
+      return stub.fetch(req);
+    }
+    if (url.pathname === "/send" && env.JOBS) { await env.JOBS.send({ marker: MARKER }); return new Response("sent"); }
+    return Response.json({ marker: MARKER, version: env.CF_VERSION_METADATA.id });
+  },
+  async scheduled(_e, env) { console.log(JSON.stringify({ kind: "cron", marker: MARKER, version: env.CF_VERSION_METADATA.id })); },
+  async queue(batch, env) { for (const _m of batch.messages) console.log(JSON.stringify({ kind: "queue", marker: MARKER, version: env.CF_VERSION_METADATA.id })); },
+};
+```
+
+`a.toml` (Case A, the Durable Object, as Bynk emits it):
+
+```toml
+name = "splitprobe-a"
+main = "index.js"
+compatibility_date = "2026-08-11"
+[version_metadata]
+binding = "CF_VERSION_METADATA"
+[[durable_objects.bindings]]
+name = "COUNTER"
+class_name = "Counter"
+[exports.Counter]
+type = "durable-object"
+storage = "sqlite"
+[observability]
+enabled = true
+head_sampling_rate = 1.0
+```
+
+`b.toml` (Case B, cron and queue consumer, no Durable Object). Create the queue first with
+`wrangler queues create splitprobe-jobs`:
+
+```toml
+name = "splitprobe-b"
+main = "index.js"
+compatibility_date = "2026-08-11"
+[version_metadata]
+binding = "CF_VERSION_METADATA"
+[triggers]
+crons = ["* * * * *"]
+[[queues.producers]]
+queue = "splitprobe-jobs"
+binding = "JOBS"
+[[queues.consumers]]
+queue = "splitprobe-jobs"
+max_batch_size = 1
+[observability]
+enabled = true
+head_sampling_rate = 1.0
+```
+
+Per case, with `W` = `a` or `b`:
+
+1. `wrangler deploy -c W.toml` (marker `v1`). Note the version id from `wrangler deployments status -c W.toml --json`.
+2. Set `MARKER = "v2"`. `WRANGLER_OUTPUT_FILE_PATH=$(mktemp) wrangler versions upload -c W.toml --tag v2 --message probe`, and read `version_id` from the file.
+   **Case A expected:** either an upload that succeeds (narrow reading, P1 passes) or an error naming `exports`/Durable Objects (broad reading). Record the exact text. **Case B expected:** succeeds.
+3. If it succeeded: `wrangler versions deploy <v1-id>@90% <v2-id>@10% -c W.toml -y`, then `wrangler deployments status -c W.toml --json`: **expected** two versions at 90 and 10.
+4. Case A only, split at 50/50 (`@50%` each): `for i in $(seq 1 50); do curl -s https://splitprobe-a.<subdomain>.workers.dev/do/obj$i; done`, twice. **Expected:** each name returns the same `do_marker` both times (assigned per object); record the share of `v2` over the 50 new names (P2). Wait 60 s idle and request all 50 again: record whether any changes.
+5. Case B only, 50/50, with `wrangler tail splitprobe-b --format json` running for 6 minutes: record, per cron firing and per queue message (`curl .../send` 20 times), the `marker` logged and whether the tail message carries `scriptVersion.id` (this is what Bynk's `bynk tail` reads, #5049). **Expected:** each firing is attributed to one version; the share of `v2` is the answer to P5 and P6.
+6. `wrangler deploy -c W.toml` while the split is open, then `wrangler deployments status`: P7 (does it replace the split with one version at 100%).
+7. Clean up: `wrangler delete --name splitprobe-a`, `wrangler delete --name splitprobe-b`, `wrangler queues delete splitprobe-jobs`.
 
 ### 11.3 Live check, part 2: after slice 6 (the coordinator's script)
 
