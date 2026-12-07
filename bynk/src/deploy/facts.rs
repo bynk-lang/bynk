@@ -141,8 +141,24 @@ impl Facts {
     }
 
     /// The compact JSON a push sets, or `None` when it would not fit.
+    ///
+    /// #5129: `agent_shapes` is the one section a revert does not need, so a record that only
+    /// goes over the cap because of it is written without it rather than not at all: the
+    /// version stays revertible, and a gradual deployment (which reads the field) sees it as
+    /// unrecorded and refuses.
     pub(crate) fn encode(&self) -> Option<String> {
         let text = serde_json::to_string(self).ok()?;
+        if text.len() <= MAX_FACTS_BYTES {
+            return Some(text);
+        }
+        if self.agent_shapes.is_empty() {
+            return None;
+        }
+        let without = Facts {
+            agent_shapes: BTreeMap::new(),
+            ..self.clone()
+        };
+        let text = serde_json::to_string(&without).ok()?;
         (text.len() <= MAX_FACTS_BYTES).then_some(text)
     }
 
@@ -446,6 +462,35 @@ mod tests {
         assert!(after <= MAX_FACTS_BYTES);
         // About 45 bytes an agent, and the cap leaves room for dozens.
         assert!(after - before < 8 * 60, "{}", after - before);
+    }
+
+    /// #5129: a record that fits only without the surface hashes is written without them, so the
+    /// version stays revertible; one that does not fit either way is still not written.
+    #[test]
+    fn agent_shapes_never_cost_a_version_its_facts() {
+        let mut f = sample();
+        // Fill to just under the cap with `provides`, then add hashes that tip it over.
+        let mut i = 0;
+        while f.encode().is_some_and(|t| t.len() < MAX_FACTS_BYTES - 120) {
+            f.provides
+                .insert(format!("service{i}"), "0123456789abcdef".into());
+            i += 1;
+        }
+        let fits = f.encode().unwrap();
+        for n in 0..8 {
+            f.agent_shapes
+                .insert(format!("shop.orders.Agent{n}"), "0123456789abcdef".into());
+        }
+        let text = f.encode().expect("still written, without the hashes");
+        assert!(!text.contains("agent_shapes"), "{}", text.len());
+        assert_eq!(text, fits);
+        assert!(!var_args(&f).is_empty());
+        // Over the cap even without them: no record, as before.
+        for j in 0..400 {
+            f.provides
+                .insert(format!("more{j}"), "0123456789abcdef".into());
+        }
+        assert!(f.encode().is_none());
     }
 
     #[test]
