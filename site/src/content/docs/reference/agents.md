@@ -534,7 +534,12 @@ agent Cart {
 
 - **What the body sees.** A bare field name reads its **carried** value: the stored
   value if the field's shape didn't change, else its zero. It never sees a value
-  assigned earlier in the step.
+  assigned earlier in the step. For a field the step assigns, the carried value is the
+  stored one only if it satisfies the current type, else the field's zero; read the
+  raw stored value through `old` to repair it.
+- **Validation.** Only the step's output is validated against the current type on
+  load, so a step can repair a narrowed refinement in place. A carried field the step
+  neither assigns nor drops is validated before the body runs.
 - **Purity.** Steps are pure and cannot read the agent's key.
 - **Coverage.** A step must account for every change from version `N` to now: read
   or drop each removed field, and assign each retyped one.
