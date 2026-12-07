@@ -145,8 +145,12 @@ mod integration {
     mod locals_capture;
     #[path = "method_index.rs"]
     mod method_index;
+    #[path = "mixed_system_suite_note.rs"]
+    mod mixed_system_suite_note;
     #[path = "multi_file_commons_barrel.rs"]
     mod multi_file_commons_barrel;
+    #[path = "observe_generic_note.rs"]
+    mod observe_generic_note;
     #[path = "ord_bound_fixes.rs"]
     mod ord_bound_fixes;
     #[path = "platform_nodes.rs"]
@@ -423,6 +427,8 @@ mod system {
     mod eval_behaviour;
     #[path = "events_behaviour.rs"]
     mod events_behaviour;
+    #[path = "events_emit_payload_behaviour.rs"]
+    mod events_emit_payload_behaviour;
     #[path = "events_envelope_behaviour.rs"]
     mod events_envelope_behaviour;
     #[path = "events_pattern_behaviour.rs"]
@@ -599,6 +605,8 @@ mod system {
     mod stream_request_body_workerd;
     #[path = "suite_filter.rs"]
     mod suite_filter;
+    #[path = "system_expect_is_binding_behaviour.rs"]
+    mod system_expect_is_binding_behaviour;
     #[path = "system_suite_heading_behaviour.rs"]
     mod system_suite_heading_behaviour;
     #[path = "template_workerd.rs"]

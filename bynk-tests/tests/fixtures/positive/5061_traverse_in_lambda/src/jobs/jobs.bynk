@@ -1,0 +1,22 @@
+---
+#5061: a `traverse` nested in a lambda is effectful, and so is a cross-context call in one.
+---
+context jobs
+
+capability Clock {
+  fn now() -> Effect[Int]
+}
+
+provides Clock = FixedClock {
+  fn now() -> Effect[Int] {
+    42
+  }
+}
+
+service stamps {
+  on call(names: List[String]) -> Effect[Result[List[List[Int]], ()]] by Caller
+      given Clock {
+    let stamped <- names.traverse((a) => names.traverse((b) => Clock.now()))
+    Ok(stamped)
+  }
+}

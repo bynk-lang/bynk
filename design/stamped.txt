@@ -1953,3 +1953,14 @@ claude-l3-wasm-typemodel 9cab96633607bcbd 0.908.21
 tail-mapping-matches-deploy 8218f0d9414dea02 0.908.22
 declaration-keywords-are-contextual c01c26a64a57c72b 0.909.0 adr:1225
 claude-l3-reserved-contextual-locals 6f2dfdfae57432c4 0.909.1
+l42-5055-system-expect-is-binding c0067b8900bf91c9 0.909.2
+claude-l43-5084 72907dd9d237a4d8 0.909.3
+l42-5060-events-emit-payload-observation 69ecafb1f4dbea23 0.909.4
+claude-l41-5054 34d92b7bcfd4e19a 0.909.5
+l42-rustsec-2026-0649-serde-json 3bfaeecdb531d744 0.909.6
+l42-5059-mixed-system-suite-note 1e10a3c7bc12da57 0.909.7
+claude-l44-5026 302690e4394317c1 0.909.8
+claude-l45-5114 23124e4110cd3fec 0.909.9
+claude-l41-5061 37d88107fe698369 0.909.10
+claude-l44-5027 e033503df1e16d1d 0.909.11
+claude-l45-5115 1fe3f3b5acdafff1 0.909.12

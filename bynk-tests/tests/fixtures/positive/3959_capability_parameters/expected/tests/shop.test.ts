@@ -20,8 +20,8 @@ type __Kv_putWith_Call = { key: string; value: string; options: __ns_bynk_cloudf
 type __Kv_getBytes_Call = { key: string };
 type __Kv_putBytes_Call = { key: string; value: globalThis.Uint8Array; options: __ns_bynk_cloudflare.KvPut };
 type __Kv_listPage_Call = { options: __ns_bynk_cloudflare.KvList };
-type __Kv_getValue_Call = { key: string };
-type __Kv_putValue_Call = { key: string; value: unknown; options: __ns_bynk_cloudflare.KvPut };
+type __Kv_getValue_Call<T = unknown> = { key: string };
+type __Kv_putValue_Call<T = unknown> = { key: string; value: T; options: __ns_bynk_cloudflare.KvPut };
 type __Logger_info_Call = { msg: string };
 type __Logger_error_Call = { msg: string };
 type __Logger_warn_Call = { msg: string };
@@ -38,8 +38,8 @@ type __Sessions_putWith_Call = { key: string; value: string; options: __ns_bynk_
 type __Sessions_getBytes_Call = { key: string };
 type __Sessions_putBytes_Call = { key: string; value: globalThis.Uint8Array; options: __ns_bynk_cloudflare.KvPut };
 type __Sessions_listPage_Call = { options: __ns_bynk_cloudflare.KvList };
-type __Sessions_getValue_Call = { key: string };
-type __Sessions_putValue_Call = { key: string; value: unknown; options: __ns_bynk_cloudflare.KvPut };
+type __Sessions_getValue_Call<T = unknown> = { key: string };
+type __Sessions_putValue_Call<T = unknown> = { key: string; value: T; options: __ns_bynk_cloudflare.KvPut };
 
 function __bynkTest_Sessions(): __ns_bynk_cloudflare.Kv {
   type Entry = { bytes: Uint8Array; metadata: globalThis.Map<string, string>; expiration: number | undefined };

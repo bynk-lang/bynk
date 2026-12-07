@@ -193,6 +193,9 @@ pub fn lower_integration_case_body(
         );
         cx.harness_bound = harness_bound;
         cx.soft_expect = eval;
+        // #5055: a system case keeps the names a statement-form `expect … is P(x)` binds, as a
+        // unit case does (the checker scopes both the same way).
+        cx.expect_is_bindings = true;
         for stmt in &block.statements {
             let mut sink = StatementSink::new();
             sink.statement(stmt, &mut cx);
@@ -227,9 +230,11 @@ pub fn lower_integration_case_body(
                             .unwrap_or_else(|| crate::emitter::ts_ident(&l.name.name)),
                     ]
                 }
+                // #5055: the names the lowering declared for an `expect … is P(x)`, as emitted
+                // (not a second walk of the pattern, which could drift from it).
+                bynk_syntax::ast::Statement::Expect(..) => std::mem::take(&mut cx.expect_declared),
                 bynk_syntax::ast::Statement::Let(..)
                 | bynk_syntax::ast::Statement::EffectLet(..)
-                | bynk_syntax::ast::Statement::Expect(..)
                 | bynk_syntax::ast::Statement::Do(..)
                 | bynk_syntax::ast::Statement::Assign(..)
                 | bynk_syntax::ast::Statement::Advance(..) => Vec::new(),

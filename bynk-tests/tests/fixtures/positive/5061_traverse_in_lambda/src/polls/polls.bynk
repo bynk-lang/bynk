@@ -1,0 +1,7 @@
+context polls
+
+service cast {
+  on call(n: Int) -> Effect[Int] by Caller {
+    n
+  }
+}

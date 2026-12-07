@@ -15,13 +15,15 @@
 //! #1778, #1815, #1818, #1823 and #1829: the emitter names a type, or calls a
 //! codec, that the module never imports.
 //!
-//! **Scope is module-wide for values, node-local for type parameters.** A
-//! parameter or local declared anywhere in the module counts as bound
-//! everywhere in it, and a destructuring pattern binds every identifier in it.
-//! A type parameter (of a function, arrow, method, interface or alias) and a
-//! mapped type's key are bound only inside their own node (1A.36a): the same
-//! name used outside it is a use of something else. Each approximation can
-//! only hide a defect, never invent one.
+//! **Scope is function-local for parameters and locals, module-wide for
+//! declarations.** A parameter or local is bound only inside its own function,
+//! arrow, method, constructor or method signature (#5114): the same name used
+//! elsewhere is a use of something else, and still needs its import. Only a
+//! module-level declaration or import binds module-wide. A destructuring
+//! pattern binds every identifier in it. A type parameter (of a function,
+//! arrow, method, interface or alias) and a mapped type's key are bound only
+//! inside their own node (1A.36a). Each approximation can only hide a defect,
+//! never invent one.
 //!
 //! **Opaque text is mostly a blind spot.** `Raw` and `Verbatim` statements
 //! and `VerbatimExpr` expressions are pre-rendered TypeScript. A name they
@@ -904,9 +906,11 @@ impl Walk {
                     ret,
                     ..
                 } => {
-                    self.scoped(generics, |w| {
-                        w.params(params);
-                        w.ty(ret);
+                    self.local_scope(|w| {
+                        w.scoped(generics, |w| {
+                            w.params(params);
+                            w.ty(ret);
+                        })
                     });
                 }
                 TsTypeMember::Index {
@@ -917,6 +921,34 @@ impl Walk {
                 }
             }
         }
+    }
+
+    /// Run `f` for one function-like node (a function, arrow, method, constructor, function
+    /// expression or method signature): the names it binds (parameters, locals) are bound only
+    /// inside it. A use of the same name elsewhere in the module is a use of something else, so it
+    /// still needs its import (#5114: a variant constructor's parameter `text` used to hide a
+    /// sibling function's imported `text`).
+    ///
+    /// Uses recorded inside `f` that a name bound inside `f` answers are dropped on exit; the
+    /// rest propagate, and are judged against the module's own bindings at the end.
+    fn local_scope(&mut self, f: impl FnOnce(&mut Self)) {
+        // `bound` and `value_bound` are only read once the walk ends, so the scope starts them
+        // empty: everything bound inside `f`, a shadowing name included, is local to it.
+        let saved_bound = std::mem::take(&mut self.bound);
+        let saved_value_bound = std::mem::take(&mut self.value_bound);
+        let outer_values = std::mem::take(&mut self.used_values);
+        let outer_types = std::mem::take(&mut self.used_types);
+        let outer_declared = std::mem::take(&mut self.used_declared);
+        f(self);
+        let local = std::mem::replace(&mut self.bound, saved_bound);
+        let merge = |inner: &mut BTreeSet<String>, mut outer: BTreeSet<String>| {
+            outer.extend(inner.iter().filter(|n| !local.contains(*n)).cloned());
+            *inner = outer;
+        };
+        merge(&mut self.used_values, outer_values);
+        merge(&mut self.used_types, outer_types);
+        merge(&mut self.used_declared, outer_declared);
+        self.value_bound = saved_value_bound;
     }
 
     fn params(&mut self, params: &[TsParam]) {
@@ -1136,6 +1168,21 @@ impl Walk {
                 self.bind(name);
                 self.scoped(type_params, |w| w.ty(ty));
             }
+            TsDecl::GenericTypeAlias { name, params, ty } => {
+                self.bind(name);
+                // The parameters are in scope in their defaults and in the aliased type.
+                let depth = self.scope.len();
+                for p in params {
+                    self.scope.push(p.name.clone());
+                }
+                for p in params {
+                    if let Some(d) = &p.default {
+                        self.ty(d);
+                    }
+                }
+                self.ty(ty);
+                self.scope.truncate(depth);
+            }
             TsDecl::ConstDecl { name, ty, init } => {
                 self.bind(name);
                 self.opt_ty(ty);
@@ -1164,13 +1211,17 @@ impl Walk {
                     }
                 }
                 if let Some(ctor) = constructor {
-                    self.params(&ctor.params);
-                    self.stmts(&ctor.body);
+                    self.local_scope(|w| {
+                        w.params(&ctor.params);
+                        w.stmts(&ctor.body);
+                    });
                 }
                 for m in methods {
-                    self.params(&m.params);
-                    self.opt_ty(&m.return_type);
-                    self.stmts(&m.body);
+                    self.local_scope(|w| {
+                        w.params(&m.params);
+                        w.opt_ty(&m.return_type);
+                        w.stmts(&m.body);
+                    });
                 }
             }
             TsDecl::Function {
@@ -1182,10 +1233,12 @@ impl Walk {
                 ..
             } => {
                 self.bind(name);
-                self.scoped(generics, |w| {
-                    w.params(params);
-                    w.opt_ty(return_type);
-                    w.stmts(body);
+                self.local_scope(|w| {
+                    w.scoped(generics, |w| {
+                        w.params(params);
+                        w.opt_ty(return_type);
+                        w.stmts(body);
+                    })
                 });
             }
             TsDecl::ExportDefault(e) => self.expr(e),
@@ -1224,15 +1277,17 @@ impl Walk {
                 body,
                 ..
             } => {
-                self.scoped(generics, |w| {
-                    w.params(params);
-                    w.opt_ty(return_type);
-                    match body.as_ref() {
-                        TsArrowBody::Expr(e) => w.expr(e),
-                        TsArrowBody::Block(stmts)
-                        | TsArrowBody::Multiline(stmts)
-                        | TsArrowBody::Flat(stmts) => w.stmts(stmts),
-                    }
+                self.local_scope(|w| {
+                    w.scoped(generics, |w| {
+                        w.params(params);
+                        w.opt_ty(return_type);
+                        match body.as_ref() {
+                            TsArrowBody::Expr(e) => w.expr(e),
+                            TsArrowBody::Block(stmts)
+                            | TsArrowBody::Multiline(stmts)
+                            | TsArrowBody::Flat(stmts) => w.stmts(stmts),
+                        }
+                    })
                 });
             }
             // 1A.21: the default is read in the enclosing scope; the parameter is bound for the body.
@@ -1274,10 +1329,12 @@ impl Walk {
                             body,
                             ..
                         } => {
-                            self.scoped(generics, |w| {
-                                w.params(params);
-                                w.opt_ty(return_type);
-                                w.stmts(body);
+                            self.local_scope(|w| {
+                                w.scoped(generics, |w| {
+                                    w.params(params);
+                                    w.opt_ty(return_type);
+                                    w.stmts(body);
+                                })
                             });
                         }
                     }
@@ -1316,9 +1373,11 @@ impl Walk {
                 body,
                 ..
             } => {
-                self.params(params);
-                self.opt_ty(return_type);
-                self.stmts(body);
+                self.local_scope(|w| {
+                    w.params(params);
+                    w.opt_ty(return_type);
+                    w.stmts(body);
+                });
             }
             TsExpr::As { expr, ty } => {
                 self.expr(expr);
@@ -1938,6 +1997,28 @@ mod tests {
     }
 
     #[test]
+    fn a_generic_alias_binds_its_parameters_in_its_type_and_defaults() {
+        let alias = |body: &str| {
+            program(vec![TsStmt::decl(
+                TsDecl::GenericTypeAlias {
+                    name: "Call".to_string(),
+                    params: vec![crate::TsTypeParam {
+                        name: "E".to_string(),
+                        default: Some(TsType::named("unknown")),
+                    }],
+                    ty: TsType::named(body),
+                },
+                None,
+            )])
+        };
+        let p = alias("{ event: E }");
+        assert!(unbound_names(&p).is_empty(), "{:?}", unbound_names(&p));
+        // The parameter is scoped to the alias: a name it does not declare stays unbound.
+        let p = alias("{ event: Other }");
+        assert_eq!(unbound_names(&p), ["Other"]);
+    }
+
+    #[test]
     fn parameters_locals_and_destructured_names_are_bound() {
         let p = program(vec![TsStmt::decl(
             TsDecl::Function {
@@ -1974,6 +2055,69 @@ mod tests {
             },
             None,
         )]);
+        assert!(unbound_names(&p).is_empty(), "{:?}", unbound_names(&p));
+    }
+
+    /// #5114: a parameter is bound inside its own function only. A variant constructor's `text`
+    /// parameter used to bind `text` module-wide and hide a sibling function's use of an
+    /// imported `text`.
+    #[test]
+    fn a_parameter_binds_only_inside_its_own_function() {
+        let func = |name: &str, param: &str, body: &str| {
+            TsStmt::decl(
+                TsDecl::Function {
+                    name: name.to_string(),
+                    generics: vec![],
+                    params: vec![TsParam::new(param.to_string(), None)],
+                    return_type: None,
+                    body: vec![TsStmt::expr_stmt(TsExpr::Ident(body.to_string()), None)],
+                    is_async: false,
+                    inline: false,
+                },
+                None,
+            )
+        };
+        // `make` binds `text` for itself; `shout` uses it without a binding of its own.
+        let p = program(vec![
+            func("make", "text", "text"),
+            func("shout", "s", "text"),
+        ]);
+        assert_eq!(unbound_names(&p), ["text"]);
+        // The use inside the function that binds it stays answered.
+        let p = program(vec![func("make", "text", "text")]);
+        assert!(unbound_names(&p).is_empty(), "{:?}", unbound_names(&p));
+    }
+
+    /// #5114 review: a shadowing parameter is local too, so a parameter named like a type-only
+    /// import neither reports a false `TS1361` nor leaks its binding.
+    #[test]
+    fn a_shadowing_parameter_is_local_and_invents_no_type_only_use() {
+        let import = TsStmt::decl(
+            TsDecl::Import {
+                type_only: true,
+                names: vec!["X".to_string()],
+                from: "./x.js".to_string(),
+            },
+            None,
+        );
+        let func = TsStmt::decl(
+            TsDecl::Function {
+                name: "f".to_string(),
+                generics: vec![],
+                params: vec![TsParam::new("X".to_string(), None)],
+                return_type: None,
+                body: vec![TsStmt::expr_stmt(TsExpr::Ident("X".to_string()), None)],
+                is_async: false,
+                inline: false,
+            },
+            None,
+        );
+        let p = program(vec![import, func]);
+        assert!(
+            type_only_value_uses(&p).is_empty(),
+            "{:?}",
+            type_only_value_uses(&p)
+        );
         assert!(unbound_names(&p).is_empty(), "{:?}", unbound_names(&p));
     }
 

@@ -773,7 +773,7 @@ jobs:
       - name: Supply chain (cargo-deny)
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.all == 'true') }}
         run: cargo deny --manifest-path ./Cargo.toml --all-features --log-level warn check
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.changes.outputs.grammar == 'true' || needs.changes.outputs.runtime == 'true' || needs.changes.outputs.site == 'true' || needs.changes.outputs.npm_audit == 'true' || needs.changes.outputs.all == 'true') }}
         with:
           node-version: "24"
@@ -966,7 +966,7 @@ jobs:
           tool: nextest
       # #1671: Node 22 (the floor, NODE_MAJOR_FLOOR) so tsc_verify's strip-types
       # checks run here; under BYNK_REQUIRE_TSC they fail rather than skip.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: "24"
       # `tsc` is needed by the tsc-verify stage and the `bynk test` fixtures.
@@ -1220,7 +1220,7 @@ jobs:
       - uses: ./.github/actions/install-tool
         with:
           tool: nextest
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: "24"
       # The version check keeps a failed or shadowed install from silently
@@ -1364,7 +1364,7 @@ jobs:
           # The exact floor release, not the newest of its major, so the
           # minor floor is what runs.
           echo "value=$major.$minor.0" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: ${{ steps.floor.outputs.value }}
       - name: Install TypeScript
@@ -1566,7 +1566,7 @@ jobs:
         with:
           save-if: ${{ github.event_name != 'merge_group' }}
       - uses: ./.github/actions/binaryen
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: "24"
       - name: Build bynk_registry_core.wasm
@@ -1619,7 +1619,7 @@ jobs:
         with:
           tool: wasm-bindgen-cli
       - uses: ./.github/actions/binaryen
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: "24"
       # The CLI binary, and the wasi-sdk + binaryen its `build --wasm` uses,
@@ -1689,7 +1689,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: "24"
           registry-url: https://npm.pkg.github.com
@@ -1801,7 +1801,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: "24"
       # npm ci, with the CLI binary fetched with the job's token rather than
@@ -1869,7 +1869,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           # ≥ 22 so `node --test` runs the `.ts` suite directly under TypeScript
           # type-stripping, matching the emitted runtime's own execution model.
@@ -1986,7 +1986,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: "24"
       - name: Pre-fetch the releases the scenarios install
@@ -2112,7 +2112,7 @@ jobs:
           targets: aarch64-apple-darwin
       # No rust-cache: a job that saves one must be named in the `queue` step's RUST_CACHES, and
       # this one runs only when release.yml changes, so a cold build is the right trade.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: "24"
       # `bynk book` embeds the Book (bynk/build.rs), as in release.yml's binaries job.

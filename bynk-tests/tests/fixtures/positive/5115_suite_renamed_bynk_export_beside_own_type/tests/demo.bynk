@@ -1,0 +1,9 @@
+suite demo
+
+case "refuses" {
+	expect refuse().error == "no"
+}
+
+case "the renamed bynk Refusal is still the bynk one" {
+	expect too_big() == too_big()
+}

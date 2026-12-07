@@ -168,6 +168,7 @@ fn walk_decl<'a>(decl: &'a TsDecl, out: &mut Vec<(VerbatimOrigin, &'a str)>) {
         | TsDecl::ReExportAll { .. }
         | TsDecl::Interface { .. }
         | TsDecl::TypeAlias { .. }
+        | TsDecl::GenericTypeAlias { .. }
         | TsDecl::DeclareConst { .. } => {}
         TsDecl::Export(inner) => walk_decl(inner, out),
         TsDecl::ConstDecl { init, .. } => walk_expr(init, out),

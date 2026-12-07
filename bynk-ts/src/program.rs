@@ -20,7 +20,7 @@ mod stmt;
 mod types;
 mod verbatim;
 
-pub use decl::{TsClassCtor, TsClassField, TsClassMethod, TsDecl, TsParam};
+pub use decl::{TsClassCtor, TsClassField, TsClassMethod, TsDecl, TsParam, TsTypeParam};
 pub use expr::{TsArrowBody, TsBinaryOp, TsExpr, TsLit, TsObjectEntry, TsUnaryOp};
 pub(crate) use stmt::TsStmtKind;
 pub use stmt::{ExportedName, TsBindingName, TsDeclarator, TsStmt, TsSwitchCase};
@@ -105,6 +105,7 @@ impl TsProgram {
                 | TsDecl::Class { .. }
                 | TsDecl::Function { .. }
                 | TsDecl::TypeAlias { .. }
+                | TsDecl::GenericTypeAlias { .. }
                 | TsDecl::ExportDefault(_)
                 | TsDecl::DeclareConst { .. } => {}
             }
@@ -152,6 +153,7 @@ impl TsProgram {
                 | TsDecl::Class { .. }
                 | TsDecl::Function { .. }
                 | TsDecl::TypeAlias { .. }
+                | TsDecl::GenericTypeAlias { .. }
                 | TsDecl::ExportDefault(_)
                 | TsDecl::DeclareConst { .. } => true,
             }

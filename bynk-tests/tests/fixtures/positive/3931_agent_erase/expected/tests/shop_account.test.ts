@@ -8,7 +8,7 @@ import * as __ns_bynk from "./../bynk.js";
 <<bynk-shared: testing/expectation>>
 <<bynk-shared: testing/observation>>
 
-type __Events_emit_Call = { event: unknown };
+type __Events_emit_Call<E = unknown> = { event: E };
 
 function __bynkTest_Events(): __ns_bynk.Events {
   return {
@@ -17,7 +17,7 @@ function __bynkTest_Events(): __ns_bynk.Events {
 }
 
 function __makeTestDeps() {
-  return { Events: __bynkTest_Events(), async __eventsDispatch(events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }>) { for (const ev of events) await this.Events.emit(ev.payload); } };
+  return { Events: __bynkTest_Events(), async __eventsDispatch(events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }>) { for (const ev of events) await this.Events.emit(ev.payload, ...[{ __bynkTypeKey: `[${ev.type}]` }] as unknown as []); } };
 }
 
 // case tier: unit

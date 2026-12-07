@@ -18,9 +18,9 @@ type __Fetch_receiveBytes_Call = { req: __ns_bynk.Request; options: __ns_bynk.Fe
 type __Fetch_sendBytes_Call = { req: __ns_bynk.Request; body: globalThis.Uint8Array; options: __ns_bynk.FetchOptions };
 type __Fetch_receiveStream_Call = { req: __ns_bynk.Request; options: __ns_bynk.FetchOptions };
 type __Fetch_sendStream_Call = { req: __ns_bynk.Request; body: AsyncIterable<globalThis.Uint8Array>; options: __ns_bynk.FetchOptions };
-type __Idempotency_dedup_Call = { key: unknown };
-type __Idempotency_remember_Call = { key: unknown; value: unknown; expiresAfter: number };
-type __Idempotency_claim_Call = { key: unknown; expiresAfter: number };
+type __Idempotency_dedup_Call<T = unknown, K = unknown> = { key: K };
+type __Idempotency_remember_Call<T = unknown, K = unknown> = { key: K; value: T; expiresAfter: number };
+type __Idempotency_claim_Call<K = unknown> = { key: K; expiresAfter: number };
 type __Kv_get_Call = { key: string };
 type __Kv_put_Call = { key: string; value: string };
 type __Kv_putTtl_Call = { key: string; value: string; ttl: __ns_bynk_cloudflare.KvTtl };
@@ -31,8 +31,8 @@ type __Kv_putWith_Call = { key: string; value: string; options: __ns_bynk_cloudf
 type __Kv_getBytes_Call = { key: string };
 type __Kv_putBytes_Call = { key: string; value: globalThis.Uint8Array; options: __ns_bynk_cloudflare.KvPut };
 type __Kv_listPage_Call = { options: __ns_bynk_cloudflare.KvList };
-type __Kv_getValue_Call = { key: string };
-type __Kv_putValue_Call = { key: string; value: unknown; options: __ns_bynk_cloudflare.KvPut };
+type __Kv_getValue_Call<T = unknown> = { key: string };
+type __Kv_putValue_Call<T = unknown> = { key: string; value: T; options: __ns_bynk_cloudflare.KvPut };
 type __Locale_current_Call = {};
 type __Logger_info_Call = { msg: string };
 type __Logger_error_Call = { msg: string };

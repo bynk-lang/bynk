@@ -16,6 +16,9 @@ pub(in crate::emitter) fn declarations(
 ) -> Vec<bynk_ts::TsStmt> {
     let mut out = Vec::new();
     let mut found = false;
+    cx.expect_declared.clear();
+    cx.expect_declaring = true;
     gather_is_bindings_for_statement(predicate, cx, &mut out, &mut found);
+    cx.expect_declaring = false;
     out
 }

@@ -1,0 +1,15 @@
+context demo
+
+consumes bynk { Clock, Refusal as BynkRefusal }
+
+type Refusal = {
+	error: String,
+}
+
+fn refuse() -> Refusal {
+	Refusal { error: "no" }
+}
+
+fn too_big() -> BynkRefusal {
+	TooLarge
+}

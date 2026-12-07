@@ -1,0 +1,27 @@
+context demo
+
+consumes bynk { Clock }
+
+type Refusal = {
+	error: String,
+}
+
+type Claim = {
+	who: String,
+}
+
+type Cookie = {
+	jar: String,
+}
+
+fn refuse() -> Refusal {
+	Refusal { error: "no" }
+}
+
+fn claim() -> Claim {
+	Claim { who: "me" }
+}
+
+fn cookie() -> Cookie {
+	Cookie { jar: "j" }
+}
