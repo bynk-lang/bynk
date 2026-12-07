@@ -429,7 +429,7 @@ fn push_if(body: &mut Body, cond: bynk_ts::TsExpr, then_body: Body, else_body: B
 }
 
 /// `await <value>;` as an item: an `ExprStmt(Await)` node.
-fn do_item(value: bynk_ts::TsExpr) -> Item {
+pub(super) fn do_item(value: bynk_ts::TsExpr) -> Item {
     stmt_item(bynk_ts::TsStmt::expr_stmt(
         bynk_ts::TsExpr::Await(Box::new(value)),
         None,
@@ -1048,7 +1048,7 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
             // time for the detail would hoist a second copy, which runs before
             // the `if` on every `expect`, pass or fail (#3768).
             let (cond, detail) = if let ExprKind::BinOp(op, l, r) = &a.value.kind
-                && let Some(sym) = comparison_op_symbol(*op)
+                && let Some(sym) = super::expect_op::comparison_op_symbol(*op)
             {
                 let before = pre.len();
                 let mut lv = pre.lower_node(l, cx);
@@ -1164,22 +1164,7 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                 None,
             )));
         }
-        Statement::Seed(s) => {
-            // #5157: write the instance's stored record before the case first touches it
-            // (`testgen/test_runtime/agent_seed.ts`). The instance is built as the case's own
-            // `Agent(key)` is; the first call then loads the record through the real `loadState`.
-            let mut pre = Pre::new();
-            let instance = pre.lower_node(&s.instance, cx);
-            let json = match &s.body {
-                bynk_syntax::ast::SeedBody::Raw { json, .. } => pre.lower_node(json, cx),
-            };
-            body.extend(pre.items());
-            cx.emitted_await = true;
-            body.push(do_item(bynk_ts::TsExpr::Call {
-                callee: Box::new(bynk_ts::TsExpr::Ident("__bynkSeedAgent".to_string())),
-                args: vec![instance, json],
-            }));
-        }
+        Statement::Seed(s) => super::lower_seed::lower_seed(body, s, cx),
         Statement::Do(d) => {
             // v0.146 (ADR 0170): `do expr` → `await expr;`. The binder-free
             // `let _ <- expr` — the effect runs and joins the handler, its
@@ -1368,26 +1353,6 @@ fn expect_if(
         TsStmt::inline_block(vec![throw], None),
         None,
     ))
-}
-
-/// v0.112: the source operator symbol for a comparison `BinOp`, or `None` for
-/// non-comparison operators (which get the source-text-only failure report).
-fn comparison_op_symbol(op: BinOp) -> Option<&'static str> {
-    match op {
-        BinOp::Eq => Some("=="),
-        BinOp::NotEq => Some("!="),
-        BinOp::Lt => Some("<"),
-        BinOp::LtEq => Some("<="),
-        BinOp::Gt => Some(">"),
-        BinOp::GtEq => Some(">="),
-        BinOp::Implies
-        | BinOp::Or
-        | BinOp::And
-        | BinOp::Add
-        | BinOp::Sub
-        | BinOp::Mul
-        | BinOp::Div => None,
-    }
 }
 
 #[cfg(test)]
