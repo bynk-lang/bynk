@@ -1,11 +1,14 @@
 context demo
 
-consumes bynk { CallOutcome }
+consumes bynk { CallOutcome, CallFailure }
 
-// #5136: `bynk`'s own `CallOutcome` is still refused: only a call's `.outcome(…)` makes one.
+// #5136: `bynk`'s own `CallOutcome` and `CallFailure` are still refused, bare or qualified: only a
+// call's `.outcome(…)` makes one.
 service probe {
   on call() -> Effect[Int] by Caller {
-    let o = Handled(1)
+    let a = Handled(1)
+    let b = CallOutcome.Handled(2)
+    let c = CallFailure.Faulted
     Effect.pure(0)
   }
 }

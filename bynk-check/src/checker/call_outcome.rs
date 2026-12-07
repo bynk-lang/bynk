@@ -83,9 +83,11 @@ fn wrap_in_call_outcome(call: TyId, method: &Ident, ctx: &mut Ctx) -> Option<TyI
                 method.span,
                 "`outcome` yields `CallOutcome[_]`, but `CallOutcome` is not in scope here",
             )
-            .with_note(
-                "add the line `consumes bynk { CallOutcome }` to this unit, or add `CallOutcome` to its existing `consumes bynk { … }` list",
-            ),
+            .with_note(if ctx.input.is_local_type(CALL_OUTCOME) {
+                "this unit declares its own `CallOutcome`, which hides `bynk`'s: rename the local type to use `outcome`"
+            } else {
+                "add the line `consumes bynk { CallOutcome }` to this unit, or add `CallOutcome` to its existing `consumes bynk { … }` list"
+            }),
         );
         return None;
     };
@@ -102,14 +104,18 @@ const BYNK: &str = "bynk";
 /// is any other unit's. `Refusal` is a plain enum of reasons, and a refusal alone is no outcome,
 /// so it is not one.
 fn is_call_outcome_type(type_name: &str, ctx: &Ctx) -> bool {
-    matches!(type_name, CALL_OUTCOME | "CallFailure")
-        && !ctx.input.is_local_type(type_name)
-        && ctx
-            .input
-            .cross_context
-            .consumed_types
-            .get(BYNK)
-            .is_some_and(|exported| exported.contains_key(type_name))
+    if !matches!(type_name, CALL_OUTCOME | "CallFailure") || ctx.input.is_local_type(type_name) {
+        return false;
+    }
+    // The declaration in scope is `bynk`'s own: the one `consumes bynk` provides, by where it was
+    // declared, so a consumed `bynk` beside some other unit's type of that name does not confuse it.
+    let bynk_decl = ctx
+        .input
+        .cross_context
+        .consumed_types
+        .get(BYNK)
+        .and_then(|exported| exported.get(type_name));
+    matches!((ctx.input.types.get(type_name), bynk_decl), (Some(a), Some(b)) if a.span == b.span)
 }
 
 /// Refuse the construction of a variant of `type_name` in a context, when it is a `bynk` call
