@@ -61,8 +61,9 @@ sender that sees an error retries, then may disable the webhook.
   running.
 
 That is **at-most-once completion, not exactly-once side effects**. (This is about the
-handler a sender's retry reaches; Bynk's own event delivery to a subscriber is **at least
-once**, and a subscriber's handler is skipped for an `eventId` it has already run: see
+handler a sender's retry reaches. On Cloudflare Workers, Bynk's own event delivery to a
+subscriber is **at least once**, and a subscriber's handler is skipped for an `eventId`
+it has already run: see
 [Understand events](/book/concepts/events/understand-events/#delivery-concretely-per-platform).) Work done before a
 failure, such as a call to another service, can happen again on the retry, so make
 those calls idempotent too (pass the same delivery id along as their key).

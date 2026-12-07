@@ -2623,8 +2623,7 @@ distinction as a sum type, or keep that route `tagged`.
 Only `Ok`, `Created` and `Accepted` **response bodies** of `from http` routes.
 Request bodies already decode plain JSON, and they do under the default `tagged` mode
 too: an `Option` is read from an absent field, `null`, a bare value or the tagged
-form ([ADR 0450](/reference/types/#the-json-codec)); an `enum` with `@name`d variants
-also reads its bare wire name ([Wire names](/reference/types/#field-name)). So the policy decides what a response **writes** and never what a request
+form ([ADR 0450](/reference/types/#the-json-codec)). So the policy decides what a response **writes** and never what a request
 may **send**; without `plain`, a response writes an `Option` and an `enum` as
 `{"kind": …}` objects. Cross-context calls, queue messages,
 agent state, `Json.encode`, `Streaming` (SSE) events and the contract hashes keep

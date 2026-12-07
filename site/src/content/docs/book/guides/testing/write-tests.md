@@ -360,12 +360,12 @@ instead, `advance` the clock, and a window, an expiry or a rate limit that depen
 on it moves with it:
 
 ```bynk,fragment
-case "a hold lapses after fifteen minutes" {
+case "a hold older than fifteen minutes has expired" {
 	let r <- api.POST("/holds/:id", "h1") by Visitor
-	expect r is Ok(true)
+	expect r is Ok(true)           // the hold is placed
 	advance Clock by 16.minutes
 	let e <- api.GET("/holds/:id", "h1") by Visitor
-	expect e is Ok(true)
+	expect e is Ok(true)           // this route answers whether it has expired
 }
 ```
 
