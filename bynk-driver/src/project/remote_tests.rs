@@ -331,7 +331,7 @@ mod tests {
     #[test]
     fn a_settle_attempt_returns_its_bindings_as_emitted() {
         let ts = settle_ts(
-            "    let deps <- api.GET(\"/n\") by Visitor\n    let q = 1\n    expect deps is Ok(q)",
+            "    let deps <- api.GET(\"/n\") by Visitor\n    let q = 1\n    expect deps is Ok(_)",
         );
         let tries = attempts(&ts);
         assert_eq!(tries.len(), 1, "{ts}");
@@ -349,6 +349,19 @@ mod tests {
                 "`{n}` is bound in the attempt: {ts}"
             );
         }
+    }
+
+    /// #5055: a name an `expect … is P(x)` binds inside a settled segment is returned by the
+    /// attempt, so the statements after the segment still see it.
+    #[test]
+    fn a_settle_attempt_returns_a_name_an_expect_is_binds() {
+        let ts = settle_ts(
+            "    let a <- api.GET(\"/n\") by Visitor\n    expect a is Ok(b)\n    expect b == 1",
+        );
+        let tries = attempts(&ts);
+        assert_eq!(tries.len(), 1, "{ts}");
+        assert!(tries[0].contains("return { a, b };"), "{ts}");
+        assert!(ts.contains("const { a, b } = await __bynkSettle("), "{ts}");
     }
 
     /// #2138 review: a `let … else` desugars into a hidden binding and a
