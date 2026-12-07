@@ -385,6 +385,208 @@ fn migrate_step_try_body(
     stmts
 }
 
+/// The pre-body validation of the carried state `__c` (#5027): `const __checked = ..` and the
+/// rehydrate of the fields the step leaves alone, then the per-field decode of the fields it
+/// assigns or drops.
+fn migrate_validate_carried(
+    names: &MigrateNames<'_>,
+    plan: &bynk_check::schema_registry::MigrationStep,
+    step: &bynk_syntax::ast::MigrateDecl,
+    body: &mut Vec<bynk_ts::TsStmt>,
+) {
+    let state_ty = || bynk_ts::TsType::named(names.state_ty);
+    let has_own = |key: bynk_ts::TsExpr| {
+        call(
+            persist_global("Object.prototype.hasOwnProperty.call"),
+            vec![ident("stored"), key],
+        )
+    };
+    // #5027: the step reads the raw old view, and only its output is validated against the
+    // current type. A field the step assigns or drops is therefore not validated before the
+    // body; every other carried field still is. The rehydrate also *decodes* each field into
+    // `__c`, so an assigned field is decoded on its own, and when its stored value no longer
+    // satisfies the current type a bare read of it faults at the read. The migrated record is
+    // re-validated whole on load (`loadState`'s rehydrate), so the step's output is validated.
+    let rewritten: HashSet<&str> = step
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            bynk_syntax::ast::MigrateItem::Assign(a) => Some(a.target.name.as_str()),
+            bynk_syntax::ast::MigrateItem::Drop(d) => Some(d.field.name.as_str()),
+            bynk_syntax::ast::MigrateItem::Let(_) => None,
+        })
+        .collect();
+    let assigned_names: HashSet<&str> = step
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            bynk_syntax::ast::MigrateItem::Assign(a) => Some(a.target.name.as_str()),
+            bynk_syntax::ast::MigrateItem::Let(_) | bynk_syntax::ast::MigrateItem::Drop(_) => None,
+        })
+        .collect();
+    let (rewritten_carried, validated): (Vec<String>, Vec<String>) = plan
+        .carried
+        .iter()
+        .cloned()
+        .partition(|n| rewritten.contains(n.as_str()));
+    body.push(empty_record_const("__checked"));
+    body.push(copy_stored_keys(
+        hist_str_array(&validated),
+        has_own(ident("__k")),
+        "__checked",
+    ));
+    if let Some(f) = names.rehydrate_fn {
+        body.push(bynk_ts::TsStmt::expr_stmt(
+            call(
+                ident(f),
+                vec![ident("__c"), persist_recast(ident("__checked"), state_ty())],
+            ),
+            None,
+        ));
+        // `for (const __k of [..]) if (has(__k)) { const __one = {}; __one[__k] = stored[__k];
+        //   try { rehydrate(__c, __one) } catch (__e) { <on_misfit> } }`
+        let record_at = |obj: bynk_ts::TsExpr, key: &str| bynk_ts::TsExpr::Index {
+            object: Box::new(obj),
+            index: Box::new(ident(key)),
+        };
+        let decode_each = |fields: &[String], on_misfit: bynk_ts::TsStmt| {
+            let one = bynk_ts::TsStmt::block(
+                vec![
+                    empty_record_const("__one"),
+                    bynk_ts::TsStmt::assign(
+                        record_at(ident("__one"), "__k"),
+                        stored_at(ident("__k")),
+                        None,
+                    ),
+                    bynk_ts::TsStmt::try_catch(
+                        bynk_ts::TsStmt::block(
+                            vec![bynk_ts::TsStmt::expr_stmt(
+                                call(
+                                    ident(f),
+                                    vec![ident("__c"), persist_recast(ident("__one"), state_ty())],
+                                ),
+                                None,
+                            )],
+                            None,
+                        ),
+                        Some("__e"),
+                        bynk_ts::TsStmt::block(vec![on_misfit], None),
+                        None,
+                    ),
+                ],
+                None,
+            );
+            bynk_ts::TsStmt::for_of(
+                "__k",
+                hist_str_array(fields),
+                bynk_ts::TsStmt::if_stmt(has_own(ident("__k")), one, None),
+                None,
+            )
+        };
+        // An assigned field whose stored value no longer fits faults when the step reads it
+        // bare (`RehydrationViolation`, naming the field), and only then: the property is
+        // non-enumerable so the output's `...__c` spread skips it, and `T.of(old.f)` never
+        // touches it. A dropped field is discarded, so it starts at its zero.
+        let (assigned, dropped): (Vec<String>, Vec<String>) = rewritten_carried
+            .iter()
+            .cloned()
+            .partition(|n| assigned_names.contains(n.as_str()));
+        if !assigned.is_empty() {
+            let fault = bynk_ts::TsExpr::Arrow {
+                params: Vec::new(),
+                is_async: false,
+                generics: Vec::new(),
+                return_type: None,
+                body: Box::new(bynk_ts::TsArrowBody::Block(vec![
+                    bynk_ts::TsStmt::throw_stmt(ident("__e"), None),
+                ])),
+            };
+            // A collection field's handle is filled into `__c` after this (`hydrate_fn`), so
+            // the property takes a plain write back.
+            let restore = bynk_ts::TsExpr::Arrow {
+                params: vec![bynk_ts::TsParam::new("__w".to_string(), None)],
+                is_async: false,
+                generics: Vec::new(),
+                return_type: None,
+                body: Box::new(bynk_ts::TsArrowBody::Block(vec![
+                    bynk_ts::TsStmt::expr_stmt(
+                        call(
+                            persist_global("Object.defineProperty"),
+                            vec![
+                                ident("__c"),
+                                ident("__k"),
+                                bynk_ts::TsExpr::object(vec![
+                                    ("value".to_string(), ident("__w")),
+                                    (
+                                        "writable".to_string(),
+                                        bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Bool(true)),
+                                    ),
+                                    (
+                                        "enumerable".to_string(),
+                                        bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Bool(true)),
+                                    ),
+                                    (
+                                        "configurable".to_string(),
+                                        bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Bool(true)),
+                                    ),
+                                ]),
+                            ],
+                        ),
+                        None,
+                    ),
+                ])),
+            };
+            body.push(decode_each(
+                &assigned,
+                bynk_ts::TsStmt::expr_stmt(
+                    call(
+                        persist_global("Object.defineProperty"),
+                        vec![
+                            ident("__c"),
+                            ident("__k"),
+                            bynk_ts::TsExpr::object(vec![
+                                (
+                                    "enumerable".to_string(),
+                                    bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Bool(false)),
+                                ),
+                                (
+                                    "configurable".to_string(),
+                                    bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Bool(true)),
+                                ),
+                                ("get".to_string(), fault),
+                                ("set".to_string(), restore),
+                            ]),
+                        ],
+                    ),
+                    None,
+                ),
+            ));
+        }
+        if !dropped.is_empty() {
+            body.push(decode_each(
+                &dropped,
+                bynk_ts::TsStmt::assign(
+                    record_at(
+                        bynk_ts::TsExpr::Paren(Box::new(persist_recast(
+                            ident("__c"),
+                            persist_record_ty(),
+                        ))),
+                        "__k",
+                    ),
+                    record_at(
+                        bynk_ts::TsExpr::Paren(Box::new(persist_recast(
+                            call(ident(names.zero_fn), Vec::new()),
+                            persist_record_ty(),
+                        ))),
+                        "__k",
+                    ),
+                    None,
+                ),
+            ));
+        }
+    }
+}
+
 /// `function <step_fn>(stored: Record<string, unknown>): Record<string, unknown>`: one `migrate
 /// from N` step, carrying a stored (wire-shaped) record from version N to the current shape.
 pub(super) fn migration_step_decl(
@@ -425,7 +627,8 @@ pub(super) fn migration_step_decl(
         ),
         None,
     ));
-    for f in [names.rehydrate_fn, names.hydrate_fn].into_iter().flatten() {
+    migrate_validate_carried(names, plan, step, &mut body);
+    if let Some(f) = names.hydrate_fn {
         body.push(bynk_ts::TsStmt::expr_stmt(
             call(
                 ident(f),

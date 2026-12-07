@@ -249,6 +249,12 @@ agent Cart {
   a bare field name reads the value carried over from the old record, never one
   assigned earlier in the step. A field you leave alone is carried over if its
   shape didn't change.
+- **Only the step's output is validated.** If a field's refinement narrowed, read the
+  stored value through `old` and assign a corrected value to the same field, for
+  example `most := match Quantity.of(old.most) { Ok(q) => q, Err(_) => 10 }`. A field
+  the step doesn't assign is still validated on load. A bare read of a field you
+  assign faults with `RehydrationViolation` if the stored value doesn't fit the
+  current type, so use `old.f` to repair it.
 - **Every change must be accounted for.** A removed field must be read (`old.f`) or
   dropped with `drop f`. A retyped field must be assigned. A `Set`, `Log` or `Cache`
   field can't be read or assigned in a step, so a change to one is covered by
