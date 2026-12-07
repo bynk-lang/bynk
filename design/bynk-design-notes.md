@@ -1,27 +1,3 @@
-  type Shipment =
-    | Unscheduled
-    | Scheduled(items: List[LineItem], recipient: UserId)
-
-  agent Fulfilment(id: ShipmentId) {
-    store shipment: Cell[Shipment] = Unscheduled
-
-    on schedule(its: List[LineItem], u: UserId) -> Result[Unit, ScheduleError] {
-      match shipment {
-        Scheduled(_, _) => Ok(())            -- idempotent re-schedule
-        Unscheduled => {
-          shipment := Scheduled(its, u)
-          Ok(())
-        }
-      }
-    }
-
-    -- idempotent: cancel on an already-cancelled shipment is a no-op
-    on cancel by InternalCaller {
-      shipment := Unscheduled
-    }
-  }
-}
-
 # Bynk — Design Notes
 
 *Working draft — 9 May 2026*
@@ -1061,8 +1037,8 @@ Typing `None` from context is a separate matter (#4991), and removing `Option` f
 #### Rulings
 
 - **(a) A discarded error: a warning.** A non-failing warning (working name `bynk.option.error_discarded`) fires on an arm that drops an `Err` payload with `_` and answers a literal `None`, and on the equivalent `if` and `let … else` shapes. Its hint offers two fixes: keep the `Result`, or write `.ok()` to make the discard deliberate. `.ok()` silences it.
-- **(b) The boundary rules: extend the lint.** `bynk.http.header_question_not_found`'s reasoning extends from headers to every request-input accessor: a missing request input is a `400`, not a `404`. The lint also warns on `result.ok()?` in an `HttpResult` handler, because it turns a failure into a quiet `404` where a `500` is meant. Decoding keeps `null` or a missing field as `None`: that is the wire contract and it does not change.
-- **(c) Lifecycle fields: teaching only.** The `Cell[Option[_]]` lifecycle examples in these notes are rewritten as sum types where that says more, and the book gains a recipe, [Model lifecycle state as a sum type](/book/guides/type-system/model-lifecycle-state-as-a-sum-type/). No compiler hint: there is no evidence yet that one would earn its noise.
+- **(b) The boundary rules: extend the lint.** `bynk.http.header_question_not_found`'s reasoning extends from headers to every request-input accessor, meaning query, cookies and form fields as well as headers: a missing request input is a `400`, not a `404`. The lint also warns on `result.ok()?` in an `HttpResult` handler, because it turns a failure into a quiet `404` where a `500` is meant. Decoding keeps `null` or a missing field as `None`: that is the wire contract and it does not change.
+- **(c) Lifecycle fields: teaching only.** The `Cell[Option[_]]` lifecycle examples in these notes are rewritten as sum types where that says more, and the book gains a recipe, [Model lifecycle state as a sum type](../site/src/content/docs/book/guides/type-system/model-lifecycle-state-as-a-sum-type.md). No compiler hint: there is no evidence yet that one would earn its noise.
 
 Each "yes" has its own increment proposal, below. Neither proposal is accepted by this note.
 
@@ -1099,7 +1075,7 @@ The fixtures and examples that fire would either take `.ok()` where the discard 
 /reference/diagnostics/bynk.option.error_discarded/
 ```
 
-**Docs delta.** The generated diagnostics page for the code (blurb, bad and good explain fixtures), `reference/types.md` (`Result.ok()` gains a line on deliberate discard), the recipe above, and the changelog row. **Tooling delta.** Hover, completion, semantic tokens and signature help are unchanged, because the lint adds no syntax and no new name; the fix surfaces in the editor's quick-fix list through the existing machine-applicable path.
+**Docs delta.** The generated diagnostics page for the code (blurb, bad and good explain fixtures), `reference/types.md` (`Result.ok()` gains a line on deliberate discard), the recipe above, and a pending file (`level: minor`), from which the stamp writes the changelog row. **Tooling delta.** Hover, completion, semantic tokens and signature help are unchanged, because the lint adds no syntax and no new name; the fix surfaces in the editor's quick-fix list through the existing machine-applicable path.
 
 **Risks.** The lint is only as good as "a literal `None`": a discard that goes through a helper (`fn none() -> Option[T]`) is not seen. That is acceptable for a first step. A hot lint on legitimate lenient code is the larger risk, which is why the first release is a warning and the hint names `.ok()`.
 
@@ -1150,7 +1126,7 @@ The user decides this fork.
 
 (Option 2 of the fork adds the same two lines for `bynk.http.input_field_question_not_found`.)
 
-**Docs delta.** The "header lint" section of `reference/http.md` becomes "The request-input lints" and lists the accessors; the query and cookie sections cross-link it; three generated diagnostics pages; the changelog row. **Tooling delta.** Hover, completion, semantic tokens and signature help are unchanged (no syntax, no new names); the `let … else` rewrite is a machine-applicable fix like the header lint's.
+**Docs delta.** The "header lint" section of `reference/http.md` becomes "The request-input lints" and lists the accessors; the query and cookie sections cross-link it; three generated diagnostics pages; and a pending file (`level: minor`), from which the stamp writes the changelog row. **Tooling delta.** Hover, completion, semantic tokens and signature help are unchanged (no syntax, no new names); the `let … else` rewrite is a machine-applicable fix like the header lint's.
 
 ### Summary
 
@@ -1669,27 +1645,26 @@ context commerce.fulfilment {
   exports opaque      { ShipmentId }
   exports transparent { LineItem, ScheduleError }
 
+  type Shipment =
+    | Unscheduled
+    | Scheduled(items: List[LineItem], recipient: UserId)
+
   agent Fulfilment(id: ShipmentId) {
-    store scheduled: Cell[Bool]            = false
-    store items:     Cell[List[LineItem]]  = []
-    store recipient: Cell[Option[UserId]]  = None
+    store shipment: Cell[Shipment] = Unscheduled
 
     on schedule(its: List[LineItem], u: UserId) -> Result[Unit, ScheduleError] {
-      if scheduled {
-        Ok(())            -- idempotent re-schedule
-      } else {
-        items     := its
-        recipient := Some(u)
-        scheduled := true
-        Ok(())
+      match shipment {
+        Scheduled(_, _) => Ok(())            -- idempotent re-schedule
+        Unscheduled => {
+          shipment := Scheduled(its, u)
+          Ok(())
+        }
       }
     }
 
     -- idempotent: cancel on an already-cancelled shipment is a no-op
     on cancel by InternalCaller {
-      scheduled := false
-      items     := []
-      recipient := None
+      shipment := Unscheduled
     }
   }
 }
@@ -1788,7 +1763,7 @@ A reader of this file can identify the architectural facts by glyph alone. One c
 
 The service handler in `commerce.order` does only HTTP work. The actor type handles authentication; the parameter type handles parsing; the call to the agent is one line; the typed `Result[Receipt, OrderError]` is translated into HTTP responses by one match. No domain logic; no orchestration; no compensation. A reviewer would push back if any of these crept in.
 
-The `Order.place` handler is where the cross-context saga is expressed. After local validation and state initialisation, three steps run in sequence: reserve inventory across SKUs (delegated to the `reserveAll` helper, which handles its own partial-failure cleanup since the failures within reservation are typed outcomes returned from peer agents); authorise payment via the platform's `PaymentGateway` capability; schedule fulfilment in another bounded context. Each step is an awaited cross-agent (or cross-capability) call returning a `Result`; each successful step is followed by an awaited `Sagas.compensate` call registering a compensation. If any step returns Err — payment declined, fulfilment unavailable — the handler exits Err: the `Sagas` provider's abort hook runs through registered compensations in LIFO order, each awaited and wrapped in a best-effort `attempt`, and the Err propagates to the caller. The reservations are released; the payment auth is refunded; nothing is left in an inconsistent state. The variant carried in `OrderError` names what went wrong in domain terms, and the service handler's match on `Result` converts that into the correct HTTP response.
+The `Order.place` handler is where the cross-context saga is expressed. After local validation, three steps run in sequence: reserve inventory across SKUs (delegated to the `reserveAll` helper, which handles its own partial-failure cleanup since the failures within reservation are typed outcomes returned from peer agents); authorise payment via the platform's `PaymentGateway` capability; schedule fulfilment in another bounded context. Each step is an awaited cross-agent (or cross-capability) call returning a `Result`; each successful step is followed by an awaited `Sagas.compensate` call registering a compensation. If any step returns Err — payment declined, fulfilment unavailable — the handler exits Err: the `Sagas` provider's abort hook runs through registered compensations in LIFO order, each awaited and wrapped in a best-effort `attempt`, and the Err propagates to the caller. The reservations are released; the payment auth is refunded; nothing is left in an inconsistent state. The variant carried in `OrderError` names what went wrong in domain terms, and the service handler's match on `Result` converts that into the correct HTTP response.
 
 The compensation pattern is honest about what it cannot guarantee. Compensations run as awaited calls during the unwind, but they cannot guarantee remote success — `Inventory.release`, `Payment.refund`, `Fulfilment.cancel` could themselves fail at the moment of compensation. The targets must be idempotent (release on a missing reservation id is a no-op; cancel on an already-cancelled shipment is a no-op; refund is documented as idempotent by the gateway capability), so a retry from the runtime's at-least-once delivery produces the right result if the first attempt didn't. The fifteen-minute reservation expiry on the `Inventory` side is the safety net for the case where compensation itself fails entirely — eventually-consistent recovery via temporal decay.
 
