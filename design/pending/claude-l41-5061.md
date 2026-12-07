@@ -1,4 +1,4 @@
 ---
 level: patch
-changelog: A `traverse` nested in a lambda, or a cross-context service call inside one, is treated as effectful instead of being refused as a pure-context call
+changelog: A `traverse` nested in a lambda is treated as effectful, and a cross-context service call makes a lambda effectful as a capability call does, instead of either being refused as a pure-context call
 ---

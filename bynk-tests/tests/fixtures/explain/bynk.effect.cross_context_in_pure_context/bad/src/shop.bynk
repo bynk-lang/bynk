@@ -4,7 +4,10 @@ consumes pay
 
 service probe {
   on call() -> Effect[Int] by Caller {
-    let f = (n: Int) => pay.charge(n)
+    let big = [1, 2, 3].filter((n) => {
+      let charged = pay.charge(n)
+      n > 1
+    })
     Effect.pure(1)
   }
 }

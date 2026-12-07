@@ -12,6 +12,8 @@ export const tally = {
       }
       return __out;
     })(ns);
+    const cast = async (n: number) => deps.surface.polls.cast(n);
+    const one = await cast(1);
     return r;
   },
 };
