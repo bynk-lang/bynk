@@ -1081,3 +1081,69 @@ fn a_worker_without_assets_has_no_assets_entry() {
     let doc = plan_json(&dir);
     assert!(doc["contexts"][0].get("assets").is_none(), "{doc}");
 }
+
+/// #5127: a project whose ledger records an open split of `shop-orders`.
+fn split_project(name: &str) -> PathBuf {
+    let dir = plain_project(name);
+    write(
+        &dir.join("bynk.deploy.lock"),
+        "version = 1\n\n[environments.default.workers.shop-orders]\ndeployed = true\ncontexts = [\"shop.orders\"]\n\n[environments.default.splits.shop-orders]\nstable = \"9b1c0000aaaa\"\ncandidate = \"4e7a1111bbbb\"\npercentage = 10\n",
+    );
+    dir
+}
+
+#[test]
+fn a_recorded_split_is_in_the_plans_splits_array() {
+    let dir = split_project("split_json");
+    let out = deploy(&dir, &["--format", "json"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let doc = stdout_json(&out);
+    assert_eq!(
+        doc["splits"],
+        serde_json::json!([{
+            "worker": "shop-orders",
+            "contexts": ["shop.orders"],
+            "state": "open",
+            "stable": "9b1c0000aaaa",
+            "candidate": "4e7a1111bbbb",
+            "percentage": 10,
+            "source": "ledger"
+        }]),
+        "{doc}"
+    );
+}
+
+#[test]
+fn a_recorded_split_is_a_line_in_the_short_plan() {
+    let dir = split_project("split_short");
+    let out = deploy(&dir, &[]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains(
+            "splits\n  shop-orders  stable 9b1c0000  candidate 4e7a1111  10%  (recorded)\n"
+        ),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_plan_with_no_split_has_no_splits_key_or_section() {
+    let dir = plain_project("no_split");
+    let json = stdout_json(&deploy(&dir, &["--format", "json"]));
+    assert!(json.get("splits").is_none(), "{json}");
+    let short = deploy(&dir, &[]);
+    assert!(
+        !String::from_utf8_lossy(&short.stdout).contains("splits"),
+        "{}",
+        String::from_utf8_lossy(&short.stdout)
+    );
+}

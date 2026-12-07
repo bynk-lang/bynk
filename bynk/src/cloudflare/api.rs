@@ -6,6 +6,7 @@ use std::path::Path;
 
 use super::error::{CloudflareError, Exit, OpKind, WranglerError};
 use super::rest::vectorize::IndexConfig;
+use crate::deploy::Deployment;
 
 /// Every account operation the resource kinds drive. [`super::Account`] routes each one: a
 /// moved kind's to Cloudflare's REST API, the rest to wrangler ([`super::Wrangler`]). 1D.4
@@ -117,6 +118,34 @@ pub(crate) trait CloudflareApi {
     fn worker_deployments(&self, name: &str) -> Result<(), WranglerError>;
     /// `rollback <version> --name <script> --message "bynk revert" --yes`.
     fn rollback(&self, script: &str, version: &str) -> Result<(), WranglerError>;
+
+    // Versions and gradual deployments (slice 2 of `design/tracks/gradual-deployments.md`). No
+    // behaviour calls these yet.
+
+    /// `versions upload [args…] [--env <e>]`, from the Worker's directory, with
+    /// `WRANGLER_OUTPUT_FILE_PATH` set: the id of the version it made, read from that file (NDJSON,
+    /// the `version-upload` line). Creates a version and deploys nothing. An output file with no
+    /// readable version id is an error, even after an exit of 0.
+    #[allow(dead_code)] // the account seam lands before its callers (slice 4)
+    fn versions_upload(
+        &self,
+        worker_dir: &Path,
+        args: &[String],
+        environment: &str,
+    ) -> Result<String, CloudflareError>;
+    /// `versions deploy <id>@<pct>% [<id>@<pct>%] --name <script> --message <message> -y`: make a
+    /// deployment of one or two existing versions at those percentages.
+    #[allow(dead_code)] // the account seam lands before its callers (slice 4)
+    fn versions_deploy(
+        &self,
+        script: &str,
+        versions: &[(&str, u32)],
+        message: &str,
+    ) -> Result<(), WranglerError>;
+    /// `deployments status --name <script> --json`: the Worker's current deployment. An answer
+    /// that is not a well-formed deployment is an error, never "no split".
+    #[allow(dead_code)] // the account seam lands before its callers (slice 4)
+    fn deployments_status(&self, script: &str) -> Result<Deployment, CloudflareError>;
 
     // Secrets.
 
@@ -296,6 +325,21 @@ pub(crate) enum Op<'a> {
     Rollback {
         script: &'a str,
         version: &'a str,
+    },
+    #[allow(dead_code)] // no caller until slice 4
+    VersionsUpload {
+        args: &'a [String],
+        environment: &'a str,
+    },
+    #[allow(dead_code)] // no caller until slice 4
+    VersionsDeploy {
+        script: &'a str,
+        versions: &'a [(&'a str, u32)],
+        message: &'a str,
+    },
+    #[allow(dead_code)] // no caller until slice 4
+    DeploymentsStatus {
+        script: &'a str,
     },
     SecretList {
         environment: &'a str,
@@ -477,6 +521,25 @@ impl Op<'_> {
                 "bynk revert",
                 "--yes",
             ]),
+            Op::VersionsUpload { args, environment } => {
+                let mut argv = words(&["versions", "upload"]);
+                argv.extend(args.iter().cloned());
+                argv.extend(env_args(environment));
+                argv
+            }
+            Op::VersionsDeploy {
+                script,
+                versions,
+                message,
+            } => {
+                let mut argv = words(&["versions", "deploy"]);
+                argv.extend(versions.iter().map(|(id, pct)| format!("{id}@{pct}%")));
+                argv.extend(words(&["--name", script, "--message", message, "-y"]));
+                argv
+            }
+            Op::DeploymentsStatus { script } => {
+                words(&["deployments", "status", "--name", script, "--json"])
+            }
             Op::SecretList { environment } => {
                 let mut argv = words(&["secret", "list", "--format", "json"]);
                 argv.extend(env_args(environment));
@@ -534,6 +597,9 @@ impl Op<'_> {
             Op::Whoami => OpKind::Whoami,
             Op::WorkerDeployments { .. } => OpKind::WorkerDeployments,
             Op::Rollback { .. } => OpKind::Rollback,
+            Op::VersionsUpload { .. } => OpKind::VersionsUpload,
+            Op::VersionsDeploy { .. } => OpKind::VersionsDeploy,
+            Op::DeploymentsStatus { .. } => OpKind::DeploymentsStatus,
             Op::SecretList { .. } => OpKind::SecretList,
             Op::SecretPut { .. } => OpKind::SecretPut,
             Op::NamedSecret { .. } => OpKind::NamedSecret,
@@ -652,6 +718,14 @@ mod tests {
         let args = ["--var".to_string(), "A:1".to_string()];
         let persist = ["--persist-to".to_string(), "state".to_string()];
         let file = Path::new("/tmp/s/secrets.json");
+        let tagged = [
+            "--tag".to_string(),
+            "bynk-b1".to_string(),
+            "--message".to_string(),
+            "bynk split".to_string(),
+            "--var".to_string(),
+            "A:1".to_string(),
+        ];
         let rest: &[(Op<'_>, &str)] = &[
             (
                 Op::Push {
@@ -686,6 +760,40 @@ mod tests {
                     version: "v",
                 },
                 "rollback v --name s --message bynk revert --yes",
+            ),
+            (
+                Op::VersionsUpload {
+                    args: &[],
+                    environment: "default",
+                },
+                "versions upload",
+            ),
+            (
+                Op::VersionsUpload {
+                    args: &tagged,
+                    environment: "staging",
+                },
+                "versions upload --tag bynk-b1 --message bynk split --var A:1 --env staging",
+            ),
+            (
+                Op::VersionsDeploy {
+                    script: "shop",
+                    versions: &[("9b1c", 90), ("4e7a", 10)],
+                    message: "bynk split",
+                },
+                "versions deploy 9b1c@90% 4e7a@10% --name shop --message bynk split -y",
+            ),
+            (
+                Op::VersionsDeploy {
+                    script: "shop",
+                    versions: &[("4e7a", 100)],
+                    message: "bynk split promote",
+                },
+                "versions deploy 4e7a@100% --name shop --message bynk split promote -y",
+            ),
+            (
+                Op::DeploymentsStatus { script: "shop" },
+                "deployments status --name shop --json",
             ),
             (
                 Op::SecretList {

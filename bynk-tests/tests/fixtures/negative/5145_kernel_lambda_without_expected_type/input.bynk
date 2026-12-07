@@ -1,0 +1,9 @@
+commons probe
+
+// #5145: the lambda's return takes its type from a declared expected type only. With none (a `let`
+// with no annotation), `Ok(x)` is still not typed from anything else, and the note stays as it was.
+
+fn unannotated(xs: List[Int]) -> Int {
+  let r = xs.map((x) => Ok(x))
+  r.length()
+}

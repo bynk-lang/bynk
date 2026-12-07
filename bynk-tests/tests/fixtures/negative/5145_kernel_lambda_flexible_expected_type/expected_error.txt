@@ -1,0 +1,1 @@
+bynk.types.cannot_infer_result_type_params

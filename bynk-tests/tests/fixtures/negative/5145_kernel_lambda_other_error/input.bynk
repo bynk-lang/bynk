@@ -1,0 +1,7 @@
+commons probe
+
+// #5145: a lambda under a declared type that fails for another reason keeps its own diagnostics:
+// the unknown name is reported, and so is the `Ok` that could not be typed, exactly as without the hint.
+fn broken(xs: List[Int]) -> List[Result[Int, String]] {
+  xs.map((x) => Ok(missing))
+}

@@ -107,10 +107,15 @@ pub(crate) fn agent() -> Result<ureq::Agent, String> {
                 .unwrap_or_default()
         ));
     }
+    // rustls 0.23.48 deprecates the ring provider because ring has no post-quantum key exchange;
+    // that needs `aws_lc_rs`, a C build this crate's dependency policy (Cargo.toml, `rustls`)
+    // keeps out. Cloudflare's REST API needs none of it, so the provider stays as it was.
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
     let tls = ureq::tls::TlsConfig::builder()
         .provider(ureq::tls::TlsProvider::Rustls)
         .root_certs(ureq::tls::RootCerts::new_with_certs(&certs))
-        .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .unversioned_rustls_crypto_provider(provider)
         .build();
     Ok(ureq::Agent::config_builder()
         .tls_config(tls)

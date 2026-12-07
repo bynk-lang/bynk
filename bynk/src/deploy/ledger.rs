@@ -2,6 +2,8 @@ use super::*;
 use bynk_driver::emsg;
 
 mod built;
+mod splits;
+pub(crate) use splits::SplitRecord;
 
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
 pub(crate) struct DeployLock {
@@ -295,6 +297,15 @@ pub(crate) struct Environment {
     /// ledger still reads.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) closed_moves: Vec<String>,
+    /// #5127: the gradual deployments open in this environment, by Worker key (see
+    /// [`SplitRecord`]). Additive, `default`ed and omitted when empty, so an older ledger still
+    /// reads and a ledger with no split writes the same file. It does **not** raise the lock
+    /// version (unlike `agent_moves`): the account is the truth about a split, and an older bynk
+    /// that drops the record loses only the record. `Environment` derives `Serialize`, so this
+    /// field is written without a change to the hand-written `DeployLock` serialiser; the
+    /// round-trip and byte-identity tests in `ledger/splits.rs` are what guard it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) splits: BTreeMap<String, SplitRecord>,
 }
 
 /// #4681: how many closed move ids an environment keeps. A Worker still live on the phase
@@ -2200,6 +2211,7 @@ pub(crate) mod tests {
                     transferred_classes: BTreeMap::new(),
                     agent_moves: Vec::new(),
                     closed_moves: Vec::new(),
+                    splits: BTreeMap::new(),
                     kv: BTreeMap::from([("api".into(), KvNamespace { id: "abc".into() })]),
                     kv_instances: BTreeMap::from([(
                         "api".into(),

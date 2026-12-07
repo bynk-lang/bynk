@@ -602,6 +602,23 @@ fn a_nested_field_removed_or_retyped_in_an_event_payload_is_refused() {
     assert_eq!(p.lock(), before, "a refused build must not touch the lock");
 }
 
+/// #5062: a nested field added without a default is reported as added, not retyped.
+#[test]
+fn a_nested_field_added_without_a_default_in_an_event_payload_is_not_called_retyped() {
+    let p = event_project("payload-added");
+    p.ok(&paid(MONEY, MONEY_VALUES));
+    let err = p.err(&paid(
+        "  value: Int,\n  currency: String,\n  tax: Int,",
+        "value: 1, currency: \"GBP\", tax: 0",
+    ));
+    refused(&err);
+    assert!(
+        err.contains("field(s) added without a default: amount (amount.tax)"),
+        "{err}"
+    );
+    assert!(!err.contains("retyped"), "{err}");
+}
+
 #[test]
 fn a_nested_wire_name_change_is_refused_unless_replaces_names_the_old_key() {
     let p = event_project("payload-wire");

@@ -1,0 +1,2 @@
+bynk.stub.rhs_type
+missing required field `headers` for record `Reply`

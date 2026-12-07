@@ -1,0 +1,8 @@
+commons probe
+
+// #5145: the declared return type reaches the lambda a Set combinator takes, so `None` in its body
+// is typed from the call's expected type (no inference from sibling expressions).
+
+fn mapped(s: Set[Int]) -> Set[Option[Int]] {
+  s.map((x) => if x > 0 { Some(x) } else { None })
+}
