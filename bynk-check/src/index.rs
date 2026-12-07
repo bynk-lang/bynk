@@ -181,6 +181,17 @@ impl RefSink {
         self.extra_uses.insert(namespace.to_string(), uses);
     }
 
+    /// How many edges and hole notes are recorded so far, for [`RefSink::rollback`] (#5145).
+    pub fn mark(&self) -> (usize, usize) {
+        (self.edges.len(), self.hole_notes.len())
+    }
+
+    /// Drop what was recorded since `mark`, for a body that is typed again.
+    pub fn rollback(&mut self, mark: (usize, usize)) {
+        self.edges.truncate(mark.0);
+        self.hole_notes.truncate(mark.1);
+    }
+
     /// Append everything `other` recorded (#3243 S2.3), in order.
     pub fn absorb(&mut self, other: RefSink) {
         self.edges.extend(other.edges);

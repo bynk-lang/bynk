@@ -3,6 +3,7 @@
 //! Split out of `checker.rs` (v0.29.10) verbatim; the parent module
 //! re-exports these via `use kernels::*`.
 
+use super::kernel_hint::{self, MAX_KERNEL_RETRY_DEPTH, TypingMark};
 use super::keying::{KeySite, check_key};
 use super::*;
 use crate::kernel_methods::{
@@ -3318,21 +3319,31 @@ pub(super) fn check_kernel_fn_arg_hinted(
     // expected for a pure body would otherwise lift it, a faulting body would satisfy any shape).
     // Only a lambda that reports an error that way, because it has no type for its
     // `Ok`/`Err`/`None`, is typed again against the hint, and is accepted only if that is clean.
-    let errors_before = ctx.errors.len();
+    let mark = TypingMark::take(ctx);
     let mut actual = type_of(arg, Some(tys.intern(expected.clone())), ctx);
+    // A retry inside a retry is bounded: the nested lambdas of a program that is wrong
+    // anyway would otherwise be typed once more at each level.
     if let Some(ret) = ret_hint
-        && ctx.errors.len() > errors_before
+        && ctx.errors.len() > mark.errors
+        && ctx.kernel_retry_depth < MAX_KERNEL_RETRY_DEPTH
     {
-        let unhinted_errors = ctx.errors.split_off(errors_before);
+        mark.rollback(ctx);
         let against = tys.intern(Ty::Fn {
             params: params.clone(),
             ret,
         });
-        match type_of(arg, Some(against), ctx) {
-            Some(hinted) if ctx.errors.len() == errors_before => actual = Some(hinted),
+        ctx.kernel_retry_depth += 1;
+        let hinted = type_of(arg, Some(against), ctx);
+        ctx.kernel_retry_depth -= 1;
+        match hinted {
+            Some(h) if ctx.errors.len() == mark.errors => actual = Some(h),
             _ => {
-                ctx.errors.truncate(errors_before);
-                ctx.errors.extend(unhinted_errors);
+                // Not clean: type it once more as before, so the errors, hints, references and
+                // requirements are exactly those of a lambda that was never retried.
+                mark.rollback(ctx);
+                ctx.kernel_retry_depth += 1;
+                actual = type_of(arg, Some(tys.intern(expected.clone())), ctx);
+                ctx.kernel_retry_depth -= 1;
             }
         }
     }
@@ -5156,5 +5167,26 @@ fn f(xs: List[Int]) -> List[Int] {
             "fn f(r: Result[Int, String]) -> Result[Int, String] { r.andThen((x) => x) }\n",
             "bynk.types.combinator_return_mismatch",
         );
+    }
+
+    /// #5145: a lambda typed again against the declared type leaves nothing of its first pass:
+    /// every inferred-type hint is recorded once.
+    #[test]
+    fn a_lambda_retyped_against_the_hint_records_each_hint_once() {
+        let a = analyse(&[(
+            "demo.bynk",
+            "commons demo\n\nfn f(xs: List[Int]) -> List[Result[Int, String]] {\n  xs.map((x) => {\n    let n = x + 1\n    Ok(n)\n  })\n}\n",
+        )]);
+        a.assert_clean();
+        let hints: Vec<_> = a.analysis.hints.values().flatten().collect();
+        assert!(!hints.is_empty(), "the lambda's bindings have type hints");
+        let mut seen = std::collections::HashSet::new();
+        for h in &hints {
+            assert!(
+                seen.insert((h.span.start, h.span.end, h.label.clone())),
+                "the hint `{}` is recorded twice",
+                h.label
+            );
+        }
     }
 }

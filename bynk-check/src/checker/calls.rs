@@ -345,6 +345,7 @@ pub(crate) fn check_fn_in(
         commit_seen: false,
         fold_init_expected: None,
         kernel_call_expected: None,
+        kernel_retry_depth: 0,
         caps: match fn_caps {
             Some(c) => {
                 // #3959: a parameter outside a commons was refused
@@ -562,6 +563,7 @@ fn type_static_initialiser(
             commit_seen: false,
             fold_init_expected: None,
             kernel_call_expected: None,
+            kernel_retry_depth: 0,
             caps: CapabilityCtx::default(),
             in_test_body: false,
             lambda_depth: 0,

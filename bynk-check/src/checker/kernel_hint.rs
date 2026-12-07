@@ -95,3 +95,36 @@ pub(super) fn map_val(t: &Ty) -> Option<TyId> {
         _ => None,
     }
 }
+
+/// How many hinted retries may be in progress at once: a lambda nested in one that is being typed
+/// again does not retry past this, so a program that is wrong anyway cannot make the work grow
+/// with every level of nesting.
+pub(super) const MAX_KERNEL_RETRY_DEPTH: u8 = 3;
+
+/// Where the checker's errors and recording sinks stood before a lambda was typed, so a lambda
+/// typed a second time leaves what the first pass recorded no trace: no duplicate hint,
+/// reference edge or requirement, and none of its errors.
+pub(super) struct TypingMark {
+    pub errors: usize,
+    refs: (usize, usize),
+    hints: usize,
+    requirements: usize,
+}
+
+impl TypingMark {
+    pub(super) fn take(ctx: &Ctx) -> Self {
+        TypingMark {
+            errors: ctx.errors.len(),
+            refs: ctx.refs.mark(),
+            hints: ctx.hints.mark(),
+            requirements: ctx.requirements.mark(),
+        }
+    }
+
+    pub(super) fn rollback(&self, ctx: &mut Ctx) {
+        ctx.errors.truncate(self.errors);
+        ctx.refs.rollback(self.refs);
+        ctx.hints.rollback(self.hints);
+        ctx.requirements.rollback(self.requirements);
+    }
+}

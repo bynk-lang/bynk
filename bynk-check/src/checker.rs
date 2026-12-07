@@ -2385,6 +2385,7 @@ pub fn check_handler_body(
         commit_seen: false,
         fold_init_expected: None,
         kernel_call_expected: None,
+        kernel_retry_depth: 0,
         caps: CapabilityCtx {
             capabilities,
             declared_capabilities,
@@ -2574,6 +2575,7 @@ pub fn check_body(
         commit_seen: false,
         fold_init_expected: None,
         kernel_call_expected: None,
+        kernel_retry_depth: 0,
         caps,
         in_test_body: true,
         lambda_depth: 0,
@@ -2950,6 +2952,7 @@ pub fn check_invariants(
             commit_seen: false,
             fold_init_expected: None,
             kernel_call_expected: None,
+            kernel_retry_depth: 0,
             caps: CapabilityCtx {
                 capabilities: HashMap::new(),
                 declared_capabilities: HashMap::new(),
@@ -3118,6 +3121,7 @@ pub(crate) fn check_contracts(
             commit_seen: false,
             fold_init_expected: None,
             kernel_call_expected: None,
+            kernel_retry_depth: 0,
             caps: CapabilityCtx {
                 capabilities: HashMap::new(),
                 declared_capabilities: HashMap::new(),
@@ -3366,6 +3370,7 @@ pub fn check_transitions(
             commit_seen: false,
             fold_init_expected: None,
             kernel_call_expected: None,
+            kernel_retry_depth: 0,
             caps: CapabilityCtx {
                 capabilities: HashMap::new(),
                 declared_capabilities: HashMap::new(),
@@ -3571,6 +3576,7 @@ pub fn check_migrations(
             commit_seen: false,
             fold_init_expected: None,
             kernel_call_expected: None,
+            kernel_retry_depth: 0,
             caps: CapabilityCtx {
                 capabilities: HashMap::new(),
                 declared_capabilities: HashMap::new(),
@@ -3802,6 +3808,7 @@ pub(crate) fn check_admission_predicate(
         commit_seen: false,
         fold_init_expected: None,
         kernel_call_expected: None,
+        kernel_retry_depth: 0,
         caps: CapabilityCtx {
             capabilities: HashMap::new(),
             declared_capabilities: HashMap::new(),
@@ -4234,6 +4241,9 @@ pub(crate) struct Ctx<'a> {
     /// combinators whose lambda returns the result's element (`map`, `andThen`, …) to read before
     /// they type it. Set at each such call (a nested call sets its own), never read after.
     pub kernel_call_expected: Option<TyId>,
+    /// #5145: how many hinted retries of a kernel lambda are in progress, to bound the retrying a
+    /// nested lambda does while its enclosing one is itself being typed again.
+    pub kernel_retry_depth: u8,
     /// If inside an agent handler, the agent's state type and the agent's
     /// name. Used to validate `commit` statements.
     pub agent_state_ty: Option<TyId>,
