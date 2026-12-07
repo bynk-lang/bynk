@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "run_id": 47945402944,
+  "run_attempt": 1,
+  "event": "pull_request",
+  "conclusion": "cancelled",
+  "head_branch": "claude/l41-5157-seed-raw",
+  "head_sha": "785fd52ec98a17a7543d115e021e5ef846d3f793",
+  "fork": false,
+  "created_at": "2026-12-07T23:32:50Z",
+  "run_started_at": "2026-12-07T23:32:50Z",
+  "updated_at": "2026-12-07T23:33:11Z",
+  "duration_s": 21,
+  "pr": 5173,
+  "jobs": [],
+  "failed_jobs": [],
+  "runner_s": {},
+  "ejection": false,
+  "merge": null,
+  "junit": {
+    "available": false,
+    "reason": "no artifacts"
+  }
+}
