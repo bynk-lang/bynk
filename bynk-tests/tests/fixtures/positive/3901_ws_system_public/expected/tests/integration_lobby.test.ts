@@ -34,9 +34,6 @@ async function __sysdrive_ws_open_open_room(tc: any, room: any, __sub: string) {
   const __h = __makeHarness();
   return __bynkWsOpen(tc, (__req) => __h.env.LOBBY.fetch(__req), { service: "open_room", params: [["room", room]], protocols: undefined }, __ns_lobby.__deserialise_Frame);
 }
-async function __sysdrive_ws_message_open_room(tc: any, frame: any) {
-  return __bynkWsMessage(tc, "open_room", __ns_lobby.__serialise_Frame(frame));
-}
 async function __sysdrive_ws_close_open_room(tc: any, info: any) {
   return __bynkWsClose(tc, "open_room", info);
 }

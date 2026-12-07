@@ -3,6 +3,7 @@
 //! Split out of `checker.rs` (v0.29.10) verbatim; the parent module
 //! re-exports these via `use kernels::*`.
 
+use super::kernel_hint::{self, MAX_KERNEL_RETRY_DEPTH, TypingMark};
 use super::keying::{KeySite, check_key};
 use super::*;
 use crate::kernel_methods::{
@@ -708,7 +709,14 @@ pub(crate) fn check_list_kernel_method(
             if !arity(1, ctx) {
                 return None;
             }
-            let ret = check_kernel_fn_arg(&args[0], vec![elem], "the `List.map` function", ctx)?;
+            let hint = kernel_hint::ret_hint(ctx, kernel_hint::list_elem);
+            let ret = check_kernel_fn_arg_hinted(
+                &args[0],
+                vec![elem],
+                hint,
+                "the `List.map` function",
+                ctx,
+            )?;
             Some(tys.intern(Ty::List(ret)))
         }
         Some(ListOp::Filter) => {
@@ -731,8 +739,14 @@ pub(crate) fn check_list_kernel_method(
             if !arity(1, ctx) {
                 return None;
             }
-            let ret =
-                check_kernel_fn_arg(&args[0], vec![elem], "the `List.flatMap` function", ctx)?;
+            let hint = kernel_hint::same_shape(ctx, |t| matches!(t, Ty::List(_)));
+            let ret = check_kernel_fn_arg_hinted(
+                &args[0],
+                vec![elem],
+                hint,
+                "the `List.flatMap` function",
+                ctx,
+            )?;
             match &*tys.get(ret) {
                 Ty::List(_) => Some(ret),
                 _ => {
@@ -3279,13 +3293,65 @@ pub(super) fn check_kernel_fn_arg(
     label: &str,
     ctx: &mut Ctx,
 ) -> Option<TyId> {
+    check_kernel_fn_arg_hinted(arg, params, None, label, ctx)
+}
+
+/// [`check_kernel_fn_arg`] for a combinator whose result is built from the lambda's return
+/// (`map`, `andThen`, …): `ret_hint`, read from the call's declared expected type by
+/// [`super::kernel_hint::ret_hint`], is the expected return the lambda body is typed against
+/// (#5145), so `Ok(x)` in it takes its type parameters from a declared `List[Result[Int, String]]`.
+/// Without one the return is read bottom-up from the lambda, as before.
+pub(super) fn check_kernel_fn_arg_hinted(
+    arg: &Expr,
+    params: Vec<TyId>,
+    ret_hint: Option<TyId>,
+    label: &str,
+    ctx: &mut Ctx,
+) -> Option<TyId> {
     let tys = ctx.tys;
     const RET_VAR: &str = "__kernel_ret";
     let expected = Ty::Fn {
         params: params.clone(),
         ret: tys.intern(Ty::Var(RET_VAR.to_string())),
     };
-    let actual = type_of(arg, Some(tys.intern(expected.clone())), ctx)?;
+    // The hint only ever adds. The lambda is typed first exactly as it was before the hint
+    // existed; a program that types that way keeps its outcome and its diagnostics (an `Effect`
+    // expected for a pure body would otherwise lift it, a faulting body would satisfy any shape).
+    // Only a lambda that reports an error that way, because it has no type for its
+    // `Ok`/`Err`/`None`, is typed again against the hint, and is accepted only if that is clean.
+    let mark = TypingMark::take(ctx);
+    let mut actual = type_of(arg, Some(tys.intern(expected.clone())), ctx);
+    // A retry inside a retry is bounded: the nested lambdas of a program that is wrong
+    // anyway would otherwise be typed once more at each level.
+    if let Some(ret) = ret_hint
+        && mark.has_error_since(ctx)
+        && ctx.kernel_retry_depth < MAX_KERNEL_RETRY_DEPTH
+    {
+        mark.rollback(ctx);
+        let against = tys.intern(Ty::Fn {
+            params: params.clone(),
+            ret,
+        });
+        ctx.kernel_retry_depth += 1;
+        let hinted = type_of(arg, Some(against), ctx);
+        ctx.kernel_retry_depth -= 1;
+        match hinted {
+            Some(h)
+                if !mark.has_error_since(ctx) && kernel_hint::typed_as_written(arg, ret, ctx) =>
+            {
+                actual = Some(h);
+            }
+            _ => {
+                // Not accepted: type it once more as before, so the errors, hints, references and
+                // requirements are exactly those of a lambda that was never retried.
+                mark.rollback(ctx);
+                ctx.kernel_retry_depth += 1;
+                actual = type_of(arg, Some(tys.intern(expected.clone())), ctx);
+                ctx.kernel_retry_depth -= 1;
+            }
+        }
+    }
+    let actual = actual?;
     let mut subst: HashMap<String, TyId> = HashMap::new();
     // #2727: `unify` never binds a variable to the bottom type, so a lambda
     // that only faults leaves the return unbound; its return is `Never`, and the
@@ -3397,15 +3463,28 @@ pub(crate) fn check_option_kernel_method(
             if !arity(1, ctx) {
                 return None;
             }
-            let ret = check_kernel_fn_arg(&args[0], vec![inner], "the `Option.map` function", ctx)?;
+            let hint = kernel_hint::ret_hint(ctx, kernel_hint::option_inner);
+            let ret = check_kernel_fn_arg_hinted(
+                &args[0],
+                vec![inner],
+                hint,
+                "the `Option.map` function",
+                ctx,
+            )?;
             Some(tys.intern(Ty::Option(ret)))
         }
         Some(OptionOp::AndThen) => {
             if !arity(1, ctx) {
                 return None;
             }
-            let ret =
-                check_kernel_fn_arg(&args[0], vec![inner], "the `Option.andThen` function", ctx)?;
+            let hint = kernel_hint::same_shape(ctx, |t| matches!(t, Ty::Option(_)));
+            let ret = check_kernel_fn_arg_hinted(
+                &args[0],
+                vec![inner],
+                hint,
+                "the `Option.andThen` function",
+                ctx,
+            )?;
             match &*tys.get(ret) {
                 Ty::Option(_) => Some(ret),
                 _ => {
@@ -3453,7 +3532,14 @@ pub(crate) fn check_option_kernel_method(
             }
             // #2838: the fallback is a thunk, so it is only run on `None`.
             let want = tys.intern(Ty::Option(inner));
-            let ret = check_kernel_fn_arg(&args[0], vec![], "the `Option.orElse` function", ctx)?;
+            // The fallback returns the receiver's own type, which the combinator fixes.
+            let ret = check_kernel_fn_arg_hinted(
+                &args[0],
+                vec![],
+                Some(want),
+                "the `Option.orElse` function",
+                ctx,
+            )?;
             if compatible(ret, want, tys) {
                 Some(want)
             } else {
@@ -3547,15 +3633,28 @@ pub(crate) fn check_result_kernel_method(
             if !arity(1, ctx) {
                 return None;
             }
-            let ret = check_kernel_fn_arg(&args[0], vec![ok], "the `Result.map` function", ctx)?;
+            let hint = kernel_hint::ret_hint(ctx, kernel_hint::result_ok);
+            let ret = check_kernel_fn_arg_hinted(
+                &args[0],
+                vec![ok],
+                hint,
+                "the `Result.map` function",
+                ctx,
+            )?;
             Some(tys.intern(Ty::Result(ret, err)))
         }
         Some(ResultOp::AndThen) => {
             if !arity(1, ctx) {
                 return None;
             }
-            let ret =
-                check_kernel_fn_arg(&args[0], vec![ok], "the `Result.andThen` function", ctx)?;
+            let hint = kernel_hint::same_shape(ctx, |t| matches!(t, Ty::Result(..)));
+            let ret = check_kernel_fn_arg_hinted(
+                &args[0],
+                vec![ok],
+                hint,
+                "the `Result.andThen` function",
+                ctx,
+            )?;
             match &*tys.get(ret) {
                 Ty::Result(b, e2) => {
                     let (b, e2) = (*b, *e2);
@@ -3590,8 +3689,14 @@ pub(crate) fn check_result_kernel_method(
             if !arity(1, ctx) {
                 return None;
             }
-            let ret =
-                check_kernel_fn_arg(&args[0], vec![err], "the `Result.mapErr` function", ctx)?;
+            let hint = kernel_hint::ret_hint(ctx, kernel_hint::result_err);
+            let ret = check_kernel_fn_arg_hinted(
+                &args[0],
+                vec![err],
+                hint,
+                "the `Result.mapErr` function",
+                ctx,
+            )?;
             Some(tys.intern(Ty::Result(ok, ret)))
         }
         Some(ResultOp::GetOrElse) => {
@@ -3703,9 +3808,15 @@ pub(crate) fn check_effect_result_kernel_method(
             if !arity(1, ctx) {
                 return None;
             }
-            let ret = check_kernel_fn_arg(
+            // The expected `Effect[Result[U, E]]`'s `U`.
+            let tys_ = ctx.tys;
+            let hint = kernel_hint::ret_hint(ctx, |t| {
+                kernel_hint::effect_inner(t).and_then(|i| kernel_hint::result_ok(&tys_.get(i)))
+            });
+            let ret = check_kernel_fn_arg_hinted(
                 &args[0],
                 vec![ok],
+                hint,
                 "the `Effect[Result].mapOk` function",
                 ctx,
             )?;
@@ -3715,9 +3826,15 @@ pub(crate) fn check_effect_result_kernel_method(
             if !arity(1, ctx) {
                 return None;
             }
-            let ret = check_kernel_fn_arg(
+            // The expected `Effect[Result[T, F]]`'s `F`.
+            let tys_ = ctx.tys;
+            let hint = kernel_hint::ret_hint(ctx, |t| {
+                kernel_hint::effect_inner(t).and_then(|i| kernel_hint::result_err(&tys_.get(i)))
+            });
+            let ret = check_kernel_fn_arg_hinted(
                 &args[0],
                 vec![err],
+                hint,
                 "the `Effect[Result].mapErr` function",
                 ctx,
             )?;
@@ -5053,6 +5170,52 @@ fn f(xs: List[Int]) -> List[Int] {
         reports(
             "fn f(r: Result[Int, String]) -> Result[Int, String] { r.andThen((x) => x) }\n",
             "bynk.types.combinator_return_mismatch",
+        );
+    }
+
+    /// #5145: a lambda typed again against the declared type leaves nothing of its first pass:
+    /// every inferred-type hint is recorded once.
+    #[test]
+    fn a_lambda_retyped_against_the_hint_records_each_hint_once() {
+        let a = analyse(&[(
+            "demo.bynk",
+            "commons demo\n\nfn f(xs: List[Int]) -> List[Result[Int, String]] {\n  xs.map((x) => {\n    let n = x + 1\n    Ok(n)\n  })\n}\n",
+        )]);
+        a.assert_clean();
+        let hints: Vec<_> = a.analysis.hints.values().flatten().collect();
+        assert!(!hints.is_empty(), "the lambda's bindings have type hints");
+        let mut seen = std::collections::HashSet::new();
+        for h in &hints {
+            assert!(
+                seen.insert((h.span.start, h.span.end, h.label.clone())),
+                "the hint `{}` is recorded twice",
+                h.label
+            );
+        }
+    }
+
+    /// #5145: a warning in the lambda neither starts the retry nor spoils it, and is reported once.
+    #[test]
+    fn a_warning_in_a_retried_lambda_does_not_discard_the_hint() {
+        let a = analyse(&[(
+            "demo.bynk",
+            "commons demo\n\nfn f(xs: List[Int]) -> List[Result[Int, String]] {\n  xs.map((x) => {\n    let n = match x {\n      _ as w => w\n    }\n    Ok(n)\n  })\n}\n",
+        )]);
+        assert!(
+            a.error_categories().is_empty(),
+            "{:?}",
+            a.error_categories()
+        );
+        let warned = a
+            .categories()
+            .iter()
+            .filter(|c| **c == "bynk.match.as_on_wildcard")
+            .count();
+        assert_eq!(
+            warned,
+            1,
+            "the warning is reported once: {:?}",
+            a.categories()
         );
     }
 }

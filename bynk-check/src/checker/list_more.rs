@@ -2,7 +2,8 @@
 //! form of `count`. Kept apart from `kernels.rs` so that file does not grow.
 
 use super::calls::check_arg;
-use super::kernels::check_kernel_fn_arg;
+use super::kernel_hint;
+use super::kernels::{check_kernel_fn_arg, check_kernel_fn_arg_hinted};
 use super::*;
 use crate::kernel_op::ListOp;
 
@@ -54,8 +55,16 @@ pub(super) fn check_list_more(
             Some(tys.intern(Ty::Base(BaseType::Int)))
         }
         ListOp::FilterMap => {
-            let ret =
-                check_kernel_fn_arg(&args[0], vec![elem], "the `List.filterMap` function", ctx)?;
+            // The lambda returns `Option[U]` for the expected `List[U]`.
+            let hint = kernel_hint::ret_hint(ctx, kernel_hint::list_elem)
+                .map(|u| ctx.tys.intern(Ty::Option(u)));
+            let ret = check_kernel_fn_arg_hinted(
+                &args[0],
+                vec![elem],
+                hint,
+                "the `List.filterMap` function",
+                ctx,
+            )?;
             let Ty::Option(inner) = &*tys.get(ret) else {
                 ctx.errors.push(
                     CompileError::new(

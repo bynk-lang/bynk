@@ -1,0 +1,2 @@
+bynk.call.outcome_construction
+cannot construct `CallOutcome` here

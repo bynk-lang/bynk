@@ -30,6 +30,7 @@ pub(crate) mod paging;
 pub(crate) mod process;
 pub(crate) mod rest;
 pub(crate) mod retry;
+pub(crate) mod versions;
 
 pub(crate) use account::Account;
 #[cfg(test)]

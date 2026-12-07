@@ -1,0 +1,12 @@
+commons probe
+
+// #5145: `traverse` and `parTraverse` return `Effect[List[U]]`, so the lambda is typed against
+// `Effect[U]` taken from the declared `Effect[List[U]]`.
+
+fn all(xs: List[Int]) -> Effect[List[Result[Int, String]]] {
+  xs.traverse((x) => Effect.pure(Ok(x)))
+}
+
+fn par(xs: List[Int]) -> Effect[List[Result[Int, String]]] {
+  xs.parTraverse((x) => Effect.pure(Ok(x)))
+}

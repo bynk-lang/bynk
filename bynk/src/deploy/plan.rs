@@ -1,4 +1,4 @@
-//! `bynk deploy`'s plan/apply flow, as six concerns:
+//! `bynk deploy`'s plan/apply flow, as seven concerns:
 //!
 //! - `run.rs` — the run: the options, `run` and `deploy`, and the helpers that select and record.
 //! - `model.rs` — the plan: its types and derivation, its report, and the confirmations.
@@ -6,6 +6,7 @@
 //! - `skew.rs` — the contract-skew policy and its refusals.
 //! - `messages.rs` — the messages a run prints as it goes.
 //! - `report.rs` — the `refusals` and `warnings` entries of the JSON plan (#3797).
+//! - `splits.rs` — the gradual deployments a plan shows (#5127).
 //!
 //! This parent only declares them and re-exports what the rest of `deploy` names.
 
@@ -20,6 +21,7 @@ mod report;
 mod run;
 mod shared;
 mod skew;
+mod splits;
 #[cfg(test)]
 pub(crate) mod tests;
 

@@ -93,6 +93,23 @@ impl HintSink {
             .push(Hint { span, label, kind });
     }
 
+    /// How many hints the current file has so far, for [`HintSink::rollback`] (#5145).
+    pub fn mark(&self) -> usize {
+        self.file
+            .as_ref()
+            .and_then(|f| self.files.get(f))
+            .map_or(0, Vec::len)
+    }
+
+    /// Drop what the current file recorded since `mark`, for a body that is typed again.
+    pub fn rollback(&mut self, mark: usize) {
+        if let Some(file) = &self.file
+            && let Some(hints) = self.files.get_mut(file)
+        {
+            hints.truncate(mark);
+        }
+    }
+
     /// Fold in what `other` recorded (#3243 S2.3), per file, in order.
     pub fn absorb(&mut self, other: HintSink) {
         for (file, entries) in other.files {

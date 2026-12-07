@@ -214,8 +214,11 @@ It does, because of how the ledger is read and written today (`ledger.rs`):
   v1 (`build`, `trace_sample` in #5049/#5052, `consumes` in #4683) is `#[serde(default,
   skip_serializing_if = …)]`, so an older ledger reads and a ledger with no split writes
   **byte-identical** to today's.
-- `splits` is a new `BTreeMap` field of `Environment`, defaulted and omitted when empty. The
-  serialiser destructures `DeployLock`, so a field that is not written fails to compile.
+- `splits` is a new `BTreeMap` field of `Environment`, defaulted and omitted when empty.
+  `Environment` derives `Serialize`, so the field is written with no change to the hand-written
+  `DeployLock` serialiser (whose destructuring covers only `DeployLock`'s own fields: `version`,
+  `environments` and `contract_shapes`), and nothing fails to compile if it is forgotten. What guards
+  it is the round-trip and byte-identity tests in `ledger/splits.rs` (slice 1).
 - `lock_version()` stays `1`. This is the difference from agent moves (H11), which bumped to `2`
   while open: a half-done move, dropped by an older bynk, would be pushed over as plain live
   classes and **lose data**. A split dropped by an older bynk loses only a record, and the account

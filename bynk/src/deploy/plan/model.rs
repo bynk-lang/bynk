@@ -97,6 +97,10 @@ pub(crate) struct Plan<'a> {
     /// plan for an environment that traces nothing is unchanged.
     #[serde(skip_serializing_if = "Option::is_none")]
     trace_sample: Option<f64>,
+    /// #5127: the gradual deployments the ledger records as open in this environment. Present only
+    /// when there is one, so the plan of a project with no split is the document it always was.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    splits: Vec<super::splits::PlanSplit>,
 }
 
 /// #3786: a Worker's triggers. The crons, the `workers_dev` setting and the queue consumers are
@@ -1022,6 +1026,13 @@ pub(crate) fn plan_report(plan: &Plan<'_>, format: DeployFormat) -> String {
             if plan.order.len() > 1 {
                 out.push_str(&format!("order {}\n", plan.order.join(" → ")));
             }
+            // #5127: the splits the ledger records, after the order.
+            if !plan.splits.is_empty() {
+                out.push_str("splits\n");
+                for split in &plan.splits {
+                    out.push_str(&format!("  {}\n", split.line()));
+                }
+            }
             // #3565: each agent move set, with its phases, after the order it is placed in.
             for (n, set) in plan.moves.iter().enumerate() {
                 for line in set.lines(n + 1) {
@@ -1495,6 +1506,7 @@ pub(crate) fn derive_plan<'a>(
         shared_with_default: Vec::new(),
         moves: Vec::new(),
         trace_sample: None,
+        splits: super::splits::recorded(lock, environment, resources),
         shown_orphans: orphans.as_named_in(environment),
         orphans,
         order: order

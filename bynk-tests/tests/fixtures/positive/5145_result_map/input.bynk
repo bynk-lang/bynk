@@ -1,0 +1,16 @@
+commons probe
+
+// #5145: the declared return type reaches the lambda a Result combinator takes, so `Ok`/`Err`/`None` in its body
+// is typed from the call's expected type (no inference from sibling expressions).
+
+fn mapped(r: Result[Int, String]) -> Result[Result[Int, String], String] {
+  r.map((x) => Ok(x))
+}
+
+fn chained(r: Result[Int, String]) -> Result[Result[Int, String], String] {
+  r.andThen((x) => Ok(Ok(x)))
+}
+
+fn mapped_err(r: Result[Int, String]) -> Result[Int, Result[Int, String]] {
+  r.mapErr((e) => Err(e))
+}

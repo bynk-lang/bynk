@@ -1,0 +1,15 @@
+---
+#5136: another context's own `CallOutcome`, consumed beside `bynk`, is not `bynk`'s: the test is the
+declaration's identity, not the name, nor merely that `bynk` is consumed.
+---
+context other
+
+exports transparent { CallOutcome }
+
+type CallOutcome = enum { Done, Pending }
+
+service status {
+  on call() -> Effect[CallOutcome] by Caller {
+    Done
+  }
+}

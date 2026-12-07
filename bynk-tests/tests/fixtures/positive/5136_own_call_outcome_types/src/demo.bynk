@@ -1,0 +1,25 @@
+---
+#5136: a context's own types named `CallOutcome` and `CallFailure` are ordinary types, and
+construct. Only `bynk`'s are refused (negative fixture `5136_bynk_call_outcome_still_refused`).
+---
+context demo
+
+// Consumes `bynk` for something else, as most contexts do: its own `CallOutcome` is still the
+// context's own, and `bynk`'s is not brought into scope.
+consumes bynk { Logger }
+
+type CallOutcome = enum { Done, Pending }
+
+type CallFailure = | Broken(why: String) | Missing
+
+service status {
+  on call() -> Effect[CallOutcome] by Caller {
+    Done
+  }
+}
+
+service failure {
+  on call() -> Effect[CallFailure] by Caller {
+    Broken("nope")
+  }
+}
