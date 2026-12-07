@@ -40,3 +40,8 @@ case "a payload-free sum written with pipes is an enum too" {
   expect Red.wireName() == "Red"
   expect Light.fromWireName("Green") == Some(Green)
 }
+
+case "wireName on a qualified variant (#5054)" {
+  expect Status.Open.wireName() == "open"
+  expect Status.Shipped.wireName() == "shipped-out"
+}
