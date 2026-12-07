@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "run_id": 47811676104,
+  "run_attempt": 1,
+  "event": "pull_request",
+  "conclusion": "cancelled",
+  "head_branch": "claude/l44-5027",
+  "head_sha": "4ca186831c6b4705f1a6e857aca3dba76568698f",
+  "fork": false,
+  "created_at": "2026-12-07T11:35:50Z",
+  "run_started_at": "2026-12-07T11:35:50Z",
+  "updated_at": "2026-12-07T11:36:34Z",
+  "duration_s": 44,
+  "pr": 5124,
+  "jobs": [],
+  "failed_jobs": [],
+  "runner_s": {},
+  "ejection": false,
+  "merge": null,
+  "junit": {
+    "available": false,
+    "reason": "no artifacts"
+  }
+}
