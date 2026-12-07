@@ -1,6 +1,6 @@
 # Gradual deployments: split, promote and revert with Bynk's safety checks
 
-- **Status:** Settled (7 December 2026): the maintainer ruled D1 option 1 and accepted D2–D10 as recommended (§12). Slice 0 (the ADRs) is next; P11, P12 and the other unmeasured items (§13) stay open as probes and risks. Spine bynk-lang/bynk#3789 (the issue is the spine; it
+- **Status:** Settled (7 December 2026): the maintainer ruled D1 option 1 and accepted D2–D10 as recommended (§12). Slice 0 (the ADRs) is done (bynk-lang/bynk#5126); P11, P12 and the other unmeasured items (§13) stay open as probes and risks. Spine bynk-lang/bynk#3789 (the issue is the spine; it
   carries the `track` role for this doc). The maintainer accepted Decisions A, B and C as
   recommended and, on 7 December 2026, ruled that this is wanted **before v1**, replacing the
   2 December "after v1" ruling ([ruling](https://github.com/bynk-lang/bynk/issues/3789)). The
@@ -214,8 +214,11 @@ It does, because of how the ledger is read and written today (`ledger.rs`):
   v1 (`build`, `trace_sample` in #5049/#5052, `consumes` in #4683) is `#[serde(default,
   skip_serializing_if = …)]`, so an older ledger reads and a ledger with no split writes
   **byte-identical** to today's.
-- `splits` is a new `BTreeMap` field of `Environment`, defaulted and omitted when empty. The
-  serialiser destructures `DeployLock`, so a field that is not written fails to compile.
+- `splits` is a new `BTreeMap` field of `Environment`, defaulted and omitted when empty.
+  `Environment` derives `Serialize`, so the field is written with no change to the hand-written
+  `DeployLock` serialiser (whose destructuring covers only `DeployLock`'s own fields: `version`,
+  `environments` and `contract_shapes`), and nothing fails to compile if it is forgotten. What guards
+  it is the round-trip and byte-identity tests in `ledger/splits.rs` (slice 1).
 - `lock_version()` stays `1`. This is the difference from agent moves (H11), which bumped to `2`
   while open: a half-done move, dropped by an older bynk, would be pushed over as plain live
   classes and **lose data**. A split dropped by an older bynk loses only a record, and the account

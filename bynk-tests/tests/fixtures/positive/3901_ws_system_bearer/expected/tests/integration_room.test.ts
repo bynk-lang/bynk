@@ -61,9 +61,6 @@ async function __sysdrive_ws_wrongaudience_lobby(tc: any, room: any, __sub: stri
   const __token = await __bynkSignHs256({ sub: "bynk-test", exp: __bynkNow() + 3600, iss: "web", aud: "rooms-not-the-expected" }, (((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["ROOM_SECRET"] ?? "")));
   return __bynkWsOpen(tc, (__req) => __h.env.ROOM.fetch(__req), { service: "lobby", params: [["room", room]], protocols: `bynk.bearer, ${__token}` }, __ns_room.__deserialise_Frame);
 }
-async function __sysdrive_ws_message_lobby(tc: any, frame: any) {
-  return __bynkWsMessage(tc, "lobby", __ns_room.__serialise_Frame(frame));
-}
 async function __sysdrive_ws_close_lobby(tc: any, info: any) {
   return __bynkWsClose(tc, "lobby", info);
 }

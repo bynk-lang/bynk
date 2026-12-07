@@ -37,7 +37,7 @@ compiler: in-process
 ! deploy [warn]
     node — v22.12.0 (path)
     wrangler — provisionable via npx (not installed)
-      ↳ fix: npm install -g wrangler@4.169.1, or clear a stale npx cache (~/.npm/_npx)
+      ↳ fix: npm install -g wrangler@4.171.0, or clear a stale npx cache (~/.npm/_npx)
 · editor [note] (optional)
     bynk-lsp — missing
       ↳ fix: install bynk-lsp (or download from releases)
@@ -70,7 +70,7 @@ An installed `wrangler` older than **4.162.0** is a warning too:
 
 ```text
     wrangler — v4.100.0 (path), below 4.162.0, the oldest this Bynk release supports: `bynk dev` may not serve compatibility date 2026-08-11, and agents can't deploy
-      ↳ fix: npm install -g wrangler@4.169.1
+      ↳ fix: npm install -g wrangler@4.171.0
 ```
 
 Until v1.0.0 the minimum tracks the newest wrangler at each Bynk release. Every
@@ -80,9 +80,9 @@ would fail. `bynk dev` prints the same warning before it serves. A
 wrangler that `doctor` would fetch with `npx` can't be versioned without running
 it. If `bynk dev` then fails with "This Worker requires
 compatibility date …", the npx cache holds an older wrangler: clear
-`~/.npm/_npx`, or install one with `npm install -g wrangler@4.169.1`. (Under pnpm, bun
+`~/.npm/_npx`, or install one with `npm install -g wrangler@4.171.0`. (Under pnpm, bun
 or Yarn, the fix is that tool's install command, such as `pnpm add -g
-wrangler@4.169.1`.)
+wrangler@4.171.0`.)
 
 An older wrangler also can't deploy an agent. Every generated `wrangler.toml`
 declares its Durable Object classes in an `exports` map, which wrangler reads
@@ -135,7 +135,7 @@ difference.
 
 The runner and the fix lines follow the [package
 manager bynk detects](/reference/tooling/bynk-cli/#installing-npm-packages) for the project (the `package
-manager` row): `pnpm add -g wrangler@4.169.1` for a pnpm project, `bun add -g` for bun,
+manager` row): `pnpm add -g wrangler@4.171.0` for a pnpm project, `bun add -g` for bun,
 `yarn global add` for Yarn classic. Yarn classic has no runner, so `doctor` names
 `npx` when it is on `PATH`. A project-local fix uses `pnpm add -D`, `bun add -d`
 or `yarn add -D` the same way.
@@ -170,7 +170,7 @@ bynk doctor --format json     # structured, for CI
 ```text
 compile: ok
 test: ok
-deploy: warn (npm install -g wrangler@4.169.1, or clear a stale npx cache (~/.npm/_npx))
+deploy: warn (npm install -g wrangler@4.171.0, or clear a stale npx cache (~/.npm/_npx))
 editor: note (install bynk-lsp (or download from releases))
 ```
 

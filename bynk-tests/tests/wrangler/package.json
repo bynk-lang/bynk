@@ -3,6 +3,6 @@
   "private": true,
   "description": "The one Wrangler version the test harness runs (`wrangler::SPEC`) and CI pre-warms. Nothing here is installed or shipped: Dependabot tracks the version; the workflows read it from here, and `cargo xtask sync` copies it to the places that print it (`cargo xtask sync --check` fails until it has).",
   "devDependencies": {
-    "wrangler": "4.169.1"
+    "wrangler": "4.171.0"
   }
 }

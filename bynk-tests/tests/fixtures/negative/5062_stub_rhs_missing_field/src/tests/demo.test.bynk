@@ -1,0 +1,9 @@
+suite demo {
+  // #5062: the stub value is missing the `headers` field of `Reply`.
+  stub Mailer.send() returns Reply { status: 200, body: "" }
+
+  case "x" {
+    let t <- probe()
+    expect t == 200
+  }
+}

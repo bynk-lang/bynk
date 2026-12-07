@@ -21,9 +21,13 @@ use super::Probe;
 /// `rollback`, D1 migrations (remote and `bynk dev`'s local ones), `whoami` and `bynk dev`'s
 /// local Secrets Store listing (Q4: wrangler builds and runs code), and the Worker-scoped
 /// deployments listing and secrets (Decision B).
-pub(crate) const KEPT_ON_WRANGLER: [&str; 11] = [
+///
+/// Also kept here: the gradual-deployments calls `versions upload`, `versions deploy` and
+/// `deployments status` (D2 of `design/tracks/gradual-deployments.md`: wrangler, not REST).
+pub(crate) const KEPT_ON_WRANGLER: [&str; 14] = [
     "D1MigrationsApply",
     "D1MigrationsApplyLocal",
+    "DeploymentsStatus",
     "NamedSecret",
     "Push",
     "Rollback",
@@ -31,6 +35,8 @@ pub(crate) const KEPT_ON_WRANGLER: [&str; 11] = [
     "SecretPut",
     "SecretsStoreListLocal",
     "TriggersDeploy",
+    "VersionsDeploy",
+    "VersionsUpload",
     "Whoami",
     "WorkerDeployments",
 ];
