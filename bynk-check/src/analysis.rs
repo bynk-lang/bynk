@@ -1685,6 +1685,14 @@ fn analyse_project_inner(
     // ...)`), matching `run_checks`'s own `#696`-noted gap (attributing them
     // means threading a file through many internal push sites — out of scope
     // here, same as there).
+    // #5192: the suites are checked against the lock's agent histories, as a build's are: a typed
+    // `seed` is checked once a lock was read, and not otherwise.
+    let mut unit_tables = unit_tables;
+    crate::schema_registry::stamp_agent_locks(
+        &mut unit_tables,
+        lock_state.as_ref().map(|(_, updated)| updated),
+    );
+    let unit_tables = unit_tables;
     crate::phase_timing::mark(crate::phase_timing::Level::Definition);
     let test_errors = unit_suite_errors(
         (&test_groups, &parsed, &kinds, &unit_tables, &policy),
