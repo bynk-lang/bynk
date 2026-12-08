@@ -680,6 +680,10 @@
             "link": "/book/guides/projects-build-and-deployment/roll-back-a-deployment/"
           },
           {
+            "label": "Roll out a release gradually",
+            "link": "/book/guides/projects-build-and-deployment/gradual-deployments/"
+          },
+          {
             "label": "Contract skew across independently deployed contexts",
             "link": "/book/guides/projects-build-and-deployment/contract-skew/"
           },
