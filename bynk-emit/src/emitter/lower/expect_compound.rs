@@ -209,10 +209,6 @@ impl Gen<'_, '_, '_> {
         pre.is_empty().then_some(node)
     }
 
-    fn thunk(body: TsExpr) -> TsExpr {
-        arrow(Vec::new(), body)
-    }
-
     fn plain(&self, e: &Expr, held: bool) -> TsExpr {
         call(
             ident("__bynkRPlain"),
@@ -237,10 +233,10 @@ impl Gen<'_, '_, '_> {
                             return None;
                         }
                         let cond = self.low(p)?;
-                        entries.push(("held".to_string(), Self::thunk(cond)));
+                        entries.push(("held".to_string(), arrow(Vec::new(), cond)));
                     }
                     let report = self.report_false(p, depth + 1)?;
-                    entries.push(("report".to_string(), Self::thunk(report)));
+                    entries.push(("report".to_string(), arrow(Vec::new(), report)));
                     items.push(TsExpr::object(entries));
                 }
                 Some(call(ident("__bynkRFirstFalse"), vec![TsExpr::array(items)]))
@@ -249,7 +245,7 @@ impl Gen<'_, '_, '_> {
                 let mut items = Vec::new();
                 for p in &parts {
                     let report = self.report_false(p, depth + 1)?;
-                    items.push(Self::thunk(report));
+                    items.push(arrow(Vec::new(), report));
                 }
                 Some(call(ident("__bynkRAllFalse"), vec![TsExpr::array(items)]))
             }
@@ -258,7 +254,7 @@ impl Gen<'_, '_, '_> {
                 let consequent = self.report_false(q, depth + 1)?;
                 Some(call(
                     ident("__bynkRImplies"),
-                    vec![Self::thunk(antecedent), Self::thunk(consequent)],
+                    vec![arrow(Vec::new(), antecedent), arrow(Vec::new(), consequent)],
                 ))
             }
             None => self.leaf_report(e, false),
@@ -285,8 +281,8 @@ impl Gen<'_, '_, '_> {
                     str_lit(src),
                     str_lit(sym),
                     bool_lit(held),
-                    Self::thunk(shown(show, lv, lshape)),
-                    Self::thunk(shown(rshow, rv, rshape)),
+                    arrow(Vec::new(), shown(show, lv, lshape)),
+                    arrow(Vec::new(), shown(rshow, rv, rshape)),
                 ];
                 if !held {
                     // The names inside an operand that is a computation, each once.
@@ -305,7 +301,7 @@ impl Gen<'_, '_, '_> {
                         let (pshow, pshape) = (self.shower)(place, self.cx);
                         names.push(TsExpr::array(vec![
                             str_lit(text),
-                            Self::thunk(shown(pshow, value, pshape)),
+                            arrow(Vec::new(), shown(pshow, value, pshape)),
                         ]));
                     }
                     if !names.is_empty() {
@@ -324,7 +320,7 @@ impl Gen<'_, '_, '_> {
                 let label = self.src(value);
                 let node = self.low(value)?;
                 let thunk = match super::expect_was::was_of(ty, &node, self.cx) {
-                    super::expect_was::Was::Static(text) => Self::thunk(str_lit(text)),
+                    super::expect_was::Was::Static(text) => arrow(Vec::new(), str_lit(text)),
                     super::expect_was::Was::Encoded { thunk } => thunk,
                 };
                 Some(call(
@@ -350,7 +346,7 @@ pub(in crate::emitter) fn compound_report(
     }
     let mut generator = Gen { cx, shower };
     let report = generator.report_false(predicate, 0)?;
-    Some(Gen::thunk(report))
+    Some(arrow(Vec::new(), report))
 }
 
 /// `__bynkExpectCompound(location, start, end, head, build)`: the failure to throw.

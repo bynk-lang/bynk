@@ -1136,13 +1136,13 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                 compound = Some(build);
                 (
                     super::lower::expect_narrowing::narrowing_proof_cond(c, cx),
-                    ExpectDetail::Message(format!("expect {src}")),
+                    ExpectDetail::Message(["expect ", src.as_str()].concat()),
                 )
             } else {
                 let c = pre.lower_node(&a.value, cx);
                 (
                     super::lower::expect_narrowing::narrowing_proof_cond(c, cx),
-                    ExpectDetail::Message(format!("expect {src}")),
+                    ExpectDetail::Message(["expect ", src.as_str()].concat()),
                 )
             };
             body.extend(pre.items());
