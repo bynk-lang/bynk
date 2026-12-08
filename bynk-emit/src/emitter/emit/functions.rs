@@ -794,9 +794,6 @@ fn requires_guards(body: &mut Body, f: &FnDecl, cx: &mut LowerCtx) {
     let fn_name = name.name.clone();
     // Precondition guards — parameters are the TS function params, in scope.
     for c in &f.requires {
-        let mut pre = Pre::new();
-        let pred = pre.lower_node(&c.predicate, cx);
-        body.extend(pre.items());
         let head = [
             "contract violated: precondition \\`",
             &c.name.name,
@@ -804,10 +801,9 @@ fn requires_guards(body: &mut Body, f: &FnDecl, cx: &mut LowerCtx) {
             &fn_name,
         ]
         .concat();
-        let (parts, shown) = contract_message(&head, f, false);
-        body.push(Item::Node(Box::new(contract_guard_if_stmt(
-            pred, parts, shown,
-        ))));
+        super::contract_report::clause_guards(body, c, &head, cx, &|head| {
+            contract_message(head, f, false)
+        });
     }
 }
 
@@ -883,9 +879,6 @@ fn contract_guarded_body_stmts(
     body.push(iife_const_item("result", async_tail, original));
     // Postcondition guards — `result` (and the parameters) are in scope.
     for c in &f.ensures {
-        let mut pre = Pre::new();
-        let pred = pre.lower_node(&c.predicate, cx);
-        body.extend(pre.items());
         let head = [
             "contract violated: postcondition \\`",
             &c.name.name,
@@ -893,10 +886,9 @@ fn contract_guarded_body_stmts(
             &fn_name,
         ]
         .concat();
-        let (parts, shown) = contract_message(&head, f, true);
-        body.push(Item::Node(Box::new(contract_guard_if_stmt(
-            pred, parts, shown,
-        ))));
+        super::contract_report::clause_guards(&mut body, c, &head, cx, &|head| {
+            contract_message(head, f, true)
+        });
     }
     body.push(Item::Node(Box::new(bynk_ts::TsStmt::return_stmt(
         Some(bynk_ts::TsExpr::Ident("result".to_string())),
@@ -911,7 +903,7 @@ fn contract_guarded_body_stmts(
 /// only in `pred` (still the opaque lowered predicate, see
 /// `emit_contract_guarded_body`'s own doc for why) and the message's template `parts` and the
 /// `shown` expressions between them (#5228).
-fn contract_guard_if_stmt(
+pub(super) fn contract_guard_if_stmt(
     pred: bynk_ts::TsExpr,
     parts: Vec<String>,
     shown: Vec<bynk_ts::TsExpr>,

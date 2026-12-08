@@ -1150,9 +1150,10 @@ its source alone: it is never run a second time, so its operands are not shown. 
 that binds a name with `is` (`expect r is Ok(n) && n > 3`), or whose operands need
 statements of their own before they can be read (a `?`), keeps the plain message of
 `expect <source>` and no more. `--format json` carries the failed leaves as `failed` and
-the names shown above as `operands`, each with its value. The report is for `expect` in a
-`case`; a `property` failure still shows its counterexample and the first line of the
-failing `expect`, and the `ensures` and `invariant` clauses report their source as before.
+the names shown above as `operands`, each with its value. The same report shows in a
+`property`'s failure, under its shrunk counterexample, cut at twelve lines. An `ensures` or
+`requires` clause that is compound names the part that failed
+([Contracts](#contracts)); an agent `invariant` does not (see there).
 
 The predicate is **pure**: it states a claim, it does not run anything. A call that
 has an effect, such as a capability operation or a service call, is refused
@@ -2679,6 +2680,17 @@ fn discount(p: Int, pct: Int) -> Int
    that names the clause and the offending arguments/`result`. The guard is
    **stripped from the deploy build** (`bynk compile`) — contracts add no
    production cost and never change production behaviour.
+
+   A clause that is an `&&`, `||` or `implies` also names the part that failed, as a failed
+   `expect` does. A clause `a && b` is checked as the guards `a` then `b`, in that order, so the
+   failure names the one that did not hold (`failed: result < 5`); a failed `a || b` says
+   `none held:` and names each disjunct; a failed `p implies q` says `the antecedent held: p`
+   and names `q`. What it prints is fixed when the code is built, from the source of each part,
+   and nothing is evaluated again: the values are the arguments and `result` the message
+   already shows. An agent `invariant` keeps its message (the agent and the invariant, never
+   a value): it runs in the deployed Worker, where agent state stays out of the logs
+   (ADR 0107), so it is not extended
+   to name a part.
 2. **By the runner.** For every contracted function reachable from a test target,
    the runner **generates** arguments over the parameter domains (the same engine
    `for all` uses — boundary-inclusive, seeded, shrinking), **filters** them by the

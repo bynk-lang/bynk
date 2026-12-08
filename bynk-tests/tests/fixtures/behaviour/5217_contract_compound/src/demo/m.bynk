@@ -1,0 +1,31 @@
+context demo.m
+
+fn first(n: Int) -> Int
+  requires small: n >= 0 && n < 10
+{
+  n
+}
+
+fn either(n: Int) -> Int
+  requires picked: n == 1 || n == 2
+{
+  n
+}
+
+fn pinned(n: Int) -> Int
+  requires pinned: n == 1 implies (n != 2 && n < 0)
+{
+  n
+}
+
+fn after(n: Int) -> Int
+  ensures bounded: result >= 0 && result < 5
+{
+  n * 2
+}
+
+fn plain(n: Int) -> Int
+  requires positive: n > 0
+{
+  n
+}

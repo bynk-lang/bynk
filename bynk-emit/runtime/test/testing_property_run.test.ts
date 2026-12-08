@@ -191,3 +191,16 @@ test("a long report in a property failure is cut (#5217)", async () => {
   assert.match(r.error!.message, /more lines/);
   assert.ok(r.error!.message.split("\n").length < 30);
 });
+
+test("a contract failure's lines after the first are kept in a property failure (#5217)", async () => {
+  const r = await run({
+    gens: [int("n", 0n, 10n)],
+    where: null,
+    body: async () => {
+      const e = new Error("contract violated: postcondition `bounded` of after (n=3, result=6)\n  failed: result < 5");
+      e.name = "BynkContractError";
+      throw e;
+    },
+  });
+  assert.match(r.error!.message, /\n  contract violated: postcondition `bounded` of after \(n=3, result=6\)\n  failed: result < 5\n  reproduce:/);
+});
