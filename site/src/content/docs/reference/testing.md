@@ -2606,7 +2606,7 @@ fn discount(p: Int, pct: Int) -> Int
    primitives. A contracted function it does not attack is **guard only**: point 1
    still holds, so its `ensures` are checked at every call a test makes, but nothing
    generates arguments for it. That is the case for a function with a **record, sum-type,
-   list, map, set or `Option` parameter**, an **effectful return**, a **method**, and a
+   list, map, set, `Option`, `Result` or refined-collection parameter**, an **effectful return**, a **method**, and a
    parameter the generator **cannot inhabit** (a `Cron` or an unsupported `Matches`
    refinement). The run says so, after the suite's cases, one line per function:
 
@@ -2619,10 +2619,11 @@ fn discount(p: Int, pct: Int) -> Int
    ```
 
    The line is not a case: it is not run, not counted in the totals, and does not fail
-   the run, and `--case` leaves it out. `bynk test --format json` carries the same list as
+   the run, and `--case` leaves the printed line out (the JSON document still carries the
+   list, as it does for any suite it reports). `bynk test --format json` carries the same list as
    the suite's `guard_only` (`[{"name": "contract total", "reason": "a record parameter"}]`),
    a key a suite with none omits, and `--no-run --format json` lists it before any run.
-   A function with no `ensures` has no contract and no line. To have a claim about such
+   A function with no `ensures`, or with no parameters (nothing to generate), has no line. To have a claim about such
    a function attacked, state it as a `property` over the same arguments
    (`for all l: Line`), which generates records.
 

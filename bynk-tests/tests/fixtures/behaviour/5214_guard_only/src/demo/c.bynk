@@ -61,6 +61,13 @@ fn Qty.double(q: Qty) -> Int
   q * 2
 }
 
+// No parameter to generate, so no line (a method with none included).
+fn Qty.zero() -> Int
+  ensures small: result <= 10000000
+{
+  0
+}
+
 // No `ensures`, so no contract and no line.
 fn plain(l: Line) -> Int {
   l.qty

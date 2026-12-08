@@ -911,11 +911,11 @@ pub(super) fn contract_attack(
     if f.ensures.is_empty() {
         return ContractAttack::NotContracted;
     }
-    if !matches!(&f.name, FnName::Free(_)) {
-        return ContractAttack::GuardOnly(GUARD_ONLY_METHOD.to_string());
-    }
     if f.params.is_empty() {
         return ContractAttack::NotContracted;
+    }
+    if !matches!(&f.name, FnName::Free(_)) {
+        return ContractAttack::GuardOnly(GUARD_ONLY_METHOD.to_string());
     }
     if matches!(&f.return_type, TypeRef::Effect(_, _)) {
         return ContractAttack::GuardOnly(GUARD_ONLY_EFFECT.to_string());
