@@ -356,13 +356,14 @@ fn mock_value_of(
                 TypeBody::Opaque {
                     base, refinement, ..
                 } => {
-                    // #5204: an `@example` is the value for a refinement `Val` cannot
-                    // generate (a `Matches`), here as for a refined type, so `Val[Sku]`
-                    // is one the boundary accepts; with none, the base default stands.
+                    // #5204: an opaque type's refinement is the type's own, so `Val` honours it as
+                    // it does a refined type's (`refinement_default`: an `@example` first, then
+                    // the predicates), and the boundary accepts what `Val[Sku]` builds. A bare
+                    // opaque type, or a refinement `Val` cannot satisfy (a `Matches` with no
+                    // example, which the checker refuses), keeps the base default.
                     let d = refinement
                         .as_ref()
-                        .and_then(bynk_check::checker::refinement_example)
-                        .and_then(lower_const_literal_node)
+                        .and_then(|r| refinement_default(*base, Some(r)))
                         .unwrap_or_else(|| base_default_ts(*base));
                     unchecked_construct_test_node(name, d, true)
                 }
