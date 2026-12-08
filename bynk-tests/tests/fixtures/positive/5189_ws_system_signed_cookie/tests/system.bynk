@@ -1,0 +1,49 @@
+// #5189: the same cases at `unit`, `integration` and `system` (the three files), and, at `system` only, the
+// credentials the Worker's seam must refuse: a refusal is the status the upgrade answered, read with `refusedWith()`.
+suite desk as system {
+  case "a staff member is admitted and welcomed by name at system" {
+    let tc = TestConnection[Frame]()
+    let _ <- live.open(tc) by Staff("ann")
+    expect tc.sent() == [Frame { text: "welcome ann" }]
+    expect tc.closed() == false
+  }
+
+  case "two staff members are each welcomed by their own name at system" {
+    let ann = TestConnection[Frame]()
+    let bo = TestConnection[Frame]()
+    let _ <- live.open(ann) by Staff("ann")
+    let _ <- live.open(bo) by Staff("bo")
+    expect ann.sent() == [Frame { text: "welcome ann" }]
+    expect bo.sent() == [Frame { text: "welcome bo" }]
+  }
+
+  // At `system` only: the connection's owner here is the Worker's Durable Object, which a client going away
+  // does not close.
+  case "a client going away is not the server closing the connection" {
+    let tc = TestConnection[Frame]()
+    let _ <- live.open(tc) by Staff("ann")
+    let _ <- live.close(tc)
+    expect tc.closed() == false
+  }
+
+  case "a missing session cookie is refused with 401" {
+    let tc = TestConnection[Frame]()
+    let _ <- live.open(tc) by Nobody
+    expect tc.refusedWith() == Some(401)
+    expect tc.sent() == []
+  }
+
+  case "a cookie signed by another key is refused with 401" {
+    let tc = TestConnection[Frame]()
+    let _ <- live.open(tc) by Forged
+    expect tc.refusedWith() == Some(401)
+    expect tc.sent() == []
+  }
+
+  case "an expired session cookie is refused with 401" {
+    let tc = TestConnection[Frame]()
+    let _ <- live.open(tc) by Expired
+    expect tc.refusedWith() == Some(401)
+    expect tc.sent() == []
+  }
+}

@@ -202,7 +202,8 @@ suite chat {
 
 In a `suite … as system` the same case runs unchanged, but `open` performs a **real upgrade** through the
 participant's deployable Worker and its Durable Object, as a browser would: the route values in the upgrade
-URL's query string and the credential the actor reads as `Sec-WebSocket-Protocol: bynk.bearer, <token>`. So the handshake, the Worker-side authentication, the routing to the
+URL's query string, and the credential the actor reads, presented as the [handshake below](#websocket-system-handshakes)
+lists. So the handshake, the Worker-side authentication, the routing to the
 object, the socket's attachment and the decoding of every frame are exercised, and `tc.sent()` holds the frames
 the server actually wrote, in the order they arrived, read after the exchange has gone quiet.
 
@@ -216,11 +217,24 @@ suite chat as system {
 }
 ```
 
-- **`by A(…)` mints the credential** as an HTTP `system` call does (a `Bearer` token signed with the actor's
-  secret, with its declared `iss` and `aud`), and the [failure principals](#failure-principals) apply:
-  `by Nobody` offers no credential, `by Forged` signs with the wrong key, `by Expired` presents an expired token,
-  and `by WrongIssuer` and `by WrongAudience` present a token for another party. The Worker refuses each at the
-  upgrade; no connection exists.
+- **`by A(…)` mints the credential** as an HTTP `system` call does, and the [failure principals](#failure-principals)
+  apply to it. The Worker refuses each bad credential at the upgrade; no connection exists. What is presented
+  for each kind of actor is the platform's own handshake, the one the generated client
+  ([`bynk client`](/reference/http-client/#websocket-services)) uses, so a case and a browser cannot disagree:
+
+  <span id="websocket-system-handshakes"></span>
+
+  | Actor | The upgrade carries | Failure principals |
+  |---|---|---|
+  | none (a public service) | no credential | none |
+  | `Bearer` | `Sec-WebSocket-Protocol: bynk.bearer, <token>`, a token signed with the actor's secret, with its declared `iss` and `aud` | `Nobody`, `Forged`, `Expired`, `WrongIssuer`, `WrongAudience` |
+  | `Oidc` | `Sec-WebSocket-Protocol: bynk.oidc, <token>`, a token the test issuer signs and publishes at the actor's `jwks` | `Nobody`, `Forged`, `Expired`, `WrongIssuer`, `WrongAudience`, `WrongAlgorithm`, `NoSubject` |
+  | `SignedCookie` | the session `Cookie` the actor issues, and an `Origin` the service's `cors` lists (the first one) | `Nobody`, `Forged`, `Expired` |
+
+  A `SignedCookie` upgrade is refused with `403` before the cookie is read when its `Origin` is not one the
+  service lists, because a WebSocket is not bound by the same-origin policy. A case always presents a listed
+  one; the refusal is tested on a real `workerd` (`ws_system_actors_workerd.rs`), since a case cannot name a
+  header. `by Revoked` does not apply: a WebSocket does not admit a `SignedCookie` actor with `sessions = true`.
 - **A refused upgrade** makes `open` complete with no connection, and the case reads what happened with
   `tc.refusedWith()`: an `Option[Int]`, the status the Worker answered with (`Some(401)`, `Some(403)`,
   `Some(400)`), and `None` when the upgrade was accepted. `message` or `close` on a refused connection fails the
@@ -234,8 +248,8 @@ suite chat as system {
 - **Frames cross the wire form**: the case's frame is written by the `in` type's codec and the server's frames are
   read by the `out` type's, so a frame the server's own type would refuse fails the case. A service with
   `in: Bytes` or `out: Bytes` sends and reads binary messages.
-- **An actor a `system` case cannot present yet** (`Oidc`, `SignedCookie`, an actor sum) fails the case at `open`
-  with a message saying so; drive that service at `unit` or `integration`.
+- **An actor a `system` case cannot present yet** (an actor sum, or an actor with an admission predicate) fails
+  the case at `open` with a message saying so; drive that service at `unit` or `integration`.
 - A target whose only service is `from websocket` has a serialisation edge, so `suite … as system` needs
   nothing else (`bynk.tier.system_needs_wire`).
 

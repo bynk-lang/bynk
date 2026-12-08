@@ -332,15 +332,41 @@ pub(super) fn bearer_token(claims: TsExpr, secret: TsExpr) -> TsExpr {
     )
 }
 
+/// #3052: the trust roots an `Oidc` actor's tokens are minted for, and the Worker's seam checks: the actor's
+/// declared roots, replaced by its `trustFrom` variable's JSON when the case's `env` sets it.
+pub(super) fn oidc_trust(
+    seam: &bynk_check::actors::OidcSeam,
+    secret_read_of: &dyn Fn(&str) -> TsExpr,
+) -> TsExpr {
+    let declared = object_of(vec![
+        ("issuer", str_lit(seam.issuer.clone())),
+        ("audience", str_lit(seam.audience.clone())),
+        ("jwks", str_lit(seam.jwks.clone())),
+    ]);
+    match &seam.trust_from {
+        Some(var) => call(
+            ident("__bynkOidcTrustOf"),
+            vec![declared, secret_read_of(var)],
+        ),
+        None => declared,
+    }
+}
+
+/// `await __bynkOidcToken(__bynkOidcRemote, <trust>, <token>)`: the bare token the test issuer mints, as the
+/// `Authorization` header (after `Bearer `) and a WebSocket upgrade's `bynk.oidc` subprotocol carry it.
+pub(super) fn oidc_token_value(trust: TsExpr, token: TsExpr) -> TsExpr {
+    await_expr(call(
+        ident("__bynkOidcToken"),
+        vec![ident("__bynkOidcRemote"), trust, token],
+    ))
+}
+
 /// `` `Bearer ${await __bynkOidcToken(__bynkOidcRemote, <trust>, <token>)}` ``: a token minted by
 /// the test issuer.
 pub(super) fn oidc_token(trust: TsExpr, token: TsExpr) -> TsExpr {
     TsExpr::template_lit(
         vec!["Bearer ".to_string(), String::new()],
-        vec![await_expr(call(
-            ident("__bynkOidcToken"),
-            vec![ident("__bynkOidcRemote"), trust, token],
-        ))],
+        vec![oidc_token_value(trust, token)],
     )
 }
 

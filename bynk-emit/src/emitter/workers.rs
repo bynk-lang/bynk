@@ -1675,7 +1675,7 @@ pub(super) fn signed_cookie_entry(
 
 /// The origins a `SignedCookie` arm's CSRF check trusts: the service's credentialed `cors`
 /// origins (never a wildcard).
-pub(super) fn csrf_origins(service: &ServiceDecl) -> Vec<String> {
+pub(crate) fn csrf_origins(service: &ServiceDecl) -> Vec<String> {
     service
         .cors
         .as_ref()
