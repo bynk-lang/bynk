@@ -482,6 +482,17 @@ fn printed() -> Vec<String> {
     super::split_run::PRINTED.with(|p| p.borrow().clone())
 }
 
+/// The refusal entries a stopped Worker carried: their codes and facts.
+fn entries() -> Vec<serde_json::Value> {
+    super::split_run::ENTRIES.with(|e| e.borrow().clone())
+}
+
+/// Forget what an earlier run in this thread printed.
+fn forget() {
+    super::split_run::PRINTED.with(|p| p.borrow_mut().clear());
+    super::split_run::ENTRIES.with(|e| e.borrow_mut().clear());
+}
+
 /// §13 item 8: the secrets are read again just before the upload. The plan and the migrations
 /// saw the edge keys; wrangler's list, read again at the upload (the fifth `secret list` of the
 /// run), no longer shows them: the Worker is refused as `bynk.split.secrets` before anything is
@@ -493,13 +504,21 @@ fn a_secret_gone_by_the_upload_refuses_the_worker_before_anything_is_uploaded() 
     fx.sources("n + 1", "r + 1");
     // Lists 3 and 4 are the run's reading of both Workers' secrets; the 5th is the re-read.
     std::fs::write(fx.state.join("hide-secrets-from"), "5").unwrap();
-    super::split_run::PRINTED.with(|p| p.borrow_mut().clear());
+    forget();
     assert_eq!(fx.split(10), ExitCode::FAILURE);
     let said = printed();
     assert!(
         said.iter()
             .any(|l| l.starts_with("bynk.split.secrets:") && l.contains("lacks")),
         "{said:?}"
+    );
+    // The entry is the apply's own (`phase: apply`), found by the re-read of the secrets.
+    let found = entries();
+    assert!(
+        found.iter().any(|e| e["code"] == "bynk.split.secrets"
+            && e["phase"] == "apply"
+            && e["worker"] == "shop-orders"),
+        "{found:?}"
     );
     assert!(fx.calls("versions upload").is_empty(), "{:?}", fx.log());
     assert!(fx.calls("versions deploy").is_empty());
@@ -513,7 +532,7 @@ fn a_secret_list_that_fails_at_the_upload_is_refused_with_its_cause() {
     assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
     fx.sources("n + 1", "r + 1");
     std::fs::write(fx.state.join("fail-secrets-from"), "5").unwrap();
-    super::split_run::PRINTED.with(|p| p.borrow_mut().clear());
+    forget();
     assert_eq!(fx.split(10), ExitCode::FAILURE);
     let said = printed();
     assert!(
@@ -521,6 +540,13 @@ fn a_secret_list_that_fails_at_the_upload_is_refused_with_its_cause() {
             && l.contains("could not be listed")
             && l.contains("the account is unreachable")),
         "{said:?}"
+    );
+    assert!(
+        entries()
+            .iter()
+            .any(|e| e["code"] == "bynk.split.secrets" && e["phase"] == "apply"),
+        "{:?}",
+        entries()
     );
     assert!(fx.calls("versions upload").is_empty(), "{:?}", fx.log());
 }
@@ -534,7 +560,7 @@ fn a_ctrl_c_between_workers_stops_the_run_with_its_report_and_a_rerun_carries_on
     assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
     fx.sources("n + 1", "r + 1");
     std::fs::write(fx.state.join("ctrl-c-deploy-shop-orders"), "").unwrap();
-    super::split_run::PRINTED.with(|p| p.borrow_mut().clear());
+    forget();
     assert_eq!(fx.split(10), ExitCode::from(130));
     let said = printed();
     assert!(

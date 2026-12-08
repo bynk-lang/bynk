@@ -105,6 +105,12 @@ thread_local! {
     pub(super) static PRINTED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The entries (code and facts) a stopped Worker was refused with, for a test.
+    pub(super) static ENTRIES: std::cell::RefCell<Vec<serde_json::Value>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// Apply `--percentage` to every Worker of the plan, in order. `Err` is the code the run exits
 /// with; every message has been printed.
 pub(crate) fn apply_splits(
@@ -155,6 +161,11 @@ pub(crate) fn apply_splits(
                     Some(_) => progress.earlier.push(script.clone()),
                     None => {}
                 }
+                #[cfg(test)]
+                ENTRIES.with(|e| {
+                    e.borrow_mut()
+                        .extend(failed.0.iter().filter_map(|x| serde_json::to_value(x).ok()))
+                });
                 say(&failed.line());
                 return Err(stopped(&progress));
             }
