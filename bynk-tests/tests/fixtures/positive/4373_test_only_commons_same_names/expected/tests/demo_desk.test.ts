@@ -58,7 +58,7 @@ async function __prop_test_suite_A_s_property_sees_its_own_kit() {
   const { Base, Row, helper } = __ns_demo_kit_a;
   type Row = __ns_demo_kit_a.Row;
   const __gens = [
-    { name: "n", boundaries: [0n, 9007199254740991n, -9007199254740991n, 1n, -1n, 9n, 10n, 11n], gen: (rng: any) => rng.intWide(-9007199254740991n, 9007199254740991n, [10n, 11n]), shrink: (v: any) => __bynkShrinkInt(v, 0n), show: (v: any) => __bynkShow(v) },
+    { name: "n", boundaries: [0n, 9007199254740991n, -9007199254740991n, 1n, -1n, 9n, 10n, 11n], gen: (rng: any) => rng.intWide(-9007199254740991n, 9007199254740991n, [10n]), shrink: (v: any) => __bynkShrinkInt(v, 0n), show: (v: any) => __bynkShow(v) },
   ];
   const __where = null;
   const __body = async (__vals: any[]) => {
@@ -74,7 +74,7 @@ async function __prop_test_suite_B_s_property_sees_its_own_kit() {
   const { Base, Row, helper } = __ns_demo_kit_b;
   type Row = __ns_demo_kit_b.Row;
   const __gens = [
-    { name: "n", boundaries: [0n, 9007199254740991n, -9007199254740991n, 1n, -1n, 19n, 20n, 21n], gen: (rng: any) => rng.intWide(-9007199254740991n, 9007199254740991n, [19n, 20n, 21n]), shrink: (v: any) => __bynkShrinkInt(v, 0n), show: (v: any) => __bynkShow(v) },
+    { name: "n", boundaries: [0n, 9007199254740991n, -9007199254740991n, 1n, -1n, 19n, 20n, 21n], gen: (rng: any) => rng.intWide(-9007199254740991n, 9007199254740991n, [20n]), shrink: (v: any) => __bynkShrinkInt(v, 0n), show: (v: any) => __bynkShow(v) },
   ];
   const __where = null;
   const __body = async (__vals: any[]) => {

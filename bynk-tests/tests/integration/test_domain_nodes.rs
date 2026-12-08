@@ -203,6 +203,40 @@ fn a_propertys_where_and_body_contribute_and_the_count_is_capped() {
     assert!(list.contains("40001n"), "{list}");
 }
 
+/// #5227 (review): a literal at the safe-integer limit has a mined neighbour beyond it, which is
+/// no boundary of any `Int`.
+#[test]
+fn a_literal_at_the_safe_integer_limit_has_no_boundary_beyond_it() {
+    let text = emit(
+        "demo/n.bynk",
+        "commons demo.n\n\ntype T = Int where Positive\n",
+        "suite demo.n {\n  property \"p\" {\n    for all n: Int where n < 9007199254740991 {\n      expect n != 5\n    }\n  }\n}\n",
+    );
+    assert!(text.contains("name: \"n\", boundaries: ["), "{text}");
+    // Its neighbour above is outside the safe-integer range every plain `Int` draws from, so it is no boundary.
+    assert!(!text.contains("9007199254740992n"), "{text}");
+}
+
+/// #5227 (review): one draw tier per literal written, not one per mined neighbour, so a named
+/// magnitude does not crowd out the built-in decades.
+#[test]
+fn a_literal_adds_one_draw_tier_not_three() {
+    let text = emit(
+        "demo/n.bynk",
+        "commons demo.n\n\ntype T = Int where Positive\n",
+        "suite demo.n {\n  property \"p\" {\n    for all n: Int where n != 100000 {\n      expect n != 5\n    }\n  }\n}\n",
+    );
+    assert!(
+        text.contains("rng.intWide(-9007199254740991n, 9007199254740991n, [100000n])"),
+        "{text}"
+    );
+    // The neighbours are still boundaries.
+    assert!(
+        text.contains("99999n") && text.contains("100001n"),
+        "{text}"
+    );
+}
+
 #[test]
 fn val_builds_nodes_for_every_shape() {
     let text = emit(

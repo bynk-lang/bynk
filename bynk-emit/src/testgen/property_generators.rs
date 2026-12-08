@@ -315,13 +315,13 @@ fn mined_boundaries(lo: i64, hi: i64, mined: &[i64], have: &[i64]) -> Vec<i64> {
 /// literal below it (a `0` or `1` or `2` almost every clause names) adds nothing a tier would not.
 const SMALLEST_TIER: i64 = 10;
 
-/// #5227: the draw tiers a mined set gives a binding over `[lo, hi]`: each value's magnitude, once,
-/// ascending, and none a binding of that range could not reach.
-fn int_tiers(lo: i64, hi: i64, mined: &[i64]) -> Vec<i64> {
+/// #5227: the draw tiers a mined set gives a binding over `[lo, hi]`: the magnitudes of its literals
+/// that a binding of that range can reach and the runtime's own tiers do not already cover.
+fn int_tiers(lo: i64, hi: i64, magnitudes: &[i64]) -> Vec<i64> {
     let reach = lo.unsigned_abs().max(hi.unsigned_abs());
-    let mut tiers: Vec<i64> = mined
+    let mut tiers: Vec<i64> = magnitudes
         .iter()
-        .map(|v| v.abs())
+        .copied()
         .filter(|m| *m >= SMALLEST_TIER && m.unsigned_abs() <= reach)
         .collect();
     tiers.sort_unstable();
@@ -1120,7 +1120,7 @@ pub(super) fn binding_gen(
     site: FaultSite<'_>,
     // #5227: the integer literals the attack's clauses name (see `int_literals`); a binding of a
     // plain or refined `Int` attacks them too.
-    ints: &[i64],
+    ints: &super::int_literals::Mined,
 ) -> BindingGen {
     let mut gen_ts = gen_ts_for_ty(ty, types, test_suites::PROP_GEN_DEPTH, tys, site);
     let (boundaries, shrink) = match &*tys.get(ty) {
@@ -1129,12 +1129,12 @@ pub(super) fn binding_gen(
             let have = [floor, hi, lo, 1, -1];
             let mut boundaries: Vec<TsExpr> = have.into_iter().map(TsExpr::bigint).collect();
             boundaries.extend(
-                mined_boundaries(lo, hi, ints, &have)
+                mined_boundaries(lo, hi, &ints.values, &have)
                     .into_iter()
                     .map(TsExpr::bigint),
             );
             if !ints.is_empty() {
-                gen_ts = base_draw_ts_with(BaseType::Int, None, ints);
+                gen_ts = base_draw_ts_with(BaseType::Int, None, &ints.magnitudes);
             }
             (
                 boundaries,
@@ -1225,13 +1225,16 @@ pub(super) fn binding_gen(
                         let mut boundaries =
                             vec![brand(TsExpr::bigint(lo)), brand(TsExpr::bigint(hi))];
                         boundaries.extend(
-                            mined_boundaries(lo, hi, ints, &[lo, hi])
+                            mined_boundaries(lo, hi, &ints.values, &[lo, hi])
                                 .into_iter()
                                 .map(|v| brand(TsExpr::bigint(v))),
                         );
                         if !ints.is_empty() {
-                            gen_ts =
-                                brand(base_draw_ts_with(BaseType::Int, refinement.as_ref(), ints));
+                            gen_ts = brand(base_draw_ts_with(
+                                BaseType::Int,
+                                refinement.as_ref(),
+                                &ints.magnitudes,
+                            ));
                         }
                         (
                             boundaries,

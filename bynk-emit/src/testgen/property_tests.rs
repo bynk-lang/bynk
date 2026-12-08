@@ -590,7 +590,15 @@ pub(super) fn emit_test_history_property_function(
                     .iter()
                     .map(|p| {
                         let bg = checker::resolve_type_ref(&p.type_ref, &resolved.types, tys)
-                            .map(|t| binding_gen(t, &resolved.types, tys, site, &[]))
+                            .map(|t| {
+                                binding_gen(
+                                    t,
+                                    &resolved.types,
+                                    tys,
+                                    site,
+                                    &int_literals::Mined::default(),
+                                )
+                            })
                             .unwrap_or_else(|| BindingGen {
                                 boundaries: Vec::new(),
                                 gen_ts: missing_fact_named(

@@ -158,7 +158,7 @@ async function __prop_test_a_helper_runs_inside_a_property() {
   const deps = __makeTestDeps(undefined, 0);
   const { local } = __ns_demo_desk;
   const __gens = [
-    { name: "n", boundaries: [0n, 9007199254740991n, -9007199254740991n, 1n, -1n, 19n, 20n, 21n], gen: (rng: any) => rng.intWide(-9007199254740991n, 9007199254740991n, [19n, 20n, 21n]), shrink: (v: any) => __bynkShrinkInt(v, 0n), show: (v: any) => __bynkShow(v) },
+    { name: "n", boundaries: [0n, 9007199254740991n, -9007199254740991n, 1n, -1n, 19n, 20n, 21n], gen: (rng: any) => rng.intWide(-9007199254740991n, 9007199254740991n, [20n]), shrink: (v: any) => __bynkShrinkInt(v, 0n), show: (v: any) => __bynkShow(v) },
   ];
   type Meter = __ns_demo_desk.Meter;
   async function warm(deps: { Meter: Meter }): globalThis.Promise<number> {

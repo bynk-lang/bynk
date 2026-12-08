@@ -13,17 +13,34 @@ use bynk_syntax::ast::{Block, Expr, ExprKind, UnaryOp, statement_exprs};
 /// The most values mined for one attack or property.
 pub(super) const MAX_MINED: usize = 16;
 
+/// What an attack mines: the values to try as boundaries, and the magnitudes of the literals
+/// themselves, which are the draw tiers (one per literal, not one per neighbour).
+#[derive(Debug, Default, Clone)]
+pub(super) struct Mined {
+    pub values: Vec<i64>,
+    pub magnitudes: Vec<i64>,
+}
+
+impl Mined {
+    pub(super) fn is_empty(&self) -> bool {
+        self.values.is_empty()
+    }
+}
+
 /// Every integer literal in `exprs` as itself, one below and one above it, ascending and without
 /// duplicates; when there are more than [`MAX_MINED`], the lowest and the highest half are kept
-/// and the middle is dropped, so the same source always gives the same values.
-pub(super) fn mine<'a>(exprs: impl IntoIterator<Item = &'a Expr>) -> Vec<i64> {
+/// and the middle is dropped, so the same source always gives the same values. The magnitudes of
+/// the literals that survive, ascending, are the draw tiers.
+pub(super) fn mine<'a>(exprs: impl IntoIterator<Item = &'a Expr>) -> Mined {
     let mut literals: Vec<i64> = Vec::new();
     for e in exprs {
         collect(e, &mut literals);
     }
+    literals.sort_unstable();
+    literals.dedup();
     let mut values: Vec<i64> = literals
-        .into_iter()
-        .flat_map(|c| [c.checked_sub(1), Some(c), c.checked_add(1)])
+        .iter()
+        .flat_map(|c| [c.checked_sub(1), Some(*c), c.checked_add(1)])
         .flatten()
         .collect();
     values.sort_unstable();
@@ -34,7 +51,14 @@ pub(super) fn mine<'a>(exprs: impl IntoIterator<Item = &'a Expr>) -> Vec<i64> {
         values.truncate(half);
         values.extend(tail);
     }
-    values
+    let mut magnitudes: Vec<i64> = literals
+        .iter()
+        .filter(|c| values.contains(c))
+        .filter_map(|c| i64::try_from(c.unsigned_abs()).ok())
+        .collect();
+    magnitudes.sort_unstable();
+    magnitudes.dedup();
+    Mined { values, magnitudes }
 }
 
 /// The expressions of a block: its statements' and its tail.

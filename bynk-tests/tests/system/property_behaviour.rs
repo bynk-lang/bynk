@@ -692,9 +692,7 @@ fn a_contract_attack_takes_the_integers_its_clauses_name() {
         assert!(cents.contains(want), "{want} in {cents}");
     }
     assert!(
-        cents.contains(
-            "rng.intWide(-9007199254740991n, 9007199254740991n, [99999n, 100000n, 100001n])"
-        ),
+        cents.contains("rng.intWide(-9007199254740991n, 9007199254740991n, [100000n])"),
         "{cents}"
     );
     // `Quantity` is `InRange(1, 1000)`: 100000 is outside it, so it is no boundary of `qty`.

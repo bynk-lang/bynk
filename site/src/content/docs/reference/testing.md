@@ -2479,7 +2479,7 @@ Generation draws from `T`'s **refinement domain** and includes boundary values:
 | plain `Duration` | any sign, in whole milliseconds across a day, a month, a present-day epoch and up to ±8.64 × 10¹⁵ (a JavaScript `Date`'s reach), led by `0`, `±1` ms, a day and the limits; shrinks toward `0` through whole values |
 | plain `Float` | finite values only: mostly `-1000` to `1000`, plus `0`, `-0` and magnitudes from about `1e-300` to `1e300`, led by `0`, `-0`, `±1`, `±1e300` and `5e-324`; shrinks toward `0`. Never `NaN` or `±Infinity`: the [wire](/reference/wire-format/) encoding and `==` for the non-finite values are not settled |
 | plain `Instant` | as a plain `Duration`, as milliseconds from the epoch (so present-day timestamps appear); shrinks toward the epoch |
-| plain `Int` | mostly small, with magnitudes up to about 2³¹ and the boundaries `0`, `±1` and the safe-integer limits `±(2⁵³ − 1)`; shrinks toward `0` |
+| plain `Int` | one magnitude tier per power of ten from 10 to 10⁹ and 2³¹ (plus one per integer literal a clause names), and the boundaries `0`, `±1` and the safe-integer limits `±(2⁵³ − 1)`; shrinks toward `0` |
 | plain `String` | 0 to 64 characters: letters of either case, digits, whitespace, punctuation, accented, CJK and astral characters, led by `""`, `" "`, `"A"`, a newline, `"é"` and `"😀"`; shrinks toward shorter strings, a code point at a time |
 
 A plain `Int` is drawn across the whole safe-integer range, with a magnitude tier for each power of
