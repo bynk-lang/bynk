@@ -972,7 +972,14 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
             // either collides with the first `const` of that name — TS2451 —
             // or, one block deeper, shadows it into a TDZ read).
             let bind_name = cx.bind_local_name(&l.name.name);
-            body.push(const_item(&bind_name, l.type_annot.as_ref(), value, false));
+            // #5215: a test `let` bound to a literal takes its primitive type (no TS2367).
+            let widened = (l.type_annot.is_none() && cx.in_test_case())
+                .then(|| super::lower::expect_literals::widened_const(&bind_name, &value))
+                .flatten();
+            body.push(match widened {
+                Some(stmt) => stmt_item(stmt),
+                None => const_item(&bind_name, l.type_annot.as_ref(), value, false),
+            });
         }
         Statement::EffectLet(l) => {
             // `let x <- expr` → `const x = await expr;`
@@ -1060,7 +1067,9 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                 }
                 // Lowering the comparison widens a read an earlier one narrowed (#3775); this one
                 // is recorded only afterwards, so it does not widen itself.
-                let cond = build_value_bin_op(*op, l, vec![lv.clone(), rv.clone()], cx);
+                // #5215: two literals are widened; #5216: `Duration`/`Instant` operands print typed.
+                let left = super::lower::expect_literals::widen_equal_literals(*op, &lv, &rv);
+                let cond = build_value_bin_op(*op, l, vec![left, rv.clone()], cx);
                 if matches!(op, BinOp::Eq | BinOp::NotEq) {
                     super::lower::expect_narrowing::record_narrowing(
                         *op == BinOp::Eq,
@@ -1082,10 +1091,13 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                 } else {
                     "__bynkShow"
                 };
+                use super::lower::expect_literals::operand_shape;
+                let shapes = (operand_shape(l, cx), operand_shape(r, cx));
                 (
                     cond,
                     ExpectDetail::Compare {
                         show,
+                        shapes: Box::new(shapes),
                         sym,
                         operands: Box::new((lv, rv)),
                     },
@@ -1242,6 +1254,8 @@ enum ExpectDetail {
     /// A top-level comparison: both operands, shown through `show`.
     Compare {
         show: &'static str,
+        /// Each operand's `Duration`/`Instant` shape, when it holds any: it prints typed (#5216).
+        shapes: Box<(Option<bynk_ts::TsExpr>, Option<bynk_ts::TsExpr>)>,
         sym: &'static str,
         /// The left and right operands (boxed: a lowered expression is large).
         operands: Box<(bynk_ts::TsExpr, bynk_ts::TsExpr)>,
@@ -1259,27 +1273,30 @@ fn expect_item(
     src: &str,
     (start, end): (usize, usize),
 ) -> Item {
-    use bynk_ts::{TsBinaryOp, TsExpr};
+    use bynk_ts::TsBinaryOp;
     let compare_head = format!("expect {src}\n  expected: {src}\n  actual:   ");
     let detail = match detail {
         ExpectDetail::Compare {
             show,
+            shapes,
             sym,
             operands,
         } => {
             let (lv, rv) = *operands;
-            let shown = |v: TsExpr| TsExpr::Call {
-                callee: Box::new(TsExpr::Ident(show.to_string())),
-                args: vec![TsExpr::Paren(Box::new(v))],
-            };
+            let (lshape, rshape) = *shapes;
+            use super::lower::expect_literals::shown;
             binary(
                 TsBinaryOp::Add,
                 binary(
                     TsBinaryOp::Add,
-                    binary(TsBinaryOp::Add, str_lit(compare_head), shown(lv)),
+                    binary(
+                        TsBinaryOp::Add,
+                        str_lit(compare_head),
+                        shown(show, lv, lshape),
+                    ),
                     str_lit(format!(" {sym} ")),
                 ),
-                shown(rv),
+                shown(show, rv, rshape),
             )
         }
         ExpectDetail::Message(m) => str_lit(m),
@@ -2834,6 +2851,7 @@ mod expect_item_tests {
     fn compare(lv: bynk_ts::TsExpr, rv: bynk_ts::TsExpr) -> ExpectDetail {
         ExpectDetail::Compare {
             show: "__bynkShow",
+            shapes: Box::new((None, None)),
             sym: "==",
             operands: Box::new((lv, rv)),
         }

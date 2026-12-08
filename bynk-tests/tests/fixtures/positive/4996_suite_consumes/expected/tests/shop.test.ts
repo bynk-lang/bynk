@@ -15,7 +15,7 @@ async function test_the_suite_consumes_pay() {
     const deps = __makeTestDeps();
     const { checkout } = __ns_shop;
     const pay = (deps as any).surface?.pay;
-    if (!(1 === 1)) { throw __bynkExpectFailure("shop/tests/checkout.test.bynk:7:12", 210, 216, "expect 1 == 1\n  expected: 1 == 1\n  actual:   " + __bynkShow((1)) + " == " + __bynkShow((1))); }
+    if (!((1 as number) === 1)) { throw __bynkExpectFailure("shop/tests/checkout.test.bynk:7:12", 210, 216, "expect 1 == 1\n  expected: 1 == 1\n  actual:   " + __bynkShow((1)) + " == " + __bynkShow((1))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
