@@ -20,6 +20,11 @@ examples/**/out-js/
 examples/**/bynk.schema.lock
 .github/codeql/bynk-emitted/canaries/**/bynk.schema.lock
 
+# And for the agent-onboarding tasks: an agent (or the harness) running `bynk test` in a task's
+# `start/` writes here; the start projects ship source only
+bynk-tests/agent-onboarding/**/out/
+bynk-tests/agent-onboarding/**/out-js/
+
 # Editor / OS
 .DS_Store
 .idea/
