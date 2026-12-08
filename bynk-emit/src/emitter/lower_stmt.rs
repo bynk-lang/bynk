@@ -1040,6 +1040,7 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
             let src = expect_source_text_raw(cx, a.value.span);
             let mut pre = Pre::new();
             let mut was = None;
+            let mut compound = None;
             // Structural expected-vs-actual for a top-level comparison. Each
             // operand is lowered once and both the condition and the failure
             // detail read it. When an operand hoists statements (a `?` guard),
@@ -1104,6 +1105,30 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                 let c = pre.lower_node(&a.value, cx);
                 was = Some((r, head));
                 (c, ExpectDetail::Message(text))
+            } else if let Some(build) =
+                super::lower::expect_compound::compound_report(&a.value, cx, &|l, cx| {
+                    // The printer a top-level comparison uses for its operands (#2622).
+                    let decimal = cx
+                        .commons()
+                        .expr_types
+                        .get(&l.id)
+                        .is_some_and(|te| mentions_decimal(te.ty, cx));
+                    if decimal {
+                        cx.note_decimal("__bynkDecimalShow");
+                        "__bynkDecimalShow"
+                    } else {
+                        "__bynkShow"
+                    }
+                })
+            {
+                // #5217: a failed `&&`, `||` or `implies` names the conjunct that failed and its
+                // values.
+                let c = pre.lower_node(&a.value, cx);
+                compound = Some(build);
+                (
+                    super::lower::expect_narrowing::narrowing_proof_cond(c, cx),
+                    ExpectDetail::Message(format!("expect {src}")),
+                )
             } else {
                 let c = pre.lower_node(&a.value, cx);
                 (
@@ -1113,23 +1138,36 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
             };
             body.extend(pre.items());
             let first = body.len();
-            match was {
-                Some((r, head)) if !r.runtime_args().is_empty() => {
-                    body.push(stmt_item(super::lower::expect_was::guard(
-                        cond,
-                        &location,
-                        (span_start, span_end),
-                        &head,
-                        &r,
-                    )));
-                }
-                _ => body.push(expect_item(
+            if let Some(build) = compound {
+                let ExpectDetail::Message(head) = detail else {
+                    unreachable!("a compound report carries the source-only head")
+                };
+                body.push(stmt_item(super::lower::expect_compound::guard(
                     cond,
-                    detail,
                     &location,
-                    &src,
                     (span_start, span_end),
-                )),
+                    &head,
+                    build,
+                )));
+            } else {
+                match was {
+                    Some((r, head)) if !r.runtime_args().is_empty() => {
+                        body.push(stmt_item(super::lower::expect_was::guard(
+                            cond,
+                            &location,
+                            (span_start, span_end),
+                            &head,
+                            &r,
+                        )));
+                    }
+                    _ => body.push(expect_item(
+                        cond,
+                        detail,
+                        &location,
+                        &src,
+                        (span_start, span_end),
+                    )),
+                }
             }
             // #3981: the names a statement-form `is` binds stay in scope to the end of the block.
             let declarations = if cx.expect_is_bindings {

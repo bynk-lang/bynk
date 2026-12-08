@@ -144,7 +144,7 @@ pub(in crate::emitter) fn arm_report(inner: &Expr, cx: &mut LowerCtx) -> Option<
     Some((head, Report { label, was }))
 }
 
-fn was_of(ty: TyId, value: &bynk_ts::TsExpr, cx: &mut LowerCtx) -> Was {
+pub(super) fn was_of(ty: TyId, value: &bynk_ts::TsExpr, cx: &mut LowerCtx) -> Was {
     if is_redacted(ty, cx) {
         return Was::Static("<redacted>".to_string());
     }
