@@ -1218,7 +1218,6 @@ impl DeployLock {
 
     /// #3562: the contexts a Worker was last pushed with: empty for a context's
     /// own Worker, an unrecorded one, and a ledger from before groups.
-    #[cfg(test)]
     pub(crate) fn members_of(&self, environment: &str, worker: &str) -> &[String] {
         self.environments
             .get(environment)
