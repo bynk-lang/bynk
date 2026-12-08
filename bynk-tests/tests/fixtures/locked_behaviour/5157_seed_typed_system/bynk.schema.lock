@@ -1,0 +1,53 @@
+version = 2
+
+[events]
+
+[agents."shop.carts.Cart"]
+version = 1
+floor = 1
+
+[[agents."shop.carts.Cart".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.carts.Cart".shapes.fields]]
+name = "owner"
+kind = "Cell"
+type = "String"
+refinement = "String"
+
+[[agents."shop.carts.Cart".shapes.fields.paths]]
+path = "owner"
+type = "String"
+
+[agents."shop.carts.Vault"]
+version = 1
+floor = 1
+
+[[agents."shop.carts.Vault".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.carts.Vault".shapes.fields]]
+name = "owner"
+kind = "Cell"
+type = "String"
+refinement = "String"
+
+[[agents."shop.carts.Vault".shapes.fields.paths]]
+path = "owner"
+type = "String"
+
+[[agents."shop.carts.Vault".shapes.fields]]
+name = "qty"
+kind = "Map"
+type = "String, Int"
+refinement = "String, Int"
+
+[[agents."shop.carts.Vault".shapes.fields.paths]]
+path = "qty#0"
+type = "String"
+
+[[agents."shop.carts.Vault".shapes.fields.paths]]
+path = "qty#1"
+type = "Int"

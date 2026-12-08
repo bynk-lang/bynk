@@ -164,10 +164,7 @@ fields.
 `Json.decode`:
 
 ```bynk,fragment
-match Json.decode[Meta](metadata) {
-	Ok(meta) => Some(meta),
-	Err(_) => None,
-}
+Json.decode[Meta](metadata).ok()
 ```
 
 ## Writes are not instant

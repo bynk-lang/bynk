@@ -73,10 +73,7 @@ type Line = {
 }
 
 fn read(json: String) -> Option[Line] {
-	match Json.decode[Line](json) {
-		Ok(line) => Some(line),
-		Err(_) => None,
-	}
+	Json.decode[Line](json).ok()
 }
 ```
 

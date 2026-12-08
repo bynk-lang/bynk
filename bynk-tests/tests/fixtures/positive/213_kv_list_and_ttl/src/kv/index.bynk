@@ -20,10 +20,7 @@ service cache {
     let _ <- Kv.putTtl(key, Json.encode(e), 1.minute)
     let stored <- Kv.get(key)
     match stored {
-      Some(s) => match Json.decode[Entry](s) {
-        Ok(decoded) => Some(decoded)
-        Err(_) => None
-      }
+      Some(s) => Json.decode[Entry](s).ok()
       None => None
     }
   }

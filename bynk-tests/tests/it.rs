@@ -183,6 +183,8 @@ mod integration {
     mod reserved_route_syntax;
     #[path = "runtime_import_pipeline.rs"]
     mod runtime_import_pipeline;
+    #[path = "seed_typed_lock.rs"]
+    mod seed_typed_lock;
     #[path = "semantic_tokens_index.rs"]
     mod semantic_tokens_index;
     #[path = "snippets.rs"]
@@ -537,6 +539,8 @@ mod system {
     mod oidc_auth;
     #[path = "oidc_refinement_auth.rs"]
     mod oidc_refinement_auth;
+    #[path = "option_error_discarded.rs"]
+    mod option_error_discarded;
     #[path = "ord_order_lock.rs"]
     mod ord_order_lock;
     #[path = "package_dependencies.rs"]

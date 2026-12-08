@@ -104,6 +104,7 @@ Not lexer keywords: the lexer treats these as ordinary identifiers, and they car
 | Word | Meaning |
 |---|---|
 | `advance` | Move the test harness's clock forward in a `case` (`advance Clock by 15.minutes`). |
+| `at` | In a `seed` statement, introduces the record a build at an earlier schema version wrote, with each field checked against the lock (`seed Cart("a") at 1 { owner: "ann" }`), and after an `asset` declaration's name, the route it is served at (`asset logo = "logo.png" at "/logo"`); an ordinary name everywhere else. |
 | `by` | A clause word only in its positions — naming the actor a handler consumes after the return type or on a service header (`… -> T by <name>: <Actor>`), the actor of a call (`let r <- f() by User("bob")`), and the amount of `advance Clock by <Duration>`; an ordinary name (a parameter, a binding, a field) everywhere else. |
 | `derives` | After a type declaration's body, opts the type into a constraint (`type Priority = enum { Low, High } derives Ord`): the type is then ordered by declaration order. |
 | `drop` | Inside a `migrate` step, discard a stored field's value on purpose (`drop owner`). |

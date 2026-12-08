@@ -1,0 +1,10 @@
+suite shop
+
+case "a seed writes a stored field" {
+  seed Cart("a") at 1 {
+    owner: "ann",
+    total: 1,
+    qty: Map.empty()
+  }
+  expect true
+}

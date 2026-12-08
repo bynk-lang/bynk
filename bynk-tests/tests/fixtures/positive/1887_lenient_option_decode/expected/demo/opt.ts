@@ -82,7 +82,7 @@ export const Holder = {
 };
 
 export function repo(s: string): Option<Repo> {
-  const __r0 = ((__s: string): Result<Repo, DecodeError> => {
+  return ((__r: Result<Repo, DecodeError>) => __r.tag === "Ok" ? Some(__r.value) : None)(((__s: string): Result<Repo, DecodeError> => {
     let __j: __JsonValue;
     try {
       __j = globalThis.JSON.parse(__s) as __JsonValue;
@@ -93,21 +93,11 @@ export function repo(s: string): Option<Repo> {
     if (__r.tag === "Ok") return Ok(__r.value as Repo);
     const __be = __r.error;
     return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
-  })(s);
-  switch (__r0.tag) {
-    case "Ok": {
-      const r = __r0.value;
-      return Some(r);
-    }
-    case "Err": {
-      return None;
-    }
-  }
-  throw new globalThis.Error("non-exhaustive match");
+  })(s));
 }
 
 export function named(s: string): Option<Named> {
-  const __r0 = ((__s: string): Result<Named, DecodeError> => {
+  return ((__r: Result<Named, DecodeError>) => __r.tag === "Ok" ? Some(__r.value) : None)(((__s: string): Result<Named, DecodeError> => {
     let __j: __JsonValue;
     try {
       __j = globalThis.JSON.parse(__s) as __JsonValue;
@@ -118,21 +108,11 @@ export function named(s: string): Option<Named> {
     if (__r.tag === "Ok") return Ok(__r.value as Named);
     const __be = __r.error;
     return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
-  })(s);
-  switch (__r0.tag) {
-    case "Ok": {
-      const r = __r0.value;
-      return Some(r);
-    }
-    case "Err": {
-      return None;
-    }
-  }
-  throw new globalThis.Error("non-exhaustive match");
+  })(s));
 }
 
 export function nested(s: string): Option<Nested> {
-  const __r0 = ((__s: string): Result<Nested, DecodeError> => {
+  return ((__r: Result<Nested, DecodeError>) => __r.tag === "Ok" ? Some(__r.value) : None)(((__s: string): Result<Nested, DecodeError> => {
     let __j: __JsonValue;
     try {
       __j = globalThis.JSON.parse(__s) as __JsonValue;
@@ -143,21 +123,11 @@ export function nested(s: string): Option<Nested> {
     if (__r.tag === "Ok") return Ok(__r.value as Nested);
     const __be = __r.error;
     return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
-  })(s);
-  switch (__r0.tag) {
-    case "Ok": {
-      const r = __r0.value;
-      return Some(r);
-    }
-    case "Err": {
-      return None;
-    }
-  }
-  throw new globalThis.Error("non-exhaustive match");
+  })(s));
 }
 
 export function boxed(s: string): Option<Boxed> {
-  const __r0 = ((__s: string): Result<Boxed, DecodeError> => {
+  return ((__r: Result<Boxed, DecodeError>) => __r.tag === "Ok" ? Some(__r.value) : None)(((__s: string): Result<Boxed, DecodeError> => {
     let __j: __JsonValue;
     try {
       __j = globalThis.JSON.parse(__s) as __JsonValue;
@@ -168,21 +138,11 @@ export function boxed(s: string): Option<Boxed> {
     if (__r.tag === "Ok") return Ok(__r.value as Boxed);
     const __be = __r.error;
     return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
-  })(s);
-  switch (__r0.tag) {
-    case "Ok": {
-      const r = __r0.value;
-      return Some(r);
-    }
-    case "Err": {
-      return None;
-    }
-  }
-  throw new globalThis.Error("non-exhaustive match");
+  })(s));
 }
 
 export function holder(s: string): Option<Holder> {
-  const __r0 = ((__s: string): Result<Holder, DecodeError> => {
+  return ((__r: Result<Holder, DecodeError>) => __r.tag === "Ok" ? Some(__r.value) : None)(((__s: string): Result<Holder, DecodeError> => {
     let __j: __JsonValue;
     try {
       __j = globalThis.JSON.parse(__s) as __JsonValue;
@@ -193,17 +153,7 @@ export function holder(s: string): Option<Holder> {
     if (__r.tag === "Ok") return Ok(__r.value as Holder);
     const __be = __r.error;
     return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
-  })(s);
-  switch (__r0.tag) {
-    case "Ok": {
-      const r = __r0.value;
-      return Some(r);
-    }
-    case "Err": {
-      return None;
-    }
-  }
-  throw new globalThis.Error("non-exhaustive match");
+  })(s));
 }
 
 export function repoError(s: string): string {

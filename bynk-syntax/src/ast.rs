@@ -4336,6 +4336,32 @@ pub enum SeedBody {
         /// A `String`: the JSON object stored under the instance's `"state"` key.
         json: Expr,
     },
+    /// `at <N> { <field>: <value>, … }`: the record a build at schema version `N` wrote, its
+    /// fields checked against the lock's snapshot for `N`. `at` is a contextual word.
+    Typed {
+        /// The contextual `at` keyword.
+        keyword: Span,
+        /// The version: an `Int` literal.
+        version: Expr,
+        /// Each stored field and its value; a field is always written `name: value`.
+        fields: Vec<FieldInit>,
+        /// The comments between the fields; `None` when there are none.
+        trivia: Option<Box<ListTrivia>>,
+    },
+}
+
+impl SeedBody {
+    /// The expressions the body holds, in source order.
+    pub fn exprs(&self) -> Vec<&Expr> {
+        match self {
+            SeedBody::Raw { json, .. } => vec![json],
+            SeedBody::Typed {
+                version, fields, ..
+            } => std::iter::once(version)
+                .chain(fields.iter().filter_map(|f| f.value.as_ref()))
+                .collect(),
+        }
+    }
 }
 
 /// #2842: the `matches snapshot "<name>"` tail of an `expect`. `matches` and
@@ -5724,9 +5750,7 @@ pub fn statement_exprs<'a>(s: &'a Statement, out: &mut Vec<&'a Expr>) {
         Statement::Advance(a) => out.push(&a.amount),
         Statement::Seed(s) => {
             out.push(&s.instance);
-            match &s.body {
-                SeedBody::Raw { json, .. } => out.push(json),
-            }
+            out.extend(s.body.exprs());
         }
         Statement::Par(p) => p.statements.iter().for_each(|s| statement_exprs(s, out)),
     }
@@ -6488,6 +6512,20 @@ fn f(x: Int) -> Int {
                 out.push(("seed.instance", instance));
                 match body {
                     SeedBody::Raw { keyword: _, json } => out.push(("seed.raw", json)),
+                    SeedBody::Typed {
+                        keyword: _,
+                        version,
+                        fields,
+                        trivia: _,
+                    } => {
+                        out.push(("seed.version", version));
+                        out.extend(
+                            fields
+                                .iter()
+                                .filter_map(|f| f.value.as_ref())
+                                .map(|v| ("seed.field", v)),
+                        );
+                    }
                 }
             }
             Statement::Par(ParStmt {

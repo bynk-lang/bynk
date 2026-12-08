@@ -37,7 +37,7 @@ export const OldKeys = {
 };
 
 export function decoded(s: string): Option<User> {
-  const __r0 = ((__s: string): Result<User, DecodeError> => {
+  return ((__r: Result<User, DecodeError>) => __r.tag === "Ok" ? Some(__r.value) : None)(((__s: string): Result<User, DecodeError> => {
     let __j: __JsonValue;
     try {
       __j = globalThis.JSON.parse(__s) as __JsonValue;
@@ -48,17 +48,7 @@ export function decoded(s: string): Option<User> {
     if (__r.tag === "Ok") return Ok(__r.value as User);
     const __be = __r.error;
     return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
-  })(s);
-  switch (__r0.tag) {
-    case "Ok": {
-      const u = __r0.value;
-      return Some(u);
-    }
-    case "Err": {
-      return None;
-    }
-  }
-  throw new globalThis.Error("non-exhaustive match");
+  })(s));
 }
 
 export function displayName(s: string): string {

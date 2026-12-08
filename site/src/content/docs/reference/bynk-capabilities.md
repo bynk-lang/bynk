@@ -406,10 +406,7 @@ is the header text, not parsed:
 
 ```bynk,fragment
 let res <- Fetch.sendWith(login, FetchOptions { redirect: Manual })
-match res {
-	Ok(r) => r.setCookies.find((c) => c.startsWith("session=")),
-	Err(_) => None,
-}
+res.ok().andThen((r) => r.setCookies.find((c) => c.startsWith("session=")))
 ```
 
 A runtime too old to have `Headers.getSetCookie()` is read one value at a time

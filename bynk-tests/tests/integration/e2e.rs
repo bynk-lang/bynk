@@ -960,7 +960,13 @@ fn negative_fixtures() {
             }
         } else if src_dir.is_dir() {
             let target = fixture_target(&dir);
-            match compile_fixture(&dir, target) {
+            // #5157: a negative fixture that carries a `bynk.schema.lock` compiles against it, as the
+            // explain gate's sides do: a typed `seed` is checked against the history it records. (The
+            // positive corpus compiles without one: its goldens are the lock-free emission.)
+            let schema = dir.join("bynk.schema.lock").is_file().then(|| {
+                bynk_driver::schema_lock::read_only(&dir).unwrap_or_else(|e| panic!("{e}"))
+            });
+            match compile_fixture_with(&dir, target, schema) {
                 Ok(_) => {
                     failures.push(format!(
                         "\n=== {} ===\nexpected compile failure but compilation succeeded",

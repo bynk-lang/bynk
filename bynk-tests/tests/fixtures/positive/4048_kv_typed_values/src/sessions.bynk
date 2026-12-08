@@ -63,10 +63,7 @@ service readBack {
 	on call(id: String) -> Effect[Option[Session]] by Caller given Kv {
 		let text <- Kv.get(id)
 		match text {
-			Some(t) => match Json.decode[Session](t) {
-				Ok(s) => Effect.pure(Some(s)),
-				Err(_) => Effect.pure(None),
-			},
+			Some(t) => Effect.pure(Json.decode[Session](t).ok()),
 			None => Effect.pure(None),
 		}
 	}

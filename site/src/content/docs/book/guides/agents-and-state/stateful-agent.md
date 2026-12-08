@@ -312,6 +312,52 @@ it. Two things follow:
 A field your agent no longer declares, renamed before the lock recorded it, is
 logged once by name when an agent loads it; its value is kept.
 
+## Test a migration
+
+A migration step is code like any other, so a test should prove it, and a test can only
+do that by starting from a record an earlier build wrote. `seed` writes that record into an
+instance's storage before the case first touches it, in the shape the lock recorded for the
+version you name:
+
+```bynk,ignore
+suite shop
+
+case "a version-1 cart migrates its owner" {
+  seed Cart("c1") at 1 {
+    owner: "ann",
+    total: 7,
+    qty: Map.empty()
+  }
+  let who <- Cart("c1").owner()
+  expect who == "ann"
+}
+```
+
+The case seeds a version-1 record, then calls a handler. The call loads the record through
+the same path a deployed instance uses, so the `migrate from 1` step runs, and the case asserts
+what the migrated agent answers. Nothing in the test knows how the record is stored.
+
+- **Write the fields the lock recorded for that version.** `at 1` is checked against the
+  version-1 snapshot in `bynk.schema.lock`: a field that version did not store is
+  `bynk.test.seed_unknown_field`, a field it stored and the seed leaves out is
+  `bynk.test.seed_missing_field`, and a version the lock holds no snapshot of is
+  `bynk.test.seed_unknown_version`. Each value is checked against the stored type.
+- **Which fields can be seeded.** A typed seed writes `Cell` and `Map` fields whose values are a
+  `String`, `Int`, `Float` or `Bool` (a `Map` with `String` keys). A `Set`, `Log` or `Cache` field,
+  or a richer type, is left out and starts from its default; writing one is
+  `bynk.test.seed_unsupported_kind` or `bynk.test.seed_unsupported_type`. The exception is a
+  field the version's `migrate` step reads: the step decodes the old record before a default is
+  merged in, so a field it reads that has no zero value (a sum type, say) cannot be left out, and
+  a typed seed cannot write it either. Seed the whole record with `raw` then.
+- **Faults are tested with the raw form.** A record from a newer build, or a version below the
+  readable range, is not a shape the lock describes. `seed Cart("n") raw "{\"__v\":99}"` writes
+  the JSON as given, and `expect Cart("n").owner() faults` proves the load refuses it.
+- **Seed first.** A `seed` of an instance an earlier statement of the case already called is
+  `bynk.test.seed_after_use`.
+- **Across contexts.** In a `system` suite, name the participant:
+  `seed shop.carts.Cart("c1") at 1 { … }`, and read it back through the participant's own
+  service.
+
 ## Retire old migration steps
 
 A step can only be deleted once no stored instance can still hold the version it

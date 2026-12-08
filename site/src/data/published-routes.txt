@@ -675,6 +675,7 @@
 /book/reference/diagnostics/bynk.observe.trace_outside_test/
 /book/reference/diagnostics/bynk.observe.unknown_op/
 /book/reference/diagnostics/bynk.observe.with_not_bool/
+/book/reference/diagnostics/bynk.option.error_discarded/
 /book/reference/diagnostics/bynk.package.alias_shadows_unit/
 /book/reference/diagnostics/bynk.package.checksum_mismatch/
 /book/reference/diagnostics/bynk.package.dependency_cycle/
@@ -975,6 +976,13 @@
 /book/reference/diagnostics/bynk.test.seed_not_a_database/
 /book/reference/diagnostics/bynk.test.seed_after_use/
 /book/reference/diagnostics/bynk.test.seed_not_a_row_write/
+/book/reference/diagnostics/bynk.test.seed_kind_mismatch/
+/book/reference/diagnostics/bynk.test.seed_missing_field/
+/book/reference/diagnostics/bynk.test.seed_needs_lock/
+/book/reference/diagnostics/bynk.test.seed_unknown_field/
+/book/reference/diagnostics/bynk.test.seed_unknown_version/
+/book/reference/diagnostics/bynk.test.seed_unsupported_kind/
+/book/reference/diagnostics/bynk.test.seed_unsupported_type/
 /book/reference/diagnostics/bynk.test.seed_not_an_instance/
 /book/reference/diagnostics/bynk.test.seed_not_bound/
 /book/reference/diagnostics/bynk.test.seed_outside_case/
@@ -1981,6 +1989,7 @@
 /reference/diagnostics/bynk.observe.trace_outside_test/
 /reference/diagnostics/bynk.observe.unknown_op/
 /reference/diagnostics/bynk.observe.with_not_bool/
+/reference/diagnostics/bynk.option.error_discarded/
 /reference/diagnostics/bynk.package.alias_shadows_unit/
 /reference/diagnostics/bynk.package.checksum_mismatch/
 /reference/diagnostics/bynk.package.dependency_cycle/
@@ -2361,6 +2370,13 @@
 /reference/diagnostics/bynk.test.seed_not_a_database/
 /reference/diagnostics/bynk.test.seed_after_use/
 /reference/diagnostics/bynk.test.seed_not_a_row_write/
+/reference/diagnostics/bynk.test.seed_kind_mismatch/
+/reference/diagnostics/bynk.test.seed_missing_field/
+/reference/diagnostics/bynk.test.seed_needs_lock/
+/reference/diagnostics/bynk.test.seed_unknown_field/
+/reference/diagnostics/bynk.test.seed_unknown_version/
+/reference/diagnostics/bynk.test.seed_unsupported_kind/
+/reference/diagnostics/bynk.test.seed_unsupported_type/
 /reference/diagnostics/bynk.test.seed_not_an_instance/
 /reference/diagnostics/bynk.test.seed_not_bound/
 /reference/diagnostics/bynk.test.seed_outside_case/

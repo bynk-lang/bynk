@@ -3,7 +3,7 @@ suite shop
 // #5157: a seed after a call is refused: the instance has loaded its state, and the write would replace the record under it.
 
 case "a seed after the instance served a call" {
-  let before <- Cart("a").owner()
-  seed Cart("a") raw "{\"owner\":\"ann\"}"
-  expect before == "nobody"
+	let before <- Cart("a").owner()
+	seed Cart("a") raw "{\"owner\":\"ann\"}"
+	expect before == "nobody"
 }

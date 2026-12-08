@@ -1017,6 +1017,23 @@ fn stmt_to_string(s: &Statement) -> String {
                 expr_with_prec(&s.instance, 0),
                 expr_with_prec(json, 0)
             ),
+            SeedBody::Typed {
+                version, fields, ..
+            } => {
+                let fields: Vec<String> = fields
+                    .iter()
+                    .map(|f| match &f.value {
+                        Some(v) => format!("{}: {}", f.name.name, expr_with_prec(v, 0)),
+                        None => f.name.name.clone(),
+                    })
+                    .collect();
+                format!(
+                    "seed {} at {} {{ {} }}",
+                    expr_with_prec(&s.instance, 0),
+                    expr_with_prec(version, 0),
+                    fields.join(", ")
+                )
+            }
         },
         Statement::Par(p) => {
             let body: Vec<String> = p.statements.iter().map(stmt_to_string).collect();

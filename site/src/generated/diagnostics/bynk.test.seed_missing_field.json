@@ -1,0 +1,12 @@
+{
+  "blurb": "A typed `seed` writes the whole record a build at that version wrote, so it names every field the lock's snapshot of the version holds that a seed can write. A field left out is not zero or default here: the record would not be the one that build stored. Fields a typed seed cannot write (a `Set`, `Log` or `Cache`, or a type beyond the first increment's) start from their default and may be left out.",
+  "category": "Tests",
+  "categoryAnchor": "tests",
+  "code": "bynk.test.seed_missing_field",
+  "constructs": [
+    "seed_stmt"
+  ],
+  "example": "seed Cart(\"a\") at 1 {    // ✗ the record has no `total`\n  owner: \"ann\",\n  qty: Map.empty()\n}\n\nseed Cart(\"a\") at 1 {\n  owner: \"ann\",\n  total: 1,    // ✓ every field of the version\n  qty: Map.empty()\n}",
+  "severity": "error",
+  "summary": "A typed `seed` leaves out a field its version's snapshot holds."
+}

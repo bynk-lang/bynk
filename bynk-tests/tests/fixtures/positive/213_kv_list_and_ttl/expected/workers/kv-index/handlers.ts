@@ -30,18 +30,7 @@ export const cache = {
     switch (stored.tag) {
       case "Some": {
         const s = stored.value;
-        return ((__d) => {
-          switch (__d.tag) {
-            case "Ok": {
-              const decoded = __d.value;
-              return Some(decoded);
-            }
-            case "Err": {
-              return None;
-            }
-          }
-          throw new globalThis.Error("non-exhaustive match");
-        })(((__s: string): Result<Entry, DecodeError> => {
+        return ((__r: Result<Entry, DecodeError>) => __r.tag === "Ok" ? Some(__r.value) : None)(((__s: string): Result<Entry, DecodeError> => {
           let __j: __JsonValue;
           try {
             __j = globalThis.JSON.parse(__s) as __JsonValue;

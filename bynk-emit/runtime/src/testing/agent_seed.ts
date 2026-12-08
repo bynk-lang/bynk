@@ -4,6 +4,21 @@
 // they do in production. A test-only module: a deployable bundle never carries it.
 import { serialiseAgentKey } from "../agent.ts";
 
+// A typed `seed … at N { … }`: the record a build at version `N` wrote, as JSON text. The fields are
+// Bynk values; a `Map` is stored as the object of its entries, which is how a build wrote it before
+// per-entry storage (no `__layout` marker, so the instance's first load upgrades it).
+export function __bynkSeedRecord(version: number, fields: Record<string, unknown>): string {
+  const record: Record<string, unknown> = { __v: version };
+  for (const [name, value] of globalThis.Object.entries(fields)) {
+    // JSON writes a non-finite number as `null`, which would store a record no build wrote.
+    if (typeof value === "number" && !globalThis.Number.isFinite(value)) {
+      throw new globalThis.Error(`\`seed … at\` cannot write the non-finite number ${value} in the field \`${name}\``);
+    }
+    record[name] = value instanceof globalThis.Map ? globalThis.Object.fromEntries(value) : value;
+  }
+  return globalThis.JSON.stringify(record);
+}
+
 function parseRecord(json: string): object {
   let record: unknown;
   try {

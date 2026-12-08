@@ -21,10 +21,7 @@ fn encodeReceipt(r: Receipt) -> String {
 }
 
 fn decodeReceipt(s: String) -> Option[Receipt] {
-  match Json.decode[Receipt](s) {
-    Ok(r) => Some(r)
-    Err(_) => None
-  }
+  Json.decode[Receipt](s).ok()
 }
 
 fn amountText(r: Receipt) -> String {
@@ -49,10 +46,7 @@ fn refund() -> Decimal {
 }
 
 fn decodeCharge(json: String) -> Option[Charge] {
-  match Json.decode[Charge](json) {
-    Ok(c) => Some(c)
-    Err(_) => None
-  }
+  Json.decode[Charge](json).ok()
 }
 
 fn feeOf(json: String) -> String {
@@ -82,10 +76,7 @@ fn parsed(s: String) -> Decimal {
 }
 
 fn decodeLine(json: String) -> Option[Line] {
-  match Json.decode[Line](json) {
-    Ok(l) => Some(l)
-    Err(_) => None
-  }
+  Json.decode[Line](json).ok()
 }
 
 fn total(prices: List[Decimal]) -> Decimal {

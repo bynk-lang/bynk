@@ -1,0 +1,1 @@
+bynk.test.seed_missing_field the seed does not write the field `total`

@@ -4,6 +4,7 @@
 import * as handlers from "./handlers.js";
 
 export interface Env {
+  ACCOUNT: __DurableObjectNamespace;
   CART: __DurableObjectNamespace;
   VAULT: __DurableObjectNamespace;
 }
@@ -13,6 +14,9 @@ type __DurableObjectNamespace = { idFromName(name: string): { toString(): string
 export function compose(env: Env) {
   const deps = { env };
   return {
+    async accountHolder(id: string) {
+      return handlers.accountHolder.call(id, deps);
+    },
     async owner(id: string) {
       return handlers.owner.call(id, deps);
     },

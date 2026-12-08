@@ -3005,6 +3005,17 @@ impl<'a> Formatter<'a> {
                         self.push(" raw ");
                         self.format_expr(json);
                     }
+                    SeedBody::Typed {
+                        version,
+                        fields,
+                        trivia,
+                        ..
+                    } => {
+                        self.push(" at ");
+                        self.format_expr(version);
+                        self.push(" {");
+                        self.format_field_inits(fields.iter(), None, trivia.as_deref());
+                    }
                 }
             }
             Statement::Par(p) => {

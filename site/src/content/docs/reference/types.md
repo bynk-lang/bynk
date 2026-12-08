@@ -367,6 +367,12 @@ A method not in this table is `bynk.types.method_not_found`.
 | `r.ok()` | `Option[T]` | the `Ok` value, dropping the error |
 | `r.err()` | `Option[E]` | the `Err` value, dropping the success |
 
+`r.ok()` is the deliberate way to drop an error. Writing the same thing by hand, as a `match`
+arm `Err(_) => None` (or the `if` and `let … else` equivalents), turns a failure into an absence
+without saying that it was meant, so the checker warns
+([`bynk.option.error_discarded`](/reference/diagnostics/bynk.option.error_discarded/)) and offers
+`.ok()` as the fix.
+
 The [Result and Option guide](/book/guides/type-system/result-and-optionals/#methods)
 shows them in use.
 

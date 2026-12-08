@@ -1,0 +1,10 @@
+// #5157: the version is an integer literal, not an expression.
+suite shop
+
+case "a version that is a name" {
+  let v = 1
+  seed Cart("a") at v {
+    owner: "ann"
+  }
+  expect true
+}
