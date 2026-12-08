@@ -48,15 +48,16 @@ pub(super) fn block_exprs(block: &Block) -> Vec<&Expr> {
 }
 
 fn collect(e: &Expr, out: &mut Vec<i64>) {
-    bynk_model::walk_exprs(e, &mut |x: &Expr| match &x.kind {
-        ExprKind::IntLit { value, .. } => out.push(*value),
-        ExprKind::UnaryOp(UnaryOp::Neg, inner) => {
-            if let ExprKind::IntLit { value, .. } = &inner.kind
-                && let Some(n) = value.checked_neg()
-            {
-                out.push(n);
-            }
+    bynk_model::walk_exprs(e, &mut |x: &Expr| {
+        if let ExprKind::IntLit { value, .. } = &x.kind {
+            out.push(*value);
         }
-        _ => {}
+        // `-5` parses as a negation of `5`: both are mined, `5` from the literal itself.
+        if let ExprKind::UnaryOp(UnaryOp::Neg, inner) = &x.kind
+            && let ExprKind::IntLit { value, .. } = &inner.kind
+            && let Some(n) = value.checked_neg()
+        {
+            out.push(n);
+        }
     });
 }
