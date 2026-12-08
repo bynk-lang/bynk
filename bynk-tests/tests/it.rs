@@ -109,6 +109,8 @@ mod integration {
     mod field_op_index;
     #[path = "firstparty_sources.rs"]
     mod firstparty_sources;
+    #[path = "fixture_fmt_gate.rs"]
+    mod fixture_fmt_gate;
     #[path = "fuzz_smoke.rs"]
     mod fuzz_smoke;
     #[path = "host_globals_qualified.rs"]

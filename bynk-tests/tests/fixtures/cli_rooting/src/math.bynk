@@ -1,5 +1,5 @@
 commons math
 
 fn double(n: Int) -> Int {
-  n * 2
+	n * 2
 }
