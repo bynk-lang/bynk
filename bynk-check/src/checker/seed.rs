@@ -43,7 +43,12 @@ fn check_seed(s: &SeedStmt, ctx: &mut Ctx) {
         let local = match &s.instance.kind {
             ExprKind::Call { name, .. } => ctx.input.agents.get(&name.name).cloned().map(|agent| {
                 let locks = ctx.caps.agent_locks.clone();
-                Target { agent, locks }
+                let types = ctx.input.types.clone();
+                Target {
+                    agent,
+                    types,
+                    locks,
+                }
             }),
             _ => None,
         };
@@ -76,6 +81,10 @@ fn check_seed(s: &SeedStmt, ctx: &mut Ctx) {
 /// (`None` when the build has no lock).
 pub(super) struct Target {
     pub(super) agent: Arc<AgentDecl>,
+    /// The types of the unit that declares the agent: its migrate step's old type, and the types of its
+    /// fields, are named there.
+    pub(super) types: HashMap<String, Arc<TypeDecl>>,
+    /// `None` when the build read no lock; `Some` holds what the lock records of the unit's agents.
     pub(super) locks:
         Option<Arc<std::collections::HashMap<String, bynk_project::schema_registry::AgentEntry>>>,
 }
@@ -155,6 +164,7 @@ fn check_qualified_instance(instance: &Expr, ctx: &mut Ctx) -> Option<Option<Tar
     let jurisdiction = crate::agent_jurisdiction::jurisdiction_of(agent).map(str::to_string);
     let target = Target {
         agent: agent.clone(),
+        types: env.types.get(&participant).cloned().unwrap_or_default(),
         locks: env.locks.get(&participant).cloned(),
     };
     ctx.callees.insert(

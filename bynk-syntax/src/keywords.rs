@@ -238,7 +238,7 @@ pub const CONTEXTUAL_KEYWORDS: &[KeywordInfo] = &[
     ),
     k(
         "at",
-        "In a `seed` statement, introduces the record a build at an earlier schema version wrote, with each field checked against the lock (`seed Cart(\"a\") at 1 { owner: \"ann\" }`); an ordinary name everywhere else.",
+        "In a `seed` statement, introduces the record a build at an earlier schema version wrote, with each field checked against the lock (`seed Cart(\"a\") at 1 { owner: \"ann\" }`), and after an `asset` declaration's name, the route it is served at (`asset logo = \"logo.png\" at \"/logo\"`); an ordinary name everywhere else.",
     ),
     k(
         "by",

@@ -3,16 +3,22 @@
 //! The record is what a build at schema version `N` wrote, so it is checked against the lock's
 //! snapshot of that version, not against the agent as it is now: the version must be one the lock
 //! holds (`bynk.test.seed_unknown_version`), each field one the snapshot has
-//! (`bynk.test.seed_unknown_field`), every field a seed can write written
-//! (`bynk.test.seed_missing_field`), and each value of the stored type. A build with no lock has no
-//! snapshot to check against (`bynk.test.seed_needs_lock`).
+//! (`bynk.test.seed_unknown_field`) and written once (`bynk.resolve.duplicate_field_init`), every
+//! field a seed can write written (`bynk.test.seed_missing_field`), and each value of the stored
+//! type. A lock that was read but holds no history of the agent is `bynk.test.seed_needs_lock`.
+//!
+//! A build that did not read a lock at all (an editor session, `bynk lock`) has no snapshot to check
+//! against and does not pretend to: the values are typed against the agent as it is declared now, and
+//! the version and the field names are left for a build that reads the lock.
 //!
 //! The first increment seeds `Cell` and `Map` fields (`bynk.test.seed_unsupported_kind` for the
 //! rest), of a base value type: `String`, `Int`, `Float` or `Bool`, with `String` keys
 //! (`bynk.test.seed_unsupported_type`). The snapshot's structural type string names no type a case
-//! could write a literal of, so a richer value waits on a way to name an old record shape.
+//! could write a literal of, so a richer value waits on a way to name an old record shape. Only the
+//! structural type is checked: a refinement on the stored type is not, so a seed can write a value
+//! the real type would refuse, and the first load then faults as it would for such a record.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use bynk_project::schema_registry::{AgentShape, StoreShape};
 
@@ -27,12 +33,20 @@ pub(super) fn check_typed_seed(
     target: Option<&Target>,
     ctx: &mut Ctx,
 ) {
+    let Some(target) = target else {
+        // The instance named no agent, which is reported already; the values are left untyped.
+        return;
+    };
+    if target.locks.is_none() {
+        check_without_lock(fields, target, ctx);
+        return;
+    }
     let Some(shape) = snapshot_of(s, version, target, ctx) else {
         // The values are left untyped: with no snapshot to type them against, a `Map.empty()` among
         // them would add an inference error to the one already reported.
         return;
     };
-    let mut written: HashSet<&str> = HashSet::new();
+    let mut written: HashMap<&str, Span> = HashMap::new();
     for field in fields {
         let Some(value) = &field.value else { continue };
         let name = field.name.name.as_str();
@@ -55,67 +69,151 @@ pub(super) fn check_typed_seed(
             );
             continue;
         };
-        if !written.insert(name) {
-            ctx.errors.push(CompileError::new(
-                "bynk.test.seed_unknown_field",
-                field.name.span,
-                format!("the field `{name}` is written twice"),
-            ));
+        if let Some(prev) = written.get(name) {
+            ctx.errors.push(
+                CompileError::new(
+                    "bynk.resolve.duplicate_field_init",
+                    field.name.span,
+                    format!("field `{name}` is initialised more than once"),
+                )
+                .with_label(*prev, "previously initialised here"),
+            );
             continue;
         }
+        written.insert(name, field.name.span);
         check_field_value(stored, value, ctx);
     }
+    let step_reads = migrate_reads(target, shape.version);
     for stored in &shape.fields {
-        // A field a typed seed cannot write starts from its default, so leaving it out is not missing.
-        if written.contains(stored.name.as_str())
-            || !supported_kind(stored)
-            || stored_type(stored, ctx).is_err()
-        {
+        if written.contains_key(stored.name.as_str()) {
             continue;
         }
-        ctx.errors.push(
-            CompileError::new(
-                "bynk.test.seed_missing_field",
-                s.keyword,
-                format!(
-                    "the seed does not write the field `{}` version {} stored",
-                    stored.name, shape.version
-                ),
-            )
-            .with_note(format!(
-                "a typed seed writes every field of the version; add `{}: <value>`",
-                stored.name
-            )),
-        );
+        if supported_kind(stored) && stored_type(stored, ctx).is_ok() {
+            ctx.errors.push(
+                CompileError::new(
+                    "bynk.test.seed_missing_field",
+                    s.keyword,
+                    format!(
+                        "the seed does not write the field `{}` version {} stored",
+                        stored.name, shape.version
+                    ),
+                )
+                .with_note(format!(
+                    "a typed seed writes every field of the version; add `{}: <value>`",
+                    stored.name
+                )),
+            );
+        } else if let Some(why) = step_reads.get(stored.name.as_str()) {
+            // A field a typed seed cannot write starts from its default when the instance loads. A
+            // `migrate` step decodes the old record before that default is merged in, so a field the
+            // step reads must be in the record, and the seed cannot write it.
+            ctx.errors.push(
+                CompileError::new(
+                    "bynk.test.seed_unsupported_type",
+                    s.keyword,
+                    format!(
+                        "a typed `seed` cannot write `{}`, which the `migrate from {}` step reads{why}",
+                        stored.name, shape.version
+                    ),
+                )
+                .with_note("seed the whole record with `raw` instead"),
+            );
+        }
     }
+}
+
+/// A seed in a build that read no lock: each value is typed against the agent as it is declared now,
+/// so a correct seed raises nothing, and a field this version of the agent does not declare is typed
+/// as written. The version and the field names are checked by a build that reads the lock.
+fn check_without_lock(fields: &[FieldInit], target: &Target, ctx: &mut Ctx) {
+    let tys = ctx.tys;
+    for field in fields {
+        let Some(value) = &field.value else { continue };
+        let declared = target
+            .agent
+            .store_fields
+            .iter()
+            .find(|f| f.name.name == field.name.name);
+        let expected = declared.and_then(|f| {
+            let arg = |i: usize| {
+                f.kind
+                    .args
+                    .get(i)
+                    .and_then(|a| resolve_type_ref(a, &target.types, tys))
+            };
+            match f.kind.head.name.as_str() {
+                "Cell" => arg(0),
+                "Map" => Some(tys.intern(Ty::Map(arg(0)?, arg(1)?))),
+                _ => None,
+            }
+        });
+        let _ = type_of(value, expected, ctx);
+    }
+}
+
+/// The fields the `migrate` step that reads version `version` decodes from the old record, each with
+/// why leaving it out would fault: the old type declares it and it has no zero value, which the load
+/// would otherwise merge in only after the step has read it.
+fn migrate_reads(target: &Target, version: i64) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    // The step a stored version loads through is the nearest one at or above it.
+    let Some(step) = target
+        .agent
+        .migrations
+        .iter()
+        .filter(|m| m.from >= version)
+        .min_by_key(|m| m.from)
+    else {
+        return out;
+    };
+    let Some(TypeRef::Named(old)) = step.old.as_ref().map(|o| &o.type_ref) else {
+        return out;
+    };
+    let Some(decl) = target.types.get(&old.name) else {
+        return out;
+    };
+    let TypeBody::Record(record) = &decl.body else {
+        return out;
+    };
+    for field in &record.fields {
+        if !super::refinements::is_zeroable(
+            &field.type_ref,
+            field.refinement.as_ref(),
+            &target.types,
+        ) {
+            out.insert(
+                field.name.name.clone(),
+                format!(
+                    ", and `{}` has no zero value to fall back on",
+                    field.name.name
+                ),
+            );
+        }
+    }
+    out
 }
 
 /// The lock's snapshot the seed names, or `None` after reporting why there is none.
 fn snapshot_of<'a>(
     s: &SeedStmt,
     version: &Expr,
-    target: Option<&'a Target>,
+    target: &'a Target,
     ctx: &mut Ctx,
 ) -> Option<&'a AgentShape> {
-    let target = target?;
     let class = &target.agent.name.name;
     let Some(entry) = target.locks.as_ref().and_then(|l| l.get(class)) else {
         ctx.errors.push(
             CompileError::new(
                 "bynk.test.seed_needs_lock",
                 s.instance.span,
-                format!("a typed `seed` is checked against `bynk.schema.lock`, which holds no history of `{class}`"),
+                format!("a typed `seed` is checked against the schema lock, which holds no history of `{class}`"),
             )
-            .with_note("build the project to write the lock, or seed the record as JSON with `raw`"),
+            .with_note("the lock was read but does not record this agent; seed the record as JSON with `raw`"),
         );
         return None;
     };
     let ExprKind::IntLit { value, .. } = &version.kind else {
-        ctx.errors.push(CompileError::new(
-            "bynk.test.seed_unknown_version",
-            version.span,
-            "the version of a typed `seed` is an integer literal",
-        ));
+        // The parser admits only an integer literal here.
         return None;
     };
     let wanted = Some(*value);

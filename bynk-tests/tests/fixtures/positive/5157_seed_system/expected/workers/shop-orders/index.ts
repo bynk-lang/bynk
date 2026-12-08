@@ -31,6 +31,26 @@ export default {
           if (__wire !== null && __wire !== "1") return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "UnsupportedWireVersion", accepted: [1] })), { status: 400, headers: { "content-type": "application/json" } });
           const servicePath = path.slice("/_bynk/call/".length);
           switch (servicePath) {
+            case "whoHolds": {
+              __route = "call whoHolds";
+              const __contract = request.headers.get("X-Bynk-Contract");
+              if (__contract !== "c7c986342b0d6776") {
+                globalThis.console.error("ContractMismatch shop.orders call whoHolds", { service: "whoHolds", expected: "c7c986342b0d6776", actual: globalThis.String(__contract).slice(0, 16) });
+                return new globalThis.Response(globalThis.JSON.stringify({ kind: "ContractMismatch", service: "whoHolds", expected: "c7c986342b0d6776", actual: __contract }), { status: 409, headers: { "content-type": "application/json" } });
+              }
+              let args: __JsonValue;
+              try {
+                args = globalThis.JSON.parse(__body) as __JsonValue;
+              } catch {
+                return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "MalformedJson", details: "Invalid request body" })), { status: 400, headers: { "content-type": "application/json" } });
+              }
+              const __r_id = ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(args);
+              if (__r_id.tag === "Err") return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_id.error)), { status: 400, headers: { "content-type": "application/json" } });
+              const id = __r_id.value;
+              const result = await surface.whoHolds(id);
+              const body = result as __JsonValue;
+              return new globalThis.Response(globalThis.JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+            }
             case "whose": {
               __route = "call whose";
               const __contract = request.headers.get("X-Bynk-Contract");

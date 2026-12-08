@@ -3,7 +3,19 @@ context shop.orders
 consumes shop.carts
 
 service whose {
-  on call(id: String) -> Effect[String] by Caller {
-    shop.carts.who(id)
-  }
+	on call(id: String) -> Effect[String] by Caller {
+		shop.carts.who(id)
+	}
+}
+
+service whoseVault {
+	on call(id: String) -> Effect[String] by Caller {
+		shop.carts.vaultWho(id)
+	}
+}
+
+service vaultUnits {
+	on call(id: String, sku: String) -> Effect[Option[Int]] by Caller {
+		shop.carts.vaultUnits(id, sku)
+	}
 }

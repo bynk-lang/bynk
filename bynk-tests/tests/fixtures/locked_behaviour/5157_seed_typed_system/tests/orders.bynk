@@ -1,12 +1,27 @@
 suite shop.orders as system {
-  case "a version-1 record is migrated when the participant first reads it" {
-    seed shop.carts.Cart("c1") at 1 { owner: "ann" }
-    let o <- shop.orders.whose("c1")
-    expect o == "ann"
-  }
+	case "a version-1 record is migrated when the participant first reads it" {
+		seed shop.carts.Cart("c1") at 1 {
+			owner: "ann",
+		}
+		let o <- shop.orders.whose("c1")
+		expect o == "ann"
+	}
 
-  case "an unseeded instance starts from its default" {
-    let o <- shop.orders.whose("c2")
-    expect o == "nobody"
-  }
+	case "an unseeded instance starts from its default" {
+		let o <- shop.orders.whose("c2")
+		expect o == "nobody"
+	}
+
+	case "a jurisdiction-pinned agent is seeded in its restricted namespace" {
+		seed shop.carts.Vault("v1") at 1 {
+			owner: "eve",
+			qty: Map.of([MapEntry { key: "apple", value: 4 }]),
+		}
+		let o <- shop.orders.whoseVault("v1")
+		let apples <- shop.orders.vaultUnits("v1", "apple")
+		let plums <- shop.orders.vaultUnits("v1", "plum")
+		expect o == "eve"
+		expect apples == Some(4)
+		expect plums == None
+	}
 }

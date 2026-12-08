@@ -837,7 +837,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_primary(&mut self) -> Result<Expr, CompileError> {
+    pub(super) fn parse_primary(&mut self) -> Result<Expr, CompileError> {
         let t = self.peek().ok_or_else(|| {
             CompileError::new(
                 "bynk.parse.unexpected_eof",

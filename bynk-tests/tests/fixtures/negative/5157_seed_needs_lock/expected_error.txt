@@ -1,1 +1,0 @@
-bynk.test.seed_needs_lock a typed `seed` is checked against `bynk.schema.lock`

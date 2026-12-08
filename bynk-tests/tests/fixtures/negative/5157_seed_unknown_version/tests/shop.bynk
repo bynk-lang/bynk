@@ -2,10 +2,10 @@
 suite shop
 
 case "a seed names a recorded version" {
-  seed Cart("a") at 9 {
-    owner: "ann",
-    total: 1,
-    qty: Map.empty()
-  }
-  expect true
+	seed Cart("a") at 9 {
+		owner: "ann",
+		total: 1,
+		qty: Map.empty(),
+	}
+	expect true
 }

@@ -60,3 +60,8 @@ test("a typed record stamps the version and writes a Map as the object of its en
   const json = __bynkSeedRecord(2, { owner: "ann", n: 3, qty: new Map([["a", 1], ["b", 2]]) });
   assert.deepEqual(JSON.parse(json), { __v: 2, owner: "ann", n: 3, qty: { a: 1, b: 2 } });
 });
+
+test("a typed record refuses a non-finite number, which JSON would write as null", () => {
+  assert.throws(() => __bynkSeedRecord(1, { ratio: Number.NaN }), /non-finite/);
+  assert.throws(() => __bynkSeedRecord(1, { ratio: Number.POSITIVE_INFINITY }), /non-finite/);
+});

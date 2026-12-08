@@ -1,7 +1,7 @@
 // #5157: the qualified form names a participant, which only a `system` suite stands up.
 suite shop.orders {
-  case "a unit case has no participants" {
-    seed shop.carts.Cart("a") raw "{}"
-    expect true
-  }
+	case "a unit case has no participants" {
+		seed shop.carts.Cart("a") raw "{}"
+		expect true
+	}
 }

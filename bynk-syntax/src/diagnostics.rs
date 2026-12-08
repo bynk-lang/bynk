@@ -6538,13 +6538,6 @@ npm install --save-dev wrangler@latest",
                   }",
     },
     Explain {
-        code: "bynk.test.seed_needs_lock",
-        blurb: "A typed `seed` is checked against the schema lock, the file that records the shape of every agent at every version. A build with no lock (a single file, or an editor session) has no snapshot to check a record against, so there is nothing to say what version 1 held. Seed the record as JSON with `raw`, or build the project so the lock is written.",
-        example: "seed Cart(\"a\") at 1 { …    // ✗ no lock to check version 1 against\n\
-                  \n\
-                  seed Cart(\"a\") raw \"{\\\"owner\\\":\\\"ann\\\"}\"    // ✓ the record as JSON",
-    },
-    Explain {
         code: "bynk.test.seed_not_a_database",
         blurb: "`D1.seed` writes a D1 database, so it names a capability derived \
                 from `D1` (`capability Orders = D1`). A capability on another \

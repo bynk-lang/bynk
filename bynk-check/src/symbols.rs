@@ -666,9 +666,10 @@ pub struct UnitTable {
     /// already holds.
     pub exec_plan: Arc<crate::exec_plan::ExecPlan>,
     /// #5157: each agent class's recorded schema history (`bynk.schema.lock`), by class name,
-    /// stamped on once the lock is reconciled (empty before, and for a build with no lock). A typed
+    /// stamped on once the lock is reconciled. `None` when the build read no lock (an editor session, a
+    /// command that does not consult it): a typed `seed` is then not checked against a history. A typed
     /// `seed` is checked against the snapshot of the version it names.
-    pub agent_locks: Arc<HashMap<String, bynk_project::schema_registry::AgentEntry>>,
+    pub agent_locks: Option<Arc<HashMap<String, bynk_project::schema_registry::AgentEntry>>>,
     pub kind: Option<UnitKind>,
     /// #4348: a `commons … for tests`, which only suites reach.
     pub test_only: bool,

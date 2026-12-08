@@ -2,11 +2,11 @@
 suite shop
 
 case "an option starts at its default" {
-  seed Cart("a") at 1 {
-    owner: "ann",
-    total: 1,
-    qty: Map.empty(),
-    nick: None
-  }
-  expect true
+	seed Cart("a") at 1 {
+		owner: "ann",
+		total: 1,
+		qty: Map.empty(),
+		nick: None,
+	}
+	expect true
 }

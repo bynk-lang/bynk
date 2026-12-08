@@ -5,12 +5,20 @@ compatibility_date = "2026-08-11"
 compatibility_flags = ["global_fetch_strictly_public", "nodejs_als"]
 
 [[durable_objects.bindings]]
+name = "ACCOUNT"
+class_name = "Account"
+
+[[durable_objects.bindings]]
 name = "CART"
 class_name = "Cart"
 
 [[durable_objects.bindings]]
 name = "VAULT"
 class_name = "Vault"
+
+[exports.Account]
+type = "durable-object"
+storage = "sqlite"
 
 [exports.Cart]
 type = "durable-object"

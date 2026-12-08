@@ -468,12 +468,14 @@ fn stamp_unit_tables(
     lock: Option<&schema_registry::SchemaRegistry>,
 ) -> HashMap<String, UnitTable> {
     let plan = Arc::new(exec_plan);
+    let consulted = lock.is_some();
     let mut locks = agent_locks_by_unit(lock);
     unit_tables
         .into_iter()
         .map(|(k, mut t)| {
             t.exec_plan = Arc::clone(&plan);
-            t.agent_locks = Arc::new(locks.remove(&k).unwrap_or_default());
+            // `None` when no lock was read, so a typed seed is not checked against an absent history.
+            t.agent_locks = consulted.then(|| Arc::new(locks.remove(&k).unwrap_or_default()));
             (k, t)
         })
         .collect()

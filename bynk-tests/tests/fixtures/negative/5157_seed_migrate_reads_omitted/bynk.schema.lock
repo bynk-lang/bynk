@@ -1,0 +1,39 @@
+version = 2
+
+[events]
+
+[agents."shop.Cart"]
+version = 1
+floor = 1
+
+[[agents."shop.Cart".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.Cart".shapes.fields]]
+name = "owner"
+kind = "Cell"
+type = "String"
+refinement = "String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "owner"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "status"
+kind = "Cell"
+type = "|Closed|Open"
+refinement = "|Closed|Open"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "status"
+type = "|"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "status|Closed"
+type = "variant"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "status|Open"
+type = "variant"

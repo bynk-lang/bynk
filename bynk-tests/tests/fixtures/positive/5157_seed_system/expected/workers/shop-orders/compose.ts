@@ -11,6 +11,9 @@ export interface Env {
 export function compose(env: Env) {
   const deps = { env };
   return {
+    async whoHolds(id: string) {
+      return handlers.whoHolds.call(id, deps);
+    },
     async whose(id: string) {
       return handlers.whose.call(id, deps);
     },

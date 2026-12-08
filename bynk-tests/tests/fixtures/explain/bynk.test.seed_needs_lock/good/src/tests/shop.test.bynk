@@ -1,6 +1,0 @@
-suite shop
-
-case "a typed seed names the lock" {
-  seed Cart("a") raw "{\"owner\":\"ann\"}"
-  expect true
-}

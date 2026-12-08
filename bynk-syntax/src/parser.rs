@@ -5472,6 +5472,14 @@ mod seed_5157 {
     }
 
     #[test]
+    fn the_version_of_a_typed_seed_is_an_integer_literal() {
+        let src = "suite s {\n  case \"c\" {\n    seed Cart(\"a\") at v { owner: \"ann\" }\n    expect true\n  }\n}\n";
+        let toks = tokenize(src).unwrap();
+        let errs = parse_unit(&toks, src).expect_err("a name is not a version");
+        assert!(errs[0].message.contains("integer literal"), "{errs:?}");
+    }
+
+    #[test]
     fn a_seeded_field_must_name_its_value() {
         let src = "suite s {\n  case \"c\" {\n    seed Cart(\"a\") at 1 { owner }\n    expect true\n  }\n}\n";
         let toks = tokenize(src).unwrap();

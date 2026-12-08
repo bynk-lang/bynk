@@ -2,10 +2,10 @@
 suite shop
 
 case "a map field takes a map" {
-  seed Cart("a") at 1 {
-    owner: "ann",
-    total: 1,
-    qty: 3
-  }
-  expect true
+	seed Cart("a") at 1 {
+		owner: "ann",
+		total: 1,
+		qty: 3,
+	}
+	expect true
 }

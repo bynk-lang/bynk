@@ -1,27 +1,67 @@
 ---
 #5157: a `system` case seeds a participant's agent at an earlier version, `seed shop.carts.Cart("c1") at 1 { … }`.
 The participant's own load chain then runs the `migrate from 1` step when its service first reads the instance.
+A jurisdiction-pinned agent is seeded in its restricted namespace, and a `Map` field is carried through its step.
 ---
 context shop.carts
 
-type CartV1 = { owner: String }
+type CartV1 = {
+	owner: String,
+}
+
+type VaultV1 = {
+	owner: String,
+	qty: Map[String, Int],
+}
 
 agent Cart {
-  key id: String
+	key id: String
 
-  store ownerName: Cell[String] = "nobody"
+	store ownerName: Cell[String] = "nobody"
 
-  migrate from 1 (old: CartV1) {
-    ownerName := old.owner
-  }
+	migrate from 1 (old: CartV1) {
+		ownerName := old.owner
+	}
 
-  on call who() -> Effect[String] {
-    ownerName
-  }
+	on call who() -> Effect[String] {
+		ownerName
+	}
+}
+
+@jurisdiction("eu")
+agent Vault {
+	key id: String
+
+	store ownerName: Cell[String] = "nobody"
+	store qty: Map[String, Int]
+
+	migrate from 1 (old: VaultV1) {
+		ownerName := old.owner
+	}
+
+	on call who() -> Effect[String] {
+		ownerName
+	}
+
+	on call units(sku: String) -> Effect[Option[Int]] {
+		qty.get(sku)
+	}
 }
 
 service who {
-  on call(id: String) -> Effect[String] by Caller {
-    Cart(id).who()
-  }
+	on call(id: String) -> Effect[String] by Caller {
+		Cart(id).who()
+	}
+}
+
+service vaultWho {
+	on call(id: String) -> Effect[String] by Caller {
+		Vault(id).who()
+	}
+}
+
+service vaultUnits {
+	on call(id: String, sku: String) -> Effect[Option[Int]] by Caller {
+		Vault(id).units(sku)
+	}
 }

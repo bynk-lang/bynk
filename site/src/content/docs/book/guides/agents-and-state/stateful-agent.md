@@ -345,7 +345,10 @@ what the migrated agent answers. Nothing in the test knows how the record is sto
 - **Which fields can be seeded.** A typed seed writes `Cell` and `Map` fields whose values are a
   `String`, `Int`, `Float` or `Bool` (a `Map` with `String` keys). A `Set`, `Log` or `Cache` field,
   or a richer type, is left out and starts from its default; writing one is
-  `bynk.test.seed_unsupported_kind` or `bynk.test.seed_unsupported_type`.
+  `bynk.test.seed_unsupported_kind` or `bynk.test.seed_unsupported_type`. The exception is a
+  field the version's `migrate` step reads: the step decodes the old record before a default is
+  merged in, so a field it reads that has no zero value (a sum type, say) cannot be left out, and
+  a typed seed cannot write it either. Seed the whole record with `raw` then.
 - **Faults are tested with the raw form.** A record from a newer build, or a version below the
   readable range, is not a shape the lock describes. `seed Cart("n") raw "{\"__v\":99}"` writes
   the JSON as given, and `expect Cart("n").owner() faults` proves the load refuses it.

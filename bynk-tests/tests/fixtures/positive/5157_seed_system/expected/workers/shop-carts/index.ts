@@ -8,6 +8,8 @@ import { __serialiseAgentClass, __agentBusyResponse } from "../../__bynk_runtime
 import { compose, type Env } from "./compose.js";
 import * as handlers from "./handlers.js";
 
+export const Account = __serialiseAgentClass(handlers.Account);
+
 export const Cart = __serialiseAgentClass(handlers.Cart);
 
 export const Vault = __serialiseAgentClass(handlers.Vault);
@@ -36,6 +38,26 @@ export default {
           if (__wire !== null && __wire !== "1") return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "UnsupportedWireVersion", accepted: [1] })), { status: 400, headers: { "content-type": "application/json" } });
           const servicePath = path.slice("/_bynk/call/".length);
           switch (servicePath) {
+            case "accountHolder": {
+              __route = "call accountHolder";
+              const __contract = request.headers.get("X-Bynk-Contract");
+              if (__contract !== "5208c95b0ca5e507") {
+                globalThis.console.error("ContractMismatch shop.carts call accountHolder", { service: "accountHolder", expected: "5208c95b0ca5e507", actual: globalThis.String(__contract).slice(0, 16) });
+                return new globalThis.Response(globalThis.JSON.stringify({ kind: "ContractMismatch", service: "accountHolder", expected: "5208c95b0ca5e507", actual: __contract }), { status: 409, headers: { "content-type": "application/json" } });
+              }
+              let args: __JsonValue;
+              try {
+                args = globalThis.JSON.parse(__body) as __JsonValue;
+              } catch {
+                return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "MalformedJson", details: "Invalid request body" })), { status: 400, headers: { "content-type": "application/json" } });
+              }
+              const __r_id = ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(args);
+              if (__r_id.tag === "Err") return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_id.error)), { status: 400, headers: { "content-type": "application/json" } });
+              const id = __r_id.value;
+              const result = await surface.accountHolder(id);
+              const body = result as __JsonValue;
+              return new globalThis.Response(globalThis.JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+            }
             case "owner": {
               __route = "call owner";
               const __contract = request.headers.get("X-Bynk-Contract");

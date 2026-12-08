@@ -2260,9 +2260,10 @@ case "a record from a newer build faults on load" {
 - **The typed form: `seed <instance> at N { field: value, … }`.** It writes the record a
   build at schema version `N` wrote, so a case can prove a `migrate from N` step without
   knowing how the record is stored. The version is an integer literal naming a version
-  `bynk.schema.lock` holds a snapshot of (`bynk.test.seed_unknown_version`; a build with
-  no lock, a single file or an editor session, has none to check against:
-  `bynk.test.seed_needs_lock`). Each field is one that version stored
+  `bynk.schema.lock` holds a snapshot of (`bynk.test.seed_unknown_version`). A build that reads
+  no lock, such as an editor session, types the values against the agent as it is declared now
+  and leaves the version and field names to a build that does (a lock that was read yet holds
+  no history of the agent is `bynk.test.seed_needs_lock`). Each field is one that version stored
   (`bynk.test.seed_unknown_field`), every field a seed can write is written
   (`bynk.test.seed_missing_field`), and each value has the stored type. The runtime stamps
   `__v: N` on the record and writes a `Map` as the object of its entries, the layout builds
@@ -2283,8 +2284,14 @@ case "a record from a newer build faults on load" {
   A typed seed writes `Cell` and `Map` fields whose values are a `String`, `Int`, `Float`
   or `Bool` (a `Map` takes `String` keys). A `Set`, `Log` or `Cache` field starts empty and
   is left out; writing one is `bynk.test.seed_unsupported_kind`. A stored type beyond those
-  is `bynk.test.seed_unsupported_type`, and a field of one starts from its default and is left
-  out too. A `Map` field written with a value that is not a map is
+  is `bynk.test.seed_unsupported_type`; leave such a field out and it starts from its default,
+  unless a `migrate` step reads it: a step decodes the old record before the default is merged
+  in, so a field the step reads, and that has no zero value (a sum type, say), must be in the
+  record. A seed cannot write it, and it is refused with `bynk.test.seed_unsupported_type`;
+  seed the whole record with `raw`. A field written twice is
+  `bynk.resolve.duplicate_field_init`. Only the structural type of a value is checked: a
+  refinement on the stored type is not, so a seed can write a value the real type would refuse,
+  and the first load faults as it would for such a record. A `Map` field written with a value that is not a map is
   `bynk.test.seed_kind_mismatch`. A newer `__v`, a malformed marker or a record with no marker
   is not a shape the lock describes: seed it with `raw`. Both forms work at every tier, in
   `system` suites with the participant named, and are refused under `bynk test --against`.

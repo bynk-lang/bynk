@@ -825,7 +825,26 @@ impl<'a> Parser<'a> {
             }
             Some("at") => {
                 let at = self.expect_ident("as `at` in the `seed` statement")?.span;
-                let version = self.parse_expr()?;
+                // The version is an integer literal, read as one: `at v { … }` would otherwise parse `v { … }`
+                // as a record construction.
+                if self.peek_kind() != Some(TokenKind::IntLit) {
+                    return Err(match self.peek() {
+                        Some(t) => CompileError::new(
+                            "bynk.parse.expected_token",
+                            t.span,
+                            format!(
+                                "expected the schema version, an integer literal, after `at`, found {}",
+                                t.kind.describe()
+                            ),
+                        ),
+                        None => CompileError::new(
+                            "bynk.parse.unexpected_eof",
+                            self.eof_span(),
+                            "expected the schema version, an integer literal, after `at`, found end of file",
+                        ),
+                    });
+                }
+                let version = self.parse_primary()?;
                 self.expect(TokenKind::LBrace, "to open the seeded record")?;
                 let (_, fields, trivia) = self.parse_record_items(false)?;
                 let close = self.expect(TokenKind::RBrace, "to close the seeded record")?;
