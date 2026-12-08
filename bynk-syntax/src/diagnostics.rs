@@ -2855,6 +2855,17 @@ agent Cart {
         example: "Created(\"ok\").withCookie(Cookie { name: \"sid\", value: \"a\", partitioned: true, secure: false })   // ✗\n\nCreated(\"ok\").withCookie(Cookie { name: \"sid\", value: \"a\", partitioned: true })                  // ✓",
     },
     Explain {
+        code: "bynk.http.cookie_question_not_found",
+        blurb: "`?` on `cookies.get(\"c\")` in an `HttpResult` handler lifts a \
+                missing cookie to `404 NotFound`, which says the URL does not \
+                exist, where a missing or malformed request input is a `400`. \
+                Write a `let … else` that answers `400 BadRequest`; the \
+                machine-applicable fix does it. Keep `?` for \"the thing you asked \
+                for is not there\".",
+        example: "let theme = cookies.get(\"theme\")?   // ✗ a missing cookie answers `404 NotFound`\n\
+                  let Some(theme) = cookies.get(\"theme\") else { BadRequest(\"missing theme\") }   // ✓",
+    },
+    Explain {
         code: "bynk.http.cookie_samesite_none_insecure",
         blurb: "`SameSite=None` lets a cookie travel on cross-site requests, and browsers accept it only with `Secure`, so it is sent over HTTPS alone. Without it the browser drops the cookie and the login or session quietly fails, so Bynk refuses the literal. Remove `secure: false`, since the default is `secure: true`, or choose `Lax` or `Strict` if the cookie need not cross sites.",
         example: "Created(\"ok\").withCookie(Cookie { name: \"sid\", value: \"a\", sameSite: SameSite.Unrestricted, secure: false })   // ✗\n\nCreated(\"ok\").withCookie(Cookie { name: \"sid\", value: \"a\", sameSite: SameSite.Unrestricted })                  // ✓",
@@ -3156,6 +3167,17 @@ agent Cart {
         example: "service ticker from cron {\n    on schedule(\"*/5 * * * *\") (query: RequestQuery) -> Effect[Result[(), String]] { … }   // ✗ no request\n}\n\nservice ticker from http {\n    on GET(\"/ticks\") (query: RequestQuery) -> Effect[HttpResult[String]] by v: Visitor { … }   // ✓\n}",
     },
     Explain {
+        code: "bynk.http.query_question_not_found",
+        blurb: "`?` on `query.get(\"k\")` in an `HttpResult` handler lifts a missing \
+                query parameter to `404 NotFound`, which says the URL does not \
+                exist, where a missing or malformed request input is a `400`. \
+                Write a `let … else` that answers `400 BadRequest`; the \
+                machine-applicable fix does it. Keep `?` for \"the thing you asked \
+                for is not there\".",
+        example: "let page = query.get(\"page\")?   // ✗ a missing parameter answers `404 NotFound`\n\
+                  let Some(page) = query.get(\"page\") else { BadRequest(\"missing page\") }   // ✓",
+    },
+    Explain {
         code: "bynk.http.query_wrong_type",
         blurb: "A handler's `query` parameter is the request's query string, and the router offers two ways to take it: a record type, which it decodes and validates, answering `400` when the string does not fit, or `RequestQuery`, the raw view. Any other type is refused. Declare the keys you expect as a record, or take `RequestQuery`. The record's fields are held to `bynk.http.query_field_not_stringy`.",
         example: "on GET(\"/items\") (query: String) -> Effect[HttpResult[String]] by v: Visitor { … }   // ✗ `query` is a record or `RequestQuery`\n\ntype Filter = { tag: Option[String] }\non GET(\"/items\") (query: Filter) -> Effect[HttpResult[String]] by v: Visitor { … }   // ✓",
@@ -3257,6 +3279,17 @@ agent Cart {
         code: "bynk.http.rest_unnamed",
         blurb: "A rest segment, a route's last segment written `*name`, matches the rest of a path and binds it to the handler parameter of that name, as a `:name` segment binds one segment. A bare `*` binds nothing, so it is refused. Name it and take the parameter. A `*` anywhere other than the start of the last segment is `bynk.http.reserved_route_syntax`.",
         example: "on GET(\"/files/*\") () -> Effect[HttpResult[String]] by v: Visitor { … }                // ✗\n\non GET(\"/files/*key\") (key: String) -> Effect[HttpResult[String]] by v: Visitor { … }   // ✓",
+    },
+    Explain {
+        code: "bynk.http.result_ok_question_not_found",
+        blurb: "`result.ok()?` in an `HttpResult` handler turns an `Err` into `None` \
+                and then `None` into `404 NotFound`, which says the URL does not \
+                exist, where an error deserves its own status (`400` for a bad \
+                input, `500` for a fault). Match on the `Result` and answer the \
+                status the error deserves. A bare `.ok()` that discards the error \
+                on purpose is not flagged.",
+        example: "let value = load().ok()?   // ✗ an `Err` answers `404 NotFound`\n\
+                  match load() { Ok(v) => Ok(v), Err(e) => BadRequest(e) }   // ✓",
     },
     Explain {
         code: "bynk.http.return_not_effect_http_result",
@@ -10332,6 +10365,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A `partitioned` cookie literal is not `secure`.",
         &["http_handler"],
     ),
+    warn(d(
+        "bynk.http.cookie_question_not_found",
+        "`?` on `RequestCookies.get(…)` in an `HttpResult` handler answers `404 NotFound` for a missing cookie, where `400` is meant (warning; auto-fixable to a `let … else` that answers `BadRequest`).",
+    )),
     dg(
         "bynk.http.cookie_samesite_none_insecure",
         "A cookie literal with `sameSite: SameSite.Unrestricted` is not `secure`.",
@@ -10609,6 +10646,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A `RequestQuery` appears on a handler that is not an HTTP route.",
         &["http_handler"],
     ),
+    warn(d(
+        "bynk.http.query_question_not_found",
+        "`?` on `RequestQuery.get(…)` in an `HttpResult` handler answers `404 NotFound` for a missing query parameter, where `400` is meant (warning; auto-fixable to a `let … else` that answers `BadRequest`).",
+    )),
     dg(
         "bynk.http.query_wrong_type",
         "An HTTP handler's `query` parameter is neither a record type nor `RequestQuery`.",
@@ -10691,6 +10732,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A route's last segment is a bare `*`, a rest segment with no name to bind.",
         &["http_handler"],
     ),
+    warn(d(
+        "bynk.http.result_ok_question_not_found",
+        "`result.ok()?` in an `HttpResult` handler turns an `Err` into `404 NotFound`, where the error deserves its own status (warning; match on the `Result` instead).",
+    )),
     dg(
         "bynk.http.return_not_effect_http_result",
         "An HTTP handler does not return `Effect[HttpResult[T]]`.",

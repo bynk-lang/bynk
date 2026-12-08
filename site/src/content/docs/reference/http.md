@@ -559,6 +559,10 @@ on GET("/echo") (query: RequestQuery) -> Effect[HttpResult[String]] by v: Visito
 }
 ```
 
+`query.get("k")?` in an `HttpResult` handler answers `404` for a missing parameter, where `400` is
+meant: it is flagged by `bynk.http.query_question_not_found`
+([the request-input lints](#request-input-lints)).
+
 The view is read while the request is handled, never kept: `RequestQuery` can't be
 a field of a type or cross a boundary (`bynk.types.request_query_at_boundary`), and only an
 HTTP handler's `query` can have it (`bynk.http.query_not_http`). A test builds one
@@ -852,8 +856,9 @@ a mapping, write it once as a function returning `HttpResult[T]` and call it at 
 In an `HttpResult` handler, `?` on an `Option` **always means `404`**. That is right for "the thing you asked
 for is not there" (a lookup that misses), and wrong for a missing or malformed
 request input, which is a `400`. Hovering the `?` in an editor names both of its meanings, and
-`RequestHeaders.get(…)?` is flagged by
-`bynk.http.header_question_not_found` (below).
+`RequestHeaders.get(…)?`, `RequestQuery.get(…)?`,
+`RequestCookies.get(…)?` and `result.ok()?` are flagged by the
+[request-input lints](#request-input-lints) (below).
 
 ### Answering another status
 
@@ -871,19 +876,41 @@ on POST("/github") (headers: RequestHeaders, body: Bytes) -> Effect[HttpResult[S
 Where the `None` arm needs a computed answer, use `else match { None => … }`. A
 wrongly typed `else` is rejected with `bynk.types.match_arm_mismatch`.
 
-### The header lint
+### The request-input lints {#request-input-lints}
 
 `headers.get("X")?` in an `HttpResult` handler is the shortest spelling of the
 wrong status: a delivery missing the header would answer `404`, telling the
-sender the URL does not exist. The checker warns
-(`bynk.http.header_question_not_found`, a non-failing warning) on exactly that
-shape — `get` on a `RequestHeaders` value, under `?`, in an `HttpResult`
-handler. Query parameters, parsed bodies and every other `Option` are not
-flagged: `?` keeps its `404` there. When the `?` is the whole value of a plain
-`let x = headers.get("X")?`, the warning carries a machine-applicable fix
-(`bynk check --fix`, or the editor's quick fix) that rewrites it to the
+sender the URL does not exist. The checker warns on the same shape for each raw
+request-input accessor that returns an `Option[String]`, each with its own
+non-failing warning:
+
+| Shape under `?` | Code |
+|---|---|
+| `headers.get("X")`, on a `RequestHeaders` | `bynk.http.header_question_not_found` |
+| `query.get("k")`, on a [`RequestQuery`](#request-query) | `bynk.http.query_question_not_found` |
+| `cookies.get("c")`, on a [`RequestCookies`](#request-cookies) | `bynk.http.cookie_question_not_found` |
+| `result.ok()`, on a `Result[_, _]` | `bynk.http.result_ok_question_not_found` |
+
+Each fires only where the `?` lifts into an `HttpResult`. For the three `get`s,
+when the `?` is the whole value of a plain `let x = headers.get("X")?`, the
+warning carries a machine-applicable fix (`bynk check --fix`, or the editor's
+quick fix) that rewrites it to the
 `let Some(x) = headers.get("X") else { BadRequest("missing X") }` above, keeping
 the binding name and leaving the message for you to edit.
+
+`result.ok()?` is the other wrong status: `.ok()` drops the error, and `?` then
+answers `404` for it, where an error deserves its own status (`400` for a bad
+input, `500` for a fault). It has no automatic fix, because the status is yours
+to choose: match on the `Result` and answer it, as in
+[Answering another status](#answering-another-status). A bare `.ok()` that
+discards an error on purpose is not flagged.
+
+Not flagged, and keeping `?`'s documented `404`: `headers.bearer()` (a missing or
+malformed token is an authentication matter, `401`, owned by the actor),
+`headers.clientIp()` (the platform supplies it), the `all` lists (a `List`, not an
+`Option`), an `Option` field of a typed `headers`, `query` or `cookies` record or
+an `@form` body (the author declared it optional, so a `None` there is a normal
+absence), parsed bodies, and every other `Option`.
 
 ## Cookies
 
@@ -981,6 +1008,10 @@ type's `.of` (`Token.of(raw)`) to check it. A `RequestCookies` may only be a han
 `cookies` parameter (`bynk.http.cookies_not_http`; it cannot be stored or sent,
 `bynk.types.request_cookies_at_boundary`). Reading `__Host-` cookies this way is the
 defence against cookie tossing, since a sibling subdomain cannot set one.
+
+`cookies.get("c")?` in an `HttpResult` handler answers `404` for a missing cookie, where `400` is
+meant: it is flagged by `bynk.http.cookie_question_not_found`
+([the request-input lints](#request-input-lints)).
 
 ### Setting cookies
 

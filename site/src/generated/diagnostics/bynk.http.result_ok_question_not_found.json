@@ -1,0 +1,10 @@
+{
+  "blurb": "`result.ok()?` in an `HttpResult` handler turns an `Err` into `None` and then `None` into `404 NotFound`, which says the URL does not exist, where an error deserves its own status (`400` for a bad input, `500` for a fault). Match on the `Result` and answer the status the error deserves. A bare `.ok()` that discards the error on purpose is not flagged.",
+  "category": "HTTP",
+  "categoryAnchor": "http",
+  "code": "bynk.http.result_ok_question_not_found",
+  "constructs": [],
+  "example": "let value = load().ok()?   // ✗ an `Err` answers `404 NotFound`\nmatch load() { Ok(v) => Ok(v), Err(e) => BadRequest(e) }   // ✓",
+  "severity": "warning",
+  "summary": "`result.ok()?` in an `HttpResult` handler turns an `Err` into `404 NotFound`, where the error deserves its own status (warning; match on the `Result` instead)."
+}

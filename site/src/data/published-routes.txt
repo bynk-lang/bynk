@@ -540,6 +540,7 @@
 /book/reference/diagnostics/bynk.http.cookie_field_unknown/
 /book/reference/diagnostics/bynk.http.cookie_host_prefix/
 /book/reference/diagnostics/bynk.http.cookie_partitioned_insecure/
+/book/reference/diagnostics/bynk.http.cookie_question_not_found/
 /book/reference/diagnostics/bynk.http.cookie_samesite_none_insecure/
 /book/reference/diagnostics/bynk.http.cookie_script_readable/
 /book/reference/diagnostics/bynk.http.cookie_secure_prefix/
@@ -593,6 +594,7 @@
 /book/reference/diagnostics/bynk.http.path_param_not_stringy/
 /book/reference/diagnostics/bynk.http.query_field_not_stringy/
 /book/reference/diagnostics/bynk.http.query_not_http/
+/book/reference/diagnostics/bynk.http.query_question_not_found/
 /book/reference/diagnostics/bynk.http.query_wrong_type/
 /book/reference/diagnostics/bynk.http.rate_limit_bad_args/
 /book/reference/diagnostics/bynk.http.rate_limit_duplicate/
@@ -610,6 +612,7 @@
 /book/reference/diagnostics/bynk.http.reserved_prefix/
 /book/reference/diagnostics/bynk.http.reserved_response_header/
 /book/reference/diagnostics/bynk.http.reserved_route_syntax/
+/book/reference/diagnostics/bynk.http.result_ok_question_not_found/
 /book/reference/diagnostics/bynk.http.return_not_effect_http_result/
 /book/reference/diagnostics/bynk.http.security_invalid_field/
 /book/reference/diagnostics/bynk.http.security_not_http/
@@ -1821,6 +1824,7 @@
 /reference/diagnostics/bynk.http.cookie_field_unknown/
 /reference/diagnostics/bynk.http.cookie_host_prefix/
 /reference/diagnostics/bynk.http.cookie_partitioned_insecure/
+/reference/diagnostics/bynk.http.cookie_question_not_found/
 /reference/diagnostics/bynk.http.cookie_samesite_none_insecure/
 /reference/diagnostics/bynk.http.cookie_script_readable/
 /reference/diagnostics/bynk.http.cookie_secure_prefix/
@@ -1886,6 +1890,7 @@
 /reference/diagnostics/bynk.http.path_param_not_stringy/
 /reference/diagnostics/bynk.http.query_field_not_stringy/
 /reference/diagnostics/bynk.http.query_not_http/
+/reference/diagnostics/bynk.http.query_question_not_found/
 /reference/diagnostics/bynk.http.query_wrong_type/
 /reference/diagnostics/bynk.http.rate_limit_bad_args/
 /reference/diagnostics/bynk.http.rate_limit_duplicate/
@@ -1905,6 +1910,7 @@
 /reference/diagnostics/bynk.http.reserved_route_syntax/
 /reference/diagnostics/bynk.http.rest_param_type/
 /reference/diagnostics/bynk.http.rest_unnamed/
+/reference/diagnostics/bynk.http.result_ok_question_not_found/
 /reference/diagnostics/bynk.http.return_not_effect_http_result/
 /reference/diagnostics/bynk.http.security_invalid_field/
 /reference/diagnostics/bynk.http.security_not_http/
