@@ -2487,8 +2487,10 @@ ten from 10 to 10⁹ (and the 32-bit limit), so a value of every size is as like
 integer written in a contract's `requires` or `ensures`, or in a property's `where` or body, is
 where its edge is: the attack also tries it, one below it and one above it, for every `Int`
 binding whose range admits it (at most 16 values per attack, the lowest and highest eight if
-there are more), and takes its magnitude as a draw tier. A named `const` is not read; only a
-literal written in the clause. Because the attack now reaches edges it used to miss, a contract
+there are more), and takes its magnitude as a draw tier. A named `const` of type `Int` counts as
+the literal it denotes, whether declared in the unit or imported through `uses`, and one defined
+from another follows the chain; a constant of any other type (a refined one, a `String`) and a
+computed value are not read. Because the attack now reaches edges it used to miss, a contract
 or property that passed before can fail now.
 
 A **refinement narrows the draw**: `Int where InRange(a, b)` stays in `[a, b]`, `Float

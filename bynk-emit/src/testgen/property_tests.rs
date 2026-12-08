@@ -24,12 +24,15 @@ fn binding_gen_entries(
     tys: &Arc<Types>,
     site: FaultSite<'_>,
 ) -> Vec<TsExpr> {
-    // #5227: the integers the property's `where` and body name are where its edges are.
+    // #5227: the integers the property's `where` and body name, written or by a constant, are
+    // where its edges are.
+    let no_consts = HashMap::new();
     let ints = int_literals::mine(
         prop.forall
             .where_pred
             .iter()
             .chain(int_literals::block_exprs(&prop.forall.body)),
+        resolved.map_or(&no_consts, |r| &r.consts),
     );
     prop.forall
         .bindings
@@ -794,7 +797,10 @@ pub(super) fn emit_contract_attack_function(
         span: f.span,
     };
     // #5227: the integers its clauses name are where the attack looks first.
-    let ints = int_literals::mine(f.requires.iter().chain(&f.ensures).map(|c| &c.predicate));
+    let ints = int_literals::mine(
+        f.requires.iter().chain(&f.ensures).map(|c| &c.predicate),
+        &resolved.consts,
+    );
     let gens: Vec<TsExpr> = f
         .params
         .iter()

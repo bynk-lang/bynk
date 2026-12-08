@@ -237,6 +237,37 @@ fn a_literal_adds_one_draw_tier_not_three() {
     );
 }
 
+/// #5227: a named `Int` constant is mined like the literal it denotes (also through a chain of
+/// constants and a negative one), and anything that is not exactly an `Int` constant is skipped.
+#[test]
+fn named_int_consts_are_mined_and_other_consts_are_skipped() {
+    const UNIT: &str = "commons demo.n\n\n\
+        type Id = opaque Int\n\
+        const A: Int = 5000\n\
+        const B: Int = A\n\
+        const NEG: Int = -3000\n\
+        const OPAQUE: Id = Id.unsafe(7777)\n\
+        const NAME: String = \"x\"\n";
+    let text = emit(
+        "demo/n.bynk",
+        UNIT,
+        "suite demo.n {\n  property \"p\" {\n    for all n: Int where n != B && n != NEG && n != 1234 {\n      expect n != 5\n    }\n  }\n}\n",
+    );
+    let line = text
+        .lines()
+        .find(|l| l.contains("name: \"n\", boundaries: ["))
+        .expect("the binding's descriptor");
+    // `B` is `A` is 5000; `NEG` is -3000; 1234 is written.
+    for want in [
+        "4999n", "5000n", "5001n", "-3001n", "-3000n", "-2999n", "1233n", "1234n",
+    ] {
+        assert!(line.contains(want), "{want} in {line}");
+    }
+    assert!(line.contains("[1234n, 3000n, 5000n])"), "{line}");
+    // An opaque constant and a `String` one are no `Int` constant.
+    assert!(!line.contains("7777n"), "{line}");
+}
+
 #[test]
 fn val_builds_nodes_for_every_shape() {
     let text = emit(

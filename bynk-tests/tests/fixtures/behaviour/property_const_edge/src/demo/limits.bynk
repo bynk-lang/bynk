@@ -1,0 +1,5 @@
+commons demo.limits
+
+const LIMIT: Int = 100000
+// A constant defined from another constant: it resolves to the same value.
+const CAP: Int = LIMIT

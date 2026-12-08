@@ -1,15 +1,20 @@
 commons demo.pay
 
-// Named, so the clause-literal mining (#5227) cannot see them: only the draw's magnitudes can
-// reach the range between them.
-const LOW: Int = 1000
-const LIMIT: Int = 100000
+// Function calls, not constants or literals, so the clause-literal mining (#5227) cannot see the
+// limits: only the draw's magnitudes can reach the range between them.
+fn low() -> Int {
+  1000
+}
+
+fn limit() -> Int {
+  100000
+}
 
 // The limit is typed wrong: every charge from 1,001 to 100,000 is declined, which breaks
 // `approves_up_to_the_limit`.
 fn fakeCharge(cents: Int) -> Int
   requires a_charge_is_positive: cents > 0
-  ensures approves_up_to_the_limit: cents <= LIMIT implies result == 1
+  ensures approves_up_to_the_limit: cents <= limit() implies result == 1
 {
-  if cents > LOW { 0 } else { 1 }
+  if cents > low() { 0 } else { 1 }
 }

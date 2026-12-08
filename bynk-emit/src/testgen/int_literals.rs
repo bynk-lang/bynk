@@ -4,11 +4,18 @@
 //! whole range rarely lands on it. The attack takes each literal, one below it and one above it as
 //! boundary values (and its magnitude as a draw tier), for every `Int` binding it generates.
 //!
-//! Limits: a literal is one written in the clause (`100000`, `-1`), not a named `const` (not
-//! resolved); a value reaches every `Int` binding of the attack, not only the one the clause
+//! A named `Int` constant counts as the literal it denotes (#5227): a clause that compares with
+//! `LIMIT` names the same edge as one that writes `100000`. The constant is resolved statically
+//! from the unit's visible constants (its own and its `uses`d commons'), through a chain of
+//! constants, and only when every constant on the chain is declared exactly `Int`; anything else
+//! (a refined constant, a `String`, a computed value) is skipped.
+//!
+//! Limits: a value reaches every `Int` binding of the attack, not only the one the clause
 //! compares it with; at most [`MAX_MINED`] values are kept.
 
-use bynk_syntax::ast::{Block, Expr, ExprKind, UnaryOp, statement_exprs};
+use std::collections::HashMap;
+
+use bynk_syntax::ast::{BaseType, Block, ConstDecl, Expr, ExprKind, UnaryOp, statement_exprs};
 
 /// The most values mined for one attack or property.
 pub(super) const MAX_MINED: usize = 16;
@@ -31,10 +38,13 @@ impl Mined {
 /// duplicates; when there are more than [`MAX_MINED`], the lowest and the highest half are kept
 /// and the middle is dropped, so the same source always gives the same values. The magnitudes of
 /// the literals that survive, ascending, are the draw tiers.
-pub(super) fn mine<'a>(exprs: impl IntoIterator<Item = &'a Expr>) -> Mined {
+pub(super) fn mine<'a>(
+    exprs: impl IntoIterator<Item = &'a Expr>,
+    consts: &HashMap<String, ConstDecl>,
+) -> Mined {
     let mut literals: Vec<i64> = Vec::new();
     for e in exprs {
-        collect(e, &mut literals);
+        collect(e, consts, &mut literals);
     }
     literals.sort_unstable();
     literals.dedup();
@@ -71,7 +81,7 @@ pub(super) fn block_exprs(block: &Block) -> Vec<&Expr> {
     out
 }
 
-fn collect(e: &Expr, out: &mut Vec<i64>) {
+fn collect(e: &Expr, consts: &HashMap<String, ConstDecl>, out: &mut Vec<i64>) {
     bynk_model::walk_exprs(e, &mut |x: &Expr| {
         if let ExprKind::IntLit { value, .. } = &x.kind {
             out.push(*value);
@@ -83,5 +93,28 @@ fn collect(e: &Expr, out: &mut Vec<i64>) {
         {
             out.push(n);
         }
+        if let ExprKind::Ident(name) = &x.kind
+            && let Some(n) = const_value(&name.name, consts)
+        {
+            out.push(n);
+        }
     });
+}
+
+/// The `Int` a constant named `name` denotes, following constant-to-constant references: every
+/// constant on the chain must be declared exactly `Int` and the chain must end at a literal. The
+/// names are read in the one map of the constants visible here, which is the declaring unit's own
+/// scope for every constant this unit uses, so a chain through an imported constant resolves as
+/// the checker resolved it.
+fn const_value(name: &str, consts: &HashMap<String, ConstDecl>) -> Option<i64> {
+    let start = consts.get(name)?;
+    let lit = bynk_check::consts::chain_literal(start, BaseType::Int, 64, |n| consts.get(n))?;
+    match &lit.kind {
+        ExprKind::IntLit { value, .. } => Some(*value),
+        ExprKind::UnaryOp(UnaryOp::Neg, inner) => match &inner.kind {
+            ExprKind::IntLit { value, .. } => value.checked_neg(),
+            _ => None,
+        },
+        _ => None,
+    }
 }

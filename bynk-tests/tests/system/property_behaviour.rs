@@ -788,7 +788,7 @@ fn a_property_that_ran_no_case_fails_and_a_short_run_says_so() {
 
 /// #5227: a plain `Int` is drawn across the magnitudes between 1,000 and 10^9, so a limit typed
 /// wrong in that range is found on every seed (it was missed on `0x1` to `0x6`). The limits are
-/// named constants, which the clause-literal mining cannot see, so this pins the draw itself.
+/// calls to functions, which the clause-literal mining cannot see, so this pins the draw itself.
 #[test]
 fn a_mid_range_int_is_found_by_a_property_and_a_contract_on_every_seed() {
     if cfg!(windows) || !have_runner() {
@@ -826,6 +826,82 @@ fn a_mid_range_int_is_found_by_a_property_and_a_contract_on_every_seed() {
             case_named(&doc, "no mid-range int")["counterexample"],
             "n = 1001",
             "seed {seed}"
+        );
+    }
+}
+
+/// #5227: a named `Int` constant counts as the literal it denotes, whether declared in the unit or
+/// imported through `uses`, and a constant defined from another follows the chain. The fixture's
+/// only bug is at exactly `LIMIT`, which a draw all but never hits.
+fn const_edge() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/behaviour/property_const_edge")
+}
+
+#[test]
+fn a_named_const_is_mined_like_the_literal_it_denotes() {
+    let out_root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("const-edge")
+        .join("out");
+    let _ = std::fs::remove_dir_all(&out_root);
+    let out = Command::new(env!("CARGO_BIN_EXE_bynk-under-test"))
+        .arg("test")
+        .arg(const_edge())
+        .arg("--output")
+        .arg(&out_root)
+        .arg("--no-run")
+        .output()
+        .expect("run bynk test --no-run");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let ts = std::fs::read_to_string(out_root.join("tests/demo_pay.test.ts")).expect("the runner");
+    let line = ts
+        .lines()
+        .find(|l| l.contains("name: \"cents\", boundaries:"))
+        .expect("the `cents` binding");
+    for want in ["99999n", "100000n", "100001n"] {
+        assert!(line.contains(want), "{want} in {line}");
+    }
+    assert!(
+        line.contains("rng.intWide(-9007199254740991n, 9007199254740991n, [100000n])"),
+        "one tier for the constant, however it was reached: {line}"
+    );
+}
+
+#[test]
+fn an_off_by_one_at_a_named_const_is_found_on_every_seed() {
+    if cfg!(windows) || !have_runner() {
+        if std::env::var(REQUIRE_ENV).is_ok() && !cfg!(windows) {
+            panic!("no TypeScript runner on PATH, but {REQUIRE_ENV} is set");
+        }
+        eprintln!("skipping: needs a TypeScript runner on a Unix host");
+        return;
+    }
+    for seed in ["0x1", "0x2", "0x3"] {
+        let out_root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("const-edge-{seed}"))
+            .join("out");
+        let out = Command::new(env!("CARGO_BIN_EXE_bynk-under-test"))
+            .arg("test")
+            .arg(const_edge())
+            .arg("--output")
+            .arg(&out_root)
+            .args(["--format", "json", "--seed", seed])
+            .output()
+            .expect("run bynk test");
+        let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
+            panic!(
+                "a JSON document: {e}\n{}",
+                String::from_utf8_lossy(&out.stderr)
+            )
+        });
+        let case = case_named(&doc, "contract charge");
+        assert_eq!(case["outcome"], "fail", "seed {seed}: {case}");
+        assert_eq!(
+            case["counterexample"], "cents = 100000",
+            "seed {seed}: {case}"
         );
     }
 }
