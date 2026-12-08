@@ -199,3 +199,29 @@ fn a_case_filter_narrows_the_run_to_the_named_case_and_drops_the_listing() {
     assert!(!stdout.contains("guard only"), "{stdout}");
     assert!(stdout.contains("1 passed, 0 failed."), "{stdout}");
 }
+
+#[test]
+fn a_case_filtered_json_run_still_carries_the_list() {
+    if !can_run() {
+        return;
+    }
+    // The document describes the suite, not the cases that ran, so the list is there under
+    // `--case`; only the printed line is left out (see the test above).
+    let (ok, stdout, stderr) = bynk(
+        &[
+            "--case",
+            "the contracted functions answer",
+            "--format",
+            "json",
+        ],
+        "5214_guard_only",
+        "guard-only-case-json",
+    );
+    assert!(ok, "the filtered run passes:\n{stdout}{stderr}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).expect("a JSON document");
+    assert_eq!(doc["passed"], 1);
+    let listed = doc["suites"][0]["guard_only"]
+        .as_array()
+        .expect("a guard_only list");
+    assert_eq!(listed.len(), EXPECTED.len());
+}
