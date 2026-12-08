@@ -63,10 +63,13 @@ fn tool_exists(name: &str) -> bool {
 
 /// Whether the run can go ahead: it skips loudly, or fails when the gate is required.
 fn runner_available() -> bool {
-    let have = !cfg!(windows)
-        && (tool_exists("tsx")
-            || (tool_exists("tsc") && tool_exists("node"))
-            || tool_exists("npx"));
+    // The CLI's runner detection is Unix-only, so Windows skips whatever the gate says.
+    if cfg!(windows) {
+        eprintln!("skipping on Windows: `bynk test` runner detection is Unix-only");
+        return false;
+    }
+    let have =
+        tool_exists("tsx") || (tool_exists("tsc") && tool_exists("node")) || tool_exists("npx");
     if !have {
         if require::is_required(REQUIRE_ENV) {
             panic!("no TypeScript runner on PATH, but {REQUIRE_ENV} is set");
