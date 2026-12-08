@@ -729,13 +729,18 @@ fn with_gradual_deployment<'a>(
 /// it, before anything is pushed (`--dry-run` included): it would replace the split with 100% of
 /// the new build, which is the sudden rollout a split exists to avoid, and end the split in the
 /// account without the user choosing to. The refusal is run-level, as every plan refusal is, so a
-/// whole-project deploy changes nothing; `--context` for another Worker is not refused.
+/// whole-project deploy changes nothing; `--context` for another Worker is not refused. A
+/// `--dry-run` (`--plan`) is only a view and is not refused: it shows the open splits (§4.3), which
+/// the extension reads from it (§8.3), and a run that would push still stops here.
 fn with_open_splits_refused<'a>(
     mut plan: Plan<'a>,
     opts: &DeployOptions,
     order: &[String],
     lock: &DeployLock,
 ) -> Plan<'a> {
+    if opts.dry_run {
+        return plan;
+    }
     for worker in order {
         if lock.splits(&opts.environment).contains_key(worker) {
             let name = crate::deploy::config::deployed_worker_name(&opts.environment, worker);
@@ -1259,8 +1264,9 @@ mod tests {
     }
 
     /// #5133 (§8.4, D5): a plain deploy of a Worker with an open split is refused as
-    /// `bynk.split.open`, naming it, whatever the run is otherwise (`--dry-run` included); a plain
-    /// deploy of the others, or of a run that does not include it, is not.
+    /// `bynk.split.open`, naming it; a `--dry-run` view of it is not (it shows the split, which the
+    /// extension reads), and neither is a plain deploy of the others or of a run that does not
+    /// include it.
     #[test]
     fn a_plain_deploy_of_a_split_worker_is_refused_open_and_the_others_are_not() {
         let mut lock: DeployLock = toml::from_str("version = 1\n").unwrap();
@@ -1297,7 +1303,7 @@ mod tests {
             dry_run: true,
             ..plain.clone()
         };
-        assert!(super::gradual_deployment_refused(&run(&both, &dry), &dry).is_err());
+        assert!(super::gradual_deployment_refused(&run(&both, &dry), &dry).is_ok());
         // A run that is `--context` for another Worker (its order holds only that Worker) is not.
         let web = ["shop-web".to_string()];
         let plan = run(&web, &plain);
