@@ -154,6 +154,10 @@ pub struct PeekEnv {
     pub participants: BTreeMap<String, BTreeMap<String, PeekCap>>,
     /// #5157: each participant's agents, by participant name, for `seed <participant>.<Agent>(key)`.
     pub agents: BTreeMap<String, BTreeMap<String, Arc<AgentDecl>>>,
+    /// #5157: each participant's types, which an agent's key type is resolved in.
+    pub types: BTreeMap<String, HashMap<String, Arc<TypeDecl>>>,
+    /// #5157: each participant's agents' recorded schema history, for a typed seed.
+    pub locks: BTreeMap<String, Arc<HashMap<String, bynk_project::schema_registry::AgentEntry>>>,
 }
 
 /// One capability of a participant: its signatures, and for a `D1` instance

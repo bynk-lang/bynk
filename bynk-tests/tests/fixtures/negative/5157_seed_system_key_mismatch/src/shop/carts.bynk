@@ -4,27 +4,27 @@
 context shop.carts
 
 agent Cart {
-  key id: String
+	key id: String
 
-  store owner: Cell[String] = "nobody"
+	store owner: Cell[String] = "nobody"
 
-  on call owner() -> Effect[String] {
-    owner
-  }
+	on call owner() -> Effect[String] {
+		owner
+	}
 
-  on call rename(next: String) -> Effect[()] {
-    owner := next
-  }
+	on call rename(next: String) -> Effect[()] {
+		owner := next
+	}
 }
 
 service owner {
-  on call(id: String) -> Effect[String] by Caller {
-    Cart(id).owner()
-  }
+	on call(id: String) -> Effect[String] by Caller {
+		Cart(id).owner()
+	}
 }
 
 service rename {
-  on call(id: String, next: String) -> Effect[()] by Caller {
-    Cart(id).rename(next)
-  }
+	on call(id: String, next: String) -> Effect[()] by Caller {
+		Cart(id).rename(next)
+	}
 }

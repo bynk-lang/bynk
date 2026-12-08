@@ -1,0 +1,7 @@
+// #5157: the key is typed against the type the participant declares for it.
+suite shop.orders as system {
+	case "a key of the wrong type" {
+		seed shop.carts.Account(1) raw "{}"
+		expect true
+	}
+}

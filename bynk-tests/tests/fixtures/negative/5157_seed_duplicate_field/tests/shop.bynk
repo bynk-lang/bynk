@@ -1,0 +1,12 @@
+// #5157: a field is written once, as in a record literal.
+suite shop
+
+case "a field written twice" {
+	seed Cart("a") at 1 {
+		owner: "ann",
+		owner: "bob",
+		total: 1,
+		qty: Map.empty(),
+	}
+	expect true
+}

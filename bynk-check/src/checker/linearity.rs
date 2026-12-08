@@ -196,8 +196,8 @@ impl Lin<'_> {
             Statement::Advance(a) => self.walk_expr(&a.amount, state),
             Statement::Seed(s) => {
                 self.walk_expr(&s.instance, state);
-                match &s.body {
-                    bynk_syntax::ast::SeedBody::Raw { json, .. } => self.walk_expr(json, state),
+                for e in s.body.exprs() {
+                    self.walk_expr(e, state);
                 }
             }
             Statement::Par(p) => {

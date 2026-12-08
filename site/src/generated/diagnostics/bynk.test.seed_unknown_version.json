@@ -1,0 +1,12 @@
+{
+  "blurb": "A typed `seed` names the version of the record it writes, and the lock holds one snapshot of the agent for each version from its floor to its current one. A version below the floor has been dropped (no stored instance can be there), and one above the current has not been built.",
+  "category": "Tests",
+  "categoryAnchor": "tests",
+  "code": "bynk.test.seed_unknown_version",
+  "constructs": [
+    "seed_stmt"
+  ],
+  "example": "seed Cart(\"a\") at 9 { …    // ✗ the lock holds no version 9\n\nseed Cart(\"a\") at 1 { …    // ✓ a recorded version",
+  "severity": "error",
+  "summary": "A typed `seed` names a version the lock holds no snapshot of."
+}

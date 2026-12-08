@@ -1,0 +1,12 @@
+{
+  "blurb": null,
+  "category": "Tests",
+  "categoryAnchor": "tests",
+  "code": "bynk.test.seed_needs_lock",
+  "constructs": [
+    "seed_stmt"
+  ],
+  "example": null,
+  "severity": "error",
+  "summary": "A typed `seed` has no schema-lock history of its agent to be checked against."
+}

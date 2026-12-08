@@ -1642,11 +1642,13 @@ move of the test case's harness clock. `advance` opens a statement only before
 
 {{#grammar seed_stmt}}
 
-The contextual word `seed`, an expression naming an agent instance, the contextual word
-`raw`, and an expression for the record — a write of one agent instance's stored record
-for the test case. `seed` opens a statement only before an identifier, which no
-expression continues with, so a binding or a function named `seed` or `raw` is unaffected.
-Well-formedness — only in a `case` body, on `Agent(key)`, with a `String` record: §5.
+The contextual word `seed`, an expression naming an agent instance, and either the
+contextual word `raw` and an expression for the record, or the contextual word `at`, a
+version expression and a braced list of `field: value` initialisers — a write of one agent
+instance's stored record for the test case. `seed` opens a statement only before an
+identifier, which no expression continues with, so a binding or a function named `seed`,
+`raw` or `at` is unaffected. Well-formedness — only in a `case` body, on `Agent(key)`, with a
+`String` record, or a version the schema lock records and fields of that version: §5.
 
 ### §4.8.7b par_stmt (#2640)
 

@@ -1,0 +1,1 @@
+bynk.test.seed_kind_mismatch `qty` is a `Map` field

@@ -2039,6 +2039,27 @@
   "bynk.test.seed_not_a_row_write": [
     "/reference/testing/#seed-a-database"
   ],
+  "bynk.test.seed_kind_mismatch": [
+    "/reference/testing/#seeding-agent-state"
+  ],
+  "bynk.test.seed_missing_field": [
+    "/reference/testing/#seeding-agent-state"
+  ],
+  "bynk.test.seed_needs_lock": [
+    "/reference/testing/#seeding-agent-state"
+  ],
+  "bynk.test.seed_unknown_field": [
+    "/reference/testing/#seeding-agent-state"
+  ],
+  "bynk.test.seed_unknown_version": [
+    "/reference/testing/#seeding-agent-state"
+  ],
+  "bynk.test.seed_unsupported_kind": [
+    "/reference/testing/#seeding-agent-state"
+  ],
+  "bynk.test.seed_unsupported_type": [
+    "/reference/testing/#seeding-agent-state"
+  ],
   "bynk.test.seed_not_an_instance": [
     "/reference/testing/#seeding-agent-state"
   ],

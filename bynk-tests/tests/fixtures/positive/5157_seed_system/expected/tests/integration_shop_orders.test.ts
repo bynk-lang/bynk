@@ -25,6 +25,7 @@ function __buildHarness() {
   env___ns_shop_carts.__bynkClock = __bynkClock;
   env___ns_shop_carts.BYNK_CALL_FROM_INTEGRATION = "bynk-local-call-key";
   env___ns_shop_carts.BYNK_CALL_FROM_SHOP__ORDERS = "bynk-local-call-key";
+  env___ns_shop_carts.ACCOUNT = __makeIntegrationDoNamespace(__ns_shop_carts.Account, env___ns_shop_carts);
   env___ns_shop_carts.CART = __makeIntegrationDoNamespace(__ns_shop_carts.Cart, env___ns_shop_carts);
   env___ns_shop_carts.VAULT = __makeIntegrationDoNamespace(__ns_shop_carts.Vault, env___ns_shop_carts);
   const rootEnv: any = {};
@@ -46,7 +47,7 @@ async function test_a_seeded_record_is_what_the_participant_s_service_reads() {
     const deps: any = __makeHarness();
     await __bynkSeedAgentIn(deps.env___ns_shop_carts.CART, "c1", "{\"owner\":\"ann\"}", undefined);
     const o = await __callService(deps.env.SHOP_ORDERS, "whose", "c1" as __JsonValue, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j), "integration", "9056f622e1c5f312", deps.env, "shop.orders");
-    if (!(o === "ann")) { throw __bynkExpectFailure("tests/orders.bynk:5:12", 202, 212, "expect o == \"ann\"\n  expected: o == \"ann\"\n  actual:   " + __bynkShow((o)) + " == " + __bynkShow(("ann"))); }
+    if (!(o === "ann")) { throw __bynkExpectFailure("tests/orders.bynk:5:10", 195, 205, "expect o == \"ann\"\n  expected: o == \"ann\"\n  actual:   " + __bynkShow((o)) + " == " + __bynkShow(("ann"))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -64,7 +65,7 @@ async function test_a_seeded_record_is_written_over_by_the_app_afterwards() {
     await __bynkSeedAgentIn(deps.env___ns_shop_carts.CART, "c2", "{\"__v\":1,\"owner\":\"bob\"}", undefined);
     const __r0 = await __callService(deps.env.SHOP_CARTS, "rename", { id: "c2" as __JsonValue, next: "cy" as __JsonValue }, (__j: __JsonValue) => Ok(undefined) as Result<void, __BoundaryError>, "integration", "ab0070d45da6223e", deps.env, "shop.carts");
     const o = await __callService(deps.env.SHOP_ORDERS, "whose", "c2" as __JsonValue, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j), "integration", "9056f622e1c5f312", deps.env, "shop.orders");
-    if (!(o === "cy")) { throw __bynkExpectFailure("tests/orders.bynk:12:12", 441, 450, "expect o == \"cy\"\n  expected: o == \"cy\"\n  actual:   " + __bynkShow((o)) + " == " + __bynkShow(("cy"))); }
+    if (!(o === "cy")) { throw __bynkExpectFailure("tests/orders.bynk:12:10", 424, 433, "expect o == \"cy\"\n  expected: o == \"cy\"\n  actual:   " + __bynkShow((o)) + " == " + __bynkShow(("cy"))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -80,7 +81,7 @@ async function test_a_seed_lasts_for_its_case__the_next_case_starts_empty() {
     __bynkClockNow = 0;
     const deps = __makeHarness();
     const o = await __callService(deps.env.SHOP_ORDERS, "whose", "c1" as __JsonValue, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j), "integration", "9056f622e1c5f312", deps.env, "shop.orders");
-    if (!(o === "nobody")) { throw __bynkExpectFailure("tests/orders.bynk:17:12", 569, 582, "expect o == \"nobody\"\n  expected: o == \"nobody\"\n  actual:   " + __bynkShow((o)) + " == " + __bynkShow(("nobody"))); }
+    if (!(o === "nobody")) { throw __bynkExpectFailure("tests/orders.bynk:17:10", 546, 559, "expect o == \"nobody\"\n  expected: o == \"nobody\"\n  actual:   " + __bynkShow((o)) + " == " + __bynkShow(("nobody"))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -97,7 +98,24 @@ async function test_a_seed_reaches_a_jurisdiction_pinned_agent_in_its_restricted
     const deps: any = __makeHarness();
     await __bynkSeedAgentIn(deps.env___ns_shop_carts.VAULT, "v1", "{\"owner\":\"eve\"}", "eu");
     const o = await __callService(deps.env.SHOP_ORDERS, "whoseVault", "v1" as __JsonValue, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j), "integration", "0d729ba74c4ab4ac", deps.env, "shop.orders");
-    if (!(o === "eve")) { throw __bynkExpectFailure("tests/orders.bynk:23:12", 781, 791, "expect o == \"eve\"\n  expected: o == \"eve\"\n  actual:   " + __bynkShow((o)) + " == " + __bynkShow(("eve"))); }
+    if (!(o === "eve")) { throw __bynkExpectFailure("tests/orders.bynk:23:10", 750, 760, "expect o == \"eve\"\n  expected: o == \"eve\"\n  actual:   " + __bynkShow((o)) + " == " + __bynkShow(("eve"))); }
+    return { pass: true };
+  } catch (e) {
+    if (e instanceof ExpectationError) {
+      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+    }
+    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
+  }
+}
+
+async function test_a_seed_names_a_participant_s_agent_keyed_by_a_type_the_participant_declares() {
+  try {
+    __bynkHarness = undefined;
+    __bynkClockNow = 0;
+    const deps: any = __makeHarness();
+    await __bynkSeedAgentIn(deps.env___ns_shop_carts.ACCOUNT, ("a1" as any), "{\"holder\":\"hal\"}", undefined);
+    const o = await __callService(deps.env.SHOP_ORDERS, "whoHolds", "a1" as __JsonValue, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j), "integration", "c7c986342b0d6776", deps.env, "shop.orders");
+    if (!(o === "hal")) { throw __bynkExpectFailure("tests/orders.bynk:29:10", 957, 967, "expect o == \"hal\"\n  expected: o == \"hal\"\n  actual:   " + __bynkShow((o)) + " == " + __bynkShow(("hal"))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -109,7 +127,7 @@ async function test_a_seed_reaches_a_jurisdiction_pinned_agent_in_its_restricted
 
 <<bynk-shared: testing/case_timing>>
 
-export const __bynkCases: readonly string[] = ["a seeded record is what the participant's service reads", "a seeded record is written over by the app afterwards", "a seed lasts for its case: the next case starts empty", "a seed reaches a jurisdiction-pinned agent in its restricted namespace"];
+export const __bynkCases: readonly string[] = ["a seeded record is what the participant's service reads", "a seeded record is written over by the app afterwards", "a seed lasts for its case: the next case starts empty", "a seed reaches a jurisdiction-pinned agent in its restricted namespace", "a seed names a participant's agent keyed by a type the participant declares"];
 
 export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
@@ -135,6 +153,12 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   if (want("a seed reaches a jurisdiction-pinned agent in its restricted namespace")) {
     const started = __bynkCaseNow();
     const r = { name: "a seed reaches a jurisdiction-pinned agent in its restricted namespace", ...(await test_a_seed_reaches_a_jurisdiction_pinned_agent_in_its_restricted_namespace()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("a seed names a participant's agent keyed by a type the participant declares")) {
+    const started = __bynkCaseNow();
+    const r = { name: "a seed names a participant's agent keyed by a type the participant declares", ...(await test_a_seed_names_a_participant_s_agent_keyed_by_a_type_the_participant_declares()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
