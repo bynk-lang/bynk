@@ -5,8 +5,8 @@ import { Ok, Err, type Result } from "../../__bynk_runtime/result.js";
 import type { ValidationError } from "../../__bynk_runtime/errors.js";
 import type { __DurableObjectState } from "../../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../../__bynk_runtime/entries.js";
-import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, __checkStoredSchemaVersion, type __JsonValue, type __BoundaryError } from "../../__bynk_runtime/boundary.js";
-import { type __DurableObjectNamespace, __StateRegistry, __makeAgent, type __AgentWire, __decodeAgentArgs, __encodeAgentResult, __wakeForMigration } from "../../__bynk_runtime/agent.js";
+import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../../__bynk_runtime/boundary.js";
+import { type __DurableObjectNamespace, __StateRegistry, __makeAgent, type __AgentWire, __decodeAgentArgs, __encodeAgentResult } from "../../__bynk_runtime/agent.js";
 
 import * as bynk__binding from "../../bynk-cloudflare.js";
 import * as bynk from "../../bynk.js";
@@ -109,7 +109,6 @@ export class Gate {
     const stored = await this.state.storage.get<GateState>("state");
     if (stored === undefined) return __zeroOfGateState();
     __checkStoredLayout("Gate", stored);
-    __checkStoredSchemaVersion("Gate", stored, 1, 1);
     const __wholesale = await __readStored(this, this.state.storage, stored);
     const __zero = __zeroOfGateState();
     __reportUnknownStoredKeys("Gate", __wholesale, __zero);
@@ -119,7 +118,7 @@ export class Gate {
   }
 
   private async commitState(s: GateState): globalThis.Promise<void> {
-    await __commitStored(this, this.state.storage, { ...__encodeGateState(s), __v: 1 }, __entryFieldsOfGate, s);
+    await __commitStored(this, this.state.storage, __encodeGateState(s), __entryFieldsOfGate, s);
   }
 
   async open(deps: { Secrets: bynk.Secrets }): globalThis.Promise<boolean> {
@@ -130,7 +129,6 @@ export class Gate {
 
   async fetch(request: globalThis.Request): globalThis.Promise<globalThis.Response> {
     const url = new globalThis.URL(request.url);
-    if (url.pathname === "/_bynk/migrate") return await __wakeForMigration(await this.state.storage.get("state"), 1, () => this.loadState(), (s) => this.commitState(s));
     if (url.pathname.startsWith("/_bynk/agent/")) {
       const methodName = url.pathname.slice("/_bynk/agent/".length);
       const { args, deps } = (await request.json()) as { args: unknown[]; deps: unknown };

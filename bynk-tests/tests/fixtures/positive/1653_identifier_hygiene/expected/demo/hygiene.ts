@@ -9,7 +9,7 @@ import type { __DurableObjectState } from "../__bynk_runtime/storage.js";
 import { __StoreMap, __StoreSet, __fillMap, __fillSet, __wireEntries, __wireMap, __wireSet } from "../__bynk_runtime/store.js";
 import { __readStored, __commitStored, __bynkThen, __readsLazily } from "../__bynk_runtime/entries.js";
 import { __attachLazy } from "../__bynk_runtime/lazy.js";
-import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, __checkStoredSchemaVersion, type __JsonValue, type __BoundaryError, __bynkJsonParseMessage } from "../__bynk_runtime/boundary.js";
+import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError, __bynkJsonParseMessage } from "../__bynk_runtime/boundary.js";
 import { type __DurableObjectNamespace, __StateRegistry, __makeAgent } from "../__bynk_runtime/agent.js";
 
 /**
@@ -499,7 +499,6 @@ export class Bag {
     const stored = await this.state.storage.get<BagState>("state");
     if (stored === undefined) return __zeroOfBagState();
     __checkStoredLayout("Bag", stored);
-    __checkStoredSchemaVersion("Bag", stored, 1, 1);
     const __wholesale = await __readStored(this, this.state.storage, stored, []);
     const __zero = __zeroOfBagState();
     __reportUnknownStoredKeys("Bag", __wholesale, __zero);
@@ -514,7 +513,7 @@ export class Bag {
   }
 
   private async commitState(s: BagState): globalThis.Promise<void> {
-    await __commitStored(this, this.state.storage, { ...__encodeBagState(s), __v: 1 }, __entryFieldsOfBag, s);
+    await __commitStored(this, this.state.storage, __encodeBagState(s), __entryFieldsOfBag, s);
   }
 
   async put(k: string, v: number, deps: {}): globalThis.Promise<void> {

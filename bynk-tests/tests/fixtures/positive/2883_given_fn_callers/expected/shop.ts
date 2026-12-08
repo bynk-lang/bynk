@@ -6,7 +6,7 @@ import type { ValidationError } from "./__bynk_runtime/errors.js";
 import type { __DurableObjectState } from "./__bynk_runtime/storage.js";
 import { __StoreMap, __fillHeld, __wireEntries, __wireHeld, __wireHeldOrder } from "./__bynk_runtime/store.js";
 import { __readStored, __commitStored } from "./__bynk_runtime/entries.js";
-import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, __checkStoredSchemaVersion, type __JsonValue, type __BoundaryError } from "./__bynk_runtime/boundary.js";
+import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "./__bynk_runtime/boundary.js";
 import { type __DurableObjectNamespace, __StateRegistry, __makeAgent } from "./__bynk_runtime/agent.js";
 import type { Connection } from "./__bynk_runtime/connection.js";
 
@@ -143,7 +143,6 @@ export class Room {
     const stored = await this.state.storage.get<RoomState>("state");
     if (stored === undefined) return __zeroOfRoomState();
     __checkStoredLayout("Room", stored);
-    __checkStoredSchemaVersion("Room", stored, 1, 1);
     const __wholesale = await __readStored(this, this.state.storage, stored);
     const __zero = __zeroOfRoomState();
     __reportUnknownStoredKeys("Room", __wholesale, __zero);
@@ -154,7 +153,7 @@ export class Room {
   }
 
   private async commitState(s: RoomState): globalThis.Promise<void> {
-    await __commitStored(this, this.state.storage, { ...__encodeRoomState(s), __v: 1 }, __entryFieldsOfRoom, s);
+    await __commitStored(this, this.state.storage, __encodeRoomState(s), __entryFieldsOfRoom, s);
   }
 
   async join(u: UserId, conn: Connection<Frame>, deps: {}): globalThis.Promise<void> {
