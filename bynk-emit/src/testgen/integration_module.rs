@@ -444,19 +444,7 @@ pub(super) fn emit_integration_module(
     }
     // #5157: a case that seeds a participant's agent reaches its Durable Object namespace through
     // that participant's `env`, so the harness hands it back.
-    if cases
-        .iter()
-        .any(|c| super::test_module::case_seeds_agent(&c.case.body))
-    {
-        for p in harness_participants {
-            let has_agent = bindings_of(p)
-                .iter()
-                .any(|b| matches!(b.source, BindingSource::Agent { .. }));
-            if has_agent && !exposed.contains(p) {
-                exposed.push(p.clone());
-            }
-        }
-    }
+    expose_seeded_agents(cases, harness_participants, &bindings_of, &mut exposed);
     if peeks {
         for p in harness_participants {
             let has_d1 = bindings_of(p)
@@ -976,4 +964,28 @@ pub(super) fn emit_integration_module(
             detach_reports: harness_participants.iter().any(sends),
         },
     ))
+}
+
+/// #5157: a case that seeds a participant's agent reaches its Durable Object namespace through that
+/// participant's `env`, so the harness hands the `env` back for each participant that has an agent.
+fn expose_seeded_agents<'a>(
+    cases: &[SystemCaseInput],
+    harness_participants: &[String],
+    bindings_of: &dyn Fn(&String) -> &'a Vec<WorkerBinding>,
+    exposed: &mut Vec<String>,
+) {
+    if !cases
+        .iter()
+        .any(|c| super::test_module::case_seeds_agent(&c.case.body))
+    {
+        return;
+    }
+    for p in harness_participants {
+        let has_agent = bindings_of(p)
+            .iter()
+            .any(|b| matches!(b.source, BindingSource::Agent { .. }));
+        if has_agent && !exposed.contains(p) {
+            exposed.push(p.clone());
+        }
+    }
 }
