@@ -436,28 +436,56 @@ export function __bynkIsFailure(e: any): e is Error {
   // one to show.
   return e instanceof ExpectationError || (!!e && e.name === "BynkContractError") || (!!e && e.invariantViolation !== undefined);
 }
-export async function __bynkShrink(gens: any[], where: ((v: any[]) => boolean) | null, body: (v: any[]) => Promise<void>, vals: any[]): Promise<any[]> {
+// A trial tuple fails the property: it passes the `where` filter and its body throws a failure.
+async function __bynkFails(where: ((v: any[]) => boolean) | null, body: (v: any[]) => Promise<void>, trial: any[]): Promise<boolean> {
+  if (where && !where(trial)) return false;
+  try { await body(trial); return false; } catch (e) { return __bynkIsFailure(e); }
+}
+// #5226: shrinks `vals` toward a local minimum within `budget` body runs, and says whether the
+// budget ran out first. A whole-number binding takes the cheap move first (its floor), then a
+// binary search between the floor and its current value for the smallest value that still fails
+// (log2 of the range in body runs, where stepping one candidate at a time spent a pass per unit);
+// any other binding takes the first candidate that still fails.
+export async function __bynkShrinkWithin(gens: any[], where: ((v: any[]) => boolean) | null, body: (v: any[]) => Promise<void>, vals: any[], budget: number = 400): Promise<{ values: any[], exhausted: boolean }> {
   let current = vals.slice();
   let improved = true;
-  let budget = 400;
+  const tryAt = async (i: number, c: any): Promise<boolean> => {
+    if (budget <= 0) return false;
+    budget--;
+    const trial = current.slice();
+    trial[i] = c;
+    return __bynkFails(where, body, trial);
+  };
   while (improved && budget > 0) {
     improved = false;
-    for (let i = 0; i < gens.length; i++) {
+    for (let i = 0; i < gens.length && budget > 0; i++) {
       const cands = gens[i].shrink(current[i]);
+      const v = current[i];
+      if (typeof v === "bigint" && cands.length > 0 && typeof cands[0] === "bigint" && cands[0] < v) {
+        const floor = cands[0] as bigint;
+        if (await tryAt(i, floor)) { current[i] = floor; improved = true; continue; }
+        // `lo` is known not to fail (or is the floor, which just did not), `hi` fails.
+        let lo = floor, hi: bigint = v;
+        while (hi - lo > 1n && budget > 0) {
+          const mid = lo + (hi - lo) / 2n;
+          if (await tryAt(i, mid)) hi = mid; else lo = mid;
+        }
+        if (hi < v) { current[i] = hi; improved = true; }
+        continue;
+      }
       for (const c of cands) {
-        if (--budget <= 0) break;
-        const trial = current.slice();
-        trial[i] = c;
-        if (where && !where(trial)) continue;
-        let failed = false;
-        try { await body(trial); } catch (e) { failed = __bynkIsFailure(e); }
-        if (failed) { current = trial; improved = true; break; }
+        if (budget <= 0) break;
+        if (await tryAt(i, c)) { current[i] = c; improved = true; break; }
       }
     }
   }
-  return current;
+  return { values: current, exhausted: budget <= 0 && improved };
 }
-export async function __bynkRunProperty(spec: { seed: number, cases: number, gens: any[], where: ((v: any[]) => boolean) | null, body: (v: any[]) => Promise<void>, name: string, location: string, file: string }): Promise<{ pass: boolean, error?: { message: string, location: string, violation?: { kind: string, agent: string, name: string, location: string } }, kind?: string, seed?: string, counterexample?: string }> {
+export async function __bynkShrink(gens: any[], where: ((v: any[]) => boolean) | null, body: (v: any[]) => Promise<void>, vals: any[]): Promise<any[]> {
+  return (await __bynkShrinkWithin(gens, where, body, vals)).values;
+}
+const __bynkGrouped = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+export async function __bynkRunProperty(spec: { seed: number, cases: number, gens: any[], where: ((v: any[]) => boolean) | null, body: (v: any[]) => Promise<void>, name: string, location: string, file: string }): Promise<{ pass: boolean, error?: { message: string, location: string, violation?: { kind: string, agent: string, name: string, location: string } }, kind?: string, seed?: string, counterexample?: string, cases?: number, ran?: number, note?: string }> {
   const rng = __bynkRng(spec.seed);
   const maxAttempts = spec.cases * 25 + 50;
   let ran = 0, attempts = 0;
@@ -473,9 +501,9 @@ export async function __bynkRunProperty(spec: { seed: number, cases: number, gen
       if (!__bynkIsFailure(e)) {
         // A throw that is not an assertion is as seed-dependent as one that is,
         // so it reports the seed too; there is nothing shrunk to show.
-        return { pass: false, error: { message: String(e), location: spec.location }, kind: "property", seed: "0x" + (__bynkSeed >>> 0).toString(16) };
+        return { pass: false, error: { message: String(e), location: spec.location }, kind: "property", seed: "0x" + (__bynkSeed >>> 0).toString(16), cases: spec.cases, ran };
       }
-      const shrunk = await __bynkShrink(spec.gens, spec.where, spec.body, vals);
+      const { values: shrunk, exhausted } = await __bynkShrinkWithin(spec.gens, spec.where, spec.body, vals);
       // Report the run's *root* seed — each property derives its own from it via
       // `__bynkMix`, so `--seed <root>` reproduces the whole run byte-for-byte.
       const seedHex = "0x" + (__bynkSeed >>> 0).toString(16);
@@ -489,9 +517,21 @@ export async function __bynkRunProperty(spec: { seed: number, cases: number, gen
       let violation = __bynkViolationOf(e);
       try { await spec.body(shrunk); } catch (e2) { if (__bynkIsFailure(e2)) { detail = (e2 as any).message; at = (e2 as any).location ?? spec.location; violation = __bynkViolationOf(e2); } }
       const firstLine = String(detail).split("\n")[0];
-      const message = `property failed after ${ran} cases (seed ${seedHex})\n  shrunk counterexample:  ${shown}\n  ${firstLine}\n  reproduce: bynk test ${spec.file} --seed ${seedHex}`;
-      return { pass: false, error: { message, location: at, violation }, kind: "property", seed: seedHex, counterexample: shown };
+      const message = `property failed after ${ran} cases (seed ${seedHex})\n  shrunk counterexample${exhausted ? " (shrinking stopped at its budget)" : ""}:  ${shown}\n  ${firstLine}\n  reproduce: bynk test ${spec.file} --seed ${seedHex}`;
+      return { pass: false, error: { message, location: at, violation }, kind: "property", seed: seedHex, counterexample: shown, cases: spec.cases, ran };
     }
   }
-  return { pass: true };
+  const rejected = attempts - ran;
+  if (ran === 0 && spec.cases > 0) {
+    // #5225: a property that checked nothing has not checked what it claims. It fails, naming the
+    // `where`, as an unsatisfiable `Matches` draw does (ADR 0947 B) rather than passing green.
+    const seedHex = "0x" + (__bynkSeed >>> 0).toString(16);
+    const message = `property "${spec.name}" ran no cases: no draw satisfied the \`where\` in ${__bynkGrouped(attempts)} attempts (seed ${seedHex})\n  widen the \`where\`, or pin a witness in a \`case\`\n  reproduce: bynk test ${spec.file} --seed ${seedHex}`;
+    return { pass: false, error: { message, location: spec.location }, kind: "property", seed: seedHex, cases: spec.cases, ran };
+  }
+  // A short run still passes (a rare filter must not make the property flaky by seed), but says so.
+  if (ran < spec.cases) {
+    return { pass: true, cases: spec.cases, ran, note: `passed after ${ran} of ${spec.cases} cases; the \`where\` rejected ${__bynkGrouped(rejected)} draws` };
+  }
+  return { pass: true, cases: spec.cases, ran };
 }

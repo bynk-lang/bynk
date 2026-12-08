@@ -1,0 +1,20 @@
+suite shop.money {
+  // #5225: no draw satisfies the filter, so the body never runs: a failure, not a pass.
+  property "impossible" {
+    for all a: Quantity where a > 5000 {
+      expect a < 0
+    }
+  }
+  // #5225: a rare filter runs some cases, fewer than asked for: a pass that says so.
+  property "rare" {
+    for all a: Cents, b: Cents where a == b * 2 + 7 {
+      expect a > 0
+    }
+  }
+  // #5226: two bindings both shrink to a local minimum.
+  property "two" {
+    for all q: Quantity, c: Cents {
+      expect q * c <= 10000000
+    }
+  }
+}

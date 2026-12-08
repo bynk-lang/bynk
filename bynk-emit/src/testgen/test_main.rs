@@ -549,7 +549,20 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
         // Every module's results are typed as the entry's `Result`, whose fields
         // these are optional, so a build mixing generative and plain modules
         // type-checks.
-        ["kind", "seed", "counterexample"]
+        ["kind", "seed", "counterexample", "cases", "ran"]
+            .into_iter()
+            .map(|k| TsObjectEntry::prop(k.to_string(), member(ident("r"), k)))
+            .collect()
+    };
+
+    // #5225: a passing property reports how many cases it asked for and how many ran, so a
+    // `where` that rejected most draws is visible; absent (`JSON.stringify` drops them) for a
+    // case that is not a property.
+    let ran_entries = || -> Vec<TsObjectEntry> {
+        if !generative {
+            return Vec::new();
+        }
+        ["cases", "ran"]
             .into_iter()
             .map(|k| TsObjectEntry::prop(k.to_string(), member(ident("r"), k)))
             .collect()
@@ -656,6 +669,7 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
                                     .into_iter()
                                     .chain(retries_entry())
                                     .chain(detach.entries())
+                                    .chain(ran_entries())
                                     .chain(std::iter::once(duration_entry()))
                                     .collect(),
                                 ),
@@ -771,6 +785,14 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
                                         vec!["  \\u2713 ".to_string(), String::new()],
                                         vec![member(ident("r"), "name")],
                                     )),
+                                    // #5225: a property that ran fewer cases than it asked for says so.
+                                    if_(
+                                        member(ident("r"), "note"),
+                                        console_log(TsExpr::template_lit(
+                                            vec!["    ".to_string(), String::new()],
+                                            vec![member(ident("r"), "note")],
+                                        )),
+                                    ),
                                 ],
                                 None,
                             ),
