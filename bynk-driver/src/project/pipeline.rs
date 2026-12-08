@@ -468,35 +468,15 @@ fn stamp_unit_tables(
     lock: Option<&schema_registry::SchemaRegistry>,
 ) -> HashMap<String, UnitTable> {
     let plan = Arc::new(exec_plan);
-    let consulted = lock.is_some();
-    let mut locks = agent_locks_by_unit(lock);
-    unit_tables
+    let mut unit_tables: HashMap<String, UnitTable> = unit_tables
         .into_iter()
         .map(|(k, mut t)| {
             t.exec_plan = Arc::clone(&plan);
-            // `None` when no lock was read, so a typed seed is not checked against an absent history.
-            t.agent_locks = consulted.then(|| Arc::new(locks.remove(&k).unwrap_or_default()));
             (k, t)
         })
-        .collect()
-}
-
-/// #5157: the lock's agent histories, grouped by the unit that declares the class. A lock key is
-/// `<unit>.<Agent>`, and a unit's name has dots of its own, so the class is the last segment.
-fn agent_locks_by_unit(
-    lock: Option<&schema_registry::SchemaRegistry>,
-) -> HashMap<String, HashMap<String, bynk_project::schema_registry::AgentEntry>> {
-    let mut by_unit: HashMap<String, HashMap<String, bynk_project::schema_registry::AgentEntry>> =
-        HashMap::new();
-    for (key, entry) in lock.into_iter().flat_map(|l| l.agents()) {
-        if let Some((unit, class)) = key.rsplit_once('.') {
-            by_unit
-                .entry(unit.to_string())
-                .or_default()
-                .insert(class.to_string(), entry.clone());
-        }
-    }
-    by_unit
+        .collect();
+    bynk_check::schema_registry::stamp_agent_locks(&mut unit_tables, lock);
+    unit_tables
 }
 
 /// #4105: the column mapping of each `Analytics` instance written with `writeValue`, against the

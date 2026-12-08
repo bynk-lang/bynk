@@ -627,6 +627,46 @@ pub fn agent_snapshot(
     fields
 }
 
+/// #5157, #5192: stamp each unit's table with the schema history the lock records of its agent
+/// classes, which a typed `seed` is checked against. `None` for a build that read no lock (so the seed is
+/// not checked against an absent history); `Some` once a lock was consulted, empty for a unit with no
+/// recorded class. A lock key is `<unit>.<Agent>`, and a unit's name has dots of its own, so the class is
+/// the last segment. Shared by the build and the editor's analysis, so both report the same diagnostics.
+pub fn stamp_agent_locks(
+    unit_tables: &mut std::collections::HashMap<String, crate::symbols::UnitTable>,
+    lock: Option<&bynk_project::schema_registry::SchemaRegistry>,
+) {
+    type Histories = std::collections::HashMap<String, bynk_project::schema_registry::AgentEntry>;
+    let mut by_unit: std::collections::HashMap<String, Histories> =
+        std::collections::HashMap::new();
+    for (key, entry) in lock.into_iter().flat_map(|l| l.agents()) {
+        if let Some((unit, class)) = key.rsplit_once('.') {
+            by_unit
+                .entry(unit.to_string())
+                .or_default()
+                .insert(class.to_string(), entry.clone());
+        }
+    }
+    for (name, table) in unit_tables.iter_mut() {
+        table.agent_locks = lock
+            .is_some()
+            .then(|| std::sync::Arc::new(by_unit.remove(name).unwrap_or_default()));
+    }
+}
+
+/// The editor's analysis stamps the lock's agent histories before it checks the suites, as a build does
+/// (#5192): `lock` is the reconciled registry the analysis read, `None` where it read none.
+pub fn with_agent_locks(
+    mut unit_tables: std::collections::HashMap<String, crate::symbols::UnitTable>,
+    lock: Option<&(
+        bynk_project::schema_registry::SchemaRegistry,
+        bynk_project::schema_registry::SchemaRegistry,
+    )>,
+) -> std::collections::HashMap<String, crate::symbols::UnitTable> {
+    stamp_agent_locks(&mut unit_tables, lock.map(|(_, updated)| updated));
+    unit_tables
+}
+
 /// How one agent class's live shape relates to its recorded current shape.
 #[derive(Debug, PartialEq, Eq)]
 enum AgentChange {
