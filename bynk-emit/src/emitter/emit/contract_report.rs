@@ -67,7 +67,11 @@ fn detail(part: &Expr, compound: bool, cx: &LowerCtx) -> String {
     if !compound {
         return String::new();
     }
-    let src = |e: &Expr| cx.unit_snippet(peel(e).span).map(|t| template_text(&t));
+    let src = |e: &Expr| {
+        cx.module
+            .unit_snippet(peel(e).span)
+            .map(|t| template_text(&t))
+    };
     let part = peel(part);
     let ors = disjuncts(part);
     let text = if ors.len() > 1 {

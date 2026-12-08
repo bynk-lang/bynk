@@ -335,11 +335,6 @@ impl<'a> LowerCtx<'a> {
         self.module.fault_location(offset)
     }
 
-    /// #5217: the source text of `span` in the unit being emitted, when there is one.
-    pub(crate) fn unit_snippet(&self, span: bynk_syntax::span::Span) -> Option<String> {
-        self.module.unit_snippet(span)
-    }
-
     /// How this module renders a checked `Ty` as TypeScript (#1927).
     pub(crate) fn ty_render(&self) -> TyRender<'a> {
         self.module.ty_render()
