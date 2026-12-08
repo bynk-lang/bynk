@@ -43,35 +43,35 @@ async function __sysdrive_ws_noauth_live(tc: any, __sub: string) {
 }
 async function __sysdrive_ws_forged_live(tc: any, __sub: string) {
   const __h = __makeHarness();
-  const __token0 = await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://id.example", audience: "desk", jwks: "https://id.example/jwks" }, { sub: "bynk-test", claims: {}, kind: "forged" });
-  return __bynkWsOpen(tc, (__req) => __h.env.DESK.fetch(__req), { service: "live", params: [], protocols: `bynk.oidc, ${__token0}` }, __ns_desk.__deserialise_Frame);
+  const __token = await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://id.example", audience: "desk", jwks: "https://id.example/jwks" }, { sub: "bynk-test", claims: {}, kind: "forged" });
+  return __bynkWsOpen(tc, (__req) => __h.env.DESK.fetch(__req), { service: "live", params: [], protocols: `bynk.oidc, ${__token}` }, __ns_desk.__deserialise_Frame);
 }
 async function __sysdrive_ws_expired_live(tc: any, __sub: string) {
   const __h = __makeHarness();
-  const __token0 = await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://id.example", audience: "desk", jwks: "https://id.example/jwks" }, { sub: "bynk-test", claims: {}, kind: "expired" });
-  return __bynkWsOpen(tc, (__req) => __h.env.DESK.fetch(__req), { service: "live", params: [], protocols: `bynk.oidc, ${__token0}` }, __ns_desk.__deserialise_Frame);
+  const __token = await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://id.example", audience: "desk", jwks: "https://id.example/jwks" }, { sub: "bynk-test", claims: {}, kind: "expired" });
+  return __bynkWsOpen(tc, (__req) => __h.env.DESK.fetch(__req), { service: "live", params: [], protocols: `bynk.oidc, ${__token}` }, __ns_desk.__deserialise_Frame);
 }
 async function __sysdrive_ws_wrongissuer_live(tc: any, __sub: string) {
   const __h = __makeHarness();
-  const __token0 = await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://id.example", audience: "desk", jwks: "https://id.example/jwks" }, { sub: "bynk-test", claims: {}, kind: "wrongissuer" });
-  return __bynkWsOpen(tc, (__req) => __h.env.DESK.fetch(__req), { service: "live", params: [], protocols: `bynk.oidc, ${__token0}` }, __ns_desk.__deserialise_Frame);
+  const __token = await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://id.example", audience: "desk", jwks: "https://id.example/jwks" }, { sub: "bynk-test", claims: {}, kind: "wrongissuer" });
+  return __bynkWsOpen(tc, (__req) => __h.env.DESK.fetch(__req), { service: "live", params: [], protocols: `bynk.oidc, ${__token}` }, __ns_desk.__deserialise_Frame);
 }
 async function __sysdrive_ws_wrongaudience_live(tc: any, __sub: string) {
   const __h = __makeHarness();
-  const __token0 = await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://id.example", audience: "desk", jwks: "https://id.example/jwks" }, { sub: "bynk-test", claims: {}, kind: "wrongaudience" });
-  return __bynkWsOpen(tc, (__req) => __h.env.DESK.fetch(__req), { service: "live", params: [], protocols: `bynk.oidc, ${__token0}` }, __ns_desk.__deserialise_Frame);
+  const __token = await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://id.example", audience: "desk", jwks: "https://id.example/jwks" }, { sub: "bynk-test", claims: {}, kind: "wrongaudience" });
+  return __bynkWsOpen(tc, (__req) => __h.env.DESK.fetch(__req), { service: "live", params: [], protocols: `bynk.oidc, ${__token}` }, __ns_desk.__deserialise_Frame);
 }
 async function __sysdrive_ws_wrongalgorithm_live(tc: any, __sub: string) {
   const __h = __makeHarness();
-  const __token0 = await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://id.example", audience: "desk", jwks: "https://id.example/jwks" }, { sub: "bynk-test", claims: {}, kind: "algnone" });
-  const __token1 = await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://id.example", audience: "desk", jwks: "https://id.example/jwks" }, { sub: "bynk-test", claims: {}, kind: "alghs256" });
-  return __bynkWsOpen(tc, (__req) => __h.env.DESK.fetch(__req), { service: "live", params: [], protocols: `bynk.oidc, ${__token0}`, alternates: [`bynk.oidc, ${__token1}`] }, __ns_desk.__deserialise_Frame);
+  const __token = await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://id.example", audience: "desk", jwks: "https://id.example/jwks" }, { sub: "bynk-test", claims: {}, kind: "algnone" });
+  const __alt = await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://id.example", audience: "desk", jwks: "https://id.example/jwks" }, { sub: "bynk-test", claims: {}, kind: "alghs256" });
+  return __bynkWsOpen(tc, (__req) => __h.env.DESK.fetch(__req), { service: "live", params: [], protocols: `bynk.oidc, ${__token}`, alternates: [`bynk.oidc, ${__alt}`] }, __ns_desk.__deserialise_Frame);
 }
 async function __sysdrive_ws_nosubject_live(tc: any, __sub: string) {
   const __h = __makeHarness();
-  const __token0 = await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://id.example", audience: "desk", jwks: "https://id.example/jwks" }, { sub: "bynk-test", claims: {}, kind: "emptysub" });
-  const __token1 = await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://id.example", audience: "desk", jwks: "https://id.example/jwks" }, { sub: "bynk-test", claims: {}, kind: "nosub" });
-  return __bynkWsOpen(tc, (__req) => __h.env.DESK.fetch(__req), { service: "live", params: [], protocols: `bynk.oidc, ${__token0}`, alternates: [`bynk.oidc, ${__token1}`] }, __ns_desk.__deserialise_Frame);
+  const __token = await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://id.example", audience: "desk", jwks: "https://id.example/jwks" }, { sub: "bynk-test", claims: {}, kind: "emptysub" });
+  const __alt = await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://id.example", audience: "desk", jwks: "https://id.example/jwks" }, { sub: "bynk-test", claims: {}, kind: "nosub" });
+  return __bynkWsOpen(tc, (__req) => __h.env.DESK.fetch(__req), { service: "live", params: [], protocols: `bynk.oidc, ${__token}`, alternates: [`bynk.oidc, ${__alt}`] }, __ns_desk.__deserialise_Frame);
 }
 async function __sysdrive_ws_close_live(tc: any, info: any) {
   return __bynkWsClose(tc, "live", info);
