@@ -870,7 +870,9 @@ pub enum Command {
         #[arg(default_value = ".")]
         path: PathBuf,
         /// Revert this context alone (dotted name or Worker directory).
-        /// Default: every Worker the ledger records for the environment.
+        /// Default: every Worker the ledger records for the environment, or,
+        /// when a gradual deployment is open, only the Workers that have one
+        /// (`--all` reverts the rest too).
         #[arg(long, value_name = "NAME", conflicts_with = "worker")]
         context: Option<String>,
         /// Revert this Worker alone, by its directory name: a
@@ -878,6 +880,11 @@ pub enum Command {
         /// group is one script, so every member goes back together.
         #[arg(long, value_name = "NAME")]
         worker: Option<String>,
+        /// Revert every Worker the ledger records for the environment, even
+        /// when a gradual deployment is open: a split one goes back to its
+        /// stable, the others to their previous deployment.
+        #[arg(long, conflicts_with_all = ["context", "worker", "to"])]
+        all: bool,
         /// The environment to revert.
         #[arg(long, default_value = "default", value_name = "NAME")]
         env: String,
@@ -913,12 +920,15 @@ pub enum Command {
         #[command(subcommand)]
         command: MigrateCommand,
     },
-    /// Maintain `bynk.schema.lock` by hand.
+    /// Maintain the lock files by hand.
     ///
-    /// `accept-order` records a `derives Ord` type's new field or variant order
+    /// `bynk.schema.lock` and `bynk.deploy.lock` are both kept by bynk; these commands are the
+    /// deliberate edits a person makes to them. `accept-order` records a `derives Ord` type's new field or variant order
     /// after a reorder that `bynk.types.ord_order_changed` refused; `accept-analytics`
     /// records an `Analytics` instance's new column mapping after a change that
-    /// `bynk.analytics.mapping_changed` refused.
+    /// `bynk.analytics.mapping_changed` refused; `forget-split` removes a Worker's
+    /// recorded gradual deployment from `bynk.deploy.lock` where `bynk revert`
+    /// found it disagreeing with the account.
     Lock {
         #[command(subcommand)]
         command: LockCommand,
@@ -1200,6 +1210,49 @@ pub enum LockCommand {
         /// Project directory. Defaults to the current directory.
         #[arg(long, value_name = "PATH", default_value = ".")]
         path: PathBuf,
+    },
+    /// Forget a Worker's recorded gradual deployment.
+    ///
+    /// Removes its `splits` entry from `bynk.deploy.lock` (#5210).
+    ///
+    /// `bynk revert` on a split Worker refuses when the ledger and the account disagree
+    /// about the split: the account is split between other versions than the ledger
+    /// records, or the history shows another stable than the ledger names. This is the
+    /// remedy for those two: it removes the Worker's record, so that the next
+    /// `bynk revert` reads the split from the account's history. It reads the Worker's
+    /// deployments from Cloudflare and shows what the ledger says, what the account
+    /// shows, the stable the history gives and what a revert would then do; it never
+    /// writes to Cloudflare. It also clears a record the account has moved past (a split
+    /// promoted or put back outside bynk), which an ordinary `bynk revert` would clear
+    /// only by rolling the code back. It refuses when the ledger agrees with the account
+    /// (a revert or `bynk deploy --promote` handles that), when a move is under way, and
+    /// when the history cannot place the stable (put the stable back with
+    /// `wrangler versions deploy`).
+    ForgetSplit {
+        /// Forget this context's Worker (dotted name). A Worker that holds several
+        /// contexts is named with `--worker`.
+        #[arg(long, value_name = "NAME", conflicts_with = "worker")]
+        context: Option<String>,
+        /// Forget this Worker's split, by its directory name: a `[deploy.workers.<key>]`
+        /// group's key, or a context's dashed name.
+        #[arg(long, value_name = "NAME", required_unless_present = "context")]
+        worker: Option<String>,
+        /// The environment whose record to forget.
+        #[arg(long, default_value = "default", value_name = "NAME")]
+        env: String,
+        /// Project directory. Defaults to the current directory.
+        #[arg(long, value_name = "PATH", default_value = ".")]
+        path: PathBuf,
+        /// Print the plan and stop. Still reads Cloudflare.
+        #[arg(long, visible_alias = "plan")]
+        dry_run: bool,
+        /// Plan output format. `short` is line-oriented; `json` is for CI.
+        #[arg(long, value_enum, default_value = "short")]
+        format: DeployFormatArg,
+        /// Skip the confirmation. Required for non-interactive runs. Never
+        /// overrides a refusal.
+        #[arg(long)]
+        yes: bool,
     },
 }
 

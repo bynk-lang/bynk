@@ -256,6 +256,7 @@ fn run() -> ExitCode {
             path,
             context,
             worker,
+            all,
             env,
             to,
             dry_run,
@@ -275,6 +276,7 @@ fn run() -> ExitCode {
                 yes,
                 accept_schema_ahead,
                 accept_secret_changes,
+                all,
             },
         ),
         Command::Lock { command } => run_lock_command(command),
@@ -645,6 +647,25 @@ fn run_lock_command(command: bynk::cli::LockCommand) -> ExitCode {
             all,
             path,
         } => bynk::lock::accept_analytics(&path, if all { None } else { instance.as_deref() }),
+        bynk::cli::LockCommand::ForgetSplit {
+            context,
+            worker,
+            env,
+            path,
+            dry_run,
+            format,
+            yes,
+        } => bynk::deploy::forget_split(
+            &path,
+            &bynk::deploy::ForgetSplitOptions {
+                environment: env,
+                by_worker: worker.is_some(),
+                context: context.or(worker),
+                dry_run,
+                json: matches!(format, bynk::cli::DeployFormatArg::Json),
+                yes,
+            },
+        ),
     }
 }
 

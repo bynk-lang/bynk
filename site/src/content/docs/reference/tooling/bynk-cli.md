@@ -721,10 +721,12 @@ a `request` by `worker` and `member_context`. Each Worker's stderr lines are for
 was never deployed, say) a `tail_ended` event, `{"event":"tail_ended","worker":"shop-orders","code":1}`,
 says so with Wrangler's exit code, and the others keep streaming. `bynk tail` exits once every
 one has ended, with the first non-zero code among them, else `0`; a stop signal stops them all.
-Each `wrangler tail` holds one of Cloudflare's live-log slots, so on Linux it also ends when `bynk tail`
-does, even if `bynk tail` is killed with SIGKILL (the kernel sends the child a SIGTERM). On macOS and
-Windows a SIGKILLed `bynk tail` leaves its `wrangler tail` running until it is stopped by hand; a
-SIGTERM or Ctrl-C stops them on every platform.
+Each `wrangler tail` holds one of Cloudflare's live-log slots, so it also ends when `bynk tail` does,
+even if `bynk tail` is killed outright. On Linux the kernel sends the child a SIGTERM when `bynk tail`
+dies; on Windows each `wrangler tail` and everything it starts is in a job object that ends with `bynk tail`
+(a `TerminateProcess`, Task Manager's End task, `taskkill /F`). On macOS, which has neither, a SIGKILLed
+`bynk tail` leaves its `wrangler tail` running until it is stopped by hand. A SIGTERM or Ctrl-C stops
+them on every platform.
 A run of one Worker writes no `tail_ended`: the process ending is its end. Several Workers need
 `--format json`, since human output would interleave them. `bynk tail` does not reconnect a
 Worker whose tail ended: that is for the client to do, by starting a run again. `--events`
@@ -2212,15 +2214,16 @@ cannot: migrations, agent schema versions, contracts, ids and secrets. See
 for what each check means and how to read a refusal.
 
 ```
-bynk revert [PATH] [--context NAME | --worker NAME] [--env NAME] [--to VERSION] [--dry-run]
+bynk revert [PATH] [--context NAME | --worker NAME | --all] [--env NAME] [--to VERSION] [--dry-run]
             [--format short|json] [--yes]
             [--accept-schema-ahead BINDING]... [--accept-secret-changes]
 ```
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--context NAME` | every recorded Worker | Revert this context alone (dotted name or Worker directory). A member of a [`[deploy.workers.<key>]`](/reference/tooling/manifest/#worker-groups) group is refused, naming the Worker that holds it. |
-| `--worker NAME` | every recorded Worker | Revert this Worker alone, by its directory name: a group's key, or a context's worker-directory form. A group is one script, so every member goes back together, atomically. Not with `--context`. |
+| `--all` | off | Revert every recorded Worker even when a gradual deployment is open. Without it, a revert with a split open touches only the Workers that have one, and says which it skipped. A split Worker goes back to its stable (by `versions deploy` of the stable at 100%), the others to their previous deployment. Not with `--context`, `--worker` or `--to`. |
+| `--context NAME` | every recorded Worker (only the split ones while a gradual deployment is open) | Revert this context alone (dotted name or Worker directory). A member of a [`[deploy.workers.<key>]`](/reference/tooling/manifest/#worker-groups) group is refused, naming the Worker that holds it. |
+| `--worker NAME` | every recorded Worker (only the split ones while a gradual deployment is open) | Revert this Worker alone, by its directory name: a group's key, or a context's worker-directory form. A group is one script, so every member goes back together, atomically. Not with `--context`. |
 | `--env NAME` | `default` | The environment to revert. |
 | `--to VERSION` | what was live before the live release | A Cloudflare Worker version id to go back to; needs `--context` or `--worker`, since a version id belongs to one Worker. A git tag is not accepted: it names source, which means a rebuild. |
 | `--dry-run`, `--plan` | off | Print each check's verdict and stop. Unlike `deploy --dry-run` it reads Cloudflare, so it needs credentials. |
@@ -2233,6 +2236,14 @@ It needs `CLOUDFLARE_API_TOKEN` (with Workers Scripts and D1 read access) and
 `CLOUDFLARE_ACCOUNT_ID`. A version can be reverted only if the `bynk` that
 deployed it recorded its deploy facts; for any earlier version, redeploy its
 tag. A refusal exits non-zero and changes nothing.
+
+**A split the ledger and the account disagree about.** A revert of a split Worker reads the split from
+the account's history and refuses, changing nothing, when the ledger records a different pair of
+versions or names another stable than the history shows. The refusal names
+[`bynk lock forget-split`](#bynk-lock-forget-split), which removes that Worker's record so that the
+revert reads the split from the history. A split whose stable the history cannot place, with no
+ledger record, is refused too and still needs a manual `wrangler versions deploy` (with a record,
+`bynk deploy --promote` finishes it); `--to` does not get past any of these.
 
 **The JSON plan.** With `--format json`, `revert` writes the plan as one JSON document to
 stdout, before it asks to confirm (and instead of the confirmation with `--dry-run`):
@@ -2314,7 +2325,7 @@ the other commands that read the account say the same on stderr.
 
 ## `bynk lock`
 
-Changes to `bynk.schema.lock` that are a person's decision.
+Changes to the lock files that are a person's decision: to `bynk.schema.lock` (`accept-order`, `accept-analytics`) and to `bynk.deploy.lock` (`forget-split`).
 
 ### `bynk lock accept-order`
 
@@ -2356,6 +2367,57 @@ project directory (default `.`). Unlike `accept-order` it checks the project, be
 read from the checked units, and refuses one that does not check. **Exit code:** `0`, or non-zero
 when the instance is not found, the project does not check, or the lock cannot be written. Accepting
 a mapping that is already recorded says so and writes nothing.
+
+### `bynk lock forget-split`
+
+```text
+bynk lock forget-split (--worker NAME | --context NAME) [--env NAME] [--path PATH]
+                       [--dry-run] [--format short|json] [--yes]
+```
+
+Removes one Worker's recorded gradual deployment, its `splits` entry, from `bynk.deploy.lock`. It is
+the remedy for the two refusals `bynk revert` gives on a split Worker when the ledger and the account
+disagree: the account is split between other versions than the ledger records, or the history shows
+another stable than the ledger names. The refusal names the exact command. With the record gone, the
+next `bynk revert` reads the split from the account's history, as it does for a split the ledger lost.
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `--worker NAME` | none | The Worker, by its directory name: a `[deploy.workers.<key>]` group's key, or a context's dashed name. One of `--worker` and `--context` is required; there is no `--all`. |
+| `--context NAME` | none | The Worker holding this context (dotted name). Not with `--worker`. |
+| `--env NAME` | `default` | The environment whose record to forget. |
+| `--path PATH` | `.` | The project directory. |
+| `--dry-run`, `--plan` | off | Print the plan and stop. Still reads Cloudflare. |
+| `--format short\|json` | `short` | `json` writes the plan as one JSON document: `ok` (`true`), `environment`, `worker`, `case`, `ledger` (`stable`, `candidate`, `percentage`), `account` (the newest deployment's versions and shares), `history_stable` and `revert_would` (`deploy` and `over`) when the account is still split, `note` and `dry_run`. A refusal or a failed read is a document too: `ok: false`, `environment`, `worker`, `dry_run` and `refusal`, beside the `bynk: error:` line on stderr. Missing credentials are `revert`'s structured `bynk.cloudflare.credentials_missing` error. |
+| `--yes` | off | Skip the confirmation, which a non-interactive run needs. It never overrides a refusal. |
+
+It reads the Worker's deployments from Cloudflare (`CLOUDFLARE_API_TOKEN` with "Workers Scripts: Read",
+and `CLOUDFLARE_ACCOUNT_ID`) and **never writes to Cloudflare**; the only file it changes is
+`bynk.deploy.lock`. The plan shows the ledger's record, the account's, and what forgetting means:
+
+- `case` `disagreement`: the account is still split, and the ledger names another pair or another
+  stable. The plan gives the stable the history shows and what a following `bynk revert` would do
+  (`revert_would`: the version it would put back at 100%). Forgetting drops the candidate's recorded
+  contracts, expects and build identity, which the ledger held only for a promotion.
+- `case` `promoted_outside_bynk`, `rolled_back_outside_bynk` or `not_split`: the account serves one
+  version while the ledger still records a split, because the split was ended outside bynk (for
+  example `wrangler versions deploy <candidate>@100%`). Forgetting changes no code. An ordinary
+  `bynk revert` would roll the Worker back to its previous deployment just to clear the record,
+  which is why this command is the way to clear it. After a split promoted outside bynk the Worker's
+  own record still describes the stable, and the next `bynk deploy` records the build it pushes.
+
+It refuses, changing nothing, when forgetting is not the remedy:
+
+- the Worker has no `splits` entry in that environment, or an agent move is under way for it (finish
+  the move with `bynk deploy` first, as `bynk revert` says);
+- the ledger agrees with the account about the split: `bynk revert` takes it back to its stable, and
+  `bynk deploy --promote` finishes it, and the record is what a promotion needs;
+- the history cannot place the stable (it was pruned or edited outside bynk): `bynk deploy --promote`
+  finishes a recorded split, and without a record **no bynk command settles it**: check the account and
+  put the stable back with `wrangler versions deploy`.
+
+**Exit code:** `0` after forgetting the record, or after a `--dry-run`; non-zero on a refusal, a
+declined confirmation, or when the ledger or the account cannot be read. Commit the changed lock.
 
 ---
 

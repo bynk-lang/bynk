@@ -294,12 +294,14 @@ pub struct InMemoryProjectAnalysis {
 ///
 /// `files` maps **project-relative** paths to their text: `bynk.toml` (when the
 /// project has one) and every `.bynk` file, at the paths they have on disk
-/// (`src/app/web.bynk`). The project root is the empty path, so every path
+/// (`src/app/web.bynk`), plus `bynk.schema.lock` when the project has one: present, the analysis
+/// reconciles against it and checks a typed `seed` against it, as the language server's does (#5202);
+/// absent, none is consulted, so an older caller's map keeps its shape. The project root is the empty path, so every path
 /// stays relative, in the diagnostics too. `[paths] include`/`exclude` come
 /// from the in-memory `bynk.toml`. With no `include`, the conventional layout
 /// is decided from the files themselves (`src`, `tests`, else the root) rather
 /// than [`ProjectPaths::conventional`](bynk_project::ProjectPaths::conventional)'s disk probe. Non-`.bynk` entries other
-/// than `bynk.toml` are ignored. Pure: no filesystem.
+/// than `bynk.toml` and `bynk.schema.lock` are ignored. Pure: no filesystem.
 pub fn analyse_in_memory_project(
     files: &HashMap<PathBuf, String>,
     target: BuildTarget,
@@ -328,7 +330,7 @@ pub fn analyse_in_memory_project(
         false,
         false,
         true,
-        &SchemaLock::Off,
+        &lock_in(files),
         None,
         (
             &project_root,
@@ -420,6 +422,18 @@ fn in_memory_trees(
     (trees, buckets, ignored_paths)
 }
 
+/// The schema lock an in-memory project carries (#5202): present in the map, it is read and reconciled
+/// against, as the language server reads the file; absent, none is consulted. Shared by both whole-project
+/// entries, so the editor and the web extension report the same lock and typed-seed diagnostics.
+fn lock_in(files: &HashMap<PathBuf, String>) -> SchemaLock {
+    match files.get(Path::new(bynk_project::schema_registry::SCHEMA_LOCK_FILE)) {
+        Some(text) => SchemaLock::On {
+            existing: Some(text.clone()),
+        },
+        None => SchemaLock::Off,
+    }
+}
+
 /// The editor's whole-project analysis — the one `bynk-lsp` runs, with its tables (the binding
 /// index, boundary and type information) — over a project held in memory (#5088): `files` is
 /// laid out as for [`analyse_in_memory_project`], plus `bynk.schema.lock` when the project has one.
@@ -443,12 +457,7 @@ pub fn analyse_in_memory_project_tables(
     // The lock is a plain file, so the map can carry it: present, the analysis reconciles against
     // it as the language server's does (and `contract_diff` knows what is locked); absent, it is
     // not consulted.
-    let schema_lock = match files.get(Path::new(bynk_project::schema_registry::SCHEMA_LOCK_FILE)) {
-        Some(text) => SchemaLock::On {
-            existing: Some(text.clone()),
-        },
-        None => SchemaLock::Off,
-    };
+    let schema_lock = lock_in(&files);
     bynk_check::analysis::analyse_project_in_memory(&roots, &files, buckets, &schema_lock)
 }
 

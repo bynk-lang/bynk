@@ -57,8 +57,11 @@ analysis itself fails.
 
 Two things in `files_json` shape the answer beyond the sources. A `bynk.schema.lock`
 key, when the project has one, is read as the language server reads the file, so
-`locked` and `lockedBy` appear as they do on the desktop; without it nothing is
-locked. And no path dependency is read: a project whose `[dependencies]` name a
+`locked` and `lockedBy` appear as they do on the desktop, and `bynk_analyze_project`
+(and the hover, completion and type queries over the project) reconcile against it and
+check a typed `seed` against it; without it nothing is locked and none of that is
+reported. The key is optional and any other non-`.bynk` entry is ignored, so a host
+that does not send it is unaffected. And no path dependency is read: a project whose `[dependencies]` name a
 local package only sees the units in `files_json`, so a unit that `uses` the
 package does not resolve and its types are missing from the model.
 

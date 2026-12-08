@@ -27,6 +27,7 @@ mod split_plan;
 pub(crate) use split_plan::secrets_missing;
 mod split_promote;
 mod splits;
+pub(crate) use splits::PlanSplit;
 #[cfg(test)]
 pub(crate) mod tests;
 

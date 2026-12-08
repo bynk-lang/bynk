@@ -1,0 +1,28 @@
+// #5201: the same cases at `unit`, `integration` and `system` (the three files).
+suite room as system {
+  case "a client going away is not the server closing the connection at system" {
+    let tc = TestConnection[Frame]()
+    let _ <- live.open(tc, "ann")
+    expect tc.sent() == [Frame { text: "welcome" }]
+    let _ <- live.close(tc)
+    expect tc.closed() == false
+    expect tc.closeCode() == None
+    expect tc.closeReason() == None
+  }
+
+  case "a connection the server closes is closed, with the code and reason it gave at system" {
+    let tc = TestConnection[Frame]()
+    let _ <- live.open(tc, "banned")
+    expect tc.closed() == true
+    expect tc.closeCode() == Some(4001)
+    expect tc.closeReason() == Some("banned")
+  }
+
+  case "a server close is still one after the client goes away at system" {
+    let tc = TestConnection[Frame]()
+    let _ <- live.open(tc, "banned")
+    let _ <- live.close(tc)
+    expect tc.closed() == true
+    expect tc.closeCode() == Some(4001)
+  }
+}

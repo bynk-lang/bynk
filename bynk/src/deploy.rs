@@ -123,7 +123,7 @@ use vectorize::*;
 pub use ledger::{materialise_deploy_state, materialise_mtls_for_dev};
 pub use plan::{DeployFormat, DeployOptions, run};
 pub(crate) use plan::{FREE_PLAN_EVENT_LIMIT, conflicting_env_passthrough};
-pub use revert::{RevertOptions, revert};
+pub use revert::{ForgetSplitOptions, RevertOptions, forget_split, revert};
 // State-migrations S4 (#2259): `bynk migrate sweep` names deployed Workers as
 // `deploy` does, and mints its run's key as an edge key is minted.
 pub(crate) use config::deployed_worker_name;

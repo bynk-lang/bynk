@@ -203,6 +203,8 @@ mod integration {
     mod store_nodes;
     #[path = "store_op_registry.rs"]
     mod store_op_registry;
+    #[path = "struct_ty_round_trip.rs"]
+    mod struct_ty_round_trip;
     #[path = "suggestions.rs"]
     mod suggestions;
     #[path = "suite_diagnostics_attributed.rs"]

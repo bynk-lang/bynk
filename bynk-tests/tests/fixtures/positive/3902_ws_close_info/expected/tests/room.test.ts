@@ -64,7 +64,7 @@ async function test_a_client_that_leaves_with_a_code_is_released_with_that_code(
     const tc = new TestConnection<Frame>();
     const id = RoomId.unsafe("r1");
     const __r0 = await (async () => { const __c = tc; const __a: Parameters<typeof Gateway.open> = [__c, id, { ...deps, identity: (UserId.unsafe("alice") as any) }]; __c.remember([id], __a[__a.length - 1], Gateway.maxFrame, Gateway.encodeOut); return Gateway.open(...__a); })();
-    const __r1 = await (async () => { const __c = tc; const __o = __c.opened(); const __a: Parameters<typeof Gateway.close> = [__c, __o.route[0] as Parameters<typeof Gateway.close>[1], { code: 4002, reason: "bye", clean: false }, __o.deps as Parameters<typeof Gateway.close>[3]]; return Gateway.close(...__a); })();
+    const __r1 = await (async () => { const __c = tc; const __o = __c.opened(); const __a: Parameters<typeof Gateway.close> = [__c, __o.route[0] as Parameters<typeof Gateway.close>[1], { code: 4002, reason: "bye", clean: false }, __o.deps as Parameters<typeof Gateway.close>[3]]; __c.clientClosing(); return Gateway.close(...__a); })();
     const code = await __makeRoom(id).code(deps);
     const clean = await __makeRoom(id).clean(deps);
     if (!(code === 4002)) { throw __bynkExpectFailure("tests/room.bynk:14:12", 666, 678, "expect code == 4002\n  expected: code == 4002\n  actual:   " + __bynkShow((code)) + " == " + __bynkShow((4002))); }
@@ -130,7 +130,7 @@ async function test_a_bare_close_is_a_normal__clean_closure() {
     const tc = new TestConnection<Frame>();
     const id = RoomId.unsafe("r2");
     const __r0 = await (async () => { const __c = tc; const __a: Parameters<typeof Gateway.open> = [__c, id, { ...deps, identity: (UserId.unsafe("alice") as any) }]; __c.remember([id], __a[__a.length - 1], Gateway.maxFrame, Gateway.encodeOut); return Gateway.open(...__a); })();
-    const __r1 = await (async () => { const __c = tc; const __o = __c.opened(); const __a: Parameters<typeof Gateway.close> = [__c, __o.route[0] as Parameters<typeof Gateway.close>[1], { code: 1000, reason: "", clean: true }, __o.deps as Parameters<typeof Gateway.close>[3]]; return Gateway.close(...__a); })();
+    const __r1 = await (async () => { const __c = tc; const __o = __c.opened(); const __a: Parameters<typeof Gateway.close> = [__c, __o.route[0] as Parameters<typeof Gateway.close>[1], { code: 1000, reason: "", clean: true }, __o.deps as Parameters<typeof Gateway.close>[3]]; __c.clientClosing(); return Gateway.close(...__a); })();
     const code = await __makeRoom(id).code(deps);
     const clean = await __makeRoom(id).clean(deps);
     if (!(code === 1000)) { throw __bynkExpectFailure("tests/room.bynk:25:12", 1022, 1034, "expect code == 1000\n  expected: code == 1000\n  actual:   " + __bynkShow((code)) + " == " + __bynkShow((1000))); }

@@ -119,7 +119,7 @@ async function test_two_staff_members_are_each_welcomed_by_their_own_name_at_sys
   }
 }
 
-async function test_a_client_going_away_is_not_the_server_closing_the_connection() {
+async function test_a_client_going_away_is_not_the_server_closing_the_connection_at_system() {
   try {
     __bynkHarness = undefined;
     __bynkClockNow = 0;
@@ -129,7 +129,7 @@ async function test_a_client_going_away_is_not_the_server_closing_the_connection
     const tc = new TestConnection<Frame>();
     const __r0 = await __sysdrive_ws_open_live(tc, ("ann" as any));
     const __r1 = await __sysdrive_ws_close_live(tc, { code: 1000, reason: "", clean: true });
-    if (!(tc.closed === false)) { throw __bynkExpectFailure("tests/system.bynk:26:12", 1167, 1187, "expect tc.closed() == false\n  expected: tc.closed() == false\n  actual:   " + __bynkShow((tc.closed)) + " == " + __bynkShow((false))); }
+    if (!(tc.closed === false)) { throw __bynkExpectFailure("tests/system.bynk:24:12", 1047, 1067, "expect tc.closed() == false\n  expected: tc.closed() == false\n  actual:   " + __bynkShow((tc.closed)) + " == " + __bynkShow((false))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -148,8 +148,8 @@ async function test_a_missing_token_is_refused_with_401() {
     type Frame = __ns_desk.Frame;
     const tc = new TestConnection<Frame>();
     const __r0 = await __sysdrive_ws_noauth_live(tc, "");
-    if (!(__bynkEq(tc.refusedWithOption(), Some(401)))) { throw __bynkExpectFailure("tests/system.bynk:32:12", 1325, 1354, "expect tc.refusedWith() == Some(401)\n  expected: tc.refusedWith() == Some(401)\n  actual:   " + __bynkShow((tc.refusedWithOption())) + " == " + __bynkShow((Some(401)))); }
-    if (!(__bynkEq([...tc.sent], []))) { throw __bynkExpectFailure("tests/system.bynk:33:12", 1366, 1381, "expect tc.sent() == []\n  expected: tc.sent() == []\n  actual:   " + __bynkShow(([...tc.sent])) + " == " + __bynkShow(([]))); }
+    if (!(__bynkEq(tc.refusedWithOption(), Some(401)))) { throw __bynkExpectFailure("tests/system.bynk:30:12", 1205, 1234, "expect tc.refusedWith() == Some(401)\n  expected: tc.refusedWith() == Some(401)\n  actual:   " + __bynkShow((tc.refusedWithOption())) + " == " + __bynkShow((Some(401)))); }
+    if (!(__bynkEq([...tc.sent], []))) { throw __bynkExpectFailure("tests/system.bynk:31:12", 1246, 1261, "expect tc.sent() == []\n  expected: tc.sent() == []\n  actual:   " + __bynkShow(([...tc.sent])) + " == " + __bynkShow(([]))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -168,8 +168,8 @@ async function test_a_token_signed_by_another_key_is_refused_with_401() {
     type Frame = __ns_desk.Frame;
     const tc = new TestConnection<Frame>();
     const __r0 = await __sysdrive_ws_forged_live(tc, "");
-    if (!(__bynkEq(tc.refusedWithOption(), Some(401)))) { throw __bynkExpectFailure("tests/system.bynk:39:12", 1533, 1562, "expect tc.refusedWith() == Some(401)\n  expected: tc.refusedWith() == Some(401)\n  actual:   " + __bynkShow((tc.refusedWithOption())) + " == " + __bynkShow((Some(401)))); }
-    if (!(__bynkEq([...tc.sent], []))) { throw __bynkExpectFailure("tests/system.bynk:40:12", 1574, 1589, "expect tc.sent() == []\n  expected: tc.sent() == []\n  actual:   " + __bynkShow(([...tc.sent])) + " == " + __bynkShow(([]))); }
+    if (!(__bynkEq(tc.refusedWithOption(), Some(401)))) { throw __bynkExpectFailure("tests/system.bynk:37:12", 1413, 1442, "expect tc.refusedWith() == Some(401)\n  expected: tc.refusedWith() == Some(401)\n  actual:   " + __bynkShow((tc.refusedWithOption())) + " == " + __bynkShow((Some(401)))); }
+    if (!(__bynkEq([...tc.sent], []))) { throw __bynkExpectFailure("tests/system.bynk:38:12", 1454, 1469, "expect tc.sent() == []\n  expected: tc.sent() == []\n  actual:   " + __bynkShow(([...tc.sent])) + " == " + __bynkShow(([]))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -188,8 +188,8 @@ async function test_an_expired_token_is_refused_with_401() {
     type Frame = __ns_desk.Frame;
     const tc = new TestConnection<Frame>();
     const __r0 = await __sysdrive_ws_expired_live(tc, "");
-    if (!(__bynkEq(tc.refusedWithOption(), Some(401)))) { throw __bynkExpectFailure("tests/system.bynk:46:12", 1729, 1758, "expect tc.refusedWith() == Some(401)\n  expected: tc.refusedWith() == Some(401)\n  actual:   " + __bynkShow((tc.refusedWithOption())) + " == " + __bynkShow((Some(401)))); }
-    if (!(__bynkEq([...tc.sent], []))) { throw __bynkExpectFailure("tests/system.bynk:47:12", 1770, 1785, "expect tc.sent() == []\n  expected: tc.sent() == []\n  actual:   " + __bynkShow(([...tc.sent])) + " == " + __bynkShow(([]))); }
+    if (!(__bynkEq(tc.refusedWithOption(), Some(401)))) { throw __bynkExpectFailure("tests/system.bynk:44:12", 1609, 1638, "expect tc.refusedWith() == Some(401)\n  expected: tc.refusedWith() == Some(401)\n  actual:   " + __bynkShow((tc.refusedWithOption())) + " == " + __bynkShow((Some(401)))); }
+    if (!(__bynkEq([...tc.sent], []))) { throw __bynkExpectFailure("tests/system.bynk:45:12", 1650, 1665, "expect tc.sent() == []\n  expected: tc.sent() == []\n  actual:   " + __bynkShow(([...tc.sent])) + " == " + __bynkShow(([]))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -208,8 +208,8 @@ async function test_a_token_for_another_issuer_is_refused_with_401() {
     type Frame = __ns_desk.Frame;
     const tc = new TestConnection<Frame>();
     const __r0 = await __sysdrive_ws_wrongissuer_live(tc, "");
-    if (!(__bynkEq(tc.refusedWithOption(), Some(401)))) { throw __bynkExpectFailure("tests/system.bynk:53:12", 1939, 1968, "expect tc.refusedWith() == Some(401)\n  expected: tc.refusedWith() == Some(401)\n  actual:   " + __bynkShow((tc.refusedWithOption())) + " == " + __bynkShow((Some(401)))); }
-    if (!(__bynkEq([...tc.sent], []))) { throw __bynkExpectFailure("tests/system.bynk:54:12", 1980, 1995, "expect tc.sent() == []\n  expected: tc.sent() == []\n  actual:   " + __bynkShow(([...tc.sent])) + " == " + __bynkShow(([]))); }
+    if (!(__bynkEq(tc.refusedWithOption(), Some(401)))) { throw __bynkExpectFailure("tests/system.bynk:51:12", 1819, 1848, "expect tc.refusedWith() == Some(401)\n  expected: tc.refusedWith() == Some(401)\n  actual:   " + __bynkShow((tc.refusedWithOption())) + " == " + __bynkShow((Some(401)))); }
+    if (!(__bynkEq([...tc.sent], []))) { throw __bynkExpectFailure("tests/system.bynk:52:12", 1860, 1875, "expect tc.sent() == []\n  expected: tc.sent() == []\n  actual:   " + __bynkShow(([...tc.sent])) + " == " + __bynkShow(([]))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -228,8 +228,8 @@ async function test_a_token_for_another_audience_is_refused_with_401() {
     type Frame = __ns_desk.Frame;
     const tc = new TestConnection<Frame>();
     const __r0 = await __sysdrive_ws_wrongaudience_live(tc, "");
-    if (!(__bynkEq(tc.refusedWithOption(), Some(401)))) { throw __bynkExpectFailure("tests/system.bynk:60:12", 2153, 2182, "expect tc.refusedWith() == Some(401)\n  expected: tc.refusedWith() == Some(401)\n  actual:   " + __bynkShow((tc.refusedWithOption())) + " == " + __bynkShow((Some(401)))); }
-    if (!(__bynkEq([...tc.sent], []))) { throw __bynkExpectFailure("tests/system.bynk:61:12", 2194, 2209, "expect tc.sent() == []\n  expected: tc.sent() == []\n  actual:   " + __bynkShow(([...tc.sent])) + " == " + __bynkShow(([]))); }
+    if (!(__bynkEq(tc.refusedWithOption(), Some(401)))) { throw __bynkExpectFailure("tests/system.bynk:58:12", 2033, 2062, "expect tc.refusedWith() == Some(401)\n  expected: tc.refusedWith() == Some(401)\n  actual:   " + __bynkShow((tc.refusedWithOption())) + " == " + __bynkShow((Some(401)))); }
+    if (!(__bynkEq([...tc.sent], []))) { throw __bynkExpectFailure("tests/system.bynk:59:12", 2074, 2089, "expect tc.sent() == []\n  expected: tc.sent() == []\n  actual:   " + __bynkShow(([...tc.sent])) + " == " + __bynkShow(([]))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -248,8 +248,8 @@ async function test_a_token_under_a_refused_algorithm_is_refused_with_401() {
     type Frame = __ns_desk.Frame;
     const tc = new TestConnection<Frame>();
     const __r0 = await __sysdrive_ws_wrongalgorithm_live(tc, "");
-    if (!(__bynkEq(tc.refusedWithOption(), Some(401)))) { throw __bynkExpectFailure("tests/system.bynk:67:12", 2373, 2402, "expect tc.refusedWith() == Some(401)\n  expected: tc.refusedWith() == Some(401)\n  actual:   " + __bynkShow((tc.refusedWithOption())) + " == " + __bynkShow((Some(401)))); }
-    if (!(__bynkEq([...tc.sent], []))) { throw __bynkExpectFailure("tests/system.bynk:68:12", 2414, 2429, "expect tc.sent() == []\n  expected: tc.sent() == []\n  actual:   " + __bynkShow(([...tc.sent])) + " == " + __bynkShow(([]))); }
+    if (!(__bynkEq(tc.refusedWithOption(), Some(401)))) { throw __bynkExpectFailure("tests/system.bynk:65:12", 2253, 2282, "expect tc.refusedWith() == Some(401)\n  expected: tc.refusedWith() == Some(401)\n  actual:   " + __bynkShow((tc.refusedWithOption())) + " == " + __bynkShow((Some(401)))); }
+    if (!(__bynkEq([...tc.sent], []))) { throw __bynkExpectFailure("tests/system.bynk:66:12", 2294, 2309, "expect tc.sent() == []\n  expected: tc.sent() == []\n  actual:   " + __bynkShow(([...tc.sent])) + " == " + __bynkShow(([]))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -268,8 +268,8 @@ async function test_a_token_with_no_usable_subject_is_refused_with_401() {
     type Frame = __ns_desk.Frame;
     const tc = new TestConnection<Frame>();
     const __r0 = await __sysdrive_ws_nosubject_live(tc, "");
-    if (!(__bynkEq(tc.refusedWithOption(), Some(401)))) { throw __bynkExpectFailure("tests/system.bynk:74:12", 2585, 2614, "expect tc.refusedWith() == Some(401)\n  expected: tc.refusedWith() == Some(401)\n  actual:   " + __bynkShow((tc.refusedWithOption())) + " == " + __bynkShow((Some(401)))); }
-    if (!(__bynkEq([...tc.sent], []))) { throw __bynkExpectFailure("tests/system.bynk:75:12", 2626, 2641, "expect tc.sent() == []\n  expected: tc.sent() == []\n  actual:   " + __bynkShow(([...tc.sent])) + " == " + __bynkShow(([]))); }
+    if (!(__bynkEq(tc.refusedWithOption(), Some(401)))) { throw __bynkExpectFailure("tests/system.bynk:72:12", 2465, 2494, "expect tc.refusedWith() == Some(401)\n  expected: tc.refusedWith() == Some(401)\n  actual:   " + __bynkShow((tc.refusedWithOption())) + " == " + __bynkShow((Some(401)))); }
+    if (!(__bynkEq([...tc.sent], []))) { throw __bynkExpectFailure("tests/system.bynk:73:12", 2506, 2521, "expect tc.sent() == []\n  expected: tc.sent() == []\n  actual:   " + __bynkShow(([...tc.sent])) + " == " + __bynkShow(([]))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -281,7 +281,7 @@ async function test_a_token_with_no_usable_subject_is_refused_with_401() {
 
 <<bynk-shared: testing/case_timing>>
 
-export const __bynkCases: readonly string[] = ["a staff member is admitted and welcomed by name at system", "two staff members are each welcomed by their own name at system", "a client going away is not the server closing the connection", "a missing token is refused with 401", "a token signed by another key is refused with 401", "an expired token is refused with 401", "a token for another issuer is refused with 401", "a token for another audience is refused with 401", "a token under a refused algorithm is refused with 401", "a token with no usable subject is refused with 401"];
+export const __bynkCases: readonly string[] = ["a staff member is admitted and welcomed by name at system", "two staff members are each welcomed by their own name at system", "a client going away is not the server closing the connection at system", "a missing token is refused with 401", "a token signed by another key is refused with 401", "an expired token is refused with 401", "a token for another issuer is refused with 401", "a token for another audience is refused with 401", "a token under a refused algorithm is refused with 401", "a token with no usable subject is refused with 401"];
 
 export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
@@ -298,9 +298,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
     results.push(r);
     if (onCase) onCase(r);
   }
-  if (want("a client going away is not the server closing the connection")) {
+  if (want("a client going away is not the server closing the connection at system")) {
     const started = __bynkCaseNow();
-    const r = { name: "a client going away is not the server closing the connection", ...(await test_a_client_going_away_is_not_the_server_closing_the_connection()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a client going away is not the server closing the connection at system", ...(await test_a_client_going_away_is_not_the_server_closing_the_connection_at_system()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

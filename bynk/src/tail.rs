@@ -924,7 +924,7 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
     };
     crate::stop::install();
 
-    let mut running: Vec<(String, std::process::Child)> = Vec::new();
+    let mut running: Vec<(String, TailProcess)> = Vec::new();
     let mut pumps = Vec::new();
     for worker in &chosen {
         let deployed = crate::deploy::deployed_worker_name(&opts.environment, worker);
@@ -992,11 +992,56 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
     ExitCode::from(code)
 }
 
+/// One running `wrangler tail`, and what ties its lifetime to `bynk tail`'s. It derefs to the
+/// [`std::process::Child`], whose pipes the pumps read and which a caller may wait on.
+pub struct TailProcess {
+    child: std::process::Child,
+    /// #5207, Windows: the job object that holds the child's whole process tree and ends it when
+    /// `bynk tail` ends, however it ends. `wrangler` there is a `.cmd` shim, so the child is
+    /// `cmd.exe` and the `wrangler tail` is several processes below it. `None` when the child
+    /// could not be put in a job; it is then stopped with `Child::kill` alone, which leaves its
+    /// descendants running.
+    #[cfg(windows)]
+    job: Option<crate::job::Job>,
+}
+
+impl std::ops::Deref for TailProcess {
+    type Target = std::process::Child;
+    fn deref(&self) -> &std::process::Child {
+        &self.child
+    }
+}
+
+impl std::ops::DerefMut for TailProcess {
+    fn deref_mut(&mut self) -> &mut std::process::Child {
+        &mut self.child
+    }
+}
+
 /// Start one `wrangler tail`. #5186: it must not outlive `bynk tail`, because each one holds one
-/// of Cloudflare's live-log slots until it ends; `die_with_parent` makes it end with `bynk tail`.
-pub fn spawn_tail_child(cmd: &mut std::process::Command) -> std::io::Result<std::process::Child> {
+/// of Cloudflare's live-log slots until it ends; `die_with_parent` makes it end with `bynk tail`
+/// (on Windows, #5207, the job object the [`TailProcess`] owns does).
+pub fn spawn_tail_child(cmd: &mut std::process::Command) -> std::io::Result<TailProcess> {
     die_with_parent(cmd);
-    cmd.spawn()
+    let child = cmd.spawn()?;
+    #[cfg(windows)]
+    {
+        // As `bynk dev` does (#1762): assign the child to a kill-on-close job right after it
+        // starts, so the processes it creates from then on, `wrangler`'s own, are in the job too.
+        let job = match crate::job::Job::assign(&child) {
+            Ok(job) => Some(job),
+            Err(e) => {
+                emsg!(
+                    "bynk tail: warning: could not put wrangler in a job object ({e}); \
+                     killing `bynk tail` may leave its `wrangler tail` running."
+                );
+                None
+            }
+        };
+        Ok(TailProcess { child, job })
+    }
+    #[cfg(not(windows))]
+    Ok(TailProcess { child })
 }
 
 /// Make `cmd`'s process end when `bynk tail` does, even when `bynk tail` is killed with SIGKILL and
@@ -1009,9 +1054,9 @@ pub fn spawn_tail_child(cmd: &mut std::process::Command) -> std::io::Result<std:
 /// if `bynk tail` panics, when the children should stop too. Where wrangler is started through
 /// `npx`, `npx` passes the signal on to its own child.
 ///
-/// macOS and Windows have no equivalent that is both small and testable, so a SIGKILLed `bynk tail`
-/// still leaves its `wrangler tail` running there; the SIGTERM and Ctrl-C paths clean up as before
-/// (`stop_all`), and the reference says so.
+/// Windows has no such call, and uses a job object instead (#5207, `TailProcess`). macOS has neither,
+/// so a SIGKILLed `bynk tail` still leaves its `wrangler tail` running there; the SIGTERM and Ctrl-C
+/// paths clean up as before (`stop_all`), and the reference says so.
 #[cfg(target_os = "linux")]
 fn die_with_parent(cmd: &mut std::process::Command) {
     use std::os::unix::process::CommandExt;
@@ -1149,7 +1194,59 @@ impl TailChild for std::process::Child {
     }
 }
 
-fn stop_all(running: &mut [(String, std::process::Child)]) {
+impl TailChild for TailProcess {
+    fn poll(&mut self) -> Result<Option<u8>, String> {
+        self.child.poll()
+    }
+
+    fn stop(&mut self) {
+        self.child.stop();
+        // #5207, Windows: that stopped the shim, and a Ctrl-C has already reached wrangler itself,
+        // which closes its tail session at Cloudflare on the way out, so the tree is given a bounded
+        // time to end by itself before the job ends what is left (as the `TailProcess` drops).
+        // Only a stop waits: when `bynk tail` itself dies, the job ends the tree at once.
+        #[cfg(windows)]
+        if let Some(job) = &self.job {
+            await_tree_end(
+                || job.active(),
+                std::time::Instant::now() + TREE_GRACE,
+                || std::thread::sleep(Duration::from_millis(50)),
+            );
+        }
+    }
+}
+
+/// How long a stopped `wrangler tail`'s process tree may take to end by itself (#5207): time for
+/// wrangler to delete its tail session at Cloudflare, which releases the live-log slot, before the
+/// tree is ended outright.
+#[cfg(windows)]
+const TREE_GRACE: Duration = Duration::from_secs(5);
+
+/// Wait until `active` reports no process left (`Some(0)`) or `deadline` passes, `pause`-ing between
+/// looks, and say whether the tree ended by itself. A count that cannot be read (`None`) is not
+/// waited on: there is nothing to wait for that this could see. #5207: the Windows stop uses it
+/// with the job's process count; it is platform-independent so that its three outcomes are
+/// tested everywhere.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn await_tree_end(
+    mut active: impl FnMut() -> Option<u32>,
+    deadline: std::time::Instant,
+    mut pause: impl FnMut(),
+) -> bool {
+    loop {
+        match active() {
+            Some(0) => return true,
+            None => return false,
+            Some(_) => {}
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        pause();
+    }
+}
+
+fn stop_all(running: &mut [(String, TailProcess)]) {
     for (_, child) in running.iter_mut() {
         child.stop();
     }
@@ -1206,6 +1303,67 @@ mod tests {
 
     fn names(n: &[&str]) -> Vec<String> {
         n.iter().map(|s| s.to_string()).collect()
+    }
+
+    // #5207: the wait for a stopped tail's process tree to end by itself.
+    #[test]
+    fn a_tree_that_empties_before_the_deadline_has_ended_by_itself() {
+        let mut counts = [3u32, 1, 0].into_iter();
+        let mut pauses = 0;
+        let ended = await_tree_end(
+            || counts.next(),
+            std::time::Instant::now() + Duration::from_secs(60),
+            || pauses += 1,
+        );
+        assert!(ended);
+        // It looked three times and paused between the looks, not after the last.
+        assert_eq!(pauses, 2);
+    }
+
+    #[test]
+    fn a_tree_still_running_at_the_deadline_has_not_ended() {
+        let mut looks = 0;
+        let started = std::time::Instant::now();
+        let ended = await_tree_end(
+            || {
+                looks += 1;
+                Some(1)
+            },
+            started + Duration::from_millis(40),
+            || std::thread::sleep(Duration::from_millis(5)),
+        );
+        assert!(!ended);
+        assert!(looks > 1, "it kept looking until the deadline");
+        assert!(started.elapsed() >= Duration::from_millis(40));
+    }
+
+    #[test]
+    fn a_tree_whose_count_cannot_be_read_is_not_waited_on() {
+        let mut looks = 0;
+        let ended = await_tree_end(
+            || {
+                looks += 1;
+                None
+            },
+            std::time::Instant::now() + Duration::from_secs(60),
+            || panic!("it must not pause when there is nothing it could see"),
+        );
+        assert!(!ended);
+        assert_eq!(looks, 1);
+    }
+
+    #[test]
+    fn a_tree_already_gone_ends_at_the_first_look() {
+        let mut looks = 0;
+        assert!(await_tree_end(
+            || {
+                looks += 1;
+                Some(0)
+            },
+            std::time::Instant::now(),
+            || panic!("it must not pause"),
+        ));
+        assert_eq!(looks, 1);
     }
 
     #[test]

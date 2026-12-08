@@ -22,6 +22,11 @@ use crate::cloudflare::{CloudflareError, Rest};
 use crate::migrate::sweep::{Cloudflare as DoApi, SETTLING_MARGIN};
 use bynk_driver::emsg;
 
+pub(super) mod forget_split;
+mod split;
+
+pub use forget_split::{ForgetSplitOptions, forget_split};
+
 /// One entry of a Worker's deployment list, newest first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Deployment {
@@ -77,6 +82,10 @@ pub(crate) trait Account {
     fn has_stored_data(&self, script: &str, class: &str) -> Result<bool, CloudflareError>;
     /// Make `version` the Worker's live deployment.
     fn rollback(&self, script: &str, version: &str) -> Result<(), CloudflareError>;
+    /// #5133: make `version` the Worker's only version, at 100%, by `versions deploy`: how a split
+    /// goes back to its stable (§8.2), which a rollback would not (the stable is not "the
+    /// deployment before").
+    fn deploy_version(&self, script: &str, version: &str) -> Result<(), CloudflareError>;
 }
 
 /// Where the live and target versions sit in a Worker's history.
@@ -865,6 +874,9 @@ pub struct RevertOptions {
     pub accept_schema_ahead: Vec<String>,
     /// Accept secret changes between the target and now.
     pub accept_secret_changes: bool,
+    /// #5133: revert every Worker, even when a gradual deployment is open. Without it, a revert
+    /// with a split open touches only the Workers that have one.
+    pub all: bool,
 }
 
 /// One Worker's planned revert.
@@ -891,6 +903,10 @@ pub(crate) struct RevertPlan {
     /// What to know before confirming: today, that a whole-project revert
     /// steps every Worker back, whatever the last release touched.
     pub(crate) notes: Vec<String>,
+    /// #5133: the splits it would end, read from the account (`state: "would_revert"`); omitted
+    /// when there are none, so a project with no split sees the document it always saw.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) splits: Vec<crate::deploy::plan::PlanSplit>,
 }
 
 impl RevertPlan {
@@ -954,6 +970,25 @@ pub(crate) struct Planned {
     pub(crate) plan: RevertPlan,
     pub(crate) located: BTreeMap<String, Located>,
     pub(crate) targets: BTreeMap<String, Facts>,
+    /// #5133: the Workers whose split the account shows, which go back to their stable.
+    pub(crate) splits: BTreeMap<String, split::SplitFound>,
+    /// #5133: the Workers whose split was already reverted on the account, with only the ledger's
+    /// record left to remove.
+    pub(crate) settled: BTreeSet<String>,
+}
+
+/// What one Worker's account reads found: where it sits in its history, the two versions' facts,
+/// the split on the account if there is one, and whether the ledger records one the account
+/// does not have.
+struct Found {
+    located: Located,
+    live: Option<Facts>,
+    target: Option<Facts>,
+    split: Option<split::SplitFound>,
+    stale: bool,
+    /// The revert of a recorded split already landed (the stable alone, by Bynk's own `versions
+    /// deploy`) and only its record is left: nothing to put back.
+    settled: bool,
 }
 
 /// Build the plan: locate, read facts, gather what the checks need, evaluate.
@@ -970,6 +1005,9 @@ pub(crate) fn plan(
     let mut live_facts = BTreeMap::new();
     let mut target_facts = BTreeMap::new();
     let mut early: BTreeMap<String, Vec<Finding>> = BTreeMap::new();
+    let mut splits: BTreeMap<String, split::SplitFound> = BTreeMap::new();
+    let mut stale: BTreeSet<String> = BTreeSet::new();
+    let mut settled: BTreeSet<String> = BTreeSet::new();
     for worker in workers {
         // #3565: a Worker of a move under way is refused without reading the account.
         if let Some(finding) = move_open_finding(lock, environment, worker) {
@@ -979,11 +1017,49 @@ pub(crate) fn plan(
         let script = deployed_worker_name(environment, &lock.script_of(environment, worker));
         // Anything that cannot be read or placed for one Worker is that
         // Worker's refusal, not the run's error.
-        let outcome = (|| -> Result<(Located, Option<Facts>, Option<Facts>), String> {
+        let outcome = (|| -> Result<Found, String> {
             let deployments = api
                 .deployments(&script)
                 .map_err(|e| format!("could not read the deployments: {e}"))?;
-            let loc = locate(&deployments, opts.to.as_deref())?;
+            // #5133: a split on the account goes back to its stable.
+            let recorded = lock.splits(environment).get(worker);
+            let split = split::locate_split(&deployments, recorded, worker, environment)?;
+            // A secret change after the revert's own `versions deploy` does not hide it: the
+            // newest deployment that is not a secret change is the one to match, while the newest
+            // of all is what `execute` re-reads before writing.
+            if split.is_none()
+                && let (Some(record), Some(newest)) = (recorded, deployments.first())
+                && let Some(code) = deployments.iter().find(|d| !d.is_secret())
+                && code.message.as_deref() == Some(REVERT_MESSAGE)
+                && code.sole_version() == Some(record.stable.as_str())
+            {
+                return Ok(Found {
+                    located: Located {
+                        live_version: record.candidate.clone(),
+                        live_deployment: newest.id.clone(),
+                        live_code_created: code.created_on.clone(),
+                        target_version: record.stable.clone(),
+                        secret_changes: 0,
+                    },
+                    live: None,
+                    target: None,
+                    split: None,
+                    stale: false,
+                    settled: true,
+                });
+            }
+            let loc = match &split {
+                Some(found) => {
+                    if let Some(to) = opts.to.as_deref().filter(|to| *to != found.stable) {
+                        return Err(format!(
+                            "this Worker is split: it goes back to its stable `{}`, not `{to}`; revert the split first, or promote it",
+                            found.stable
+                        ));
+                    }
+                    found.located.clone()
+                }
+                None => locate(&deployments, opts.to.as_deref())?,
+            };
             let read = |version: &str| -> Result<Option<Facts>, String> {
                 Ok(api
                     .version_facts(&script, version)
@@ -992,10 +1068,40 @@ pub(crate) fn plan(
             };
             let live = read(&loc.live_version)?;
             let target = read(&loc.target_version)?;
-            Ok((loc, live, target))
+            let stale = recorded.is_some() && split.is_none();
+            Ok(Found {
+                located: loc,
+                live,
+                target,
+                split,
+                stale,
+                settled: false,
+            })
         })();
         let (loc, live, target) = match outcome {
-            Ok(found) => found,
+            Ok(found) if found.settled => {
+                // #5133: the revert of this split landed and its record did not.
+                early.insert(
+                    worker.clone(),
+                    vec![Finding::ok(
+                        "split",
+                        worker.as_str(),
+                        "the revert of this split already landed (the stable is the only version); only the ledger's record of it is removed",
+                    )],
+                );
+                settled.insert(worker.clone());
+                located.insert(worker.clone(), found.located);
+                continue;
+            }
+            Ok(found) => {
+                if let Some(split) = found.split {
+                    splits.insert(worker.clone(), split);
+                }
+                if found.stale {
+                    stale.insert(worker.clone());
+                }
+                (found.located, found.live, found.target)
+            }
             Err(why) => {
                 early.insert(
                     worker.clone(),
@@ -1038,10 +1144,16 @@ pub(crate) fn plan(
         located.insert(worker.clone(), loc);
     }
 
-    // The ledger as it will stand once every selected Worker is reverted.
+    // The ledger as it will stand once every selected Worker is reverted. A split Worker goes back
+    // to the version its record already describes, so only its split entry goes (#5133).
     let mut after = clone_lock(lock);
     for (worker, target) in &target_facts {
-        apply_target(&mut after, environment, worker, target);
+        if !splits.contains_key(worker) {
+            apply_target(&mut after, environment, worker, target);
+        }
+    }
+    for worker in splits.keys().chain(stale.iter()).chain(settled.iter()) {
+        after.remove_split(environment, worker);
     }
 
     let accepted: BTreeSet<String> = opts.accept_schema_ahead.iter().cloned().collect();
@@ -1099,6 +1211,8 @@ pub(crate) fn plan(
                 });
                 let scratch = with_target_contracts(lock, environment, worker, target);
                 let changed = toml::to_string(&scratch).ok() != toml::to_string(lock).ok();
+                // Ending a split changes the ledger whatever the contracts say.
+                let changed = changed || splits.contains_key(worker) || stale.contains(worker);
                 (checks, changed)
             }
             _ => (early.remove(worker).unwrap_or_default(), false),
@@ -1133,21 +1247,77 @@ pub(crate) fn plan(
     // Workers with no facts have no place in the call graph: list them last.
     ordered.extend(plans.into_values());
     let ok = ordered.iter().all(|w| w.ok);
+    let split_entries = split_entries(lock, environment, &splits);
+    let notes = plan_notes(lock, opts, (workers.len(), &splits, &stale));
     Ok(Planned {
         plan: RevertPlan {
             version: 1,
             environment: environment.to_string(),
-            notes: if workers.len() > 1 && opts.context.is_none() {
-                vec!["Every Worker goes back to its own previous deployment, whatever the last release touched. If the last release changed one context, revert just that one with `--context`.".to_string()]
-            } else {
-                Vec::new()
-            },
+            splits: split_entries,
+            notes,
             workers: ordered,
             ok,
         },
         located,
         targets: target_facts,
+        splits,
+        settled,
     })
+}
+
+/// #5133: the `would_revert` entry of each split Worker, read from the account.
+fn split_entries(
+    lock: &DeployLock,
+    environment: &str,
+    splits: &BTreeMap<String, split::SplitFound>,
+) -> Vec<crate::deploy::plan::PlanSplit> {
+    splits
+        .iter()
+        .map(|(worker, found)| {
+            let members = lock.members_of(environment, worker);
+            let contexts = if members.is_empty() {
+                vec![bynk_project::paths::context_of_worker_dir(worker)]
+            } else {
+                members.to_vec()
+            };
+            crate::deploy::plan::PlanSplit::would_revert(
+                (
+                    deployed_worker_name(environment, &lock.script_of(environment, worker)),
+                    contexts,
+                ),
+                (found.stable.clone(), found.candidate.clone()),
+                (found.percentage, found.ledger_agrees),
+            )
+        })
+        .collect()
+}
+
+/// What to know before confirming: how a whole-project revert steps the Workers back (and which of
+/// them have a split, #5133), and each ledger split the account no longer has.
+fn plan_notes(
+    lock: &DeployLock,
+    opts: &RevertOptions,
+    (selected, splits, stale): (
+        usize,
+        &BTreeMap<String, split::SplitFound>,
+        &BTreeSet<String>,
+    ),
+) -> Vec<String> {
+    let mut notes = Vec::new();
+    if selected > 1 && opts.context.is_none() {
+        notes.push(if splits.is_empty() && lock.splits(&opts.environment).is_empty() {
+            "Every Worker goes back to its own previous deployment, whatever the last release touched. If the last release changed one context, revert just that one with `--context`.".to_string()
+        } else {
+            "Each selected Worker goes back: one with a gradual deployment to its stable, the others to their own previous deployment, whatever the last release touched. To revert just one, use `--context`.".to_string()
+        });
+    }
+    for worker in stale {
+        notes.push(format!(
+            "`{worker}`: the ledger records a split the account no longer has (it was ended outside `bynk`); it is reverted as an ordinary Worker, which rolls its code back to the previous deployment, and the stale record is removed. To clear only the record, leave the code as it is: `{}`",
+            forget_split::command(worker, &opts.environment)
+        ));
+    }
+    notes
 }
 
 /// Why an execution stopped.
@@ -1187,10 +1357,29 @@ pub(crate) fn execute(
         if current.first().map(|d| d.id.as_str()) != Some(loc.live_deployment.as_str()) {
             return Err(Stopped::Moved(w.script.clone()));
         }
-        api.rollback(&w.script, &w.target_version)
-            .map_err(|e| Stopped::Failed(format!("rolling `{}` back failed: {e}", w.script)))?;
+        let is_split = planned.splits.contains_key(&w.worker);
+        let is_settled = planned.settled.contains(&w.worker);
+        if is_settled {
+            // Already on the account: only the record is left.
+        } else if is_split {
+            // #5133: the stable alone, by `versions deploy`, not a rollback (§8.2).
+            api.deploy_version(&w.script, &w.target_version)
+                .map_err(|e| {
+                    Stopped::Failed(format!(
+                        "putting `{}` back to its stable failed: {e}",
+                        w.script
+                    ))
+                })?;
+        } else {
+            api.rollback(&w.script, &w.target_version)
+                .map_err(|e| Stopped::Failed(format!("rolling `{}` back failed: {e}", w.script)))?;
+        }
         done.push(w.worker.clone());
-        apply_target(lock, environment, &w.worker, &targets[&w.worker]);
+        // A split Worker's record already describes the stable: only the split entry goes.
+        if !is_split && !is_settled {
+            apply_target(lock, environment, &w.worker, &targets[&w.worker]);
+        }
+        lock.remove_split(environment, &w.worker);
         write_lock(lock_path, lock)
             .map_err(|e| Stopped::Unrecorded(format!("`{}`: {e}", w.script)))?;
     }
@@ -1335,7 +1524,17 @@ impl Account for LiveAccount<'_> {
             .rollback(script, version)
             .map_err(|e| CloudflareError::Other(e.stderr_only()))
     }
+
+    fn deploy_version(&self, script: &str, version: &str) -> Result<(), CloudflareError> {
+        self.api
+            .versions_deploy(script, &[(version, 100)], REVERT_MESSAGE)
+            .map_err(|e| CloudflareError::Other(e.stderr_only()))
+    }
 }
+
+/// The message on the deployment that puts a split Worker back to its stable, as `wrangler
+/// rollback` is given the same one.
+const REVERT_MESSAGE: &str = "bynk revert";
 
 /// `bynk revert`.
 pub fn revert(root: &Path, opts: &RevertOptions) -> ExitCode {
@@ -1381,6 +1580,36 @@ fn select_worker(
     }
 }
 
+/// #5133: which of `workers` a revert with no `--context` and no `--all` touches. With a split open
+/// in the environment: only the Workers that have one, the rest skipped. Otherwise all of them.
+fn split_selection(
+    lock: &DeployLock,
+    environment: &str,
+    workers: Vec<String>,
+) -> (Vec<String>, Vec<String>) {
+    let open = lock.splits(environment);
+    if open.is_empty() {
+        return (workers, Vec::new());
+    }
+    workers.into_iter().partition(|w| open.contains_key(w))
+}
+
+/// The note that says a revert went to the split Workers only, naming what it left alone.
+fn split_selection_note(selected: &[String], skipped: &[String]) -> String {
+    let list = |names: &[String]| {
+        names
+            .iter()
+            .map(|n| format!("`{n}`"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    format!(
+        "a gradual deployment is open, so only the Workers that have one go back ({}); skipped {}: `--all` reverts them too",
+        list(selected),
+        list(skipped)
+    )
+}
+
 fn revert_run(root: &Path, opts: &RevertOptions) -> Result<ExitCode, String> {
     if opts.to.is_some() && opts.context.is_none() {
         return Err(
@@ -1390,8 +1619,14 @@ fn revert_run(root: &Path, opts: &RevertOptions) -> Result<ExitCode, String> {
     let lock_path = root.join(LOCK_FILE);
     let mut lock = read_lock(&lock_path)?;
     let mut workers = lock.deployed_workers(&opts.environment);
+    let mut skipped = Vec::new();
     if let Some(name) = &opts.context {
         workers = vec![select_worker(&lock, &workers, name, opts)?];
+    } else if !opts.all {
+        // #5133 (§8.2, D7): with a split open, a revert touches only the Workers that have one.
+        let (split, others) = split_selection(&lock, &opts.environment, workers);
+        skipped = others;
+        workers = split;
     }
     if workers.is_empty() {
         return Err(format!(
@@ -1430,7 +1665,7 @@ fn revert_run(root: &Path, opts: &RevertOptions) -> Result<ExitCode, String> {
     );
     let api = crate::cloudflare::Account::new(Wrangler::new(&probe.provenance, root));
     let account = LiveAccount { rest, api: &api };
-    let planned = plan(
+    let mut planned = plan(
         &account,
         &lock,
         &floors,
@@ -1438,6 +1673,12 @@ fn revert_run(root: &Path, opts: &RevertOptions) -> Result<ExitCode, String> {
         opts,
         std::time::SystemTime::now(),
     )?;
+    if !skipped.is_empty() {
+        planned
+            .plan
+            .notes
+            .push(split_selection_note(&workers, &skipped));
+    }
     if opts.json {
         println!(
             "{}",
@@ -1485,11 +1726,24 @@ fn revert_run(root: &Path, opts: &RevertOptions) -> Result<ExitCode, String> {
                     "`{script}` was deployed after the plan was made; nothing further was changed. Plan again."
                 ),
                 Stopped::Failed(m) => m,
-                Stopped::Unrecorded(m) => format!(
-                    "the rollback landed but bynk.deploy.lock could not be written ({m}); the contracts it records for the reverted Workers are now stale"
-                ),
+                Stopped::Unrecorded(m) => unrecorded_message(&m, &planned, &done),
             })
         }
+    }
+}
+
+/// What a failed ledger write after a landed revert says. For a split Worker the revert was a
+/// `versions deploy` and the contracts the ledger records still describe the stable: what is
+/// stale is the split record, which a re-run clears.
+fn unrecorded_message(m: &str, planned: &Planned, done: &[String]) -> String {
+    if done.last().is_some_and(|w| planned.splits.contains_key(w)) {
+        format!(
+            "the stable is live again (a `versions deploy` landed) but bynk.deploy.lock could not be written ({m}); its record of the split is stale. Run `bynk revert` again: it sees its own deployment and removes the record"
+        )
+    } else {
+        format!(
+            "the rollback landed but bynk.deploy.lock could not be written ({m}); the contracts it records for the reverted Workers are now stale"
+        )
     }
 }
 
@@ -2208,6 +2462,10 @@ mod tests {
         deployments: RefCell<BTreeMap<String, Vec<Deployment>>>,
         facts: BTreeMap<(String, String), String>,
         rolled: RefCell<Vec<(String, String)>>,
+        /// `versions deploy` of one version at 100% (a split going back to its stable).
+        deployed: RefCell<Vec<(String, String)>>,
+        /// `versions deploy` fails, for a kill at that step.
+        fail_deploy: bool,
         /// Push a newer deployment when `deployments` is read this many times.
         move_after_reads: Option<usize>,
         reads: RefCell<usize>,
@@ -2266,7 +2524,38 @@ mod tests {
             self.rolled
                 .borrow_mut()
                 .push((script.into(), version.into()));
+            self.activate(script, version);
             Ok(())
+        }
+        fn deploy_version(
+            &self,
+            script: &str,
+            version: &str,
+        ) -> Result<(), crate::cloudflare::CloudflareError> {
+            if self.fail_deploy {
+                return Err("the routing was refused".into());
+            }
+            self.deployed
+                .borrow_mut()
+                .push((script.into(), version.into()));
+            self.activate(script, version);
+            Ok(())
+        }
+    }
+
+    impl Fake {
+        /// The deployment a rollback or a `versions deploy` of `version` alone makes, newest.
+        fn activate(&self, script: &str, version: &str) {
+            let mut all = self.deployments.borrow_mut();
+            let list = all.get_mut(script).unwrap();
+            let id = format!("d{}", list.len() + 1);
+            list.insert(
+                0,
+                Deployment {
+                    message: Some(REVERT_MESSAGE.into()),
+                    ..dep(&id, "deployment", version)
+                },
+            );
         }
     }
 
@@ -2350,6 +2639,458 @@ mod tests {
             "old"
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    // ---- a split Worker (#5133, §8.2) ----
+
+    /// A Worker `shop` split 10% to `v2`, `v1` having served alone before: `d3` is the split.
+    fn split_account() -> Fake {
+        let api = account(&facts(|_| {}), Some(&facts(|_| {})));
+        api.deployments.borrow_mut().insert(
+            "shop".into(),
+            vec![
+                Deployment {
+                    message: Some(SPLIT_MESSAGE.into()),
+                    versions: vec![("v1".into(), 90), ("v2".into(), 10)],
+                    ..dep("d3", "deployment", "v1")
+                },
+                dep("d2", "upload", "v1"),
+                dep("d1", "upload", "v0"),
+            ],
+        );
+        api
+    }
+
+    fn split_lock(recorded: bool) -> DeployLock {
+        let mut lock = lock_with_shop();
+        if recorded {
+            lock.record_split(
+                "default",
+                "shop",
+                SplitRecord {
+                    stable: "v1".into(),
+                    candidate: "v2".into(),
+                    percentage: 10,
+                    ..SplitRecord::default()
+                },
+            );
+        }
+        lock
+    }
+
+    fn plan_shop(api: &Fake, lock: &DeployLock) -> Planned {
+        plan(
+            api,
+            lock,
+            &BTreeMap::new(),
+            &["shop".to_string()],
+            &opts(),
+            long_ago(),
+        )
+        .unwrap()
+    }
+
+    fn lock_path(label: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "bynk-revert-split-{label}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join("bynk.deploy.lock")
+    }
+
+    /// §8.2: a split Worker goes back to its stable by `versions deploy` (never a rollback), the
+    /// plan reports it as a `would_revert` split read from the account, and the write removes the
+    /// split entry while the Worker's own record is untouched.
+    #[test]
+    fn a_split_worker_goes_back_to_its_stable_and_only_the_split_entry_goes() {
+        let api = split_account();
+        let mut lock = split_lock(true);
+        let before = lock.live_contracts("default", "shop").cloned();
+        let planned = plan_shop(&api, &lock);
+        assert!(planned.plan.ok, "{}", planned.plan.render_short());
+        assert_eq!(
+            (
+                planned.plan.workers[0].live_version.as_str(),
+                planned.plan.workers[0].target_version.as_str()
+            ),
+            ("v2", "v1"),
+            "the candidate is live and the stable is the target"
+        );
+        assert!(planned.plan.workers[0].lock_changes);
+        let json = serde_json::to_value(&planned.plan).unwrap();
+        let split = &json["splits"][0];
+        assert_eq!(split["state"], "would_revert");
+        assert_eq!(split["source"], "account");
+        assert_eq!(split["ledger_agrees"], true);
+        assert_eq!(
+            (split["stable"].as_str(), split["candidate"].as_str()),
+            (Some("v1"), Some("v2"))
+        );
+        let path = lock_path("goes");
+        let mut done = Vec::new();
+        execute(&api, &planned, &mut lock, &path, "default", &mut done).unwrap();
+        assert_eq!(
+            *api.deployed.borrow(),
+            [("shop".to_string(), "v1".to_string())]
+        );
+        assert!(api.rolled.borrow().is_empty(), "never a rollback");
+        let written = read_lock(&path).unwrap();
+        assert!(written.splits("default").is_empty());
+        assert_eq!(written.live_contracts("default", "shop").cloned(), before);
+    }
+
+    /// A plan with no split on the account is the document it always was.
+    #[test]
+    fn a_plan_with_no_split_has_no_splits_key() {
+        let api = account(&facts(|_| {}), Some(&facts(|_| {})));
+        let planned = plan_shop(&api, &lock_with_shop());
+        let json = serde_json::to_value(&planned.plan).unwrap();
+        assert!(json.get("splits").is_none(), "{json}");
+    }
+
+    /// §7.3: a split the ledger lost is reverted from the account alone, and says the ledger
+    /// disagrees.
+    #[test]
+    fn an_unrecorded_split_is_reverted_from_the_account() {
+        let api = split_account();
+        let mut lock = split_lock(false);
+        let planned = plan_shop(&api, &lock);
+        assert!(planned.plan.ok, "{}", planned.plan.render_short());
+        let json = serde_json::to_value(&planned.plan).unwrap();
+        assert_eq!(json["splits"][0]["ledger_agrees"], false);
+        let path = lock_path("unrecorded");
+        execute(&api, &planned, &mut lock, &path, "default", &mut Vec::new()).unwrap();
+        assert_eq!(
+            *api.deployed.borrow(),
+            [("shop".to_string(), "v1".to_string())]
+        );
+    }
+
+    /// A ledger that names the other version as the stable is refused naming both.
+    #[test]
+    fn a_ledger_that_disagrees_about_the_stable_is_refused_by_the_plan() {
+        let api = split_account();
+        let mut lock = split_lock(false);
+        lock.record_split(
+            "default",
+            "shop",
+            SplitRecord {
+                stable: "v2".into(),
+                candidate: "v1".into(),
+                percentage: 10,
+                ..SplitRecord::default()
+            },
+        );
+        let planned = plan_shop(&api, &lock);
+        assert!(!planned.plan.ok);
+        let why = &planned.plan.workers[0].checks[0].detail;
+        assert!(
+            why.contains("`v2` as the stable") && why.contains("`v1`"),
+            "{why}"
+        );
+        assert!(api.deployed.borrow().is_empty());
+    }
+
+    /// `--to` on a split Worker may only name its stable.
+    #[test]
+    fn to_on_a_split_worker_must_name_its_stable() {
+        let api = split_account();
+        let lock = split_lock(true);
+        let opts = RevertOptions {
+            to: Some("v0".into()),
+            context: Some("shop".into()),
+            ..opts()
+        };
+        let planned = plan(
+            &api,
+            &lock,
+            &BTreeMap::new(),
+            &["shop".to_string()],
+            &opts,
+            long_ago(),
+        )
+        .unwrap();
+        assert!(!planned.plan.ok);
+        assert!(
+            planned.plan.workers[0].checks[0]
+                .detail
+                .contains("stable `v1`")
+        );
+        let named = RevertOptions {
+            to: Some("v1".into()),
+            ..opts
+        };
+        let planned = plan(
+            &api,
+            &lock,
+            &BTreeMap::new(),
+            &["shop".to_string()],
+            &named,
+            long_ago(),
+        )
+        .unwrap();
+        assert!(planned.plan.ok);
+    }
+
+    /// The ordinary checks apply with that pairing, every unknown a refusal: a stable whose deploy
+    /// facts cannot be read is refused, and nothing is deployed.
+    #[test]
+    fn a_stable_without_facts_is_refused_and_nothing_is_deployed() {
+        let mut api = split_account();
+        api.facts.remove(&("shop".to_string(), "v1".to_string()));
+        let planned = plan_shop(&api, &split_lock(true));
+        assert!(!planned.plan.ok);
+        assert!(
+            planned.plan.workers[0]
+                .checks
+                .iter()
+                .any(|f| f.code == Some("bynk.revert.facts_missing"))
+        );
+        assert!(api.deployed.borrow().is_empty());
+    }
+
+    /// A kill at the `versions deploy`: nothing changed, the split entry stays, a re-run puts it
+    /// back.
+    #[test]
+    fn a_refused_versions_deploy_changes_nothing_and_the_rerun_settles_it() {
+        let mut api = split_account();
+        api.fail_deploy = true;
+        let mut lock = split_lock(true);
+        let planned = plan_shop(&api, &lock);
+        let path = lock_path("refused");
+        let err =
+            execute(&api, &planned, &mut lock, &path, "default", &mut Vec::new()).unwrap_err();
+        assert!(matches!(err, Stopped::Failed(_)), "{err:?}");
+        assert_eq!(lock.splits("default").len(), 1);
+        api.fail_deploy = false;
+        let planned = plan_shop(&api, &lock);
+        execute(&api, &planned, &mut lock, &path, "default", &mut Vec::new()).unwrap();
+        assert!(lock.splits("default").is_empty());
+    }
+
+    /// A kill after the `versions deploy` and before the ledger write: the account has the stable
+    /// alone, the ledger still has the split. The re-run sees its own revert on the account and
+    /// only removes the record: it does not roll the stable back.
+    #[test]
+    fn a_revert_that_landed_but_was_not_recorded_is_settled_without_a_second_revert() {
+        let api = split_account();
+        let mut lock = split_lock(true);
+        let planned = plan_shop(&api, &lock);
+        // The ledger cannot be written: the path is a directory.
+        let dir = lock_path("unrecorded-write")
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let err = execute(&api, &planned, &mut lock, &dir, "default", &mut Vec::new()).unwrap_err();
+        assert!(matches!(err, Stopped::Unrecorded(_)), "{err:?}");
+        assert_eq!(api.deployed.borrow().len(), 1);
+        let mut lock = split_lock(true);
+        let planned = plan_shop(&api, &lock);
+        assert!(planned.plan.ok, "{}", planned.plan.render_short());
+        assert!(
+            planned.plan.workers[0].checks[0]
+                .detail
+                .contains("already landed")
+        );
+        let path = lock_path("settled");
+        execute(&api, &planned, &mut lock, &path, "default", &mut Vec::new()).unwrap();
+        assert_eq!(api.deployed.borrow().len(), 1, "nothing is deployed again");
+        assert!(api.rolled.borrow().is_empty());
+        assert!(read_lock(&path).unwrap().splits("default").is_empty());
+    }
+
+    /// A secret change after the revert's own `versions deploy` does not hide it: the re-run still
+    /// finds its own deployment, removes only the record, and does not roll the stable back past
+    /// itself.
+    #[test]
+    fn a_secret_change_after_a_landed_revert_does_not_hide_it_from_the_rerun() {
+        let api = split_account();
+        let planned = plan_shop(&api, &split_lock(true));
+        let path = lock_path("secret-after");
+        let dir = path.parent().unwrap().to_path_buf();
+        let mut first = split_lock(true);
+        let err =
+            execute(&api, &planned, &mut first, &dir, "default", &mut Vec::new()).unwrap_err();
+        assert!(matches!(err, Stopped::Unrecorded(_)), "{err:?}");
+        // A secret change lands before the re-run.
+        api.deployments
+            .borrow_mut()
+            .get_mut("shop")
+            .unwrap()
+            .insert(0, dep("dS", "secret", "v1"));
+        let mut lock = split_lock(true);
+        let planned = plan_shop(&api, &lock);
+        assert!(planned.plan.ok, "{}", planned.plan.render_short());
+        assert!(
+            planned.plan.workers[0].checks[0]
+                .detail
+                .contains("already landed")
+        );
+        assert_eq!(
+            planned.located["shop"].live_deployment, "dS",
+            "the newest, re-read by execute"
+        );
+        execute(&api, &planned, &mut lock, &path, "default", &mut Vec::new()).unwrap();
+        assert_eq!(api.deployed.borrow().len(), 1, "nothing is deployed again");
+        assert!(
+            api.rolled.borrow().is_empty(),
+            "the stable is not rolled back past itself"
+        );
+        assert!(read_lock(&path).unwrap().splits("default").is_empty());
+    }
+
+    /// The failed write after a landed split revert says the split record is stale and a re-run
+    /// clears it: not rollback, and not stale contracts.
+    #[test]
+    fn a_failed_write_after_a_split_revert_names_the_stale_split_record() {
+        let api = split_account();
+        let planned = plan_shop(&api, &split_lock(true));
+        let done = vec!["shop".to_string()];
+        let said = unrecorded_message("disk full", &planned, &done);
+        assert!(said.contains("record of the split is stale"), "{said}");
+        assert!(said.contains("`bynk revert` again"), "{said}");
+        assert!(
+            !said.contains("rollback") && !said.contains("contracts"),
+            "{said}"
+        );
+        let ordinary = plan_shop(
+            &account(&facts(|_| {}), Some(&facts(|_| {}))),
+            &lock_with_shop(),
+        );
+        let said = unrecorded_message("disk full", &ordinary, &done);
+        assert!(said.contains("the rollback landed"), "{said}");
+    }
+
+    /// With a split Worker among those selected, the note does not say every Worker goes back to
+    /// its previous deployment; with none it is the note as it was.
+    #[test]
+    fn the_whole_project_note_is_true_when_a_worker_is_split() {
+        let mut api = split_account();
+        api.deployments.borrow_mut().insert(
+            "pay".into(),
+            vec![dep("d2", "upload", "p2"), dep("d1", "upload", "p1")],
+        );
+        for v in ["p1", "p2"] {
+            api.facts
+                .insert(("pay".into(), v.into()), facts(|_| {}).encode().unwrap());
+        }
+        let workers = ["shop".to_string(), "pay".to_string()];
+        let notes = |lock: &DeployLock| {
+            plan(&api, lock, &BTreeMap::new(), &workers, &opts(), long_ago())
+                .unwrap()
+                .plan
+                .notes
+                .join("\n")
+        };
+        let mut split = split_lock(true);
+        split.record_deployed("default", "pay", Some(BTreeMap::new()));
+        let with_split = notes(&split);
+        assert!(
+            with_split.contains("Each selected Worker goes back"),
+            "{with_split}"
+        );
+        assert!(!with_split.contains("Every Worker"), "{with_split}");
+        // Nothing split on either side: the note as it was.
+        let api_plain = account(&facts(|_| {}), Some(&facts(|_| {})));
+        api_plain.deployments.borrow_mut().insert(
+            "pay".into(),
+            vec![dep("d2", "upload", "p2"), dep("d1", "upload", "p1")],
+        );
+        let mut plain = lock_with_shop();
+        plain.record_deployed("default", "pay", Some(BTreeMap::new()));
+        let plain_notes = plan(
+            &api_plain,
+            &plain,
+            &BTreeMap::new(),
+            &workers,
+            &opts(),
+            long_ago(),
+        )
+        .unwrap()
+        .plan
+        .notes
+        .join("\n");
+        assert!(
+            plain_notes.contains("Every Worker goes back"),
+            "{plain_notes}"
+        );
+    }
+
+    /// A ledger split the account no longer has (it was ended outside bynk) is reverted as an
+    /// ordinary Worker, the stale record goes with the write, and a second revert is an ordinary
+    /// revert with no split entry left.
+    #[test]
+    fn a_stale_split_record_is_removed_by_an_ordinary_revert_and_a_second_is_ordinary() {
+        let api = account(&facts(|_| {}), Some(&facts(|_| {})));
+        let mut lock = split_lock(true);
+        let planned = plan_shop(&api, &lock);
+        assert!(planned.plan.ok, "{}", planned.plan.render_short());
+        assert!(
+            planned
+                .plan
+                .notes
+                .iter()
+                .any(|n| n.contains("no longer has"))
+        );
+        assert!(planned.plan.splits.is_empty(), "no split on the account");
+        let path = lock_path("stale");
+        execute(&api, &planned, &mut lock, &path, "default", &mut Vec::new()).unwrap();
+        assert_eq!(
+            *api.rolled.borrow(),
+            [("shop".to_string(), "v1".to_string())]
+        );
+        assert!(api.deployed.borrow().is_empty());
+        assert!(read_lock(&path).unwrap().splits("default").is_empty());
+        // The second revert: no split entry, an ordinary plan.
+        let again = plan_shop(&api, &lock);
+        assert!(lock.splits("default").is_empty());
+        assert!(
+            again
+                .plan
+                .notes
+                .iter()
+                .all(|n| !n.contains("no longer has"))
+        );
+        assert!(again.plan.splits.is_empty());
+    }
+
+    // ---- which Workers a revert touches (#5133, §8.2) ----
+
+    #[test]
+    fn with_a_split_open_a_plain_revert_selects_only_the_split_workers() {
+        let mut lock = lock_with_shop();
+        lock.record_deployed("default", "pay", Some(BTreeMap::new()));
+        lock.record_deployed("default", "mail", Some(BTreeMap::new()));
+        lock.record_split(
+            "default",
+            "pay",
+            SplitRecord {
+                stable: "a".into(),
+                candidate: "b".into(),
+                percentage: 10,
+                ..SplitRecord::default()
+            },
+        );
+        let all = lock.deployed_workers("default");
+        let (selected, skipped) = split_selection(&lock, "default", all.clone());
+        assert_eq!(selected, ["pay"]);
+        assert_eq!(skipped, ["mail", "shop"]);
+        let note = split_selection_note(&selected, &skipped);
+        assert!(
+            note.contains("`pay`") && note.contains("`mail`, `shop`") && note.contains("--all"),
+            "{note}"
+        );
+        // No split open: everything, and nothing skipped.
+        let none = lock_with_shop();
+        assert_eq!(
+            split_selection(&none, "default", vec!["shop".to_string()]),
+            (vec!["shop".to_string()], Vec::new())
+        );
     }
 
     #[test]
