@@ -1,0 +1,15 @@
+suite shop
+
+case "c" {
+  seed Cart("a") at 1 {
+    note: Some("hi"),
+    status: Paid { amount: 7, note: None },
+    lines: [{ sku: 1, qty: 2 }],
+    tags: { ids: Set.of(["red"]) },
+    prices: Map.of([{ key: "x", value: 1.5 }]),
+    outcome: Err("bad"),
+    qty: Map.of([{ key: "x", value: 4 }]),
+    tree: Node { left: Leaf { n: 1 }, right: Leaf { n: 2 } }
+  }
+  expect true
+}

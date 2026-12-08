@@ -1369,6 +1369,7 @@ pub(crate) fn flatten_emit_ident_chain(e: &Expr) -> Option<String> {
         | ExprKind::None
         | ExprKind::UnitLit
         | ExprKind::RecordSpread { .. }
+        | ExprKind::AnonRecord { .. }
         | ExprKind::EffectPure(_)
         | ExprKind::Expect(_)
         | ExprKind::Val { .. }

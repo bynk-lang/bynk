@@ -518,6 +518,7 @@ pub fn expr_with_prec(e: &Expr, parent_prec: u8) -> String {
                 format!("{} {{ {} }}", type_name.name, parts.join(", "))
             }
         }
+        ExprKind::AnonRecord { fields, .. } => anon_record_text(fields),
         ExprKind::FieldAccess { receiver, field } => {
             format!("{}.{}", expr_with_prec(receiver, 8), field.name)
         }
@@ -1060,4 +1061,20 @@ pub fn cap_bindings_src(bindings: &[CapBinding]) -> String {
         .map(|b| format!("{} = {}", b.param.name, b.value.display_name()))
         .collect();
     format!("given {}", pairs.join(", "))
+}
+
+/// `{ f: v, … }` for an anonymous record (#5191).
+fn anon_record_text(fields: &[FieldInit]) -> String {
+    let parts: Vec<String> = fields
+        .iter()
+        .map(|f| match &f.value {
+            Some(v) => format!("{}: {}", f.name.name, expr_with_prec(v, 0)),
+            None => f.name.name.clone(),
+        })
+        .collect();
+    if parts.is_empty() {
+        "{}".to_string()
+    } else {
+        format!("{{ {} }}", parts.join(", "))
+    }
 }

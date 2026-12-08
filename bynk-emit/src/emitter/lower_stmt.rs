@@ -553,6 +553,7 @@ fn lower_tail_expr(e: &Expr, cx: &mut LowerCtx, async_tail: bool) -> Lowered {
         | ExprKind::None
         | ExprKind::UnitLit
         | ExprKind::RecordSpread { .. }
+        | ExprKind::AnonRecord { .. }
         | ExprKind::Expect(..)
         | ExprKind::Val { .. }
         | ExprKind::Wire(..)

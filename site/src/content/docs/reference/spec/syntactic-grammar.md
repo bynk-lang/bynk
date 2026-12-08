@@ -1650,6 +1650,17 @@ identifier, which no expression continues with, so a binding or a function named
 `raw` or `at` is unaffected. Well-formedness — only in a `case` body, on `Agent(key)`, with a
 `String` record, or a version the schema lock records and fields of that version: §5.
 
+### §4.8.7a″ anon_record (#5191)
+
+{{#grammar anon_record}}
+
+{{#grammar anon_field}}
+
+`{`, one or more `name: value` fields, `}` — an **anonymous record**, a record with no type name. It
+is written only as a value of a typed `seed` (§4.8.7a′), where the schema lock's structural type for the
+named version says what it is; elsewhere the parser refuses it. Every field is written in full: there is
+no shorthand. Well-formedness — each field exists in that structural type and is written once: §5.
+
 ### §4.8.7b par_stmt (#2640)
 
 {{#grammar par_stmt}}

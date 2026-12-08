@@ -1,0 +1,33 @@
+version = 2
+
+[events]
+
+[agents."shop.Cart"]
+version = 1
+floor = 1
+
+[[agents."shop.Cart".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.Cart".shapes.fields]]
+name = "node"
+kind = "Cell"
+type = "{next: Option[{v: @1}[@1]]}"
+refinement = "{next: Option[{v: @1}[@1]]}"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "node"
+type = "{}"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "node.next"
+type = "Option"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "node.next?"
+type = "{}"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "node.next?.v"
+type = "@2"

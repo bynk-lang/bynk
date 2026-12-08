@@ -2306,8 +2306,8 @@ case "a record from a newer build faults on load" {
   no history of the agent is `bynk.test.seed_needs_lock`). Each field is one that version stored
   (`bynk.test.seed_unknown_field`), every field a seed can write is written
   (`bynk.test.seed_missing_field`), and each value has the stored type. The runtime stamps
-  `__v: N` on the record and writes a `Map` as the object of its entries, the layout builds
-  wrote before per-entry storage; the instance's first load upgrades it, as it does an old record.
+  `__v: N` on the record and writes a `store Map` as the object of its entries, the layout builds
+  wrote before per-entry storage; a number written anywhere in a value must be finite; the instance's first load upgrades it, as it does an old record.
 
   ```bynk,ignore
   case "a version-1 cart migrates its owner" {
@@ -2321,12 +2321,35 @@ case "a record from a newer build faults on load" {
   }
   ```
 
-  A typed seed writes `Cell` and `Map` fields whose values are a `String`, `Int`, `Float`
-  or `Bool` (a `Map` takes `String` keys). A `Set`, `Log` or `Cache` field starts empty and
-  is left out; writing one is `bynk.test.seed_unsupported_kind`. A stored type beyond those
-  is `bynk.test.seed_unsupported_type`; leave such a field out and it starts from its default,
+  A typed seed writes `Cell` and `Map` fields (a `Set`, `Log` or `Cache` field starts empty
+  and is left out; writing one is `bynk.test.seed_unsupported_kind`). The value is written as the
+  literal of the stored type, read against the structural type the lock recorded for that
+  version, so a case needs no name for an old record shape:
+
+  | Stored type | Written as |
+  |---|---|
+  | `String`, `Int`, `Float`, `Bool` | the literal (`-1` for a negative number) |
+  | `Option[T]`, `Result[T, E]` | `None`, `Some(v)`; `Ok(v)`, `Err(e)` |
+  | `List[T]`, `Set[T]` | `[a, b]`, `List.empty()`; `Set.of([a, b])`, `Set.empty()` |
+  | `Map[K, V]` | `Map.of([{ key: k, value: v }])` (or `MapEntry { … }`), `Map.empty()` |
+  | a record | `{ field: value, … }`, every field named |
+  | a sum | `Variant`, or `Variant { field: value, … }` for a payload |
+
+  A record is written as an anonymous record, which a parser admits only as a typed seed's value
+  (anywhere else it is `bynk.parse.expected_expression`). Fields and variants are named as the
+  lock spells them, by their wire names, and a payload is always written by name: `Paid(7)` is
+  refused, `Paid { amount: 7 }` is the form. A bare variant name is read against the field's stored
+  sum, not against the names in scope, so it still means the variant when a binding of that name
+  stands in the case. A variant the stored sum lacks is `bynk.test.seed_unknown_variant`; a value
+  that is computed (a name, a call, an operator) is `bynk.test.seed_not_a_literal`; a value of the
+  wrong shape is `bynk.types.type_mismatch`; a nested field the type lacks, leaves out or repeats
+  is `bynk.test.seed_unknown_field`, `bynk.test.seed_missing_field` or
+  `bynk.resolve.duplicate_field_init`. A leaf with no literal (`Duration`, `Instant`, `Bytes`,
+  `Decimal`, `()`), a type the lock holds only by name, a `Cell` that holds a `Set` itself, and a type
+  that recurses through a refined collection or a generic (the lock numbers its `@N` back-references over
+  those too) are `bynk.test.seed_unsupported_type`; leave such a field out and it starts from its default,
   unless a `migrate` step reads it: a step decodes the old record before the default is merged
-  in, so a field the step reads, and that has no zero value (a sum type, say), must be in the
+  in, so a field the step reads, and that has no zero value, must be in the
   record. A seed cannot write it, and it is refused with `bynk.test.seed_unsupported_type`;
   seed the whole record with `raw`. A field written twice is
   `bynk.resolve.duplicate_field_init`. Only the structural type of a value is checked: a

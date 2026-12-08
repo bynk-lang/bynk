@@ -6586,6 +6586,17 @@ npm install --save-dev wrangler@latest",
                   }",
     },
     Explain {
+        code: "bynk.test.seed_not_a_literal",
+        blurb: "A typed `seed` writes the value the field's stored type holds, written out as a literal: a string, number or boolean, `None`, `Some(v)`, `Ok(v)`, `Err(e)`, a list, `Set.of([…])`, `Map.of([…])`, a record `{ field: value }`, or a variant. The lock records only the shape of the stored type, so the value is read at compile time and nothing is computed: a name, a call, an operator or an interpolation is refused. Write the result out.",
+        example: "seed Cart(\"a\") at 1 {\n\
+                  \x20\x20total: 1 + 2    // ✗ an operation is computed\n\
+                  }\n\
+                  \n\
+                  seed Cart(\"a\") at 1 {\n\
+                  \x20\x20total: 3    // ✓ the literal\n\
+                  }",
+    },
+    Explain {
         code: "bynk.test.seed_not_a_row_write",
         blurb: "A `D1.seed` statement is one `INSERT`, `UPDATE`, `DELETE` or \
                 `REPLACE`: it adds, changes or removes rows in the schema the \
@@ -6703,6 +6714,17 @@ npm install --save-dev wrangler@latest",
                   }",
     },
     Explain {
+        code: "bynk.test.seed_unknown_variant",
+        blurb: "A typed `seed` writes a sum as one of the variants the lock's snapshot of the field recorded, spelled as the lock spells it: `Variant` when it has no payload, `Variant { field: value }` when it has one. A bare variant name is read against the field's stored sum and never against the names in scope, so it is refused when the sum has no such variant, whatever else is called that.",
+        example: "seed Cart(\"a\") at 1 {\n\
+                  \x20\x20status: Closed    // ✗ the stored status has no variant `Closed`\n\
+                  }\n\
+                  \n\
+                  seed Cart(\"a\") at 1 {\n\
+                  \x20\x20status: Open    // ✓ a recorded variant\n\
+                  }",
+    },
+    Explain {
         code: "bynk.test.seed_unknown_version",
         blurb: "A typed `seed` names the version of the record it writes, and the lock holds one snapshot of the agent for each version from its floor to its current one. A version below the floor has been dropped (no stored instance can be there), and one above the current has not been built.",
         example: "seed Cart(\"a\") at 9 { …    // ✗ the lock holds no version 9\n\
@@ -6727,18 +6749,14 @@ npm install --save-dev wrangler@latest",
     },
     Explain {
         code: "bynk.test.seed_unsupported_type",
-        blurb: "A typed `seed` writes a field whose stored type is a `String`, `Int`, `Float` or `Bool` (a `Map` of those, with `String` keys) in this increment: the lock records a structural type no literal in a case can name yet. Leave the field out and it starts from its default, or seed the whole record with `raw`.",
+        blurb: "A typed `seed` writes a field whose stored type is built from `String`, `Int`, `Float` and `Bool` with `Option`, `Result`, lists, sets, maps, records and sums. A leaf it has no literal of (`Duration`, `Instant`, `Bytes`, `Decimal`, `()`), a type the lock holds only by name, and a `Cell` that holds a `Set` itself cannot be written. Leave the field out and it starts from its default, or seed the whole record with `raw`.",
         example: "seed Cart(\"a\") at 1 {\n\
                   \x20\x20owner: \"ann\",\n\
-                  \x20\x20total: 1,\n\
-                  \x20\x20qty: Map.empty(),\n\
-                  \x20\x20nick: None    // ✗ `nick` holds an `Option`\n\
+                  \x20\x20ttl: 5.minutes    // ✗ `ttl` holds a `Duration`\n\
                   }\n\
                   \n\
                   seed Cart(\"a\") at 1 {\n\
-                  \x20\x20owner: \"ann\",\n\
-                  \x20\x20total: 1,\n\
-                  \x20\x20qty: Map.empty()    // ✓ `nick` is left out, and starts from its default\n\
+                  \x20\x20owner: \"ann\"    // ✓ `ttl` is left out, and starts from its default\n\
                   }",
     },
     Explain {
@@ -12821,6 +12839,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         &["case"],
     ),
     dg(
+        "bynk.test.seed_not_a_literal",
+        "A typed `seed` writes a value that is computed (a name, a call, an operator), not written out as a literal of the stored type.",
+        &["seed_stmt"],
+    ),
+    dg(
         "bynk.test.seed_not_a_row_write",
         "A `D1.seed` statement is not a single `INSERT`, `UPDATE`, `DELETE` or `REPLACE`: it changes the schema, reads, manages a transaction, or holds a second statement.",
         &["case"],
@@ -12853,6 +12876,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     dg(
         "bynk.test.seed_unknown_field",
         "A typed `seed` writes a field its version's snapshot does not hold.",
+        &["seed_stmt"],
+    ),
+    dg(
+        "bynk.test.seed_unknown_variant",
+        "A typed `seed` writes a sum variant its field's stored type does not have.",
         &["seed_stmt"],
     ),
     dg(

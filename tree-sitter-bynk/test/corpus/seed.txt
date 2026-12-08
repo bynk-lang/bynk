@@ -113,3 +113,60 @@ suite shop {
           (number_literal)))
       (expect_expr
         (boolean_literal)))))
+
+================================================================================
+seed: an anonymous record, a variant with a payload, and nested literals
+================================================================================
+
+suite shop {
+  case "a rich record" {
+    seed Cart("a") at 1 {
+      line: { sku: "a", qty: 2 },
+      shape: Rect { w: 1, h: 2 },
+      nick: Some({ text: "x" })
+    }
+    expect true
+  }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (suite_decl
+    (qualified_name
+      (identifier))
+    (case
+      (string_literal)
+      (seed_stmt
+        (call
+          (identifier)
+          (string_literal))
+        (number_literal)
+        (field_init
+          (identifier)
+          (anon_record
+            (anon_field
+              (identifier)
+              (string_literal))
+            (anon_field
+              (identifier)
+              (number_literal))))
+        (field_init
+          (identifier)
+          (record_construction
+            (identifier)
+            (field_init
+              (identifier)
+              (number_literal))
+            (field_init
+              (identifier)
+              (number_literal))))
+        (field_init
+          (identifier)
+          (some_expr
+            (anon_record
+              (anon_field
+                (identifier)
+                (string_literal))))))
+      (expect_expr
+        (boolean_literal)))))

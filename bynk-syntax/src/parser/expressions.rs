@@ -837,6 +837,35 @@ impl<'a> Parser<'a> {
         })
     }
 
+    /// A `{`-led expression: a bare record spread, or (as a typed seed's value only) an anonymous
+    /// record (#5191). Anything else `{`-led is not an expression.
+    fn parse_brace_led_expr(&mut self, span: Span) -> Result<Expr, CompileError> {
+        if self.tokens.get(self.pos + 1).map(|t| t.kind) == Some(TokenKind::DotDotDot) {
+            return self.parse_bare_record_spread();
+        }
+        if self.looks_like_anon_record() {
+            if self.in_seed_value {
+                return self.parse_anon_record();
+            }
+            return Err(CompileError::new(
+                "bynk.parse.expected_expression",
+                span,
+                "expected an expression, found an anonymous record `{ field: value }`",
+            )
+            .with_note(
+                "an anonymous record is only written as a value of a typed `seed`; name the record type to construct one elsewhere, `TypeName { field: value }`",
+            ));
+        }
+        Err(CompileError::new(
+            "bynk.parse.expected_expression",
+            span,
+            "expected an expression, found `{`",
+        )
+        .with_note(
+            "bare record-spread `{ ...base, ... }` is the only `{`-led expression; for record construction, use `TypeName { ... }`",
+        ))
+    }
+
     pub(super) fn parse_primary(&mut self) -> Result<Expr, CompileError> {
         let t = self.peek().ok_or_else(|| {
             CompileError::new(
@@ -1195,20 +1224,7 @@ impl<'a> Parser<'a> {
             }
             // v0.5: bare record spread `{ ...base, field: value }`. Used by
             // `commit { ... }` when the state type is implied.
-            TokenKind::LBrace => {
-                if self.tokens.get(self.pos + 1).map(|t| t.kind) == Some(TokenKind::DotDotDot) {
-                    self.parse_bare_record_spread()
-                } else {
-                    Err(CompileError::new(
-                        "bynk.parse.expected_expression",
-                        t.span,
-                        "expected an expression, found `{`",
-                    )
-                    .with_note(
-                        "bare record-spread `{ ...base, ... }` is the only `{`-led expression; for record construction, use `TypeName { ... }`",
-                    ))
-                }
-            }
+            TokenKind::LBrace => self.parse_brace_led_expr(t.span),
             // v0.20b: `[a, b, c]` — list literal. A leading `[` is
             // unambiguous: type application (`name[T](…)`) is parsed as a
             // postfix form on the callee identifier and never reaches here.
@@ -1263,6 +1279,37 @@ impl<'a> Parser<'a> {
             )),
         }
     }
+    /// #5191: `{` then `field :` (or `}` where a seed value is expected): an anonymous record, which no
+    /// block starts with.
+    fn looks_like_anon_record(&self) -> bool {
+        let a = self.tokens.get(self.pos + 1).map(|t| t.kind);
+        let b = self.tokens.get(self.pos + 2).map(|t| t.kind);
+        (matches!(a, Some(TokenKind::Ident)) && b == Some(TokenKind::Colon))
+            || (self.in_seed_value && a == Some(TokenKind::RBrace))
+    }
+
+    /// #5191: `{ field: value, … }`, from the `{`. Every field is written in full.
+    fn parse_anon_record(&mut self) -> Result<Expr, CompileError> {
+        let open = self.expect(TokenKind::LBrace, "to open the anonymous record")?;
+        let (_, fields, trivia) = self.parse_record_items(false)?;
+        let close = self.expect(TokenKind::RBrace, "to close the anonymous record")?;
+        if let Some(f) = fields.iter().find(|f| f.value.is_none()) {
+            return Err(CompileError::new(
+                "bynk.parse.expected_token",
+                f.span,
+                format!(
+                    "a field of an anonymous record names its value: write `{}: <value>`",
+                    f.name.name
+                ),
+            ));
+        }
+        Ok(Expr {
+            id: self.alloc_expr_id(),
+            kind: ExprKind::AnonRecord { fields, trivia },
+            span: open.span.merge(close.span),
+        })
+    }
+
     /// Lookahead helper: distinguish record construction `T { ... }` from
     /// a `T` ident followed by an unrelated block (which can happen inside
     /// match-arm bodies or if-branches that take a block).

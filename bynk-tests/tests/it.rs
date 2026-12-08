@@ -185,6 +185,8 @@ mod integration {
     mod reserved_route_syntax;
     #[path = "runtime_import_pipeline.rs"]
     mod runtime_import_pipeline;
+    #[path = "seed_structural_no_lock.rs"]
+    mod seed_structural_no_lock;
     #[path = "seed_typed_lock.rs"]
     mod seed_typed_lock;
     #[path = "semantic_tokens_index.rs"]

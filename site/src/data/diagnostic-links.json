@@ -2048,7 +2048,13 @@
   "bynk.test.seed_needs_lock": [
     "/reference/testing/#seeding-agent-state"
   ],
+  "bynk.test.seed_not_a_literal": [
+    "/reference/testing/#seeding-agent-state"
+  ],
   "bynk.test.seed_unknown_field": [
+    "/reference/testing/#seeding-agent-state"
+  ],
+  "bynk.test.seed_unknown_variant": [
     "/reference/testing/#seeding-agent-state"
   ],
   "bynk.test.seed_unknown_version": [

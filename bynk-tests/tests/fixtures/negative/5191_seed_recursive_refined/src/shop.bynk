@@ -1,0 +1,17 @@
+context shop
+
+type Tree = { kids: Forest, v: Int }
+
+type Forest = List[Tree] where MaxLength(10)
+
+type Doc = { root: Tree }
+
+agent Cart {
+  key id: String
+
+  store doc: Cell[Option[Doc]] = None
+
+  on call ping() -> Effect[Int] {
+    1
+  }
+}

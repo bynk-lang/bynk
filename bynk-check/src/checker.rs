@@ -98,6 +98,7 @@ mod refinements;
 mod result_more;
 mod seed;
 mod seed_typed;
+mod seed_wire;
 mod session_calls;
 mod sql_decimal_param;
 mod sum_bad_principal;
@@ -1033,6 +1034,12 @@ pub enum Callee {
         binding: String,
         local: String,
     },
+    /// #5191: a sum variant written in a typed `seed`'s value (`Leaf` or `Leaf { n: 1 }`), recorded on
+    /// the variant's expression: the key the stored JSON tags it under (`None` is the default `kind`).
+    SeedVariant { discriminator: Option<String> },
+    /// #5191: the value of a typed `seed` field that is a `store Map` (not a `Cell` holding a `Map`):
+    /// stored as an object keyed by the key text, not as the array of entries.
+    SeedStoreMap,
     /// #5157: `seed <participant>.<Agent>(key) raw …` in a `system` case: the instance is seeded on
     /// the participant's own Durable Object namespace `binding`, in its `env`. Recorded under the
     /// instance expression's id.
@@ -6766,6 +6773,24 @@ pub(crate) fn type_of(expr: &Expr, expected: Option<TyId>, ctx: &mut Ctx) -> Opt
             let inner_ty = type_of(inner, expected_inner, ctx)?;
             nested_effect::pure(inner_ty, inner.span, ctx)
         }
+        // #5191: an anonymous record has no type of its own; a typed `seed` checks it against the lock's
+        // structural type before this is asked, so reaching here means it stands where none applies.
+        ExprKind::AnonRecord { fields, .. } => {
+            ctx.errors.push(
+                CompileError::new(
+                    "bynk.test.seed_needs_lock",
+                    expr.span,
+                    "an anonymous record has no type here: it is written where a typed `seed` checks it against the lock's structural type",
+                )
+                .with_note("this build read no lock, so the value cannot be checked"),
+            );
+            for f in fields {
+                if let Some(v) = &f.value {
+                    let _ = type_of(v, None, ctx);
+                }
+            }
+            None
+        }
         ExprKind::RecordSpread {
             type_name,
             base,
@@ -6922,6 +6947,7 @@ fn check_unbound_effects(e: &Expr, allowed: bool, ctx: &mut Ctx) {
             }
         }
         ExprKind::RecordConstruction { fields, .. }
+        | ExprKind::AnonRecord { fields, .. }
         | ExprKind::RecordSpread {
             overrides: fields, ..
         } => {
