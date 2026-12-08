@@ -8,7 +8,8 @@
 //! `LIMIT` names the same edge as one that writes `100000`. The constant is resolved statically
 //! from the unit's visible constants (its own and its `uses`d commons'), through a chain of
 //! constants, and only when every constant on the chain is declared exactly `Int`; anything else
-//! (a refined constant, a `String`, a computed value) is skipped.
+//! (a refined constant, a `String`, a computed value) is skipped. Names are read in the target
+//! unit's scope, not hop by hop in each declaring unit's, which can only add a test input.
 //!
 //! Limits: a value reaches every `Int` binding of the attack, not only the one the clause
 //! compares it with; at most [`MAX_MINED`] values are kept.
@@ -103,9 +104,9 @@ fn collect(e: &Expr, consts: &HashMap<String, ConstDecl>, out: &mut Vec<i64>) {
 
 /// The `Int` a constant named `name` denotes, following constant-to-constant references: every
 /// constant on the chain must be declared exactly `Int` and the chain must end at a literal. The
-/// names are read in the one map of the constants visible here, which is the declaring unit's own
-/// scope for every constant this unit uses, so a chain through an imported constant resolves as
-/// the checker resolved it.
+/// names are read in the one map of the constants visible to the target unit, not hop by hop in
+/// each declaring unit's scope, so a chain through an imported constant can land on a local
+/// constant of the same name. That only adds a boundary value to a test, never a wrong check.
 fn const_value(name: &str, consts: &HashMap<String, ConstDecl>) -> Option<i64> {
     let start = consts.get(name)?;
     let lit = bynk_check::consts::chain_literal(start, BaseType::Int, 64, |n| consts.get(n))?;
