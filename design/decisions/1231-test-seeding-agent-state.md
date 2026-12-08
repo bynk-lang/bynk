@@ -1,12 +1,6 @@
----
-level: minor
-changelog: A test case seeds an agent instance's stored record with `seed Cart("a") raw "{…}"`, so a case can start from a record an earlier build wrote and prove a `migrate` step or the version-marker checks
-probes: ast_importers, diagnostic_coverage, emit_diagnostics, explained_codes
----
+# 1231 — A test case seeds an agent instance's stored record, which the real load chain then reads
 
-## ADR: test-seeding-agent-state
-title: A test case seeds an agent instance's stored record, which the real load chain then reads
-summary: The `seed` statement: typed against the lock plus a raw form, per case, loading only through `loadState`, at unit, integration and system, refused under `--against`
+- **Status:** Accepted (v0.914)
 
 **Context.** A test could not start an agent from stored records written under an earlier schema version, so it could not prove a `migrate` step, nor that old records still load after a type changes (#5157; the S0 onboarding baseline fell back to Node scripts over the build output). The state-migrations track fixed what such a record is: the `__v` marker inside the record under `"state"`, absent meaning version 1 (ADR 0545), the `bynk.schema.lock` snapshots, and the load chain (marker check, nearest `migrate` step, zero-merge, validation). The maintainer accepted every fork of the proposal on 7 December 2026.
 
