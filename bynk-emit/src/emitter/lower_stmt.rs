@@ -972,15 +972,21 @@ fn widen_literal(value: bynk_ts::TsExpr, primitive: &str) -> bynk_ts::TsExpr {
 /// `Duration` literal lower to a number literal, so they are covered too.
 fn literal_primitive(value: &bynk_ts::TsExpr) -> Option<&'static str> {
     use bynk_ts::{TsExpr, TsLit, TsUnaryOp};
-    match value {
-        TsExpr::Lit(TsLit::Num(_)) => Some("number"),
-        TsExpr::Lit(TsLit::Str(_)) => Some("string"),
-        TsExpr::Lit(TsLit::Bool(_)) => Some("boolean"),
-        TsExpr::Unary {
-            op: TsUnaryOp::Neg,
-            expr,
-        } => matches!(**expr, TsExpr::Lit(TsLit::Num(_))).then_some("number"),
-        _ => None,
+    if let TsExpr::Lit(lit) = value {
+        match lit {
+            TsLit::Num(_) => Some("number"),
+            TsLit::Str(_) => Some("string"),
+            TsLit::Bool(_) => Some("boolean"),
+            TsLit::BigInt(_) | TsLit::Null | TsLit::Raw(_) => None,
+        }
+    } else if let TsExpr::Unary {
+        op: TsUnaryOp::Neg,
+        expr,
+    } = value
+    {
+        matches!(**expr, TsExpr::Lit(TsLit::Num(_))).then_some("number")
+    } else {
+        None
     }
 }
 
