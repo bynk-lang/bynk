@@ -924,7 +924,7 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
     };
     crate::stop::install();
 
-    let mut running: Vec<(String, std::process::Child)> = Vec::new();
+    let mut running: Vec<(String, TailProcess)> = Vec::new();
     let mut pumps = Vec::new();
     for worker in &chosen {
         let deployed = crate::deploy::deployed_worker_name(&opts.environment, worker);
@@ -992,11 +992,56 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
     ExitCode::from(code)
 }
 
+/// One running `wrangler tail`, and what ties its lifetime to `bynk tail`'s. It derefs to the
+/// [`std::process::Child`], whose pipes the pumps read and which a caller may wait on.
+pub struct TailProcess {
+    child: std::process::Child,
+    /// #5207, Windows: the job object that holds the child's whole process tree and ends it when
+    /// `bynk tail` ends, however it ends. `wrangler` there is a `.cmd` shim, so the child is
+    /// `cmd.exe` and the `wrangler tail` is several processes below it. `None` when the child
+    /// could not be put in a job; it is then stopped with `Child::kill` alone, which leaves its
+    /// descendants running.
+    #[cfg(windows)]
+    _job: Option<crate::job::Job>,
+}
+
+impl std::ops::Deref for TailProcess {
+    type Target = std::process::Child;
+    fn deref(&self) -> &std::process::Child {
+        &self.child
+    }
+}
+
+impl std::ops::DerefMut for TailProcess {
+    fn deref_mut(&mut self) -> &mut std::process::Child {
+        &mut self.child
+    }
+}
+
 /// Start one `wrangler tail`. #5186: it must not outlive `bynk tail`, because each one holds one
-/// of Cloudflare's live-log slots until it ends; `die_with_parent` makes it end with `bynk tail`.
-pub fn spawn_tail_child(cmd: &mut std::process::Command) -> std::io::Result<std::process::Child> {
+/// of Cloudflare's live-log slots until it ends; `die_with_parent` makes it end with `bynk tail`
+/// (on Windows, #5207, the job object the [`TailProcess`] owns does).
+pub fn spawn_tail_child(cmd: &mut std::process::Command) -> std::io::Result<TailProcess> {
     die_with_parent(cmd);
-    cmd.spawn()
+    let child = cmd.spawn()?;
+    #[cfg(windows)]
+    {
+        // As `bynk dev` does (#1762): assign the child to a kill-on-close job right after it
+        // starts, so the processes it creates from then on, `wrangler`'s own, are in the job too.
+        let _job = match crate::job::Job::assign(&child) {
+            Ok(job) => Some(job),
+            Err(e) => {
+                emsg!(
+                    "bynk tail: warning: could not put wrangler in a job object ({e}); \
+                     killing `bynk tail` may leave its `wrangler tail` running."
+                );
+                None
+            }
+        };
+        Ok(TailProcess { child, _job })
+    }
+    #[cfg(not(windows))]
+    Ok(TailProcess { child })
 }
 
 /// Make `cmd`'s process end when `bynk tail` does, even when `bynk tail` is killed with SIGKILL and
@@ -1009,9 +1054,9 @@ pub fn spawn_tail_child(cmd: &mut std::process::Command) -> std::io::Result<std:
 /// if `bynk tail` panics, when the children should stop too. Where wrangler is started through
 /// `npx`, `npx` passes the signal on to its own child.
 ///
-/// macOS and Windows have no equivalent that is both small and testable, so a SIGKILLed `bynk tail`
-/// still leaves its `wrangler tail` running there; the SIGTERM and Ctrl-C paths clean up as before
-/// (`stop_all`), and the reference says so.
+/// Windows has no such call, and uses a job object instead (#5207, `TailProcess`). macOS has neither,
+/// so a SIGKILLed `bynk tail` still leaves its `wrangler tail` running there; the SIGTERM and Ctrl-C
+/// paths clean up as before (`stop_all`), and the reference says so.
 #[cfg(target_os = "linux")]
 fn die_with_parent(cmd: &mut std::process::Command) {
     use std::os::unix::process::CommandExt;
@@ -1149,7 +1194,17 @@ impl TailChild for std::process::Child {
     }
 }
 
-fn stop_all(running: &mut [(String, std::process::Child)]) {
+impl TailChild for TailProcess {
+    fn poll(&mut self) -> Result<Option<u8>, String> {
+        self.child.poll()
+    }
+
+    fn stop(&mut self) {
+        self.child.stop();
+    }
+}
+
+fn stop_all(running: &mut [(String, TailProcess)]) {
     for (_, child) in running.iter_mut() {
         child.stop();
     }

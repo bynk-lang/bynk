@@ -721,10 +721,12 @@ a `request` by `worker` and `member_context`. Each Worker's stderr lines are for
 was never deployed, say) a `tail_ended` event, `{"event":"tail_ended","worker":"shop-orders","code":1}`,
 says so with Wrangler's exit code, and the others keep streaming. `bynk tail` exits once every
 one has ended, with the first non-zero code among them, else `0`; a stop signal stops them all.
-Each `wrangler tail` holds one of Cloudflare's live-log slots, so on Linux it also ends when `bynk tail`
-does, even if `bynk tail` is killed with SIGKILL (the kernel sends the child a SIGTERM). On macOS and
-Windows a SIGKILLed `bynk tail` leaves its `wrangler tail` running until it is stopped by hand; a
-SIGTERM or Ctrl-C stops them on every platform.
+Each `wrangler tail` holds one of Cloudflare's live-log slots, so it also ends when `bynk tail` does,
+even if `bynk tail` is killed outright. On Linux the kernel sends the child a SIGTERM when `bynk tail`
+dies; on Windows each `wrangler tail` and everything it starts is in a job object that ends with `bynk tail`
+(a `TerminateProcess`, Task Manager's End task, `taskkill /F`). On macOS, which has neither, a SIGKILLed
+`bynk tail` leaves its `wrangler tail` running until it is stopped by hand. A SIGTERM or Ctrl-C stops
+them on every platform.
 A run of one Worker writes no `tail_ended`: the process ending is its end. Several Workers need
 `--format json`, since human output would interleave them. `bynk tail` does not reconnect a
 Worker whose tail ended: that is for the client to do, by starting a run again. `--events`
