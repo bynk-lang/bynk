@@ -8374,6 +8374,14 @@ pub const RETIRED: &[Retired] = &[
         ),
     },
     Retired {
+        code: "bynk.split.not_yet",
+        last_release: "0.915.0",
+        why: "`bynk deploy --percentage` and `--promote` now apply a gradual deployment, so a real run is no longer refused for being planned but not applied.",
+        replacement: Some(
+            "`bynk deploy --percentage N`, which starts, adjusts and resumes a split, and `bynk deploy --promote`, which promotes it",
+        ),
+    },
+    Retired {
         code: "bynk.test.event_needs_in_process",
         last_release: "0.661.1",
         why: "A `system` case may now deliver an event with `svc.event(e)` (#3898): it is sent, signed as the event's owner, through the subscriber Worker's event queue entry.",
