@@ -128,6 +128,9 @@ class __Stub_shop_stock {
     type UpstreamError = __ns_bynk.UpstreamError;
     type UpstreamRequest = __ns_bynk.UpstreamRequest;
     type Uuid = __ns_bynk.Uuid;
+    const { PaymentError, Receipt } = __ns_shop_pay;
+    type PaymentError = __ns_shop_pay.PaymentError;
+    type Receipt = __ns_shop_pay.Receipt;
     if (true) {
       return Ok(undefined);
     }

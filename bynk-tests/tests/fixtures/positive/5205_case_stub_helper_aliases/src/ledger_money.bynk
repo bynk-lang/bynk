@@ -1,0 +1,3 @@
+commons ledger_money
+
+type Tally = { count: Int }

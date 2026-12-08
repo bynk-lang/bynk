@@ -28,6 +28,9 @@ class __Stub_Idempotency {
   }
 
   async dedup(key: unknown, __tk?: { __bynkTypeKey?: string } | undefined): Promise<unknown> {
+    const { Slot: Item, Slot } = __ns_demo_slots;
+    type Item = __ns_demo_slots.Slot;
+    type Slot = __ns_demo_slots.Slot;
     if (this.__case === "a stub and a call spell the type differently" && __tk && (__tk.__bynkTypeKey === "[Slot]" || globalThis.String(__tk.__bynkTypeKey).startsWith("[Slot, "))) {
       return Some({ id: 9 });
     }
@@ -44,6 +47,9 @@ class __Stub_Idempotency {
   }
 
   async stamp(value: unknown, __tk?: { __bynkTypeKey?: string } | undefined): Promise<unknown> {
+    const { Slot: Item, Slot } = __ns_demo_slots;
+    type Item = __ns_demo_slots.Slot;
+    type Slot = __ns_demo_slots.Slot;
     if (this.__case === "a stub and an observation naming the type match an inferred call" && __tk && (__tk.__bynkTypeKey === "[Int]" || globalThis.String(__tk.__bynkTypeKey).startsWith("[Int, "))) {
       return 77;
     }

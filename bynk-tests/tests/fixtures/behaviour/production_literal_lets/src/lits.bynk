@@ -1,0 +1,33 @@
+commons lits
+
+// #5232: production code, not a test. A `let` bound to a literal, compared with another literal,
+// and a comparison of two literals however nested, must type-check in the emitted TypeScript.
+
+fn pick() -> Int {
+	let n = 1
+	if n == 2 { 10 } else { 20 }
+}
+
+fn pick_text() -> String {
+	let s = "x"
+	if s == "y" { "a" } else { "b" }
+}
+
+fn pick_flag() -> Int {
+	let t = true
+	if t == false { 1 } else { 2 }
+}
+
+fn declared_flag() -> Int {
+	let c: Bool = true
+	if c == false { 1 } else { 2 }
+}
+
+fn nested(flag: Bool) -> Bool {
+	let same = "x" == "y"
+	let a = 1 == 2 || flag
+	let b = !(1 == 2)
+	same || a || !b
+}
+
+fn unequal() -> Bool { 1 != 2 && "x" != "y" && true != false }

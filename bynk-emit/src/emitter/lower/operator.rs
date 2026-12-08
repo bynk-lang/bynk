@@ -361,6 +361,8 @@ pub(in crate::emitter) fn build_value_bin_op(
         // re-testing it against another literal is not TS2367.
         let children = if matches!(op, BinOp::Eq | BinOp::NotEq) {
             let (l, r) = two(children);
+            // #5232: two literals have no overlap either (`1 == 2`, however nested).
+            let l = super::expect_literals::widen_equal_literals(op, &l, &r);
             let (l, r) = super::expect_narrowing::widen_narrowed(l, r, cx);
             vec![l, r]
         } else {

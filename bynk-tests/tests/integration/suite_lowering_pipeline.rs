@@ -28,7 +28,7 @@ fn an_expect_expression_is_a_node_with_the_same_bytes() {
     let line = text[at..].lines().next().unwrap_or_default();
     let want_src = bynk_emit::emitter::escape_ts_string("expect \"q\\\"\u{e9}\" == \"x\"");
     assert!(line.contains(&want_src), "{line}");
-    assert!(line.starts_with("__bynkExpect((\""), "{line}");
+    assert!(line.starts_with("__bynkExpect(((\""), "{line}");
 }
 
 /// The emitted suite module for a one-case suite over `src`.

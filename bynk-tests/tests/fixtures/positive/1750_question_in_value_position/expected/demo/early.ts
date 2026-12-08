@@ -173,7 +173,7 @@ export function nestedGuard(o: Option<number>, r: Result<number, string>): Resul
 export function inLambda(c: boolean, r: Result<number, string>): Result<number, string> {
   const n = (() => {
     if (c) {
-      const k = 1;
+      const k: number = 1;
       return apply((x: Result<number, string>) => {
         const __r0 = x;
         if (__r0.tag === "Err") return __r0;

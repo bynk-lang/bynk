@@ -153,6 +153,24 @@ pub(crate) fn preflight_failed(printed: &str, report: &crate::doctor::Report) ->
     entry
 }
 
+/// #5133 (§8.4, D5): an ordinary deploy of `worker`, which has an open split, would replace the
+/// split with 100% of the new build. `dry_run` says it as what a run would do.
+pub(crate) fn split_open(environment: &str, worker: &str, dry_run: bool) -> Entry {
+    let name = crate::deploy::config::deployed_worker_name(environment, worker);
+    let would = if dry_run {
+        "a plain deploy would be refused: it would"
+    } else {
+        "a plain deploy would"
+    };
+    Entry::new(
+        crate::deploy::split_checks::code::OPEN,
+        format!(
+            "a gradual deployment is open for `{name}`: {would} replace it with 100% of the new build. `--promote` it, `bynk revert` it, or `--percentage` again for the same build"
+        ),
+    )
+    .with("worker", name.as_str())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -62,7 +62,7 @@ async function test_a_bound_instant_in_the_envelope_literal() {
     __bynkHarness = undefined;
     __bynkClockNow = 0;
     const deps = __makeHarness();
-    const at = 5;
+    const at: number = 5;
     const env = { eventId: "e2", publisherId: "shop.order", emittedAt: at, schemaVersion: 1, trace: { tag: "None" as const } };
     if (!(env.schemaVersion === 1)) { throw __bynkExpectFailure("src/shop/tests/ledger.test.bynk:14:12", 686, 708, "expect env.schemaVersion == 1\n  expected: env.schemaVersion == 1\n  actual:   " + __bynkShow((env.schemaVersion)) + " == " + __bynkShow((1))); }
     return { pass: true };

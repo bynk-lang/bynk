@@ -28,6 +28,9 @@ class __Stub_Crypto {
     type Signature = __ns_bynk_crypto.Signature;
     type SigningKey = __ns_bynk_crypto.SigningKey;
     type VerifyKey = __ns_bynk_crypto.VerifyKey;
+    const { Code: LibCode, Code } = __ns_lib;
+    type LibCode = __ns_lib.Code;
+    type Code = __ns_lib.Code;
     const __arg_0 = algorithm;
     const __pv_0_0 = await (async () => {
       return Digest.Sha256;

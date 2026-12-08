@@ -5,7 +5,7 @@ import { HttpResult } from "../__bynk_runtime/httpresult.js";
 
 export const api = {
   async http_GET_dl_latest(deps: {}): globalThis.Promise<HttpResult<void>> {
-    const hex = "9f00";
+    const hex: string = "9f00";
     return HttpResult.RawTagged(new globalThis.TextEncoder().encode(hex), "application/octet-stream", `"sha256-${String(hex)}"`);
   },
 };

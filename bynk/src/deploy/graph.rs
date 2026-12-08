@@ -111,6 +111,16 @@ pub(crate) fn absent_dependencies(
         .collect()
 }
 
+/// #5133 (§8.4): add to `into` each of `more` it does not already hold: what a deploy is refused
+/// for against the candidate of an open split, beside what it is refused for against the stable.
+pub(crate) fn merge_skews<T: PartialEq>(into: &mut Vec<T>, more: Vec<T>) {
+    for skew in more {
+        if !into.contains(&skew) {
+            into.push(skew);
+        }
+    }
+}
+
 /// One dependency service whose live contract is not the one `worker` was
 /// compiled against.
 #[derive(Debug, PartialEq, Eq)]

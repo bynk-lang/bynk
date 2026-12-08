@@ -4999,3 +4999,56 @@ fn a_groups_manifest_owners_reach_the_ledger_and_a_single_contexts_do_not() {
     assert!(lock.contract_owners_of("default", "core").is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// #5133 (§8.4): the callee half of the `--context` contract gate is held to both versions of a
+/// split caller. A callee deployed beside a split `web` is checked against the callers' recorded
+/// `expects` as the ledger has them (the stable's) and as if the split were promoted (the
+/// candidate's); the helper both gate paths (the plain one and the `--accept-compatible-skew`
+/// rebuild) call finds what only the candidate expects.
+#[test]
+fn the_callee_gate_is_held_to_the_candidates_expects_of_a_split_caller() {
+    use crate::deploy::graph::CalleeSkew;
+    use crate::deploy::ledger::SplitRecord;
+    let expects = |hash: &str| {
+        BTreeMap::from([(
+            "shop.orders".to_string(),
+            BTreeMap::from([("ping".to_string(), hash.to_string())]),
+        )])
+    };
+    let mut lock = DeployLock::default();
+    lock.record_deployed("default", "shop-web", Some(BTreeMap::new()));
+    lock.record_expects("default", "shop-web", expects("aaaa"));
+    let mut manifest = crate::deploy::config::ContractsManifest::default();
+    manifest.provides = BTreeMap::from([("ping".to_string(), "aaaa".to_string())]);
+    let root = std::env::temp_dir().join("bynk-callee-gate-nowhere");
+    let groups = GroupNames::of(&root);
+    let skews = |lock: &DeployLock| {
+        gates::callee_skews_against("shop-orders", &manifest, lock, (&groups, "default"))
+    };
+    // The stable's expects match what the callee provides: nothing.
+    assert!(skews(&lock).is_empty());
+    // A split of `web` whose candidate was compiled against another contract.
+    lock.record_split(
+        "default",
+        "shop-web",
+        SplitRecord {
+            stable: "s".into(),
+            candidate: "c".into(),
+            percentage: 10,
+            expects: expects("bbbb"),
+            ..SplitRecord::default()
+        },
+    );
+    assert!(skews(&lock).is_empty(), "the ledger as it is still matches");
+    let promoted = lock.as_if_promoted("default").unwrap().unwrap();
+    let found: Vec<CalleeSkew> = skews(&promoted);
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        (
+            found[0].caller.as_str(),
+            found[0].expected.as_str(),
+            found[0].provided.as_str()
+        ),
+        ("shop-web", "bbbb", "aaaa")
+    );
+}

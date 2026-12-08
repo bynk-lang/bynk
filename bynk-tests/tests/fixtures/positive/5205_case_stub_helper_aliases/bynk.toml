@@ -1,0 +1,6 @@
+[project]
+name = "case-stub-helper-aliases"
+version = "0.1.0"
+
+[paths]
+include = ["src", "tests"]

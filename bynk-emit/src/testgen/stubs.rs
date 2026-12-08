@@ -2,7 +2,9 @@
 //!
 //! Crate-hygiene D1 (#2982, PR 2): split out of `tests_emit.rs`.
 
-use super::stub_clause::{alias_tested_args, arg_alias, clause_reply_payload, type_key_cond};
+use super::stub_clause::{
+    alias_tested_args, arg_alias, bind_consumed_context_types, clause_reply_payload, type_key_cond,
+};
 use super::*;
 
 mod r2;
@@ -399,6 +401,15 @@ pub(super) fn emit_stub_class(
                 &declared,
             ));
         }
+        // #5205: a helper inlined ahead of a value (#2907) spells the types the target consumes
+        // from other contexts unqualified, as the case runner binds them (`emit_test_scope_setup`).
+        bind_consumed_context_types(
+            &mut body,
+            &mut taken,
+            &owning_unit,
+            unit_tables,
+            unit_consumes,
+        );
         alias_tested_args(&mut body, rp, clause_idxs, op);
         for &idx in clause_idxs {
             let clause = &rp.clauses[idx];

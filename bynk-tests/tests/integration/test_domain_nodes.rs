@@ -176,6 +176,67 @@ fn val_of_an_opaque_refined_type_honours_its_refinement() {
     assert!(text.contains("const c = Plain.unsafe(\"mock\");"), "{text}");
 }
 
+/// #5227: a property's `where` and body count too, and the mined values stay deterministic and few.
+#[test]
+fn a_propertys_where_and_body_contribute_and_the_count_is_capped() {
+    let literals: Vec<String> = (1..=40).map(|i| format!("n != {}", i * 1000)).collect();
+    let body = literals.join(" && ");
+    let text = emit(
+        "demo/n.bynk",
+        "commons demo.n\n\ntype T = Int where Positive\n",
+        &format!(
+            "suite demo.n {{\n  property \"p\" {{\n    for all n: Int where n != 77 {{\n      expect {body}\n    }}\n  }}\n}}\n"
+        ),
+    );
+    // `77` from the `where` is mined, and so is a body literal.
+    assert!(text.contains("76n") && text.contains("78n"), "{text}");
+    // At most 16 mined values: well under the 40 body literals.
+    let line = text
+        .lines()
+        .find(|l| l.contains("name: \"n\", boundaries: ["))
+        .expect("the binding's descriptor");
+    let list = &line[line.find("boundaries: [").unwrap() + "boundaries: [".len()..];
+    let count = list[..list.find(']').unwrap()].split(',').count();
+    // The five every `Int` has, and the mined ones: the lowest eight and the highest eight.
+    assert_eq!(count, 5 + 16, "{list}");
+    assert!(list.contains("2000n") && !list.contains("20000n"), "{list}");
+    assert!(list.contains("40001n"), "{list}");
+}
+
+/// #5227 (review): a literal at the safe-integer limit has a mined neighbour beyond it, which is
+/// no boundary of any `Int`.
+#[test]
+fn a_literal_at_the_safe_integer_limit_has_no_boundary_beyond_it() {
+    let text = emit(
+        "demo/n.bynk",
+        "commons demo.n\n\ntype T = Int where Positive\n",
+        "suite demo.n {\n  property \"p\" {\n    for all n: Int where n < 9007199254740991 {\n      expect n != 5\n    }\n  }\n}\n",
+    );
+    assert!(text.contains("name: \"n\", boundaries: ["), "{text}");
+    // Its neighbour above is outside the safe-integer range every plain `Int` draws from, so it is no boundary.
+    assert!(!text.contains("9007199254740992n"), "{text}");
+}
+
+/// #5227 (review): one draw tier per literal written, not one per mined neighbour, so a named
+/// magnitude does not crowd out the built-in decades.
+#[test]
+fn a_literal_adds_one_draw_tier_not_three() {
+    let text = emit(
+        "demo/n.bynk",
+        "commons demo.n\n\ntype T = Int where Positive\n",
+        "suite demo.n {\n  property \"p\" {\n    for all n: Int where n != 100000 {\n      expect n != 5\n    }\n  }\n}\n",
+    );
+    assert!(
+        text.contains("rng.intWide(-9007199254740991n, 9007199254740991n, [100000n])"),
+        "{text}"
+    );
+    // The neighbours are still boundaries.
+    assert!(
+        text.contains("99999n") && text.contains("100001n"),
+        "{text}"
+    );
+}
+
 #[test]
 fn val_builds_nodes_for_every_shape() {
     let text = emit(

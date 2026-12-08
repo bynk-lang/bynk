@@ -1992,3 +1992,28 @@ claude-l45-3563 a7fc7432f165a909 0.913.0 adr:1230
 l47-5131-split-apply 93dd66a99d4b50be 0.913.1
 claude-l41-5157-seed-raw db9a56b8a6b65e75 0.914.0 adr:1231
 claude-l41-5157-seed-system 5f11a4d5c8b176e4 0.915.0
+claude-l45-5179 43a85e114d56cb0a 0.916.0 adr:1232
+claude-l44-5178 ebdd1fc99d2291c7 0.917.0
+claude-l41-5157-seed-typed 7138320115a72601 0.918.0
+l47-5132-promote 98578e1d5a6e1013 0.918.1
+claude-l43-5185-tail-exception-message 32b17c409214981e 0.918.2
+l42-5189-ws-system-actors 5e2961dd10d31ec0 0.918.3
+claude-l41-5192-analysis-agent-locks a390412ff9f0d16d 0.918.4
+claude-l43-5186-tail-orphans 4b3bc75545d9becf 0.918.5
+l47-5132-promote-revert 2302ecf61d36e1ac 0.918.6
+l42-5189-ws-system-sums-refinements 1635373a3936acaf 0.918.7
+claude-l41-5202-web-lock b21a52b675861df6 0.918.8
+l42-5201-ws-closed-tiers 6bc0821523ea65e4 0.918.9
+l47-5133-revert-split e50307fdee32c0ff 0.918.10
+l42-5207-tail-windows-job 74fdf82883de8c70 0.918.11
+claude-l41-5191-struct-ty e225d664b701d31d 0.918.12
+claude-l43-5210-forget-split a5c8d59df31ad1eb 0.918.13
+claude-l48-5204-smoke-commons e2fad2d925b85ada 0.918.14
+claude-l44-5213 59216d42b2ce733e 0.918.15
+claude-l45-5214-guard-only-line 538f02390f17badd 0.918.16
+claude-l46-5206 a45ce38942e4abc9 0.918.17
+claude-l44-5223 ab24a2f096abaf5e 0.918.18
+claude-l41-5191-seed-structural 0c52c6ad2026a73e 0.919.0
+claude-l48-5225-5226-property-runs c3f31450363bcbfa 0.919.1
+claude-l46-5215-5216 2ae553d6c6f523c1 0.919.2
+claude-l45-5214-attack-composites 6b23234280ecaf74 0.920.0

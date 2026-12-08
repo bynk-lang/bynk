@@ -88,7 +88,7 @@ async function test_the_same_envelope_delivered_twice_runs_the_handler_once() {
     __bynkClockNow = 0;
     const deps = __makeHarness();
     const e = { id: "o2", n: 1, rush: false };
-    const at = 0;
+    const at: number = 0;
     const env = { eventId: "evt-2", publisherId: "shop.order", emittedAt: at, schemaVersion: 1, trace: { tag: "None" as const } };
     const __r0 = await __sysdrive_event_OnPlaced(e, env);
     const __r1 = await __sysdrive_event_OnPlaced(e, env);
@@ -127,7 +127,7 @@ async function test_the_pattern_guard_excludes_an_event_without_running_the_hand
     __bynkHarness = undefined;
     __bynkClockNow = 0;
     const deps = __makeHarness();
-    const at = 0;
+    const at: number = 0;
     const env = { eventId: "evt-4", publisherId: "shop.order", emittedAt: at, schemaVersion: 1, trace: { tag: "None" as const } };
     const __r0 = await __sysdrive_event_OnRush({ id: "o4", n: 1, rush: false }, env);
     const __r1 = await __sysdrive_event_OnRush({ id: "o5", n: 1, rush: true });
