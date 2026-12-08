@@ -118,7 +118,7 @@ fn snapshot_of<'a>(
         ));
         return None;
     };
-    let wanted = i64::try_from(*value).ok();
+    let wanted = Some(*value);
     let found = entry
         .shapes
         .iter()

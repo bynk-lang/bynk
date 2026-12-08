@@ -95,15 +95,9 @@ fn check_qualified_instance(instance: &Expr, ctx: &mut Ctx) -> Option<Option<Tar
     else {
         return None;
     };
-    let Some(env) = ctx.caps.peek_env.clone() else {
-        return None;
-    };
-    let Some(participant) = super::calls::flatten_ident_chain(receiver) else {
-        return None;
-    };
-    let Some(agents) = env.agents.get(&participant) else {
-        return None;
-    };
+    let env = ctx.caps.peek_env.clone()?;
+    let participant = super::calls::flatten_ident_chain(receiver)?;
+    let agents = env.agents.get(&participant)?;
     let tys = ctx.tys;
     let Some(agent) = agents.get(&method.name) else {
         let names: Vec<&str> = agents.keys().map(String::as_str).collect();
