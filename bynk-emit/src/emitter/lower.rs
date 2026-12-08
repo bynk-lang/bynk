@@ -50,6 +50,7 @@ mod literal;
 pub(super) use literal::escape_ts_template;
 mod mock;
 mod operator;
+pub(super) mod par_stmt;
 mod pattern;
 
 pub(super) use calls::*;
