@@ -1,0 +1,80 @@
+---
+#5191: a `system` case seeds a participant's agent with structured values (a sum with a payload, an option,
+a list of records, a map of records), and a jurisdiction-pinned agent is seeded in its restricted namespace.
+---
+context shop.carts
+
+type Line = {
+	sku: String,
+	qty: Int,
+}
+
+type Status =
+	| Open
+	| Paid(amount: Int, note: Option[String])
+
+agent Cart {
+	key id: String
+
+	store status: Cell[Status] = Open
+	store lines: Cell[List[Line]] = []
+
+	on call paid() -> Effect[Int] {
+		match status {
+			Open => 0,
+			Paid(amount, _) => amount,
+		}
+	}
+
+	on call lineCount() -> Effect[Int] {
+		let ls = lines
+		ls.length()
+	}
+}
+
+@jurisdiction("eu")
+agent Vault {
+	key id: String
+
+	store note: Cell[Option[String]] = None
+	store stock: Map[String, Line]
+
+	on call noteOf() -> Effect[String] {
+		match note {
+			Some(n) => n,
+			None => "none",
+		}
+	}
+
+	on call units(sku: String) -> Effect[Option[Int]] {
+		let line <- stock.get(sku)
+		match line {
+			Some(l) => Some(l.qty),
+			None => None,
+		}
+	}
+}
+
+service paid {
+	on call(id: String) -> Effect[Int] by Caller {
+		Cart(id).paid()
+	}
+}
+
+service lineCount {
+	on call(id: String) -> Effect[Int] by Caller {
+		Cart(id).lineCount()
+	}
+}
+
+service vaultNote {
+	on call(id: String) -> Effect[String] by Caller {
+		Vault(id).noteOf()
+	}
+}
+
+service vaultUnits {
+	on call(id: String, sku: String) -> Effect[Option[Int]] by Caller {
+		Vault(id).units(sku)
+	}
+}

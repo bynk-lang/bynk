@@ -267,6 +267,13 @@ pub struct Case {
     /// document without one keeps its layout.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub actual: Option<String>,
+    /// #5225: how many cases a generative property asked for, and how many ran (a `where`
+    /// that rejects draws can leave `ran` short of `cases`). Appended after `actual`; absent
+    /// for every case that is not a property.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cases: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ran: Option<u32>,
     /// #5219: what the case wrote to the console (the Worker's `Logger.*` and `console.*`), in
     /// the order it wrote it. Appended after `actual`; absent when the case wrote nothing, so a
     /// document without logs keeps its layout. The human report shows them under a failure.
@@ -558,6 +565,8 @@ impl TestRun {
                 origin: None,
                 warnings: None,
                 actual: None,
+                cases: None,
+                ran: None,
                 logs: None,
                 duration_ms: None,
             };
@@ -798,6 +807,8 @@ pub(crate) fn case_from_event(value: &serde_json::Value) -> Case {
         origin: None,
         warnings: None,
         actual: str_opt(value, "actual"),
+        cases: u32_opt(value, "cases"),
+        ran: u32_opt(value, "ran"),
         logs: None,
         duration_ms: value.get("durationMs").and_then(serde_json::Value::as_f64),
     }
@@ -889,6 +900,13 @@ pub(crate) fn unmatched_from_event(value: &serde_json::Value) -> Unmatched {
 
 fn str_opt(value: &serde_json::Value, key: &str) -> Option<String> {
     value.get(key).and_then(|v| v.as_str()).map(str::to_string)
+}
+
+fn u32_opt(value: &serde_json::Value, key: &str) -> Option<u32> {
+    value
+        .get(key)
+        .and_then(serde_json::Value::as_u64)
+        .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
 }
 
 fn str_field(value: &serde_json::Value, key: &str) -> String {

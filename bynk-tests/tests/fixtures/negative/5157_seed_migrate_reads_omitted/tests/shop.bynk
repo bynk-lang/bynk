@@ -1,5 +1,5 @@
 // #5157: a `migrate` step decodes the old record before a default is merged in, so a field it reads that has
-// no zero value must be in the record. A typed seed cannot write a sum, so this one is seeded with `raw`.
+// no zero value must be in the record. A typed seed cannot write a `Duration`, so a sum holding one is seeded with `raw`.
 suite shop
 
 case "a seed leaves out a field the step reads" {

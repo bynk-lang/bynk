@@ -394,7 +394,7 @@ async function test_a_generic_field_at_the_parameter_beside_a_concrete_instantia
     const o: Outer<P> = { inner: { value: { x: 1, y: 2 }, label: "i" }, tag: { value: 5, label: "t" } };
     if (!(encOuter(o, { encode: __serialise_P, decode: __deserialise_P }) === globalThis.JSON.stringify(__serialise_Outer_P(o)))) { throw __bynkExpectFailure("tests/demo/gen.bynk:59:10", 2682, 2711, "expect encOuter(o) == Json.encode(o)\n  expected: encOuter(o) == Json.encode(o)\n  actual:   " + __bynkShow((encOuter(o, { encode: __serialise_P, decode: __deserialise_P }))) + " == " + __bynkShow((globalThis.JSON.stringify(__serialise_Outer_P(o))))); }
     if (!(__bynkEq(decOuter<P>(globalThis.JSON.stringify(__serialise_Outer_P(o)), { encode: __serialise_P, decode: __deserialise_P }), Ok(o)))) { throw __bynkExpectFailure("tests/demo/gen.bynk:60:10", 2721, 2757, "expect decOuter[P](Json.encode(o)) == Ok(o)\n  expected: decOuter[P](Json.encode(o)) == Ok(o)\n  actual:   " + __bynkShow((decOuter<P>(globalThis.JSON.stringify(__serialise_Outer_P(o)), { encode: __serialise_P, decode: __deserialise_P }))) + " == " + __bynkShow((Ok(o)))); }
-    const bad = "{\"inner\":{\"value\":{\"x\":1,\"y\":2},\"label\":\"i\"},\"tag\":{\"value\":\"no\",\"label\":\"t\"}}";
+    const bad: string = "{\"inner\":{\"value\":{\"x\":1,\"y\":2},\"label\":\"i\"},\"tag\":{\"value\":\"no\",\"label\":\"t\"}}";
     if (!(__bynkEq(decOuter<P>(bad, { encode: __serialise_P, decode: __deserialise_P }), ((__s: string): Result<__ns_demo_gen.Outer<__ns_demo_gen.P>, DecodeError> => {
       let __j: __JsonValue;
       try {

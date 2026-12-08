@@ -112,7 +112,7 @@ async function test_escaped_output_holds_none_of_the_special_characters() {
     const { QueryParam, Url } = __ns_bynk_url;
     type QueryParam = __ns_bynk_url.QueryParam;
     type Url = __ns_bynk_url.Url;
-    const nasty = "<a href=\"x\" onclick='y'>&`</a>";
+    const nasty: string = "<a href=\"x\" onclick='y'>&`</a>";
     const text = escapeText(nasty);
     const attr = escapeAttr(nasty);
     if (!(!text.includes("<"))) { throw __bynkExpectFailure("tests/page.bynk:28:9", 971, 990, "expect !text.contains(\"<\")"); }

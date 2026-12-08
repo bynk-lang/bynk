@@ -4726,6 +4726,13 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
         ExprKind::Trace { .. } => {
             // v0.117: `Cap.op` names a capability seam, not value references.
         }
+        ExprKind::AnonRecord { fields, .. } => {
+            for f in fields {
+                if let Some(v) = &f.value {
+                    check_expr_references(v, cx);
+                }
+            }
+        }
         ExprKind::RecordSpread {
             type_name,
             base,

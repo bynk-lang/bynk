@@ -1,0 +1,1 @@
+bynk.test.seed_missing_field the record is missing the field `qty`

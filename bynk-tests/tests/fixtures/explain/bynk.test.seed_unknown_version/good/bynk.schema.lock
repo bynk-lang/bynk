@@ -11,20 +11,6 @@ version = 1
 additive = false
 
 [[agents."shop.Cart".shapes.fields]]
-name = "nick"
-kind = "Cell"
-type = "Option[String]"
-refinement = "Option[String]"
-
-[[agents."shop.Cart".shapes.fields.paths]]
-path = "nick"
-type = "Option"
-
-[[agents."shop.Cart".shapes.fields.paths]]
-path = "nick?"
-type = "String"
-
-[[agents."shop.Cart".shapes.fields]]
 name = "owner"
 kind = "Cell"
 type = "String"

@@ -8,6 +8,9 @@ type Result = {
   kind?: string;
   seed?: string;
   counterexample?: string;
+  cases?: number;
+  ran?: number;
+  note?: string;
 };
 type Filter = {
   program?: string;

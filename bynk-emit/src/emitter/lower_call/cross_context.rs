@@ -165,6 +165,7 @@ pub(crate) fn holds_callee_typed(e: &Expr, cx: &LowerCtx) -> bool {
         | ExprKind::None
         | ExprKind::UnitLit
         | ExprKind::RecordSpread { .. }
+        | ExprKind::AnonRecord { .. }
         | ExprKind::EffectPure(..)
         | ExprKind::Expect(..)
         | ExprKind::Val { .. }

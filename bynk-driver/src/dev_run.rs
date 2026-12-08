@@ -393,6 +393,8 @@ fn merge(docs: &[serde_json::Value]) -> TestRun {
                 origin: c["origin"].as_str().map(str::to_string),
                 warnings: crate::test_json::warnings_from_json(c.get("warnings")),
                 actual: c["actual"].as_str().map(str::to_string),
+                cases: c["cases"].as_u64().map(|n| n as u32),
+                ran: c["ran"].as_u64().map(|n| n as u32),
                 logs: c.get("logs").and_then(crate::test_json::log_lines),
                 // The groups run as `json`, whose document holds no durations.
                 duration_ms: None,

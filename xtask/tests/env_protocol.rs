@@ -29,6 +29,7 @@ const RUNTIME_CONSTANTS: &[&str] = &[
     "__BYNK_DECIMAL_MAX_TEXT",
     "__BYNK_JWKS_REFETCH_COOLDOWN_MS",
     "__BYNK_JWKS_TTL_MS",
+    "__BYNK_STALL_MS",
     "__BYNK_TIMED_OUT",
 ];
 

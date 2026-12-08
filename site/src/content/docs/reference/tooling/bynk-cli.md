@@ -1726,7 +1726,7 @@ and the right choice for CI that wants one result.
 |---|---|
 | `run-begin` | `type`, `suites` |
 | `suite-begin` | `type`, `name`, `kind`, `tests` |
-| `case` | `type`, `suite`, then the document's case object: `name`, `outcome`, `message`, `location`, `retries`, `tier`, `kind`, `seed`, `counterexample`, `violation`, `refusals`, `origin`, `warnings`, `actual`, `logs`, each omitted when absent, then `durationMs` (omitted for a skipped case) |
+| `case` | `type`, `suite`, then the document's case object: `name`, `outcome`, `message`, `location`, `retries`, `tier`, `kind`, `seed`, `counterexample`, `violation`, `refusals`, `origin`, `warnings`, `actual`, `cases`, `ran`, `logs`, each omitted when absent, then `durationMs` (omitted for a skipped case) |
 | `suite-end` | `type`, `name`, then `unattributed_logs` (omitted when empty; see [Logs](/reference/testing/#case-logs)) |
 
 A case's `logs` and a suite's `unattributed_logs` reach the stream first as runner events (`logs`, ahead of the case's own event; `suite-logs`, ahead of `suite-end`) that the driver folds into the events above; a consumer of the stream never sees them.
@@ -1942,6 +1942,11 @@ A failed `property` or history property also carries `"kind"` (`property` or
 back) and, when shrinking produced one, `"counterexample"` (the shrunk inputs, or
 the shrunk sequence of a history, as the runner rendered them). They follow
 `"tier"` in that order and are absent from a passing case.
+
+Every `property` (passing or failing) also carries `"cases"` (how many cases it asked for) and
+`"ran"` (how many drew a tuple its `where` accepted), after `"actual"`. A property whose `where`
+rejected every draw has `"ran": 0` and fails; a `"ran"` below `"cases"` on a passing property
+means the filter was strict. Neither appears on a case that is not a property.
 
 A failed case that an invariant or transition violation caused also carries
 `"violation"`, after `"counterexample"`: an object with `"kind"` (`invariant` or

@@ -2475,6 +2475,27 @@ contextual: `seed` opens a statement only before an identifier. See
 **Static semantics.**
 {{#grammar-semantics seed_stmt}}
 
+### anon_record {#rule-anon_record}
+
+{{#grammar anon_record}}
+
+`{ field: value, … }` (#5191) is an anonymous record: it names no type, so the compiler's parser reads
+it only where a typed `seed … at N { … }` expects a value, and the lock's structural type for that
+version says what it is. Anywhere else it is `bynk.parse.expected_expression`. Every field
+is written in full. See [Seeding an agent's stored record](/reference/testing/#seeding-agent-state).
+
+**Static semantics.**
+{{#grammar-semantics anon_record}}
+
+### anon_field {#rule-anon_field}
+
+{{#grammar anon_field}}
+
+One `name: value` field of an anonymous record.
+
+**Static semantics.**
+{{#grammar-semantics anon_field}}
+
 ### par_stmt {#rule-par_stmt}
 
 {{#grammar par_stmt}}

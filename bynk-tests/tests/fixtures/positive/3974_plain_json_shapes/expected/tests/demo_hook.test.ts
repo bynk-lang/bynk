@@ -24,14 +24,14 @@ async function test_a_webhook_body_decodes_into_typed_values() {
     type Keyed = __ns_demo_hook.Keyed;
     type Shape = __ns_demo_hook.Shape;
     type Slug = __ns_demo_hook.Slug;
-    const body = "{\"action\":\"Closed\",\"labels\":{\"bug\":\"red\"},\"created_at\":\"2026-11-22T10:00:00Z\",\"wait\":2000}";
+    const body: string = "{\"action\":\"Closed\",\"labels\":{\"bug\":\"red\"},\"created_at\":\"2026-11-22T10:00:00Z\",\"wait\":2000}";
     void (((__d) => {
       switch (__d.tag) {
         case "Ok": {
           const h = __d.value;
           if (!(__bynkEq(h.action, Action.Closed))) { throw __bynkExpectFailure("tests/demo/hook.bynk:11:14", 442, 460, "expect h.action == Closed\n  expected: h.action == Closed\n  actual:   " + __bynkShow((h.action)) + " == " + __bynkShow((Action.Closed))); }
           if (!(__bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(h.labels, "bug"), Some("red")))) { throw __bynkExpectFailure("tests/demo/hook.bynk:12:14", 474, 508, "expect h.labels.get(\"bug\") == Some(\"red\")\n  expected: h.labels.get(\"bug\") == Some(\"red\")\n  actual:   " + __bynkShow((((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(h.labels, "bug"))) + " == " + __bynkShow((Some("red")))); }
-          if (!(h.created_at === 1795341600000)) { throw __bynkExpectFailure("tests/demo/hook.bynk:13:14", 522, 580, "expect h.created_at == Instant.fromEpochMillis(1_795_341_600_000)\n  expected: h.created_at == Instant.fromEpochMillis(1_795_341_600_000)\n  actual:   " + __bynkShow((h.created_at)) + " == " + __bynkShow((1795341600000))); }
+          if (!(h.created_at === 1795341600000)) { throw __bynkExpectFailure("tests/demo/hook.bynk:13:14", 522, 580, "expect h.created_at == Instant.fromEpochMillis(1_795_341_600_000)\n  expected: h.created_at == Instant.fromEpochMillis(1_795_341_600_000)\n  actual:   " + __bynkShowTyped((h.created_at), "I") + " == " + __bynkShowTyped((1795341600000), "I")); }
           return undefined;
         }
         case "Err": {
@@ -70,7 +70,7 @@ async function test_the_tagged_forms_still_decode__and_win() {
     type Keyed = __ns_demo_hook.Keyed;
     type Shape = __ns_demo_hook.Shape;
     type Slug = __ns_demo_hook.Slug;
-    const body = "{\"action\":{\"kind\":\"Closed\"},\"labels\":[[\"bug\",\"red\"]],\"created_at\":1795341600000,\"wait\":2000}";
+    const body: string = "{\"action\":{\"kind\":\"Closed\"},\"labels\":[[\"bug\",\"red\"]],\"created_at\":1795341600000,\"wait\":2000}";
     if (!(__bynkEq(((__s: string): Result<__ns_demo_hook.Hook, DecodeError> => {
       let __j: __JsonValue;
       try {
@@ -83,7 +83,7 @@ async function test_the_tagged_forms_still_decode__and_win() {
       const __be = __r.error;
       return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
     })(body), Ok({ action: Action.Closed, labels: new globalThis.Map(new globalThis.Map<string, string>()).set("bug", "red"), created_at: 1795341600000, wait: 2000 })))) {
-      throw __bynkExpectFailure("tests/demo/hook.bynk:21:10", 802, 983, "expect Json.decode[Hook](body) == Ok(Hook { action: Closed, labels: Map.empty().insert(\"bug\", \"red\"), created_at: Instant.fromEpochMillis(1_795_341_600_000), wait: Duration.millis(2000) })\n  expected: Json.decode[Hook](body) == Ok(Hook { action: Closed, labels: Map.empty().insert(\"bug\", \"red\"), created_at: Instant.fromEpochMillis(1_795_341_600_000), wait: Duration.millis(2000) })\n  actual:   " + __bynkShow((((__s: string): Result<__ns_demo_hook.Hook, DecodeError> => {
+      throw __bynkExpectFailure("tests/demo/hook.bynk:21:10", 802, 983, "expect Json.decode[Hook](body) == Ok(Hook { action: Closed, labels: Map.empty().insert(\"bug\", \"red\"), created_at: Instant.fromEpochMillis(1_795_341_600_000), wait: Duration.millis(2000) })\n  expected: Json.decode[Hook](body) == Ok(Hook { action: Closed, labels: Map.empty().insert(\"bug\", \"red\"), created_at: Instant.fromEpochMillis(1_795_341_600_000), wait: Duration.millis(2000) })\n  actual:   " + __bynkShowTyped((((__s: string): Result<__ns_demo_hook.Hook, DecodeError> => {
         let __j: __JsonValue;
         try {
           __j = globalThis.JSON.parse(__s) as __JsonValue;
@@ -94,7 +94,7 @@ async function test_the_tagged_forms_still_decode__and_win() {
         if (__r.tag === "Ok") return Ok(__r.value as __ns_demo_hook.Hook);
         const __be = __r.error;
         return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
-      })(body))) + " == " + __bynkShow((Ok({ action: Action.Closed, labels: new globalThis.Map(new globalThis.Map<string, string>()).set("bug", "red"), created_at: 1795341600000, wait: 2000 }))));
+      })(body)), ["res", ["r", { created_at: "I", wait: "D" }], null]) + " == " + __bynkShowTyped((Ok({ action: Action.Closed, labels: new globalThis.Map(new globalThis.Map<string, string>()).set("bug", "red"), created_at: 1795341600000, wait: 2000 })), ["res", ["r", { created_at: "I", wait: "D" }], null]));
     }
     return { pass: true };
   } catch (e) {
@@ -128,7 +128,7 @@ async function test_plain_mode_writes_the_external_shapes_and_decodes_back() {
       const __be = __r.error;
       return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
     })(plain(sample())), Ok(sample())))) {
-      throw __bynkExpectFailure("tests/demo/hook.bynk:26:10", 1217, 1267, "expect Json.decode[Hook](plain(sample())) == Ok(sample())\n  expected: Json.decode[Hook](plain(sample())) == Ok(sample())\n  actual:   " + __bynkShow((((__s: string): Result<__ns_demo_hook.Hook, DecodeError> => {
+      throw __bynkExpectFailure("tests/demo/hook.bynk:26:10", 1217, 1267, "expect Json.decode[Hook](plain(sample())) == Ok(sample())\n  expected: Json.decode[Hook](plain(sample())) == Ok(sample())\n  actual:   " + __bynkShowTyped((((__s: string): Result<__ns_demo_hook.Hook, DecodeError> => {
         let __j: __JsonValue;
         try {
           __j = globalThis.JSON.parse(__s) as __JsonValue;
@@ -139,7 +139,7 @@ async function test_plain_mode_writes_the_external_shapes_and_decodes_back() {
         if (__r.tag === "Ok") return Ok(__r.value as __ns_demo_hook.Hook);
         const __be = __r.error;
         return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
-      })(plain(sample())))) + " == " + __bynkShow((Ok(sample()))));
+      })(plain(sample()))), ["res", ["r", { created_at: "I", wait: "D" }], null]) + " == " + __bynkShowTyped((Ok(sample())), ["res", ["r", { created_at: "I", wait: "D" }], null]));
     }
     return { pass: true };
   } catch (e) {
@@ -180,7 +180,7 @@ async function test_a_timestamp_needs_an_offset_and_a_real_date() {
     type Keyed = __ns_demo_hook.Keyed;
     type Shape = __ns_demo_hook.Shape;
     type Slug = __ns_demo_hook.Slug;
-    const no_offset = "{\"action\":\"Opened\",\"labels\":{},\"created_at\":\"2026-11-22T10:00:00\",\"wait\":0}";
+    const no_offset: string = "{\"action\":\"Opened\",\"labels\":{},\"created_at\":\"2026-11-22T10:00:00\",\"wait\":0}";
     if (!((((__s: string): Result<__ns_demo_hook.Hook, DecodeError> => {
       let __j: __JsonValue;
       try {
@@ -193,7 +193,7 @@ async function test_a_timestamp_needs_an_offset_and_a_real_date() {
       const __be = __r.error;
       return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
     })(no_offset).tag === "Err"))) { throw __bynkExpectFailure("tests/demo/hook.bynk:35:10", 1641, 1677, "expect Json.decode[Hook](no_offset).isErr()"); }
-    const bad_date = "{\"action\":\"Opened\",\"labels\":{},\"created_at\":\"2026-02-30T10:00:00Z\",\"wait\":0}";
+    const bad_date: string = "{\"action\":\"Opened\",\"labels\":{},\"created_at\":\"2026-02-30T10:00:00Z\",\"wait\":0}";
     if (!((((__s: string): Result<__ns_demo_hook.Hook, DecodeError> => {
       let __j: __JsonValue;
       try {
@@ -225,7 +225,7 @@ async function test_an_unknown_variant_name_is_refused() {
     type Keyed = __ns_demo_hook.Keyed;
     type Shape = __ns_demo_hook.Shape;
     type Slug = __ns_demo_hook.Slug;
-    const body = "{\"action\":\"Nope\",\"labels\":{},\"created_at\":0,\"wait\":0}";
+    const body: string = "{\"action\":\"Nope\",\"labels\":{},\"created_at\":0,\"wait\":0}";
     if (!((((__s: string): Result<__ns_demo_hook.Hook, DecodeError> => {
       let __j: __JsonValue;
       try {

@@ -56,12 +56,24 @@ test("a jurisdiction-pinned agent is seeded under the id its restricted view min
   assert.deepEqual(seeded, [["eu/c1", { owner: "ann" }]]);
 });
 
-test("a typed record stamps the version and writes a Map as the object of its entries", () => {
-  const json = __bynkSeedRecord(2, { owner: "ann", n: 3, qty: new Map([["a", 1], ["b", 2]]) });
-  assert.deepEqual(JSON.parse(json), { __v: 2, owner: "ann", n: 3, qty: { a: 1, b: 2 } });
+test("a typed record stamps the version and keeps each field in the stored shape it is given", () => {
+  const json = __bynkSeedRecord(2, { owner: "ann", n: 3, qty: { a: 1, b: 2 }, note: { kind: "Some", value: "x" } });
+  assert.deepEqual(JSON.parse(json), { __v: 2, owner: "ann", n: 3, qty: { a: 1, b: 2 }, note: { kind: "Some", value: "x" } });
 });
 
 test("a typed record refuses a non-finite number, which JSON would write as null", () => {
   assert.throws(() => __bynkSeedRecord(1, { ratio: Number.NaN }), /non-finite/);
   assert.throws(() => __bynkSeedRecord(1, { ratio: Number.POSITIVE_INFINITY }), /non-finite/);
+});
+
+test("a typed record refuses a non-finite number nested anywhere in a field", () => {
+  assert.throws(() => __bynkSeedRecord(1, { line: { qty: Number.NaN } }), /non-finite number NaN in the field `line\.qty`/);
+  assert.throws(() => __bynkSeedRecord(1, { lines: [{ qty: 1 }, { qty: Number.POSITIVE_INFINITY }] }), /`lines\[1\]\.qty`/);
+  assert.throws(
+    () => __bynkSeedRecord(1, { prices: [["x", Number.NEGATIVE_INFINITY]] }),
+    /non-finite number -Infinity in the field `prices\[0\]\[1\]`/,
+  );
+  assert.throws(() => __bynkSeedRecord(1, { status: { kind: "Paid", amount: Number.NaN } }), /`status\.amount`/);
+  // Finite numbers, however nested, are written.
+  assert.deepEqual(JSON.parse(__bynkSeedRecord(1, { a: [{ b: [1.5, -2] }] })), { __v: 1, a: [{ b: [1.5, -2] }] });
 });

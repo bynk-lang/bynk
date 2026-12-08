@@ -11,20 +11,6 @@ version = 1
 additive = false
 
 [[agents."shop.Cart".shapes.fields]]
-name = "nick"
-kind = "Cell"
-type = "Option[String]"
-refinement = "Option[String]"
-
-[[agents."shop.Cart".shapes.fields.paths]]
-path = "nick"
-type = "Option"
-
-[[agents."shop.Cart".shapes.fields.paths]]
-path = "nick?"
-type = "String"
-
-[[agents."shop.Cart".shapes.fields]]
 name = "owner"
 kind = "Cell"
 type = "String"
@@ -35,35 +21,11 @@ path = "owner"
 type = "String"
 
 [[agents."shop.Cart".shapes.fields]]
-name = "qty"
-kind = "Map"
-type = "String, Int"
-refinement = "String, Int"
-
-[[agents."shop.Cart".shapes.fields.paths]]
-path = "qty#0"
-type = "String"
-
-[[agents."shop.Cart".shapes.fields.paths]]
-path = "qty#1"
-type = "Int"
-
-[[agents."shop.Cart".shapes.fields]]
-name = "tags"
-kind = "Set"
-type = "String"
-refinement = "String"
-
-[[agents."shop.Cart".shapes.fields.paths]]
-path = "tags"
-type = "String"
-
-[[agents."shop.Cart".shapes.fields]]
-name = "total"
+name = "ttl"
 kind = "Cell"
-type = "Int"
-refinement = "Int"
+type = "Duration"
+refinement = "Duration"
 
 [[agents."shop.Cart".shapes.fields.paths]]
-path = "total"
-type = "Int"
+path = "ttl"
+type = "Duration"

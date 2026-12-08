@@ -1,21 +1,23 @@
 context shop
 
-type Status = enum { Open, Closed }
+type Window =
+	| Open
+	| Timed(span: Duration)
 
 type CartV1 = {
 	owner: String,
-	status: Status,
+	window: Window,
 }
 
 agent Cart {
 	key id: String
 
 	store ownerName: Cell[String] = "nobody"
-	store status: Cell[Status] = Open
+	store window: Cell[Window] = Open
 
 	migrate from 1 (old: CartV1) {
 		ownerName := old.owner
-		status := old.status
+		window := old.window
 	}
 
 	on call who() -> Effect[String] {

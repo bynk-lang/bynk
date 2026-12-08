@@ -1,10 +1,8 @@
 suite shop
 
-case "an option starts at its default" {
+case "a duration is left to its default" {
   seed Cart("a") at 1 {
-    owner: "ann",
-    total: 1,
-    qty: Map.empty()
+    owner: "ann"
   }
   expect true
 }

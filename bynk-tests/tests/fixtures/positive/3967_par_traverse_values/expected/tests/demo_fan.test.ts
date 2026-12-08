@@ -34,7 +34,7 @@ async function test_parForEach_runs_every_step_and_returns___() {
     const deps = {};
     const { tenfold, touch } = __ns_demo_fan;
     const __r0 = await touch([1, 2, 3]);
-    if (!(1 === 1)) { throw __bynkExpectFailure("tests/demo/fan.bynk:13:9", 293, 299, "expect 1 == 1\n  expected: 1 == 1\n  actual:   " + __bynkShow((1)) + " == " + __bynkShow((1))); }
+    if (!((1 as number) === 1)) { throw __bynkExpectFailure("tests/demo/fan.bynk:13:9", 293, 299, "expect 1 == 1\n  expected: 1 == 1\n  actual:   " + __bynkShow((1)) + " == " + __bynkShow((1))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

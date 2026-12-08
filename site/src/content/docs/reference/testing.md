@@ -1671,6 +1671,20 @@ stub Pricing.quote(_) never                        // never completes
   `within(2.seconds)` against a stub `after 3.seconds` therefore yields
   `Err(TimedOut { after: 2.seconds })` every time, with no sleeping. **A tie goes to
   the effect:** a stub that completes exactly at the deadline wins.
+- **Observing a call never changes the clock.** A call a provider makes to another
+  capability, and the call a handler makes, are recorded alike (`expect Rates.rate called
+  once` sees a nested call), but only the calls the addressed call makes through its
+  capabilities count as in flight, so a case advances the clock the same way with an
+  `expect … called` in it as without one.
+- **A stall fails the case, it does not hang it.** If the clock cannot move (a call in flight
+  is not a stub waiting on `after` or `never`) and nothing else moves either (no timer fires,
+  no capability call is issued or settles) for 30 seconds of real time, the case fails
+  with the state it was in: how many capability calls are in flight, how many wait on virtual
+  time, how many timers are pending, and a hint to look for a non-stub call nested under a
+  `within`. A call into a real provider that is only slow (a database starting, a heavy
+  query) settles inside that time. The limit applies to the cases that run on virtual time
+  (`unit` and `integration` cases whose target calls `within` or whose stubs take time);
+  there is no other per-case time limit.
 - **Abandoned effects settle at the end of the call**, as detached effects do. An abandoned
   `after` effect completes by moving the clock on; an abandoned `never` is left, since
   nothing will ever finish it. A call that can never complete and has no `within` to
@@ -2292,8 +2306,8 @@ case "a record from a newer build faults on load" {
   no history of the agent is `bynk.test.seed_needs_lock`). Each field is one that version stored
   (`bynk.test.seed_unknown_field`), every field a seed can write is written
   (`bynk.test.seed_missing_field`), and each value has the stored type. The runtime stamps
-  `__v: N` on the record and writes a `Map` as the object of its entries, the layout builds
-  wrote before per-entry storage; the instance's first load upgrades it, as it does an old record.
+  `__v: N` on the record and writes a `store Map` as the object of its entries, the layout builds
+  wrote before per-entry storage; a number written anywhere in a value must be finite; the instance's first load upgrades it, as it does an old record.
 
   ```bynk,ignore
   case "a version-1 cart migrates its owner" {
@@ -2307,12 +2321,35 @@ case "a record from a newer build faults on load" {
   }
   ```
 
-  A typed seed writes `Cell` and `Map` fields whose values are a `String`, `Int`, `Float`
-  or `Bool` (a `Map` takes `String` keys). A `Set`, `Log` or `Cache` field starts empty and
-  is left out; writing one is `bynk.test.seed_unsupported_kind`. A stored type beyond those
-  is `bynk.test.seed_unsupported_type`; leave such a field out and it starts from its default,
+  A typed seed writes `Cell` and `Map` fields (a `Set`, `Log` or `Cache` field starts empty
+  and is left out; writing one is `bynk.test.seed_unsupported_kind`). The value is written as the
+  literal of the stored type, read against the structural type the lock recorded for that
+  version, so a case needs no name for an old record shape:
+
+  | Stored type | Written as |
+  |---|---|
+  | `String`, `Int`, `Float`, `Bool` | the literal (`-1` for a negative number) |
+  | `Option[T]`, `Result[T, E]` | `None`, `Some(v)`; `Ok(v)`, `Err(e)` |
+  | `List[T]`, `Set[T]` | `[a, b]`, `List.empty()`; `Set.of([a, b])`, `Set.empty()` |
+  | `Map[K, V]` | `Map.of([{ key: k, value: v }])` (or `MapEntry { … }`), `Map.empty()` |
+  | a record | `{ field: value, … }`, every field named |
+  | a sum | `Variant`, or `Variant { field: value, … }` for a payload |
+
+  A record is written as an anonymous record, which a parser admits only as a typed seed's value
+  (anywhere else it is `bynk.parse.expected_expression`). Fields and variants are named as the
+  lock spells them, by their wire names, and a payload is always written by name: `Paid(7)` is
+  refused, `Paid { amount: 7 }` is the form. A bare variant name is read against the field's stored
+  sum, not against the names in scope, so it still means the variant when a binding of that name
+  stands in the case. A variant the stored sum lacks is `bynk.test.seed_unknown_variant`; a value
+  that is computed (a name, a call, an operator) is `bynk.test.seed_not_a_literal`; a value of the
+  wrong shape is `bynk.types.type_mismatch`; a nested field the type lacks, leaves out or repeats
+  is `bynk.test.seed_unknown_field`, `bynk.test.seed_missing_field` or
+  `bynk.resolve.duplicate_field_init`. A leaf with no literal (`Duration`, `Instant`, `Bytes`,
+  `Decimal`, `()`), a type the lock holds only by name, a `Cell` that holds a `Set` itself, and a type
+  that recurses through a refined collection or a generic (the lock numbers its `@N` back-references over
+  those too) are `bynk.test.seed_unsupported_type`; leave such a field out and it starts from its default,
   unless a `migrate` step reads it: a step decodes the old record before the default is merged
-  in, so a field the step reads, and that has no zero value (a sum type, say), must be in the
+  in, so a field the step reads, and that has no zero value, must be in the
   record. A seed cannot write it, and it is refused with `bynk.test.seed_unsupported_type`;
   seed the whole record with `raw`. A field written twice is
   `bynk.resolve.duplicate_field_init`. Only the structural type of a value is checked: a
@@ -2326,7 +2363,7 @@ case "a record from a newer build faults on load" {
 ## `Val[T]` — value fabrication {#val}
 
 `Val[T]` fabricates a valid inhabitant of `T` drawn from its refinement domain;
-`Val[T](pin)` pins a specific one, refinement-checked at compile time.
+`Val[T](pin)` pins a specific one, refinement-checked at compile time. A refined type and an opaque type over a refined base are both pinned and fabricated this way.
 
 | Kind | Bare `Val[T]` yields |
 |---|---|
@@ -2339,7 +2376,7 @@ case "a record from a newer build faults on load" {
 | `List[T]`, `Set[T]`, `Map[K, V]` | the empty collection (#4120) |
 | `Option[T]` | `None` (#4120) |
 | record | every field fabricated, an inline `where` on a field narrowing it as a refined type's does (`qty: Int where Positive` is `1`; a field `where Matches(…)` takes its `@example`, or must pin) |
-| opaque | `.unsafe(<base zero>)` |
+| opaque over a base | as its base would be, with the refinement honoured: the same rows as above (an `@example` first, then the predicates; `bynk.val.needs_pin` for a `Matches` or `IsoDate` refinement with no example), built with the type's `.unsafe` wrapper |
 
 The plain types are **not** `Val` types: `Val[Bool]`, `Val[Bytes]`, `Val[Decimal]`,
 `Val[Duration]`, `Val[Float]`, `Val[Instant]`, `Val[Int]` and `Val[String]` are each refused
@@ -2410,6 +2447,13 @@ property "more discount, never a higher price" {
 `for all x: T` binds `x` to a *generated* inhabitant of `T` (comma-separated for
 multiple bindings). An optional `where <pred>` — a pure `Bool` — filters generated
 tuples before the body runs (a non-`Bool` filter is `bynk.property.where_not_bool`).
+A property asks for 100 cases and draws up to 25 times that many to find them. A `where`
+that no draw satisfies **fails** the property, with a message that names the property and says
+no draw satisfied the `where` in N attempts; one that lets some through but fewer than 100
+**passes**, and the rich output prints "passed after R of 100 cases; the `where` rejected N
+draws" under its `✓` line. A failing property's shrink has a budget of 400 body runs; a
+whole-number binding shrinks by binary search to a local minimum, and the report says
+"(shrinking stopped at its budget)" when the budget ended first.
 The body is one or more `expect`s: the **same predicate surface** as a `case`, an
 `invariant`, or an `ensures`.
 
@@ -2602,30 +2646,32 @@ fn discount(p: Int, pct: Int) -> Int
    the case count, the seed, and a shrunk counterexample with the same reproduce
    line a `property` gives. A contract is a property that is always on.
 
-   The runner attacks a function whose parameters are all primitives or refined
-   primitives. A contracted function it does not attack is **guard only**: point 1
-   still holds, so its `ensures` are checked at every call a test makes, but nothing
-   generates arguments for it. That is the case for a function with a **record, sum-type,
-   list, map, set, `Option`, `Result` or refined-collection parameter**, an **effectful return**, a **method**, and a
-   parameter the generator **cannot inhabit** (a `Cron` or an unsupported `Matches`
-   refinement). The run says so, after the suite's cases, one line per function:
+   The runner attacks a function wherever the generator can draw every parameter: a
+   primitive or refined primitive, and a **record, sum type, list, set, map or `Option`**
+   (refined collections too) and any nesting of them, drawn by the same engine `for all`
+   uses. A contracted function it does not attack is **guard only**: point 1 still holds,
+   so its `ensures` are checked at every call a test makes, but nothing generates arguments
+   for it. That is the case for an **effectful return**, a **method**, and a parameter
+   the generator **cannot inhabit**: a `Cron` or an unsupported `Matches` refinement,
+   a `Result`, or a type that does not bottom out within the generator's depth. The run
+   says so, after the suite's cases, one line per function:
 
    ```text
    demo.c:
      ✓ the contracted functions answer
      ✓ contract times
-     · contract total (guard only: a record parameter)
-     · contract orZero (guard only: an `Option` parameter)
+     · contract Qty.double (guard only: a method)
+     · contract viaResult (guard only: a parameter the generator cannot inhabit (`Result[Int, String]` has no generator))
    ```
 
    The line is not a case: it is not run, not counted in the totals, and does not fail
    the run, and `--case` leaves the printed line out (the JSON document still carries the
    list, as it does for any suite it reports). `bynk test --format json` carries the same list as
-   the suite's `guard_only` (`[{"name": "contract total", "reason": "a record parameter"}]`),
+   the suite's `guard_only` (`[{"name": "contract Qty.double", "reason": "a method"}]`),
    a key a suite with none omits, and `--no-run --format json` lists it before any run.
-   A function with no `ensures`, or with no parameters (nothing to generate), has no line. To have a claim about such
-   a function attacked, state it as a `property` over the same arguments
-   (`for all l: Line`), which generates records.
+   A function with no `ensures`, or with no parameters (nothing to generate), has no line.
+   A claim about a guard-only function can still be generated: state it as a `property`
+   over the same arguments (`for all`).
 
 **`ensures` vs `property`.** A claim about *one* result belongs in `ensures` —
 checked everywhere and generated for free. A `property` earns its keep only when

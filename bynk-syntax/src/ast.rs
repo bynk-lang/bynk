@@ -5183,6 +5183,7 @@ impl ExprKind {
             | ExprKind::None
             | ExprKind::UnitLit
             | ExprKind::RecordSpread { .. }
+            | ExprKind::AnonRecord { .. }
             | ExprKind::EffectPure(..)
             | ExprKind::Expect(..)
             | ExprKind::Val { .. }
@@ -5235,6 +5236,7 @@ impl ExprKind {
             | ExprKind::None
             | ExprKind::UnitLit
             | ExprKind::RecordSpread { .. }
+            | ExprKind::AnonRecord { .. }
             | ExprKind::EffectPure(..)
             | ExprKind::Expect(..)
             | ExprKind::Val { .. }
@@ -5284,6 +5286,7 @@ impl ExprKind {
             | ExprKind::None
             | ExprKind::UnitLit
             | ExprKind::RecordSpread { .. }
+            | ExprKind::AnonRecord { .. }
             | ExprKind::EffectPure(..)
             | ExprKind::Expect(..)
             | ExprKind::Val { .. }
@@ -5336,6 +5339,7 @@ impl ExprKind {
             | ExprKind::None
             | ExprKind::UnitLit
             | ExprKind::RecordSpread { .. }
+            | ExprKind::AnonRecord { .. }
             | ExprKind::EffectPure(..)
             | ExprKind::Expect(..)
             | ExprKind::Val { .. }
@@ -5527,6 +5531,14 @@ pub enum ExprKind {
     None,
     /// `()` — unit literal (v0.5).
     UnitLit,
+    /// #5191: `{ field: value, … }` — an anonymous record, written only as a value of a typed
+    /// `seed … at N { … }`, where the lock's structural type, not a declared one, says what it is. The
+    /// parser reads it nowhere else. Every field is written `name: value` (no shorthand).
+    AnonRecord {
+        fields: Vec<FieldInit>,
+        /// The comments between the fields; `None` when there are none.
+        trivia: Option<Box<ListTrivia>>,
+    },
     /// `TypeName { ...base, field: value, ... }` or `{ ...base, ... }` —
     /// record spread expression (v0.5).
     RecordSpread {
@@ -5705,6 +5717,9 @@ pub fn expr_children(e: &Expr) -> Vec<&Expr> {
             }
         }
         ExprKind::Is { value, .. } => out.push(value.as_ref()),
+        ExprKind::AnonRecord { fields, .. } => {
+            out.extend(fields.iter().filter_map(|f| f.value.as_ref()));
+        }
         ExprKind::RecordSpread {
             base, overrides, ..
         } => {
@@ -6664,6 +6679,18 @@ fn f(x: Int) -> Int {
             }
             ExprKind::Is { value, pattern: _ } => out.push(("is.value", value)),
             ExprKind::Some(x) => out.push(("some.inner", x)),
+            ExprKind::AnonRecord { fields, .. } => {
+                for FieldInit {
+                    name: _,
+                    value,
+                    span: _,
+                } in fields
+                {
+                    if let Some(v) = value {
+                        out.push(("anon_record.field", v));
+                    }
+                }
+            }
             ExprKind::RecordSpread {
                 type_name: _,
                 base,

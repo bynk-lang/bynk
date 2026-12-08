@@ -1,0 +1,11 @@
+context shop
+
+agent Cart {
+  key id: String
+
+  store total: Cell[Int] = 0
+
+  on call ping() -> Effect[Int] {
+    total
+  }
+}

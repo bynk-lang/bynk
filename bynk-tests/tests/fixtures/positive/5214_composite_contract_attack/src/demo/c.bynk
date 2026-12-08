@@ -1,0 +1,64 @@
+commons demo.c
+
+// #5214: a contracted function is attacked wherever the generator can draw every parameter, a record,
+// a sum, a list, an `Option` and a nesting of them included. Every function here has a true `ensures`
+// over a bounded domain, so the run passes with one `contract <fn>` case each.
+
+type Qty = Int where InRange(1, 1000)
+
+type Price = Int where InRange(1, 10000)
+
+type Line = { qty: Qty, cents: Price }
+
+type Order = { lines: List[Line], note: Option[String] }
+
+// A sum with a refined-`Int` payload: the generator builds it through the variant's constructor, which
+// takes the branded `Qty`.
+type Shape = | Dot | Circle(radius: Qty) | Rect(w: Qty, h: Qty)
+
+fn total(l: Line) -> Int
+  ensures small: result <= 10000000
+{
+  l.qty * l.cents
+}
+
+fn orderTotal(o: Order) -> Int
+  ensures small: result <= 10000000000
+{
+  o.lines.fold(0, (acc, l) => acc + l.qty * l.cents)
+}
+
+fn area(s: Shape) -> Int
+  ensures small: result <= 1000000
+{
+  match s {
+    Dot => 0
+    Circle(r) => r * r
+    Rect(w, h) => w * h
+  }
+}
+
+fn firstQty(ls: List[Line]) -> Int
+  ensures positive: result >= 0
+{
+  match ls.first() {
+    Some(l) => l.qty
+    None => 0
+  }
+}
+
+fn pick(o: Option[Line]) -> Int
+  ensures small: result <= 10000000
+{
+  match o {
+    Some(l) => l.qty * l.cents
+    None => 0
+  }
+}
+
+fn bigger(a: Line, b: Line) -> Int
+  requires distinct: a.qty != b.qty
+  ensures small: result <= 10000
+{
+  if a.qty > b.qty { a.qty } else { b.qty }
+}

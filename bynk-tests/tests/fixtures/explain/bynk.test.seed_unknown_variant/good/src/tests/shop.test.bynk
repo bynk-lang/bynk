@@ -1,0 +1,8 @@
+suite shop
+
+case "a stored status" {
+  seed Cart("a") at 1 {
+    status: Open
+  }
+  expect true
+}
