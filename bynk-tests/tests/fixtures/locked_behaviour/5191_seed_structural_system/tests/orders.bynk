@@ -1,7 +1,10 @@
 suite shop.orders as system {
 	case "a sum with a payload and a list of records are seeded in the participant" {
 		seed shop.carts.Cart("c1") at 1 {
-			status: Paid { amount: 12, note: Some("gift") },
+			status: Paid {
+				amount: 12,
+				note: Some("gift"),
+			},
 			lines: [{ sku: "a", qty: 1 }, { sku: "b", qty: 2 }],
 		}
 		let amount <- shop.orders.paid("c1")

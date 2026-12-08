@@ -4,7 +4,10 @@ a list of records, a map of records), and a jurisdiction-pinned agent is seeded 
 ---
 context shop.carts
 
-type Line = { sku: String, qty: Int }
+type Line = {
+	sku: String,
+	qty: Int,
+}
 
 type Status =
 	| Open
@@ -18,8 +21,8 @@ agent Cart {
 
 	on call paid() -> Effect[Int] {
 		match status {
-			Open => 0
-			Paid(amount, _) => amount
+			Open => 0,
+			Paid(amount, _) => amount,
 		}
 	}
 
@@ -38,16 +41,16 @@ agent Vault {
 
 	on call noteOf() -> Effect[String] {
 		match note {
-			Some(n) => n
-			None => "none"
+			Some(n) => n,
+			None => "none",
 		}
 	}
 
 	on call units(sku: String) -> Effect[Option[Int]] {
 		let line <- stock.get(sku)
 		match line {
-			Some(l) => Some(l.qty)
-			None => None
+			Some(l) => Some(l.qty),
+			None => None,
 		}
 	}
 }

@@ -1,64 +1,75 @@
 context shop
 
-type Box = { ids: Set[String] }
+type Box = {
+	ids: Set[String],
+}
 
-type Line = { sku: String, qty: Int }
+type Line = {
+	sku: String,
+	qty: Int,
+}
 
 type Status =
-  | Open
-  | Paid(amount: Int, note: Option[String])
-  | Void(reason: String)
+	| Open
+	| Paid(amount: Int, note: Option[String])
+	| Void(reason: String)
 
 @discriminator("type")
 type Tree =
-  | Leaf(n: Int)
-  | Node(left: Tree, right: Tree)
+	| Leaf(n: Int)
+	| Node(left: Tree, right: Tree)
 
 fn total(t: Tree) -> Int {
-  match t {
-    Leaf(n) => n
-    Node(l, r) => total(l) + total(r)
-  }
+	match t {
+		Leaf(n) => n,
+		Node(l, r) => total(l) + total(r),
+	}
 }
 
 agent Cart {
-  key id: String
+	key id: String
 
-  store note: Cell[Option[String]] = None
-  store status: Cell[Status] = Open
-  store lines: Cell[List[Line]] = []
-  store tags: Cell[Box] = Box { ids: Set.empty() }
-  store prices: Cell[Map[String, Float]] = Map.empty()
-  store outcome: Cell[Result[Int, String]] = Ok(0)
-  store qty: Map[String, Int]
-  store tree: Cell[Tree] = Leaf(0)
+	store note: Cell[Option[String]] = None
+	store status: Cell[Status] = Open
+	store lines: Cell[List[Line]] = []
+	store tags: Cell[Box] = Box { ids: Set.empty() }
+	store prices: Cell[Map[String, Float]] = Map.empty()
+	store outcome: Cell[Result[Int, String]] = Ok(0)
+	store qty: Map[String, Int]
+	store tree: Cell[Tree] = Leaf(0)
 
-  on call noteOf() -> Effect[Option[String]] {
-    note
-  }
-  on call statusOf() -> Effect[Status] {
-    status
-  }
-  on call lineCount() -> Effect[Int] {
-    let ls = lines
-    ls.length()
-  }
-  on call hasTag(t: String) -> Effect[Bool] {
-    let b = tags
-    b.ids.contains(t)
-  }
-  on call price(sku: String) -> Effect[Option[Float]] {
-    let ps = prices
-    ps.get(sku)
-  }
-  on call outcomeOf() -> Effect[Result[Int, String]] {
-    outcome
-  }
-  on call units(sku: String) -> Effect[Option[Int]] {
-    qty.get(sku)
-  }
+	on call noteOf() -> Effect[Option[String]] {
+		note
+	}
 
-  on call treeTotal() -> Effect[Int] {
-    total(tree)
-  }
+	on call statusOf() -> Effect[Status] {
+		status
+	}
+
+	on call lineCount() -> Effect[Int] {
+		let ls = lines
+		ls.length()
+	}
+
+	on call hasTag(t: String) -> Effect[Bool] {
+		let b = tags
+		b.ids.contains(t)
+	}
+
+	on call price(sku: String) -> Effect[Option[Float]] {
+		let ps = prices
+		ps.get(sku)
+	}
+
+	on call outcomeOf() -> Effect[Result[Int, String]] {
+		outcome
+	}
+
+	on call units(sku: String) -> Effect[Option[Int]] {
+		qty.get(sku)
+	}
+
+	on call treeTotal() -> Effect[Int] {
+		total(tree)
+	}
 }
