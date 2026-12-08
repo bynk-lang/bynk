@@ -167,6 +167,7 @@
     - [Deploy from CI](guides/projects-build-and-deployment/deploy-from-ci.md)
     - [Keep a project's data in one jurisdiction](guides/projects-build-and-deployment/keep-data-in-a-jurisdiction.md)
     - [Roll back a deployment](guides/projects-build-and-deployment/roll-back-a-deployment.md)
+    - [Roll out a release gradually](guides/projects-build-and-deployment/gradual-deployments.md)
     - [Contract skew across independently deployed contexts](guides/projects-build-and-deployment/contract-skew.md)
     - [Follow a request across contexts](guides/projects-build-and-deployment/follow-a-request-across-contexts.md)
     - [Redrive a dead-lettered event](guides/events/redrive-a-dead-lettered-event.md)
