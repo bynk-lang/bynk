@@ -11,7 +11,7 @@ async function main() {
   const modules = [
     { name: "system · hooks.github", names: test_0.__bynkCases, run: test_0.run },
   ];
-<<bynk-shared: test-runner#base>>
+<<bynk-shared: test-runner#logs>>
 }
 
 main();

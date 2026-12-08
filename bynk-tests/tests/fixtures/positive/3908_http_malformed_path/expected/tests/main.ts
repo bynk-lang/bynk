@@ -13,7 +13,7 @@ async function main() {
     { name: "system · r.hooked", names: test_0.__bynkCases, run: test_0.run },
     { name: "system · r.plain", names: test_1.__bynkCases, run: test_1.run },
   ];
-<<bynk-shared: test-runner#base>>
+<<bynk-shared: test-runner#logs>>
 }
 
 main();

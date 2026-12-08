@@ -3034,6 +3034,42 @@ does not run `tsc`. Breakpoints bind on the statement you click — both in the 
 test exercises and **inside the test body itself** (since v0.70 maps test-case and
 handler bodies per-statement). A one-click VS Code launch is in progress.
 
+### Logs {#case-logs}
+
+A `system` case runs the deployable Worker in the runner's own process, so the Worker's
+`Logger.*` calls and `console.*` writes would land among the result lines, and where they landed
+depended on timing. A run that has a `system` suite now keeps them with the case instead (a run of
+`unit` and `integration` suites only is unchanged: their platform `Logger` is a
+[recording double](#platform-doubles) that prints nothing). Each case's console lines
+(`debug`, `info`, `log`, `warn`, `error`; an object is one line of JSON) are held until the case
+finishes, and a case that wrote logs waits for further ones until 50 ms pass with no new line, or
+500 ms in all, whichever is first. A case that wrote none never waits.
+
+- A **passing** case prints no logs.
+- A **failing** case prints them, indented, under its failure report, after a `logs:` label, each
+  line marked with its level (`[error] charged`).
+- `--logs` prints every case's logs that way, passing ones included.
+- `--format json` and `--format ndjson` always carry a case's `logs` (`[{ "level", "text" }]`,
+  after `actual`, `cases` and `ran`; omitted when empty).
+- A line that arrives after its case has reported is printed under `logs (unattributed):` at the
+  **end of its suite**, never between results, and is the suite's `unattributed_logs` in the
+  document. It is labelled with the case that caused it (`[case "name"] [log] …`; `case` in the
+  document), because each case runs in its own async context, which follows the Worker's timers,
+  `waitUntil` work and promises whatever the timing; long-lived work started in a case keeps that
+  case's context, so its later lines are labelled with it too. A suite waits one quiet window for
+  such lines if any of its cases wrote logs. A line with no case context is the running case's if a
+  case is open, and otherwise prints as it would without `bynk test` (the runner's own output).
+- A line that arrives after its **suite** has reported (a timer outliving its suite) is written to
+  standard error when the run ends, under `logs (unattributed, after their suite):`, labelled with
+  its suite and case. It is never written to standard output, so it cannot corrupt `--format json`
+  or `ndjson`, and is not in the document.
+
+Which lines land where is exact for lines that arrive in the windows above; where a late line
+arrives relative to a window depends on timing, though its label does not. An `Error` is written as
+`Name: message`, without its stack, which carries paths that differ between machines. A remote run
+(`--against`) captures none: its Workers log in their own process, and `bynk dev`'s output stays in
+`.bynk-dev-<n>.log`. Case names are unique across a target, so a case's logs are one case's.
+
 ### Machine-readable output (`--format json`)
 
 `bynk test --format json` emits a single pinned JSON document of results

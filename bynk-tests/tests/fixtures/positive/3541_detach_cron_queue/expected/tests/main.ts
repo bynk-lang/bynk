@@ -11,7 +11,7 @@ async function main() {
   const modules = [
     { name: "system · cr.jobs", names: test_0.__bynkCases, run: test_0.run },
   ];
-<<bynk-shared: test-runner#detach>>
+<<bynk-shared: test-runner#detach+logs>>
 }
 
 main();

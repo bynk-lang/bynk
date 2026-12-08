@@ -1036,8 +1036,13 @@ function smokeNote(route: string, status: number): void {
   const message =
     `\`${method} ${path}\` (${context}, service \`${service}\`) answered ${status}` +
     `${named === undefined ? "" : ` ${named}`}, which it does not declare; it declares ${declared.join(", ")}`;
+  // #5219: a smoke warning is the runner's own line, not the Worker's, so under `bynk test` it goes
+  // out through the real console the case log sink captured, not into the case's logs.
+  const real = (globalThis as unknown as { __bynkLogSink?: { out(line: string): void; err(line: string): void } }).__bynkLogSink;
+  const out = (line: string): void => (real !== undefined ? real.out(line) : host.console?.log(line));
+  const err = (line: string): void => (real !== undefined ? real.err(line) : host.console?.error(line));
   if (host.process?.env?.BYNK_TEST_FORMAT === "ndjson") {
-    host.console?.log(
+    out(
       JSON.stringify({
         type: "warning",
         code: SMOKE_UNDECLARED_STATUS,
@@ -1048,7 +1053,7 @@ function smokeNote(route: string, status: number): void {
       }),
     );
   } else {
-    host.console?.error(`warning[${SMOKE_UNDECLARED_STATUS}]: ${message}`);
+    err(`warning[${SMOKE_UNDECLARED_STATUS}]: ${message}`);
   }
 }
 
