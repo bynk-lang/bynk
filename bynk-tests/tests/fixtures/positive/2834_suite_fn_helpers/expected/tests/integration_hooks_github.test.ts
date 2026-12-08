@@ -178,6 +178,8 @@ async function test_a_helper_names_a_participant_type() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a helper-built request reaches the handler over the wire", "a forged request is refused", "a helper names a participant type"];
@@ -186,20 +188,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a helper-built request reaches the handler over the wire")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a helper-built request reaches the handler over the wire", ...(await test_a_helper_built_request_reaches_the_handler_over_the_wire()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a helper-built request reaches the handler over the wire", ...(await test_a_helper_built_request_reaches_the_handler_over_the_wire()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a forged request is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a forged request is refused", ...(await test_a_forged_request_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a forged request is refused", ...(await test_a_forged_request_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a helper names a participant type")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a helper names a participant type", ...(await test_a_helper_names_a_participant_type()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a helper names a participant type", ...(await test_a_helper_names_a_participant_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

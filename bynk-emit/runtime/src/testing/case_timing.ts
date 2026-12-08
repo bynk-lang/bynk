@@ -3,6 +3,7 @@ export type CaseResult = {
   pass: boolean;
   error?: { message: string; location: string; actual?: string; violation?: { kind: string; agent: string; name: string; location: string }; refusals?: { index: number; call: string; kind: string; agent: string; name: string; location: string }[] };
   durationMs: number;
+  logs?: { level: string; text: string }[];
   retries?: number;
   kind?: string;
   seed?: string;

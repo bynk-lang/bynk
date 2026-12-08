@@ -421,6 +421,8 @@ async function test_a_bad_path_segment_is_refused_after_the_caller_was_counted()
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a verified caller over the limit is refused with 429", "two callers count separately", "a forged credential is refused and never consumes the limiter", "an expired credential is refused and never consumes the limiter", "a missing credential is refused and never consumes the limiter", "a verified caller over the limit gets 429, not 413, for a body over the cap", "a body over the cap is a 413 while the caller's limit holds", "the window recovers", "a route without the annotation is not counted", "a GET with a path parameter is counted by caller", "a GET with a forged credential never consumes the limiter", "a bad path segment is refused after the caller was counted"];
@@ -429,74 +431,86 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a verified caller over the limit is refused with 429")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a verified caller over the limit is refused with 429", ...(await test_a_verified_caller_over_the_limit_is_refused_with_429()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a verified caller over the limit is refused with 429", ...(await test_a_verified_caller_over_the_limit_is_refused_with_429()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("two callers count separately")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "two callers count separately", ...(await test_two_callers_count_separately()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "two callers count separately", ...(await test_two_callers_count_separately()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a forged credential is refused and never consumes the limiter")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a forged credential is refused and never consumes the limiter", ...(await test_a_forged_credential_is_refused_and_never_consumes_the_limiter()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a forged credential is refused and never consumes the limiter", ...(await test_a_forged_credential_is_refused_and_never_consumes_the_limiter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an expired credential is refused and never consumes the limiter")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an expired credential is refused and never consumes the limiter", ...(await test_an_expired_credential_is_refused_and_never_consumes_the_limiter()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an expired credential is refused and never consumes the limiter", ...(await test_an_expired_credential_is_refused_and_never_consumes_the_limiter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a missing credential is refused and never consumes the limiter")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a missing credential is refused and never consumes the limiter", ...(await test_a_missing_credential_is_refused_and_never_consumes_the_limiter()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a missing credential is refused and never consumes the limiter", ...(await test_a_missing_credential_is_refused_and_never_consumes_the_limiter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a verified caller over the limit gets 429, not 413, for a body over the cap")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a verified caller over the limit gets 429, not 413, for a body over the cap", ...(await test_a_verified_caller_over_the_limit_gets_429__not_413__for_a_body_over_the_cap()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a verified caller over the limit gets 429, not 413, for a body over the cap", ...(await test_a_verified_caller_over_the_limit_gets_429__not_413__for_a_body_over_the_cap()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a body over the cap is a 413 while the caller's limit holds")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a body over the cap is a 413 while the caller's limit holds", ...(await test_a_body_over_the_cap_is_a_413_while_the_caller_s_limit_holds()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a body over the cap is a 413 while the caller's limit holds", ...(await test_a_body_over_the_cap_is_a_413_while_the_caller_s_limit_holds()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the window recovers")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the window recovers", ...(await test_the_window_recovers()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the window recovers", ...(await test_the_window_recovers()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a route without the annotation is not counted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a route without the annotation is not counted", ...(await test_a_route_without_the_annotation_is_not_counted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a route without the annotation is not counted", ...(await test_a_route_without_the_annotation_is_not_counted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a GET with a path parameter is counted by caller")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a GET with a path parameter is counted by caller", ...(await test_a_GET_with_a_path_parameter_is_counted_by_caller()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a GET with a path parameter is counted by caller", ...(await test_a_GET_with_a_path_parameter_is_counted_by_caller()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a GET with a forged credential never consumes the limiter")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a GET with a forged credential never consumes the limiter", ...(await test_a_GET_with_a_forged_credential_never_consumes_the_limiter()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a GET with a forged credential never consumes the limiter", ...(await test_a_GET_with_a_forged_credential_never_consumes_the_limiter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a bad path segment is refused after the caller was counted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a bad path segment is refused after the caller was counted", ...(await test_a_bad_path_segment_is_refused_after_the_caller_was_counted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a bad path segment is refused after the caller was counted", ...(await test_a_bad_path_segment_is_refused_after_the_caller_was_counted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

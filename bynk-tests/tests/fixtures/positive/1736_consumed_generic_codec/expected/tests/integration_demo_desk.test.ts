@@ -115,6 +115,8 @@ async function test_a_generic_record_sent_back_across() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a returned generic record, alone, nested and at another type", "a returned generic sum, each variant", "a generic record built by the consumer and sent", "the consumer's own structurally identical generic is accepted", "a generic record sent back across"];
@@ -123,32 +125,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a returned generic record, alone, nested and at another type")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a returned generic record, alone, nested and at another type", ...(await test_a_returned_generic_record__alone__nested_and_at_another_type()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a returned generic record, alone, nested and at another type", ...(await test_a_returned_generic_record__alone__nested_and_at_another_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a returned generic sum, each variant")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a returned generic sum, each variant", ...(await test_a_returned_generic_sum__each_variant()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a returned generic sum, each variant", ...(await test_a_returned_generic_sum__each_variant()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a generic record built by the consumer and sent")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a generic record built by the consumer and sent", ...(await test_a_generic_record_built_by_the_consumer_and_sent()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a generic record built by the consumer and sent", ...(await test_a_generic_record_built_by_the_consumer_and_sent()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the consumer's own structurally identical generic is accepted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the consumer's own structurally identical generic is accepted", ...(await test_the_consumer_s_own_structurally_identical_generic_is_accepted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the consumer's own structurally identical generic is accepted", ...(await test_the_consumer_s_own_structurally_identical_generic_is_accepted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a generic record sent back across")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a generic record sent back across", ...(await test_a_generic_record_sent_back_across()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a generic record sent back across", ...(await test_a_generic_record_sent_back_across()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

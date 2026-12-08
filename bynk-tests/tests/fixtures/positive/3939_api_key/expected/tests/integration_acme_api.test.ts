@@ -1172,6 +1172,8 @@ async function test_revokeAll_empties_the_identity_s_keys__and_a_later_key_still
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a minted key is admitted and its identity minted", "another identity's key mints that identity", "a route without a binder still verifies", "no key is refused", "a malformed key is refused before any lookup", "an unknown key is refused after the dummy compare", "a forged key is refused after the record compare", "a revoked key is refused after the dummy compare", "revokeAll refuses the identity's old key on the next request", "an expired key is refused after the record compare", "a minted key expires its ttl after it was created", "a key is refused once its ttl has passed", "last use is recorded at most once an hour", "sweep removes expired keys and counts none under previous", "a listed key is under the current pepper", "a verified key holder over the identity limit is refused with 429", "a forged key never consumes the identity limit", "the key's header is hidden from the handler", "a key is minted for an account", "a minted key is listed by its id and label", "revoking another identity's key is refused and leaves it", "revokeAll empties the identity's keys, and a later key still works"];
@@ -1180,134 +1182,156 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a minted key is admitted and its identity minted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a minted key is admitted and its identity minted", ...(await test_a_minted_key_is_admitted_and_its_identity_minted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a minted key is admitted and its identity minted", ...(await test_a_minted_key_is_admitted_and_its_identity_minted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("another identity's key mints that identity")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "another identity's key mints that identity", ...(await test_another_identity_s_key_mints_that_identity()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "another identity's key mints that identity", ...(await test_another_identity_s_key_mints_that_identity()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a route without a binder still verifies")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a route without a binder still verifies", ...(await test_a_route_without_a_binder_still_verifies()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a route without a binder still verifies", ...(await test_a_route_without_a_binder_still_verifies()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("no key is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "no key is refused", ...(await test_no_key_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "no key is refused", ...(await test_no_key_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a malformed key is refused before any lookup")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a malformed key is refused before any lookup", ...(await test_a_malformed_key_is_refused_before_any_lookup()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a malformed key is refused before any lookup", ...(await test_a_malformed_key_is_refused_before_any_lookup()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unknown key is refused after the dummy compare")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unknown key is refused after the dummy compare", ...(await test_an_unknown_key_is_refused_after_the_dummy_compare()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an unknown key is refused after the dummy compare", ...(await test_an_unknown_key_is_refused_after_the_dummy_compare()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a forged key is refused after the record compare")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a forged key is refused after the record compare", ...(await test_a_forged_key_is_refused_after_the_record_compare()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a forged key is refused after the record compare", ...(await test_a_forged_key_is_refused_after_the_record_compare()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a revoked key is refused after the dummy compare")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a revoked key is refused after the dummy compare", ...(await test_a_revoked_key_is_refused_after_the_dummy_compare()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a revoked key is refused after the dummy compare", ...(await test_a_revoked_key_is_refused_after_the_dummy_compare()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("revokeAll refuses the identity's old key on the next request")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "revokeAll refuses the identity's old key on the next request", ...(await test_revokeAll_refuses_the_identity_s_old_key_on_the_next_request()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "revokeAll refuses the identity's old key on the next request", ...(await test_revokeAll_refuses_the_identity_s_old_key_on_the_next_request()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an expired key is refused after the record compare")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an expired key is refused after the record compare", ...(await test_an_expired_key_is_refused_after_the_record_compare()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an expired key is refused after the record compare", ...(await test_an_expired_key_is_refused_after_the_record_compare()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a minted key expires its ttl after it was created")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a minted key expires its ttl after it was created", ...(await test_a_minted_key_expires_its_ttl_after_it_was_created()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a minted key expires its ttl after it was created", ...(await test_a_minted_key_expires_its_ttl_after_it_was_created()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a key is refused once its ttl has passed")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a key is refused once its ttl has passed", ...(await test_a_key_is_refused_once_its_ttl_has_passed()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a key is refused once its ttl has passed", ...(await test_a_key_is_refused_once_its_ttl_has_passed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("last use is recorded at most once an hour")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "last use is recorded at most once an hour", ...(await test_last_use_is_recorded_at_most_once_an_hour()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "last use is recorded at most once an hour", ...(await test_last_use_is_recorded_at_most_once_an_hour()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("sweep removes expired keys and counts none under previous")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "sweep removes expired keys and counts none under previous", ...(await test_sweep_removes_expired_keys_and_counts_none_under_previous()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "sweep removes expired keys and counts none under previous", ...(await test_sweep_removes_expired_keys_and_counts_none_under_previous()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a listed key is under the current pepper")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a listed key is under the current pepper", ...(await test_a_listed_key_is_under_the_current_pepper()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a listed key is under the current pepper", ...(await test_a_listed_key_is_under_the_current_pepper()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a verified key holder over the identity limit is refused with 429")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a verified key holder over the identity limit is refused with 429", ...(await test_a_verified_key_holder_over_the_identity_limit_is_refused_with_429()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a verified key holder over the identity limit is refused with 429", ...(await test_a_verified_key_holder_over_the_identity_limit_is_refused_with_429()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a forged key never consumes the identity limit")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a forged key never consumes the identity limit", ...(await test_a_forged_key_never_consumes_the_identity_limit()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a forged key never consumes the identity limit", ...(await test_a_forged_key_never_consumes_the_identity_limit()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the key's header is hidden from the handler")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the key's header is hidden from the handler", ...(await test_the_key_s_header_is_hidden_from_the_handler()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the key's header is hidden from the handler", ...(await test_the_key_s_header_is_hidden_from_the_handler()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a key is minted for an account")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a key is minted for an account", ...(await test_a_key_is_minted_for_an_account()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a key is minted for an account", ...(await test_a_key_is_minted_for_an_account()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a minted key is listed by its id and label")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a minted key is listed by its id and label", ...(await test_a_minted_key_is_listed_by_its_id_and_label()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a minted key is listed by its id and label", ...(await test_a_minted_key_is_listed_by_its_id_and_label()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("revoking another identity's key is refused and leaves it")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "revoking another identity's key is refused and leaves it", ...(await test_revoking_another_identity_s_key_is_refused_and_leaves_it()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "revoking another identity's key is refused and leaves it", ...(await test_revoking_another_identity_s_key_is_refused_and_leaves_it()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("revokeAll empties the identity's keys, and a later key still works")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "revokeAll empties the identity's keys, and a later key still works", ...(await test_revokeAll_empties_the_identity_s_keys__and_a_later_key_still_works()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "revokeAll empties the identity's keys, and a later key still works", ...(await test_revokeAll_empties_the_identity_s_keys__and_a_later_key_still_works()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

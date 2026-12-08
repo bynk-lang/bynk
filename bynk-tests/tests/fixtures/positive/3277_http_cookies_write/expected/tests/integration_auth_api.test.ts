@@ -214,6 +214,8 @@ async function test_a_cookie_value_that_is_not_a_cookie_octet_faults_the_request
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the router sends the cookie with the safe defaults", "a redirect carries a cookie too", "several cookies, in order", "a cleared cookie is sent empty and expired", "a cookie value that is not a cookie-octet faults the request"];
@@ -222,32 +224,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the router sends the cookie with the safe defaults")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the router sends the cookie with the safe defaults", ...(await test_the_router_sends_the_cookie_with_the_safe_defaults()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the router sends the cookie with the safe defaults", ...(await test_the_router_sends_the_cookie_with_the_safe_defaults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a redirect carries a cookie too")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a redirect carries a cookie too", ...(await test_a_redirect_carries_a_cookie_too()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a redirect carries a cookie too", ...(await test_a_redirect_carries_a_cookie_too()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("several cookies, in order")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "several cookies, in order", ...(await test_several_cookies__in_order()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "several cookies, in order", ...(await test_several_cookies__in_order()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a cleared cookie is sent empty and expired")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a cleared cookie is sent empty and expired", ...(await test_a_cleared_cookie_is_sent_empty_and_expired()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a cleared cookie is sent empty and expired", ...(await test_a_cleared_cookie_is_sent_empty_and_expired()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a cookie value that is not a cookie-octet faults the request")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a cookie value that is not a cookie-octet faults the request", ...(await test_a_cookie_value_that_is_not_a_cookie_octet_faults_the_request()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a cookie value that is not a cookie-octet faults the request", ...(await test_a_cookie_value_that_is_not_a_cookie_octet_faults_the_request()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

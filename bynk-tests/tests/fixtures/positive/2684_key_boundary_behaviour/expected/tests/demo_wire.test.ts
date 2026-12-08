@@ -669,6 +669,8 @@ export function __deserialise_Map_Decimal_Int(json: __JsonValue, path: string = 
   return Ok(out);
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a record-keyed map round-trips", "a decoded map looks up by value", "a decoded set is keyed by value", "a repeated set member is rejected", "a distinct set decodes", "a repeated map key is rejected, not last-entry-wins (#2707)", "a repeated composite map key is rejected by value (#2707)", "a repeated Decimal map key is rejected on its canonical value (#2707)", "distinct map keys still decode (#2707)"];
@@ -677,56 +679,65 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a record-keyed map round-trips")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record-keyed map round-trips", ...(await test_a_record_keyed_map_round_trips()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a record-keyed map round-trips", ...(await test_a_record_keyed_map_round_trips()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a decoded map looks up by value")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a decoded map looks up by value", ...(await test_a_decoded_map_looks_up_by_value()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a decoded map looks up by value", ...(await test_a_decoded_map_looks_up_by_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a decoded set is keyed by value")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a decoded set is keyed by value", ...(await test_a_decoded_set_is_keyed_by_value()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a decoded set is keyed by value", ...(await test_a_decoded_set_is_keyed_by_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a repeated set member is rejected")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a repeated set member is rejected", ...(await test_a_repeated_set_member_is_rejected()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a repeated set member is rejected", ...(await test_a_repeated_set_member_is_rejected()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a distinct set decodes")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a distinct set decodes", ...(await test_a_distinct_set_decodes()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a distinct set decodes", ...(await test_a_distinct_set_decodes()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a repeated map key is rejected, not last-entry-wins (#2707)")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a repeated map key is rejected, not last-entry-wins (#2707)", ...(await test_a_repeated_map_key_is_rejected__not_last_entry_wins___2707_()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a repeated map key is rejected, not last-entry-wins (#2707)", ...(await test_a_repeated_map_key_is_rejected__not_last_entry_wins___2707_()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a repeated composite map key is rejected by value (#2707)")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a repeated composite map key is rejected by value (#2707)", ...(await test_a_repeated_composite_map_key_is_rejected_by_value___2707_()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a repeated composite map key is rejected by value (#2707)", ...(await test_a_repeated_composite_map_key_is_rejected_by_value___2707_()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a repeated Decimal map key is rejected on its canonical value (#2707)")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a repeated Decimal map key is rejected on its canonical value (#2707)", ...(await test_a_repeated_Decimal_map_key_is_rejected_on_its_canonical_value___2707_()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a repeated Decimal map key is rejected on its canonical value (#2707)", ...(await test_a_repeated_Decimal_map_key_is_rejected_on_its_canonical_value___2707_()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("distinct map keys still decode (#2707)")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "distinct map keys still decode (#2707)", ...(await test_distinct_map_keys_still_decode___2707_()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "distinct map keys still decode (#2707)", ...(await test_distinct_map_keys_still_decode___2707_()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

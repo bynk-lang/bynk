@@ -1332,6 +1332,8 @@ async function test_a_constant_s_SQL_is_passed_as_written__with_the_placeholder(
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an unstubbed query faults", "a stubbed result is read", "a retryable error is matched", "a rejected query is matched", "the query reads the environment's own dataset", "a constant's SQL is passed as written, with the placeholder"];
@@ -1340,38 +1342,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an unstubbed query faults")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unstubbed query faults", ...(await test_an_unstubbed_query_faults()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an unstubbed query faults", ...(await test_an_unstubbed_query_faults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stubbed result is read")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stubbed result is read", ...(await test_a_stubbed_result_is_read()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a stubbed result is read", ...(await test_a_stubbed_result_is_read()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a retryable error is matched")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a retryable error is matched", ...(await test_a_retryable_error_is_matched()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a retryable error is matched", ...(await test_a_retryable_error_is_matched()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a rejected query is matched")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a rejected query is matched", ...(await test_a_rejected_query_is_matched()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a rejected query is matched", ...(await test_a_rejected_query_is_matched()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the query reads the environment's own dataset")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the query reads the environment's own dataset", ...(await test_the_query_reads_the_environment_s_own_dataset()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the query reads the environment's own dataset", ...(await test_the_query_reads_the_environment_s_own_dataset()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a constant's SQL is passed as written, with the placeholder")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a constant's SQL is passed as written, with the placeholder", ...(await test_a_constant_s_SQL_is_passed_as_written__with_the_placeholder()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a constant's SQL is passed as written, with the placeholder", ...(await test_a_constant_s_SQL_is_passed_as_written__with_the_placeholder()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

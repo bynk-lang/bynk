@@ -66,6 +66,8 @@ async function test_a_route_reaches_a_pinned_agent_over_the_restricted_namespace
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a route reaches a pinned agent over the restricted namespace and its state persists"];
@@ -74,8 +76,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a route reaches a pinned agent over the restricted namespace and its state persists")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a route reaches a pinned agent over the restricted namespace and its state persists", ...(await test_a_route_reaches_a_pinned_agent_over_the_restricted_namespace_and_its_state_persists()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a route reaches a pinned agent over the restricted namespace and its state persists", ...(await test_a_route_reaches_a_pinned_agent_over_the_restricted_namespace_and_its_state_persists()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

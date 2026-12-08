@@ -53,6 +53,8 @@ async function test_the_variant_is_matchable_with_wildcards() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an archive carries its content-hash tag", "the variant is matchable with wildcards"];
@@ -61,14 +63,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an archive carries its content-hash tag")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an archive carries its content-hash tag", ...(await test_an_archive_carries_its_content_hash_tag()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an archive carries its content-hash tag", ...(await test_an_archive_carries_its_content_hash_tag()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the variant is matchable with wildcards")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the variant is matchable with wildcards", ...(await test_the_variant_is_matchable_with_wildcards()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the variant is matchable with wildcards", ...(await test_the_variant_is_matchable_with_wildcards()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

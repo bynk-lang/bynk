@@ -62,6 +62,8 @@ async function test_a_parallel_closure_may_read_a_store_and_iterate_one() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a sequential update loop counts every element", "a parallel closure that calls another agent is allowed", "a parallel closure may read a store and iterate one"];
@@ -70,20 +72,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a sequential update loop counts every element")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a sequential update loop counts every element", ...(await test_a_sequential_update_loop_counts_every_element()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a sequential update loop counts every element", ...(await test_a_sequential_update_loop_counts_every_element()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a parallel closure that calls another agent is allowed")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a parallel closure that calls another agent is allowed", ...(await test_a_parallel_closure_that_calls_another_agent_is_allowed()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a parallel closure that calls another agent is allowed", ...(await test_a_parallel_closure_that_calls_another_agent_is_allowed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a parallel closure may read a store and iterate one")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a parallel closure may read a store and iterate one", ...(await test_a_parallel_closure_may_read_a_store_and_iterate_one()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a parallel closure may read a store and iterate one", ...(await test_a_parallel_closure_may_read_a_store_and_iterate_one()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

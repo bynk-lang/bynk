@@ -247,6 +247,8 @@ async function test_Form_encode_and_Form_decode_agree_at_the_system_tier() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a __Host- cookie is read into its field", "the field's own name is not the cookie's key", "a typed cookies record is written under its wire name", "a renamed query key is read, and its refinement is still checked", "a renamed form key is read", "a typed form is written under its wire names", "a renamed multipart part is read by its wire name", "a typed multipart body is written under its wire names", "Form.encode and Form.decode agree at the system tier"];
@@ -255,56 +257,65 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a __Host- cookie is read into its field")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a __Host- cookie is read into its field", ...(await test_a___Host__cookie_is_read_into_its_field()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a __Host- cookie is read into its field", ...(await test_a___Host__cookie_is_read_into_its_field()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the field's own name is not the cookie's key")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the field's own name is not the cookie's key", ...(await test_the_field_s_own_name_is_not_the_cookie_s_key()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the field's own name is not the cookie's key", ...(await test_the_field_s_own_name_is_not_the_cookie_s_key()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a typed cookies record is written under its wire name")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a typed cookies record is written under its wire name", ...(await test_a_typed_cookies_record_is_written_under_its_wire_name()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a typed cookies record is written under its wire name", ...(await test_a_typed_cookies_record_is_written_under_its_wire_name()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a renamed query key is read, and its refinement is still checked")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a renamed query key is read, and its refinement is still checked", ...(await test_a_renamed_query_key_is_read__and_its_refinement_is_still_checked()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a renamed query key is read, and its refinement is still checked", ...(await test_a_renamed_query_key_is_read__and_its_refinement_is_still_checked()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a renamed form key is read")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a renamed form key is read", ...(await test_a_renamed_form_key_is_read()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a renamed form key is read", ...(await test_a_renamed_form_key_is_read()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a typed form is written under its wire names")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a typed form is written under its wire names", ...(await test_a_typed_form_is_written_under_its_wire_names()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a typed form is written under its wire names", ...(await test_a_typed_form_is_written_under_its_wire_names()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a renamed multipart part is read by its wire name")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a renamed multipart part is read by its wire name", ...(await test_a_renamed_multipart_part_is_read_by_its_wire_name()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a renamed multipart part is read by its wire name", ...(await test_a_renamed_multipart_part_is_read_by_its_wire_name()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a typed multipart body is written under its wire names")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a typed multipart body is written under its wire names", ...(await test_a_typed_multipart_body_is_written_under_its_wire_names()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a typed multipart body is written under its wire names", ...(await test_a_typed_multipart_body_is_written_under_its_wire_names()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Form.encode and Form.decode agree at the system tier")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Form.encode and Form.decode agree at the system tier", ...(await test_Form_encode_and_Form_decode_agree_at_the_system_tier()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "Form.encode and Form.decode agree at the system tier", ...(await test_Form_encode_and_Form_decode_agree_at_the_system_tier()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

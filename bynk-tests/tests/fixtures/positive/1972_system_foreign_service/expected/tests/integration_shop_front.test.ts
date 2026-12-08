@@ -69,6 +69,8 @@ async function test_an_agent_s_call_reaches_the_stand_in_from_its_Durable_Object
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the foreign Worker's stand-in answers 503", "an agent's call reaches the stand-in from its Durable Object"];
@@ -77,14 +79,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the foreign Worker's stand-in answers 503")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the foreign Worker's stand-in answers 503", ...(await test_the_foreign_Worker_s_stand_in_answers_503()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the foreign Worker's stand-in answers 503", ...(await test_the_foreign_Worker_s_stand_in_answers_503()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an agent's call reaches the stand-in from its Durable Object")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an agent's call reaches the stand-in from its Durable Object", ...(await test_an_agent_s_call_reaches_the_stand_in_from_its_Durable_Object()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an agent's call reaches the stand-in from its Durable Object", ...(await test_an_agent_s_call_reaches_the_stand_in_from_its_Durable_Object()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

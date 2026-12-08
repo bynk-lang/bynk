@@ -94,6 +94,8 @@ async function test_a_record_inside_a_variant_payload() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a multi-field payload is exhaustive with no wildcard", "a record is exhaustive over a field's variants", "a literal field of a multi-field payload", "a record inside a variant payload"];
@@ -102,26 +104,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a multi-field payload is exhaustive with no wildcard")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a multi-field payload is exhaustive with no wildcard", ...(await test_a_multi_field_payload_is_exhaustive_with_no_wildcard()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a multi-field payload is exhaustive with no wildcard", ...(await test_a_multi_field_payload_is_exhaustive_with_no_wildcard()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a record is exhaustive over a field's variants")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record is exhaustive over a field's variants", ...(await test_a_record_is_exhaustive_over_a_field_s_variants()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a record is exhaustive over a field's variants", ...(await test_a_record_is_exhaustive_over_a_field_s_variants()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a literal field of a multi-field payload")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a literal field of a multi-field payload", ...(await test_a_literal_field_of_a_multi_field_payload()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a literal field of a multi-field payload", ...(await test_a_literal_field_of_a_multi_field_payload()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a record inside a variant payload")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record inside a variant payload", ...(await test_a_record_inside_a_variant_payload()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a record inside a variant payload", ...(await test_a_record_inside_a_variant_payload()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

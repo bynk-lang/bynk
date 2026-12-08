@@ -650,6 +650,8 @@ async function test_getByIdsValue_of_an_id_that_is_not_stored_is_an_empty_list()
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["typed metadata round-trips through queryValue and getByIdsValue", "a stale vector is one Err among the Oks", "no metadata is None, and a query that omits it gives None", "getByIdsValue of an id that is not stored is an empty list"];
@@ -658,26 +660,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("typed metadata round-trips through queryValue and getByIdsValue")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "typed metadata round-trips through queryValue and getByIdsValue", ...(await test_typed_metadata_round_trips_through_queryValue_and_getByIdsValue()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "typed metadata round-trips through queryValue and getByIdsValue", ...(await test_typed_metadata_round_trips_through_queryValue_and_getByIdsValue()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stale vector is one Err among the Oks")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stale vector is one Err among the Oks", ...(await test_a_stale_vector_is_one_Err_among_the_Oks()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a stale vector is one Err among the Oks", ...(await test_a_stale_vector_is_one_Err_among_the_Oks()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("no metadata is None, and a query that omits it gives None")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "no metadata is None, and a query that omits it gives None", ...(await test_no_metadata_is_None__and_a_query_that_omits_it_gives_None()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "no metadata is None, and a query that omits it gives None", ...(await test_no_metadata_is_None__and_a_query_that_omits_it_gives_None()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("getByIdsValue of an id that is not stored is an empty list")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "getByIdsValue of an id that is not stored is an empty list", ...(await test_getByIdsValue_of_an_id_that_is_not_stored_is_an_empty_list()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "getByIdsValue of an id that is not stored is an empty list", ...(await test_getByIdsValue_of_an_id_that_is_not_stored_is_an_empty_list()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

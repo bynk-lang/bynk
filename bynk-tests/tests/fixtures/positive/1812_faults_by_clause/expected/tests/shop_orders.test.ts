@@ -104,6 +104,8 @@ async function test_the_principal_s_identity_may_be_any_expression() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a ledger fault faults bob's order", "alice's order does not fault", "the principal's identity may be any expression"];
@@ -112,20 +114,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a ledger fault faults bob's order")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a ledger fault faults bob's order", ...(await test_a_ledger_fault_faults_bob_s_order()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a ledger fault faults bob's order", ...(await test_a_ledger_fault_faults_bob_s_order()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("alice's order does not fault")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "alice's order does not fault", ...(await test_alice_s_order_does_not_fault()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "alice's order does not fault", ...(await test_alice_s_order_does_not_fault()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the principal's identity may be any expression")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the principal's identity may be any expression", ...(await test_the_principal_s_identity_may_be_any_expression()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the principal's identity may be any expression", ...(await test_the_principal_s_identity_may_be_any_expression()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

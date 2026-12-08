@@ -258,6 +258,8 @@ async function test_multiple_params_render_sorted_by_key__not_call_order() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["no params renders just the code", "one param renders code plus the substitution", "multiple params render sorted by key, not call order"];
@@ -266,20 +268,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("no params renders just the code")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "no params renders just the code", ...(await test_no_params_renders_just_the_code()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "no params renders just the code", ...(await test_no_params_renders_just_the_code()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("one param renders code plus the substitution")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "one param renders code plus the substitution", ...(await test_one_param_renders_code_plus_the_substitution()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "one param renders code plus the substitution", ...(await test_one_param_renders_code_plus_the_substitution()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("multiple params render sorted by key, not call order")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "multiple params render sorted by key, not call order", ...(await test_multiple_params_render_sorted_by_key__not_call_order()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "multiple params render sorted by key, not call order", ...(await test_multiple_params_render_sorted_by_key__not_call_order()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

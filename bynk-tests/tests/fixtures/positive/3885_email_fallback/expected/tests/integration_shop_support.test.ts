@@ -81,6 +81,8 @@ async function test_a_service_with_no_fallback_rejects_a_fault() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a handler fault is forwarded to the fallback", "what the handler decides is applied as before", "a service with no fallback rejects a fault"];
@@ -89,20 +91,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a handler fault is forwarded to the fallback")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a handler fault is forwarded to the fallback", ...(await test_a_handler_fault_is_forwarded_to_the_fallback()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a handler fault is forwarded to the fallback", ...(await test_a_handler_fault_is_forwarded_to_the_fallback()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("what the handler decides is applied as before")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "what the handler decides is applied as before", ...(await test_what_the_handler_decides_is_applied_as_before()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "what the handler decides is applied as before", ...(await test_what_the_handler_decides_is_applied_as_before()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a service with no fallback rejects a fault")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a service with no fallback rejects a fault", ...(await test_a_service_with_no_fallback_rejects_a_fault()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a service with no fallback rejects a fault", ...(await test_a_service_with_no_fallback_rejects_a_fault()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

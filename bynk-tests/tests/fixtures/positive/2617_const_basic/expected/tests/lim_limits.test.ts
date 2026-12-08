@@ -127,6 +127,8 @@ async function test_a_local_shadows_a_constant() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["scalar constants hold their literals", "a constant may refer to another", "constructed constants", "functions read constants", "a local shadows a constant"];
@@ -135,32 +137,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("scalar constants hold their literals")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "scalar constants hold their literals", ...(await test_scalar_constants_hold_their_literals()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "scalar constants hold their literals", ...(await test_scalar_constants_hold_their_literals()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a constant may refer to another")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a constant may refer to another", ...(await test_a_constant_may_refer_to_another()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a constant may refer to another", ...(await test_a_constant_may_refer_to_another()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("constructed constants")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "constructed constants", ...(await test_constructed_constants()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "constructed constants", ...(await test_constructed_constants()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("functions read constants")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "functions read constants", ...(await test_functions_read_constants()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "functions read constants", ...(await test_functions_read_constants()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a local shadows a constant")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a local shadows a constant", ...(await test_a_local_shadows_a_constant()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a local shadows a constant", ...(await test_a_local_shadows_a_constant()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

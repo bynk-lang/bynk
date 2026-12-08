@@ -123,6 +123,8 @@ async function test_a_value_is_written_under_the_new_keys_only() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the new key decodes", "the old key decodes as the renamed field", "the new key wins when both arrive", "an absent key still takes the default, or None for an Option", "a key under neither name does not decode", "a value is written under the new keys only"];
@@ -131,38 +133,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the new key decodes")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the new key decodes", ...(await test_the_new_key_decodes()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the new key decodes", ...(await test_the_new_key_decodes()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the old key decodes as the renamed field")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the old key decodes as the renamed field", ...(await test_the_old_key_decodes_as_the_renamed_field()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the old key decodes as the renamed field", ...(await test_the_old_key_decodes_as_the_renamed_field()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the new key wins when both arrive")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the new key wins when both arrive", ...(await test_the_new_key_wins_when_both_arrive()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the new key wins when both arrive", ...(await test_the_new_key_wins_when_both_arrive()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an absent key still takes the default, or None for an Option")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an absent key still takes the default, or None for an Option", ...(await test_an_absent_key_still_takes_the_default__or_None_for_an_Option()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an absent key still takes the default, or None for an Option", ...(await test_an_absent_key_still_takes_the_default__or_None_for_an_Option()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a key under neither name does not decode")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a key under neither name does not decode", ...(await test_a_key_under_neither_name_does_not_decode()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a key under neither name does not decode", ...(await test_a_key_under_neither_name_does_not_decode()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a value is written under the new keys only")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a value is written under the new keys only", ...(await test_a_value_is_written_under_the_new_keys_only()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a value is written under the new keys only", ...(await test_a_value_is_written_under_the_new_keys_only()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

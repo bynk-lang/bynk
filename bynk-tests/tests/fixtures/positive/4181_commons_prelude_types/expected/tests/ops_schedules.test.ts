@@ -121,6 +121,8 @@ async function test_a_malformed_id_is_refused() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a canonical id is accepted", "a malformed id is refused"];
@@ -129,14 +131,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a canonical id is accepted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a canonical id is accepted", ...(await test_a_canonical_id_is_accepted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a canonical id is accepted", ...(await test_a_canonical_id_is_accepted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a malformed id is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a malformed id is refused", ...(await test_a_malformed_id_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a malformed id is refused", ...(await test_a_malformed_id_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

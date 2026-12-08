@@ -206,6 +206,8 @@ async function test_a_capability_only_a_given_fn_lists_reaches_a_case() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a given fn reaches a capability no handler lists", "a handler path through given functions", "a capability only a given fn lists reaches a case"];
@@ -214,20 +216,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a given fn reaches a capability no handler lists")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a given fn reaches a capability no handler lists", ...(await test_a_given_fn_reaches_a_capability_no_handler_lists()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a given fn reaches a capability no handler lists", ...(await test_a_given_fn_reaches_a_capability_no_handler_lists()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a handler path through given functions")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a handler path through given functions", ...(await test_a_handler_path_through_given_functions()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a handler path through given functions", ...(await test_a_handler_path_through_given_functions()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a capability only a given fn lists reaches a case")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a capability only a given fn lists reaches a case", ...(await test_a_capability_only_a_given_fn_lists_reaches_a_case()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a capability only a given fn lists reaches a case", ...(await test_a_capability_only_a_given_fn_lists_reaches_a_case()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

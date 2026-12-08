@@ -180,6 +180,8 @@ async function test_a_fault_in_the_handler_is_Faulted__through_a_let_bound_insta
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an answered call is Handled", "an invariant violation is Faulted", "a fault in the handler is Faulted, through a let-bound instance"];
@@ -188,20 +190,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an answered call is Handled")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an answered call is Handled", ...(await test_an_answered_call_is_Handled()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an answered call is Handled", ...(await test_an_answered_call_is_Handled()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an invariant violation is Faulted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an invariant violation is Faulted", ...(await test_an_invariant_violation_is_Faulted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an invariant violation is Faulted", ...(await test_an_invariant_violation_is_Faulted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a fault in the handler is Faulted, through a let-bound instance")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a fault in the handler is Faulted, through a let-bound instance", ...(await test_a_fault_in_the_handler_is_Faulted__through_a_let_bound_instance()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a fault in the handler is Faulted, through a let-bound instance", ...(await test_a_fault_in_the_handler_is_Faulted__through_a_let_bound_instance()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

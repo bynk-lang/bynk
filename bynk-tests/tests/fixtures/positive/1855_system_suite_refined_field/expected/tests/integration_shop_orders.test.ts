@@ -100,6 +100,8 @@ async function test_compares_bytes() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["places", "places a bound line", "compares a record structurally", "compares bytes"];
@@ -108,26 +110,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("places")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "places", ...(await test_places()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "places", ...(await test_places()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("places a bound line")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "places a bound line", ...(await test_places_a_bound_line()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "places a bound line", ...(await test_places_a_bound_line()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("compares a record structurally")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "compares a record structurally", ...(await test_compares_a_record_structurally()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "compares a record structurally", ...(await test_compares_a_record_structurally()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("compares bytes")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "compares bytes", ...(await test_compares_bytes()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "compares bytes", ...(await test_compares_bytes()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -131,6 +131,8 @@ async function test_the_operators_keep_IEEE_semantics() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["sort puts NaN last", "sortBy agrees with sort at NaN", "max is NaN when one is present, min only when all are", "negative zero and zero compare equal, so the sort is stable", "a Float in a record sorts NaN last too", "the operators keep IEEE semantics"];
@@ -139,38 +141,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("sort puts NaN last")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "sort puts NaN last", ...(await test_sort_puts_NaN_last()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "sort puts NaN last", ...(await test_sort_puts_NaN_last()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("sortBy agrees with sort at NaN")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "sortBy agrees with sort at NaN", ...(await test_sortBy_agrees_with_sort_at_NaN()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "sortBy agrees with sort at NaN", ...(await test_sortBy_agrees_with_sort_at_NaN()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("max is NaN when one is present, min only when all are")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "max is NaN when one is present, min only when all are", ...(await test_max_is_NaN_when_one_is_present__min_only_when_all_are()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "max is NaN when one is present, min only when all are", ...(await test_max_is_NaN_when_one_is_present__min_only_when_all_are()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("negative zero and zero compare equal, so the sort is stable")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "negative zero and zero compare equal, so the sort is stable", ...(await test_negative_zero_and_zero_compare_equal__so_the_sort_is_stable()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "negative zero and zero compare equal, so the sort is stable", ...(await test_negative_zero_and_zero_compare_equal__so_the_sort_is_stable()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Float in a record sorts NaN last too")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Float in a record sorts NaN last too", ...(await test_a_Float_in_a_record_sorts_NaN_last_too()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a Float in a record sorts NaN last too", ...(await test_a_Float_in_a_record_sorts_NaN_last_too()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the operators keep IEEE semantics")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the operators keep IEEE semantics", ...(await test_the_operators_keep_IEEE_semantics()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the operators keep IEEE semantics", ...(await test_the_operators_keep_IEEE_semantics()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

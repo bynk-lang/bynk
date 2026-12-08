@@ -27,6 +27,8 @@ async function test_expect_as_statement_still_works() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["expect as statement still works"];
@@ -35,8 +37,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("expect as statement still works")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "expect as statement still works", ...(await test_expect_as_statement_still_works()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "expect as statement still works", ...(await test_expect_as_statement_still_works()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

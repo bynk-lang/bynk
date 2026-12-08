@@ -153,6 +153,8 @@ async function test_a_Bearer_route_s_entries_hold_no_authorization() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the router's request lists the test's headers, combined", "a Visitor route lists an authorization header it was sent", "a Bearer route's entries hold no authorization"];
@@ -161,20 +163,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the router's request lists the test's headers, combined")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the router's request lists the test's headers, combined", ...(await test_the_router_s_request_lists_the_test_s_headers__combined()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the router's request lists the test's headers, combined", ...(await test_the_router_s_request_lists_the_test_s_headers__combined()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Visitor route lists an authorization header it was sent")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Visitor route lists an authorization header it was sent", ...(await test_a_Visitor_route_lists_an_authorization_header_it_was_sent()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a Visitor route lists an authorization header it was sent", ...(await test_a_Visitor_route_lists_an_authorization_header_it_was_sent()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Bearer route's entries hold no authorization")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Bearer route's entries hold no authorization", ...(await test_a_Bearer_route_s_entries_hold_no_authorization()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a Bearer route's entries hold no authorization", ...(await test_a_Bearer_route_s_entries_hold_no_authorization()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

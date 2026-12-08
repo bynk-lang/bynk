@@ -134,6 +134,8 @@ async function test_a_question_mark__a_pure_lambda_and_Val() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a fault claim runs its call", "an observation and a pure with predicate", "trace, inline and bound", "a question mark, a pure lambda and Val"];
@@ -142,26 +144,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a fault claim runs its call")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a fault claim runs its call", ...(await test_a_fault_claim_runs_its_call()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a fault claim runs its call", ...(await test_a_fault_claim_runs_its_call()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an observation and a pure with predicate")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an observation and a pure with predicate", ...(await test_an_observation_and_a_pure_with_predicate()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an observation and a pure with predicate", ...(await test_an_observation_and_a_pure_with_predicate()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("trace, inline and bound")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "trace, inline and bound", ...(await test_trace__inline_and_bound()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "trace, inline and bound", ...(await test_trace__inline_and_bound()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a question mark, a pure lambda and Val")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a question mark, a pure lambda and Val", ...(await test_a_question_mark__a_pure_lambda_and_Val()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a question mark, a pure lambda and Val", ...(await test_a_question_mark__a_pure_lambda_and_Val()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

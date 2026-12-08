@@ -85,6 +85,8 @@ async function test_a_set_body_counts_its_distinct_members() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a record-keyed map body is looked up by value", "an absent key reads as zero", "the map is echoed back", "a set body counts its distinct members"];
@@ -93,26 +95,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a record-keyed map body is looked up by value")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record-keyed map body is looked up by value", ...(await test_a_record_keyed_map_body_is_looked_up_by_value()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a record-keyed map body is looked up by value", ...(await test_a_record_keyed_map_body_is_looked_up_by_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an absent key reads as zero")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an absent key reads as zero", ...(await test_an_absent_key_reads_as_zero()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an absent key reads as zero", ...(await test_an_absent_key_reads_as_zero()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the map is echoed back")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the map is echoed back", ...(await test_the_map_is_echoed_back()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the map is echoed back", ...(await test_the_map_is_echoed_back()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a set body counts its distinct members")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a set body counts its distinct members", ...(await test_a_set_body_counts_its_distinct_members()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a set body counts its distinct members", ...(await test_a_set_body_counts_its_distinct_members()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

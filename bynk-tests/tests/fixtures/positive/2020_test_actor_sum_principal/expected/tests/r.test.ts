@@ -98,6 +98,8 @@ async function test_a_user_is_answered_at_the_integration_tier() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a visitor is answered", "a user is answered", "a sum whose binder is not who", "a single-actor route beside a sum", "a user is answered at the integration tier"];
@@ -106,32 +108,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a visitor is answered")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a visitor is answered", ...(await test_a_visitor_is_answered()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a visitor is answered", ...(await test_a_visitor_is_answered()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a user is answered")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a user is answered", ...(await test_a_user_is_answered()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a user is answered", ...(await test_a_user_is_answered()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a sum whose binder is not who")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a sum whose binder is not who", ...(await test_a_sum_whose_binder_is_not_who()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a sum whose binder is not who", ...(await test_a_sum_whose_binder_is_not_who()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a single-actor route beside a sum")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a single-actor route beside a sum", ...(await test_a_single_actor_route_beside_a_sum()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a single-actor route beside a sum", ...(await test_a_single_actor_route_beside_a_sum()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a user is answered at the integration tier")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a user is answered at the integration tier", ...(await test_a_user_is_answered_at_the_integration_tier()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a user is answered at the integration tier", ...(await test_a_user_is_answered_at_the_integration_tier()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

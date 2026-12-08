@@ -34,6 +34,8 @@ async function test_an_asset_s_url__read_through_a_method() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an asset's url, read through a method"];
@@ -42,8 +44,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an asset's url, read through a method")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an asset's url, read through a method", ...(await test_an_asset_s_url__read_through_a_method()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an asset's url, read through a method", ...(await test_an_asset_s_url__read_through_a_method()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

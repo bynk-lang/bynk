@@ -124,6 +124,8 @@ async function __prop_test_the_audit_is_never_reached_while_it_is_stubbed() {
   return await __bynkRunHistory({ seed: __bynkMix(__bynkSeed, 0), cases: 60, maxLen: 16, handlers: __handlers, drive: __drive, body: __body, name: "the audit is never reached while it is stubbed", location: "src/tests/gate.test.bynk", file: "src/tests/gate.test.bynk" });
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the audit is never reached while it is stubbed"];
@@ -132,8 +134,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the audit is never reached while it is stubbed")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the audit is never reached while it is stubbed", ...(await __prop_test_the_audit_is_never_reached_while_it_is_stubbed()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the audit is never reached while it is stubbed", ...(await __prop_test_the_audit_is_never_reached_while_it_is_stubbed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -26,6 +26,8 @@ async function test_a_provider_hands_an_agent_handler_the_capabilities_it_needs(
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a provider hands an agent handler the capabilities it needs"];
@@ -34,8 +36,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a provider hands an agent handler the capabilities it needs")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a provider hands an agent handler the capabilities it needs", ...(await test_a_provider_hands_an_agent_handler_the_capabilities_it_needs()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a provider hands an agent handler the capabilities it needs", ...(await test_a_provider_hands_an_agent_handler_the_capabilities_it_needs()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -54,6 +54,8 @@ async function test_a_record_built_in_a_test_body_takes_the_defaults() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["every default holds the value it was written with", "a record built in a test body takes the defaults"];
@@ -62,14 +64,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("every default holds the value it was written with")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "every default holds the value it was written with", ...(await test_every_default_holds_the_value_it_was_written_with()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "every default holds the value it was written with", ...(await test_every_default_holds_the_value_it_was_written_with()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a record built in a test body takes the defaults")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record built in a test body takes the defaults", ...(await test_a_record_built_in_a_test_body_takes_the_defaults()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a record built in a test body takes the defaults", ...(await test_a_record_built_in_a_test_body_takes_the_defaults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

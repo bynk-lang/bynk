@@ -683,6 +683,8 @@ export function __deserialise_Map_Int_String(json: __JsonValue, path: string = "
   return Ok(out);
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a webhook body decodes into typed values", "the tagged forms still decode, and win", "plain mode writes the external shapes and decodes back", "Json.encode is unchanged", "a timestamp needs an offset and a real date", "an unknown variant name is refused", "a sum with a payload variant keeps its object form", "a refined String key is checked, and another key type keeps pairs", "a generic String-keyed map reads an object too"];
@@ -691,56 +693,65 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a webhook body decodes into typed values")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a webhook body decodes into typed values", ...(await test_a_webhook_body_decodes_into_typed_values()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a webhook body decodes into typed values", ...(await test_a_webhook_body_decodes_into_typed_values()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the tagged forms still decode, and win")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the tagged forms still decode, and win", ...(await test_the_tagged_forms_still_decode__and_win()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the tagged forms still decode, and win", ...(await test_the_tagged_forms_still_decode__and_win()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("plain mode writes the external shapes and decodes back")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "plain mode writes the external shapes and decodes back", ...(await test_plain_mode_writes_the_external_shapes_and_decodes_back()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "plain mode writes the external shapes and decodes back", ...(await test_plain_mode_writes_the_external_shapes_and_decodes_back()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Json.encode is unchanged")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Json.encode is unchanged", ...(await test_Json_encode_is_unchanged()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "Json.encode is unchanged", ...(await test_Json_encode_is_unchanged()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a timestamp needs an offset and a real date")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a timestamp needs an offset and a real date", ...(await test_a_timestamp_needs_an_offset_and_a_real_date()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a timestamp needs an offset and a real date", ...(await test_a_timestamp_needs_an_offset_and_a_real_date()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unknown variant name is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unknown variant name is refused", ...(await test_an_unknown_variant_name_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an unknown variant name is refused", ...(await test_an_unknown_variant_name_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a sum with a payload variant keeps its object form")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a sum with a payload variant keeps its object form", ...(await test_a_sum_with_a_payload_variant_keeps_its_object_form()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a sum with a payload variant keeps its object form", ...(await test_a_sum_with_a_payload_variant_keeps_its_object_form()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refined String key is checked, and another key type keeps pairs")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refined String key is checked, and another key type keeps pairs", ...(await test_a_refined_String_key_is_checked__and_another_key_type_keeps_pairs()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a refined String key is checked, and another key type keeps pairs", ...(await test_a_refined_String_key_is_checked__and_another_key_type_keeps_pairs()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a generic String-keyed map reads an object too")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a generic String-keyed map reads an object too", ...(await test_a_generic_String_keyed_map_reads_an_object_too()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a generic String-keyed map reads an object too", ...(await test_a_generic_String_keyed_map_reads_an_object_too()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

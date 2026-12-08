@@ -185,6 +185,8 @@ async function test_let_else() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an empty list, one element and many", "exact lengths and an open tail", "a rest alone binds the whole list", "nested element patterns", "a record or a literal inside a list", "or-patterns and guards", "is binds names", "let else"];
@@ -193,50 +195,58 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an empty list, one element and many")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an empty list, one element and many", ...(await test_an_empty_list__one_element_and_many()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an empty list, one element and many", ...(await test_an_empty_list__one_element_and_many()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("exact lengths and an open tail")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "exact lengths and an open tail", ...(await test_exact_lengths_and_an_open_tail()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "exact lengths and an open tail", ...(await test_exact_lengths_and_an_open_tail()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a rest alone binds the whole list")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a rest alone binds the whole list", ...(await test_a_rest_alone_binds_the_whole_list()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a rest alone binds the whole list", ...(await test_a_rest_alone_binds_the_whole_list()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("nested element patterns")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "nested element patterns", ...(await test_nested_element_patterns()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "nested element patterns", ...(await test_nested_element_patterns()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a record or a literal inside a list")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record or a literal inside a list", ...(await test_a_record_or_a_literal_inside_a_list()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a record or a literal inside a list", ...(await test_a_record_or_a_literal_inside_a_list()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("or-patterns and guards")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "or-patterns and guards", ...(await test_or_patterns_and_guards()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "or-patterns and guards", ...(await test_or_patterns_and_guards()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("is binds names")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "is binds names", ...(await test_is_binds_names()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "is binds names", ...(await test_is_binds_names()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("let else")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "let else", ...(await test_let_else()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "let else", ...(await test_let_else()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

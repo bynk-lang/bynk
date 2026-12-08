@@ -283,6 +283,8 @@ export function __deserialise_P(json: __JsonValue, path: string = "$"): Result<_
 }
 
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["T comes from the argument", "T comes from the expected type", "T is given explicitly", "a static with its own type parameter", "an Ord-bounded static takes a comparator", "a Key-bounded static", "a Codable-bounded static", "a free generic function grounded by the expected type", "a generic instance method grounded by the expected type", "the expected type grounds T before a lambda argument needs it", "a static's lambda argument uses a T the expected type grounds"];
@@ -291,68 +293,79 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("T comes from the argument")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "T comes from the argument", ...(await test_T_comes_from_the_argument()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "T comes from the argument", ...(await test_T_comes_from_the_argument()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("T comes from the expected type")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "T comes from the expected type", ...(await test_T_comes_from_the_expected_type()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "T comes from the expected type", ...(await test_T_comes_from_the_expected_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("T is given explicitly")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "T is given explicitly", ...(await test_T_is_given_explicitly()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "T is given explicitly", ...(await test_T_is_given_explicitly()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a static with its own type parameter")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a static with its own type parameter", ...(await test_a_static_with_its_own_type_parameter()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a static with its own type parameter", ...(await test_a_static_with_its_own_type_parameter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an Ord-bounded static takes a comparator")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an Ord-bounded static takes a comparator", ...(await test_an_Ord_bounded_static_takes_a_comparator()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an Ord-bounded static takes a comparator", ...(await test_an_Ord_bounded_static_takes_a_comparator()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Key-bounded static")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Key-bounded static", ...(await test_a_Key_bounded_static()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a Key-bounded static", ...(await test_a_Key_bounded_static()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Codable-bounded static")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Codable-bounded static", ...(await test_a_Codable_bounded_static()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a Codable-bounded static", ...(await test_a_Codable_bounded_static()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a free generic function grounded by the expected type")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a free generic function grounded by the expected type", ...(await test_a_free_generic_function_grounded_by_the_expected_type()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a free generic function grounded by the expected type", ...(await test_a_free_generic_function_grounded_by_the_expected_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a generic instance method grounded by the expected type")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a generic instance method grounded by the expected type", ...(await test_a_generic_instance_method_grounded_by_the_expected_type()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a generic instance method grounded by the expected type", ...(await test_a_generic_instance_method_grounded_by_the_expected_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the expected type grounds T before a lambda argument needs it")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the expected type grounds T before a lambda argument needs it", ...(await test_the_expected_type_grounds_T_before_a_lambda_argument_needs_it()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the expected type grounds T before a lambda argument needs it", ...(await test_the_expected_type_grounds_T_before_a_lambda_argument_needs_it()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a static's lambda argument uses a T the expected type grounds")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a static's lambda argument uses a T the expected type grounds", ...(await test_a_static_s_lambda_argument_uses_a_T_the_expected_type_grounds()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a static's lambda argument uses a T the expected type grounds", ...(await test_a_static_s_lambda_argument_uses_a_T_the_expected_type_grounds()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

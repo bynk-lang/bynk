@@ -835,6 +835,8 @@ async function test_a_failed_start_carries_its_message() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an unstubbed send faults", "a stubbed send returns its response", "an unavailable container is matched", "a failed start carries its message"];
@@ -843,26 +845,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an unstubbed send faults")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unstubbed send faults", ...(await test_an_unstubbed_send_faults()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an unstubbed send faults", ...(await test_an_unstubbed_send_faults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stubbed send returns its response")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stubbed send returns its response", ...(await test_a_stubbed_send_returns_its_response()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a stubbed send returns its response", ...(await test_a_stubbed_send_returns_its_response()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unavailable container is matched")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unavailable container is matched", ...(await test_an_unavailable_container_is_matched()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an unavailable container is matched", ...(await test_an_unavailable_container_is_matched()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a failed start carries its message")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a failed start carries its message", ...(await test_a_failed_start_carries_its_message()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a failed start carries its message", ...(await test_a_failed_start_carries_its_message()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

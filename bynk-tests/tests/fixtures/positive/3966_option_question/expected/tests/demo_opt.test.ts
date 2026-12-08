@@ -166,6 +166,8 @@ async function test_a_value_position_if_and_match_propagate_None() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a full chain yields the value", "a missing link returns None early", "a plain function propagates None", "an effectful body propagates None", "a lambda returns from the lambda, not the function", "an attached method propagates None", "a self-recursive function propagates None from its loop", "a value-position if and match propagate None"];
@@ -174,50 +176,58 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a full chain yields the value")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a full chain yields the value", ...(await test_a_full_chain_yields_the_value()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a full chain yields the value", ...(await test_a_full_chain_yields_the_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a missing link returns None early")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a missing link returns None early", ...(await test_a_missing_link_returns_None_early()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a missing link returns None early", ...(await test_a_missing_link_returns_None_early()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a plain function propagates None")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a plain function propagates None", ...(await test_a_plain_function_propagates_None()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a plain function propagates None", ...(await test_a_plain_function_propagates_None()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an effectful body propagates None")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an effectful body propagates None", ...(await test_an_effectful_body_propagates_None()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an effectful body propagates None", ...(await test_an_effectful_body_propagates_None()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a lambda returns from the lambda, not the function")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a lambda returns from the lambda, not the function", ...(await test_a_lambda_returns_from_the_lambda__not_the_function()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a lambda returns from the lambda, not the function", ...(await test_a_lambda_returns_from_the_lambda__not_the_function()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an attached method propagates None")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an attached method propagates None", ...(await test_an_attached_method_propagates_None()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an attached method propagates None", ...(await test_an_attached_method_propagates_None()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a self-recursive function propagates None from its loop")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a self-recursive function propagates None from its loop", ...(await test_a_self_recursive_function_propagates_None_from_its_loop()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a self-recursive function propagates None from its loop", ...(await test_a_self_recursive_function_propagates_None_from_its_loop()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a value-position if and match propagate None")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a value-position if and match propagate None", ...(await test_a_value_position_if_and_match_propagate_None()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a value-position if and match propagate None", ...(await test_a_value_position_if_and_match_propagate_None()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

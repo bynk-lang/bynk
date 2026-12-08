@@ -116,6 +116,8 @@ async function test_an_explicit_list_on_a_receiver_whose_argument_is_a_function_
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a method type parameter with nothing to infer it from", "an explicit argument pins a method type parameter", "an explicit argument on a bounded method parameter", "the explicit form agrees with inference", "an explicit list from inside a generic method, receiver args a type variable", "an explicit list on a receiver whose argument is a function type"];
@@ -124,38 +126,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a method type parameter with nothing to infer it from")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a method type parameter with nothing to infer it from", ...(await test_a_method_type_parameter_with_nothing_to_infer_it_from()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a method type parameter with nothing to infer it from", ...(await test_a_method_type_parameter_with_nothing_to_infer_it_from()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an explicit argument pins a method type parameter")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an explicit argument pins a method type parameter", ...(await test_an_explicit_argument_pins_a_method_type_parameter()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an explicit argument pins a method type parameter", ...(await test_an_explicit_argument_pins_a_method_type_parameter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an explicit argument on a bounded method parameter")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an explicit argument on a bounded method parameter", ...(await test_an_explicit_argument_on_a_bounded_method_parameter()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an explicit argument on a bounded method parameter", ...(await test_an_explicit_argument_on_a_bounded_method_parameter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the explicit form agrees with inference")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the explicit form agrees with inference", ...(await test_the_explicit_form_agrees_with_inference()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the explicit form agrees with inference", ...(await test_the_explicit_form_agrees_with_inference()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an explicit list from inside a generic method, receiver args a type variable")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an explicit list from inside a generic method, receiver args a type variable", ...(await test_an_explicit_list_from_inside_a_generic_method__receiver_args_a_type_variable()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an explicit list from inside a generic method, receiver args a type variable", ...(await test_an_explicit_list_from_inside_a_generic_method__receiver_args_a_type_variable()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an explicit list on a receiver whose argument is a function type")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an explicit list on a receiver whose argument is a function type", ...(await test_an_explicit_list_on_a_receiver_whose_argument_is_a_function_type()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an explicit list on a receiver whose argument is a function type", ...(await test_an_explicit_list_on_a_receiver_whose_argument_is_a_function_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

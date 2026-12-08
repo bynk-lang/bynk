@@ -146,6 +146,8 @@ async function test_a_destructuring_let_in_a_test_body() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["shorthand, renamed and wildcard fields", "a nested record pattern", "a refutable record pattern takes its else", "the destructured name shadows an earlier one", "an effectful let destructures what the call returns", "a destructuring let in a test body"];
@@ -154,38 +156,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("shorthand, renamed and wildcard fields")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "shorthand, renamed and wildcard fields", ...(await test_shorthand__renamed_and_wildcard_fields()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "shorthand, renamed and wildcard fields", ...(await test_shorthand__renamed_and_wildcard_fields()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a nested record pattern")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a nested record pattern", ...(await test_a_nested_record_pattern()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a nested record pattern", ...(await test_a_nested_record_pattern()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refutable record pattern takes its else")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refutable record pattern takes its else", ...(await test_a_refutable_record_pattern_takes_its_else()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a refutable record pattern takes its else", ...(await test_a_refutable_record_pattern_takes_its_else()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the destructured name shadows an earlier one")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the destructured name shadows an earlier one", ...(await test_the_destructured_name_shadows_an_earlier_one()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the destructured name shadows an earlier one", ...(await test_the_destructured_name_shadows_an_earlier_one()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an effectful let destructures what the call returns")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an effectful let destructures what the call returns", ...(await test_an_effectful_let_destructures_what_the_call_returns()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an effectful let destructures what the call returns", ...(await test_an_effectful_let_destructures_what_the_call_returns()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a destructuring let in a test body")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a destructuring let in a test body", ...(await test_a_destructuring_let_in_a_test_body()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a destructuring let in a test body", ...(await test_a_destructuring_let_in_a_test_body()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -144,6 +144,8 @@ async function test__users_42_reaches_the_parameter_route() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a literal at the first differing segment wins: /a/b/c reaches the y route", "the x route still answers the paths the y route does not", "/users/me reaches the literal route", "/users/42 reaches the parameter route"];
@@ -152,26 +154,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a literal at the first differing segment wins: /a/b/c reaches the y route")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a literal at the first differing segment wins: /a/b/c reaches the y route", ...(await test_a_literal_at_the_first_differing_segment_wins___a_b_c_reaches_the_y_route()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a literal at the first differing segment wins: /a/b/c reaches the y route", ...(await test_a_literal_at_the_first_differing_segment_wins___a_b_c_reaches_the_y_route()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the x route still answers the paths the y route does not")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the x route still answers the paths the y route does not", ...(await test_the_x_route_still_answers_the_paths_the_y_route_does_not()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the x route still answers the paths the y route does not", ...(await test_the_x_route_still_answers_the_paths_the_y_route_does_not()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("/users/me reaches the literal route")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "/users/me reaches the literal route", ...(await test__users_me_reaches_the_literal_route()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "/users/me reaches the literal route", ...(await test__users_me_reaches_the_literal_route()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("/users/42 reaches the parameter route")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "/users/42 reaches the parameter route", ...(await test__users_42_reaches_the_parameter_route()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "/users/42 reaches the parameter route", ...(await test__users_42_reaches_the_parameter_route()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

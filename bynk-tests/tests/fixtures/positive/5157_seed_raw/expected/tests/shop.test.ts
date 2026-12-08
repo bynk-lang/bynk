@@ -176,6 +176,8 @@ async function test_a_key_rebound_after_a_call_names_another_instance() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a record with no `__v` loads as version 1", "a record stamped version 1 loads", "a seed lasts for its case: the next case starts empty", "an unseeded key reads the zero", "a record from a newer build faults on load", "a marker below the readable range faults on load", "a second seed of an instance nothing has called replaces the first", "a key rebound after a call names another instance"];
@@ -184,50 +186,58 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a record with no `__v` loads as version 1")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record with no `__v` loads as version 1", ...(await test_a_record_with_no____v__loads_as_version_1()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a record with no `__v` loads as version 1", ...(await test_a_record_with_no____v__loads_as_version_1()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a record stamped version 1 loads")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record stamped version 1 loads", ...(await test_a_record_stamped_version_1_loads()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a record stamped version 1 loads", ...(await test_a_record_stamped_version_1_loads()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a seed lasts for its case: the next case starts empty")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a seed lasts for its case: the next case starts empty", ...(await test_a_seed_lasts_for_its_case__the_next_case_starts_empty()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a seed lasts for its case: the next case starts empty", ...(await test_a_seed_lasts_for_its_case__the_next_case_starts_empty()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unseeded key reads the zero")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unseeded key reads the zero", ...(await test_an_unseeded_key_reads_the_zero()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an unseeded key reads the zero", ...(await test_an_unseeded_key_reads_the_zero()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a record from a newer build faults on load")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record from a newer build faults on load", ...(await test_a_record_from_a_newer_build_faults_on_load()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a record from a newer build faults on load", ...(await test_a_record_from_a_newer_build_faults_on_load()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a marker below the readable range faults on load")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a marker below the readable range faults on load", ...(await test_a_marker_below_the_readable_range_faults_on_load()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a marker below the readable range faults on load", ...(await test_a_marker_below_the_readable_range_faults_on_load()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a second seed of an instance nothing has called replaces the first")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a second seed of an instance nothing has called replaces the first", ...(await test_a_second_seed_of_an_instance_nothing_has_called_replaces_the_first()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a second seed of an instance nothing has called replaces the first", ...(await test_a_second_seed_of_an_instance_nothing_has_called_replaces_the_first()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a key rebound after a call names another instance")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a key rebound after a call names another instance", ...(await test_a_key_rebound_after_a_call_names_another_instance()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a key rebound after a call names another instance", ...(await test_a_key_rebound_after_a_call_names_another_instance()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

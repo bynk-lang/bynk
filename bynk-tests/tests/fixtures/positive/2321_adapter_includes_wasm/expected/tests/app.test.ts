@@ -68,6 +68,8 @@ async function test_the_unit_tier_stubs_the_adapter() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the real binding runs its wasm module", "the unit tier stubs the adapter"];
@@ -76,14 +78,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the real binding runs its wasm module")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the real binding runs its wasm module", ...(await test_the_real_binding_runs_its_wasm_module()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the real binding runs its wasm module", ...(await test_the_real_binding_runs_its_wasm_module()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the unit tier stubs the adapter")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the unit tier stubs the adapter", ...(await test_the_unit_tier_stubs_the_adapter()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the unit tier stubs the adapter", ...(await test_the_unit_tier_stubs_the_adapter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -86,6 +86,8 @@ async function test_a_detached_Err_in_a_queue_consumer_is_reported() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a detached Err in a cron handler is reported", "a detached fault in a cron handler is reported", "a detached Err in a queue consumer is reported"];
@@ -94,20 +96,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a detached Err in a cron handler is reported")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a detached Err in a cron handler is reported", ...(await test_a_detached_Err_in_a_cron_handler_is_reported()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a detached Err in a cron handler is reported", ...(await test_a_detached_Err_in_a_cron_handler_is_reported()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a detached fault in a cron handler is reported")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a detached fault in a cron handler is reported", ...(await test_a_detached_fault_in_a_cron_handler_is_reported()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a detached fault in a cron handler is reported", ...(await test_a_detached_fault_in_a_cron_handler_is_reported()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a detached Err in a queue consumer is reported")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a detached Err in a queue consumer is reported", ...(await test_a_detached_Err_in_a_queue_consumer_is_reported()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a detached Err in a queue consumer is reported", ...(await test_a_detached_Err_in_a_queue_consumer_is_reported()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

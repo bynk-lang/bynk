@@ -1481,6 +1481,8 @@ async function test__8_Set_Cookie_scoping___4670___an_upstream_cookie_named_like
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["D16: a Location into the upstream is rewritten onto the mount", "§8 open redirect via the upstream (D16): an off-origin Location passes unchanged", "§8 open redirect through the rewrite itself: a parameter in the mount stays a path on the proxy", "D16: a base matches on a segment boundary: /v1/y comes back as /shop/y, /v1beta/x stays the upstream's", "D16: a root mount rewrites with an empty mount, never `//`", "§8 Set-Cookie scoping (D14): without @responseCookies every Set-Cookie is stripped", "§8 Set-Cookie scoping (D14, D16): Domain is removed and Path mapped onto the mount", "§8 Set-Cookie scoping: a Path outside the base is dropped", "§8 Set-Cookie scoping: a __Host- cookie is kept under a root mount and dropped under any other", "§8 Set-Cookie scoping (#4669): an upstream cookie named like the proxy's own session, with or without its __Host- prefix, is dropped, another kept", "§8 Set-Cookie scoping (#4670): an upstream cookie named like a field of the program's cookies record is dropped"];
@@ -1489,68 +1491,79 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("D16: a Location into the upstream is rewritten onto the mount")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "D16: a Location into the upstream is rewritten onto the mount", ...(await test_D16__a_Location_into_the_upstream_is_rewritten_onto_the_mount()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "D16: a Location into the upstream is rewritten onto the mount", ...(await test_D16__a_Location_into_the_upstream_is_rewritten_onto_the_mount()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("§8 open redirect via the upstream (D16): an off-origin Location passes unchanged")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "§8 open redirect via the upstream (D16): an off-origin Location passes unchanged", ...(await test__8_open_redirect_via_the_upstream__D16___an_off_origin_Location_passes_unchanged()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "§8 open redirect via the upstream (D16): an off-origin Location passes unchanged", ...(await test__8_open_redirect_via_the_upstream__D16___an_off_origin_Location_passes_unchanged()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("§8 open redirect through the rewrite itself: a parameter in the mount stays a path on the proxy")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "§8 open redirect through the rewrite itself: a parameter in the mount stays a path on the proxy", ...(await test__8_open_redirect_through_the_rewrite_itself__a_parameter_in_the_mount_stays_a_path_on_the_proxy()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "§8 open redirect through the rewrite itself: a parameter in the mount stays a path on the proxy", ...(await test__8_open_redirect_through_the_rewrite_itself__a_parameter_in_the_mount_stays_a_path_on_the_proxy()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("D16: a base matches on a segment boundary: /v1/y comes back as /shop/y, /v1beta/x stays the upstream's")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "D16: a base matches on a segment boundary: /v1/y comes back as /shop/y, /v1beta/x stays the upstream's", ...(await test_D16__a_base_matches_on_a_segment_boundary___v1_y_comes_back_as__shop_y___v1beta_x_stays_the_upstream_s()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "D16: a base matches on a segment boundary: /v1/y comes back as /shop/y, /v1beta/x stays the upstream's", ...(await test_D16__a_base_matches_on_a_segment_boundary___v1_y_comes_back_as__shop_y___v1beta_x_stays_the_upstream_s()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("D16: a root mount rewrites with an empty mount, never `//`")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "D16: a root mount rewrites with an empty mount, never `//`", ...(await test_D16__a_root_mount_rewrites_with_an_empty_mount__never_____()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "D16: a root mount rewrites with an empty mount, never `//`", ...(await test_D16__a_root_mount_rewrites_with_an_empty_mount__never_____()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("§8 Set-Cookie scoping (D14): without @responseCookies every Set-Cookie is stripped")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "§8 Set-Cookie scoping (D14): without @responseCookies every Set-Cookie is stripped", ...(await test__8_Set_Cookie_scoping__D14___without__responseCookies_every_Set_Cookie_is_stripped()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "§8 Set-Cookie scoping (D14): without @responseCookies every Set-Cookie is stripped", ...(await test__8_Set_Cookie_scoping__D14___without__responseCookies_every_Set_Cookie_is_stripped()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("§8 Set-Cookie scoping (D14, D16): Domain is removed and Path mapped onto the mount")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "§8 Set-Cookie scoping (D14, D16): Domain is removed and Path mapped onto the mount", ...(await test__8_Set_Cookie_scoping__D14__D16___Domain_is_removed_and_Path_mapped_onto_the_mount()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "§8 Set-Cookie scoping (D14, D16): Domain is removed and Path mapped onto the mount", ...(await test__8_Set_Cookie_scoping__D14__D16___Domain_is_removed_and_Path_mapped_onto_the_mount()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("§8 Set-Cookie scoping: a Path outside the base is dropped")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "§8 Set-Cookie scoping: a Path outside the base is dropped", ...(await test__8_Set_Cookie_scoping__a_Path_outside_the_base_is_dropped()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "§8 Set-Cookie scoping: a Path outside the base is dropped", ...(await test__8_Set_Cookie_scoping__a_Path_outside_the_base_is_dropped()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("§8 Set-Cookie scoping: a __Host- cookie is kept under a root mount and dropped under any other")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "§8 Set-Cookie scoping: a __Host- cookie is kept under a root mount and dropped under any other", ...(await test__8_Set_Cookie_scoping__a___Host__cookie_is_kept_under_a_root_mount_and_dropped_under_any_other()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "§8 Set-Cookie scoping: a __Host- cookie is kept under a root mount and dropped under any other", ...(await test__8_Set_Cookie_scoping__a___Host__cookie_is_kept_under_a_root_mount_and_dropped_under_any_other()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("§8 Set-Cookie scoping (#4669): an upstream cookie named like the proxy's own session, with or without its __Host- prefix, is dropped, another kept")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "§8 Set-Cookie scoping (#4669): an upstream cookie named like the proxy's own session, with or without its __Host- prefix, is dropped, another kept", ...(await test__8_Set_Cookie_scoping___4669___an_upstream_cookie_named_like_the_proxy_s_own_session__with_or_without_its___Host__prefix__is_dropped__another_kept()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "§8 Set-Cookie scoping (#4669): an upstream cookie named like the proxy's own session, with or without its __Host- prefix, is dropped, another kept", ...(await test__8_Set_Cookie_scoping___4669___an_upstream_cookie_named_like_the_proxy_s_own_session__with_or_without_its___Host__prefix__is_dropped__another_kept()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("§8 Set-Cookie scoping (#4670): an upstream cookie named like a field of the program's cookies record is dropped")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "§8 Set-Cookie scoping (#4670): an upstream cookie named like a field of the program's cookies record is dropped", ...(await test__8_Set_Cookie_scoping___4670___an_upstream_cookie_named_like_a_field_of_the_program_s_cookies_record_is_dropped()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "§8 Set-Cookie scoping (#4670): an upstream cookie named like a field of the program's cookies record is dropped", ...(await test__8_Set_Cookie_scoping___4670___an_upstream_cookie_named_like_a_field_of_the_program_s_cookies_record_is_dropped()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -95,6 +95,8 @@ async function test_map_and_andThen_chain() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["map applies a function to the effect's value, in a pure helper", "map over an Effect[Option] sees the whole Option", "andThen runs a further effect after the first", "on an Effect[Result], map and andThen act on the whole Result", "map and andThen chain"];
@@ -103,32 +105,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("map applies a function to the effect's value, in a pure helper")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "map applies a function to the effect's value, in a pure helper", ...(await test_map_applies_a_function_to_the_effect_s_value__in_a_pure_helper()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "map applies a function to the effect's value, in a pure helper", ...(await test_map_applies_a_function_to_the_effect_s_value__in_a_pure_helper()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("map over an Effect[Option] sees the whole Option")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "map over an Effect[Option] sees the whole Option", ...(await test_map_over_an_Effect_Option__sees_the_whole_Option()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "map over an Effect[Option] sees the whole Option", ...(await test_map_over_an_Effect_Option__sees_the_whole_Option()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("andThen runs a further effect after the first")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "andThen runs a further effect after the first", ...(await test_andThen_runs_a_further_effect_after_the_first()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "andThen runs a further effect after the first", ...(await test_andThen_runs_a_further_effect_after_the_first()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("on an Effect[Result], map and andThen act on the whole Result")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "on an Effect[Result], map and andThen act on the whole Result", ...(await test_on_an_Effect_Result___map_and_andThen_act_on_the_whole_Result()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "on an Effect[Result], map and andThen act on the whole Result", ...(await test_on_an_Effect_Result___map_and_andThen_act_on_the_whole_Result()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("map and andThen chain")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "map and andThen chain", ...(await test_map_and_andThen_chain()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "map and andThen chain", ...(await test_map_and_andThen_chain()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

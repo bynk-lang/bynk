@@ -206,6 +206,8 @@ async function test_Float_keeps_IEEE_semantics() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["records compare by field", "sums compare by variant and payload", "a nullary variant decoded from JSON equals the constant", "Option and Result compare structurally", "lists compare element-wise", "maps compare by key and value", "Bytes compare by content, inside records and behind opaque types", "a generic type parameter compares structurally", "Float keeps IEEE semantics"];
@@ -214,56 +216,65 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("records compare by field")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "records compare by field", ...(await test_records_compare_by_field()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "records compare by field", ...(await test_records_compare_by_field()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("sums compare by variant and payload")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "sums compare by variant and payload", ...(await test_sums_compare_by_variant_and_payload()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "sums compare by variant and payload", ...(await test_sums_compare_by_variant_and_payload()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a nullary variant decoded from JSON equals the constant")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a nullary variant decoded from JSON equals the constant", ...(await test_a_nullary_variant_decoded_from_JSON_equals_the_constant()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a nullary variant decoded from JSON equals the constant", ...(await test_a_nullary_variant_decoded_from_JSON_equals_the_constant()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Option and Result compare structurally")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Option and Result compare structurally", ...(await test_Option_and_Result_compare_structurally()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "Option and Result compare structurally", ...(await test_Option_and_Result_compare_structurally()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("lists compare element-wise")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "lists compare element-wise", ...(await test_lists_compare_element_wise()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "lists compare element-wise", ...(await test_lists_compare_element_wise()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("maps compare by key and value")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "maps compare by key and value", ...(await test_maps_compare_by_key_and_value()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "maps compare by key and value", ...(await test_maps_compare_by_key_and_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Bytes compare by content, inside records and behind opaque types")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Bytes compare by content, inside records and behind opaque types", ...(await test_Bytes_compare_by_content__inside_records_and_behind_opaque_types()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "Bytes compare by content, inside records and behind opaque types", ...(await test_Bytes_compare_by_content__inside_records_and_behind_opaque_types()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a generic type parameter compares structurally")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a generic type parameter compares structurally", ...(await test_a_generic_type_parameter_compares_structurally()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a generic type parameter compares structurally", ...(await test_a_generic_type_parameter_compares_structurally()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Float keeps IEEE semantics")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Float keeps IEEE semantics", ...(await test_Float_keeps_IEEE_semantics()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "Float keeps IEEE semantics", ...(await test_Float_keeps_IEEE_semantics()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

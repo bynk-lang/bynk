@@ -130,6 +130,8 @@ async function test_the_renamed_bynk_Refusal_is_still_the_bynk_one() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["refuses", "the renamed bynk Refusal is still the bynk one"];
@@ -138,14 +140,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("refuses")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "refuses", ...(await test_refuses()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "refuses", ...(await test_refuses()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the renamed bynk Refusal is still the bynk one")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the renamed bynk Refusal is still the bynk one", ...(await test_the_renamed_bynk_Refusal_is_still_the_bynk_one()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the renamed bynk Refusal is still the bynk one", ...(await test_the_renamed_bynk_Refusal_is_still_the_bynk_one()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

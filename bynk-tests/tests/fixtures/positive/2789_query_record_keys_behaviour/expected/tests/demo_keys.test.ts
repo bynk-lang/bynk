@@ -185,6 +185,8 @@ async function test_distinctBy_over_a_Log() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["distinct by a record element", "distinct over an enum element", "distinctBy a record key keeps first seen", "groupBy a record key merges equal keys", "joinOn a record key matches by value", "leftJoin matches a record key by value", "distinctBy over a Log"];
@@ -193,44 +195,51 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("distinct by a record element")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "distinct by a record element", ...(await test_distinct_by_a_record_element()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "distinct by a record element", ...(await test_distinct_by_a_record_element()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("distinct over an enum element")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "distinct over an enum element", ...(await test_distinct_over_an_enum_element()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "distinct over an enum element", ...(await test_distinct_over_an_enum_element()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("distinctBy a record key keeps first seen")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "distinctBy a record key keeps first seen", ...(await test_distinctBy_a_record_key_keeps_first_seen()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "distinctBy a record key keeps first seen", ...(await test_distinctBy_a_record_key_keeps_first_seen()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("groupBy a record key merges equal keys")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "groupBy a record key merges equal keys", ...(await test_groupBy_a_record_key_merges_equal_keys()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "groupBy a record key merges equal keys", ...(await test_groupBy_a_record_key_merges_equal_keys()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("joinOn a record key matches by value")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "joinOn a record key matches by value", ...(await test_joinOn_a_record_key_matches_by_value()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "joinOn a record key matches by value", ...(await test_joinOn_a_record_key_matches_by_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("leftJoin matches a record key by value")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "leftJoin matches a record key by value", ...(await test_leftJoin_matches_a_record_key_by_value()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "leftJoin matches a record key by value", ...(await test_leftJoin_matches_a_record_key_by_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("distinctBy over a Log")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "distinctBy over a Log", ...(await test_distinctBy_over_a_Log()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "distinctBy over a Log", ...(await test_distinctBy_over_a_Log()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

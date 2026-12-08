@@ -186,6 +186,8 @@ async function test_a_raw_route_refuses_an_unlisted_type_with_415() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a JSON route takes application/json", "a JSON route takes application/problem+json", "a JSON route takes an empty Content-Type", "a JSON route refuses a form with 415", "a JSON route refuses multipart with 415", "a raw route takes the first listed type", "a raw route takes the second listed type", "a raw route refuses an unlisted type with 415"];
@@ -194,50 +196,58 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a JSON route takes application/json")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a JSON route takes application/json", ...(await test_a_JSON_route_takes_application_json()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a JSON route takes application/json", ...(await test_a_JSON_route_takes_application_json()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a JSON route takes application/problem+json")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a JSON route takes application/problem+json", ...(await test_a_JSON_route_takes_application_problem_json()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a JSON route takes application/problem+json", ...(await test_a_JSON_route_takes_application_problem_json()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a JSON route takes an empty Content-Type")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a JSON route takes an empty Content-Type", ...(await test_a_JSON_route_takes_an_empty_Content_Type()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a JSON route takes an empty Content-Type", ...(await test_a_JSON_route_takes_an_empty_Content_Type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a JSON route refuses a form with 415")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a JSON route refuses a form with 415", ...(await test_a_JSON_route_refuses_a_form_with_415()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a JSON route refuses a form with 415", ...(await test_a_JSON_route_refuses_a_form_with_415()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a JSON route refuses multipart with 415")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a JSON route refuses multipart with 415", ...(await test_a_JSON_route_refuses_multipart_with_415()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a JSON route refuses multipart with 415", ...(await test_a_JSON_route_refuses_multipart_with_415()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a raw route takes the first listed type")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a raw route takes the first listed type", ...(await test_a_raw_route_takes_the_first_listed_type()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a raw route takes the first listed type", ...(await test_a_raw_route_takes_the_first_listed_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a raw route takes the second listed type")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a raw route takes the second listed type", ...(await test_a_raw_route_takes_the_second_listed_type()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a raw route takes the second listed type", ...(await test_a_raw_route_takes_the_second_listed_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a raw route refuses an unlisted type with 415")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a raw route refuses an unlisted type with 415", ...(await test_a_raw_route_refuses_an_unlisted_type_with_415()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a raw route refuses an unlisted type with 415", ...(await test_a_raw_route_refuses_an_unlisted_type_with_415()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

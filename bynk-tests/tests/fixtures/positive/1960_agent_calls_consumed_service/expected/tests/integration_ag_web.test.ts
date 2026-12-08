@@ -77,6 +77,8 @@ async function test_an_agent_calls_a_consumed_context_s_service() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an agent calls a consumed context's service"];
@@ -85,8 +87,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an agent calls a consumed context's service")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an agent calls a consumed context's service", ...(await test_an_agent_calls_a_consumed_context_s_service()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an agent calls a consumed context's service", ...(await test_an_agent_calls_a_consumed_context_s_service()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

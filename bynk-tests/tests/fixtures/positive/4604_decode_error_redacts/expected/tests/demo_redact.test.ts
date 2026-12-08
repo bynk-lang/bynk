@@ -110,6 +110,8 @@ async function test_a_tag_that_names_no_variant_is_not_echoed() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["text that is not JSON names an offset, never the parser's words or the input", "a number that is not a safe integer is reported by class, not echoed", "a non-finite number is reported by class", "a value of the wrong kind names the kind and not the value", "a tag that names no variant is not echoed"];
@@ -118,32 +120,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("text that is not JSON names an offset, never the parser's words or the input")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "text that is not JSON names an offset, never the parser's words or the input", ...(await test_text_that_is_not_JSON_names_an_offset__never_the_parser_s_words_or_the_input()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "text that is not JSON names an offset, never the parser's words or the input", ...(await test_text_that_is_not_JSON_names_an_offset__never_the_parser_s_words_or_the_input()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a number that is not a safe integer is reported by class, not echoed")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a number that is not a safe integer is reported by class, not echoed", ...(await test_a_number_that_is_not_a_safe_integer_is_reported_by_class__not_echoed()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a number that is not a safe integer is reported by class, not echoed", ...(await test_a_number_that_is_not_a_safe_integer_is_reported_by_class__not_echoed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a non-finite number is reported by class")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a non-finite number is reported by class", ...(await test_a_non_finite_number_is_reported_by_class()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a non-finite number is reported by class", ...(await test_a_non_finite_number_is_reported_by_class()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a value of the wrong kind names the kind and not the value")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a value of the wrong kind names the kind and not the value", ...(await test_a_value_of_the_wrong_kind_names_the_kind_and_not_the_value()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a value of the wrong kind names the kind and not the value", ...(await test_a_value_of_the_wrong_kind_names_the_kind_and_not_the_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a tag that names no variant is not echoed")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a tag that names no variant is not echoed", ...(await test_a_tag_that_names_no_variant_is_not_echoed()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a tag that names no variant is not echoed", ...(await test_a_tag_that_names_no_variant_is_not_echoed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

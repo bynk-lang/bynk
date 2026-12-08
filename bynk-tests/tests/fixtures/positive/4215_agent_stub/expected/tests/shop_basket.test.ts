@@ -380,6 +380,8 @@ async function test_a_plain_call_to_a_stubbed_operation_faults() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a stubbed operation is Unreachable, whatever the key", "a case's own stub wins over the suite's", "an argument pattern stubs only the calls it matches", "an operation that is not stubbed is the real one", "a plain call to a stubbed operation faults"];
@@ -388,32 +390,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a stubbed operation is Unreachable, whatever the key")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stubbed operation is Unreachable, whatever the key", ...(await test_a_stubbed_operation_is_Unreachable__whatever_the_key()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a stubbed operation is Unreachable, whatever the key", ...(await test_a_stubbed_operation_is_Unreachable__whatever_the_key()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a case's own stub wins over the suite's")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a case's own stub wins over the suite's", ...(await test_a_case_s_own_stub_wins_over_the_suite_s()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a case's own stub wins over the suite's", ...(await test_a_case_s_own_stub_wins_over_the_suite_s()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an argument pattern stubs only the calls it matches")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an argument pattern stubs only the calls it matches", ...(await test_an_argument_pattern_stubs_only_the_calls_it_matches()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an argument pattern stubs only the calls it matches", ...(await test_an_argument_pattern_stubs_only_the_calls_it_matches()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an operation that is not stubbed is the real one")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an operation that is not stubbed is the real one", ...(await test_an_operation_that_is_not_stubbed_is_the_real_one()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an operation that is not stubbed is the real one", ...(await test_an_operation_that_is_not_stubbed_is_the_real_one()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a plain call to a stubbed operation faults")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a plain call to a stubbed operation faults", ...(await test_a_plain_call_to_a_stubbed_operation_faults()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a plain call to a stubbed operation faults", ...(await test_a_plain_call_to_a_stubbed_operation_faults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -80,6 +80,8 @@ async function test_a_retry_carries_the_consumer_s_reason() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a job is acked through the Worker's queue entry", "the consumer's state carries across deliveries in a case", "a retry carries the consumer's reason"];
@@ -88,20 +90,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a job is acked through the Worker's queue entry")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a job is acked through the Worker's queue entry", ...(await test_a_job_is_acked_through_the_Worker_s_queue_entry()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a job is acked through the Worker's queue entry", ...(await test_a_job_is_acked_through_the_Worker_s_queue_entry()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the consumer's state carries across deliveries in a case")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the consumer's state carries across deliveries in a case", ...(await test_the_consumer_s_state_carries_across_deliveries_in_a_case()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the consumer's state carries across deliveries in a case", ...(await test_the_consumer_s_state_carries_across_deliveries_in_a_case()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a retry carries the consumer's reason")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a retry carries the consumer's reason", ...(await test_a_retry_carries_the_consumer_s_reason()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a retry carries the consumer's reason", ...(await test_a_retry_carries_the_consumer_s_reason()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

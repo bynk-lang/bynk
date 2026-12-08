@@ -201,6 +201,8 @@ async function test_Set_over_composite_elements() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["Map.remove drops a key, keeps order, and leaves the original", "Map.contains, getOrElse and isEmpty", "Map.entries are in insertion order", "Map.of: a later entry replaces the value and keeps the first position", "Map.filter, mapValues and fold keep insertion order", "a Map keyed by a record", "Set algebra keeps the stated order", "Set.filter, map and fold; map merges members at the first position", "Set over composite elements"];
@@ -209,56 +211,65 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("Map.remove drops a key, keeps order, and leaves the original")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Map.remove drops a key, keeps order, and leaves the original", ...(await test_Map_remove_drops_a_key__keeps_order__and_leaves_the_original()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "Map.remove drops a key, keeps order, and leaves the original", ...(await test_Map_remove_drops_a_key__keeps_order__and_leaves_the_original()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Map.contains, getOrElse and isEmpty")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Map.contains, getOrElse and isEmpty", ...(await test_Map_contains__getOrElse_and_isEmpty()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "Map.contains, getOrElse and isEmpty", ...(await test_Map_contains__getOrElse_and_isEmpty()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Map.entries are in insertion order")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Map.entries are in insertion order", ...(await test_Map_entries_are_in_insertion_order()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "Map.entries are in insertion order", ...(await test_Map_entries_are_in_insertion_order()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Map.of: a later entry replaces the value and keeps the first position")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Map.of: a later entry replaces the value and keeps the first position", ...(await test_Map_of__a_later_entry_replaces_the_value_and_keeps_the_first_position()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "Map.of: a later entry replaces the value and keeps the first position", ...(await test_Map_of__a_later_entry_replaces_the_value_and_keeps_the_first_position()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Map.filter, mapValues and fold keep insertion order")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Map.filter, mapValues and fold keep insertion order", ...(await test_Map_filter__mapValues_and_fold_keep_insertion_order()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "Map.filter, mapValues and fold keep insertion order", ...(await test_Map_filter__mapValues_and_fold_keep_insertion_order()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Map keyed by a record")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Map keyed by a record", ...(await test_a_Map_keyed_by_a_record()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a Map keyed by a record", ...(await test_a_Map_keyed_by_a_record()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Set algebra keeps the stated order")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Set algebra keeps the stated order", ...(await test_Set_algebra_keeps_the_stated_order()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "Set algebra keeps the stated order", ...(await test_Set_algebra_keeps_the_stated_order()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Set.filter, map and fold; map merges members at the first position")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Set.filter, map and fold; map merges members at the first position", ...(await test_Set_filter__map_and_fold__map_merges_members_at_the_first_position()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "Set.filter, map and fold; map merges members at the first position", ...(await test_Set_filter__map_and_fold__map_merges_members_at_the_first_position()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Set over composite elements")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Set over composite elements", ...(await test_Set_over_composite_elements()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "Set over composite elements", ...(await test_Set_over_composite_elements()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -92,6 +92,8 @@ async function test_an_integration_case_stays_in_the_context() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a unit case calls the handler with a typed value", "an is test of Undecodable is a dead test", "an integration case stays in the context"];
@@ -100,20 +102,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a unit case calls the handler with a typed value")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a unit case calls the handler with a typed value", ...(await test_a_unit_case_calls_the_handler_with_a_typed_value()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a unit case calls the handler with a typed value", ...(await test_a_unit_case_calls_the_handler_with_a_typed_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an is test of Undecodable is a dead test")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an is test of Undecodable is a dead test", ...(await test_an_is_test_of_Undecodable_is_a_dead_test()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an is test of Undecodable is a dead test", ...(await test_an_is_test_of_Undecodable_is_a_dead_test()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an integration case stays in the context")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an integration case stays in the context", ...(await test_an_integration_case_stays_in_the_context()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an integration case stays in the context", ...(await test_an_integration_case_stays_in_the_context()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

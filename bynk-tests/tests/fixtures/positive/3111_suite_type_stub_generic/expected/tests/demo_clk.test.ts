@@ -1890,6 +1890,8 @@ async function __prop_test_a_suite_type_round_trips_through_Result_in_a_property
   return await __bynkRunProperty({ seed: __bynkMix(__bynkSeed, 0), cases: 100, gens: __gens, where: __where, body: __body, name: "a suite type round-trips through Result in a property", location: "tests/demo/clk.bynk", file: "tests/demo/clk.bynk" });
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a stub value names a suite type and constant", "a stub argument pattern and value name suite constants", "a suite type round-trips through Result", "a suite type round-trips through a nested generic", "a suite type round-trips through Result at the integration tier", "a stub value reaches a suite type under Result through a helper and directly", "a suite type round-trips through Result in a property"];
@@ -1898,44 +1900,51 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a stub value names a suite type and constant")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stub value names a suite type and constant", ...(await test_a_stub_value_names_a_suite_type_and_constant()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a stub value names a suite type and constant", ...(await test_a_stub_value_names_a_suite_type_and_constant()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stub argument pattern and value name suite constants")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stub argument pattern and value name suite constants", ...(await test_a_stub_argument_pattern_and_value_name_suite_constants()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a stub argument pattern and value name suite constants", ...(await test_a_stub_argument_pattern_and_value_name_suite_constants()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a suite type round-trips through Result")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a suite type round-trips through Result", ...(await test_a_suite_type_round_trips_through_Result()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a suite type round-trips through Result", ...(await test_a_suite_type_round_trips_through_Result()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a suite type round-trips through a nested generic")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a suite type round-trips through a nested generic", ...(await test_a_suite_type_round_trips_through_a_nested_generic()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a suite type round-trips through a nested generic", ...(await test_a_suite_type_round_trips_through_a_nested_generic()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a suite type round-trips through Result at the integration tier")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a suite type round-trips through Result at the integration tier", ...(await test_a_suite_type_round_trips_through_Result_at_the_integration_tier()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a suite type round-trips through Result at the integration tier", ...(await test_a_suite_type_round_trips_through_Result_at_the_integration_tier()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stub value reaches a suite type under Result through a helper and directly")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stub value reaches a suite type under Result through a helper and directly", ...(await test_a_stub_value_reaches_a_suite_type_under_Result_through_a_helper_and_directly()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a stub value reaches a suite type under Result through a helper and directly", ...(await test_a_stub_value_reaches_a_suite_type_under_Result_through_a_helper_and_directly()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a suite type round-trips through Result in a property")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a suite type round-trips through Result in a property", ...(await __prop_test_a_suite_type_round_trips_through_Result_in_a_property()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a suite type round-trips through Result in a property", ...(await __prop_test_a_suite_type_round_trips_through_Result_in_a_property()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

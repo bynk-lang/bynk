@@ -150,6 +150,8 @@ async function test_the_size_read_is_Ok_over_the_wire() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a create returns Created over the real wire", "the size read is Ok over the wire"];
@@ -158,14 +160,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a create returns Created over the real wire")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a create returns Created over the real wire", ...(await test_a_create_returns_Created_over_the_real_wire()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a create returns Created over the real wire", ...(await test_a_create_returns_Created_over_the_real_wire()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the size read is Ok over the wire")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the size read is Ok over the wire", ...(await test_the_size_read_is_Ok_over_the_wire()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the size read is Ok over the wire", ...(await test_the_size_read_is_Ok_over_the_wire()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

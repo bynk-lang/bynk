@@ -24,6 +24,8 @@ async function test_greets_a_bare_literal() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["greets a bare literal"];
@@ -32,8 +34,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("greets a bare literal")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "greets a bare literal", ...(await test_greets_a_bare_literal()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "greets a bare literal", ...(await test_greets_a_bare_literal()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

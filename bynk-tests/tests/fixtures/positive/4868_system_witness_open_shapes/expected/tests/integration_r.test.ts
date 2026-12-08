@@ -522,6 +522,8 @@ async function test_an_unsupported_predicate_refuses_explicit_claims_that_do_not
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a claimEquals rewrite is admitted", "a boolean test is admitted", "a non-empty string test is admitted", "a non-empty list test is admitted", "a list test is admitted", "a presence test is admitted", "a disjunction is admitted", "the base actor is refused by every form", "explicit claims are admitted when they satisfy the predicate", "explicit claims are refused when they do not", "an identity-only refinement is admitted without claims", "an identity-only refinement refuses the wrong identity", "an unsupported predicate is not guessed", "an unsupported predicate is driven with explicit claims", "an unsupported predicate refuses explicit claims that do not satisfy it"];
@@ -530,92 +532,107 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a claimEquals rewrite is admitted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a claimEquals rewrite is admitted", ...(await test_a_claimEquals_rewrite_is_admitted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a claimEquals rewrite is admitted", ...(await test_a_claimEquals_rewrite_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a boolean test is admitted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a boolean test is admitted", ...(await test_a_boolean_test_is_admitted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a boolean test is admitted", ...(await test_a_boolean_test_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a non-empty string test is admitted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a non-empty string test is admitted", ...(await test_a_non_empty_string_test_is_admitted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a non-empty string test is admitted", ...(await test_a_non_empty_string_test_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a non-empty list test is admitted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a non-empty list test is admitted", ...(await test_a_non_empty_list_test_is_admitted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a non-empty list test is admitted", ...(await test_a_non_empty_list_test_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a list test is admitted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a list test is admitted", ...(await test_a_list_test_is_admitted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a list test is admitted", ...(await test_a_list_test_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a presence test is admitted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a presence test is admitted", ...(await test_a_presence_test_is_admitted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a presence test is admitted", ...(await test_a_presence_test_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a disjunction is admitted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a disjunction is admitted", ...(await test_a_disjunction_is_admitted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a disjunction is admitted", ...(await test_a_disjunction_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the base actor is refused by every form")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the base actor is refused by every form", ...(await test_the_base_actor_is_refused_by_every_form()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the base actor is refused by every form", ...(await test_the_base_actor_is_refused_by_every_form()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("explicit claims are admitted when they satisfy the predicate")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "explicit claims are admitted when they satisfy the predicate", ...(await test_explicit_claims_are_admitted_when_they_satisfy_the_predicate()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "explicit claims are admitted when they satisfy the predicate", ...(await test_explicit_claims_are_admitted_when_they_satisfy_the_predicate()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("explicit claims are refused when they do not")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "explicit claims are refused when they do not", ...(await test_explicit_claims_are_refused_when_they_do_not()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "explicit claims are refused when they do not", ...(await test_explicit_claims_are_refused_when_they_do_not()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an identity-only refinement is admitted without claims")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an identity-only refinement is admitted without claims", ...(await test_an_identity_only_refinement_is_admitted_without_claims()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an identity-only refinement is admitted without claims", ...(await test_an_identity_only_refinement_is_admitted_without_claims()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an identity-only refinement refuses the wrong identity")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an identity-only refinement refuses the wrong identity", ...(await test_an_identity_only_refinement_refuses_the_wrong_identity()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an identity-only refinement refuses the wrong identity", ...(await test_an_identity_only_refinement_refuses_the_wrong_identity()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unsupported predicate is not guessed")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unsupported predicate is not guessed", ...(await test_an_unsupported_predicate_is_not_guessed()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an unsupported predicate is not guessed", ...(await test_an_unsupported_predicate_is_not_guessed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unsupported predicate is driven with explicit claims")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unsupported predicate is driven with explicit claims", ...(await test_an_unsupported_predicate_is_driven_with_explicit_claims()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an unsupported predicate is driven with explicit claims", ...(await test_an_unsupported_predicate_is_driven_with_explicit_claims()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unsupported predicate refuses explicit claims that do not satisfy it")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unsupported predicate refuses explicit claims that do not satisfy it", ...(await test_an_unsupported_predicate_refuses_explicit_claims_that_do_not_satisfy_it()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an unsupported predicate refuses explicit claims that do not satisfy it", ...(await test_an_unsupported_predicate_refuses_explicit_claims_that_do_not_satisfy_it()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

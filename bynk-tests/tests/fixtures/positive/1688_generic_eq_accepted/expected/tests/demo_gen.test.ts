@@ -60,6 +60,8 @@ async function test_generics_that_never_compare_take_functions() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a comparing generic on values", "a recursive comparing generic", "generics that never compare take functions"];
@@ -68,20 +70,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a comparing generic on values")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a comparing generic on values", ...(await test_a_comparing_generic_on_values()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a comparing generic on values", ...(await test_a_comparing_generic_on_values()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a recursive comparing generic")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a recursive comparing generic", ...(await test_a_recursive_comparing_generic()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a recursive comparing generic", ...(await test_a_recursive_comparing_generic()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("generics that never compare take functions")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "generics that never compare take functions", ...(await test_generics_that_never_compare_take_functions()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "generics that never compare take functions", ...(await test_generics_that_never_compare_take_functions()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

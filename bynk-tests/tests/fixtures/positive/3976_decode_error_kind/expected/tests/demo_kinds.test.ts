@@ -169,6 +169,8 @@ async function test_the_kind_prints_as_its_name() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["every decoder answers with the same sum", "a match on the kind is checked and reads the variant", "a refinement failure names its path", "a mismatch reads what it expected", "the kind prints as its name"];
@@ -177,32 +179,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("every decoder answers with the same sum")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "every decoder answers with the same sum", ...(await test_every_decoder_answers_with_the_same_sum()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "every decoder answers with the same sum", ...(await test_every_decoder_answers_with_the_same_sum()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a match on the kind is checked and reads the variant")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a match on the kind is checked and reads the variant", ...(await test_a_match_on_the_kind_is_checked_and_reads_the_variant()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a match on the kind is checked and reads the variant", ...(await test_a_match_on_the_kind_is_checked_and_reads_the_variant()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refinement failure names its path")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refinement failure names its path", ...(await test_a_refinement_failure_names_its_path()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a refinement failure names its path", ...(await test_a_refinement_failure_names_its_path()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a mismatch reads what it expected")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a mismatch reads what it expected", ...(await test_a_mismatch_reads_what_it_expected()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a mismatch reads what it expected", ...(await test_a_mismatch_reads_what_it_expected()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the kind prints as its name")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the kind prints as its name", ...(await test_the_kind_prints_as_its_name()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the kind prints as its name", ...(await test_the_kind_prints_as_its_name()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

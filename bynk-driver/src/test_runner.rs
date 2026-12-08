@@ -79,6 +79,14 @@ pub struct TestArgs {
     /// `--no-run`.
     #[arg(long, value_enum, default_value_t = TestFormat::Rich)]
     pub format: TestFormat,
+    /// Print every case's console output (the Worker's `Logger.*` and `console.*` lines) under its
+    /// result, passing cases included. By default a case's lines are kept until it finishes and
+    /// printed, indented under a `logs:` label, only for a case that fails; lines no case can claim
+    /// are printed under `logs (unattributed):` at the end of the suite. The JSON document and the
+    /// ndjson stream always carry each case's `logs`. A local run only: a remote run (`--against`)
+    /// captures none.
+    #[arg(long)]
+    pub logs: bool,
     /// Compile a debug build and launch the test runner under Node's
     /// inspector (`node --inspect-brk`), printing the inspector URL for a
     /// JavaScript debugger to attach. The emitted `.ts` runs directly under
@@ -271,6 +279,7 @@ impl TestArgs {
             no_run: true,
             require_tests: false,
             format: TestFormat::Json,
+            logs: false,
             inspect: false,
             seed: None,
             case: Vec::new(),
@@ -365,6 +374,7 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
         no_run,
         require_tests,
         format,
+        logs,
         inspect,
         seed,
         case,
@@ -1040,6 +1050,7 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
                 &doc_aliases,
                 snapshot_run.as_ref(),
                 run_timeout,
+                logs,
             ) {
                 Ok(code) => code,
                 Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
@@ -1102,6 +1113,7 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
             &doc_aliases,
             snapshot_run.as_ref(),
             run_timeout,
+            logs,
         ) {
             Ok(code) => return code,
             // A run that outlived its timeout is not a runner that failed to
@@ -1363,10 +1375,12 @@ fn discovery_suites(out: &ProjectOutput) -> Vec<Suite> {
                     origin: c.doc.then(|| "doc".to_string()),
                     warnings: None,
                     actual: None,
+                    logs: None,
                     duration_ms: None,
                 })
                 .collect(),
             guard_only: crate::test_json::guard_only_entries(&s.guard_only),
+            unattributed_logs: Vec::new(),
         })
         .collect()
 }
@@ -1400,7 +1414,12 @@ fn finish_runner(
     snapshots: Option<&crate::snapshots::SnapshotRun>,
     // #3069: kill the process after this long (a mutant that never ends).
     timeout: Option<std::time::Duration>,
+    // #5219: `--logs`, every case's console lines under its result.
+    logs: bool,
 ) -> std::io::Result<ExitCode> {
+    if logs {
+        cmd.env(env_protocol::TEST_LOGS, "1");
+    }
     if let Some(hex) = seed_hex {
         cmd.env(env_protocol::TEST_SEED, hex);
     }

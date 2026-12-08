@@ -68,6 +68,8 @@ async function test_an_optional_refined_decimal_reads_back() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a balance accumulates exactly across reloads", "a decimal in a stored map keeps its scale", "an optional refined decimal reads back"];
@@ -76,20 +78,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a balance accumulates exactly across reloads")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a balance accumulates exactly across reloads", ...(await test_a_balance_accumulates_exactly_across_reloads()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a balance accumulates exactly across reloads", ...(await test_a_balance_accumulates_exactly_across_reloads()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a decimal in a stored map keeps its scale")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a decimal in a stored map keeps its scale", ...(await test_a_decimal_in_a_stored_map_keeps_its_scale()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a decimal in a stored map keeps its scale", ...(await test_a_decimal_in_a_stored_map_keeps_its_scale()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an optional refined decimal reads back")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an optional refined decimal reads back", ...(await test_an_optional_refined_decimal_reads_back()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an optional refined decimal reads back", ...(await test_an_optional_refined_decimal_reads_back()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

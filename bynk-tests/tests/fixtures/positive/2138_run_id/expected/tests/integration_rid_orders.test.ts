@@ -64,6 +64,8 @@ async function test_an_order_keyed_by_run_id_is_new() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an order keyed by run.id is new"];
@@ -72,8 +74,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an order keyed by run.id is new")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an order keyed by run.id is new", ...(await test_an_order_keyed_by_run_id_is_new()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an order keyed by run.id is new", ...(await test_an_order_keyed_by_run_id_is_new()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

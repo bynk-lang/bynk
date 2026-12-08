@@ -269,6 +269,8 @@ async function test_encoding_mutually_recursive_sums_past_the_bound_faults() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a chain at the bound round-trips", "a tree at the bound round-trips", "an index through a Map at the bound round-trips", "mutually recursive sums 255 levels deep round-trip", "a hand-written chain at the bound decodes", "a chain one level past the bound is a StructuralMismatch", "encoding a chain one level past the bound faults", "encoding a tree one level past the bound faults", "encoding an index one level past the bound faults", "encoding mutually recursive sums past the bound faults"];
@@ -277,62 +279,72 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a chain at the bound round-trips")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a chain at the bound round-trips", ...(await test_a_chain_at_the_bound_round_trips()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a chain at the bound round-trips", ...(await test_a_chain_at_the_bound_round_trips()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a tree at the bound round-trips")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a tree at the bound round-trips", ...(await test_a_tree_at_the_bound_round_trips()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a tree at the bound round-trips", ...(await test_a_tree_at_the_bound_round_trips()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an index through a Map at the bound round-trips")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an index through a Map at the bound round-trips", ...(await test_an_index_through_a_Map_at_the_bound_round_trips()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an index through a Map at the bound round-trips", ...(await test_an_index_through_a_Map_at_the_bound_round_trips()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("mutually recursive sums 255 levels deep round-trip")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "mutually recursive sums 255 levels deep round-trip", ...(await test_mutually_recursive_sums_255_levels_deep_round_trip()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "mutually recursive sums 255 levels deep round-trip", ...(await test_mutually_recursive_sums_255_levels_deep_round_trip()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a hand-written chain at the bound decodes")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a hand-written chain at the bound decodes", ...(await test_a_hand_written_chain_at_the_bound_decodes()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a hand-written chain at the bound decodes", ...(await test_a_hand_written_chain_at_the_bound_decodes()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a chain one level past the bound is a StructuralMismatch")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a chain one level past the bound is a StructuralMismatch", ...(await test_a_chain_one_level_past_the_bound_is_a_StructuralMismatch()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a chain one level past the bound is a StructuralMismatch", ...(await test_a_chain_one_level_past_the_bound_is_a_StructuralMismatch()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("encoding a chain one level past the bound faults")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "encoding a chain one level past the bound faults", ...(await test_encoding_a_chain_one_level_past_the_bound_faults()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "encoding a chain one level past the bound faults", ...(await test_encoding_a_chain_one_level_past_the_bound_faults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("encoding a tree one level past the bound faults")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "encoding a tree one level past the bound faults", ...(await test_encoding_a_tree_one_level_past_the_bound_faults()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "encoding a tree one level past the bound faults", ...(await test_encoding_a_tree_one_level_past_the_bound_faults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("encoding an index one level past the bound faults")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "encoding an index one level past the bound faults", ...(await test_encoding_an_index_one_level_past_the_bound_faults()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "encoding an index one level past the bound faults", ...(await test_encoding_an_index_one_level_past_the_bound_faults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("encoding mutually recursive sums past the bound faults")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "encoding mutually recursive sums past the bound faults", ...(await test_encoding_mutually_recursive_sums_past_the_bound_faults()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "encoding mutually recursive sums past the bound faults", ...(await test_encoding_mutually_recursive_sums_past_the_bound_faults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -143,6 +143,8 @@ async function test_suite_b_stub_matched_on_an_argument_pattern() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["suite a stub value", "suite a stub matched on an argument pattern", "suite b stub value", "suite b stub matched on an argument pattern"];
@@ -151,26 +153,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("suite a stub value")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "suite a stub value", ...(await test_suite_a_stub_value()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "suite a stub value", ...(await test_suite_a_stub_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("suite a stub matched on an argument pattern")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "suite a stub matched on an argument pattern", ...(await test_suite_a_stub_matched_on_an_argument_pattern()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "suite a stub matched on an argument pattern", ...(await test_suite_a_stub_matched_on_an_argument_pattern()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("suite b stub value")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "suite b stub value", ...(await test_suite_b_stub_value()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "suite b stub value", ...(await test_suite_b_stub_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("suite b stub matched on an argument pattern")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "suite b stub matched on an argument pattern", ...(await test_suite_b_stub_matched_on_an_argument_pattern()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "suite b stub matched on an argument pattern", ...(await test_suite_b_stub_matched_on_an_argument_pattern()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

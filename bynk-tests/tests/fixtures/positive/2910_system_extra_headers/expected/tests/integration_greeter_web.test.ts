@@ -99,6 +99,8 @@ async function test_a_raw_Wire_body_is_sent_with_extra_headers() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a route without a headers parameter is sent Accept-Language", "without the header the reference locale answers", "a raw Wire body is sent with extra headers"];
@@ -107,20 +109,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a route without a headers parameter is sent Accept-Language")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a route without a headers parameter is sent Accept-Language", ...(await test_a_route_without_a_headers_parameter_is_sent_Accept_Language()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a route without a headers parameter is sent Accept-Language", ...(await test_a_route_without_a_headers_parameter_is_sent_Accept_Language()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("without the header the reference locale answers")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "without the header the reference locale answers", ...(await test_without_the_header_the_reference_locale_answers()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "without the header the reference locale answers", ...(await test_without_the_header_the_reference_locale_answers()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a raw Wire body is sent with extra headers")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a raw Wire body is sent with extra headers", ...(await test_a_raw_Wire_body_is_sent_with_extra_headers()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a raw Wire body is sent with extra headers", ...(await test_a_raw_Wire_body_is_sent_with_extra_headers()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

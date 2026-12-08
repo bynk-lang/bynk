@@ -202,6 +202,8 @@ async function test_a_stub_can_match_on_the_aliased_variant() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the aliased enum is passed to the capability", "the commons Digest is untouched", "the aliased enum matches and constructs", "a stubbed digest is observed", "a stub can match on the aliased variant"];
@@ -210,32 +212,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the aliased enum is passed to the capability")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the aliased enum is passed to the capability", ...(await test_the_aliased_enum_is_passed_to_the_capability()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the aliased enum is passed to the capability", ...(await test_the_aliased_enum_is_passed_to_the_capability()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the commons Digest is untouched")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the commons Digest is untouched", ...(await test_the_commons_Digest_is_untouched()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the commons Digest is untouched", ...(await test_the_commons_Digest_is_untouched()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the aliased enum matches and constructs")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the aliased enum matches and constructs", ...(await test_the_aliased_enum_matches_and_constructs()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the aliased enum matches and constructs", ...(await test_the_aliased_enum_matches_and_constructs()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stubbed digest is observed")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stubbed digest is observed", ...(await test_a_stubbed_digest_is_observed()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a stubbed digest is observed", ...(await test_a_stubbed_digest_is_observed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stub can match on the aliased variant")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stub can match on the aliased variant", ...(await test_a_stub_can_match_on_the_aliased_variant()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a stub can match on the aliased variant", ...(await test_a_stub_can_match_on_the_aliased_variant()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

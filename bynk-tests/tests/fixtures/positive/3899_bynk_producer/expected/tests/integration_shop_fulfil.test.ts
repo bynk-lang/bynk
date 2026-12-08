@@ -106,6 +106,8 @@ async function test_a_message_whose_handler_asked_for_a_retry_is_admitted_again(
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a message signed by the producing context reaches the handler", "an unsigned message is refused and never handled", "a replayed message is refused the second time", "a message whose handler asked for a retry is admitted again"];
@@ -114,26 +116,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a message signed by the producing context reaches the handler")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a message signed by the producing context reaches the handler", ...(await test_a_message_signed_by_the_producing_context_reaches_the_handler()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a message signed by the producing context reaches the handler", ...(await test_a_message_signed_by_the_producing_context_reaches_the_handler()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unsigned message is refused and never handled")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unsigned message is refused and never handled", ...(await test_an_unsigned_message_is_refused_and_never_handled()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an unsigned message is refused and never handled", ...(await test_an_unsigned_message_is_refused_and_never_handled()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a replayed message is refused the second time")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a replayed message is refused the second time", ...(await test_a_replayed_message_is_refused_the_second_time()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a replayed message is refused the second time", ...(await test_a_replayed_message_is_refused_the_second_time()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a message whose handler asked for a retry is admitted again")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a message whose handler asked for a retry is admitted again", ...(await test_a_message_whose_handler_asked_for_a_retry_is_admitted_again()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a message whose handler asked for a retry is admitted again", ...(await test_a_message_whose_handler_asked_for_a_retry_is_admitted_again()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

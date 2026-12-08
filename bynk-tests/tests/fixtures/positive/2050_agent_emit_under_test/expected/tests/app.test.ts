@@ -445,6 +445,8 @@ async function test_a_faulting_handler_releases_nothing() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the agent's emit is observed", "two agents' emits are observed", "an unobserved agent call type-checks", "a service handler's agent call emits", "a service handler's own emit is observed", "the agent's emit is observed at the integration tier", "a faulting handler releases nothing"];
@@ -453,44 +455,51 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the agent's emit is observed")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the agent's emit is observed", ...(await test_the_agent_s_emit_is_observed()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the agent's emit is observed", ...(await test_the_agent_s_emit_is_observed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("two agents' emits are observed")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "two agents' emits are observed", ...(await test_two_agents__emits_are_observed()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "two agents' emits are observed", ...(await test_two_agents__emits_are_observed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unobserved agent call type-checks")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unobserved agent call type-checks", ...(await test_an_unobserved_agent_call_type_checks()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an unobserved agent call type-checks", ...(await test_an_unobserved_agent_call_type_checks()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a service handler's agent call emits")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a service handler's agent call emits", ...(await test_a_service_handler_s_agent_call_emits()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a service handler's agent call emits", ...(await test_a_service_handler_s_agent_call_emits()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a service handler's own emit is observed")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a service handler's own emit is observed", ...(await test_a_service_handler_s_own_emit_is_observed()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a service handler's own emit is observed", ...(await test_a_service_handler_s_own_emit_is_observed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the agent's emit is observed at the integration tier")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the agent's emit is observed at the integration tier", ...(await test_the_agent_s_emit_is_observed_at_the_integration_tier()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the agent's emit is observed at the integration tier", ...(await test_the_agent_s_emit_is_observed_at_the_integration_tier()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a faulting handler releases nothing")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a faulting handler releases nothing", ...(await test_a_faulting_handler_releases_nothing()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a faulting handler releases nothing", ...(await test_a_faulting_handler_releases_nothing()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -58,6 +58,8 @@ async function test_a_method_of_the_visible_Tag() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the stubbed Tag and its method are the visible ones", "a method of the visible Tag"];
@@ -66,14 +68,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the stubbed Tag and its method are the visible ones")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the stubbed Tag and its method are the visible ones", ...(await test_the_stubbed_Tag_and_its_method_are_the_visible_ones()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the stubbed Tag and its method are the visible ones", ...(await test_the_stubbed_Tag_and_its_method_are_the_visible_ones()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a method of the visible Tag")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a method of the visible Tag", ...(await test_a_method_of_the_visible_Tag()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a method of the visible Tag", ...(await test_a_method_of_the_visible_Tag()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -2947,6 +2947,32 @@ does not run `tsc`. Breakpoints bind on the statement you click — both in the 
 test exercises and **inside the test body itself** (since v0.70 maps test-case and
 handler bodies per-statement). A one-click VS Code launch is in progress.
 
+### Logs {#case-logs}
+
+A `system` case runs the deployable Worker in the runner's own process, so the Worker's
+`Logger.*` calls and `console.*` writes would land among the result lines, and where they landed
+depended on timing. `bynk test` now keeps them with the case instead. Each case's console lines
+(`debug`, `info`, `log`, `warn`, `error`; an object is one line of JSON) are held until the case
+finishes, and a case that wrote logs waits for further ones until 50 ms pass with no new line, or
+500 ms in all, whichever is first. A case that wrote none never waits.
+
+- A **passing** case prints no logs.
+- A **failing** case prints them, indented, under its failure report, after a `logs:` label, each
+  line marked with its level (`[error] charged`).
+- `--logs` prints every case's logs that way, passing ones included.
+- `--format json` and `--format ndjson` always carry a case's `logs` (`[{ "level", "text" }]`,
+  after `actual`; omitted when empty).
+- A line no case can claim (written while no case was running: work a Worker left behind that
+  outlived its case's quiet window) is printed under `logs (unattributed):` at the **end of its
+  suite**, never between results, and is the suite's `unattributed_logs` in the document and in
+  the `suite-end` event.
+
+So the report is the same on every run. A `unit` or `integration` case prints nothing here because
+its platform `Logger` is the [recording double](#platform-doubles). A remote run (`--against`)
+captures none: its Workers log in their own process, and `bynk dev`'s output stays in
+`.bynk-dev-<n>.log`. A line written by a Worker after its case's window closed is attributed to
+whichever case is running when it arrives.
+
 ### Machine-readable output (`--format json`)
 
 `bynk test --format json` emits a single pinned JSON document of results

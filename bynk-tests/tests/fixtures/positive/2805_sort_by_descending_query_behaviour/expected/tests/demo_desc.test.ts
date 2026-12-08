@@ -100,6 +100,8 @@ async function test_sortByDescending_stays_lazy_for_take() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["sortByDescending a derives Ord enum", "ties keep the query's own order, as sortBy keeps them", "NaN is first in a descending Float key", "sortByDescending stays lazy for take"];
@@ -108,26 +110,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("sortByDescending a derives Ord enum")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "sortByDescending a derives Ord enum", ...(await test_sortByDescending_a_derives_Ord_enum()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "sortByDescending a derives Ord enum", ...(await test_sortByDescending_a_derives_Ord_enum()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("ties keep the query's own order, as sortBy keeps them")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "ties keep the query's own order, as sortBy keeps them", ...(await test_ties_keep_the_query_s_own_order__as_sortBy_keeps_them()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "ties keep the query's own order, as sortBy keeps them", ...(await test_ties_keep_the_query_s_own_order__as_sortBy_keeps_them()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("NaN is first in a descending Float key")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "NaN is first in a descending Float key", ...(await test_NaN_is_first_in_a_descending_Float_key()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "NaN is first in a descending Float key", ...(await test_NaN_is_first_in_a_descending_Float_key()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("sortByDescending stays lazy for take")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "sortByDescending stays lazy for take", ...(await test_sortByDescending_stays_lazy_for_take()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "sortByDescending stays lazy for take", ...(await test_sortByDescending_stays_lazy_for_take()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

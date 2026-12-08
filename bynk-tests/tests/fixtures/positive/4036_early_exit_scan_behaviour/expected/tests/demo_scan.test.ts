@@ -342,6 +342,8 @@ async function test_a_stage_after_an_indexed_equality_filter_keeps_its_place() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["any and all over a Map agree with the whole read", "filter and map stages ahead of any agree with the whole read", "an empty Map: any is false, all is true", "any, all, first and firstOrElse over a Log agree with the whole read", "an empty Log: first is None", "take and skip over a Log agree with the whole read, oldest first", "the whole-read shapes keep insertion order on a Map", "sortBy before first reads the whole Log", "a flatMap stage ahead of any", "an indexed equality filter and an unindexed one agree with the data", "any and all over an indexed equality filter agree with the data, and first keeps insertion order", "a stage after an indexed equality filter keeps its place"];
@@ -350,74 +352,86 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("any and all over a Map agree with the whole read")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "any and all over a Map agree with the whole read", ...(await test_any_and_all_over_a_Map_agree_with_the_whole_read()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "any and all over a Map agree with the whole read", ...(await test_any_and_all_over_a_Map_agree_with_the_whole_read()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("filter and map stages ahead of any agree with the whole read")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "filter and map stages ahead of any agree with the whole read", ...(await test_filter_and_map_stages_ahead_of_any_agree_with_the_whole_read()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "filter and map stages ahead of any agree with the whole read", ...(await test_filter_and_map_stages_ahead_of_any_agree_with_the_whole_read()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an empty Map: any is false, all is true")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an empty Map: any is false, all is true", ...(await test_an_empty_Map__any_is_false__all_is_true()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an empty Map: any is false, all is true", ...(await test_an_empty_Map__any_is_false__all_is_true()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("any, all, first and firstOrElse over a Log agree with the whole read")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "any, all, first and firstOrElse over a Log agree with the whole read", ...(await test_any__all__first_and_firstOrElse_over_a_Log_agree_with_the_whole_read()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "any, all, first and firstOrElse over a Log agree with the whole read", ...(await test_any__all__first_and_firstOrElse_over_a_Log_agree_with_the_whole_read()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an empty Log: first is None")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an empty Log: first is None", ...(await test_an_empty_Log__first_is_None()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an empty Log: first is None", ...(await test_an_empty_Log__first_is_None()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("take and skip over a Log agree with the whole read, oldest first")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "take and skip over a Log agree with the whole read, oldest first", ...(await test_take_and_skip_over_a_Log_agree_with_the_whole_read__oldest_first()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "take and skip over a Log agree with the whole read, oldest first", ...(await test_take_and_skip_over_a_Log_agree_with_the_whole_read__oldest_first()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the whole-read shapes keep insertion order on a Map")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the whole-read shapes keep insertion order on a Map", ...(await test_the_whole_read_shapes_keep_insertion_order_on_a_Map()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the whole-read shapes keep insertion order on a Map", ...(await test_the_whole_read_shapes_keep_insertion_order_on_a_Map()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("sortBy before first reads the whole Log")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "sortBy before first reads the whole Log", ...(await test_sortBy_before_first_reads_the_whole_Log()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "sortBy before first reads the whole Log", ...(await test_sortBy_before_first_reads_the_whole_Log()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a flatMap stage ahead of any")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a flatMap stage ahead of any", ...(await test_a_flatMap_stage_ahead_of_any()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a flatMap stage ahead of any", ...(await test_a_flatMap_stage_ahead_of_any()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an indexed equality filter and an unindexed one agree with the data")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an indexed equality filter and an unindexed one agree with the data", ...(await test_an_indexed_equality_filter_and_an_unindexed_one_agree_with_the_data()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an indexed equality filter and an unindexed one agree with the data", ...(await test_an_indexed_equality_filter_and_an_unindexed_one_agree_with_the_data()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("any and all over an indexed equality filter agree with the data, and first keeps insertion order")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "any and all over an indexed equality filter agree with the data, and first keeps insertion order", ...(await test_any_and_all_over_an_indexed_equality_filter_agree_with_the_data__and_first_keeps_insertion_order()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "any and all over an indexed equality filter agree with the data, and first keeps insertion order", ...(await test_any_and_all_over_an_indexed_equality_filter_agree_with_the_data__and_first_keeps_insertion_order()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stage after an indexed equality filter keeps its place")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stage after an indexed equality filter keeps its place", ...(await test_a_stage_after_an_indexed_equality_filter_keeps_its_place()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a stage after an indexed equality filter keeps its place", ...(await test_a_stage_after_an_indexed_equality_filter_keeps_its_place()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

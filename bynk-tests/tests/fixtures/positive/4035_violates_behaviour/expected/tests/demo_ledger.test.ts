@@ -199,6 +199,8 @@ async function test_a_call_that_returns_does_not_violate() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a refused invariant is named", "a name may be qualified by its agent", "a refused transition is named", "a refused unique constraint is named by its field and key", "a different invariant is not the one named", "a fault that is not a refusal is not a violation", "a call that returns does not violate"];
@@ -207,44 +209,51 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a refused invariant is named")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refused invariant is named", ...(await test_a_refused_invariant_is_named()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a refused invariant is named", ...(await test_a_refused_invariant_is_named()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a name may be qualified by its agent")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a name may be qualified by its agent", ...(await test_a_name_may_be_qualified_by_its_agent()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a name may be qualified by its agent", ...(await test_a_name_may_be_qualified_by_its_agent()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refused transition is named")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refused transition is named", ...(await test_a_refused_transition_is_named()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a refused transition is named", ...(await test_a_refused_transition_is_named()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refused unique constraint is named by its field and key")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refused unique constraint is named by its field and key", ...(await test_a_refused_unique_constraint_is_named_by_its_field_and_key()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a refused unique constraint is named by its field and key", ...(await test_a_refused_unique_constraint_is_named_by_its_field_and_key()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a different invariant is not the one named")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a different invariant is not the one named", ...(await test_a_different_invariant_is_not_the_one_named()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a different invariant is not the one named", ...(await test_a_different_invariant_is_not_the_one_named()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a fault that is not a refusal is not a violation")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a fault that is not a refusal is not a violation", ...(await test_a_fault_that_is_not_a_refusal_is_not_a_violation()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a fault that is not a refusal is not a violation", ...(await test_a_fault_that_is_not_a_refusal_is_not_a_violation()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a call that returns does not violate")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a call that returns does not violate", ...(await test_a_call_that_returns_does_not_violate()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a call that returns does not violate", ...(await test_a_call_that_returns_does_not_violate()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

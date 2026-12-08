@@ -369,6 +369,8 @@ fn merge(docs: &[serde_json::Value]) -> TestRun {
         run.skipped += count(doc, "skipped");
         for s in doc["suites"].as_array().into_iter().flatten() {
             let name = s["name"].as_str().unwrap_or_default().to_string();
+            let unattributed =
+                crate::test_json::log_lines(&s["unattributed_logs"]).unwrap_or_default();
             let cases = s["cases"].as_array().into_iter().flatten().map(|c| Case {
                 name: c["name"].as_str().unwrap_or_default().to_string(),
                 outcome: c["outcome"].as_str().unwrap_or_default().to_string(),
@@ -391,11 +393,13 @@ fn merge(docs: &[serde_json::Value]) -> TestRun {
                 origin: c["origin"].as_str().map(str::to_string),
                 warnings: crate::test_json::warnings_from_json(c.get("warnings")),
                 actual: c["actual"].as_str().map(str::to_string),
+                logs: c.get("logs").and_then(crate::test_json::log_lines),
                 // The groups run as `json`, whose document holds no durations.
                 duration_ms: None,
             });
             match suites.iter_mut().find(|x| x.name == name) {
                 Some(existing) => {
+                    existing.unattributed_logs.extend(unattributed.clone());
                     // Every group's build reports the same skipped cases;
                     // list each once.
                     for case in cases {
@@ -416,6 +420,7 @@ fn merge(docs: &[serde_json::Value]) -> TestRun {
                     kind: s["kind"].as_str().unwrap_or("integration").to_string(),
                     cases: cases.collect(),
                     guard_only: Vec::new(),
+                    unattributed_logs: unattributed,
                 }),
             }
         }

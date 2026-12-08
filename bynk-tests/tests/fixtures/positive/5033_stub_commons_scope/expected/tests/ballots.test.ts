@@ -95,6 +95,8 @@ async function test_a_stub_value_reaches_a_commons_type_through_a_field_of_the_s
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a closed poll reaches a consumer that uses no commons", "a stub value reaches a commons type through a field of the stubbed service's own type"];
@@ -103,14 +105,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a closed poll reaches a consumer that uses no commons")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a closed poll reaches a consumer that uses no commons", ...(await test_a_closed_poll_reaches_a_consumer_that_uses_no_commons()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a closed poll reaches a consumer that uses no commons", ...(await test_a_closed_poll_reaches_a_consumer_that_uses_no_commons()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stub value reaches a commons type through a field of the stubbed service's own type")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stub value reaches a commons type through a field of the stubbed service's own type", ...(await test_a_stub_value_reaches_a_commons_type_through_a_field_of_the_stubbed_service_s_own_type()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a stub value reaches a commons type through a field of the stubbed service's own type", ...(await test_a_stub_value_reaches_a_commons_type_through_a_field_of_the_stubbed_service_s_own_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

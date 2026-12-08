@@ -195,6 +195,8 @@ async function test_C5_in_a_form__a_button_and_an_isolating_iframe() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["C5: an Href is the whole value, escaped for an attribute", "C5: Href.of refuses javascript: and the other schemes", "C6: a scalar after a prefix is percent-encoded", "C6: a later placeholder keeps the host even when the one before it is empty", "C6: a dot segment is the known limit of percent-encoding", "C7: a code-loading attribute takes an asset's URL", "C5 in a form, a button and an isolating iframe"];
@@ -203,44 +205,51 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("C5: an Href is the whole value, escaped for an attribute")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "C5: an Href is the whole value, escaped for an attribute", ...(await test_C5__an_Href_is_the_whole_value__escaped_for_an_attribute()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "C5: an Href is the whole value, escaped for an attribute", ...(await test_C5__an_Href_is_the_whole_value__escaped_for_an_attribute()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("C5: Href.of refuses javascript: and the other schemes")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "C5: Href.of refuses javascript: and the other schemes", ...(await test_C5__Href_of_refuses_javascript__and_the_other_schemes()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "C5: Href.of refuses javascript: and the other schemes", ...(await test_C5__Href_of_refuses_javascript__and_the_other_schemes()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("C6: a scalar after a prefix is percent-encoded")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "C6: a scalar after a prefix is percent-encoded", ...(await test_C6__a_scalar_after_a_prefix_is_percent_encoded()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "C6: a scalar after a prefix is percent-encoded", ...(await test_C6__a_scalar_after_a_prefix_is_percent_encoded()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("C6: a later placeholder keeps the host even when the one before it is empty")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "C6: a later placeholder keeps the host even when the one before it is empty", ...(await test_C6__a_later_placeholder_keeps_the_host_even_when_the_one_before_it_is_empty()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "C6: a later placeholder keeps the host even when the one before it is empty", ...(await test_C6__a_later_placeholder_keeps_the_host_even_when_the_one_before_it_is_empty()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("C6: a dot segment is the known limit of percent-encoding")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "C6: a dot segment is the known limit of percent-encoding", ...(await test_C6__a_dot_segment_is_the_known_limit_of_percent_encoding()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "C6: a dot segment is the known limit of percent-encoding", ...(await test_C6__a_dot_segment_is_the_known_limit_of_percent_encoding()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("C7: a code-loading attribute takes an asset's URL")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "C7: a code-loading attribute takes an asset's URL", ...(await test_C7__a_code_loading_attribute_takes_an_asset_s_URL()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "C7: a code-loading attribute takes an asset's URL", ...(await test_C7__a_code_loading_attribute_takes_an_asset_s_URL()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("C5 in a form, a button and an isolating iframe")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "C5 in a form, a button and an isolating iframe", ...(await test_C5_in_a_form__a_button_and_an_isolating_iframe()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "C5 in a form, a button and an isolating iframe", ...(await test_C5_in_a_form__a_button_and_an_isolating_iframe()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -172,6 +172,8 @@ export function __deserialise_Region(json: __JsonValue, path: string = "$"): Res
 }
 
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["encodes a consumed record with an enum field", "decodes a consumed record with an enum field", "decodes a consumed enum"];
@@ -180,20 +182,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("encodes a consumed record with an enum field")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "encodes a consumed record with an enum field", ...(await test_encodes_a_consumed_record_with_an_enum_field()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "encodes a consumed record with an enum field", ...(await test_encodes_a_consumed_record_with_an_enum_field()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("decodes a consumed record with an enum field")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "decodes a consumed record with an enum field", ...(await test_decodes_a_consumed_record_with_an_enum_field()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "decodes a consumed record with an enum field", ...(await test_decodes_a_consumed_record_with_an_enum_field()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("decodes a consumed enum")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "decodes a consumed enum", ...(await test_decodes_a_consumed_enum()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "decodes a consumed enum", ...(await test_decodes_a_consumed_enum()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

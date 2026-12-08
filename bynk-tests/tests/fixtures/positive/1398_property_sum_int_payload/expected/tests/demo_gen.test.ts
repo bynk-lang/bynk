@@ -25,6 +25,8 @@ async function __prop_test_sum_with_int_payload_generates() {
   return await __bynkRunProperty({ seed: __bynkMix(__bynkSeed, 0), cases: 100, gens: __gens, where: __where, body: __body, name: "sum with int payload generates", location: "tests/gen.test.bynk", file: "tests/gen.test.bynk" });
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["sum with int payload generates"];
@@ -33,8 +35,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("sum with int payload generates")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "sum with int payload generates", ...(await __prop_test_sum_with_int_payload_generates()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "sum with int payload generates", ...(await __prop_test_sum_with_int_payload_generates()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

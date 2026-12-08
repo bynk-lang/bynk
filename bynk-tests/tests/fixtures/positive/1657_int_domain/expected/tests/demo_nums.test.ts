@@ -131,6 +131,8 @@ async function test_the_JSON_boundary_accepts_exactly_the_safe_integers() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["Int.parse accepts a signed decimal", "Int.parse rejects hex, exponents, whitespace and fractions", "Int.parse rejects a value outside the safe range", "Float.parse accepts a decimal with an optional exponent", "Float.parse rejects whitespace, prefixes and non-finite values", "the JSON boundary accepts exactly the safe integers"];
@@ -139,38 +141,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("Int.parse accepts a signed decimal")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Int.parse accepts a signed decimal", ...(await test_Int_parse_accepts_a_signed_decimal()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "Int.parse accepts a signed decimal", ...(await test_Int_parse_accepts_a_signed_decimal()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Int.parse rejects hex, exponents, whitespace and fractions")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Int.parse rejects hex, exponents, whitespace and fractions", ...(await test_Int_parse_rejects_hex__exponents__whitespace_and_fractions()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "Int.parse rejects hex, exponents, whitespace and fractions", ...(await test_Int_parse_rejects_hex__exponents__whitespace_and_fractions()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Int.parse rejects a value outside the safe range")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Int.parse rejects a value outside the safe range", ...(await test_Int_parse_rejects_a_value_outside_the_safe_range()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "Int.parse rejects a value outside the safe range", ...(await test_Int_parse_rejects_a_value_outside_the_safe_range()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Float.parse accepts a decimal with an optional exponent")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Float.parse accepts a decimal with an optional exponent", ...(await test_Float_parse_accepts_a_decimal_with_an_optional_exponent()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "Float.parse accepts a decimal with an optional exponent", ...(await test_Float_parse_accepts_a_decimal_with_an_optional_exponent()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Float.parse rejects whitespace, prefixes and non-finite values")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Float.parse rejects whitespace, prefixes and non-finite values", ...(await test_Float_parse_rejects_whitespace__prefixes_and_non_finite_values()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "Float.parse rejects whitespace, prefixes and non-finite values", ...(await test_Float_parse_rejects_whitespace__prefixes_and_non_finite_values()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the JSON boundary accepts exactly the safe integers")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the JSON boundary accepts exactly the safe integers", ...(await test_the_JSON_boundary_accepts_exactly_the_safe_integers()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the JSON boundary accepts exactly the safe integers", ...(await test_the_JSON_boundary_accepts_exactly_the_safe_integers()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

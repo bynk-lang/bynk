@@ -72,6 +72,8 @@ async function test_two_wildcards_in_one_list() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["mapErr with a wildcard parameter", "typed wildcard", "wildcard beside a named parameter", "two wildcards in one list"];
@@ -80,26 +82,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("mapErr with a wildcard parameter")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "mapErr with a wildcard parameter", ...(await test_mapErr_with_a_wildcard_parameter()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "mapErr with a wildcard parameter", ...(await test_mapErr_with_a_wildcard_parameter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("typed wildcard")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "typed wildcard", ...(await test_typed_wildcard()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "typed wildcard", ...(await test_typed_wildcard()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("wildcard beside a named parameter")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "wildcard beside a named parameter", ...(await test_wildcard_beside_a_named_parameter()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "wildcard beside a named parameter", ...(await test_wildcard_beside_a_named_parameter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("two wildcards in one list")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "two wildcards in one list", ...(await test_two_wildcards_in_one_list()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "two wildcards in one list", ...(await test_two_wildcards_in_one_list()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

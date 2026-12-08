@@ -226,6 +226,8 @@ async function test_at_system__an_OIDC_token_without_the_claim_reads_as_none() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the signed token carries the claims", "at system, a token without the claim reads as none", "at system, the visitor arm is unchanged", "at system, the signed OIDC token carries the claims", "at system, an OIDC token without the claim reads as none"];
@@ -234,32 +236,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the signed token carries the claims")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the signed token carries the claims", ...(await test_the_signed_token_carries_the_claims()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the signed token carries the claims", ...(await test_the_signed_token_carries_the_claims()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("at system, a token without the claim reads as none")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "at system, a token without the claim reads as none", ...(await test_at_system__a_token_without_the_claim_reads_as_none()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "at system, a token without the claim reads as none", ...(await test_at_system__a_token_without_the_claim_reads_as_none()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("at system, the visitor arm is unchanged")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "at system, the visitor arm is unchanged", ...(await test_at_system__the_visitor_arm_is_unchanged()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "at system, the visitor arm is unchanged", ...(await test_at_system__the_visitor_arm_is_unchanged()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("at system, the signed OIDC token carries the claims")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "at system, the signed OIDC token carries the claims", ...(await test_at_system__the_signed_OIDC_token_carries_the_claims()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "at system, the signed OIDC token carries the claims", ...(await test_at_system__the_signed_OIDC_token_carries_the_claims()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("at system, an OIDC token without the claim reads as none")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "at system, an OIDC token without the claim reads as none", ...(await test_at_system__an_OIDC_token_without_the_claim_reads_as_none()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "at system, an OIDC token without the claim reads as none", ...(await test_at_system__an_OIDC_token_without_the_claim_reads_as_none()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

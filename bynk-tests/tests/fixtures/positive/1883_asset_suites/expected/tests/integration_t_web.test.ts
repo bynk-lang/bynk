@@ -72,6 +72,8 @@ async function test_the_page_links_a_served_stylesheet() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the page links a served stylesheet"];
@@ -80,8 +82,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the page links a served stylesheet")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the page links a served stylesheet", ...(await test_the_page_links_a_served_stylesheet()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the page links a served stylesheet", ...(await test_the_page_links_a_served_stylesheet()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

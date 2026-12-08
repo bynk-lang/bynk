@@ -140,6 +140,8 @@ async function test_a_stub_over_a_capability_whose_type_the_context_does_not_use
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a stub over a capability whose type the context does not use"];
@@ -148,8 +150,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a stub over a capability whose type the context does not use")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stub over a capability whose type the context does not use", ...(await test_a_stub_over_a_capability_whose_type_the_context_does_not_use()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a stub over a capability whose type the context does not use", ...(await test_a_stub_over_a_capability_whose_type_the_context_does_not_use()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

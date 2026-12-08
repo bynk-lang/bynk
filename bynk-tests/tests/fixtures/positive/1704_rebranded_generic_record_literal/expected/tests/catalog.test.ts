@@ -32,6 +32,8 @@ async function test_a_generic_record_built_in_a_case_reaches_the_context_s_agent
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a generic record built in a case reaches the context's agent"];
@@ -40,8 +42,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a generic record built in a case reaches the context's agent")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a generic record built in a case reaches the context's agent", ...(await test_a_generic_record_built_in_a_case_reaches_the_context_s_agent()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a generic record built in a case reaches the context's agent", ...(await test_a_generic_record_built_in_a_case_reaches_the_context_s_agent()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

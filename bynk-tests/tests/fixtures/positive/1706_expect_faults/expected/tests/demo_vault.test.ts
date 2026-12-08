@@ -157,6 +157,8 @@ async function test_faults_is_an_ordinary_name_elsewhere() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a fails stub faults the call", "a sequence serves a fault, then a value", "a call that returns does not fault", "an unclaimed fault fails the case", "faults is an ordinary name elsewhere"];
@@ -165,32 +167,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a fails stub faults the call")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a fails stub faults the call", ...(await test_a_fails_stub_faults_the_call()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a fails stub faults the call", ...(await test_a_fails_stub_faults_the_call()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a sequence serves a fault, then a value")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a sequence serves a fault, then a value", ...(await test_a_sequence_serves_a_fault__then_a_value()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a sequence serves a fault, then a value", ...(await test_a_sequence_serves_a_fault__then_a_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a call that returns does not fault")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a call that returns does not fault", ...(await test_a_call_that_returns_does_not_fault()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a call that returns does not fault", ...(await test_a_call_that_returns_does_not_fault()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unclaimed fault fails the case")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unclaimed fault fails the case", ...(await test_an_unclaimed_fault_fails_the_case()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an unclaimed fault fails the case", ...(await test_an_unclaimed_fault_fails_the_case()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("faults is an ordinary name elsewhere")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "faults is an ordinary name elsewhere", ...(await test_faults_is_an_ordinary_name_elsewhere()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "faults is an ordinary name elsewhere", ...(await test_faults_is_an_ordinary_name_elsewhere()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

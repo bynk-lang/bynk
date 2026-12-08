@@ -91,6 +91,8 @@ async function test_a_refusal_carries_its_message() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the stylesheet is served", "the favicon is at its fixed path", "a refusal carries its message"];
@@ -99,20 +101,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the stylesheet is served")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the stylesheet is served", ...(await test_the_stylesheet_is_served()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the stylesheet is served", ...(await test_the_stylesheet_is_served()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the favicon is at its fixed path")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the favicon is at its fixed path", ...(await test_the_favicon_is_at_its_fixed_path()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the favicon is at its fixed path", ...(await test_the_favicon_is_at_its_fixed_path()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refusal carries its message")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refusal carries its message", ...(await test_a_refusal_carries_its_message()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a refusal carries its message", ...(await test_a_refusal_carries_its_message()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

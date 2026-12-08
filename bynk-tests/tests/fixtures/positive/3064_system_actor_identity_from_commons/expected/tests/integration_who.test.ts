@@ -131,6 +131,8 @@ async function test_raw_driver__with_an_identity() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["typed driver, with an identity", "raw driver, with an identity"];
@@ -139,14 +141,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("typed driver, with an identity")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "typed driver, with an identity", ...(await test_typed_driver__with_an_identity()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "typed driver, with an identity", ...(await test_typed_driver__with_an_identity()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("raw driver, with an identity")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "raw driver, with an identity", ...(await test_raw_driver__with_an_identity()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "raw driver, with an identity", ...(await test_raw_driver__with_an_identity()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

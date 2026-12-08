@@ -242,6 +242,8 @@ async function test_traverse_keeps_the_results_in_order() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["reverse, last, lastOrElse and isEmpty", "find returns the first match", "contains compares by value, on a record too", "sort, min and max use the element order", "traverse keeps the results in order"];
@@ -250,32 +252,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("reverse, last, lastOrElse and isEmpty")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "reverse, last, lastOrElse and isEmpty", ...(await test_reverse__last__lastOrElse_and_isEmpty()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "reverse, last, lastOrElse and isEmpty", ...(await test_reverse__last__lastOrElse_and_isEmpty()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("find returns the first match")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "find returns the first match", ...(await test_find_returns_the_first_match()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "find returns the first match", ...(await test_find_returns_the_first_match()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("contains compares by value, on a record too")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "contains compares by value, on a record too", ...(await test_contains_compares_by_value__on_a_record_too()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "contains compares by value, on a record too", ...(await test_contains_compares_by_value__on_a_record_too()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("sort, min and max use the element order")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "sort, min and max use the element order", ...(await test_sort__min_and_max_use_the_element_order()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "sort, min and max use the element order", ...(await test_sort__min_and_max_use_the_element_order()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("traverse keeps the results in order")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "traverse keeps the results in order", ...(await test_traverse_keeps_the_results_in_order()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "traverse keeps the results in order", ...(await test_traverse_keeps_the_results_in_order()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

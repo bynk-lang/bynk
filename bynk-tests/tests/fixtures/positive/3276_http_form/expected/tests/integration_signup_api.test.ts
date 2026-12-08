@@ -536,6 +536,8 @@ async function test_an_unsigned_or_forged_webhook_form_is_refused() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a typed form round-trips through the router", "absent keys take None and their defaults", "a checked checkbox sends on", "a Bool also reads true and off", "a Bool that is neither is a structural mismatch", "repeated keys fill a list", "an empty value is absent for an Option and a non-String, and empty for a String", "unknown keys are ignored", "a refinement violation is refused before the handler", "an age out of range is refused", "a non-numeric age is a structural mismatch", "a missing required field is a structural mismatch", "a repeated key on a single-valued field is refused", "an unknown enum variant is refused", "a path parameter and a form body together", "a capped form route reads its body through the counter", "a form body over the cap is a 413", "an empty Decimal is absent and takes its default", "a filled Decimal reads as its text", "a route answers 415 to another content type", "a form with a non-UTF-8 charset is a 415", "no content type is a 415", "a signed webhook form is verified, then decoded", "an unsigned or forged webhook form is refused"];
@@ -544,146 +546,170 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a typed form round-trips through the router")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a typed form round-trips through the router", ...(await test_a_typed_form_round_trips_through_the_router()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a typed form round-trips through the router", ...(await test_a_typed_form_round_trips_through_the_router()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("absent keys take None and their defaults")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "absent keys take None and their defaults", ...(await test_absent_keys_take_None_and_their_defaults()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "absent keys take None and their defaults", ...(await test_absent_keys_take_None_and_their_defaults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a checked checkbox sends on")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a checked checkbox sends on", ...(await test_a_checked_checkbox_sends_on()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a checked checkbox sends on", ...(await test_a_checked_checkbox_sends_on()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Bool also reads true and off")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Bool also reads true and off", ...(await test_a_Bool_also_reads_true_and_off()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a Bool also reads true and off", ...(await test_a_Bool_also_reads_true_and_off()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Bool that is neither is a structural mismatch")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Bool that is neither is a structural mismatch", ...(await test_a_Bool_that_is_neither_is_a_structural_mismatch()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a Bool that is neither is a structural mismatch", ...(await test_a_Bool_that_is_neither_is_a_structural_mismatch()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("repeated keys fill a list")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "repeated keys fill a list", ...(await test_repeated_keys_fill_a_list()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "repeated keys fill a list", ...(await test_repeated_keys_fill_a_list()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an empty value is absent for an Option and a non-String, and empty for a String")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an empty value is absent for an Option and a non-String, and empty for a String", ...(await test_an_empty_value_is_absent_for_an_Option_and_a_non_String__and_empty_for_a_String()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an empty value is absent for an Option and a non-String, and empty for a String", ...(await test_an_empty_value_is_absent_for_an_Option_and_a_non_String__and_empty_for_a_String()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("unknown keys are ignored")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "unknown keys are ignored", ...(await test_unknown_keys_are_ignored()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "unknown keys are ignored", ...(await test_unknown_keys_are_ignored()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refinement violation is refused before the handler")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refinement violation is refused before the handler", ...(await test_a_refinement_violation_is_refused_before_the_handler()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a refinement violation is refused before the handler", ...(await test_a_refinement_violation_is_refused_before_the_handler()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an age out of range is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an age out of range is refused", ...(await test_an_age_out_of_range_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an age out of range is refused", ...(await test_an_age_out_of_range_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a non-numeric age is a structural mismatch")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a non-numeric age is a structural mismatch", ...(await test_a_non_numeric_age_is_a_structural_mismatch()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a non-numeric age is a structural mismatch", ...(await test_a_non_numeric_age_is_a_structural_mismatch()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a missing required field is a structural mismatch")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a missing required field is a structural mismatch", ...(await test_a_missing_required_field_is_a_structural_mismatch()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a missing required field is a structural mismatch", ...(await test_a_missing_required_field_is_a_structural_mismatch()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a repeated key on a single-valued field is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a repeated key on a single-valued field is refused", ...(await test_a_repeated_key_on_a_single_valued_field_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a repeated key on a single-valued field is refused", ...(await test_a_repeated_key_on_a_single_valued_field_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unknown enum variant is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unknown enum variant is refused", ...(await test_an_unknown_enum_variant_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an unknown enum variant is refused", ...(await test_an_unknown_enum_variant_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a path parameter and a form body together")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a path parameter and a form body together", ...(await test_a_path_parameter_and_a_form_body_together()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a path parameter and a form body together", ...(await test_a_path_parameter_and_a_form_body_together()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a capped form route reads its body through the counter")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a capped form route reads its body through the counter", ...(await test_a_capped_form_route_reads_its_body_through_the_counter()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a capped form route reads its body through the counter", ...(await test_a_capped_form_route_reads_its_body_through_the_counter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a form body over the cap is a 413")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a form body over the cap is a 413", ...(await test_a_form_body_over_the_cap_is_a_413()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a form body over the cap is a 413", ...(await test_a_form_body_over_the_cap_is_a_413()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an empty Decimal is absent and takes its default")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an empty Decimal is absent and takes its default", ...(await test_an_empty_Decimal_is_absent_and_takes_its_default()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an empty Decimal is absent and takes its default", ...(await test_an_empty_Decimal_is_absent_and_takes_its_default()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a filled Decimal reads as its text")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a filled Decimal reads as its text", ...(await test_a_filled_Decimal_reads_as_its_text()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a filled Decimal reads as its text", ...(await test_a_filled_Decimal_reads_as_its_text()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a route answers 415 to another content type")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a route answers 415 to another content type", ...(await test_a_route_answers_415_to_another_content_type()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a route answers 415 to another content type", ...(await test_a_route_answers_415_to_another_content_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a form with a non-UTF-8 charset is a 415")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a form with a non-UTF-8 charset is a 415", ...(await test_a_form_with_a_non_UTF_8_charset_is_a_415()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a form with a non-UTF-8 charset is a 415", ...(await test_a_form_with_a_non_UTF_8_charset_is_a_415()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("no content type is a 415")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "no content type is a 415", ...(await test_no_content_type_is_a_415()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "no content type is a 415", ...(await test_no_content_type_is_a_415()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a signed webhook form is verified, then decoded")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a signed webhook form is verified, then decoded", ...(await test_a_signed_webhook_form_is_verified__then_decoded()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a signed webhook form is verified, then decoded", ...(await test_a_signed_webhook_form_is_verified__then_decoded()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unsigned or forged webhook form is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unsigned or forged webhook form is refused", ...(await test_an_unsigned_or_forged_webhook_form_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an unsigned or forged webhook form is refused", ...(await test_an_unsigned_or_forged_webhook_form_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

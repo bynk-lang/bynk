@@ -42,6 +42,8 @@ async function test_the_public_surface_built_on_them() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the private constants", "the public surface built on them"];
@@ -50,14 +52,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the private constants")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the private constants", ...(await test_the_private_constants()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the private constants", ...(await test_the_private_constants()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the public surface built on them")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the public surface built on them", ...(await test_the_public_surface_built_on_them()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the public surface built on them", ...(await test_the_public_surface_built_on_them()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

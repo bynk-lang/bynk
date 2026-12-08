@@ -126,6 +126,8 @@ async function test_a_message_is_accepted() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a message is accepted"];
@@ -134,8 +136,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a message is accepted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a message is accepted", ...(await test_a_message_is_accepted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a message is accepted", ...(await test_a_message_is_accepted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

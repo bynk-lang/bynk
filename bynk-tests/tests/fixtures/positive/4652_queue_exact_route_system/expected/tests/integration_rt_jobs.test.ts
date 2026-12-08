@@ -96,6 +96,8 @@ async function test_a_delivery_on_jobs_high_reaches_only_the_jobs_high_consumer(
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a delivery on jobs reaches only the jobs consumer", "a delivery on jobs-high reaches only the jobs-high consumer"];
@@ -104,14 +106,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a delivery on jobs reaches only the jobs consumer")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a delivery on jobs reaches only the jobs consumer", ...(await test_a_delivery_on_jobs_reaches_only_the_jobs_consumer()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a delivery on jobs reaches only the jobs consumer", ...(await test_a_delivery_on_jobs_reaches_only_the_jobs_consumer()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a delivery on jobs-high reaches only the jobs-high consumer")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a delivery on jobs-high reaches only the jobs-high consumer", ...(await test_a_delivery_on_jobs_high_reaches_only_the_jobs_high_consumer()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a delivery on jobs-high reaches only the jobs-high consumer", ...(await test_a_delivery_on_jobs_high_reaches_only_the_jobs_high_consumer()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

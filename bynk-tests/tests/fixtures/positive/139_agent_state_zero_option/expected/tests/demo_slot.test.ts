@@ -94,6 +94,8 @@ async function test_a_written_Slot_key_reads_back_after_a_reload() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a fresh Slot key resolves to Empty", "a written Slot key reads back after a reload"];
@@ -102,14 +104,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a fresh Slot key resolves to Empty")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a fresh Slot key resolves to Empty", ...(await test_a_fresh_Slot_key_resolves_to_Empty()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a fresh Slot key resolves to Empty", ...(await test_a_fresh_Slot_key_resolves_to_Empty()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a written Slot key reads back after a reload")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a written Slot key reads back after a reload", ...(await test_a_written_Slot_key_reads_back_after_a_reload()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a written Slot key reads back after a reload", ...(await test_a_written_Slot_key_reads_back_after_a_reload()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -99,6 +99,8 @@ async function test_entries_of_one_map_rebuilt_with_new_values() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a MapEntry literal builds a map", "entries built from computed pairs, a later entry replacing an earlier one", "entries computed from a list of records", "a MapEntry is a nameable type with key and value fields", "entries of one map rebuilt with new values"];
@@ -107,32 +109,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a MapEntry literal builds a map")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a MapEntry literal builds a map", ...(await test_a_MapEntry_literal_builds_a_map()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a MapEntry literal builds a map", ...(await test_a_MapEntry_literal_builds_a_map()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("entries built from computed pairs, a later entry replacing an earlier one")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "entries built from computed pairs, a later entry replacing an earlier one", ...(await test_entries_built_from_computed_pairs__a_later_entry_replacing_an_earlier_one()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "entries built from computed pairs, a later entry replacing an earlier one", ...(await test_entries_built_from_computed_pairs__a_later_entry_replacing_an_earlier_one()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("entries computed from a list of records")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "entries computed from a list of records", ...(await test_entries_computed_from_a_list_of_records()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "entries computed from a list of records", ...(await test_entries_computed_from_a_list_of_records()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a MapEntry is a nameable type with key and value fields")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a MapEntry is a nameable type with key and value fields", ...(await test_a_MapEntry_is_a_nameable_type_with_key_and_value_fields()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a MapEntry is a nameable type with key and value fields", ...(await test_a_MapEntry_is_a_nameable_type_with_key_and_value_fields()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("entries of one map rebuilt with new values")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "entries of one map rebuilt with new values", ...(await test_entries_of_one_map_rebuilt_with_new_values()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "entries of one map rebuilt with new values", ...(await test_entries_of_one_map_rebuilt_with_new_values()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

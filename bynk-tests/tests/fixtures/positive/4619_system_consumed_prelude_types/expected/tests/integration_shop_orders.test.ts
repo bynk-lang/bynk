@@ -151,6 +151,8 @@ async function test_a_call_s_list_of_prelude_records() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a call's list of records", "a list of consumed prelude records", "reversed: a list of consumed prelude records", "reversed: a call's list of records", "a call's list of prelude records"];
@@ -159,32 +161,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a call's list of records")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a call's list of records", ...(await test_a_call_s_list_of_records()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a call's list of records", ...(await test_a_call_s_list_of_records()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a list of consumed prelude records")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a list of consumed prelude records", ...(await test_a_list_of_consumed_prelude_records()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a list of consumed prelude records", ...(await test_a_list_of_consumed_prelude_records()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("reversed: a list of consumed prelude records")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "reversed: a list of consumed prelude records", ...(await test_reversed__a_list_of_consumed_prelude_records()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "reversed: a list of consumed prelude records", ...(await test_reversed__a_list_of_consumed_prelude_records()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("reversed: a call's list of records")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "reversed: a call's list of records", ...(await test_reversed__a_call_s_list_of_records()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "reversed: a call's list of records", ...(await test_reversed__a_call_s_list_of_records()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a call's list of prelude records")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a call's list of prelude records", ...(await test_a_call_s_list_of_prelude_records()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a call's list of prelude records", ...(await test_a_call_s_list_of_prelude_records()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

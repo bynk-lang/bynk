@@ -42,6 +42,8 @@ async function test_failure_exposes_field_and_message() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["valid value has no error", "failure exposes field and message"];
@@ -50,14 +52,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("valid value has no error")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "valid value has no error", ...(await test_valid_value_has_no_error()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "valid value has no error", ...(await test_valid_value_has_no_error()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("failure exposes field and message")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "failure exposes field and message", ...(await test_failure_exposes_field_and_message()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "failure exposes field and message", ...(await test_failure_exposes_field_and_message()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

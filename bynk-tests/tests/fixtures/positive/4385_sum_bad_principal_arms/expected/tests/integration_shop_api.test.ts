@@ -396,6 +396,8 @@ async function test_a_stale_signature_is_refused() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a valid cookie is admitted", "a valid token is admitted", "a valid OIDC token is admitted", "a valid signature is admitted", "a forged session cookie is refused", "an expired session cookie is refused", "a forged Bearer token is refused", "an expired Bearer token is refused", "a forged OIDC token is refused", "an expired OIDC token is refused", "a forged signature is refused", "a stale signature is refused"];
@@ -404,74 +406,86 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a valid cookie is admitted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a valid cookie is admitted", ...(await test_a_valid_cookie_is_admitted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a valid cookie is admitted", ...(await test_a_valid_cookie_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a valid token is admitted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a valid token is admitted", ...(await test_a_valid_token_is_admitted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a valid token is admitted", ...(await test_a_valid_token_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a valid OIDC token is admitted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a valid OIDC token is admitted", ...(await test_a_valid_OIDC_token_is_admitted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a valid OIDC token is admitted", ...(await test_a_valid_OIDC_token_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a valid signature is admitted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a valid signature is admitted", ...(await test_a_valid_signature_is_admitted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a valid signature is admitted", ...(await test_a_valid_signature_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a forged session cookie is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a forged session cookie is refused", ...(await test_a_forged_session_cookie_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a forged session cookie is refused", ...(await test_a_forged_session_cookie_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an expired session cookie is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an expired session cookie is refused", ...(await test_an_expired_session_cookie_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an expired session cookie is refused", ...(await test_an_expired_session_cookie_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a forged Bearer token is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a forged Bearer token is refused", ...(await test_a_forged_Bearer_token_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a forged Bearer token is refused", ...(await test_a_forged_Bearer_token_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an expired Bearer token is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an expired Bearer token is refused", ...(await test_an_expired_Bearer_token_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an expired Bearer token is refused", ...(await test_an_expired_Bearer_token_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a forged OIDC token is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a forged OIDC token is refused", ...(await test_a_forged_OIDC_token_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a forged OIDC token is refused", ...(await test_a_forged_OIDC_token_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an expired OIDC token is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an expired OIDC token is refused", ...(await test_an_expired_OIDC_token_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an expired OIDC token is refused", ...(await test_an_expired_OIDC_token_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a forged signature is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a forged signature is refused", ...(await test_a_forged_signature_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a forged signature is refused", ...(await test_a_forged_signature_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stale signature is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stale signature is refused", ...(await test_a_stale_signature_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a stale signature is refused", ...(await test_a_stale_signature_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

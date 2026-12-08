@@ -747,6 +747,8 @@ export function __deserialise_Outer_P(json: __JsonValue, path: string = "$"): Re
   return Ok({ inner: __inner, tag: __tag } as __ns_demo_gen.Outer<__ns_demo_gen.P>);
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a record round-trips and encodes as the concrete codec does", "decoding agrees at the same error paths", "two parameters", "a generic sum", "containers of the parameter inside the generic type", "nested generic types and a generic type inside a container", "a generic field at the parameter beside a concrete instantiation"];
@@ -755,44 +757,51 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a record round-trips and encodes as the concrete codec does")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record round-trips and encodes as the concrete codec does", ...(await test_a_record_round_trips_and_encodes_as_the_concrete_codec_does()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a record round-trips and encodes as the concrete codec does", ...(await test_a_record_round_trips_and_encodes_as_the_concrete_codec_does()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("decoding agrees at the same error paths")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "decoding agrees at the same error paths", ...(await test_decoding_agrees_at_the_same_error_paths()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "decoding agrees at the same error paths", ...(await test_decoding_agrees_at_the_same_error_paths()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("two parameters")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "two parameters", ...(await test_two_parameters()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "two parameters", ...(await test_two_parameters()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a generic sum")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a generic sum", ...(await test_a_generic_sum()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a generic sum", ...(await test_a_generic_sum()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("containers of the parameter inside the generic type")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "containers of the parameter inside the generic type", ...(await test_containers_of_the_parameter_inside_the_generic_type()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "containers of the parameter inside the generic type", ...(await test_containers_of_the_parameter_inside_the_generic_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("nested generic types and a generic type inside a container")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "nested generic types and a generic type inside a container", ...(await test_nested_generic_types_and_a_generic_type_inside_a_container()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "nested generic types and a generic type inside a container", ...(await test_nested_generic_types_and_a_generic_type_inside_a_container()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a generic field at the parameter beside a concrete instantiation")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a generic field at the parameter beside a concrete instantiation", ...(await test_a_generic_field_at_the_parameter_beside_a_concrete_instantiation()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a generic field at the parameter beside a concrete instantiation", ...(await test_a_generic_field_at_the_parameter_beside_a_concrete_instantiation()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

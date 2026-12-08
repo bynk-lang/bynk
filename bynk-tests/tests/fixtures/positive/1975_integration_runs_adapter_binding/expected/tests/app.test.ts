@@ -326,6 +326,8 @@ async function test_a_case_calls_a_capability_directly() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the real binding runs at the integration tier", "the unit tier stubs the adapter", "a case calls a capability directly"];
@@ -334,20 +336,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the real binding runs at the integration tier")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the real binding runs at the integration tier", ...(await test_the_real_binding_runs_at_the_integration_tier()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the real binding runs at the integration tier", ...(await test_the_real_binding_runs_at_the_integration_tier()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the unit tier stubs the adapter")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the unit tier stubs the adapter", ...(await test_the_unit_tier_stubs_the_adapter()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the unit tier stubs the adapter", ...(await test_the_unit_tier_stubs_the_adapter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a case calls a capability directly")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a case calls a capability directly", ...(await test_a_case_calls_a_capability_directly()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a case calls a capability directly", ...(await test_a_case_calls_a_capability_directly()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

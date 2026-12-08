@@ -196,6 +196,8 @@ async function test_a_generic_helper_over_a_Key_parameter() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a record keys a map by value", "inserting an equal key replaces in place", "an enum is a set member by value", "Bytes key a map by content", "an Option and a List can key a map", "distinct and distinctBy compare records by value", "groupBy and joinOn hash record keys by value", "a generic helper over a Key parameter"];
@@ -204,50 +206,58 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a record keys a map by value")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record keys a map by value", ...(await test_a_record_keys_a_map_by_value()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a record keys a map by value", ...(await test_a_record_keys_a_map_by_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("inserting an equal key replaces in place")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "inserting an equal key replaces in place", ...(await test_inserting_an_equal_key_replaces_in_place()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "inserting an equal key replaces in place", ...(await test_inserting_an_equal_key_replaces_in_place()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an enum is a set member by value")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an enum is a set member by value", ...(await test_an_enum_is_a_set_member_by_value()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an enum is a set member by value", ...(await test_an_enum_is_a_set_member_by_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Bytes key a map by content")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Bytes key a map by content", ...(await test_Bytes_key_a_map_by_content()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "Bytes key a map by content", ...(await test_Bytes_key_a_map_by_content()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an Option and a List can key a map")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an Option and a List can key a map", ...(await test_an_Option_and_a_List_can_key_a_map()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an Option and a List can key a map", ...(await test_an_Option_and_a_List_can_key_a_map()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("distinct and distinctBy compare records by value")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "distinct and distinctBy compare records by value", ...(await test_distinct_and_distinctBy_compare_records_by_value()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "distinct and distinctBy compare records by value", ...(await test_distinct_and_distinctBy_compare_records_by_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("groupBy and joinOn hash record keys by value")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "groupBy and joinOn hash record keys by value", ...(await test_groupBy_and_joinOn_hash_record_keys_by_value()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "groupBy and joinOn hash record keys by value", ...(await test_groupBy_and_joinOn_hash_record_keys_by_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a generic helper over a Key parameter")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a generic helper over a Key parameter", ...(await test_a_generic_helper_over_a_Key_parameter()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a generic helper over a Key parameter", ...(await test_a_generic_helper_over_a_Key_parameter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

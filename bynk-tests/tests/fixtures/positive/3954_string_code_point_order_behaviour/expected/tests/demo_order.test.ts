@@ -149,6 +149,8 @@ async function test_a_length_predicate_counts_an_emoji_once() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an emoji is greater than a fullwidth tilde", "sortBy, min and max agree with the operators", "a derives Ord record agrees", "BMP-only text is unchanged", "a length predicate counts an emoji once"];
@@ -157,32 +159,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an emoji is greater than a fullwidth tilde")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an emoji is greater than a fullwidth tilde", ...(await test_an_emoji_is_greater_than_a_fullwidth_tilde()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an emoji is greater than a fullwidth tilde", ...(await test_an_emoji_is_greater_than_a_fullwidth_tilde()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("sortBy, min and max agree with the operators")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "sortBy, min and max agree with the operators", ...(await test_sortBy__min_and_max_agree_with_the_operators()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "sortBy, min and max agree with the operators", ...(await test_sortBy__min_and_max_agree_with_the_operators()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a derives Ord record agrees")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a derives Ord record agrees", ...(await test_a_derives_Ord_record_agrees()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a derives Ord record agrees", ...(await test_a_derives_Ord_record_agrees()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("BMP-only text is unchanged")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "BMP-only text is unchanged", ...(await test_BMP_only_text_is_unchanged()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "BMP-only text is unchanged", ...(await test_BMP_only_text_is_unchanged()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a length predicate counts an emoji once")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a length predicate counts an emoji once", ...(await test_a_length_predicate_counts_an_emoji_once()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a length predicate counts an emoji once", ...(await test_a_length_predicate_counts_an_emoji_once()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

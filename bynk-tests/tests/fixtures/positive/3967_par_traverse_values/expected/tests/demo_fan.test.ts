@@ -44,6 +44,8 @@ async function test_parForEach_runs_every_step_and_returns___() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["parTraverse keeps the values in input order", "parForEach runs every step and returns ()"];
@@ -52,14 +54,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("parTraverse keeps the values in input order")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "parTraverse keeps the values in input order", ...(await test_parTraverse_keeps_the_values_in_input_order()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "parTraverse keeps the values in input order", ...(await test_parTraverse_keeps_the_values_in_input_order()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("parForEach runs every step and returns ()")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "parForEach runs every step and returns ()", ...(await test_parForEach_runs_every_step_and_returns___()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "parForEach runs every step and returns ()", ...(await test_parForEach_runs_every_step_and_returns___()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

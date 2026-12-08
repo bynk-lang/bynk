@@ -241,6 +241,8 @@ async function test_an_identity_limited_route_guarded_by_another_actor_is_checke
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a same-origin login is handled", "a cross-site login from an unlisted origin is refused before its body runs", "a same-site login from an unlisted origin is refused", "a login with a null origin is refused", "a user-initiated navigation is not a login", "a cross-site login from a listed origin is handled", "a route that does not issue is not checked", "an identity-limited route guarded by another actor is checked before its body"];
@@ -249,50 +251,58 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a same-origin login is handled")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a same-origin login is handled", ...(await test_a_same_origin_login_is_handled()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a same-origin login is handled", ...(await test_a_same_origin_login_is_handled()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a cross-site login from an unlisted origin is refused before its body runs")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a cross-site login from an unlisted origin is refused before its body runs", ...(await test_a_cross_site_login_from_an_unlisted_origin_is_refused_before_its_body_runs()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a cross-site login from an unlisted origin is refused before its body runs", ...(await test_a_cross_site_login_from_an_unlisted_origin_is_refused_before_its_body_runs()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a same-site login from an unlisted origin is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a same-site login from an unlisted origin is refused", ...(await test_a_same_site_login_from_an_unlisted_origin_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a same-site login from an unlisted origin is refused", ...(await test_a_same_site_login_from_an_unlisted_origin_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a login with a null origin is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a login with a null origin is refused", ...(await test_a_login_with_a_null_origin_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a login with a null origin is refused", ...(await test_a_login_with_a_null_origin_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a user-initiated navigation is not a login")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a user-initiated navigation is not a login", ...(await test_a_user_initiated_navigation_is_not_a_login()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a user-initiated navigation is not a login", ...(await test_a_user_initiated_navigation_is_not_a_login()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a cross-site login from a listed origin is handled")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a cross-site login from a listed origin is handled", ...(await test_a_cross_site_login_from_a_listed_origin_is_handled()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a cross-site login from a listed origin is handled", ...(await test_a_cross_site_login_from_a_listed_origin_is_handled()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a route that does not issue is not checked")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a route that does not issue is not checked", ...(await test_a_route_that_does_not_issue_is_not_checked()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a route that does not issue is not checked", ...(await test_a_route_that_does_not_issue_is_not_checked()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an identity-limited route guarded by another actor is checked before its body")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an identity-limited route guarded by another actor is checked before its body", ...(await test_an_identity_limited_route_guarded_by_another_actor_is_checked_before_its_body()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an identity-limited route guarded by another actor is checked before its body", ...(await test_an_identity_limited_route_guarded_by_another_actor_is_checked_before_its_body()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

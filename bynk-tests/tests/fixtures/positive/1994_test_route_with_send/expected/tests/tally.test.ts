@@ -193,6 +193,8 @@ async function test_the_route_answers_at_the_integration_tier() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a route that sends answers", "the send has run before the expectations", "the route answers at the integration tier"];
@@ -201,20 +203,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a route that sends answers")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a route that sends answers", ...(await test_a_route_that_sends_answers()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a route that sends answers", ...(await test_a_route_that_sends_answers()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the send has run before the expectations")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the send has run before the expectations", ...(await test_the_send_has_run_before_the_expectations()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the send has run before the expectations", ...(await test_the_send_has_run_before_the_expectations()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the route answers at the integration tier")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the route answers at the integration tier", ...(await test_the_route_answers_at_the_integration_tier()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the route answers at the integration tier", ...(await test_the_route_answers_at_the_integration_tier()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

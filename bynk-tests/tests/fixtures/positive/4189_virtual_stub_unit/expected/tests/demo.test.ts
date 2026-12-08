@@ -53,6 +53,8 @@ async function test_a_stub_answers_after_a_virtual_delay() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a stub answers after a virtual delay"];
@@ -61,8 +63,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a stub answers after a virtual delay")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stub answers after a virtual delay", ...(await test_a_stub_answers_after_a_virtual_delay()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a stub answers after a virtual delay", ...(await test_a_stub_answers_after_a_virtual_delay()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

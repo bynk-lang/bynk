@@ -96,6 +96,8 @@ async function test_a_value_stored_as_another_type_faults_a_read_that_declares_n
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a value written as a Receipt reads back as one", "a missing key is a miss", "a value stored as another type is a miss, and the next write overwrites it", "a value stored as another type faults a read that declares no miss"];
@@ -104,26 +106,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a value written as a Receipt reads back as one")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a value written as a Receipt reads back as one", ...(await test_a_value_written_as_a_Receipt_reads_back_as_one()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a value written as a Receipt reads back as one", ...(await test_a_value_written_as_a_Receipt_reads_back_as_one()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a missing key is a miss")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a missing key is a miss", ...(await test_a_missing_key_is_a_miss()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a missing key is a miss", ...(await test_a_missing_key_is_a_miss()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a value stored as another type is a miss, and the next write overwrites it")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a value stored as another type is a miss, and the next write overwrites it", ...(await test_a_value_stored_as_another_type_is_a_miss__and_the_next_write_overwrites_it()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a value stored as another type is a miss, and the next write overwrites it", ...(await test_a_value_stored_as_another_type_is_a_miss__and_the_next_write_overwrites_it()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a value stored as another type faults a read that declares no miss")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a value stored as another type faults a read that declares no miss", ...(await test_a_value_stored_as_another_type_faults_a_read_that_declares_no_miss()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a value stored as another type faults a read that declares no miss", ...(await test_a_value_stored_as_another_type_faults_a_read_that_declares_no_miss()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

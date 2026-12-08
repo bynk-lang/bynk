@@ -247,6 +247,8 @@ async function test_anything_else_goes_to_the_team() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a refund goes to billing", "anything else goes to the team"];
@@ -255,14 +257,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a refund goes to billing")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refund goes to billing", ...(await test_a_refund_goes_to_billing()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a refund goes to billing", ...(await test_a_refund_goes_to_billing()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("anything else goes to the team")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "anything else goes to the team", ...(await test_anything_else_goes_to_the_team()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "anything else goes to the team", ...(await test_anything_else_goes_to_the_team()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

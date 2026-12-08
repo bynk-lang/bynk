@@ -80,6 +80,8 @@ async function test_isErr_and_ok_split_a_Result() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["isNone is the negation of isSome", "orElse keeps a present value and falls back otherwise", "filter keeps a value only when the predicate holds", "isErr and ok split a Result"];
@@ -88,26 +90,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("isNone is the negation of isSome")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "isNone is the negation of isSome", ...(await test_isNone_is_the_negation_of_isSome()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "isNone is the negation of isSome", ...(await test_isNone_is_the_negation_of_isSome()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("orElse keeps a present value and falls back otherwise")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "orElse keeps a present value and falls back otherwise", ...(await test_orElse_keeps_a_present_value_and_falls_back_otherwise()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "orElse keeps a present value and falls back otherwise", ...(await test_orElse_keeps_a_present_value_and_falls_back_otherwise()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("filter keeps a value only when the predicate holds")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "filter keeps a value only when the predicate holds", ...(await test_filter_keeps_a_value_only_when_the_predicate_holds()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "filter keeps a value only when the predicate holds", ...(await test_filter_keeps_a_value_only_when_the_predicate_holds()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("isErr and ok split a Result")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "isErr and ok split a Result", ...(await test_isErr_and_ok_split_a_Result()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "isErr and ok split a Result", ...(await test_isErr_and_ok_split_a_Result()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

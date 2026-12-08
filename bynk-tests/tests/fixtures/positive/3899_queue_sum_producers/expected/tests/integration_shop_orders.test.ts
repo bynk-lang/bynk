@@ -69,6 +69,8 @@ async function test_either_context_the_predicate_names_is_admitted() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the body sees which context or foreign producer signed the message", "either context the predicate names is admitted"];
@@ -77,14 +79,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the body sees which context or foreign producer signed the message")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the body sees which context or foreign producer signed the message", ...(await test_the_body_sees_which_context_or_foreign_producer_signed_the_message()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the body sees which context or foreign producer signed the message", ...(await test_the_body_sees_which_context_or_foreign_producer_signed_the_message()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("either context the predicate names is admitted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "either context the predicate names is admitted", ...(await test_either_context_the_predicate_names_is_admitted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "either context the predicate names is admitted", ...(await test_either_context_the_predicate_names_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

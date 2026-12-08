@@ -56,6 +56,8 @@ async function test_the_participant_s_binding_reports_its_version() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the participant's binding reports its version"];
@@ -64,8 +66,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the participant's binding reports its version")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the participant's binding reports its version", ...(await test_the_participant_s_binding_reports_its_version()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the participant's binding reports its version", ...(await test_the_participant_s_binding_reports_its_version()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -70,6 +70,8 @@ async function test_a_filtered_query_sums_the_rows_it_keeps() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["0.10 + 0.20 is exactly 0.30, not a float's 0.30000000000000004", "an empty basket sums to the zero decimal", "a filtered query sums the rows it keeps"];
@@ -78,20 +80,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("0.10 + 0.20 is exactly 0.30, not a float's 0.30000000000000004")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "0.10 + 0.20 is exactly 0.30, not a float's 0.30000000000000004", ...(await test_0_10___0_20_is_exactly_0_30__not_a_float_s_0_30000000000000004()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "0.10 + 0.20 is exactly 0.30, not a float's 0.30000000000000004", ...(await test_0_10___0_20_is_exactly_0_30__not_a_float_s_0_30000000000000004()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an empty basket sums to the zero decimal")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an empty basket sums to the zero decimal", ...(await test_an_empty_basket_sums_to_the_zero_decimal()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an empty basket sums to the zero decimal", ...(await test_an_empty_basket_sums_to_the_zero_decimal()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a filtered query sums the rows it keeps")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a filtered query sums the rows it keeps", ...(await test_a_filtered_query_sums_the_rows_it_keeps()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a filtered query sums the rows it keeps", ...(await test_a_filtered_query_sums_the_rows_it_keeps()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

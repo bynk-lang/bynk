@@ -75,6 +75,8 @@ async function test_a_different_Ok_is_not_equal() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a result compares to an Ok", "an Ok on the left", "a result compares to an Err", "a different Ok is not equal"];
@@ -83,26 +85,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a result compares to an Ok")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a result compares to an Ok", ...(await test_a_result_compares_to_an_Ok()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a result compares to an Ok", ...(await test_a_result_compares_to_an_Ok()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an Ok on the left")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an Ok on the left", ...(await test_an_Ok_on_the_left()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an Ok on the left", ...(await test_an_Ok_on_the_left()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a result compares to an Err")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a result compares to an Err", ...(await test_a_result_compares_to_an_Err()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a result compares to an Err", ...(await test_a_result_compares_to_an_Err()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a different Ok is not equal")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a different Ok is not equal", ...(await test_a_different_Ok_is_not_equal()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a different Ok is not equal", ...(await test_a_different_Ok_is_not_equal()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

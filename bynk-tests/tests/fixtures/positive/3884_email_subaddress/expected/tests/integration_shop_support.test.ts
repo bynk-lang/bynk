@@ -117,6 +117,8 @@ async function test_a_tagged_recipient_with_no_base_claim_falls_to_the_catch_all
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a plus-addressed recipient reaches the base address's service, with the tag readable", "mail without a tag reaches the same service with no subaddress", "the case of the recipient and the tag is ignored", "an exact claim on a tagged address wins over its base address", "a tagged recipient with no base claim falls to the catch-all"];
@@ -125,32 +127,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a plus-addressed recipient reaches the base address's service, with the tag readable")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a plus-addressed recipient reaches the base address's service, with the tag readable", ...(await test_a_plus_addressed_recipient_reaches_the_base_address_s_service__with_the_tag_readable()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a plus-addressed recipient reaches the base address's service, with the tag readable", ...(await test_a_plus_addressed_recipient_reaches_the_base_address_s_service__with_the_tag_readable()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("mail without a tag reaches the same service with no subaddress")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "mail without a tag reaches the same service with no subaddress", ...(await test_mail_without_a_tag_reaches_the_same_service_with_no_subaddress()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "mail without a tag reaches the same service with no subaddress", ...(await test_mail_without_a_tag_reaches_the_same_service_with_no_subaddress()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the case of the recipient and the tag is ignored")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the case of the recipient and the tag is ignored", ...(await test_the_case_of_the_recipient_and_the_tag_is_ignored()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the case of the recipient and the tag is ignored", ...(await test_the_case_of_the_recipient_and_the_tag_is_ignored()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an exact claim on a tagged address wins over its base address")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an exact claim on a tagged address wins over its base address", ...(await test_an_exact_claim_on_a_tagged_address_wins_over_its_base_address()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an exact claim on a tagged address wins over its base address", ...(await test_an_exact_claim_on_a_tagged_address_wins_over_its_base_address()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a tagged recipient with no base claim falls to the catch-all")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a tagged recipient with no base claim falls to the catch-all", ...(await test_a_tagged_recipient_with_no_base_claim_falls_to_the_catch_all()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a tagged recipient with no base claim falls to the catch-all", ...(await test_a_tagged_recipient_with_no_base_claim_falls_to_the_catch_all()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

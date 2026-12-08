@@ -597,6 +597,8 @@ async function test_a_no_subject_token_is_not_handled() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a valid token is admitted", "alg none and an HS256 token keyed with the public key are refused", "an empty sub and a missing sub are refused when the identity is refined", "an empty sub and a missing sub are refused when the identity is any string", "a wrong-algorithm raw request is refused", "a no-subject raw request is refused", "the trustFrom variable does not make either refusal go away", "a wrong-algorithm token is not handled", "a no-subject token is not handled"];
@@ -605,56 +607,65 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a valid token is admitted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a valid token is admitted", ...(await test_a_valid_token_is_admitted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a valid token is admitted", ...(await test_a_valid_token_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("alg none and an HS256 token keyed with the public key are refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "alg none and an HS256 token keyed with the public key are refused", ...(await test_alg_none_and_an_HS256_token_keyed_with_the_public_key_are_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "alg none and an HS256 token keyed with the public key are refused", ...(await test_alg_none_and_an_HS256_token_keyed_with_the_public_key_are_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an empty sub and a missing sub are refused when the identity is refined")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an empty sub and a missing sub are refused when the identity is refined", ...(await test_an_empty_sub_and_a_missing_sub_are_refused_when_the_identity_is_refined()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an empty sub and a missing sub are refused when the identity is refined", ...(await test_an_empty_sub_and_a_missing_sub_are_refused_when_the_identity_is_refined()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an empty sub and a missing sub are refused when the identity is any string")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an empty sub and a missing sub are refused when the identity is any string", ...(await test_an_empty_sub_and_a_missing_sub_are_refused_when_the_identity_is_any_string()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an empty sub and a missing sub are refused when the identity is any string", ...(await test_an_empty_sub_and_a_missing_sub_are_refused_when_the_identity_is_any_string()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a wrong-algorithm raw request is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a wrong-algorithm raw request is refused", ...(await test_a_wrong_algorithm_raw_request_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a wrong-algorithm raw request is refused", ...(await test_a_wrong_algorithm_raw_request_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a no-subject raw request is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a no-subject raw request is refused", ...(await test_a_no_subject_raw_request_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a no-subject raw request is refused", ...(await test_a_no_subject_raw_request_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the trustFrom variable does not make either refusal go away")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the trustFrom variable does not make either refusal go away", ...(await test_the_trustFrom_variable_does_not_make_either_refusal_go_away()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the trustFrom variable does not make either refusal go away", ...(await test_the_trustFrom_variable_does_not_make_either_refusal_go_away()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a wrong-algorithm token is not handled")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a wrong-algorithm token is not handled", ...(await test_a_wrong_algorithm_token_is_not_handled()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a wrong-algorithm token is not handled", ...(await test_a_wrong_algorithm_token_is_not_handled()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a no-subject token is not handled")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a no-subject token is not handled", ...(await test_a_no_subject_token_is_not_handled()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a no-subject token is not handled", ...(await test_a_no_subject_token_is_not_handled()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

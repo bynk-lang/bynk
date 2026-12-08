@@ -58,6 +58,8 @@ async function test_a_suite_that_imports_the_declared_name_checks_the_result() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a suite that does not import the alias checks the result", "a suite that imports the declared name checks the result"];
@@ -66,14 +68,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a suite that does not import the alias checks the result")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a suite that does not import the alias checks the result", ...(await test_a_suite_that_does_not_import_the_alias_checks_the_result()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a suite that does not import the alias checks the result", ...(await test_a_suite_that_does_not_import_the_alias_checks_the_result()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a suite that imports the declared name checks the result")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a suite that imports the declared name checks the result", ...(await test_a_suite_that_imports_the_declared_name_checks_the_result()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a suite that imports the declared name checks the result", ...(await test_a_suite_that_imports_the_declared_name_checks_the_result()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

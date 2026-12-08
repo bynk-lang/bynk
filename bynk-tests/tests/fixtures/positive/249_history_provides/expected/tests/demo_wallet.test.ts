@@ -45,6 +45,8 @@ async function __prop_test_top_ups_compose_with_a_stubbed_ledger() {
   return await __bynkRunHistory({ seed: __bynkMix(__bynkSeed, 0), cases: 60, maxLen: 16, handlers: __handlers, drive: __drive, body: __body, name: "top-ups compose with a stubbed ledger", location: "tests/wallet.test.bynk", file: "tests/wallet.test.bynk" });
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["top-ups compose with a stubbed ledger"];
@@ -53,8 +55,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("top-ups compose with a stubbed ledger")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "top-ups compose with a stubbed ledger", ...(await __prop_test_top_ups_compose_with_a_stubbed_ledger()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "top-ups compose with a stubbed ledger", ...(await __prop_test_top_ups_compose_with_a_stubbed_ledger()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

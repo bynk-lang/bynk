@@ -122,6 +122,8 @@ async function test_a_leading_zero_is_a_structural_mismatch() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a good quote is accepted", "a non-positive unit is refused at its path", "a negative total is refused by its inline refinement", "a leading zero is a structural mismatch"];
@@ -130,26 +132,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a good quote is accepted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a good quote is accepted", ...(await test_a_good_quote_is_accepted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a good quote is accepted", ...(await test_a_good_quote_is_accepted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a non-positive unit is refused at its path")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a non-positive unit is refused at its path", ...(await test_a_non_positive_unit_is_refused_at_its_path()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a non-positive unit is refused at its path", ...(await test_a_non_positive_unit_is_refused_at_its_path()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a negative total is refused by its inline refinement")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a negative total is refused by its inline refinement", ...(await test_a_negative_total_is_refused_by_its_inline_refinement()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a negative total is refused by its inline refinement", ...(await test_a_negative_total_is_refused_by_its_inline_refinement()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a leading zero is a structural mismatch")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a leading zero is a structural mismatch", ...(await test_a_leading_zero_is_a_structural_mismatch()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a leading zero is a structural mismatch", ...(await test_a_leading_zero_is_a_structural_mismatch()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

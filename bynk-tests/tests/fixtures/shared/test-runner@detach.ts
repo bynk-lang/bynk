@@ -4,7 +4,7 @@
   const PREFIX = "system \u00b7 ";
   const active = modules.filter((m) => selected(m.name.startsWith(PREFIX) ? m.name.slice(PREFIX.length) : m.name));
   if (process.env.BYNK_TEST_FORMAT === "ndjson") {
-    const emit = (o: unknown) => globalThis.console.log(globalThis.JSON.stringify(o));
+    const emit = (o: unknown) => __bynkOut(globalThis.JSON.stringify(o));
     emit({ type: "run-begin", suites: active.length });
     for (const m of active) {
       const integration = m.name.startsWith(PREFIX);
@@ -15,29 +15,31 @@
         const detached = (globalThis as unknown as { __bynkDetachedReports?: { kind: string; site: string; type: string | null; variant: string | null }[] }).__bynkDetachedReports?.splice(0) ?? [];
         if (r.pass) {
           passed++;
-          emit({ type: "case", suite, name: r.name, outcome: "pass", detached_failures: (detached.length > 0 ? detached.length : undefined), detached: (detached.length > 0 ? detached : undefined), durationMs: r.durationMs });
+          emit({ type: "case", suite, name: r.name, outcome: "pass", detached_failures: (detached.length > 0 ? detached.length : undefined), detached: (detached.length > 0 ? detached : undefined), logs: r.logs, durationMs: r.durationMs });
         } else {
           failed++;
-          emit({ type: "case", suite, name: r.name, outcome: "fail", message: r.error && r.error.message, location: r.error && r.error.location, violation: r.error && r.error.violation, refusals: r.error && r.error.refusals, actual: r.error && r.error.actual, detached_failures: (detached.length > 0 ? detached.length : undefined), detached: (detached.length > 0 ? detached : undefined), durationMs: r.durationMs });
+          emit({ type: "case", suite, name: r.name, outcome: "fail", message: r.error && r.error.message, location: r.error && r.error.location, violation: r.error && r.error.violation, refusals: r.error && r.error.refusals, actual: r.error && r.error.actual, detached_failures: (detached.length > 0 ? detached.length : undefined), detached: (detached.length > 0 ? detached : undefined), logs: r.logs, durationMs: r.durationMs });
         }
       }
       await runSelected(m.run, report);
-      emit({ type: "suite-end", name: suite });
+      emit({ type: "suite-end", name: suite, unattributed_logs: __bynkLogsTake() });
     }
     emit({ type: "run-end", passed, failed, unmatched: unmatched() });
   } else {
-    globalThis.console.log("Running tests...\n");
+    __bynkOut("Running tests...\n");
     for (const m of active) {
-      globalThis.console.log(`${m.name}:`);
+      __bynkOut(`${m.name}:`);
       function report(r: Result) {
         const detached = (globalThis as unknown as { __bynkDetachedReports?: { kind: string; site: string; type: string | null; variant: string | null }[] }).__bynkDetachedReports?.splice(0) ?? [];
-        if (r.pass) { passed++; globalThis.console.log(`  \u2713 ${r.name}`); } else { failed++; globalThis.console.log(`  \u2717 ${r.name}`); if (r.error) globalThis.console.log(`    ${r.error.message}`); }
-        for (const d of detached) console.log(`    ! a detached effect ${d.kind === "err" ? `returned Err (${d.type}${d.variant === null ? "" : `.${d.variant}`})` : "faulted"} at ${d.site}`);
+        if (r.pass) { passed++; __bynkOut(`  \u2713 ${r.name}`); } else { failed++; __bynkOut(`  \u2717 ${r.name}`); if (r.error) __bynkOut(`    ${r.error.message}`); }
+        for (const d of detached) __bynkOut(`    ! a detached effect ${d.kind === "err" ? `returned Err (${d.type}${d.variant === null ? "" : `.${d.variant}`})` : "faulted"} at ${d.site}`);
+        __bynkLogsPrint(r);
       }
       await runSelected(m.run, report);
-      globalThis.console.log("");
+      __bynkLogsPrintUnattributed(__bynkLogsTake());
+      __bynkOut("");
     }
-    globalThis.console.log(`${passed} passed, ${failed} failed.`);
+    __bynkOut(`${passed} passed, ${failed} failed.`);
     reportUnmatched();
   }
   if (failed > 0 || unmatched() !== undefined) process.exit(1);

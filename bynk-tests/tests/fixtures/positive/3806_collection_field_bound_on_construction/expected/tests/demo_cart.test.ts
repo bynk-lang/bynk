@@ -116,6 +116,8 @@ async function test_a_map_of_the_wrong_entry_count_faults_the_construction() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a list inside its bound is built", "a list past its bound faults the construction", "a map of the wrong entry count faults the construction"];
@@ -124,20 +126,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a list inside its bound is built")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a list inside its bound is built", ...(await test_a_list_inside_its_bound_is_built()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a list inside its bound is built", ...(await test_a_list_inside_its_bound_is_built()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a list past its bound faults the construction")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a list past its bound faults the construction", ...(await test_a_list_past_its_bound_faults_the_construction()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a list past its bound faults the construction", ...(await test_a_list_past_its_bound_faults_the_construction()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a map of the wrong entry count faults the construction")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a map of the wrong entry count faults the construction", ...(await test_a_map_of_the_wrong_entry_count_faults_the_construction()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a map of the wrong entry count faults the construction", ...(await test_a_map_of_the_wrong_entry_count_faults_the_construction()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

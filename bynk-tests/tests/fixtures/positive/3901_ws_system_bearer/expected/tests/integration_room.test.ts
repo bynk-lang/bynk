@@ -202,6 +202,8 @@ async function test_a_client_going_away_is_not_the_server_closing_the_connection
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a valid principal is admitted and welcomed", "a missing credential is refused with 401", "a forged token is refused with 401", "an expired token is refused with 401", "a token for another issuer is refused with 401", "a token for another audience is refused with 401", "a client going away is not the server closing the connection"];
@@ -210,44 +212,51 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a valid principal is admitted and welcomed")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a valid principal is admitted and welcomed", ...(await test_a_valid_principal_is_admitted_and_welcomed()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a valid principal is admitted and welcomed", ...(await test_a_valid_principal_is_admitted_and_welcomed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a missing credential is refused with 401")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a missing credential is refused with 401", ...(await test_a_missing_credential_is_refused_with_401()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a missing credential is refused with 401", ...(await test_a_missing_credential_is_refused_with_401()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a forged token is refused with 401")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a forged token is refused with 401", ...(await test_a_forged_token_is_refused_with_401()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a forged token is refused with 401", ...(await test_a_forged_token_is_refused_with_401()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an expired token is refused with 401")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an expired token is refused with 401", ...(await test_an_expired_token_is_refused_with_401()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an expired token is refused with 401", ...(await test_an_expired_token_is_refused_with_401()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a token for another issuer is refused with 401")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a token for another issuer is refused with 401", ...(await test_a_token_for_another_issuer_is_refused_with_401()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a token for another issuer is refused with 401", ...(await test_a_token_for_another_issuer_is_refused_with_401()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a token for another audience is refused with 401")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a token for another audience is refused with 401", ...(await test_a_token_for_another_audience_is_refused_with_401()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a token for another audience is refused with 401", ...(await test_a_token_for_another_audience_is_refused_with_401()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a client going away is not the server closing the connection")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a client going away is not the server closing the connection", ...(await test_a_client_going_away_is_not_the_server_closing_the_connection()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a client going away is not the server closing the connection", ...(await test_a_client_going_away_is_not_the_server_closing_the_connection()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

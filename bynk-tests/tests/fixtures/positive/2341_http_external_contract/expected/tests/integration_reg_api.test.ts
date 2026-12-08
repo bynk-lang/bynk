@@ -289,6 +289,8 @@ async function test_under_a_sum_of_actors__headers_keep_their_declared_place() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the router passes the request's headers", "a RawError answers its own status", "headers and body travel together", "a contract body's error field reads as the variant's message", "a body that is not Bynk's shape reads with an empty message", "under a sum of actors, headers keep their declared place"];
@@ -297,38 +299,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the router passes the request's headers")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the router passes the request's headers", ...(await test_the_router_passes_the_request_s_headers()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the router passes the request's headers", ...(await test_the_router_passes_the_request_s_headers()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a RawError answers its own status")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a RawError answers its own status", ...(await test_a_RawError_answers_its_own_status()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a RawError answers its own status", ...(await test_a_RawError_answers_its_own_status()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("headers and body travel together")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "headers and body travel together", ...(await test_headers_and_body_travel_together()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "headers and body travel together", ...(await test_headers_and_body_travel_together()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a contract body's error field reads as the variant's message")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a contract body's error field reads as the variant's message", ...(await test_a_contract_body_s_error_field_reads_as_the_variant_s_message()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a contract body's error field reads as the variant's message", ...(await test_a_contract_body_s_error_field_reads_as_the_variant_s_message()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a body that is not Bynk's shape reads with an empty message")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a body that is not Bynk's shape reads with an empty message", ...(await test_a_body_that_is_not_Bynk_s_shape_reads_with_an_empty_message()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a body that is not Bynk's shape reads with an empty message", ...(await test_a_body_that_is_not_Bynk_s_shape_reads_with_an_empty_message()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("under a sum of actors, headers keep their declared place")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "under a sum of actors, headers keep their declared place", ...(await test_under_a_sum_of_actors__headers_keep_their_declared_place()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "under a sum of actors, headers keep their declared place", ...(await test_under_a_sum_of_actors__headers_keep_their_declared_place()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

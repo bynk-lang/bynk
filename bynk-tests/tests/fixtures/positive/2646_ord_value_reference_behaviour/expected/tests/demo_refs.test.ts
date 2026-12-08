@@ -63,6 +63,8 @@ async function test_a_bounded_generic_passed_as_an_argument() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a bounded generic passed to map", "the instantiation is made at each reference", "a bounded generic passed as an argument"];
@@ -71,20 +73,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a bounded generic passed to map")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a bounded generic passed to map", ...(await test_a_bounded_generic_passed_to_map()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a bounded generic passed to map", ...(await test_a_bounded_generic_passed_to_map()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the instantiation is made at each reference")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the instantiation is made at each reference", ...(await test_the_instantiation_is_made_at_each_reference()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the instantiation is made at each reference", ...(await test_the_instantiation_is_made_at_each_reference()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a bounded generic passed as an argument")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a bounded generic passed as an argument", ...(await test_a_bounded_generic_passed_as_an_argument()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a bounded generic passed as an argument", ...(await test_a_bounded_generic_passed_as_an_argument()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

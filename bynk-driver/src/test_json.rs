@@ -153,6 +153,31 @@ pub struct Suite {
     /// none keeps its layout. Attached from the compile's table, like a case's tier.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub guard_only: Vec<GuardOnlyEntry>,
+    /// #5219: lines written while no case of the suite was open, which no case can claim (a
+    /// Worker's detached work that outlived its case). Appended last; absent when there are none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unattributed_logs: Vec<LogLine>,
+}
+
+/// #5219: one console line a case wrote: the `console` method it used (`debug`, `info`, `log`,
+/// `warn`, `error`) and its text, an object rendered as one line of JSON.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LogLine {
+    pub level: String,
+    pub text: String,
+}
+
+/// #5219: the `logs` array of a runner event, or `None` when it is absent or empty.
+pub(crate) fn log_lines(value: &serde_json::Value) -> Option<Vec<LogLine>> {
+    let lines: Vec<LogLine> = value
+        .as_array()?
+        .iter()
+        .map(|l| LogLine {
+            level: str_field(l, "level"),
+            text: str_field(l, "text"),
+        })
+        .collect();
+    (!lines.is_empty()).then_some(lines)
 }
 
 /// #5214: the compile's guard-only functions, as a document lists them.
@@ -242,6 +267,11 @@ pub struct Case {
     /// document without one keeps its layout.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub actual: Option<String>,
+    /// #5219: what the case wrote to the console (the Worker's `Logger.*` and `console.*`), in
+    /// the order it wrote it. Appended after `actual`; absent when the case wrote nothing, so a
+    /// document without logs keeps its layout. The human report shows them under a failure.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logs: Option<Vec<LogLine>>,
     /// How long the case ran, in milliseconds, as its module measured it (#2267
     /// stage 2). Never part of the JSON document, which stays deterministic; the
     /// `ndjson` stream's `case` event carries it, last.
@@ -528,6 +558,7 @@ impl TestRun {
                 origin: None,
                 warnings: None,
                 actual: None,
+                logs: None,
                 duration_ms: None,
             };
             match suites.iter_mut().find(|s| &s.name == suite) {
@@ -537,6 +568,7 @@ impl TestRun {
                     kind: "integration".to_string(),
                     cases: vec![case],
                     guard_only: Vec::new(),
+                    unattributed_logs: Vec::new(),
                 }),
             }
         }
@@ -673,7 +705,16 @@ pub fn parse_ndjson(stdout: &str) -> ParsedRun {
                     kind: str_field(&value, "kind"),
                     cases: Vec::new(),
                     guard_only: Vec::new(),
+                    unattributed_logs: Vec::new(),
                 });
+            }
+            Some("suite-end") => {
+                if let Some(suite) = run.suites.last_mut() {
+                    suite.unattributed_logs = value
+                        .get("unattributed_logs")
+                        .and_then(log_lines)
+                        .unwrap_or_default();
+                }
             }
             Some("warning") => pending.extend(Warning::from_event(&value)),
             Some("case") => {
@@ -754,6 +795,7 @@ pub(crate) fn case_from_event(value: &serde_json::Value) -> Case {
         origin: None,
         warnings: None,
         actual: str_opt(value, "actual"),
+        logs: value.get("logs").and_then(log_lines),
         duration_ms: value.get("durationMs").and_then(serde_json::Value::as_f64),
     }
 }
@@ -929,6 +971,57 @@ mod tests {
             guard_only: Vec::new(),
             envs: Vec::new(),
         }
+    }
+
+    /// #5219: a case's `logs` and a suite's `unattributed_logs` are read from the runner's events and
+    /// written to the document, `logs` after `actual` and the suite's last; an empty one is omitted.
+    #[test]
+    fn a_cases_logs_and_a_suites_unattributed_logs_are_carried() {
+        let ndjson = concat!(
+            r#"{"type":"suite-begin","name":"s","kind":"integration","tests":2}"#,
+            "\n",
+            r#"{"type":"case","suite":"s","name":"c","outcome":"pass","logs":[{"level":"log","text":"one"},{"level":"error","text":"two"}]}"#,
+            "\n",
+            r#"{"type":"case","suite":"s","name":"quiet","outcome":"pass","logs":[]}"#,
+            "\n",
+            r#"{"type":"suite-end","name":"s","unattributed_logs":[{"level":"warn","text":"late"}]}"#,
+            "\n",
+            r#"{"type":"run-end","passed":2,"failed":0}"#,
+            "\n",
+        );
+        let parsed = parse_ndjson(ndjson);
+        let suite = &parsed.suites[0];
+        assert_eq!(
+            suite.cases[0].logs,
+            Some(vec![
+                LogLine {
+                    level: "log".into(),
+                    text: "one".into()
+                },
+                LogLine {
+                    level: "error".into(),
+                    text: "two".into()
+                },
+            ])
+        );
+        assert_eq!(suite.cases[1].logs, None, "an empty `logs` is no logs");
+        assert_eq!(
+            suite.unattributed_logs,
+            vec![LogLine {
+                level: "warn".into(),
+                text: "late".into()
+            }]
+        );
+        let json = serde_json::to_string(suite).unwrap();
+        assert!(
+            json.contains(r#""logs":[{"level":"log","text":"one"}"#),
+            "{json}"
+        );
+        assert!(
+            json.ends_with(r#""unattributed_logs":[{"level":"warn","text":"late"}]}"#),
+            "{json}"
+        );
+        assert_eq!(json.matches("\"logs\"").count(), 1, "{json}");
     }
 
     /// A case's measured duration is read from the runner's event, and is not part of

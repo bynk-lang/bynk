@@ -36,6 +36,8 @@ async function test_a_handler_inheriting_the_service_s_given_calls_a_given_fn__a
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a handler inheriting the service's given calls a given fn, and a provider op calls one too"];
@@ -44,8 +46,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a handler inheriting the service's given calls a given fn, and a provider op calls one too")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a handler inheriting the service's given calls a given fn, and a provider op calls one too", ...(await test_a_handler_inheriting_the_service_s_given_calls_a_given_fn__and_a_provider_op_calls_one_too()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a handler inheriting the service's given calls a given fn, and a provider op calls one too", ...(await test_a_handler_inheriting_the_service_s_given_calls_a_given_fn__and_a_provider_op_calls_one_too()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

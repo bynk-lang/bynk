@@ -27,6 +27,8 @@ async function test_a_public_constant_over_a_private_one__beside_a_local_of_the_
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a public constant over a private one, beside a local of the same name"];
@@ -35,8 +37,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a public constant over a private one, beside a local of the same name")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a public constant over a private one, beside a local of the same name", ...(await test_a_public_constant_over_a_private_one__beside_a_local_of_the_same_name()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a public constant over a private one, beside a local of the same name", ...(await test_a_public_constant_over_a_private_one__beside_a_local_of_the_same_name()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

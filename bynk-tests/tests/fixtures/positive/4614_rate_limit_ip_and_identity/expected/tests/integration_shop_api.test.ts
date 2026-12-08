@@ -549,6 +549,8 @@ async function test_the_address_window_recovers_on_its_own() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a good key under both limits is admitted", "a bad key under the address limit is refused 401, and spends no caller budget", "a bad key over the address limit is refused 429, not 401: the limit is asked before the key is verified", "a good key over the caller limit is refused 429 while the address limit holds", "a good key over the address limit is refused 429 too, whoever holds it", "two key holders count separately by caller", "the order of the annotations does not change the order they run in", "each limiter keeps its own window", "the address window recovers on its own"];
@@ -557,56 +559,65 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a good key under both limits is admitted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a good key under both limits is admitted", ...(await test_a_good_key_under_both_limits_is_admitted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a good key under both limits is admitted", ...(await test_a_good_key_under_both_limits_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a bad key under the address limit is refused 401, and spends no caller budget")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a bad key under the address limit is refused 401, and spends no caller budget", ...(await test_a_bad_key_under_the_address_limit_is_refused_401__and_spends_no_caller_budget()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a bad key under the address limit is refused 401, and spends no caller budget", ...(await test_a_bad_key_under_the_address_limit_is_refused_401__and_spends_no_caller_budget()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a bad key over the address limit is refused 429, not 401: the limit is asked before the key is verified")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a bad key over the address limit is refused 429, not 401: the limit is asked before the key is verified", ...(await test_a_bad_key_over_the_address_limit_is_refused_429__not_401__the_limit_is_asked_before_the_key_is_verified()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a bad key over the address limit is refused 429, not 401: the limit is asked before the key is verified", ...(await test_a_bad_key_over_the_address_limit_is_refused_429__not_401__the_limit_is_asked_before_the_key_is_verified()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a good key over the caller limit is refused 429 while the address limit holds")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a good key over the caller limit is refused 429 while the address limit holds", ...(await test_a_good_key_over_the_caller_limit_is_refused_429_while_the_address_limit_holds()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a good key over the caller limit is refused 429 while the address limit holds", ...(await test_a_good_key_over_the_caller_limit_is_refused_429_while_the_address_limit_holds()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a good key over the address limit is refused 429 too, whoever holds it")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a good key over the address limit is refused 429 too, whoever holds it", ...(await test_a_good_key_over_the_address_limit_is_refused_429_too__whoever_holds_it()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a good key over the address limit is refused 429 too, whoever holds it", ...(await test_a_good_key_over_the_address_limit_is_refused_429_too__whoever_holds_it()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("two key holders count separately by caller")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "two key holders count separately by caller", ...(await test_two_key_holders_count_separately_by_caller()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "two key holders count separately by caller", ...(await test_two_key_holders_count_separately_by_caller()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the order of the annotations does not change the order they run in")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the order of the annotations does not change the order they run in", ...(await test_the_order_of_the_annotations_does_not_change_the_order_they_run_in()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the order of the annotations does not change the order they run in", ...(await test_the_order_of_the_annotations_does_not_change_the_order_they_run_in()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("each limiter keeps its own window")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "each limiter keeps its own window", ...(await test_each_limiter_keeps_its_own_window()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "each limiter keeps its own window", ...(await test_each_limiter_keeps_its_own_window()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the address window recovers on its own")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the address window recovers on its own", ...(await test_the_address_window_recovers_on_its_own()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the address window recovers on its own", ...(await test_the_address_window_recovers_on_its_own()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

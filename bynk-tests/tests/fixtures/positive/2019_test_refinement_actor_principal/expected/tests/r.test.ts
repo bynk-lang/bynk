@@ -79,6 +79,8 @@ async function test_an_admin_is_answered_at_the_integration_tier() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an admin is answered", "an operator is answered", "a binder-less refinement route is answered", "an admin is answered at the integration tier"];
@@ -87,26 +89,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an admin is answered")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an admin is answered", ...(await test_an_admin_is_answered()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an admin is answered", ...(await test_an_admin_is_answered()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an operator is answered")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an operator is answered", ...(await test_an_operator_is_answered()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an operator is answered", ...(await test_an_operator_is_answered()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a binder-less refinement route is answered")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a binder-less refinement route is answered", ...(await test_a_binder_less_refinement_route_is_answered()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a binder-less refinement route is answered", ...(await test_a_binder_less_refinement_route_is_answered()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an admin is answered at the integration tier")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an admin is answered at the integration tier", ...(await test_an_admin_is_answered_at_the_integration_tier()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an admin is answered at the integration tier", ...(await test_an_admin_is_answered_at_the_integration_tier()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

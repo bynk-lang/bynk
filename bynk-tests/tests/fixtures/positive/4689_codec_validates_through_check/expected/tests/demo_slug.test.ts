@@ -45,6 +45,8 @@ async function test_a_refined_value_decoded_alone_is_checked_the_same_way() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a refined field decodes through its declared predicate", "a refined value decoded alone is checked the same way"];
@@ -53,14 +55,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a refined field decodes through its declared predicate")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refined field decodes through its declared predicate", ...(await test_a_refined_field_decodes_through_its_declared_predicate()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a refined field decodes through its declared predicate", ...(await test_a_refined_field_decodes_through_its_declared_predicate()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refined value decoded alone is checked the same way")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refined value decoded alone is checked the same way", ...(await test_a_refined_value_decoded_alone_is_checked_the_same_way()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a refined value decoded alone is checked the same way", ...(await test_a_refined_value_decoded_alone_is_checked_the_same_way()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -437,6 +437,8 @@ async function test_revoked_sessions_never_consume_the_limiter() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a signed-in user over the limit is refused with 429", "two users count separately", "a cross-site request is refused and never consumes the limiter", "a forged cookie is refused and never consumes the limiter", "an expired cookie is refused and never consumes the limiter", "the window recovers", "two routes naming one limiter count together per caller", "a revoked session is refused with 401 even when the limit is exhausted", "revoked sessions never consume the limiter"];
@@ -445,56 +447,65 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a signed-in user over the limit is refused with 429")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a signed-in user over the limit is refused with 429", ...(await test_a_signed_in_user_over_the_limit_is_refused_with_429()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a signed-in user over the limit is refused with 429", ...(await test_a_signed_in_user_over_the_limit_is_refused_with_429()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("two users count separately")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "two users count separately", ...(await test_two_users_count_separately()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "two users count separately", ...(await test_two_users_count_separately()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a cross-site request is refused and never consumes the limiter")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a cross-site request is refused and never consumes the limiter", ...(await test_a_cross_site_request_is_refused_and_never_consumes_the_limiter()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a cross-site request is refused and never consumes the limiter", ...(await test_a_cross_site_request_is_refused_and_never_consumes_the_limiter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a forged cookie is refused and never consumes the limiter")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a forged cookie is refused and never consumes the limiter", ...(await test_a_forged_cookie_is_refused_and_never_consumes_the_limiter()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a forged cookie is refused and never consumes the limiter", ...(await test_a_forged_cookie_is_refused_and_never_consumes_the_limiter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an expired cookie is refused and never consumes the limiter")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an expired cookie is refused and never consumes the limiter", ...(await test_an_expired_cookie_is_refused_and_never_consumes_the_limiter()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an expired cookie is refused and never consumes the limiter", ...(await test_an_expired_cookie_is_refused_and_never_consumes_the_limiter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the window recovers")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the window recovers", ...(await test_the_window_recovers()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the window recovers", ...(await test_the_window_recovers()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("two routes naming one limiter count together per caller")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "two routes naming one limiter count together per caller", ...(await test_two_routes_naming_one_limiter_count_together_per_caller()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "two routes naming one limiter count together per caller", ...(await test_two_routes_naming_one_limiter_count_together_per_caller()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a revoked session is refused with 401 even when the limit is exhausted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a revoked session is refused with 401 even when the limit is exhausted", ...(await test_a_revoked_session_is_refused_with_401_even_when_the_limit_is_exhausted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a revoked session is refused with 401 even when the limit is exhausted", ...(await test_a_revoked_session_is_refused_with_401_even_when_the_limit_is_exhausted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("revoked sessions never consume the limiter")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "revoked sessions never consume the limiter", ...(await test_revoked_sessions_never_consume_the_limiter()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "revoked sessions never consume the limiter", ...(await test_revoked_sessions_never_consume_the_limiter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

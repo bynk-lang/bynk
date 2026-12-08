@@ -111,6 +111,8 @@ async function test_Json_decode_and_is_enforce_the_same_rule() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a literal is admitted at compile time", "Cloudflare's examples are accepted by .of", "an out-of-range, malformed or unsupported schedule is refused by .of", "irregular whitespace is refused", "Json.decode and is enforce the same rule"];
@@ -119,32 +121,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a literal is admitted at compile time")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a literal is admitted at compile time", ...(await test_a_literal_is_admitted_at_compile_time()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a literal is admitted at compile time", ...(await test_a_literal_is_admitted_at_compile_time()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Cloudflare's examples are accepted by .of")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Cloudflare's examples are accepted by .of", ...(await test_Cloudflare_s_examples_are_accepted_by__of()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "Cloudflare's examples are accepted by .of", ...(await test_Cloudflare_s_examples_are_accepted_by__of()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an out-of-range, malformed or unsupported schedule is refused by .of")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an out-of-range, malformed or unsupported schedule is refused by .of", ...(await test_an_out_of_range__malformed_or_unsupported_schedule_is_refused_by__of()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an out-of-range, malformed or unsupported schedule is refused by .of", ...(await test_an_out_of_range__malformed_or_unsupported_schedule_is_refused_by__of()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("irregular whitespace is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "irregular whitespace is refused", ...(await test_irregular_whitespace_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "irregular whitespace is refused", ...(await test_irregular_whitespace_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Json.decode and is enforce the same rule")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Json.decode and is enforce the same rule", ...(await test_Json_decode_and_is_enforce_the_same_rule()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "Json.decode and is enforce the same rule", ...(await test_Json_decode_and_is_enforce_the_same_rule()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

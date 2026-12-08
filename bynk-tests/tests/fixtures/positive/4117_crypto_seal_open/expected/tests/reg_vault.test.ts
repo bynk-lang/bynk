@@ -117,6 +117,8 @@ async function test_a_key_that_is_not_32_bytes_is_refused() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a sealed value opens with the same key and context", "a wrong context, a wrong key and a tampered value all fail to open", "the same value never seals the same way twice", "a key that is not 32 bytes is refused"];
@@ -125,26 +127,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a sealed value opens with the same key and context")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a sealed value opens with the same key and context", ...(await test_a_sealed_value_opens_with_the_same_key_and_context()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a sealed value opens with the same key and context", ...(await test_a_sealed_value_opens_with_the_same_key_and_context()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a wrong context, a wrong key and a tampered value all fail to open")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a wrong context, a wrong key and a tampered value all fail to open", ...(await test_a_wrong_context__a_wrong_key_and_a_tampered_value_all_fail_to_open()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a wrong context, a wrong key and a tampered value all fail to open", ...(await test_a_wrong_context__a_wrong_key_and_a_tampered_value_all_fail_to_open()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the same value never seals the same way twice")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the same value never seals the same way twice", ...(await test_the_same_value_never_seals_the_same_way_twice()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the same value never seals the same way twice", ...(await test_the_same_value_never_seals_the_same_way_twice()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a key that is not 32 bytes is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a key that is not 32 bytes is refused", ...(await test_a_key_that_is_not_32_bytes_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a key that is not 32 bytes is refused", ...(await test_a_key_that_is_not_32_bytes_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

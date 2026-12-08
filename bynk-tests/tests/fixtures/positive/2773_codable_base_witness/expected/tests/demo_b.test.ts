@@ -27,6 +27,8 @@ async function test_a_base_type_witness_from_a_src_module() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a base-type witness from a src module"];
@@ -35,8 +37,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a base-type witness from a src module")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a base-type witness from a src module", ...(await test_a_base_type_witness_from_a_src_module()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a base-type witness from a src module", ...(await test_a_base_type_witness_from_a_src_module()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

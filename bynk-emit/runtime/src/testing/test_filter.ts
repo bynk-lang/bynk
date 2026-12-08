@@ -1,8 +1,11 @@
+import { __bynkErr } from "./case_logs.ts";
+
 export type Result = {
   name: string;
   pass: boolean;
   error?: { message: string; location: string; actual?: string; violation?: { kind: string; agent: string; name: string; location: string }; refusals?: { index: number; call: string; kind: string; agent: string; name: string; location: string }[] };
   durationMs?: number;
+  logs?: { level: string; text: string }[];
   retries?: number;
   kind?: string;
   seed?: string;
@@ -69,9 +72,9 @@ export function reportUnmatched(): void {
   if (left === undefined) return;
   const program = filter?.program ?? "bynk";
   for (const s of left.suites ?? []) {
-    globalThis.console.error(`${program} test: error: no suite named --suite ${globalThis.JSON.stringify(s)}`);
+    __bynkErr(`${program} test: error: no suite named --suite ${globalThis.JSON.stringify(s)}`);
   }
   for (const c of left.cases ?? []) {
-    globalThis.console.error(`${program} test: error: no case matched --case ${globalThis.JSON.stringify(c)}`);
+    __bynkErr(`${program} test: error: no case matched --case ${globalThis.JSON.stringify(c)}`);
   }
 }

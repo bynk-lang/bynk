@@ -29,6 +29,8 @@ async function test_a_record_literal_s_refined_field_is_mapped_out() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a record literal's refined field is mapped out"];
@@ -37,8 +39,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a record literal's refined field is mapped out")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record literal's refined field is mapped out", ...(await test_a_record_literal_s_refined_field_is_mapped_out()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a record literal's refined field is mapped out", ...(await test_a_record_literal_s_refined_field_is_mapped_out()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

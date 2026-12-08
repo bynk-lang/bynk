@@ -64,6 +64,8 @@ async function test_a_record_holding_an_effect_directly_is_not_a_nested_effect()
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a wrapper of a plain value runs", "a generic wrapper builder instantiated with a plain value runs", "a record holding an effect directly is not a nested effect"];
@@ -72,20 +74,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a wrapper of a plain value runs")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a wrapper of a plain value runs", ...(await test_a_wrapper_of_a_plain_value_runs()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a wrapper of a plain value runs", ...(await test_a_wrapper_of_a_plain_value_runs()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a generic wrapper builder instantiated with a plain value runs")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a generic wrapper builder instantiated with a plain value runs", ...(await test_a_generic_wrapper_builder_instantiated_with_a_plain_value_runs()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a generic wrapper builder instantiated with a plain value runs", ...(await test_a_generic_wrapper_builder_instantiated_with_a_plain_value_runs()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a record holding an effect directly is not a nested effect")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record holding an effect directly is not a nested effect", ...(await test_a_record_holding_an_effect_directly_is_not_a_nested_effect()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a record holding an effect directly is not a nested effect", ...(await test_a_record_holding_an_effect_directly_is_not_a_nested_effect()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

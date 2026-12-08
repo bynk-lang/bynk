@@ -309,6 +309,8 @@ async function test_an_integration_case_stubs_a_consumed_service_too() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an order is placed when payment succeeds", "a declined payment is reported", "a sequence of payments", "the first matching pattern answers", "an unreserved sku never reaches payment", "a fault in payment fails the case", "a wrong call count fails the case", "an integration case stubs a consumed service too"];
@@ -317,50 +319,58 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an order is placed when payment succeeds")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an order is placed when payment succeeds", ...(await test_an_order_is_placed_when_payment_succeeds()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an order is placed when payment succeeds", ...(await test_an_order_is_placed_when_payment_succeeds()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a declined payment is reported")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a declined payment is reported", ...(await test_a_declined_payment_is_reported()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a declined payment is reported", ...(await test_a_declined_payment_is_reported()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a sequence of payments")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a sequence of payments", ...(await test_a_sequence_of_payments()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a sequence of payments", ...(await test_a_sequence_of_payments()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the first matching pattern answers")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the first matching pattern answers", ...(await test_the_first_matching_pattern_answers()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the first matching pattern answers", ...(await test_the_first_matching_pattern_answers()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unreserved sku never reaches payment")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unreserved sku never reaches payment", ...(await test_an_unreserved_sku_never_reaches_payment()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an unreserved sku never reaches payment", ...(await test_an_unreserved_sku_never_reaches_payment()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a fault in payment fails the case")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a fault in payment fails the case", ...(await test_a_fault_in_payment_fails_the_case()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a fault in payment fails the case", ...(await test_a_fault_in_payment_fails_the_case()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a wrong call count fails the case")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a wrong call count fails the case", ...(await test_a_wrong_call_count_fails_the_case()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a wrong call count fails the case", ...(await test_a_wrong_call_count_fails_the_case()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an integration case stubs a consumed service too")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an integration case stubs a consumed service too", ...(await test_an_integration_case_stubs_a_consumed_service_too()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an integration case stubs a consumed service too", ...(await test_an_integration_case_stubs_a_consumed_service_too()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

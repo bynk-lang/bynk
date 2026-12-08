@@ -41,6 +41,8 @@ async function test_the_default_price_is_the_declared_decimal() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["arithmetic on the default price", "the default price is the declared decimal"];
@@ -49,14 +51,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("arithmetic on the default price")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "arithmetic on the default price", ...(await test_arithmetic_on_the_default_price()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "arithmetic on the default price", ...(await test_arithmetic_on_the_default_price()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the default price is the declared decimal")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the default price is the declared decimal", ...(await test_the_default_price_is_the_declared_decimal()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the default price is the declared decimal", ...(await test_the_default_price_is_the_declared_decimal()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

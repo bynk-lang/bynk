@@ -74,6 +74,8 @@ async function test_a_bound_instant_in_the_envelope_literal() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an inline instant in the envelope literal", "a bound instant in the envelope literal"];
@@ -82,14 +84,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an inline instant in the envelope literal")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an inline instant in the envelope literal", ...(await test_an_inline_instant_in_the_envelope_literal()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an inline instant in the envelope literal", ...(await test_an_inline_instant_in_the_envelope_literal()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a bound instant in the envelope literal")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a bound instant in the envelope literal", ...(await test_a_bound_instant_in_the_envelope_literal()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a bound instant in the envelope literal", ...(await test_a_bound_instant_in_the_envelope_literal()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

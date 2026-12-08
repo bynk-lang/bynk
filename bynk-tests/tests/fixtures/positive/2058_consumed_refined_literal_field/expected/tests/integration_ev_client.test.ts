@@ -88,6 +88,8 @@ async function test_a_record_built_in_the_call() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a record bound before the call", "a record of a consumed context with no service", "a record built in the call"];
@@ -96,20 +98,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a record bound before the call")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record bound before the call", ...(await test_a_record_bound_before_the_call()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a record bound before the call", ...(await test_a_record_bound_before_the_call()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a record of a consumed context with no service")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record of a consumed context with no service", ...(await test_a_record_of_a_consumed_context_with_no_service()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a record of a consumed context with no service", ...(await test_a_record_of_a_consumed_context_with_no_service()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a record built in the call")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record built in the call", ...(await test_a_record_built_in_the_call()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a record built in the call", ...(await test_a_record_built_in_the_call()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

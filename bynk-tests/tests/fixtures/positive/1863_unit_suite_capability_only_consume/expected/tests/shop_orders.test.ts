@@ -581,6 +581,8 @@ async function test_a_stub_reaches_every_provider_built_over_it() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a service is given the consumed context's provider", "a local provider is built with the consumed capability", "an agent is given the consumed context's provider", "a stub replaces the consumed context's provider", "a stub reaches a provider built over the stubbed capability", "a prefixed platform capability is its test double", "a stub reaches every provider built over it"];
@@ -589,44 +591,51 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a service is given the consumed context's provider")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a service is given the consumed context's provider", ...(await test_a_service_is_given_the_consumed_context_s_provider()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a service is given the consumed context's provider", ...(await test_a_service_is_given_the_consumed_context_s_provider()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a local provider is built with the consumed capability")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a local provider is built with the consumed capability", ...(await test_a_local_provider_is_built_with_the_consumed_capability()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a local provider is built with the consumed capability", ...(await test_a_local_provider_is_built_with_the_consumed_capability()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an agent is given the consumed context's provider")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an agent is given the consumed context's provider", ...(await test_an_agent_is_given_the_consumed_context_s_provider()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an agent is given the consumed context's provider", ...(await test_an_agent_is_given_the_consumed_context_s_provider()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stub replaces the consumed context's provider")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stub replaces the consumed context's provider", ...(await test_a_stub_replaces_the_consumed_context_s_provider()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a stub replaces the consumed context's provider", ...(await test_a_stub_replaces_the_consumed_context_s_provider()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stub reaches a provider built over the stubbed capability")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stub reaches a provider built over the stubbed capability", ...(await test_a_stub_reaches_a_provider_built_over_the_stubbed_capability()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a stub reaches a provider built over the stubbed capability", ...(await test_a_stub_reaches_a_provider_built_over_the_stubbed_capability()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a prefixed platform capability is its test double")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a prefixed platform capability is its test double", ...(await test_a_prefixed_platform_capability_is_its_test_double()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a prefixed platform capability is its test double", ...(await test_a_prefixed_platform_capability_is_its_test_double()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stub reaches every provider built over it")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stub reaches every provider built over it", ...(await test_a_stub_reaches_every_provider_built_over_it()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a stub reaches every provider built over it", ...(await test_a_stub_reaches_every_provider_built_over_it()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

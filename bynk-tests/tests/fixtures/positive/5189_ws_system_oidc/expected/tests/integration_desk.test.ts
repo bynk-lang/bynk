@@ -279,6 +279,8 @@ async function test_a_token_with_no_usable_subject_is_refused_with_401() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a staff member is admitted and welcomed by name at system", "two staff members are each welcomed by their own name at system", "a client going away is not the server closing the connection at system", "a missing token is refused with 401", "a token signed by another key is refused with 401", "an expired token is refused with 401", "a token for another issuer is refused with 401", "a token for another audience is refused with 401", "a token under a refused algorithm is refused with 401", "a token with no usable subject is refused with 401"];
@@ -287,62 +289,72 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a staff member is admitted and welcomed by name at system")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a staff member is admitted and welcomed by name at system", ...(await test_a_staff_member_is_admitted_and_welcomed_by_name_at_system()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a staff member is admitted and welcomed by name at system", ...(await test_a_staff_member_is_admitted_and_welcomed_by_name_at_system()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("two staff members are each welcomed by their own name at system")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "two staff members are each welcomed by their own name at system", ...(await test_two_staff_members_are_each_welcomed_by_their_own_name_at_system()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "two staff members are each welcomed by their own name at system", ...(await test_two_staff_members_are_each_welcomed_by_their_own_name_at_system()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a client going away is not the server closing the connection at system")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a client going away is not the server closing the connection at system", ...(await test_a_client_going_away_is_not_the_server_closing_the_connection_at_system()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a client going away is not the server closing the connection at system", ...(await test_a_client_going_away_is_not_the_server_closing_the_connection_at_system()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a missing token is refused with 401")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a missing token is refused with 401", ...(await test_a_missing_token_is_refused_with_401()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a missing token is refused with 401", ...(await test_a_missing_token_is_refused_with_401()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a token signed by another key is refused with 401")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a token signed by another key is refused with 401", ...(await test_a_token_signed_by_another_key_is_refused_with_401()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a token signed by another key is refused with 401", ...(await test_a_token_signed_by_another_key_is_refused_with_401()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an expired token is refused with 401")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an expired token is refused with 401", ...(await test_an_expired_token_is_refused_with_401()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an expired token is refused with 401", ...(await test_an_expired_token_is_refused_with_401()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a token for another issuer is refused with 401")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a token for another issuer is refused with 401", ...(await test_a_token_for_another_issuer_is_refused_with_401()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a token for another issuer is refused with 401", ...(await test_a_token_for_another_issuer_is_refused_with_401()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a token for another audience is refused with 401")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a token for another audience is refused with 401", ...(await test_a_token_for_another_audience_is_refused_with_401()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a token for another audience is refused with 401", ...(await test_a_token_for_another_audience_is_refused_with_401()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a token under a refused algorithm is refused with 401")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a token under a refused algorithm is refused with 401", ...(await test_a_token_under_a_refused_algorithm_is_refused_with_401()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a token under a refused algorithm is refused with 401", ...(await test_a_token_under_a_refused_algorithm_is_refused_with_401()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a token with no usable subject is refused with 401")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a token with no usable subject is refused with 401", ...(await test_a_token_with_no_usable_subject_is_refused_with_401()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a token with no usable subject is refused with 401", ...(await test_a_token_with_no_usable_subject_is_refused_with_401()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -739,6 +739,8 @@ async function test_a_Bynk_bodied_provider_binds_its_own_given_capability() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a commons function reads and writes the bound instance", "the bare Kv is bound explicitly, and is its own namespace", "a Bynk-bodied provider binds its own given capability"];
@@ -747,20 +749,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a commons function reads and writes the bound instance")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a commons function reads and writes the bound instance", ...(await test_a_commons_function_reads_and_writes_the_bound_instance()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a commons function reads and writes the bound instance", ...(await test_a_commons_function_reads_and_writes_the_bound_instance()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the bare Kv is bound explicitly, and is its own namespace")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the bare Kv is bound explicitly, and is its own namespace", ...(await test_the_bare_Kv_is_bound_explicitly__and_is_its_own_namespace()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the bare Kv is bound explicitly, and is its own namespace", ...(await test_the_bare_Kv_is_bound_explicitly__and_is_its_own_namespace()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Bynk-bodied provider binds its own given capability")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Bynk-bodied provider binds its own given capability", ...(await test_a_Bynk_bodied_provider_binds_its_own_given_capability()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a Bynk-bodied provider binds its own given capability", ...(await test_a_Bynk_bodied_provider_binds_its_own_given_capability()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

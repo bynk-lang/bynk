@@ -118,6 +118,8 @@ async function test_as_in_a_lambda_parameter() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["as keeps the whole value beside its shape", "a variant pattern binds the sum value", "a list element binds beside the rest", "as after is", "as in a lambda parameter"];
@@ -126,32 +128,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("as keeps the whole value beside its shape")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "as keeps the whole value beside its shape", ...(await test_as_keeps_the_whole_value_beside_its_shape()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "as keeps the whole value beside its shape", ...(await test_as_keeps_the_whole_value_beside_its_shape()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a variant pattern binds the sum value")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a variant pattern binds the sum value", ...(await test_a_variant_pattern_binds_the_sum_value()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a variant pattern binds the sum value", ...(await test_a_variant_pattern_binds_the_sum_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a list element binds beside the rest")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a list element binds beside the rest", ...(await test_a_list_element_binds_beside_the_rest()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a list element binds beside the rest", ...(await test_a_list_element_binds_beside_the_rest()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("as after is")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "as after is", ...(await test_as_after_is()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "as after is", ...(await test_as_after_is()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("as in a lambda parameter")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "as in a lambda parameter", ...(await test_as_in_a_lambda_parameter()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "as in a lambda parameter", ...(await test_as_in_a_lambda_parameter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

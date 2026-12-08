@@ -107,6 +107,8 @@ async function test_a_message_Cloudflare_authenticated_is_answered() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a refund is forwarded", "a rejected message carries the handler's reason", "a message with no DMARC verdict is accepted without a reply", "a message Cloudflare authenticated is answered"];
@@ -115,26 +117,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a refund is forwarded")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refund is forwarded", ...(await test_a_refund_is_forwarded()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a refund is forwarded", ...(await test_a_refund_is_forwarded()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a rejected message carries the handler's reason")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a rejected message carries the handler's reason", ...(await test_a_rejected_message_carries_the_handler_s_reason()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a rejected message carries the handler's reason", ...(await test_a_rejected_message_carries_the_handler_s_reason()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a message with no DMARC verdict is accepted without a reply")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a message with no DMARC verdict is accepted without a reply", ...(await test_a_message_with_no_DMARC_verdict_is_accepted_without_a_reply()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a message with no DMARC verdict is accepted without a reply", ...(await test_a_message_with_no_DMARC_verdict_is_accepted_without_a_reply()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a message Cloudflare authenticated is answered")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a message Cloudflare authenticated is answered", ...(await test_a_message_Cloudflare_authenticated_is_answered()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a message Cloudflare authenticated is answered", ...(await test_a_message_Cloudflare_authenticated_is_answered()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

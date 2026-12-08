@@ -41,6 +41,8 @@ async function test_a_consumer_builds_a_context_s_transparent_types() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a consumer builds a context's transparent types"];
@@ -49,8 +51,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a consumer builds a context's transparent types")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a consumer builds a context's transparent types", ...(await test_a_consumer_builds_a_context_s_transparent_types()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a consumer builds a context's transparent types", ...(await test_a_consumer_builds_a_context_s_transparent_types()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

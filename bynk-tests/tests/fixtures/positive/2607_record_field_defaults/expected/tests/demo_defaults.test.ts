@@ -202,6 +202,8 @@ async function test_a_generic_record_s_defaults_hold_at_an_instantiation() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a literal that leaves fields out takes their defaults", "a written field keeps its value", "a nested default fills its own defaulted field", "a spread takes unwritten fields from its base, not the default", "a body with no key for a defaulted field decodes to the default", "a present key decodes as sent, null included", "a body missing a field with no default is still rejected", "a generic record's defaults hold at an instantiation"];
@@ -210,50 +212,58 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a literal that leaves fields out takes their defaults")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a literal that leaves fields out takes their defaults", ...(await test_a_literal_that_leaves_fields_out_takes_their_defaults()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a literal that leaves fields out takes their defaults", ...(await test_a_literal_that_leaves_fields_out_takes_their_defaults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a written field keeps its value")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a written field keeps its value", ...(await test_a_written_field_keeps_its_value()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a written field keeps its value", ...(await test_a_written_field_keeps_its_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a nested default fills its own defaulted field")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a nested default fills its own defaulted field", ...(await test_a_nested_default_fills_its_own_defaulted_field()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a nested default fills its own defaulted field", ...(await test_a_nested_default_fills_its_own_defaulted_field()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a spread takes unwritten fields from its base, not the default")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a spread takes unwritten fields from its base, not the default", ...(await test_a_spread_takes_unwritten_fields_from_its_base__not_the_default()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a spread takes unwritten fields from its base, not the default", ...(await test_a_spread_takes_unwritten_fields_from_its_base__not_the_default()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a body with no key for a defaulted field decodes to the default")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a body with no key for a defaulted field decodes to the default", ...(await test_a_body_with_no_key_for_a_defaulted_field_decodes_to_the_default()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a body with no key for a defaulted field decodes to the default", ...(await test_a_body_with_no_key_for_a_defaulted_field_decodes_to_the_default()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a present key decodes as sent, null included")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a present key decodes as sent, null included", ...(await test_a_present_key_decodes_as_sent__null_included()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a present key decodes as sent, null included", ...(await test_a_present_key_decodes_as_sent__null_included()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a body missing a field with no default is still rejected")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a body missing a field with no default is still rejected", ...(await test_a_body_missing_a_field_with_no_default_is_still_rejected()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a body missing a field with no default is still rejected", ...(await test_a_body_missing_a_field_with_no_default_is_still_rejected()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a generic record's defaults hold at an instantiation")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a generic record's defaults hold at an instantiation", ...(await test_a_generic_record_s_defaults_hold_at_an_instantiation()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a generic record's defaults hold at an instantiation", ...(await test_a_generic_record_s_defaults_hold_at_an_instantiation()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

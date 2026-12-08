@@ -1065,6 +1065,8 @@ async function test_a_given_suite_helper_seeds_the_kind_double() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["another suite of the commons names the shared instance", "the kind double is bound, stubbed and observed", "a suite-local instance is a second, distinct double", "a given suite helper seeds the kind double"];
@@ -1073,26 +1075,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("another suite of the commons names the shared instance")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "another suite of the commons names the shared instance", ...(await test_another_suite_of_the_commons_names_the_shared_instance()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "another suite of the commons names the shared instance", ...(await test_another_suite_of_the_commons_names_the_shared_instance()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the kind double is bound, stubbed and observed")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the kind double is bound, stubbed and observed", ...(await test_the_kind_double_is_bound__stubbed_and_observed()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the kind double is bound, stubbed and observed", ...(await test_the_kind_double_is_bound__stubbed_and_observed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a suite-local instance is a second, distinct double")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a suite-local instance is a second, distinct double", ...(await test_a_suite_local_instance_is_a_second__distinct_double()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a suite-local instance is a second, distinct double", ...(await test_a_suite_local_instance_is_a_second__distinct_double()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a given suite helper seeds the kind double")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a given suite helper seeds the kind double", ...(await test_a_given_suite_helper_seeds_the_kind_double()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a given suite helper seeds the kind double", ...(await test_a_given_suite_helper_seeds_the_kind_double()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

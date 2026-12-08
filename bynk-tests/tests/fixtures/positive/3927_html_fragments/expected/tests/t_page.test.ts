@@ -279,6 +279,8 @@ async function test_Html_text_escapes__Html_unsafe_does_not__Html_empty_is_nothi
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the §4.2 examples render", "C1: a scalar in text is escaped and Html is inserted as is", "C2: a title and a textarea cannot be closed by their text", "C3: a value stays inside both quote styles", "C5: an Href is escaped for an attribute", "C6: a scalar after a prefix is percent-encoded", "C7: a code-loading attribute takes an asset's URL", "a fragment in a hole is checked on its own", "a backslash and a parenthesis that are not a hole are text", "markup a browser reads as it is written passes through as written", "Html.text escapes, Html.unsafe does not, Html.empty is nothing"];
@@ -287,68 +289,79 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the §4.2 examples render")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the §4.2 examples render", ...(await test_the__4_2_examples_render()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the §4.2 examples render", ...(await test_the__4_2_examples_render()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("C1: a scalar in text is escaped and Html is inserted as is")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "C1: a scalar in text is escaped and Html is inserted as is", ...(await test_C1__a_scalar_in_text_is_escaped_and_Html_is_inserted_as_is()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "C1: a scalar in text is escaped and Html is inserted as is", ...(await test_C1__a_scalar_in_text_is_escaped_and_Html_is_inserted_as_is()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("C2: a title and a textarea cannot be closed by their text")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "C2: a title and a textarea cannot be closed by their text", ...(await test_C2__a_title_and_a_textarea_cannot_be_closed_by_their_text()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "C2: a title and a textarea cannot be closed by their text", ...(await test_C2__a_title_and_a_textarea_cannot_be_closed_by_their_text()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("C3: a value stays inside both quote styles")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "C3: a value stays inside both quote styles", ...(await test_C3__a_value_stays_inside_both_quote_styles()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "C3: a value stays inside both quote styles", ...(await test_C3__a_value_stays_inside_both_quote_styles()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("C5: an Href is escaped for an attribute")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "C5: an Href is escaped for an attribute", ...(await test_C5__an_Href_is_escaped_for_an_attribute()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "C5: an Href is escaped for an attribute", ...(await test_C5__an_Href_is_escaped_for_an_attribute()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("C6: a scalar after a prefix is percent-encoded")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "C6: a scalar after a prefix is percent-encoded", ...(await test_C6__a_scalar_after_a_prefix_is_percent_encoded()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "C6: a scalar after a prefix is percent-encoded", ...(await test_C6__a_scalar_after_a_prefix_is_percent_encoded()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("C7: a code-loading attribute takes an asset's URL")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "C7: a code-loading attribute takes an asset's URL", ...(await test_C7__a_code_loading_attribute_takes_an_asset_s_URL()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "C7: a code-loading attribute takes an asset's URL", ...(await test_C7__a_code_loading_attribute_takes_an_asset_s_URL()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a fragment in a hole is checked on its own")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a fragment in a hole is checked on its own", ...(await test_a_fragment_in_a_hole_is_checked_on_its_own()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a fragment in a hole is checked on its own", ...(await test_a_fragment_in_a_hole_is_checked_on_its_own()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a backslash and a parenthesis that are not a hole are text")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a backslash and a parenthesis that are not a hole are text", ...(await test_a_backslash_and_a_parenthesis_that_are_not_a_hole_are_text()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a backslash and a parenthesis that are not a hole are text", ...(await test_a_backslash_and_a_parenthesis_that_are_not_a_hole_are_text()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("markup a browser reads as it is written passes through as written")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "markup a browser reads as it is written passes through as written", ...(await test_markup_a_browser_reads_as_it_is_written_passes_through_as_written()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "markup a browser reads as it is written passes through as written", ...(await test_markup_a_browser_reads_as_it_is_written_passes_through_as_written()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Html.text escapes, Html.unsafe does not, Html.empty is nothing")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Html.text escapes, Html.unsafe does not, Html.empty is nothing", ...(await test_Html_text_escapes__Html_unsafe_does_not__Html_empty_is_nothing()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "Html.text escapes, Html.unsafe does not, Html.empty is nothing", ...(await test_Html_text_escapes__Html_unsafe_does_not__Html_empty_is_nothing()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

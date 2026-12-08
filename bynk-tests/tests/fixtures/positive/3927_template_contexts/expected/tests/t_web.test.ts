@@ -194,6 +194,8 @@ async function test_the_service_serves_the_filled_page() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["C1: a scalar in element text is escaped", "C1: an Html field is inserted as is", "C1: an Int and a Decimal render as their text", "C2: a title cannot be closed by its text", "C2: a textarea cannot be closed by its text", "C3: a value stays inside both quote styles", "a backslash and a parenthesis that are not a placeholder are text", "the service serves the filled page"];
@@ -202,50 +204,58 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("C1: a scalar in element text is escaped")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "C1: a scalar in element text is escaped", ...(await test_C1__a_scalar_in_element_text_is_escaped()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "C1: a scalar in element text is escaped", ...(await test_C1__a_scalar_in_element_text_is_escaped()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("C1: an Html field is inserted as is")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "C1: an Html field is inserted as is", ...(await test_C1__an_Html_field_is_inserted_as_is()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "C1: an Html field is inserted as is", ...(await test_C1__an_Html_field_is_inserted_as_is()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("C1: an Int and a Decimal render as their text")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "C1: an Int and a Decimal render as their text", ...(await test_C1__an_Int_and_a_Decimal_render_as_their_text()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "C1: an Int and a Decimal render as their text", ...(await test_C1__an_Int_and_a_Decimal_render_as_their_text()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("C2: a title cannot be closed by its text")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "C2: a title cannot be closed by its text", ...(await test_C2__a_title_cannot_be_closed_by_its_text()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "C2: a title cannot be closed by its text", ...(await test_C2__a_title_cannot_be_closed_by_its_text()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("C2: a textarea cannot be closed by its text")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "C2: a textarea cannot be closed by its text", ...(await test_C2__a_textarea_cannot_be_closed_by_its_text()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "C2: a textarea cannot be closed by its text", ...(await test_C2__a_textarea_cannot_be_closed_by_its_text()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("C3: a value stays inside both quote styles")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "C3: a value stays inside both quote styles", ...(await test_C3__a_value_stays_inside_both_quote_styles()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "C3: a value stays inside both quote styles", ...(await test_C3__a_value_stays_inside_both_quote_styles()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a backslash and a parenthesis that are not a placeholder are text")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a backslash and a parenthesis that are not a placeholder are text", ...(await test_a_backslash_and_a_parenthesis_that_are_not_a_placeholder_are_text()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a backslash and a parenthesis that are not a placeholder are text", ...(await test_a_backslash_and_a_parenthesis_that_are_not_a_placeholder_are_text()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the service serves the filled page")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the service serves the filled page", ...(await test_the_service_serves_the_filled_page()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the service serves the filled page", ...(await test_the_service_serves_the_filled_page()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

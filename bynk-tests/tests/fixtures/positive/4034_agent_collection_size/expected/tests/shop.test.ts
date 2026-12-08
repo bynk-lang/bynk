@@ -161,6 +161,8 @@ async function test_an_unpaid_basket_can_shrink() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a basket within both bounds commits", "an overwrite does not add a line", "a third line breaks the bound on lines", "a second blocked key breaks the bound on blocked", "a removal frees room under the bound", "a paid basket can still grow", "a paid basket cannot shrink", "an unpaid basket can shrink"];
@@ -169,50 +171,58 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a basket within both bounds commits")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a basket within both bounds commits", ...(await test_a_basket_within_both_bounds_commits()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a basket within both bounds commits", ...(await test_a_basket_within_both_bounds_commits()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an overwrite does not add a line")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an overwrite does not add a line", ...(await test_an_overwrite_does_not_add_a_line()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an overwrite does not add a line", ...(await test_an_overwrite_does_not_add_a_line()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a third line breaks the bound on lines")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a third line breaks the bound on lines", ...(await test_a_third_line_breaks_the_bound_on_lines()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a third line breaks the bound on lines", ...(await test_a_third_line_breaks_the_bound_on_lines()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a second blocked key breaks the bound on blocked")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a second blocked key breaks the bound on blocked", ...(await test_a_second_blocked_key_breaks_the_bound_on_blocked()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a second blocked key breaks the bound on blocked", ...(await test_a_second_blocked_key_breaks_the_bound_on_blocked()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a removal frees room under the bound")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a removal frees room under the bound", ...(await test_a_removal_frees_room_under_the_bound()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a removal frees room under the bound", ...(await test_a_removal_frees_room_under_the_bound()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a paid basket can still grow")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a paid basket can still grow", ...(await test_a_paid_basket_can_still_grow()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a paid basket can still grow", ...(await test_a_paid_basket_can_still_grow()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a paid basket cannot shrink")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a paid basket cannot shrink", ...(await test_a_paid_basket_cannot_shrink()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a paid basket cannot shrink", ...(await test_a_paid_basket_cannot_shrink()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unpaid basket can shrink")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unpaid basket can shrink", ...(await test_an_unpaid_basket_can_shrink()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an unpaid basket can shrink", ...(await test_an_unpaid_basket_can_shrink()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

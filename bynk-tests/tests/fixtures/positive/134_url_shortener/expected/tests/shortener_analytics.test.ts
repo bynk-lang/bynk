@@ -82,6 +82,8 @@ async function test_long_url_accepts_a_typical_url() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["short code rejects too-short input", "short code accepts valid input", "long url accepts a typical url"];
@@ -90,20 +92,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("short code rejects too-short input")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "short code rejects too-short input", ...(await test_short_code_rejects_too_short_input()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "short code rejects too-short input", ...(await test_short_code_rejects_too_short_input()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("short code accepts valid input")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "short code accepts valid input", ...(await test_short_code_accepts_valid_input()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "short code accepts valid input", ...(await test_short_code_accepts_valid_input()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("long url accepts a typical url")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "long url accepts a typical url", ...(await test_long_url_accepts_a_typical_url()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "long url accepts a typical url", ...(await test_long_url_accepts_a_typical_url()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

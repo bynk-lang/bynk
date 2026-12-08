@@ -31,6 +31,8 @@ async function __prop_test_a_closed_door_was_closed_or_has_just_been_closed() {
   return await __bynkRunHistory({ seed: __bynkMix(__bynkSeed, 0), cases: 60, maxLen: 16, handlers: __handlers, drive: __drive, body: __body, name: "a closed door was closed or has just been closed", location: "tests/door.test.bynk", file: "tests/door.test.bynk" });
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a closed door was closed or has just been closed"];
@@ -39,8 +41,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a closed door was closed or has just been closed")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a closed door was closed or has just been closed", ...(await __prop_test_a_closed_door_was_closed_or_has_just_been_closed()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a closed door was closed or has just been closed", ...(await __prop_test_a_closed_door_was_closed_or_has_just_been_closed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

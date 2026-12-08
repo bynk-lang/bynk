@@ -105,6 +105,8 @@ async function test_a_constant_that_names_another_constant_resolves_through_the_
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a constant names the support address", "a same-file constant names the sales address", "a literal address still works beside the constants", "a constant that names another constant resolves through the chain"];
@@ -113,26 +115,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a constant names the support address")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a constant names the support address", ...(await test_a_constant_names_the_support_address()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a constant names the support address", ...(await test_a_constant_names_the_support_address()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a same-file constant names the sales address")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a same-file constant names the sales address", ...(await test_a_same_file_constant_names_the_sales_address()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a same-file constant names the sales address", ...(await test_a_same_file_constant_names_the_sales_address()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a literal address still works beside the constants")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a literal address still works beside the constants", ...(await test_a_literal_address_still_works_beside_the_constants()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a literal address still works beside the constants", ...(await test_a_literal_address_still_works_beside_the_constants()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a constant that names another constant resolves through the chain")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a constant that names another constant resolves through the chain", ...(await test_a_constant_that_names_another_constant_resolves_through_the_chain()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a constant that names another constant resolves through the chain", ...(await test_a_constant_that_names_another_constant_resolves_through_the_chain()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

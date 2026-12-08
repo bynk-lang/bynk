@@ -254,6 +254,8 @@ async function test_a_field_written_explicitly_overrides_its_default() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a bare request sends no content type, authorisation, header or body", "a field written explicitly overrides its default"];
@@ -262,14 +264,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a bare request sends no content type, authorisation, header or body")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a bare request sends no content type, authorisation, header or body", ...(await test_a_bare_request_sends_no_content_type__authorisation__header_or_body()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a bare request sends no content type, authorisation, header or body", ...(await test_a_bare_request_sends_no_content_type__authorisation__header_or_body()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a field written explicitly overrides its default")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a field written explicitly overrides its default", ...(await test_a_field_written_explicitly_overrides_its_default()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a field written explicitly overrides its default", ...(await test_a_field_written_explicitly_overrides_its_default()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

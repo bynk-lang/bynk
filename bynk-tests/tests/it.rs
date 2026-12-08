@@ -363,6 +363,8 @@ mod system {
     mod callee_faulted_workerd;
     #[path = "case_filter.rs"]
     mod case_filter;
+    #[path = "case_logs.rs"]
+    mod case_logs;
     #[path = "check_paths_behaviour.rs"]
     mod check_paths_behaviour;
     #[path = "check_reports_past_structural_error_behaviour.rs"]

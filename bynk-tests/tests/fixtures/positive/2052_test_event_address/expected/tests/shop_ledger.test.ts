@@ -481,6 +481,8 @@ function __bynkEvent_OnV2(payload: unknown, envelope: unknown, deps: unknown) {
   return __ns_shop_ledger.OnV2.event(payload as never, env as never, deps as never);
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an event delivered twice is counted once", "dedup holds at integration too", "a default envelope is fresh on each delivery", "a default envelope carries the current schema version", "the pattern filter is honoured", "the schema guard is honoured"];
@@ -489,38 +491,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an event delivered twice is counted once")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an event delivered twice is counted once", ...(await test_an_event_delivered_twice_is_counted_once()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an event delivered twice is counted once", ...(await test_an_event_delivered_twice_is_counted_once()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("dedup holds at integration too")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "dedup holds at integration too", ...(await test_dedup_holds_at_integration_too()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "dedup holds at integration too", ...(await test_dedup_holds_at_integration_too()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a default envelope is fresh on each delivery")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a default envelope is fresh on each delivery", ...(await test_a_default_envelope_is_fresh_on_each_delivery()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a default envelope is fresh on each delivery", ...(await test_a_default_envelope_is_fresh_on_each_delivery()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a default envelope carries the current schema version")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a default envelope carries the current schema version", ...(await test_a_default_envelope_carries_the_current_schema_version()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a default envelope carries the current schema version", ...(await test_a_default_envelope_carries_the_current_schema_version()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the pattern filter is honoured")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the pattern filter is honoured", ...(await test_the_pattern_filter_is_honoured()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the pattern filter is honoured", ...(await test_the_pattern_filter_is_honoured()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the schema guard is honoured")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the schema guard is honoured", ...(await test_the_schema_guard_is_honoured()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the schema guard is honoured", ...(await test_the_schema_guard_is_honoured()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

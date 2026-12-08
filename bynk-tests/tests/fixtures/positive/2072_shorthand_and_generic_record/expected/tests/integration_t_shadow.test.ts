@@ -70,6 +70,8 @@ async function test_a_generic_record_from_a_caller_with_its_own_Cents() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a generic record with a shorthand field from a caller with its own Cents", "a generic record from a caller with its own Cents"];
@@ -78,14 +80,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a generic record with a shorthand field from a caller with its own Cents")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a generic record with a shorthand field from a caller with its own Cents", ...(await test_a_generic_record_with_a_shorthand_field_from_a_caller_with_its_own_Cents()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a generic record with a shorthand field from a caller with its own Cents", ...(await test_a_generic_record_with_a_shorthand_field_from_a_caller_with_its_own_Cents()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a generic record from a caller with its own Cents")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a generic record from a caller with its own Cents", ...(await test_a_generic_record_from_a_caller_with_its_own_Cents()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a generic record from a caller with its own Cents", ...(await test_a_generic_record_from_a_caller_with_its_own_Cents()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

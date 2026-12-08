@@ -46,6 +46,8 @@ async function test_bare_record_mock_fills_every_field__including_an_opaque_one(
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["bare sum mock takes the first declared variant", "bare record mock fills every field, including an opaque one"];
@@ -54,14 +56,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("bare sum mock takes the first declared variant")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "bare sum mock takes the first declared variant", ...(await test_bare_sum_mock_takes_the_first_declared_variant()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "bare sum mock takes the first declared variant", ...(await test_bare_sum_mock_takes_the_first_declared_variant()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("bare record mock fills every field, including an opaque one")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "bare record mock fills every field, including an opaque one", ...(await test_bare_record_mock_fills_every_field__including_an_opaque_one()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "bare record mock fills every field, including an opaque one", ...(await test_bare_record_mock_fills_every_field__including_an_opaque_one()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

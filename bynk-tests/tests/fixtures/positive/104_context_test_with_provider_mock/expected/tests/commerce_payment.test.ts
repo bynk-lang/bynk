@@ -58,6 +58,8 @@ async function test_zero_amount_is_declined() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["positive amount authorises", "zero amount is declined"];
@@ -66,14 +68,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("positive amount authorises")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "positive amount authorises", ...(await test_positive_amount_authorises()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "positive amount authorises", ...(await test_positive_amount_authorises()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("zero amount is declined")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "zero amount is declined", ...(await test_zero_amount_is_declined()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "zero amount is declined", ...(await test_zero_amount_is_declined()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

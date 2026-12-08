@@ -487,7 +487,8 @@ pub(crate) fn eval_value_line(
         call(member(global("JSON"), "stringify"), vec![str_lit(shown)]),
     );
     let log = |arg: TsExpr| {
-        bynk_ts::TsStmt::expr_stmt(call(member(global("console"), "log"), vec![arg]), None)
+        // #5219: the runner's own line, through the real `console.log` and not the case's log sink.
+        bynk_ts::TsStmt::expr_stmt(call(crate::ts_build::ident("__bynkOut"), vec![arg]), None)
     };
     // A value with no wire shape (a function, say) still reports its type, and
     // no value.

@@ -202,6 +202,8 @@ function __bynkEvent_OnPlaced(payload: unknown, envelope: unknown, deps: unknown
   return __ns_shop_ledger.OnPlaced.event(payload as never, env as never, deps as never);
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an envelope built without a trace has none", "a default envelope is minted outside any trace", "an envelope built with a trace hands it to the handler"];
@@ -210,20 +212,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an envelope built without a trace has none")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an envelope built without a trace has none", ...(await test_an_envelope_built_without_a_trace_has_none()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an envelope built without a trace has none", ...(await test_an_envelope_built_without_a_trace_has_none()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a default envelope is minted outside any trace")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a default envelope is minted outside any trace", ...(await test_a_default_envelope_is_minted_outside_any_trace()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a default envelope is minted outside any trace", ...(await test_a_default_envelope_is_minted_outside_any_trace()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an envelope built with a trace hands it to the handler")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an envelope built with a trace hands it to the handler", ...(await test_an_envelope_built_with_a_trace_hands_it_to_the_handler()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an envelope built with a trace hands it to the handler", ...(await test_an_envelope_built_with_a_trace_hands_it_to_the_handler()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

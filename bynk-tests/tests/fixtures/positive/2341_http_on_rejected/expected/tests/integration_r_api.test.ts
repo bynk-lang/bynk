@@ -273,6 +273,8 @@ async function test_a_signature_seam_s_401_still_reads_as_the_seam_s_refusal() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a handled request is untouched", "an oversized body is rendered by on rejected", "malformed JSON is rendered by on rejected", "a mismatched status falls back to the router's default", "a 405 keeps its Allow header", "a refused body refinement is rendered", "a raw route's 415 is rendered", "a refused path parameter is rendered", "a signature seam's 401 still reads as the seam's refusal"];
@@ -281,56 +283,65 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a handled request is untouched")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a handled request is untouched", ...(await test_a_handled_request_is_untouched()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a handled request is untouched", ...(await test_a_handled_request_is_untouched()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an oversized body is rendered by on rejected")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an oversized body is rendered by on rejected", ...(await test_an_oversized_body_is_rendered_by_on_rejected()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an oversized body is rendered by on rejected", ...(await test_an_oversized_body_is_rendered_by_on_rejected()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("malformed JSON is rendered by on rejected")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "malformed JSON is rendered by on rejected", ...(await test_malformed_JSON_is_rendered_by_on_rejected()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "malformed JSON is rendered by on rejected", ...(await test_malformed_JSON_is_rendered_by_on_rejected()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a mismatched status falls back to the router's default")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a mismatched status falls back to the router's default", ...(await test_a_mismatched_status_falls_back_to_the_router_s_default()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a mismatched status falls back to the router's default", ...(await test_a_mismatched_status_falls_back_to_the_router_s_default()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a 405 keeps its Allow header")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a 405 keeps its Allow header", ...(await test_a_405_keeps_its_Allow_header()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a 405 keeps its Allow header", ...(await test_a_405_keeps_its_Allow_header()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refused body refinement is rendered")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refused body refinement is rendered", ...(await test_a_refused_body_refinement_is_rendered()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a refused body refinement is rendered", ...(await test_a_refused_body_refinement_is_rendered()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a raw route's 415 is rendered")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a raw route's 415 is rendered", ...(await test_a_raw_route_s_415_is_rendered()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a raw route's 415 is rendered", ...(await test_a_raw_route_s_415_is_rendered()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refused path parameter is rendered")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refused path parameter is rendered", ...(await test_a_refused_path_parameter_is_rendered()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a refused path parameter is rendered", ...(await test_a_refused_path_parameter_is_rendered()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a signature seam's 401 still reads as the seam's refusal")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a signature seam's 401 still reads as the seam's refusal", ...(await test_a_signature_seam_s_401_still_reads_as_the_seam_s_refusal()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a signature seam's 401 still reads as the seam's refusal", ...(await test_a_signature_seam_s_401_still_reads_as_the_seam_s_refusal()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

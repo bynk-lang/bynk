@@ -90,6 +90,8 @@ async function test_a_helper_names_a_flattened_platform_capability() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a helper names a flattened platform capability"];
@@ -98,8 +100,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a helper names a flattened platform capability")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a helper names a flattened platform capability", ...(await test_a_helper_names_a_flattened_platform_capability()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a helper names a flattened platform capability", ...(await test_a_helper_names_a_flattened_platform_capability()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -127,6 +127,8 @@ async function test_sortBy_stays_lazy_for_skip_and_take() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["sortBy a derives Ord enum", "sortBy a derives Ord record, ties by the next field", "max and min by an Ord key", "Float keys order NaN last", "sortBy stays lazy for skip and take"];
@@ -135,32 +137,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("sortBy a derives Ord enum")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "sortBy a derives Ord enum", ...(await test_sortBy_a_derives_Ord_enum()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "sortBy a derives Ord enum", ...(await test_sortBy_a_derives_Ord_enum()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("sortBy a derives Ord record, ties by the next field")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "sortBy a derives Ord record, ties by the next field", ...(await test_sortBy_a_derives_Ord_record__ties_by_the_next_field()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "sortBy a derives Ord record, ties by the next field", ...(await test_sortBy_a_derives_Ord_record__ties_by_the_next_field()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("max and min by an Ord key")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "max and min by an Ord key", ...(await test_max_and_min_by_an_Ord_key()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "max and min by an Ord key", ...(await test_max_and_min_by_an_Ord_key()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Float keys order NaN last")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Float keys order NaN last", ...(await test_Float_keys_order_NaN_last()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "Float keys order NaN last", ...(await test_Float_keys_order_NaN_last()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("sortBy stays lazy for skip and take")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "sortBy stays lazy for skip and take", ...(await test_sortBy_stays_lazy_for_skip_and_take()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "sortBy stays lazy for skip and take", ...(await test_sortBy_stays_lazy_for_skip_and_take()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

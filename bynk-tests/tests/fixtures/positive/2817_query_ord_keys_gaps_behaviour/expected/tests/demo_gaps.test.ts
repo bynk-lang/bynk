@@ -145,6 +145,8 @@ async function test_a_held_connection_source_sorts_by_a_non_base_key() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["sortBy an Option key puts None first", "max over Float keys holding a NaN", "min over Float keys with the NaN first", "sortBy an opaque Ord key", "a T: Ord generic key through its witness", "a held-connection source sorts by a non-base key"];
@@ -153,38 +155,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("sortBy an Option key puts None first")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "sortBy an Option key puts None first", ...(await test_sortBy_an_Option_key_puts_None_first()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "sortBy an Option key puts None first", ...(await test_sortBy_an_Option_key_puts_None_first()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("max over Float keys holding a NaN")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "max over Float keys holding a NaN", ...(await test_max_over_Float_keys_holding_a_NaN()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "max over Float keys holding a NaN", ...(await test_max_over_Float_keys_holding_a_NaN()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("min over Float keys with the NaN first")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "min over Float keys with the NaN first", ...(await test_min_over_Float_keys_with_the_NaN_first()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "min over Float keys with the NaN first", ...(await test_min_over_Float_keys_with_the_NaN_first()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("sortBy an opaque Ord key")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "sortBy an opaque Ord key", ...(await test_sortBy_an_opaque_Ord_key()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "sortBy an opaque Ord key", ...(await test_sortBy_an_opaque_Ord_key()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a T: Ord generic key through its witness")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a T: Ord generic key through its witness", ...(await test_a_T__Ord_generic_key_through_its_witness()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a T: Ord generic key through its witness", ...(await test_a_T__Ord_generic_key_through_its_witness()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a held-connection source sorts by a non-base key")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a held-connection source sorts by a non-base key", ...(await test_a_held_connection_source_sorts_by_a_non_base_key()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a held-connection source sorts by a non-base key", ...(await test_a_held_connection_source_sorts_by_a_non_base_key()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

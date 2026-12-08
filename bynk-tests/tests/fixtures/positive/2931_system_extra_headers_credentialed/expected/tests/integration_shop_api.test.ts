@@ -302,6 +302,8 @@ async function test_a_let_bound_Authorization_header_does_not_displace_the_actor
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a Bearer route is sent extra headers", "an actor-sum route is sent extra headers after its body", "a signed member of an actor-sum route is sent extra headers", "a typed-query route is sent extra headers after its query", "a let-bound Authorization header does not displace the actor"];
@@ -310,32 +312,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a Bearer route is sent extra headers")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Bearer route is sent extra headers", ...(await test_a_Bearer_route_is_sent_extra_headers()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a Bearer route is sent extra headers", ...(await test_a_Bearer_route_is_sent_extra_headers()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an actor-sum route is sent extra headers after its body")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an actor-sum route is sent extra headers after its body", ...(await test_an_actor_sum_route_is_sent_extra_headers_after_its_body()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an actor-sum route is sent extra headers after its body", ...(await test_an_actor_sum_route_is_sent_extra_headers_after_its_body()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a signed member of an actor-sum route is sent extra headers")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a signed member of an actor-sum route is sent extra headers", ...(await test_a_signed_member_of_an_actor_sum_route_is_sent_extra_headers()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a signed member of an actor-sum route is sent extra headers", ...(await test_a_signed_member_of_an_actor_sum_route_is_sent_extra_headers()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a typed-query route is sent extra headers after its query")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a typed-query route is sent extra headers after its query", ...(await test_a_typed_query_route_is_sent_extra_headers_after_its_query()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a typed-query route is sent extra headers after its query", ...(await test_a_typed_query_route_is_sent_extra_headers_after_its_query()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a let-bound Authorization header does not displace the actor")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a let-bound Authorization header does not displace the actor", ...(await test_a_let_bound_Authorization_header_does_not_displace_the_actor()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a let-bound Authorization header does not displace the actor", ...(await test_a_let_bound_Authorization_header_does_not_displace_the_actor()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

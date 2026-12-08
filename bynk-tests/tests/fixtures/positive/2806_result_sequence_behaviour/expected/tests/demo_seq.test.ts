@@ -107,6 +107,8 @@ async function test_sequence_works_on_an_existing_list_of_Results() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["all Ok: both return every value in order", "the empty list is Ok of the empty list", "mixed: sequenceAll gathers every error in input order", "mixed: sequenceTry returns the first error", "all Err: sequenceAll keeps every error, sequenceTry the first", "sequence works on an existing list of Results"];
@@ -115,38 +117,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("all Ok: both return every value in order")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "all Ok: both return every value in order", ...(await test_all_Ok__both_return_every_value_in_order()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "all Ok: both return every value in order", ...(await test_all_Ok__both_return_every_value_in_order()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the empty list is Ok of the empty list")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the empty list is Ok of the empty list", ...(await test_the_empty_list_is_Ok_of_the_empty_list()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the empty list is Ok of the empty list", ...(await test_the_empty_list_is_Ok_of_the_empty_list()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("mixed: sequenceAll gathers every error in input order")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "mixed: sequenceAll gathers every error in input order", ...(await test_mixed__sequenceAll_gathers_every_error_in_input_order()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "mixed: sequenceAll gathers every error in input order", ...(await test_mixed__sequenceAll_gathers_every_error_in_input_order()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("mixed: sequenceTry returns the first error")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "mixed: sequenceTry returns the first error", ...(await test_mixed__sequenceTry_returns_the_first_error()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "mixed: sequenceTry returns the first error", ...(await test_mixed__sequenceTry_returns_the_first_error()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("all Err: sequenceAll keeps every error, sequenceTry the first")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "all Err: sequenceAll keeps every error, sequenceTry the first", ...(await test_all_Err__sequenceAll_keeps_every_error__sequenceTry_the_first()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "all Err: sequenceAll keeps every error, sequenceTry the first", ...(await test_all_Err__sequenceAll_keeps_every_error__sequenceTry_the_first()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("sequence works on an existing list of Results")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "sequence works on an existing list of Results", ...(await test_sequence_works_on_an_existing_list_of_Results()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "sequence works on an existing list of Results", ...(await test_sequence_works_on_an_existing_list_of_Results()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

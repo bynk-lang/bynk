@@ -127,6 +127,8 @@ async function test_the_other_gather_sites_still_read_their_temps() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a negated || binds both tests in its else-branch", "a negated || of three binds all three", "a right-nested || binds all three", "a plain && and implies bind the right operand", "a lambda's temp stays in the lambda", "the other gather sites still read their temps"];
@@ -135,38 +137,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a negated || binds both tests in its else-branch")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a negated || binds both tests in its else-branch", ...(await test_a_negated____binds_both_tests_in_its_else_branch()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a negated || binds both tests in its else-branch", ...(await test_a_negated____binds_both_tests_in_its_else_branch()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a negated || of three binds all three")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a negated || of three binds all three", ...(await test_a_negated____of_three_binds_all_three()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a negated || of three binds all three", ...(await test_a_negated____of_three_binds_all_three()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a right-nested || binds all three")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a right-nested || binds all three", ...(await test_a_right_nested____binds_all_three()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a right-nested || binds all three", ...(await test_a_right_nested____binds_all_three()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a plain && and implies bind the right operand")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a plain && and implies bind the right operand", ...(await test_a_plain____and_implies_bind_the_right_operand()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a plain && and implies bind the right operand", ...(await test_a_plain____and_implies_bind_the_right_operand()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a lambda's temp stays in the lambda")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a lambda's temp stays in the lambda", ...(await test_a_lambda_s_temp_stays_in_the_lambda()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a lambda's temp stays in the lambda", ...(await test_a_lambda_s_temp_stays_in_the_lambda()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the other gather sites still read their temps")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the other gather sites still read their temps", ...(await test_the_other_gather_sites_still_read_their_temps()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the other gather sites still read their temps", ...(await test_the_other_gather_sites_still_read_their_temps()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

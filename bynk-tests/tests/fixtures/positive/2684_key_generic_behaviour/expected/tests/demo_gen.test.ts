@@ -115,6 +115,8 @@ async function test_nested_records_and_lists_of_records_key_by_value() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["set algebra over records", "equal sets compare equal whatever their build order", "a sum keeps its payload kinds apart", "Bytes with different contents stay distinct", "nested records and lists of records key by value"];
@@ -123,32 +125,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("set algebra over records")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "set algebra over records", ...(await test_set_algebra_over_records()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "set algebra over records", ...(await test_set_algebra_over_records()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("equal sets compare equal whatever their build order")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "equal sets compare equal whatever their build order", ...(await test_equal_sets_compare_equal_whatever_their_build_order()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "equal sets compare equal whatever their build order", ...(await test_equal_sets_compare_equal_whatever_their_build_order()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a sum keeps its payload kinds apart")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a sum keeps its payload kinds apart", ...(await test_a_sum_keeps_its_payload_kinds_apart()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a sum keeps its payload kinds apart", ...(await test_a_sum_keeps_its_payload_kinds_apart()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Bytes with different contents stay distinct")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Bytes with different contents stay distinct", ...(await test_Bytes_with_different_contents_stay_distinct()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "Bytes with different contents stay distinct", ...(await test_Bytes_with_different_contents_stay_distinct()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("nested records and lists of records key by value")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "nested records and lists of records key by value", ...(await test_nested_records_and_lists_of_records_key_by_value()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "nested records and lists of records key by value", ...(await test_nested_records_and_lists_of_records_key_by_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

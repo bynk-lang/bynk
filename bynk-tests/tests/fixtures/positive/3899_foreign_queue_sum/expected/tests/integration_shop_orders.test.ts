@@ -70,6 +70,8 @@ async function test_the_actor_comes_from_the_verified_signature__not_from_the_bo
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a message signed by either foreign producer reaches the handler as that producer", "the actor comes from the verified signature, not from the body"];
@@ -78,14 +80,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a message signed by either foreign producer reaches the handler as that producer")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a message signed by either foreign producer reaches the handler as that producer", ...(await test_a_message_signed_by_either_foreign_producer_reaches_the_handler_as_that_producer()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a message signed by either foreign producer reaches the handler as that producer", ...(await test_a_message_signed_by_either_foreign_producer_reaches_the_handler_as_that_producer()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the actor comes from the verified signature, not from the body")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the actor comes from the verified signature, not from the body", ...(await test_the_actor_comes_from_the_verified_signature__not_from_the_body()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the actor comes from the verified signature, not from the body", ...(await test_the_actor_comes_from_the_verified_signature__not_from_the_body()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -99,6 +99,8 @@ async function test_a_leading___i__matches_case_insensitively() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a property escape admits letters beyond ASCII", "a constant is admitted at compile time", "a dot matches one astral character, not half of one", "a leading (?i) matches case-insensitively"];
@@ -107,26 +109,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a property escape admits letters beyond ASCII")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a property escape admits letters beyond ASCII", ...(await test_a_property_escape_admits_letters_beyond_ASCII()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a property escape admits letters beyond ASCII", ...(await test_a_property_escape_admits_letters_beyond_ASCII()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a constant is admitted at compile time")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a constant is admitted at compile time", ...(await test_a_constant_is_admitted_at_compile_time()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a constant is admitted at compile time", ...(await test_a_constant_is_admitted_at_compile_time()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a dot matches one astral character, not half of one")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a dot matches one astral character, not half of one", ...(await test_a_dot_matches_one_astral_character__not_half_of_one()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a dot matches one astral character, not half of one", ...(await test_a_dot_matches_one_astral_character__not_half_of_one()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a leading (?i) matches case-insensitively")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a leading (?i) matches case-insensitively", ...(await test_a_leading___i__matches_case_insensitively()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a leading (?i) matches case-insensitively", ...(await test_a_leading___i__matches_case_insensitively()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

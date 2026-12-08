@@ -8,6 +8,8 @@ import * as test_1 from "./demo_holder.test.js";
 import * as test_2 from "./demo_shop.test.js";
 import * as test_3 from "./demo_top.test.js";
 
+<<bynk-shared: testing/case_logs>>
+
 <<bynk-shared: testing/test_filter>>
 
 async function main() {

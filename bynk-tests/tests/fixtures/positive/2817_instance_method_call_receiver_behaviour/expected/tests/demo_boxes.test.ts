@@ -58,6 +58,8 @@ async function test_a_chained_call_result_as_the_receiver() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a call result as the receiver, nothing to infer the parameter from", "a call result as the receiver, the argument pins the parameter", "a chained call result as the receiver"];
@@ -66,20 +68,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a call result as the receiver, nothing to infer the parameter from")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a call result as the receiver, nothing to infer the parameter from", ...(await test_a_call_result_as_the_receiver__nothing_to_infer_the_parameter_from()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a call result as the receiver, nothing to infer the parameter from", ...(await test_a_call_result_as_the_receiver__nothing_to_infer_the_parameter_from()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a call result as the receiver, the argument pins the parameter")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a call result as the receiver, the argument pins the parameter", ...(await test_a_call_result_as_the_receiver__the_argument_pins_the_parameter()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a call result as the receiver, the argument pins the parameter", ...(await test_a_call_result_as_the_receiver__the_argument_pins_the_parameter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a chained call result as the receiver")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a chained call result as the receiver", ...(await test_a_chained_call_result_as_the_receiver()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a chained call result as the receiver", ...(await test_a_chained_call_result_as_the_receiver()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

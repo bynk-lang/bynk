@@ -91,6 +91,8 @@ async function test_an_agent_can_be_handed_a_test_connection_directly() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a joiner is welcomed and then hears the broadcast", "a closed member hears nothing further", "an agent can be handed a test connection directly"];
@@ -99,20 +101,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a joiner is welcomed and then hears the broadcast")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a joiner is welcomed and then hears the broadcast", ...(await test_a_joiner_is_welcomed_and_then_hears_the_broadcast()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a joiner is welcomed and then hears the broadcast", ...(await test_a_joiner_is_welcomed_and_then_hears_the_broadcast()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a closed member hears nothing further")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a closed member hears nothing further", ...(await test_a_closed_member_hears_nothing_further()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a closed member hears nothing further", ...(await test_a_closed_member_hears_nothing_further()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an agent can be handed a test connection directly")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an agent can be handed a test connection directly", ...(await test_an_agent_can_be_handed_a_test_connection_directly()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an agent can be handed a test connection directly", ...(await test_an_agent_can_be_handed_a_test_connection_directly()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

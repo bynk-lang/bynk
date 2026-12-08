@@ -30,6 +30,8 @@ async function __prop_test_inline_field_refinements_hold_for_every_drawn_item() 
   return await __bynkRunProperty({ seed: __bynkMix(__bynkSeed, 0), cases: 100, gens: __gens, where: __where, body: __body, name: "inline field refinements hold for every drawn item", location: "tests/gen.test.bynk", file: "tests/gen.test.bynk" });
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["inline field refinements hold for every drawn item"];
@@ -38,8 +40,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("inline field refinements hold for every drawn item")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "inline field refinements hold for every drawn item", ...(await __prop_test_inline_field_refinements_hold_for_every_drawn_item()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "inline field refinements hold for every drawn item", ...(await __prop_test_inline_field_refinements_hold_for_every_drawn_item()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

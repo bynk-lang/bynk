@@ -149,6 +149,8 @@ async function test_the_404_of_____on_a_non_header_Option_still_answers_404() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a missing header answers 400 on the wire", "a present header answers 200 on the wire", "the 404 of `?` on a non-header Option still answers 404"];
@@ -157,20 +159,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a missing header answers 400 on the wire")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a missing header answers 400 on the wire", ...(await test_a_missing_header_answers_400_on_the_wire()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a missing header answers 400 on the wire", ...(await test_a_missing_header_answers_400_on_the_wire()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a present header answers 200 on the wire")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a present header answers 200 on the wire", ...(await test_a_present_header_answers_200_on_the_wire()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a present header answers 200 on the wire", ...(await test_a_present_header_answers_200_on_the_wire()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the 404 of `?` on a non-header Option still answers 404")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the 404 of `?` on a non-header Option still answers 404", ...(await test_the_404_of_____on_a_non_header_Option_still_answers_404()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the 404 of `?` on a non-header Option still answers 404", ...(await test_the_404_of_____on_a_non_header_Option_still_answers_404()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

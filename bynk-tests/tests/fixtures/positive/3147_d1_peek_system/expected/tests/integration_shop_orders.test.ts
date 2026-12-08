@@ -227,6 +227,8 @@ async function test_a_handle_may_take_any_name__the_harness_s_own_included() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a handle reads what the app wrote", "each case starts from an empty database", "a handle may take any name, the harness's own included"];
@@ -235,20 +237,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a handle reads what the app wrote")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a handle reads what the app wrote", ...(await test_a_handle_reads_what_the_app_wrote()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a handle reads what the app wrote", ...(await test_a_handle_reads_what_the_app_wrote()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("each case starts from an empty database")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "each case starts from an empty database", ...(await test_each_case_starts_from_an_empty_database()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "each case starts from an empty database", ...(await test_each_case_starts_from_an_empty_database()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a handle may take any name, the harness's own included")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a handle may take any name, the harness's own included", ...(await test_a_handle_may_take_any_name__the_harness_s_own_included()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a handle may take any name, the harness's own included", ...(await test_a_handle_may_take_any_name__the_harness_s_own_included()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

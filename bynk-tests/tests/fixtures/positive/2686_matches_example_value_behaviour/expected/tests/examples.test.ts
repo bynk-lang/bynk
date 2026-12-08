@@ -91,6 +91,8 @@ async function test_a_pin_still_overrides_the_example() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a patterned type is its example", "a patterned field is its example", "a record reaching examples needs no pin", "a pin still overrides the example"];
@@ -99,26 +101,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a patterned type is its example")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a patterned type is its example", ...(await test_a_patterned_type_is_its_example()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a patterned type is its example", ...(await test_a_patterned_type_is_its_example()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a patterned field is its example")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a patterned field is its example", ...(await test_a_patterned_field_is_its_example()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a patterned field is its example", ...(await test_a_patterned_field_is_its_example()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a record reaching examples needs no pin")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record reaching examples needs no pin", ...(await test_a_record_reaching_examples_needs_no_pin()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a record reaching examples needs no pin", ...(await test_a_record_reaching_examples_needs_no_pin()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a pin still overrides the example")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a pin still overrides the example", ...(await test_a_pin_still_overrides_the_example()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a pin still overrides the example", ...(await test_a_pin_still_overrides_the_example()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

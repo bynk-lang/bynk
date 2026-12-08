@@ -262,6 +262,8 @@ async function test_a_duplicate_inside_one_batch_is_deferred__not_dropped() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a partial retry is read by position", "an undecodable body is skipped and never reaches the handler", "a batch that retries nothing is acknowledged whole", "a handler that faults has every message retried", "a fault leaves a skipped message skipped", "each message is given its own delivery", "without deliveries every message is a first attempt", "a signed consumer admits what its producer signs", "a signed consumer refuses an unsigned message and skips it", "a message replayed in a later batch is refused and skipped", "a duplicate inside one batch is deferred, not dropped"];
@@ -270,68 +272,79 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a partial retry is read by position")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a partial retry is read by position", ...(await test_a_partial_retry_is_read_by_position()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a partial retry is read by position", ...(await test_a_partial_retry_is_read_by_position()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an undecodable body is skipped and never reaches the handler")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an undecodable body is skipped and never reaches the handler", ...(await test_an_undecodable_body_is_skipped_and_never_reaches_the_handler()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an undecodable body is skipped and never reaches the handler", ...(await test_an_undecodable_body_is_skipped_and_never_reaches_the_handler()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a batch that retries nothing is acknowledged whole")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a batch that retries nothing is acknowledged whole", ...(await test_a_batch_that_retries_nothing_is_acknowledged_whole()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a batch that retries nothing is acknowledged whole", ...(await test_a_batch_that_retries_nothing_is_acknowledged_whole()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a handler that faults has every message retried")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a handler that faults has every message retried", ...(await test_a_handler_that_faults_has_every_message_retried()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a handler that faults has every message retried", ...(await test_a_handler_that_faults_has_every_message_retried()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a fault leaves a skipped message skipped")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a fault leaves a skipped message skipped", ...(await test_a_fault_leaves_a_skipped_message_skipped()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a fault leaves a skipped message skipped", ...(await test_a_fault_leaves_a_skipped_message_skipped()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("each message is given its own delivery")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "each message is given its own delivery", ...(await test_each_message_is_given_its_own_delivery()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "each message is given its own delivery", ...(await test_each_message_is_given_its_own_delivery()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("without deliveries every message is a first attempt")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "without deliveries every message is a first attempt", ...(await test_without_deliveries_every_message_is_a_first_attempt()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "without deliveries every message is a first attempt", ...(await test_without_deliveries_every_message_is_a_first_attempt()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a signed consumer admits what its producer signs")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a signed consumer admits what its producer signs", ...(await test_a_signed_consumer_admits_what_its_producer_signs()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a signed consumer admits what its producer signs", ...(await test_a_signed_consumer_admits_what_its_producer_signs()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a signed consumer refuses an unsigned message and skips it")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a signed consumer refuses an unsigned message and skips it", ...(await test_a_signed_consumer_refuses_an_unsigned_message_and_skips_it()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a signed consumer refuses an unsigned message and skips it", ...(await test_a_signed_consumer_refuses_an_unsigned_message_and_skips_it()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a message replayed in a later batch is refused and skipped")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a message replayed in a later batch is refused and skipped", ...(await test_a_message_replayed_in_a_later_batch_is_refused_and_skipped()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a message replayed in a later batch is refused and skipped", ...(await test_a_message_replayed_in_a_later_batch_is_refused_and_skipped()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a duplicate inside one batch is deferred, not dropped")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a duplicate inside one batch is deferred, not dropped", ...(await test_a_duplicate_inside_one_batch_is_deferred__not_dropped()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a duplicate inside one batch is deferred, not dropped", ...(await test_a_duplicate_inside_one_batch_is_deferred__not_dropped()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

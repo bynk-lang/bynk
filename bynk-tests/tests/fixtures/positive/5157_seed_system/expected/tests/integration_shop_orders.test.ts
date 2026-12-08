@@ -125,6 +125,8 @@ async function test_a_seed_names_a_participant_s_agent_keyed_by_a_type_the_parti
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a seeded record is what the participant's service reads", "a seeded record is written over by the app afterwards", "a seed lasts for its case: the next case starts empty", "a seed reaches a jurisdiction-pinned agent in its restricted namespace", "a seed names a participant's agent keyed by a type the participant declares"];
@@ -133,32 +135,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a seeded record is what the participant's service reads")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a seeded record is what the participant's service reads", ...(await test_a_seeded_record_is_what_the_participant_s_service_reads()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a seeded record is what the participant's service reads", ...(await test_a_seeded_record_is_what_the_participant_s_service_reads()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a seeded record is written over by the app afterwards")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a seeded record is written over by the app afterwards", ...(await test_a_seeded_record_is_written_over_by_the_app_afterwards()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a seeded record is written over by the app afterwards", ...(await test_a_seeded_record_is_written_over_by_the_app_afterwards()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a seed lasts for its case: the next case starts empty")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a seed lasts for its case: the next case starts empty", ...(await test_a_seed_lasts_for_its_case__the_next_case_starts_empty()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a seed lasts for its case: the next case starts empty", ...(await test_a_seed_lasts_for_its_case__the_next_case_starts_empty()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a seed reaches a jurisdiction-pinned agent in its restricted namespace")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a seed reaches a jurisdiction-pinned agent in its restricted namespace", ...(await test_a_seed_reaches_a_jurisdiction_pinned_agent_in_its_restricted_namespace()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a seed reaches a jurisdiction-pinned agent in its restricted namespace", ...(await test_a_seed_reaches_a_jurisdiction_pinned_agent_in_its_restricted_namespace()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a seed names a participant's agent keyed by a type the participant declares")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a seed names a participant's agent keyed by a type the participant declares", ...(await test_a_seed_names_a_participant_s_agent_keyed_by_a_type_the_participant_declares()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a seed names a participant's agent keyed by a type the participant declares", ...(await test_a_seed_names_a_participant_s_agent_keyed_by_a_type_the_participant_declares()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -6,6 +6,8 @@ declare const process: { exit(code: number): never; env: { [k: string]: string |
 import * as test_0 from "./board_api.test.js";
 import * as test_1 from "./board_page.test.js";
 
+<<bynk-shared: testing/case_logs>>
+
 <<bynk-shared: testing/test_filter>>
 
 async function main() {

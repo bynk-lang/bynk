@@ -167,6 +167,8 @@ async function test_a_set_and_a_cache_keep_integer_like_members_across_a_reload(
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["keys put as 10, 2, a, 5 enumerate in that order after a reload", "keys put in one handler enumerate in that order within the same handler", "overwriting a key keeps its position", "removing a key and putting it again moves it to the end", "an indexed lookup reads in insertion order", "a set and a cache keep integer-like members across a reload"];
@@ -175,38 +177,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("keys put as 10, 2, a, 5 enumerate in that order after a reload")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "keys put as 10, 2, a, 5 enumerate in that order after a reload", ...(await test_keys_put_as_10__2__a__5_enumerate_in_that_order_after_a_reload()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "keys put as 10, 2, a, 5 enumerate in that order after a reload", ...(await test_keys_put_as_10__2__a__5_enumerate_in_that_order_after_a_reload()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("keys put in one handler enumerate in that order within the same handler")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "keys put in one handler enumerate in that order within the same handler", ...(await test_keys_put_in_one_handler_enumerate_in_that_order_within_the_same_handler()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "keys put in one handler enumerate in that order within the same handler", ...(await test_keys_put_in_one_handler_enumerate_in_that_order_within_the_same_handler()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("overwriting a key keeps its position")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "overwriting a key keeps its position", ...(await test_overwriting_a_key_keeps_its_position()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "overwriting a key keeps its position", ...(await test_overwriting_a_key_keeps_its_position()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("removing a key and putting it again moves it to the end")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "removing a key and putting it again moves it to the end", ...(await test_removing_a_key_and_putting_it_again_moves_it_to_the_end()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "removing a key and putting it again moves it to the end", ...(await test_removing_a_key_and_putting_it_again_moves_it_to_the_end()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an indexed lookup reads in insertion order")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an indexed lookup reads in insertion order", ...(await test_an_indexed_lookup_reads_in_insertion_order()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an indexed lookup reads in insertion order", ...(await test_an_indexed_lookup_reads_in_insertion_order()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a set and a cache keep integer-like members across a reload")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a set and a cache keep integer-like members across a reload", ...(await test_a_set_and_a_cache_keep_integer_like_members_across_a_reload()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a set and a cache keep integer-like members across a reload", ...(await test_a_set_and_a_cache_keep_integer_like_members_across_a_reload()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

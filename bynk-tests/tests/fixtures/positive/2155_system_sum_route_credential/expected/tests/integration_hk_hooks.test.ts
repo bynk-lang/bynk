@@ -420,6 +420,8 @@ async function test_a_Bearer_primary_s_member_is_reached_as_itself() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a lone signed notice is accepted", "a lone notice as the processor is accepted", "a notice to the sum route as the processor is signed", "a notice to the sum route as a user carries a token", "unsigned, forged and stale notices to the sum route are refused", "an expired token to the sum route is refused", "a forged raw notice to the sum route is refused", "a Bearer primary's public member is reached with no token", "a Bearer primary's member is reached as itself"];
@@ -428,56 +430,65 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a lone signed notice is accepted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a lone signed notice is accepted", ...(await test_a_lone_signed_notice_is_accepted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a lone signed notice is accepted", ...(await test_a_lone_signed_notice_is_accepted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a lone notice as the processor is accepted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a lone notice as the processor is accepted", ...(await test_a_lone_notice_as_the_processor_is_accepted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a lone notice as the processor is accepted", ...(await test_a_lone_notice_as_the_processor_is_accepted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a notice to the sum route as the processor is signed")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a notice to the sum route as the processor is signed", ...(await test_a_notice_to_the_sum_route_as_the_processor_is_signed()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a notice to the sum route as the processor is signed", ...(await test_a_notice_to_the_sum_route_as_the_processor_is_signed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a notice to the sum route as a user carries a token")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a notice to the sum route as a user carries a token", ...(await test_a_notice_to_the_sum_route_as_a_user_carries_a_token()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a notice to the sum route as a user carries a token", ...(await test_a_notice_to_the_sum_route_as_a_user_carries_a_token()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("unsigned, forged and stale notices to the sum route are refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "unsigned, forged and stale notices to the sum route are refused", ...(await test_unsigned__forged_and_stale_notices_to_the_sum_route_are_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "unsigned, forged and stale notices to the sum route are refused", ...(await test_unsigned__forged_and_stale_notices_to_the_sum_route_are_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an expired token to the sum route is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an expired token to the sum route is refused", ...(await test_an_expired_token_to_the_sum_route_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an expired token to the sum route is refused", ...(await test_an_expired_token_to_the_sum_route_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a forged raw notice to the sum route is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a forged raw notice to the sum route is refused", ...(await test_a_forged_raw_notice_to_the_sum_route_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a forged raw notice to the sum route is refused", ...(await test_a_forged_raw_notice_to_the_sum_route_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Bearer primary's public member is reached with no token")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Bearer primary's public member is reached with no token", ...(await test_a_Bearer_primary_s_public_member_is_reached_with_no_token()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a Bearer primary's public member is reached with no token", ...(await test_a_Bearer_primary_s_public_member_is_reached_with_no_token()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Bearer primary's member is reached as itself")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Bearer primary's member is reached as itself", ...(await test_a_Bearer_primary_s_member_is_reached_as_itself()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a Bearer primary's member is reached as itself", ...(await test_a_Bearer_primary_s_member_is_reached_as_itself()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

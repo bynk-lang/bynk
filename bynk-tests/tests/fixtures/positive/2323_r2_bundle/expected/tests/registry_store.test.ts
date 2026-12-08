@@ -1597,6 +1597,8 @@ async function test_instances_are_separate_at_integration() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an object round-trips", "an absent-only write refuses an existing key", "an etag-match write swaps only the current version", "delete is idempotent and list pages by prefix", "instances are separate", "a stubbed instance answers", "instances are separate at integration"];
@@ -1605,44 +1607,51 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an object round-trips")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an object round-trips", ...(await test_an_object_round_trips()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an object round-trips", ...(await test_an_object_round_trips()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an absent-only write refuses an existing key")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an absent-only write refuses an existing key", ...(await test_an_absent_only_write_refuses_an_existing_key()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an absent-only write refuses an existing key", ...(await test_an_absent_only_write_refuses_an_existing_key()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an etag-match write swaps only the current version")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an etag-match write swaps only the current version", ...(await test_an_etag_match_write_swaps_only_the_current_version()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an etag-match write swaps only the current version", ...(await test_an_etag_match_write_swaps_only_the_current_version()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("delete is idempotent and list pages by prefix")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "delete is idempotent and list pages by prefix", ...(await test_delete_is_idempotent_and_list_pages_by_prefix()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "delete is idempotent and list pages by prefix", ...(await test_delete_is_idempotent_and_list_pages_by_prefix()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("instances are separate")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "instances are separate", ...(await test_instances_are_separate()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "instances are separate", ...(await test_instances_are_separate()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stubbed instance answers")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stubbed instance answers", ...(await test_a_stubbed_instance_answers()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a stubbed instance answers", ...(await test_a_stubbed_instance_answers()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("instances are separate at integration")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "instances are separate at integration", ...(await test_instances_are_separate_at_integration()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "instances are separate at integration", ...(await test_instances_are_separate_at_integration()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

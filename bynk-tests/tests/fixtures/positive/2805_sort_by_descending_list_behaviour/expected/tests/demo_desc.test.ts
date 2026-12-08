@@ -142,6 +142,8 @@ async function test_a_generic_helper_sorts_exactly_like_the_inlined_call__NaN_fi
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["largest key first", "ties keep input order, unlike reverse of sortBy", "a String key sorts descending", "NaN is first in a descending Float key", "a derives Ord record key: fields in order, reversed, NaN first", "a type-parameter key reverses its witness", "a generic helper sorts exactly like the inlined call, NaN first"];
@@ -150,44 +152,51 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("largest key first")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "largest key first", ...(await test_largest_key_first()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "largest key first", ...(await test_largest_key_first()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("ties keep input order, unlike reverse of sortBy")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "ties keep input order, unlike reverse of sortBy", ...(await test_ties_keep_input_order__unlike_reverse_of_sortBy()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "ties keep input order, unlike reverse of sortBy", ...(await test_ties_keep_input_order__unlike_reverse_of_sortBy()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a String key sorts descending")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a String key sorts descending", ...(await test_a_String_key_sorts_descending()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a String key sorts descending", ...(await test_a_String_key_sorts_descending()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("NaN is first in a descending Float key")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "NaN is first in a descending Float key", ...(await test_NaN_is_first_in_a_descending_Float_key()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "NaN is first in a descending Float key", ...(await test_NaN_is_first_in_a_descending_Float_key()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a derives Ord record key: fields in order, reversed, NaN first")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a derives Ord record key: fields in order, reversed, NaN first", ...(await test_a_derives_Ord_record_key__fields_in_order__reversed__NaN_first()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a derives Ord record key: fields in order, reversed, NaN first", ...(await test_a_derives_Ord_record_key__fields_in_order__reversed__NaN_first()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a type-parameter key reverses its witness")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a type-parameter key reverses its witness", ...(await test_a_type_parameter_key_reverses_its_witness()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a type-parameter key reverses its witness", ...(await test_a_type_parameter_key_reverses_its_witness()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a generic helper sorts exactly like the inlined call, NaN first")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a generic helper sorts exactly like the inlined call, NaN first", ...(await test_a_generic_helper_sorts_exactly_like_the_inlined_call__NaN_first()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a generic helper sorts exactly like the inlined call, NaN first", ...(await test_a_generic_helper_sorts_exactly_like_the_inlined_call__NaN_first()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

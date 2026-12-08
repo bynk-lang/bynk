@@ -453,6 +453,8 @@ async function test_an_unknown_outcome_is_Unreachable() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an answered call is Handled", "the handler's own Err is Handled too", "a refused call is Rejected, compensating", "a faulted handler is Faulted", "an unknown outcome is Unreachable"];
@@ -461,32 +463,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an answered call is Handled")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an answered call is Handled", ...(await test_an_answered_call_is_Handled()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an answered call is Handled", ...(await test_an_answered_call_is_Handled()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the handler's own Err is Handled too")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the handler's own Err is Handled too", ...(await test_the_handler_s_own_Err_is_Handled_too()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the handler's own Err is Handled too", ...(await test_the_handler_s_own_Err_is_Handled_too()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refused call is Rejected, compensating")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refused call is Rejected, compensating", ...(await test_a_refused_call_is_Rejected__compensating()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a refused call is Rejected, compensating", ...(await test_a_refused_call_is_Rejected__compensating()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a faulted handler is Faulted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a faulted handler is Faulted", ...(await test_a_faulted_handler_is_Faulted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a faulted handler is Faulted", ...(await test_a_faulted_handler_is_Faulted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unknown outcome is Unreachable")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unknown outcome is Unreachable", ...(await test_an_unknown_outcome_is_Unreachable()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an unknown outcome is Unreachable", ...(await test_an_unknown_outcome_is_Unreachable()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

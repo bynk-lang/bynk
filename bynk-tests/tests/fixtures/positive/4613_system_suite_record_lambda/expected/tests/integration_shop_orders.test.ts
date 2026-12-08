@@ -153,6 +153,8 @@ async function test_all_over_a_prelude_record() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["any over a context record", "a suite helper's lambda over a context record", "any over a commons record", "any over a prelude record", "all over a prelude record"];
@@ -161,32 +163,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("any over a context record")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "any over a context record", ...(await test_any_over_a_context_record()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "any over a context record", ...(await test_any_over_a_context_record()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a suite helper's lambda over a context record")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a suite helper's lambda over a context record", ...(await test_a_suite_helper_s_lambda_over_a_context_record()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a suite helper's lambda over a context record", ...(await test_a_suite_helper_s_lambda_over_a_context_record()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("any over a commons record")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "any over a commons record", ...(await test_any_over_a_commons_record()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "any over a commons record", ...(await test_any_over_a_commons_record()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("any over a prelude record")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "any over a prelude record", ...(await test_any_over_a_prelude_record()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "any over a prelude record", ...(await test_any_over_a_prelude_record()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("all over a prelude record")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "all over a prelude record", ...(await test_all_over_a_prelude_record()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "all over a prelude record", ...(await test_all_over_a_prelude_record()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

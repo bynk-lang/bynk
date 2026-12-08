@@ -82,6 +82,8 @@ async function test_a_bare_consumed_variant_as_a_value_and_a_pattern() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a bare consumed variant in a record literal", "a bare consumed variant in a comparison", "a bare consumed variant as a value and a pattern"];
@@ -90,20 +92,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a bare consumed variant in a record literal")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a bare consumed variant in a record literal", ...(await test_a_bare_consumed_variant_in_a_record_literal()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a bare consumed variant in a record literal", ...(await test_a_bare_consumed_variant_in_a_record_literal()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a bare consumed variant in a comparison")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a bare consumed variant in a comparison", ...(await test_a_bare_consumed_variant_in_a_comparison()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a bare consumed variant in a comparison", ...(await test_a_bare_consumed_variant_in_a_comparison()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a bare consumed variant as a value and a pattern")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a bare consumed variant as a value and a pattern", ...(await test_a_bare_consumed_variant_as_a_value_and_a_pattern()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a bare consumed variant as a value and a pattern", ...(await test_a_bare_consumed_variant_as_a_value_and_a_pattern()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -96,6 +96,8 @@ async function test_cf_is_whatever_the_platform_supplies__so_no_value_is_asserte
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["cf is whatever the platform supplies, so no value is asserted"];
@@ -104,8 +106,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("cf is whatever the platform supplies, so no value is asserted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "cf is whatever the platform supplies, so no value is asserted", ...(await test_cf_is_whatever_the_platform_supplies__so_no_value_is_asserted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "cf is whatever the platform supplies, so no value is asserted", ...(await test_cf_is_whatever_the_platform_supplies__so_no_value_is_asserted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

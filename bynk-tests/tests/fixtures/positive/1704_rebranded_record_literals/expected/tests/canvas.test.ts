@@ -71,6 +71,8 @@ async function test_a_context_builds_them_with_literals__a_spread_and_a_commons_
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a test builds a rebranded record for a handler", "a nested rebranded record crosses the state boundary", "a context builds them with literals, a spread and a commons fn"];
@@ -79,20 +81,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a test builds a rebranded record for a handler")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a test builds a rebranded record for a handler", ...(await test_a_test_builds_a_rebranded_record_for_a_handler()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a test builds a rebranded record for a handler", ...(await test_a_test_builds_a_rebranded_record_for_a_handler()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a nested rebranded record crosses the state boundary")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a nested rebranded record crosses the state boundary", ...(await test_a_nested_rebranded_record_crosses_the_state_boundary()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a nested rebranded record crosses the state boundary", ...(await test_a_nested_rebranded_record_crosses_the_state_boundary()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a context builds them with literals, a spread and a commons fn")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a context builds them with literals, a spread and a commons fn", ...(await test_a_context_builds_them_with_literals__a_spread_and_a_commons_fn()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a context builds them with literals, a spread and a commons fn", ...(await test_a_context_builds_them_with_literals__a_spread_and_a_commons_fn()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

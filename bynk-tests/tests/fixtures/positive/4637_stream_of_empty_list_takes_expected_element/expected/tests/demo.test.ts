@@ -209,6 +209,8 @@ async function test_D20__a_redirect_with_an_empty_body_forwards() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an empty Stream.of([]) is an argument of a Stream[Bytes] parameter", "D20: a redirect with an empty body forwards"];
@@ -217,14 +219,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an empty Stream.of([]) is an argument of a Stream[Bytes] parameter")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an empty Stream.of([]) is an argument of a Stream[Bytes] parameter", ...(await test_an_empty_Stream_of_____is_an_argument_of_a_Stream_Bytes__parameter()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an empty Stream.of([]) is an argument of a Stream[Bytes] parameter", ...(await test_an_empty_Stream_of_____is_an_argument_of_a_Stream_Bytes__parameter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("D20: a redirect with an empty body forwards")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "D20: a redirect with an empty body forwards", ...(await test_D20__a_redirect_with_an_empty_body_forwards()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "D20: a redirect with an empty body forwards", ...(await test_D20__a_redirect_with_an_empty_body_forwards()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

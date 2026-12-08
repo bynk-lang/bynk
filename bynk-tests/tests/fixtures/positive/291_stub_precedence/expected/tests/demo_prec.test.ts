@@ -591,6 +591,8 @@ async function test_a_later_case_sees_the_suite_stub_again() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a suite stub beats the double", "a case stub beats the suite stub", "a later case sees the suite stub again"];
@@ -599,20 +601,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a suite stub beats the double")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a suite stub beats the double", ...(await test_a_suite_stub_beats_the_double()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a suite stub beats the double", ...(await test_a_suite_stub_beats_the_double()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a case stub beats the suite stub")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a case stub beats the suite stub", ...(await test_a_case_stub_beats_the_suite_stub()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a case stub beats the suite stub", ...(await test_a_case_stub_beats_the_suite_stub()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a later case sees the suite stub again")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a later case sees the suite stub again", ...(await test_a_later_case_sees_the_suite_stub_again()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a later case sees the suite stub again", ...(await test_a_later_case_sees_the_suite_stub_again()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

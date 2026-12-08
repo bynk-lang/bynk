@@ -51,6 +51,8 @@ async function test_price_crosses_back() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["price crosses back"];
@@ -59,8 +61,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("price crosses back")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "price crosses back", ...(await test_price_crosses_back()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "price crosses back", ...(await test_price_crosses_back()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

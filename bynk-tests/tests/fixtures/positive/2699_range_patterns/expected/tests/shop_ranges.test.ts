@@ -194,6 +194,8 @@ async function test_a_refined_Int__a_guard__a_single_value_range_and_let_else() 
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["sign splits the integers", "bounds are inclusive", "negative bounds and a literal between ranges", "ranges nest in variants and or-patterns", "ranges nest in records and lists", "a range nested after is", "a partly covered range keeps the rest", "a refined Int, a guard, a single-value range and let-else"];
@@ -202,50 +204,58 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("sign splits the integers")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "sign splits the integers", ...(await test_sign_splits_the_integers()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "sign splits the integers", ...(await test_sign_splits_the_integers()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("bounds are inclusive")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "bounds are inclusive", ...(await test_bounds_are_inclusive()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "bounds are inclusive", ...(await test_bounds_are_inclusive()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("negative bounds and a literal between ranges")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "negative bounds and a literal between ranges", ...(await test_negative_bounds_and_a_literal_between_ranges()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "negative bounds and a literal between ranges", ...(await test_negative_bounds_and_a_literal_between_ranges()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("ranges nest in variants and or-patterns")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "ranges nest in variants and or-patterns", ...(await test_ranges_nest_in_variants_and_or_patterns()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "ranges nest in variants and or-patterns", ...(await test_ranges_nest_in_variants_and_or_patterns()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("ranges nest in records and lists")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "ranges nest in records and lists", ...(await test_ranges_nest_in_records_and_lists()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "ranges nest in records and lists", ...(await test_ranges_nest_in_records_and_lists()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a range nested after is")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a range nested after is", ...(await test_a_range_nested_after_is()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a range nested after is", ...(await test_a_range_nested_after_is()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a partly covered range keeps the rest")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a partly covered range keeps the rest", ...(await test_a_partly_covered_range_keeps_the_rest()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a partly covered range keeps the rest", ...(await test_a_partly_covered_range_keeps_the_rest()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refined Int, a guard, a single-value range and let-else")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refined Int, a guard, a single-value range and let-else", ...(await test_a_refined_Int__a_guard__a_single_value_range_and_let_else()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a refined Int, a guard, a single-value range and let-else", ...(await test_a_refined_Int__a_guard__a_single_value_range_and_let_else()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

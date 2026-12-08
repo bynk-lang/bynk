@@ -546,6 +546,8 @@ async function test_the_cookie_arm_refuses_a_forged__an_expired_and_a_revoked_se
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a valid session cookie is admitted", "a valid token is admitted", "a cross-site state-changing request carrying only a cookie is refused", "the same cross-site request carrying a token is admitted", "a cross-site request from a listed origin carrying a cookie is admitted", "a cross-site safe request carrying a cookie is not checked", "no credential is refused as unauthenticated, not forbidden", "the token-first route admits either arm", "a bad cookie beside a valid token falls through to the token", "a cross-site request with a bad cookie and a valid token is admitted by the token", "a cross-site cookie is refused on either order, because no token arm admits it", "a valid cookie with a stray cookie of another name is admitted", "expire ends the session from a sum handler", "revokeAll answers for the acting identity in a sum handler", "a session ended by expire from a sum handler is refused when replayed", "revokeAll from a sum handler refuses the identity's session and leaves another's valid", "the cookie arm refuses a forged, an expired and a revoked session cookie"];
@@ -554,104 +556,121 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a valid session cookie is admitted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a valid session cookie is admitted", ...(await test_a_valid_session_cookie_is_admitted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a valid session cookie is admitted", ...(await test_a_valid_session_cookie_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a valid token is admitted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a valid token is admitted", ...(await test_a_valid_token_is_admitted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a valid token is admitted", ...(await test_a_valid_token_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a cross-site state-changing request carrying only a cookie is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a cross-site state-changing request carrying only a cookie is refused", ...(await test_a_cross_site_state_changing_request_carrying_only_a_cookie_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a cross-site state-changing request carrying only a cookie is refused", ...(await test_a_cross_site_state_changing_request_carrying_only_a_cookie_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the same cross-site request carrying a token is admitted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the same cross-site request carrying a token is admitted", ...(await test_the_same_cross_site_request_carrying_a_token_is_admitted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the same cross-site request carrying a token is admitted", ...(await test_the_same_cross_site_request_carrying_a_token_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a cross-site request from a listed origin carrying a cookie is admitted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a cross-site request from a listed origin carrying a cookie is admitted", ...(await test_a_cross_site_request_from_a_listed_origin_carrying_a_cookie_is_admitted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a cross-site request from a listed origin carrying a cookie is admitted", ...(await test_a_cross_site_request_from_a_listed_origin_carrying_a_cookie_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a cross-site safe request carrying a cookie is not checked")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a cross-site safe request carrying a cookie is not checked", ...(await test_a_cross_site_safe_request_carrying_a_cookie_is_not_checked()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a cross-site safe request carrying a cookie is not checked", ...(await test_a_cross_site_safe_request_carrying_a_cookie_is_not_checked()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("no credential is refused as unauthenticated, not forbidden")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "no credential is refused as unauthenticated, not forbidden", ...(await test_no_credential_is_refused_as_unauthenticated__not_forbidden()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "no credential is refused as unauthenticated, not forbidden", ...(await test_no_credential_is_refused_as_unauthenticated__not_forbidden()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the token-first route admits either arm")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the token-first route admits either arm", ...(await test_the_token_first_route_admits_either_arm()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the token-first route admits either arm", ...(await test_the_token_first_route_admits_either_arm()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a bad cookie beside a valid token falls through to the token")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a bad cookie beside a valid token falls through to the token", ...(await test_a_bad_cookie_beside_a_valid_token_falls_through_to_the_token()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a bad cookie beside a valid token falls through to the token", ...(await test_a_bad_cookie_beside_a_valid_token_falls_through_to_the_token()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a cross-site request with a bad cookie and a valid token is admitted by the token")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a cross-site request with a bad cookie and a valid token is admitted by the token", ...(await test_a_cross_site_request_with_a_bad_cookie_and_a_valid_token_is_admitted_by_the_token()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a cross-site request with a bad cookie and a valid token is admitted by the token", ...(await test_a_cross_site_request_with_a_bad_cookie_and_a_valid_token_is_admitted_by_the_token()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a cross-site cookie is refused on either order, because no token arm admits it")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a cross-site cookie is refused on either order, because no token arm admits it", ...(await test_a_cross_site_cookie_is_refused_on_either_order__because_no_token_arm_admits_it()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a cross-site cookie is refused on either order, because no token arm admits it", ...(await test_a_cross_site_cookie_is_refused_on_either_order__because_no_token_arm_admits_it()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a valid cookie with a stray cookie of another name is admitted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a valid cookie with a stray cookie of another name is admitted", ...(await test_a_valid_cookie_with_a_stray_cookie_of_another_name_is_admitted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a valid cookie with a stray cookie of another name is admitted", ...(await test_a_valid_cookie_with_a_stray_cookie_of_another_name_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("expire ends the session from a sum handler")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "expire ends the session from a sum handler", ...(await test_expire_ends_the_session_from_a_sum_handler()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "expire ends the session from a sum handler", ...(await test_expire_ends_the_session_from_a_sum_handler()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("revokeAll answers for the acting identity in a sum handler")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "revokeAll answers for the acting identity in a sum handler", ...(await test_revokeAll_answers_for_the_acting_identity_in_a_sum_handler()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "revokeAll answers for the acting identity in a sum handler", ...(await test_revokeAll_answers_for_the_acting_identity_in_a_sum_handler()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a session ended by expire from a sum handler is refused when replayed")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a session ended by expire from a sum handler is refused when replayed", ...(await test_a_session_ended_by_expire_from_a_sum_handler_is_refused_when_replayed()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a session ended by expire from a sum handler is refused when replayed", ...(await test_a_session_ended_by_expire_from_a_sum_handler_is_refused_when_replayed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("revokeAll from a sum handler refuses the identity's session and leaves another's valid")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "revokeAll from a sum handler refuses the identity's session and leaves another's valid", ...(await test_revokeAll_from_a_sum_handler_refuses_the_identity_s_session_and_leaves_another_s_valid()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "revokeAll from a sum handler refuses the identity's session and leaves another's valid", ...(await test_revokeAll_from_a_sum_handler_refuses_the_identity_s_session_and_leaves_another_s_valid()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the cookie arm refuses a forged, an expired and a revoked session cookie")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the cookie arm refuses a forged, an expired and a revoked session cookie", ...(await test_the_cookie_arm_refuses_a_forged__an_expired_and_a_revoked_session_cookie()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the cookie arm refuses a forged, an expired and a revoked session cookie", ...(await test_the_cookie_arm_refuses_a_forged__an_expired_and_a_revoked_session_cookie()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

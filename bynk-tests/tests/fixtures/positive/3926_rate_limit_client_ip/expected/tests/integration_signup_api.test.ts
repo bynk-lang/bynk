@@ -146,6 +146,8 @@ async function test_a_route_without_the_annotation_is_not_counted() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the request past the limit is refused before its body is read", "a body over the cap gets 429, not 413, once the limit is spent", "a body over the cap is a 413 while the limit holds", "the window recovers", "a route without the annotation is not counted"];
@@ -154,32 +156,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the request past the limit is refused before its body is read")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the request past the limit is refused before its body is read", ...(await test_the_request_past_the_limit_is_refused_before_its_body_is_read()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the request past the limit is refused before its body is read", ...(await test_the_request_past_the_limit_is_refused_before_its_body_is_read()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a body over the cap gets 429, not 413, once the limit is spent")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a body over the cap gets 429, not 413, once the limit is spent", ...(await test_a_body_over_the_cap_gets_429__not_413__once_the_limit_is_spent()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a body over the cap gets 429, not 413, once the limit is spent", ...(await test_a_body_over_the_cap_gets_429__not_413__once_the_limit_is_spent()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a body over the cap is a 413 while the limit holds")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a body over the cap is a 413 while the limit holds", ...(await test_a_body_over_the_cap_is_a_413_while_the_limit_holds()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a body over the cap is a 413 while the limit holds", ...(await test_a_body_over_the_cap_is_a_413_while_the_limit_holds()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the window recovers")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the window recovers", ...(await test_the_window_recovers()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the window recovers", ...(await test_the_window_recovers()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a route without the annotation is not counted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a route without the annotation is not counted", ...(await test_a_route_without_the_annotation_is_not_counted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a route without the annotation is not counted", ...(await test_a_route_without_the_annotation_is_not_counted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

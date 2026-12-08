@@ -49,6 +49,8 @@ async function test_fromWireName_reads_them_back__exactly() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["wireName reads the imported enum's wire names", "fromWireName reads them back, exactly"];
@@ -57,14 +59,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("wireName reads the imported enum's wire names")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "wireName reads the imported enum's wire names", ...(await test_wireName_reads_the_imported_enum_s_wire_names()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "wireName reads the imported enum's wire names", ...(await test_wireName_reads_the_imported_enum_s_wire_names()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("fromWireName reads them back, exactly")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "fromWireName reads them back, exactly", ...(await test_fromWireName_reads_them_back__exactly()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "fromWireName reads them back, exactly", ...(await test_fromWireName_reads_them_back__exactly()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -120,6 +120,8 @@ async function test_a_commons_record_two_files_share() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a service reaches a sibling file's agent and its provider", "a service that needs no capability", "a stub replaces a sibling file's provider", "a commons record two files share"];
@@ -128,26 +130,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a service reaches a sibling file's agent and its provider")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a service reaches a sibling file's agent and its provider", ...(await test_a_service_reaches_a_sibling_file_s_agent_and_its_provider()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a service reaches a sibling file's agent and its provider", ...(await test_a_service_reaches_a_sibling_file_s_agent_and_its_provider()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a service that needs no capability")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a service that needs no capability", ...(await test_a_service_that_needs_no_capability()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a service that needs no capability", ...(await test_a_service_that_needs_no_capability()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stub replaces a sibling file's provider")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stub replaces a sibling file's provider", ...(await test_a_stub_replaces_a_sibling_file_s_provider()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a stub replaces a sibling file's provider", ...(await test_a_stub_replaces_a_sibling_file_s_provider()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a commons record two files share")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a commons record two files share", ...(await test_a_commons_record_two_files_share()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a commons record two files share", ...(await test_a_commons_record_two_files_share()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -248,6 +248,8 @@ async function __prop_test_decoding_the_references_each_escaper_writes_gives_the
   return await __bynkRunProperty({ seed: __bynkMix(__bynkSeed, 2), cases: 100, gens: __gens, where: __where, body: __body, name: "decoding the references each escaper writes gives the string back", location: "tests/page.bynk", file: "tests/page.bynk" });
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["escapeText escapes ampersand, less-than and greater-than", "escapeText escapes the ampersand first, so an escape is not escaped twice", "escapeText leaves quotes alone, which text does not need escaped", "escapeAttr also escapes both quotes and the backtick", "escaped output holds none of the special characters", "an empty string and a plain one are unchanged", "a page built from the escapes is safe in either quote style", "escapeText holds no angle bracket, and every ampersand starts an escape it wrote", "escapeAttr also holds no double quote, single quote or backtick", "decoding the references each escaper writes gives the string back"];
@@ -256,62 +258,72 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("escapeText escapes ampersand, less-than and greater-than")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "escapeText escapes ampersand, less-than and greater-than", ...(await test_escapeText_escapes_ampersand__less_than_and_greater_than()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "escapeText escapes ampersand, less-than and greater-than", ...(await test_escapeText_escapes_ampersand__less_than_and_greater_than()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("escapeText escapes the ampersand first, so an escape is not escaped twice")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "escapeText escapes the ampersand first, so an escape is not escaped twice", ...(await test_escapeText_escapes_the_ampersand_first__so_an_escape_is_not_escaped_twice()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "escapeText escapes the ampersand first, so an escape is not escaped twice", ...(await test_escapeText_escapes_the_ampersand_first__so_an_escape_is_not_escaped_twice()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("escapeText leaves quotes alone, which text does not need escaped")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "escapeText leaves quotes alone, which text does not need escaped", ...(await test_escapeText_leaves_quotes_alone__which_text_does_not_need_escaped()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "escapeText leaves quotes alone, which text does not need escaped", ...(await test_escapeText_leaves_quotes_alone__which_text_does_not_need_escaped()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("escapeAttr also escapes both quotes and the backtick")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "escapeAttr also escapes both quotes and the backtick", ...(await test_escapeAttr_also_escapes_both_quotes_and_the_backtick()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "escapeAttr also escapes both quotes and the backtick", ...(await test_escapeAttr_also_escapes_both_quotes_and_the_backtick()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("escaped output holds none of the special characters")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "escaped output holds none of the special characters", ...(await test_escaped_output_holds_none_of_the_special_characters()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "escaped output holds none of the special characters", ...(await test_escaped_output_holds_none_of_the_special_characters()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an empty string and a plain one are unchanged")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an empty string and a plain one are unchanged", ...(await test_an_empty_string_and_a_plain_one_are_unchanged()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an empty string and a plain one are unchanged", ...(await test_an_empty_string_and_a_plain_one_are_unchanged()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a page built from the escapes is safe in either quote style")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a page built from the escapes is safe in either quote style", ...(await test_a_page_built_from_the_escapes_is_safe_in_either_quote_style()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a page built from the escapes is safe in either quote style", ...(await test_a_page_built_from_the_escapes_is_safe_in_either_quote_style()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("escapeText holds no angle bracket, and every ampersand starts an escape it wrote")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "escapeText holds no angle bracket, and every ampersand starts an escape it wrote", ...(await __prop_test_escapeText_holds_no_angle_bracket__and_every_ampersand_starts_an_escape_it_wrote()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "escapeText holds no angle bracket, and every ampersand starts an escape it wrote", ...(await __prop_test_escapeText_holds_no_angle_bracket__and_every_ampersand_starts_an_escape_it_wrote()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("escapeAttr also holds no double quote, single quote or backtick")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "escapeAttr also holds no double quote, single quote or backtick", ...(await __prop_test_escapeAttr_also_holds_no_double_quote__single_quote_or_backtick()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "escapeAttr also holds no double quote, single quote or backtick", ...(await __prop_test_escapeAttr_also_holds_no_double_quote__single_quote_or_backtick()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("decoding the references each escaper writes gives the string back")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "decoding the references each escaper writes gives the string back", ...(await __prop_test_decoding_the_references_each_escaper_writes_gives_the_string_back()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "decoding the references each escaper writes gives the string back", ...(await __prop_test_decoding_the_references_each_escaper_writes_gives_the_string_back()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

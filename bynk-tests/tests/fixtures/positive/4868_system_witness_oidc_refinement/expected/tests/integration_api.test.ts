@@ -242,6 +242,8 @@ async function test_the_base_Oidc_actor_is_refused() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a boolean test over an Oidc actor is admitted", "an equality test over an Oidc actor is admitted", "the base Oidc actor is refused"];
@@ -250,20 +252,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a boolean test over an Oidc actor is admitted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a boolean test over an Oidc actor is admitted", ...(await test_a_boolean_test_over_an_Oidc_actor_is_admitted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a boolean test over an Oidc actor is admitted", ...(await test_a_boolean_test_over_an_Oidc_actor_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an equality test over an Oidc actor is admitted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an equality test over an Oidc actor is admitted", ...(await test_an_equality_test_over_an_Oidc_actor_is_admitted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an equality test over an Oidc actor is admitted", ...(await test_an_equality_test_over_an_Oidc_actor_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the base Oidc actor is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the base Oidc actor is refused", ...(await test_the_base_Oidc_actor_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the base Oidc actor is refused", ...(await test_the_base_Oidc_actor_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

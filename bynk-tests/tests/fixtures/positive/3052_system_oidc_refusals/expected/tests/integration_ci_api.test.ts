@@ -655,6 +655,8 @@ async function test_a_token_for_another_audience_is_not_handled() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a valid token with chosen claims is admitted", "a valid token with no claims is admitted", "a non-ASCII subject round-trips", "a missing token is refused", "a forged token is refused", "an expired token is refused", "a token for another issuer is refused", "a token for another audience is refused", "a valid raw request is admitted", "a forged raw request is refused", "an expired raw request is refused", "the trustFrom variable moves the trust roots", "a trustFrom without an audience keeps the declared one", "a forged token is not handled", "an expired token is not handled", "a token for another issuer is not handled", "a token for another audience is not handled"];
@@ -663,104 +665,121 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a valid token with chosen claims is admitted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a valid token with chosen claims is admitted", ...(await test_a_valid_token_with_chosen_claims_is_admitted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a valid token with chosen claims is admitted", ...(await test_a_valid_token_with_chosen_claims_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a valid token with no claims is admitted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a valid token with no claims is admitted", ...(await test_a_valid_token_with_no_claims_is_admitted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a valid token with no claims is admitted", ...(await test_a_valid_token_with_no_claims_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a non-ASCII subject round-trips")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a non-ASCII subject round-trips", ...(await test_a_non_ASCII_subject_round_trips()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a non-ASCII subject round-trips", ...(await test_a_non_ASCII_subject_round_trips()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a missing token is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a missing token is refused", ...(await test_a_missing_token_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a missing token is refused", ...(await test_a_missing_token_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a forged token is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a forged token is refused", ...(await test_a_forged_token_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a forged token is refused", ...(await test_a_forged_token_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an expired token is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an expired token is refused", ...(await test_an_expired_token_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an expired token is refused", ...(await test_an_expired_token_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a token for another issuer is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a token for another issuer is refused", ...(await test_a_token_for_another_issuer_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a token for another issuer is refused", ...(await test_a_token_for_another_issuer_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a token for another audience is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a token for another audience is refused", ...(await test_a_token_for_another_audience_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a token for another audience is refused", ...(await test_a_token_for_another_audience_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a valid raw request is admitted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a valid raw request is admitted", ...(await test_a_valid_raw_request_is_admitted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a valid raw request is admitted", ...(await test_a_valid_raw_request_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a forged raw request is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a forged raw request is refused", ...(await test_a_forged_raw_request_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a forged raw request is refused", ...(await test_a_forged_raw_request_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an expired raw request is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an expired raw request is refused", ...(await test_an_expired_raw_request_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an expired raw request is refused", ...(await test_an_expired_raw_request_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the trustFrom variable moves the trust roots")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the trustFrom variable moves the trust roots", ...(await test_the_trustFrom_variable_moves_the_trust_roots()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the trustFrom variable moves the trust roots", ...(await test_the_trustFrom_variable_moves_the_trust_roots()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a trustFrom without an audience keeps the declared one")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a trustFrom without an audience keeps the declared one", ...(await test_a_trustFrom_without_an_audience_keeps_the_declared_one()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a trustFrom without an audience keeps the declared one", ...(await test_a_trustFrom_without_an_audience_keeps_the_declared_one()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a forged token is not handled")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a forged token is not handled", ...(await test_a_forged_token_is_not_handled()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a forged token is not handled", ...(await test_a_forged_token_is_not_handled()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an expired token is not handled")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an expired token is not handled", ...(await test_an_expired_token_is_not_handled()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an expired token is not handled", ...(await test_an_expired_token_is_not_handled()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a token for another issuer is not handled")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a token for another issuer is not handled", ...(await test_a_token_for_another_issuer_is_not_handled()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a token for another issuer is not handled", ...(await test_a_token_for_another_issuer_is_not_handled()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a token for another audience is not handled")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a token for another audience is not handled", ...(await test_a_token_for_another_audience_is_not_handled()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a token for another audience is not handled", ...(await test_a_token_for_another_audience_is_not_handled()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

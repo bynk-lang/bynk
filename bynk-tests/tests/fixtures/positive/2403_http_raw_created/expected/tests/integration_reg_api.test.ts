@@ -106,6 +106,8 @@ async function test_a_retry_answers_200() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a RawCreated answers 201, read back as Created", "a plain-text RawCreated still reads as Created", "a retry answers 200"];
@@ -114,20 +116,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a RawCreated answers 201, read back as Created")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a RawCreated answers 201, read back as Created", ...(await test_a_RawCreated_answers_201__read_back_as_Created()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a RawCreated answers 201, read back as Created", ...(await test_a_RawCreated_answers_201__read_back_as_Created()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a plain-text RawCreated still reads as Created")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a plain-text RawCreated still reads as Created", ...(await test_a_plain_text_RawCreated_still_reads_as_Created()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a plain-text RawCreated still reads as Created", ...(await test_a_plain_text_RawCreated_still_reads_as_Created()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a retry answers 200")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a retry answers 200", ...(await test_a_retry_answers_200()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a retry answers 200", ...(await test_a_retry_answers_200()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

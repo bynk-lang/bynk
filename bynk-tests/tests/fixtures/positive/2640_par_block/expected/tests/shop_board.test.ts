@@ -358,6 +358,8 @@ async function test_a___on_an_argument_is_hoisted_above_the_block() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["both names are bound after the block", "the effects are issued in source order", "a re-binding reads the value from before the block", "a block in a branch binds for the rest of that branch", "a block in a case drives addressed services together", "a lambda parameter or match arm named like a sibling is its own binding", "a binding that hoists statements still joins", "a Result bound in the block is unwrapped after it", "after the block, the first Err in source order propagates", "an Err in a later binding propagates when the earlier is Ok", "a ? on an argument is hoisted above the block"];
@@ -366,68 +368,79 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("both names are bound after the block")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "both names are bound after the block", ...(await test_both_names_are_bound_after_the_block()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "both names are bound after the block", ...(await test_both_names_are_bound_after_the_block()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the effects are issued in source order")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the effects are issued in source order", ...(await test_the_effects_are_issued_in_source_order()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the effects are issued in source order", ...(await test_the_effects_are_issued_in_source_order()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a re-binding reads the value from before the block")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a re-binding reads the value from before the block", ...(await test_a_re_binding_reads_the_value_from_before_the_block()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a re-binding reads the value from before the block", ...(await test_a_re_binding_reads_the_value_from_before_the_block()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a block in a branch binds for the rest of that branch")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a block in a branch binds for the rest of that branch", ...(await test_a_block_in_a_branch_binds_for_the_rest_of_that_branch()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a block in a branch binds for the rest of that branch", ...(await test_a_block_in_a_branch_binds_for_the_rest_of_that_branch()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a block in a case drives addressed services together")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a block in a case drives addressed services together", ...(await test_a_block_in_a_case_drives_addressed_services_together()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a block in a case drives addressed services together", ...(await test_a_block_in_a_case_drives_addressed_services_together()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a lambda parameter or match arm named like a sibling is its own binding")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a lambda parameter or match arm named like a sibling is its own binding", ...(await test_a_lambda_parameter_or_match_arm_named_like_a_sibling_is_its_own_binding()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a lambda parameter or match arm named like a sibling is its own binding", ...(await test_a_lambda_parameter_or_match_arm_named_like_a_sibling_is_its_own_binding()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a binding that hoists statements still joins")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a binding that hoists statements still joins", ...(await test_a_binding_that_hoists_statements_still_joins()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a binding that hoists statements still joins", ...(await test_a_binding_that_hoists_statements_still_joins()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Result bound in the block is unwrapped after it")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Result bound in the block is unwrapped after it", ...(await test_a_Result_bound_in_the_block_is_unwrapped_after_it()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a Result bound in the block is unwrapped after it", ...(await test_a_Result_bound_in_the_block_is_unwrapped_after_it()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("after the block, the first Err in source order propagates")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "after the block, the first Err in source order propagates", ...(await test_after_the_block__the_first_Err_in_source_order_propagates()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "after the block, the first Err in source order propagates", ...(await test_after_the_block__the_first_Err_in_source_order_propagates()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an Err in a later binding propagates when the earlier is Ok")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an Err in a later binding propagates when the earlier is Ok", ...(await test_an_Err_in_a_later_binding_propagates_when_the_earlier_is_Ok()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an Err in a later binding propagates when the earlier is Ok", ...(await test_an_Err_in_a_later_binding_propagates_when_the_earlier_is_Ok()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a ? on an argument is hoisted above the block")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a ? on an argument is hoisted above the block", ...(await test_a___on_an_argument_is_hoisted_above_the_block()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a ? on an argument is hoisted above the block", ...(await test_a___on_an_argument_is_hoisted_above_the_block()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

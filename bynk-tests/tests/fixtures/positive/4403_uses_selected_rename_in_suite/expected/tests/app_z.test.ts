@@ -62,6 +62,8 @@ async function test_a_name_the_list_leaves_out_is_still_reachable() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a renamed type generates a value", "a name the list leaves out is still reachable"];
@@ -70,14 +72,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a renamed type generates a value")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a renamed type generates a value", ...(await test_a_renamed_type_generates_a_value()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a renamed type generates a value", ...(await test_a_renamed_type_generates_a_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a name the list leaves out is still reachable")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a name the list leaves out is still reachable", ...(await test_a_name_the_list_leaves_out_is_still_reachable()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a name the list leaves out is still reachable", ...(await test_a_name_the_list_leaves_out_is_still_reachable()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

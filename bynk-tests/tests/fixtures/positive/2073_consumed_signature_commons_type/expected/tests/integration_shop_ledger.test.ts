@@ -69,6 +69,8 @@ async function test_a_borrowed_record_with_a_commons_field_crosses_back() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a borrowed record with a commons field crosses the wire", "a borrowed record with a commons field crosses back"];
@@ -77,14 +79,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a borrowed record with a commons field crosses the wire")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a borrowed record with a commons field crosses the wire", ...(await test_a_borrowed_record_with_a_commons_field_crosses_the_wire()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a borrowed record with a commons field crosses the wire", ...(await test_a_borrowed_record_with_a_commons_field_crosses_the_wire()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a borrowed record with a commons field crosses back")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a borrowed record with a commons field crosses back", ...(await test_a_borrowed_record_with_a_commons_field_crosses_back()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a borrowed record with a commons field crosses back", ...(await test_a_borrowed_record_with_a_commons_field_crosses_back()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

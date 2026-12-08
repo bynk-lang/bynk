@@ -816,6 +816,8 @@ async function test_D13__D15__the_query_and_the_streamed_body_reach_the_upstream
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["§8 poisoning through forwarding headers: a client's x-forwarded-for is replaced by the platform's address, never appended to", "§8 poisoning through forwarding headers: x-forwarded-host and -proto are the URL the client used; forwarded and x-real-ip are dropped", "§8 poisoning through forwarding headers: the other client-address headers an upstream may trust are stripped", "§8 visitor IP leaked to a third party: @forwardedFor(false) sends no x-forwarded-for", "§8 credential leakage to the upstream: authorization, cookie, proxy-authorization and cf-access-* are stripped by default", "D14: @forwardHeaders([\"cookie\"]) forwards the cookie, and still not authorization", "§8 request smuggling: hop-by-hop and Connection-listed names are stripped whatever their case", "D18: a client's traceparent is never forwarded", "D13, D15: the query and the streamed body reach the upstream"];
@@ -824,56 +826,65 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("§8 poisoning through forwarding headers: a client's x-forwarded-for is replaced by the platform's address, never appended to")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "§8 poisoning through forwarding headers: a client's x-forwarded-for is replaced by the platform's address, never appended to", ...(await test__8_poisoning_through_forwarding_headers__a_client_s_x_forwarded_for_is_replaced_by_the_platform_s_address__never_appended_to()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "§8 poisoning through forwarding headers: a client's x-forwarded-for is replaced by the platform's address, never appended to", ...(await test__8_poisoning_through_forwarding_headers__a_client_s_x_forwarded_for_is_replaced_by_the_platform_s_address__never_appended_to()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("§8 poisoning through forwarding headers: x-forwarded-host and -proto are the URL the client used; forwarded and x-real-ip are dropped")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "§8 poisoning through forwarding headers: x-forwarded-host and -proto are the URL the client used; forwarded and x-real-ip are dropped", ...(await test__8_poisoning_through_forwarding_headers__x_forwarded_host_and__proto_are_the_URL_the_client_used__forwarded_and_x_real_ip_are_dropped()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "§8 poisoning through forwarding headers: x-forwarded-host and -proto are the URL the client used; forwarded and x-real-ip are dropped", ...(await test__8_poisoning_through_forwarding_headers__x_forwarded_host_and__proto_are_the_URL_the_client_used__forwarded_and_x_real_ip_are_dropped()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("§8 poisoning through forwarding headers: the other client-address headers an upstream may trust are stripped")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "§8 poisoning through forwarding headers: the other client-address headers an upstream may trust are stripped", ...(await test__8_poisoning_through_forwarding_headers__the_other_client_address_headers_an_upstream_may_trust_are_stripped()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "§8 poisoning through forwarding headers: the other client-address headers an upstream may trust are stripped", ...(await test__8_poisoning_through_forwarding_headers__the_other_client_address_headers_an_upstream_may_trust_are_stripped()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("§8 visitor IP leaked to a third party: @forwardedFor(false) sends no x-forwarded-for")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "§8 visitor IP leaked to a third party: @forwardedFor(false) sends no x-forwarded-for", ...(await test__8_visitor_IP_leaked_to_a_third_party___forwardedFor_false__sends_no_x_forwarded_for()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "§8 visitor IP leaked to a third party: @forwardedFor(false) sends no x-forwarded-for", ...(await test__8_visitor_IP_leaked_to_a_third_party___forwardedFor_false__sends_no_x_forwarded_for()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("§8 credential leakage to the upstream: authorization, cookie, proxy-authorization and cf-access-* are stripped by default")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "§8 credential leakage to the upstream: authorization, cookie, proxy-authorization and cf-access-* are stripped by default", ...(await test__8_credential_leakage_to_the_upstream__authorization__cookie__proxy_authorization_and_cf_access___are_stripped_by_default()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "§8 credential leakage to the upstream: authorization, cookie, proxy-authorization and cf-access-* are stripped by default", ...(await test__8_credential_leakage_to_the_upstream__authorization__cookie__proxy_authorization_and_cf_access___are_stripped_by_default()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("D14: @forwardHeaders([\"cookie\"]) forwards the cookie, and still not authorization")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "D14: @forwardHeaders([\"cookie\"]) forwards the cookie, and still not authorization", ...(await test_D14___forwardHeaders___cookie____forwards_the_cookie__and_still_not_authorization()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "D14: @forwardHeaders([\"cookie\"]) forwards the cookie, and still not authorization", ...(await test_D14___forwardHeaders___cookie____forwards_the_cookie__and_still_not_authorization()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("§8 request smuggling: hop-by-hop and Connection-listed names are stripped whatever their case")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "§8 request smuggling: hop-by-hop and Connection-listed names are stripped whatever their case", ...(await test__8_request_smuggling__hop_by_hop_and_Connection_listed_names_are_stripped_whatever_their_case()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "§8 request smuggling: hop-by-hop and Connection-listed names are stripped whatever their case", ...(await test__8_request_smuggling__hop_by_hop_and_Connection_listed_names_are_stripped_whatever_their_case()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("D18: a client's traceparent is never forwarded")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "D18: a client's traceparent is never forwarded", ...(await test_D18__a_client_s_traceparent_is_never_forwarded()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "D18: a client's traceparent is never forwarded", ...(await test_D18__a_client_s_traceparent_is_never_forwarded()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("D13, D15: the query and the streamed body reach the upstream")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "D13, D15: the query and the streamed body reach the upstream", ...(await test_D13__D15__the_query_and_the_streamed_body_reach_the_upstream()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "D13, D15: the query and the streamed body reach the upstream", ...(await test_D13__D15__the_query_and_the_streamed_body_reach_the_upstream()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

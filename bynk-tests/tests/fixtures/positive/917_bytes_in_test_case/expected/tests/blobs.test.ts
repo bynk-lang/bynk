@@ -50,6 +50,8 @@ async function test_compares_by_content() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["decodes base64", "compares by content"];
@@ -58,14 +60,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("decodes base64")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "decodes base64", ...(await test_decodes_base64()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "decodes base64", ...(await test_decodes_base64()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("compares by content")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "compares by content", ...(await test_compares_by_content()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "compares by content", ...(await test_compares_by_content()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

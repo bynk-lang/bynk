@@ -71,6 +71,8 @@ async function test_a_recursive_record_through_Option() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["variants order by declaration, payloads recursively", "deep values compare through the recursion", "a recursive record through Option"];
@@ -79,20 +81,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("variants order by declaration, payloads recursively")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "variants order by declaration, payloads recursively", ...(await test_variants_order_by_declaration__payloads_recursively()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "variants order by declaration, payloads recursively", ...(await test_variants_order_by_declaration__payloads_recursively()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("deep values compare through the recursion")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "deep values compare through the recursion", ...(await test_deep_values_compare_through_the_recursion()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "deep values compare through the recursion", ...(await test_deep_values_compare_through_the_recursion()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a recursive record through Option")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a recursive record through Option", ...(await test_a_recursive_record_through_Option()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a recursive record through Option", ...(await test_a_recursive_record_through_Option()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

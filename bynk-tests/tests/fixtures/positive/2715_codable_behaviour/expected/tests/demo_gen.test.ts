@@ -1021,6 +1021,8 @@ export function __deserialise_Option_List_P(json: __JsonValue, path: string = "$
   return __b;
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a record round-trips through a generic function", "a sum and a refined type", "a refined type is revalidated through the witness", "base types and Bytes", "a list agrees with the monomorphised codec", "an option agrees, including its lenient forms", "a result agrees", "a set with a composite element agrees, duplicates included", "a map with a composite key agrees", "a nested container agrees", "a comparator and a codec witness are both passed", "a generic function used as a value captures its witness"];
@@ -1029,74 +1031,86 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a record round-trips through a generic function")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record round-trips through a generic function", ...(await test_a_record_round_trips_through_a_generic_function()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a record round-trips through a generic function", ...(await test_a_record_round_trips_through_a_generic_function()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a sum and a refined type")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a sum and a refined type", ...(await test_a_sum_and_a_refined_type()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a sum and a refined type", ...(await test_a_sum_and_a_refined_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refined type is revalidated through the witness")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refined type is revalidated through the witness", ...(await test_a_refined_type_is_revalidated_through_the_witness()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a refined type is revalidated through the witness", ...(await test_a_refined_type_is_revalidated_through_the_witness()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("base types and Bytes")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "base types and Bytes", ...(await test_base_types_and_Bytes()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "base types and Bytes", ...(await test_base_types_and_Bytes()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a list agrees with the monomorphised codec")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a list agrees with the monomorphised codec", ...(await test_a_list_agrees_with_the_monomorphised_codec()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a list agrees with the monomorphised codec", ...(await test_a_list_agrees_with_the_monomorphised_codec()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an option agrees, including its lenient forms")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an option agrees, including its lenient forms", ...(await test_an_option_agrees__including_its_lenient_forms()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an option agrees, including its lenient forms", ...(await test_an_option_agrees__including_its_lenient_forms()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a result agrees")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a result agrees", ...(await test_a_result_agrees()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a result agrees", ...(await test_a_result_agrees()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a set with a composite element agrees, duplicates included")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a set with a composite element agrees, duplicates included", ...(await test_a_set_with_a_composite_element_agrees__duplicates_included()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a set with a composite element agrees, duplicates included", ...(await test_a_set_with_a_composite_element_agrees__duplicates_included()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a map with a composite key agrees")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a map with a composite key agrees", ...(await test_a_map_with_a_composite_key_agrees()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a map with a composite key agrees", ...(await test_a_map_with_a_composite_key_agrees()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a nested container agrees")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a nested container agrees", ...(await test_a_nested_container_agrees()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a nested container agrees", ...(await test_a_nested_container_agrees()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a comparator and a codec witness are both passed")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a comparator and a codec witness are both passed", ...(await test_a_comparator_and_a_codec_witness_are_both_passed()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a comparator and a codec witness are both passed", ...(await test_a_comparator_and_a_codec_witness_are_both_passed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a generic function used as a value captures its witness")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a generic function used as a value captures its witness", ...(await test_a_generic_function_used_as_a_value_captures_its_witness()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a generic function used as a value captures its witness", ...(await test_a_generic_function_used_as_a_value_captures_its_witness()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -23,6 +23,8 @@ async function test_a_user_todo_shadows_the_built_in() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a user todo shadows the built-in"];
@@ -31,8 +33,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a user todo shadows the built-in")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a user todo shadows the built-in", ...(await test_a_user_todo_shadows_the_built_in()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a user todo shadows the built-in", ...(await test_a_user_todo_shadows_the_built_in()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

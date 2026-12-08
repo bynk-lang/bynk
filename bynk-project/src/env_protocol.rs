@@ -105,6 +105,8 @@ pub const TEST_FORMAT: &str = "BYNK_TEST_FORMAT";
 pub const TEST_FILTER: &str = "BYNK_TEST_FILTER";
 /// The hex seed of a property-test run.
 pub const TEST_SEED: &str = "BYNK_TEST_SEED";
+/// `1` when `bynk test --logs` asks for every case's console lines, passing ones included.
+pub const TEST_LOGS: &str = "BYNK_TEST_LOGS";
 /// How long, in milliseconds, a test waits for a deferred effect to settle.
 pub const TEST_SETTLE_MS: &str = "BYNK_TEST_SETTLE_MS";
 /// The JSON `[test.targets]` a remote test run reaches.
@@ -251,6 +253,12 @@ pub const PROTOCOL: &[Entry] = &[
         TEST_SEED,
         "bynk-driver::test_runner",
         &[runtime("testing/property.ts")],
+        None,
+    ),
+    process(
+        TEST_LOGS,
+        "bynk-driver::test_runner",
+        &[runtime("testing/case_logs.ts")],
         None,
     ),
     process(
@@ -446,15 +454,15 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn the_protocol_has_twenty_six_keys_and_thirty_names_a_reader_spells() {
-        assert_eq!(PROTOCOL.len(), 26);
+    fn the_protocol_has_twenty_seven_keys_and_thirty_one_names_a_reader_spells() {
+        assert_eq!(PROTOCOL.len(), 27);
         // `BYNK_DEV_ACK_` is a family of five fixed members, so the keys come to
-        // 30 names a reader spells. The prefix itself is a token, not a name, and
+        // 31 names a reader spells. The prefix itself is a token, not a name, and
         // `BYNK_CALL_FROM_BYNK__DEV` is derived from its prefix at run time.
         let spelt = all_names()
             .filter(|n| *n != DEV_ACK_PREFIX && *n != CALL_FROM_BYNK_DEV)
             .count();
-        assert_eq!(spelt, 30);
+        assert_eq!(spelt, 31);
     }
 
     #[test]

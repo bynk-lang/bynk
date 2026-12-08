@@ -398,6 +398,8 @@ async function test_naming_the_member_still_works() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a valid session cookie is admitted", "an expired session cookie is refused without naming the member", "a revoked session cookie is refused without naming the member", "an expired OIDC token is refused without naming the member", "a stale signature is refused without naming the member", "naming the member still works"];
@@ -406,38 +408,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a valid session cookie is admitted")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a valid session cookie is admitted", ...(await test_a_valid_session_cookie_is_admitted()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a valid session cookie is admitted", ...(await test_a_valid_session_cookie_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an expired session cookie is refused without naming the member")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an expired session cookie is refused without naming the member", ...(await test_an_expired_session_cookie_is_refused_without_naming_the_member()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an expired session cookie is refused without naming the member", ...(await test_an_expired_session_cookie_is_refused_without_naming_the_member()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a revoked session cookie is refused without naming the member")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a revoked session cookie is refused without naming the member", ...(await test_a_revoked_session_cookie_is_refused_without_naming_the_member()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a revoked session cookie is refused without naming the member", ...(await test_a_revoked_session_cookie_is_refused_without_naming_the_member()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an expired OIDC token is refused without naming the member")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an expired OIDC token is refused without naming the member", ...(await test_an_expired_OIDC_token_is_refused_without_naming_the_member()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an expired OIDC token is refused without naming the member", ...(await test_an_expired_OIDC_token_is_refused_without_naming_the_member()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stale signature is refused without naming the member")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stale signature is refused without naming the member", ...(await test_a_stale_signature_is_refused_without_naming_the_member()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a stale signature is refused without naming the member", ...(await test_a_stale_signature_is_refused_without_naming_the_member()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("naming the member still works")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "naming the member still works", ...(await test_naming_the_member_still_works()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "naming the member still works", ...(await test_naming_the_member_still_works()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

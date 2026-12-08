@@ -127,6 +127,8 @@ async function test_base64url_is_unpadded_out_and_padding_optional_in() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["concat joins in order", "slice clamps like String.slice", "compare is unsigned lexicographic", "hex is lowercase out and either case in", "base64url is unpadded out and padding-optional in"];
@@ -135,32 +137,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("concat joins in order")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "concat joins in order", ...(await test_concat_joins_in_order()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "concat joins in order", ...(await test_concat_joins_in_order()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("slice clamps like String.slice")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "slice clamps like String.slice", ...(await test_slice_clamps_like_String_slice()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "slice clamps like String.slice", ...(await test_slice_clamps_like_String_slice()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("compare is unsigned lexicographic")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "compare is unsigned lexicographic", ...(await test_compare_is_unsigned_lexicographic()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "compare is unsigned lexicographic", ...(await test_compare_is_unsigned_lexicographic()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("hex is lowercase out and either case in")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "hex is lowercase out and either case in", ...(await test_hex_is_lowercase_out_and_either_case_in()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "hex is lowercase out and either case in", ...(await test_hex_is_lowercase_out_and_either_case_in()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("base64url is unpadded out and padding-optional in")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "base64url is unpadded out and padding-optional in", ...(await test_base64url_is_unpadded_out_and_padding_optional_in()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "base64url is unpadded out and padding-optional in", ...(await test_base64url_is_unpadded_out_and_padding_optional_in()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

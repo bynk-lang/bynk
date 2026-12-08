@@ -549,6 +549,8 @@ async function test_a_type_of_your_own_keeps_its_Positive_and_MaxLength_variants
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an integer predicate names itself", "a float, a decimal and a duration range name the same rule", "a string predicate names itself", "a bound written as a constant is the rule's argument", "a failure keeps its human message beside the rule", "a type of your own keeps its Positive and MaxLength variants"];
@@ -557,38 +559,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an integer predicate names itself")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an integer predicate names itself", ...(await test_an_integer_predicate_names_itself()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an integer predicate names itself", ...(await test_an_integer_predicate_names_itself()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a float, a decimal and a duration range name the same rule")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a float, a decimal and a duration range name the same rule", ...(await test_a_float__a_decimal_and_a_duration_range_name_the_same_rule()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a float, a decimal and a duration range name the same rule", ...(await test_a_float__a_decimal_and_a_duration_range_name_the_same_rule()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a string predicate names itself")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a string predicate names itself", ...(await test_a_string_predicate_names_itself()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a string predicate names itself", ...(await test_a_string_predicate_names_itself()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a bound written as a constant is the rule's argument")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a bound written as a constant is the rule's argument", ...(await test_a_bound_written_as_a_constant_is_the_rule_s_argument()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a bound written as a constant is the rule's argument", ...(await test_a_bound_written_as_a_constant_is_the_rule_s_argument()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a failure keeps its human message beside the rule")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a failure keeps its human message beside the rule", ...(await test_a_failure_keeps_its_human_message_beside_the_rule()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a failure keeps its human message beside the rule", ...(await test_a_failure_keeps_its_human_message_beside_the_rule()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a type of your own keeps its Positive and MaxLength variants")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a type of your own keeps its Positive and MaxLength variants", ...(await test_a_type_of_your_own_keeps_its_Positive_and_MaxLength_variants()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a type of your own keeps its Positive and MaxLength variants", ...(await test_a_type_of_your_own_keeps_its_Positive_and_MaxLength_variants()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

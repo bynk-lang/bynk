@@ -61,6 +61,8 @@ async function test_through_the_service() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an awaiting method", "a non-awaiting effectful method", "through the service"];
@@ -69,20 +71,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an awaiting method")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an awaiting method", ...(await test_an_awaiting_method()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an awaiting method", ...(await test_an_awaiting_method()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a non-awaiting effectful method")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a non-awaiting effectful method", ...(await test_a_non_awaiting_effectful_method()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a non-awaiting effectful method", ...(await test_a_non_awaiting_effectful_method()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("through the service")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "through the service", ...(await test_through_the_service()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "through the service", ...(await test_through_the_service()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

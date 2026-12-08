@@ -93,6 +93,8 @@ async function test_a_generic_type_reached_through_uses() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a case that never mentions a generic type", "a generic type the target declares", "a generic type built in the case body", "a generic type reached through uses"];
@@ -101,26 +103,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a case that never mentions a generic type")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a case that never mentions a generic type", ...(await test_a_case_that_never_mentions_a_generic_type()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a case that never mentions a generic type", ...(await test_a_case_that_never_mentions_a_generic_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a generic type the target declares")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a generic type the target declares", ...(await test_a_generic_type_the_target_declares()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a generic type the target declares", ...(await test_a_generic_type_the_target_declares()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a generic type built in the case body")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a generic type built in the case body", ...(await test_a_generic_type_built_in_the_case_body()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a generic type built in the case body", ...(await test_a_generic_type_built_in_the_case_body()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a generic type reached through uses")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a generic type reached through uses", ...(await test_a_generic_type_reached_through_uses()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a generic type reached through uses", ...(await test_a_generic_type_reached_through_uses()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

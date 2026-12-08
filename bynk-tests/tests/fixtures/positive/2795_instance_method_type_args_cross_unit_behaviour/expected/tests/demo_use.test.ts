@@ -31,6 +31,8 @@ async function test_an_explicit_list_on_a_receiver_whose_element_type_is_never_n
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an explicit list on a receiver whose element type is never named here"];
@@ -39,8 +41,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an explicit list on a receiver whose element type is never named here")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an explicit list on a receiver whose element type is never named here", ...(await test_an_explicit_list_on_a_receiver_whose_element_type_is_never_named_here()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an explicit list on a receiver whose element type is never named here", ...(await test_an_explicit_list_on_a_receiver_whose_element_type_is_never_named_here()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

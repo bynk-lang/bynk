@@ -136,6 +136,8 @@ async function test_a_segment_that_does_not_read__or_breaks_the_refinement__is_r
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["typed arguments of consumed types are written as their segments", "a consumed Int, enum and Decimal decode from their segments", "a segment that does not read, or breaks the refinement, is refused"];
@@ -144,20 +146,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("typed arguments of consumed types are written as their segments")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "typed arguments of consumed types are written as their segments", ...(await test_typed_arguments_of_consumed_types_are_written_as_their_segments()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "typed arguments of consumed types are written as their segments", ...(await test_typed_arguments_of_consumed_types_are_written_as_their_segments()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a consumed Int, enum and Decimal decode from their segments")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a consumed Int, enum and Decimal decode from their segments", ...(await test_a_consumed_Int__enum_and_Decimal_decode_from_their_segments()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a consumed Int, enum and Decimal decode from their segments", ...(await test_a_consumed_Int__enum_and_Decimal_decode_from_their_segments()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a segment that does not read, or breaks the refinement, is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a segment that does not read, or breaks the refinement, is refused", ...(await test_a_segment_that_does_not_read__or_breaks_the_refinement__is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a segment that does not read, or breaks the refinement, is refused", ...(await test_a_segment_that_does_not_read__or_breaks_the_refinement__is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

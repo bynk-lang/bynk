@@ -31,6 +31,8 @@ async function test_traces_the_zero_param_clock_read() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["traces the zero-param clock read"];
@@ -39,8 +41,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("traces the zero-param clock read")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "traces the zero-param clock read", ...(await test_traces_the_zero_param_clock_read()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "traces the zero-param clock read", ...(await test_traces_the_zero_param_clock_read()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

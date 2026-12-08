@@ -56,6 +56,8 @@ async function test_a_Map_keyed_by_an_opaque_String() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a Set of a refined String", "a Map keyed by an opaque String"];
@@ -64,14 +66,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a Set of a refined String")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Set of a refined String", ...(await test_a_Set_of_a_refined_String()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a Set of a refined String", ...(await test_a_Set_of_a_refined_String()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Map keyed by an opaque String")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Map keyed by an opaque String", ...(await test_a_Map_keyed_by_an_opaque_String()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a Map keyed by an opaque String", ...(await test_a_Map_keyed_by_an_opaque_String()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

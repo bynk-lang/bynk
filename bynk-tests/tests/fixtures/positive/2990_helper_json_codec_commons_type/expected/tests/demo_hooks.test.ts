@@ -191,6 +191,8 @@ export function __deserialise_List_Payload(json: __JsonValue, path: string = "$"
   return Ok(out);
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a helper encodes a commons record", "a helper encodes a list of commons records", "a helper decodes a commons record"];
@@ -199,20 +201,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a helper encodes a commons record")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a helper encodes a commons record", ...(await test_a_helper_encodes_a_commons_record()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a helper encodes a commons record", ...(await test_a_helper_encodes_a_commons_record()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a helper encodes a list of commons records")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a helper encodes a list of commons records", ...(await test_a_helper_encodes_a_list_of_commons_records()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a helper encodes a list of commons records", ...(await test_a_helper_encodes_a_list_of_commons_records()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a helper decodes a commons record")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a helper decodes a commons record", ...(await test_a_helper_decodes_a_commons_record()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a helper decodes a commons record", ...(await test_a_helper_decodes_a_commons_record()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

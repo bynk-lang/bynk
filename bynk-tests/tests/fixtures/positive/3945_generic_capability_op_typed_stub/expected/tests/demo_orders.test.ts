@@ -185,6 +185,8 @@ async function test_a_call_at_another_type_argument_is_not_answered_by_the_Int_s
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["each type argument has its own stub", "observations count calls per type argument", "a type argument that was not called is never called", "a stub and a call spell the type differently", "a stub and an observation naming the type match an inferred call", "a call at another type argument is not answered by the Int stub"];
@@ -193,38 +195,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("each type argument has its own stub")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "each type argument has its own stub", ...(await test_each_type_argument_has_its_own_stub()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "each type argument has its own stub", ...(await test_each_type_argument_has_its_own_stub()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("observations count calls per type argument")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "observations count calls per type argument", ...(await test_observations_count_calls_per_type_argument()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "observations count calls per type argument", ...(await test_observations_count_calls_per_type_argument()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a type argument that was not called is never called")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a type argument that was not called is never called", ...(await test_a_type_argument_that_was_not_called_is_never_called()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a type argument that was not called is never called", ...(await test_a_type_argument_that_was_not_called_is_never_called()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stub and a call spell the type differently")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stub and a call spell the type differently", ...(await test_a_stub_and_a_call_spell_the_type_differently()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a stub and a call spell the type differently", ...(await test_a_stub_and_a_call_spell_the_type_differently()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stub and an observation naming the type match an inferred call")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stub and an observation naming the type match an inferred call", ...(await test_a_stub_and_an_observation_naming_the_type_match_an_inferred_call()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a stub and an observation naming the type match an inferred call", ...(await test_a_stub_and_an_observation_naming_the_type_match_an_inferred_call()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a call at another type argument is not answered by the Int stub")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a call at another type argument is not answered by the Int stub", ...(await test_a_call_at_another_type_argument_is_not_answered_by_the_Int_stub()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a call at another type argument is not answered by the Int stub", ...(await test_a_call_at_another_type_argument_is_not_answered_by_the_Int_stub()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

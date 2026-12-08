@@ -234,6 +234,8 @@ async function test_a_path_parameter_and_cookies_together() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a typed cookies record round-trips through the router", "absent cookies take None and their defaults", "cookies are read off the Cookie header", "a name sent twice fills a list", "unknown cookies are ignored", "a cookie value is not decoded", "a refinement violation is refused before the handler", "a non-numeric cookie is a structural mismatch", "a name sent twice for a single-valued cookie is refused", "an unknown enum variant is refused", "a path parameter and cookies together"];
@@ -242,68 +244,79 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a typed cookies record round-trips through the router")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a typed cookies record round-trips through the router", ...(await test_a_typed_cookies_record_round_trips_through_the_router()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a typed cookies record round-trips through the router", ...(await test_a_typed_cookies_record_round_trips_through_the_router()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("absent cookies take None and their defaults")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "absent cookies take None and their defaults", ...(await test_absent_cookies_take_None_and_their_defaults()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "absent cookies take None and their defaults", ...(await test_absent_cookies_take_None_and_their_defaults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("cookies are read off the Cookie header")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "cookies are read off the Cookie header", ...(await test_cookies_are_read_off_the_Cookie_header()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "cookies are read off the Cookie header", ...(await test_cookies_are_read_off_the_Cookie_header()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a name sent twice fills a list")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a name sent twice fills a list", ...(await test_a_name_sent_twice_fills_a_list()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a name sent twice fills a list", ...(await test_a_name_sent_twice_fills_a_list()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("unknown cookies are ignored")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "unknown cookies are ignored", ...(await test_unknown_cookies_are_ignored()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "unknown cookies are ignored", ...(await test_unknown_cookies_are_ignored()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a cookie value is not decoded")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a cookie value is not decoded", ...(await test_a_cookie_value_is_not_decoded()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a cookie value is not decoded", ...(await test_a_cookie_value_is_not_decoded()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refinement violation is refused before the handler")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refinement violation is refused before the handler", ...(await test_a_refinement_violation_is_refused_before_the_handler()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a refinement violation is refused before the handler", ...(await test_a_refinement_violation_is_refused_before_the_handler()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a non-numeric cookie is a structural mismatch")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a non-numeric cookie is a structural mismatch", ...(await test_a_non_numeric_cookie_is_a_structural_mismatch()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a non-numeric cookie is a structural mismatch", ...(await test_a_non_numeric_cookie_is_a_structural_mismatch()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a name sent twice for a single-valued cookie is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a name sent twice for a single-valued cookie is refused", ...(await test_a_name_sent_twice_for_a_single_valued_cookie_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a name sent twice for a single-valued cookie is refused", ...(await test_a_name_sent_twice_for_a_single_valued_cookie_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unknown enum variant is refused")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unknown enum variant is refused", ...(await test_an_unknown_enum_variant_is_refused()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an unknown enum variant is refused", ...(await test_an_unknown_enum_variant_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a path parameter and cookies together")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a path parameter and cookies together", ...(await test_a_path_parameter_and_cookies_together()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a path parameter and cookies together", ...(await test_a_path_parameter_and_cookies_together()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

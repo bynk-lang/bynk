@@ -674,6 +674,8 @@ export function __deserialise_Option_Qty(json: __JsonValue, path: string = "$"):
   return __b;
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a plain encoding writes the shape a non-Bynk API sends", "a plain encoding round-trips through Json.decode", "Json.encode still writes the tagged form", "a top-level Option and a list of them", "a plain call does not leak into a later tagged one", "an encode inside the argument stays tagged", "a None literal argument"];
@@ -682,44 +684,51 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a plain encoding writes the shape a non-Bynk API sends")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a plain encoding writes the shape a non-Bynk API sends", ...(await test_a_plain_encoding_writes_the_shape_a_non_Bynk_API_sends()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a plain encoding writes the shape a non-Bynk API sends", ...(await test_a_plain_encoding_writes_the_shape_a_non_Bynk_API_sends()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a plain encoding round-trips through Json.decode")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a plain encoding round-trips through Json.decode", ...(await test_a_plain_encoding_round_trips_through_Json_decode()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a plain encoding round-trips through Json.decode", ...(await test_a_plain_encoding_round_trips_through_Json_decode()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Json.encode still writes the tagged form")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Json.encode still writes the tagged form", ...(await test_Json_encode_still_writes_the_tagged_form()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "Json.encode still writes the tagged form", ...(await test_Json_encode_still_writes_the_tagged_form()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a top-level Option and a list of them")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a top-level Option and a list of them", ...(await test_a_top_level_Option_and_a_list_of_them()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a top-level Option and a list of them", ...(await test_a_top_level_Option_and_a_list_of_them()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a plain call does not leak into a later tagged one")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a plain call does not leak into a later tagged one", ...(await test_a_plain_call_does_not_leak_into_a_later_tagged_one()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a plain call does not leak into a later tagged one", ...(await test_a_plain_call_does_not_leak_into_a_later_tagged_one()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an encode inside the argument stays tagged")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an encode inside the argument stays tagged", ...(await test_an_encode_inside_the_argument_stays_tagged()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an encode inside the argument stays tagged", ...(await test_an_encode_inside_the_argument_stays_tagged()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a None literal argument")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a None literal argument", ...(await test_a_None_literal_argument()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a None literal argument", ...(await test_a_None_literal_argument()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

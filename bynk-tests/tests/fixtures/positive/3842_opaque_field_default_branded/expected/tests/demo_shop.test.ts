@@ -29,6 +29,8 @@ async function test_the_default_opaque_field_is_used() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the default opaque field is used"];
@@ -37,8 +39,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the default opaque field is used")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the default opaque field is used", ...(await test_the_default_opaque_field_is_used()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the default opaque field is used", ...(await test_the_default_opaque_field_is_used()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

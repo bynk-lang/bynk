@@ -102,6 +102,8 @@ async function test_replace_still_replaces_every_occurrence() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["$& is not the matched text", "$1 and $<name> are not group references", "$$ is not an escaped dollar", "$` and $' are not the surrounding text", "a computed replacement is literal too", "replace still replaces every occurrence"];
@@ -110,38 +112,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("$& is not the matched text")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "$& is not the matched text", ...(await test____is_not_the_matched_text()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "$& is not the matched text", ...(await test____is_not_the_matched_text()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("$1 and $<name> are not group references")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "$1 and $<name> are not group references", ...(await test__1_and___name__are_not_group_references()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "$1 and $<name> are not group references", ...(await test__1_and___name__are_not_group_references()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("$$ is not an escaped dollar")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "$$ is not an escaped dollar", ...(await test____is_not_an_escaped_dollar()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "$$ is not an escaped dollar", ...(await test____is_not_an_escaped_dollar()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("$` and $' are not the surrounding text")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "$` and $' are not the surrounding text", ...(await test____and____are_not_the_surrounding_text()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "$` and $' are not the surrounding text", ...(await test____and____are_not_the_surrounding_text()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a computed replacement is literal too")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a computed replacement is literal too", ...(await test_a_computed_replacement_is_literal_too()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a computed replacement is literal too", ...(await test_a_computed_replacement_is_literal_too()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("replace still replaces every occurrence")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "replace still replaces every occurrence", ...(await test_replace_still_replaces_every_occurrence()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "replace still replaces every occurrence", ...(await test_replace_still_replaces_every_occurrence()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

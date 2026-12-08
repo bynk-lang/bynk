@@ -140,6 +140,8 @@ async function test_a_raw_regex_pattern_checks_and_runs_like_the_doubled_form() 
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["backslash r and n produce a real CR LF", "unicode escapes name the scalar value", "nul survives to the runtime", "a raw string is taken as written", "a multi-line string strips the closing indentation", "a multi-line string interpolates and escapes", "a raw multi-line string keeps its backslashes", "a raw regex pattern checks and runs like the doubled form"];
@@ -148,50 +150,58 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("backslash r and n produce a real CR LF")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "backslash r and n produce a real CR LF", ...(await test_backslash_r_and_n_produce_a_real_CR_LF()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "backslash r and n produce a real CR LF", ...(await test_backslash_r_and_n_produce_a_real_CR_LF()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("unicode escapes name the scalar value")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "unicode escapes name the scalar value", ...(await test_unicode_escapes_name_the_scalar_value()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "unicode escapes name the scalar value", ...(await test_unicode_escapes_name_the_scalar_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("nul survives to the runtime")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "nul survives to the runtime", ...(await test_nul_survives_to_the_runtime()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "nul survives to the runtime", ...(await test_nul_survives_to_the_runtime()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a raw string is taken as written")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a raw string is taken as written", ...(await test_a_raw_string_is_taken_as_written()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a raw string is taken as written", ...(await test_a_raw_string_is_taken_as_written()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a multi-line string strips the closing indentation")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a multi-line string strips the closing indentation", ...(await test_a_multi_line_string_strips_the_closing_indentation()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a multi-line string strips the closing indentation", ...(await test_a_multi_line_string_strips_the_closing_indentation()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a multi-line string interpolates and escapes")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a multi-line string interpolates and escapes", ...(await test_a_multi_line_string_interpolates_and_escapes()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a multi-line string interpolates and escapes", ...(await test_a_multi_line_string_interpolates_and_escapes()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a raw multi-line string keeps its backslashes")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a raw multi-line string keeps its backslashes", ...(await test_a_raw_multi_line_string_keeps_its_backslashes()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a raw multi-line string keeps its backslashes", ...(await test_a_raw_multi_line_string_keeps_its_backslashes()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a raw regex pattern checks and runs like the doubled form")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a raw regex pattern checks and runs like the doubled form", ...(await test_a_raw_regex_pattern_checks_and_runs_like_the_doubled_form()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a raw regex pattern checks and runs like the doubled form", ...(await test_a_raw_regex_pattern_checks_and_runs_like_the_doubled_form()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

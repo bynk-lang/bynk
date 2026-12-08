@@ -114,6 +114,8 @@ async function test_falls_back_to_bynk_locale_render_for_a_code_the_bundle_doesn
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["substitutes a present placeholder", "renders a literal-only template unchanged", "leaves an unmatched placeholder as literal text", "substitutes multiple typed placeholders", "falls back to bynk.locale.render for a code the bundle doesn't declare"];
@@ -122,32 +124,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("substitutes a present placeholder")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "substitutes a present placeholder", ...(await test_substitutes_a_present_placeholder()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "substitutes a present placeholder", ...(await test_substitutes_a_present_placeholder()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("renders a literal-only template unchanged")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "renders a literal-only template unchanged", ...(await test_renders_a_literal_only_template_unchanged()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "renders a literal-only template unchanged", ...(await test_renders_a_literal_only_template_unchanged()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("leaves an unmatched placeholder as literal text")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "leaves an unmatched placeholder as literal text", ...(await test_leaves_an_unmatched_placeholder_as_literal_text()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "leaves an unmatched placeholder as literal text", ...(await test_leaves_an_unmatched_placeholder_as_literal_text()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("substitutes multiple typed placeholders")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "substitutes multiple typed placeholders", ...(await test_substitutes_multiple_typed_placeholders()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "substitutes multiple typed placeholders", ...(await test_substitutes_multiple_typed_placeholders()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("falls back to bynk.locale.render for a code the bundle doesn't declare")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "falls back to bynk.locale.render for a code the bundle doesn't declare", ...(await test_falls_back_to_bynk_locale_render_for_a_code_the_bundle_doesn_t_declare()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "falls back to bynk.locale.render for a code the bundle doesn't declare", ...(await test_falls_back_to_bynk_locale_render_for_a_code_the_bundle_doesn_t_declare()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

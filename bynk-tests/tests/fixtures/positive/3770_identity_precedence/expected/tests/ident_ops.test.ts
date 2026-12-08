@@ -113,6 +113,8 @@ async function test_a_text_lowered_operand_keeps_its_brackets() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a duration's milliseconds keep their brackets under a product", "an instant round trip keeps its brackets under a product", "unary minus applies to the whole operand", "a subtrahend keeps its brackets", "toFloat keeps its brackets under a product", "a difference of instants", "a text-lowered operand keeps its brackets"];
@@ -121,44 +123,51 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a duration's milliseconds keep their brackets under a product")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a duration's milliseconds keep their brackets under a product", ...(await test_a_duration_s_milliseconds_keep_their_brackets_under_a_product()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a duration's milliseconds keep their brackets under a product", ...(await test_a_duration_s_milliseconds_keep_their_brackets_under_a_product()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an instant round trip keeps its brackets under a product")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an instant round trip keeps its brackets under a product", ...(await test_an_instant_round_trip_keeps_its_brackets_under_a_product()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an instant round trip keeps its brackets under a product", ...(await test_an_instant_round_trip_keeps_its_brackets_under_a_product()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("unary minus applies to the whole operand")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "unary minus applies to the whole operand", ...(await test_unary_minus_applies_to_the_whole_operand()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "unary minus applies to the whole operand", ...(await test_unary_minus_applies_to_the_whole_operand()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a subtrahend keeps its brackets")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a subtrahend keeps its brackets", ...(await test_a_subtrahend_keeps_its_brackets()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a subtrahend keeps its brackets", ...(await test_a_subtrahend_keeps_its_brackets()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("toFloat keeps its brackets under a product")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "toFloat keeps its brackets under a product", ...(await test_toFloat_keeps_its_brackets_under_a_product()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "toFloat keeps its brackets under a product", ...(await test_toFloat_keeps_its_brackets_under_a_product()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a difference of instants")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a difference of instants", ...(await test_a_difference_of_instants()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a difference of instants", ...(await test_a_difference_of_instants()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a text-lowered operand keeps its brackets")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a text-lowered operand keeps its brackets", ...(await test_a_text_lowered_operand_keeps_its_brackets()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a text-lowered operand keeps its brackets", ...(await test_a_text_lowered_operand_keeps_its_brackets()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -243,6 +243,8 @@ async function test_a_helper_detaches() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a detached effect of any type completes the handler", "a detached Err does not fail the case", "a detached Err with a payload does not fail the case", "a helper detaches"];
@@ -251,26 +253,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a detached effect of any type completes the handler")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a detached effect of any type completes the handler", ...(await test_a_detached_effect_of_any_type_completes_the_handler()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a detached effect of any type completes the handler", ...(await test_a_detached_effect_of_any_type_completes_the_handler()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a detached Err does not fail the case")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a detached Err does not fail the case", ...(await test_a_detached_Err_does_not_fail_the_case()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a detached Err does not fail the case", ...(await test_a_detached_Err_does_not_fail_the_case()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a detached Err with a payload does not fail the case")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a detached Err with a payload does not fail the case", ...(await test_a_detached_Err_with_a_payload_does_not_fail_the_case()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a detached Err with a payload does not fail the case", ...(await test_a_detached_Err_with_a_payload_does_not_fail_the_case()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a helper detaches")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a helper detaches", ...(await test_a_helper_detaches()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a helper detaches", ...(await test_a_helper_detaches()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

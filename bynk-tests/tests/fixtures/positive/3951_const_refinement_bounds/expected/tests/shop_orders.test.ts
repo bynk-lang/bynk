@@ -1168,6 +1168,8 @@ async function test_a_suite_s_own_types_take_constant_bounds_too() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a quantity is bounded by the constants", "a note is bounded by a length constant", "a pattern constant is the pattern", "a float bound constant", "a literal at the constant's value is admitted at compile time", "a suite's own types take constant bounds too"];
@@ -1176,38 +1178,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a quantity is bounded by the constants")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a quantity is bounded by the constants", ...(await test_a_quantity_is_bounded_by_the_constants()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a quantity is bounded by the constants", ...(await test_a_quantity_is_bounded_by_the_constants()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a note is bounded by a length constant")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a note is bounded by a length constant", ...(await test_a_note_is_bounded_by_a_length_constant()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a note is bounded by a length constant", ...(await test_a_note_is_bounded_by_a_length_constant()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a pattern constant is the pattern")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a pattern constant is the pattern", ...(await test_a_pattern_constant_is_the_pattern()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a pattern constant is the pattern", ...(await test_a_pattern_constant_is_the_pattern()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a float bound constant")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a float bound constant", ...(await test_a_float_bound_constant()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a float bound constant", ...(await test_a_float_bound_constant()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a literal at the constant's value is admitted at compile time")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a literal at the constant's value is admitted at compile time", ...(await test_a_literal_at_the_constant_s_value_is_admitted_at_compile_time()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a literal at the constant's value is admitted at compile time", ...(await test_a_literal_at_the_constant_s_value_is_admitted_at_compile_time()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a suite's own types take constant bounds too")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a suite's own types take constant bounds too", ...(await test_a_suite_s_own_types_take_constant_bounds_too()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a suite's own types take constant bounds too", ...(await test_a_suite_s_own_types_take_constant_bounds_too()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

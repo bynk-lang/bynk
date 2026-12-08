@@ -241,6 +241,8 @@ async function __prop_test_an_is_binding_in_a_property_does_not_shadow_across_cl
   return await __bynkRunProperty({ seed: __bynkMix(__bynkSeed, 0), cases: 100, gens: __gens, where: __where, body: __body, name: "an is binding in a property does not shadow across claims", location: "src/tests/greet.test.bynk", file: "src/tests/greet.test.bynk" });
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a name bound by an is stays in scope", "a call subject binds too", "a conjunction binds every name", "an or-pattern binds what every alternative binds", "a binding inside an if block lasts to the end of that block", "an expression-form expect is a check only", "a name that shadows an earlier let reads as the new binding", "a refined subject is re-bound under its refined type", "a complex receiver to the right of && binds too", "an is binding in a property does not shadow across claims"];
@@ -249,62 +251,72 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a name bound by an is stays in scope")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a name bound by an is stays in scope", ...(await test_a_name_bound_by_an_is_stays_in_scope()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a name bound by an is stays in scope", ...(await test_a_name_bound_by_an_is_stays_in_scope()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a call subject binds too")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a call subject binds too", ...(await test_a_call_subject_binds_too()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a call subject binds too", ...(await test_a_call_subject_binds_too()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a conjunction binds every name")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a conjunction binds every name", ...(await test_a_conjunction_binds_every_name()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a conjunction binds every name", ...(await test_a_conjunction_binds_every_name()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an or-pattern binds what every alternative binds")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an or-pattern binds what every alternative binds", ...(await test_an_or_pattern_binds_what_every_alternative_binds()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an or-pattern binds what every alternative binds", ...(await test_an_or_pattern_binds_what_every_alternative_binds()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a binding inside an if block lasts to the end of that block")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a binding inside an if block lasts to the end of that block", ...(await test_a_binding_inside_an_if_block_lasts_to_the_end_of_that_block()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a binding inside an if block lasts to the end of that block", ...(await test_a_binding_inside_an_if_block_lasts_to_the_end_of_that_block()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an expression-form expect is a check only")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an expression-form expect is a check only", ...(await test_an_expression_form_expect_is_a_check_only()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an expression-form expect is a check only", ...(await test_an_expression_form_expect_is_a_check_only()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a name that shadows an earlier let reads as the new binding")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a name that shadows an earlier let reads as the new binding", ...(await test_a_name_that_shadows_an_earlier_let_reads_as_the_new_binding()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a name that shadows an earlier let reads as the new binding", ...(await test_a_name_that_shadows_an_earlier_let_reads_as_the_new_binding()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refined subject is re-bound under its refined type")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refined subject is re-bound under its refined type", ...(await test_a_refined_subject_is_re_bound_under_its_refined_type()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a refined subject is re-bound under its refined type", ...(await test_a_refined_subject_is_re_bound_under_its_refined_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a complex receiver to the right of && binds too")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a complex receiver to the right of && binds too", ...(await test_a_complex_receiver_to_the_right_of____binds_too()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a complex receiver to the right of && binds too", ...(await test_a_complex_receiver_to_the_right_of____binds_too()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an is binding in a property does not shadow across claims")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an is binding in a property does not shadow across claims", ...(await __prop_test_an_is_binding_in_a_property_does_not_shadow_across_claims()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an is binding in a property does not shadow across claims", ...(await __prop_test_an_is_binding_in_a_property_does_not_shadow_across_claims()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

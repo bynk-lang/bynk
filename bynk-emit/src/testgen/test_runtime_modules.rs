@@ -6,6 +6,8 @@
 pub(crate) const TEST_RUNTIME_MODULES: &[(&str, &[&str], &[&str], &str)] = &[
     ("agent_seed", &[], &["serialiseAgentKey"], include_str!("test_runtime/agent_seed.ts")),
     ("asset_get", &[], &["HttpResult"], include_str!("test_runtime/asset_get.ts")),
+    ("case_log_hooks", &[], &[], include_str!("test_runtime/case_log_hooks.ts")),
+    ("case_logs", &[], &[], include_str!("test_runtime/case_logs.ts")),
     ("case_timing", &[], &[], include_str!("test_runtime/case_timing.ts")),
     ("clock", &[], &[], include_str!("test_runtime/clock.ts")),
     ("eval_value", &[], &[], include_str!("test_runtime/eval_value.ts")),
@@ -26,7 +28,7 @@ pub(crate) const TEST_RUNTIME_MODULES: &[(&str, &[&str], &[&str], &str)] = &[
     ("snapshot", &[], &[], include_str!("test_runtime/snapshot.ts")),
     ("stub_overlay", &[], &[], include_str!("test_runtime/stub_overlay.ts")),
     ("stub_wire", &[], &[], include_str!("test_runtime/stub_wire.ts")),
-    ("test_filter", &[], &[], include_str!("test_runtime/test_filter.ts")),
+    ("test_filter", &["case_logs"], &[], include_str!("test_runtime/test_filter.ts")),
     ("virtual_time", &[], &[], include_str!("test_runtime/virtual_time.ts")),
     ("ws_client", &[], &["TestConnection", "TestWebSocket", "installTestWebSocketRuntime", "takeWebSocketFaults", "webSocketQuiet"], include_str!("test_runtime/ws_client.ts")),
 ];

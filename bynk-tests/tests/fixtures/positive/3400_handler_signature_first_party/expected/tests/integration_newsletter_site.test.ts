@@ -61,6 +61,8 @@ async function test_a_handler_signature_only_first_party_type() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a handler-signature-only first-party type"];
@@ -69,8 +71,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a handler-signature-only first-party type")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a handler-signature-only first-party type", ...(await test_a_handler_signature_only_first_party_type()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a handler-signature-only first-party type", ...(await test_a_handler_signature_only_first_party_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -73,6 +73,8 @@ async function test_percent_style() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["bare number: default decimal grouping", "integer style rounds to zero fraction digits", "percent style"];
@@ -81,20 +83,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("bare number: default decimal grouping")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "bare number: default decimal grouping", ...(await test_bare_number__default_decimal_grouping()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "bare number: default decimal grouping", ...(await test_bare_number__default_decimal_grouping()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("integer style rounds to zero fraction digits")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "integer style rounds to zero fraction digits", ...(await test_integer_style_rounds_to_zero_fraction_digits()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "integer style rounds to zero fraction digits", ...(await test_integer_style_rounds_to_zero_fraction_digits()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("percent style")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "percent style", ...(await test_percent_style()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "percent style", ...(await test_percent_style()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

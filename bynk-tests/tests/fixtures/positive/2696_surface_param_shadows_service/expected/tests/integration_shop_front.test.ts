@@ -81,6 +81,8 @@ async function test_a_caller_binding_handler_s_parameter_named_like_its_service_
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a parameter named like its service survives the surface", "a parameter named deps survives the surface", "a caller-binding handler's parameter named like its service survives"];
@@ -89,20 +91,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a parameter named like its service survives the surface")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a parameter named like its service survives the surface", ...(await test_a_parameter_named_like_its_service_survives_the_surface()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a parameter named like its service survives the surface", ...(await test_a_parameter_named_like_its_service_survives_the_surface()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a parameter named deps survives the surface")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a parameter named deps survives the surface", ...(await test_a_parameter_named_deps_survives_the_surface()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a parameter named deps survives the surface", ...(await test_a_parameter_named_deps_survives_the_surface()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a caller-binding handler's parameter named like its service survives")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a caller-binding handler's parameter named like its service survives", ...(await test_a_caller_binding_handler_s_parameter_named_like_its_service_survives()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a caller-binding handler's parameter named like its service survives", ...(await test_a_caller_binding_handler_s_parameter_named_like_its_service_survives()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

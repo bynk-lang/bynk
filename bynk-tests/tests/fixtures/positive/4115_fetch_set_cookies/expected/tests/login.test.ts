@@ -271,6 +271,8 @@ async function test_every_set_cookie_value_is_kept__in_order() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the session cookie is found among several, its Expires comma intact", "a response with no cookies has none", "every set-cookie value is kept, in order"];
@@ -279,20 +281,23 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the session cookie is found among several, its Expires comma intact")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the session cookie is found among several, its Expires comma intact", ...(await test_the_session_cookie_is_found_among_several__its_Expires_comma_intact()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the session cookie is found among several, its Expires comma intact", ...(await test_the_session_cookie_is_found_among_several__its_Expires_comma_intact()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a response with no cookies has none")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a response with no cookies has none", ...(await test_a_response_with_no_cookies_has_none()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a response with no cookies has none", ...(await test_a_response_with_no_cookies_has_none()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("every set-cookie value is kept, in order")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "every set-cookie value is kept, in order", ...(await test_every_set_cookie_value_is_kept__in_order()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "every set-cookie value is kept, in order", ...(await test_every_set_cookie_value_is_kept__in_order()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

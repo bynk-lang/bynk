@@ -125,6 +125,8 @@ async function test_mutually_recursive_generics_of_different_arity_declare_and_b
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a recursive generic sum builds and folds", "a recursive generic record chains through Option", "the same generic function works at another element type", "mutually recursive generics declare and build", "mutually recursive generics of different arity declare and build"];
@@ -133,32 +135,37 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a recursive generic sum builds and folds")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a recursive generic sum builds and folds", ...(await test_a_recursive_generic_sum_builds_and_folds()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a recursive generic sum builds and folds", ...(await test_a_recursive_generic_sum_builds_and_folds()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a recursive generic record chains through Option")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a recursive generic record chains through Option", ...(await test_a_recursive_generic_record_chains_through_Option()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a recursive generic record chains through Option", ...(await test_a_recursive_generic_record_chains_through_Option()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the same generic function works at another element type")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the same generic function works at another element type", ...(await test_the_same_generic_function_works_at_another_element_type()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the same generic function works at another element type", ...(await test_the_same_generic_function_works_at_another_element_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("mutually recursive generics declare and build")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "mutually recursive generics declare and build", ...(await test_mutually_recursive_generics_declare_and_build()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "mutually recursive generics declare and build", ...(await test_mutually_recursive_generics_declare_and_build()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("mutually recursive generics of different arity declare and build")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "mutually recursive generics of different arity declare and build", ...(await test_mutually_recursive_generics_of_different_arity_declare_and_build()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "mutually recursive generics of different arity declare and build", ...(await test_mutually_recursive_generics_of_different_arity_declare_and_build()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

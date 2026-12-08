@@ -197,6 +197,8 @@ async function test_render_is_unaffected_by_the_stub_in_slice_1__tag_is_unused_(
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a stubbed locale is what the capability reports", "render is unaffected by the stub in slice 1 (tag is unused)"];
@@ -205,14 +207,16 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a stubbed locale is what the capability reports")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stubbed locale is what the capability reports", ...(await test_a_stubbed_locale_is_what_the_capability_reports()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a stubbed locale is what the capability reports", ...(await test_a_stubbed_locale_is_what_the_capability_reports()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("render is unaffected by the stub in slice 1 (tag is unused)")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "render is unaffected by the stub in slice 1 (tag is unused)", ...(await test_render_is_unaffected_by_the_stub_in_slice_1__tag_is_unused_()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "render is unaffected by the stub in slice 1 (tag is unused)", ...(await test_render_is_unaffected_by_the_stub_in_slice_1__tag_is_unused_()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

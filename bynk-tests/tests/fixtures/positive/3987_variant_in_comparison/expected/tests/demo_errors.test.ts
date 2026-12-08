@@ -99,6 +99,8 @@ async function test_through_a_list__a_bracket_and_the_left_of_Some() {
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a shared variant name takes the other operand's sum", "through Option", "an ordering operator on a shared enum variant", "through a list, a bracket and the left of Some"];
@@ -107,26 +109,30 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a shared variant name takes the other operand's sum")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a shared variant name takes the other operand's sum", ...(await test_a_shared_variant_name_takes_the_other_operand_s_sum()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "a shared variant name takes the other operand's sum", ...(await test_a_shared_variant_name_takes_the_other_operand_s_sum()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("through Option")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "through Option", ...(await test_through_Option()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "through Option", ...(await test_through_Option()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an ordering operator on a shared enum variant")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an ordering operator on a shared enum variant", ...(await test_an_ordering_operator_on_a_shared_enum_variant()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "an ordering operator on a shared enum variant", ...(await test_an_ordering_operator_on_a_shared_enum_variant()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("through a list, a bracket and the left of Some")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "through a list, a bracket and the left of Some", ...(await test_through_a_list__a_bracket_and_the_left_of_Some()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "through a list, a bracket and the left of Some", ...(await test_through_a_list__a_bracket_and_the_left_of_Some()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }

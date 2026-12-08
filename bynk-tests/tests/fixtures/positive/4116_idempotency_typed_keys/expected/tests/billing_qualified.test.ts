@@ -118,6 +118,8 @@ async function test_the_qualified_form_infers_the_key_and_round_trips_a_value() 
   }
 }
 
+<<bynk-shared: testing/case_log_hooks>>
+
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the qualified form infers the key and round-trips a value"];
@@ -126,8 +128,9 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the qualified form infers the key and round-trips a value")) {
+    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the qualified form infers the key and round-trips a value", ...(await test_the_qualified_form_infers_the_key_and_round_trips_a_value()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "the qualified form infers the key and round-trips a value", ...(await test_the_qualified_form_infers_the_key_and_round_trips_a_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
     results.push(r);
     if (onCase) onCase(r);
   }
