@@ -28,6 +28,9 @@ use crate::deploy::{deployed_worker_name, parse_secret_list};
 struct Progress {
     /// Split: each routed at the asked percentage.
     split: Vec<String>,
+    /// The Worker the run stopped at, when it was already split at an earlier share and the
+    /// adjustment did not finish: still split, at the share it had.
+    earlier: Vec<String>,
     /// The Worker the run stopped at, when it got as far as an upload that was not routed.
     uploaded: Vec<String>,
     /// Not reached.
@@ -36,7 +39,7 @@ struct Progress {
 
 impl Progress {
     fn is_partial(&self) -> bool {
-        !self.split.is_empty() || !self.uploaded.is_empty()
+        !self.split.is_empty() || !self.uploaded.is_empty() || !self.earlier.is_empty()
     }
 
     /// The `bynk.split.partial` entry: what is split, what is uploaded and not routed, and what
@@ -53,16 +56,25 @@ impl Progress {
                     .join(", ")
             }
         };
+        let earlier = if self.earlier.is_empty() {
+            String::new()
+        } else {
+            format!(
+                " Still split at the share they had: {}.",
+                list(&self.earlier)
+            )
+        };
         Entry::new(
             code::PARTIAL,
             format!(
-                "the gradual deployment stopped part-way. Split: {}. Uploaded, not routed: {}. Untouched: {}. Nothing is undone: run the same command again to carry on, or `bynk revert` to put each Worker back",
+                "the gradual deployment stopped part-way. Split: {}.{earlier} Uploaded, not routed: {}. Untouched: {}. Nothing is undone: run the same command again to carry on, or `bynk revert` to put each Worker back",
                 list(&self.split),
                 list(&self.uploaded),
                 list(&self.untouched),
             ),
         )
         .with("split", self.split.clone())
+        .with("earlier", self.earlier.clone())
         .with("uploaded", self.uploaded.clone())
         .with("untouched", self.untouched.clone())
     }
@@ -80,6 +92,19 @@ fn tag_of(build: Option<&str>) -> String {
     format!("bynk-{id}")
 }
 
+/// Print `line` as an error, and keep it for a test to read.
+fn say(line: &str) {
+    emsg!("bynk: error: {line}");
+    #[cfg(test)]
+    PRINTED.with(|p| p.borrow_mut().push(line.to_string()));
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What a run printed as errors, for a test.
+    pub(super) static PRINTED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// Apply `--percentage` to every Worker of the plan, in order. `Err` is the code the run exits
 /// with; every message has been printed.
 pub(crate) fn apply_splits(
@@ -91,52 +116,72 @@ pub(crate) fn apply_splits(
     let environment = apply.opts.environment.as_str();
     let mut resolved_secrets = BTreeMap::new();
     let mut progress = Progress::default();
+    // #4682: a Ctrl-C (which reaches wrangler too) stops the run at a Worker boundary with its
+    // report, rather than ending `bynk` between an upload and its record.
+    let _held = crate::stop::defer();
     for (i, worker) in order.iter().enumerate() {
         let script = deployed_worker_name(environment, worker);
         let Some(stable) = apply.plan.split_stable(&script) else {
             // §5.3: its build is the one already live; the plan said so.
             continue;
         };
+        if crate::stop::received().is_some() {
+            progress.untouched = untouched(apply, i);
+            say("interrupted: no further Worker was started");
+            return Err(stopped(&progress));
+        }
         eprintln!("bynk: splitting `{script}` ({}/{})…", i + 1, order.len());
-        let stopped = one(
+        let outcome = one(
             apply,
             writer,
             (i, worker, stable),
             percentage,
             &mut resolved_secrets,
         );
-        match stopped {
+        match outcome {
             Ok(applied) => {
                 eprintln!("bynk: {}", said(&script, percentage, &applied));
                 progress.split.push(script);
             }
             Err(failed) => {
-                progress.untouched = order[i + 1..]
-                    .iter()
-                    .map(|w| deployed_worker_name(environment, w))
-                    .filter(|s| apply.plan.split_stable(s).is_some())
-                    .collect();
-                if writer
+                progress.untouched = untouched(apply, i + 1);
+                match writer
                     .lock()
                     .splits(environment)
                     .get(worker.as_str())
-                    .is_some_and(|r| r.percentage == 0)
+                    .map(|r| r.percentage)
                 {
-                    progress.uploaded.push(script.clone());
+                    Some(0) => progress.uploaded.push(script.clone()),
+                    Some(_) => progress.earlier.push(script.clone()),
+                    None => {}
                 }
-                emsg!("bynk: error: {}", failed.line());
-                if progress.is_partial() {
-                    emsg!("bynk: error: {}", progress.entry().line());
-                }
-                // A Ctrl-C is an interruption, never a success: the shell's `128 + signal`.
-                return Err(match crate::stop::received() {
-                    Some(signal) => ExitCode::from(crate::stop::exit_byte(signal).max(1)),
-                    None => ExitCode::FAILURE,
-                });
+                say(&failed.line());
+                return Err(stopped(&progress));
             }
         }
     }
     Ok(())
+}
+
+/// The Workers of the plan from `from` on, which a stopped run did not touch.
+fn untouched(apply: &PlanApply<'_>, from: usize) -> Vec<String> {
+    apply.order[from..]
+        .iter()
+        .map(|w| deployed_worker_name(&apply.opts.environment, w))
+        .filter(|s| apply.plan.split_stable(s).is_some())
+        .collect()
+}
+
+/// Report a run that stopped, with `bynk.split.partial` when it left anything changed, and the
+/// code it exits with: an interruption is never a success (`130` for Ctrl-C, `128 + signal`).
+fn stopped(progress: &Progress) -> ExitCode {
+    if progress.is_partial() {
+        say(&progress.entry().line());
+    }
+    match crate::stop::received() {
+        Some(_) => ExitCode::from(crate::deploy::move_run::interrupted_exit()),
+        None => ExitCode::FAILURE,
+    }
 }
 
 /// One line for a Worker that was split.
@@ -232,20 +277,19 @@ fn one(
             prepared.secrets.iter().map(|(n, _)| n.clone()).collect(),
         ));
     }
-    let held = apply
-        .tools
-        .api
-        .secret_list(&worker_dir, environment)
-        .ok()
-        .and_then(|text| parse_secret_list(&text));
+    let held = match apply.tools.api.secret_list(&worker_dir, environment) {
+        Ok(text) => parse_secret_list(&text)
+            .ok_or_else(|| "its output is not a list of secrets".to_string()),
+        Err(e) => Err(e.to_string()),
+    };
     let missing = match held {
-        Some(held) => secrets_missing(apply.resources, worker, &held),
-        None if secrets_wanted(apply, worker) => {
+        Ok(held) => secrets_missing(apply.resources, worker, &held),
+        Err(why) if secrets_wanted(apply, worker) => {
             return Err(Failed(
                 vec![
                     Entry::new(
                         code::SECRETS,
-                        format!("`{script}`'s secrets could not be listed, so none can be vouched for: nothing was uploaded"),
+                        format!("`{script}`'s secrets could not be listed ({why}), so none can be vouched for: nothing was uploaded"),
                     )
                     .with("worker", script.as_str())
                     .with("phase", "apply"),
@@ -253,7 +297,7 @@ fn one(
                 String::new(),
             ));
         }
-        None => BTreeSet::new(),
+        Err(_) => BTreeSet::new(),
     };
     if !missing.is_empty() {
         return Err(secrets_refusal(&script, missing));
@@ -327,4 +371,27 @@ fn secrets_refusal(script: &str, names: BTreeSet<String>) -> Failed {
         ],
         String::new(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A Worker whose adjustment did not finish is still split, at the share it had: the report
+    /// names it, so it is not missing from every list.
+    #[test]
+    fn a_worker_left_at_its_earlier_share_is_named_in_the_partial_report() {
+        let progress = Progress {
+            earlier: vec!["shop-orders".to_string()],
+            untouched: vec!["shop-web".to_string()],
+            ..Progress::default()
+        };
+        assert!(progress.is_partial());
+        let line = progress.entry().message;
+        assert!(
+            line.contains("Still split at the share they had: `shop-orders`"),
+            "{line}"
+        );
+        assert!(line.contains("Untouched: `shop-web`"), "{line}");
+    }
 }

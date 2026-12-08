@@ -50,6 +50,7 @@ impl Fixture {
         let (proj, state) = (root.join("proj"), root.join("state"));
         std::fs::create_dir_all(proj.join("src/shop")).unwrap();
         std::fs::create_dir_all(&state).unwrap();
+        std::fs::write(state.join("bynk-pid"), std::process::id().to_string()).unwrap();
         std::fs::write(
             proj.join("bynk.toml"),
             "[project]\nname = \"splitting\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\"]\n",
@@ -63,6 +64,17 @@ impl Fixture {
 state='{state}'
 w=$(basename "$PWD")
 echo "$w: $*" >> "$state/log"
+# Signal bynk alone: it runs in the test process, whose pid the fixture wrote down; a parent that
+# is not that process (the harness) is never signalled.
+signal_bynk() {{
+  pid=$(cat "$state/bynk-pid")
+  if [ "$pid" != "$PPID" ] || [ "$pid" -le 1 ]; then
+    echo "refused to signal $pid (parent $PPID)" >> "$state/other"
+    return
+  fi
+  kill -"$1" "$pid"
+  sleep 1
+}}
 next() {{ n=$(cat "$state/n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$state/n"; echo $n; }}
 # A new deployment of script $1 holding versions $2 (`v1:90,v2:10`), newest first.
 deployment() {{
@@ -77,8 +89,11 @@ case "$1" in
     mkdir -p "$state/secrets/$w"
     if [ "$2" = put ]; then cat > "$state/secrets/$w/$3"; echo '[]'; exit 0; fi
     if [ "$2" = delete ]; then rm -f "$state/secrets/$w/$3"; exit 0; fi
-    # A secret deleted behind the plan's back: the account's REST list still shows it.
-    if [ -f "$state/hide-secrets" ]; then echo '[]'; exit 0; fi
+    # A secret deleted behind the plan's back: from the `hide-secrets-from`th list on, wrangler
+    # sees none, while the REST list the plan read still shows them.
+    n=$(cat "$state/lists" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$state/lists"
+    if [ -f "$state/fail-secrets-from" ] && [ "$n" -ge "$(cat "$state/fail-secrets-from")" ]; then echo "the account is unreachable" >&2; exit 1; fi
+    if [ -f "$state/hide-secrets-from" ] && [ "$n" -ge "$(cat "$state/hide-secrets-from")" ]; then echo '[]'; exit 0; fi
     printf '['; sep=''
     for f in "$state/secrets/$w"/*; do
       [ -f "$f" ] || continue
@@ -112,7 +127,10 @@ case "$1" in
       [ "$prev" = --name ] && script="$a"
       prev="$a"
     done
-    deployment "$script" "${{spec#,}}"; exit 0 ;;
+    deployment "$script" "${{spec#,}}"
+    # A Ctrl-C that reaches bynk while the routing lands (the terminal signals the whole group).
+    if [ -f "$state/ctrl-c-deploy-$script" ]; then rm "$state/ctrl-c-deploy-$script"; signal_bynk INT; fi
+    exit 0 ;;
   deployments)
     script=''; prev=''
     for a in "$@"; do [ "$prev" = --name ] && script="$a"; prev="$a"; done
@@ -459,16 +477,82 @@ fn a_failure_part_way_leaves_the_first_split_and_a_rerun_carries_on() {
     assert_eq!(fx.calls("versions upload").len(), uploaded + 1);
 }
 
-/// §13 item 8: the secrets are read again just before the upload. A secret the plan saw, gone by
-/// then, refuses the Worker as `bynk.split.secrets` before anything is uploaded.
+/// What the run printed as errors, so a test sees which refusal stopped it.
+fn printed() -> Vec<String> {
+    super::split_run::PRINTED.with(|p| p.borrow().clone())
+}
+
+/// §13 item 8: the secrets are read again just before the upload. The plan and the migrations
+/// saw the edge keys; wrangler's list, read again at the upload (the fifth `secret list` of the
+/// run), no longer shows them: the Worker is refused as `bynk.split.secrets` before anything is
+/// uploaded, by the re-read and not by the earlier decision of what the run would set.
 #[test]
 fn a_secret_gone_by_the_upload_refuses_the_worker_before_anything_is_uploaded() {
     let fx = Fixture::new("secrets");
     assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
     fx.sources("n + 1", "r + 1");
-    std::fs::write(fx.state.join("hide-secrets"), "").unwrap();
+    // Lists 3 and 4 are the run's reading of both Workers' secrets; the 5th is the re-read.
+    std::fs::write(fx.state.join("hide-secrets-from"), "5").unwrap();
+    super::split_run::PRINTED.with(|p| p.borrow_mut().clear());
     assert_eq!(fx.split(10), ExitCode::FAILURE);
+    let said = printed();
+    assert!(
+        said.iter()
+            .any(|l| l.starts_with("bynk.split.secrets:") && l.contains("lacks")),
+        "{said:?}"
+    );
     assert!(fx.calls("versions upload").is_empty(), "{:?}", fx.log());
     assert!(fx.calls("versions deploy").is_empty());
     assert!(fx.lock().splits("default").is_empty());
+}
+
+/// A secret list that cannot be read at the upload is refused with the cause, not assumed full.
+#[test]
+fn a_secret_list_that_fails_at_the_upload_is_refused_with_its_cause() {
+    let fx = Fixture::new("secrets-unreadable");
+    assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+    fx.sources("n + 1", "r + 1");
+    std::fs::write(fx.state.join("fail-secrets-from"), "5").unwrap();
+    super::split_run::PRINTED.with(|p| p.borrow_mut().clear());
+    assert_eq!(fx.split(10), ExitCode::FAILURE);
+    let said = printed();
+    assert!(
+        said.iter().any(|l| l.starts_with("bynk.split.secrets:")
+            && l.contains("could not be listed")
+            && l.contains("the account is unreachable")),
+        "{said:?}"
+    );
+    assert!(fx.calls("versions upload").is_empty(), "{:?}", fx.log());
+}
+
+/// A Ctrl-C that arrives while the first Worker's routing lands: that Worker is split and
+/// recorded, the second is never started, `bynk.split.partial` says so, and the run exits as
+/// interrupted (130), never success. A re-run carries on with the second Worker only.
+#[test]
+fn a_ctrl_c_between_workers_stops_the_run_with_its_report_and_a_rerun_carries_on() {
+    let fx = Fixture::new("ctrl-c");
+    assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+    fx.sources("n + 1", "r + 1");
+    std::fs::write(fx.state.join("ctrl-c-deploy-shop-orders"), "").unwrap();
+    super::split_run::PRINTED.with(|p| p.borrow_mut().clear());
+    assert_eq!(fx.split(10), ExitCode::from(130));
+    let said = printed();
+    assert!(
+        said.iter().any(|l| l.starts_with("bynk.split.partial:")
+            && l.contains("Split: `shop-orders`")
+            && l.contains("Untouched: `shop-web`")),
+        "{said:?}"
+    );
+    let lock = fx.lock();
+    assert_eq!(
+        lock.splits("default")
+            .keys()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        ["shop-orders"]
+    );
+    assert_eq!(fx.calls("versions upload").len(), 1, "{:?}", fx.log());
+    assert_eq!(fx.split(10), ExitCode::SUCCESS, "{:?}", fx.log());
+    assert_eq!(fx.lock().splits("default").len(), 2);
+    assert_eq!(fx.calls("versions upload").len(), 2);
 }
