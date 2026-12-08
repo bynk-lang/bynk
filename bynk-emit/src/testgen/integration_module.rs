@@ -442,8 +442,6 @@ pub(super) fn emit_integration_module(
         }
         stmts.extend(super::api_key_driver::preamble());
     }
-    // #5157: a case that seeds a participant's agent reaches its Durable Object namespace through
-    // that participant's `env`, so the harness hands it back.
     expose_seeded_agents(cases, harness_participants, &bindings_of, &mut exposed);
     if peeks {
         for p in harness_participants {
