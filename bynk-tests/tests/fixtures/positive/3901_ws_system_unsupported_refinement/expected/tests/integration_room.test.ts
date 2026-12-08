@@ -31,7 +31,7 @@ function __makeHarness() {
 <<bynk-shared: testing/jwt_signer>>
 <<bynk-shared: testing/ws_client>>
 async function __sysdrive_ws_open_staff(tc: any, room: any, __sub: string) {
-  throw new globalThis.Error("`staff.open` at `system`: this service's actor is not one a `system` case presents yet (only `Bearer` and public services are); drive it at `unit` or `integration`");
+  throw new globalThis.Error("`staff.open` at `system`: this service's actor is not one a `system` case presents yet (only a lone `Bearer`, `Oidc` or `SignedCookie` actor, and public services, are); drive it at `unit` or `integration`");
 }
 async function __sysdrive_ws_close_staff(tc: any, info: any) {
   return __bynkWsClose(tc, "staff", info);

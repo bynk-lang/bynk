@@ -272,7 +272,14 @@ suite chat as system {
 }
 ```
 
-See [WebSocket at `system`](/reference/testing/#websocket-system).
+An actor that signs in with a session cookie or an identity provider's token is presented the way a
+browser or the generated client presents it, so the same `open … by Staff("ann")` case runs at `unit`,
+`integration` and `system`. A `Bearer` or `Oidc` token rides in the subprotocol offer (`bynk.bearer, <token>` or
+`bynk.oidc, <token>`), and a `SignedCookie` session as the `Cookie` of the upgrade, with an `Origin` the service
+lists in `cors`. The failure principals (`by Nobody`, `by Forged`, `by Expired`, …) are refused at the upgrade
+with `Some(401)`.
+
+See [WebSocket at `system`](/reference/testing/#websocket-system), which lists the handshake for each actor.
 
 ## Build and run
 

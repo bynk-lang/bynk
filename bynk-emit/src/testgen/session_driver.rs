@@ -191,6 +191,14 @@ impl SessionAgentRef {
     }
 }
 
+/// #4385: a bad session cookie a `system` driver presents.
+pub(super) struct BadCookie {
+    /// The cookie's `name=value`.
+    pub(super) cookie: TsExpr,
+    /// What runs once it is issued: ending its session, for `revoked`.
+    pub(super) after: Vec<TsStmt>,
+}
+
 /// #3386: what a `system` driver needs to mint a `SignedCookie` actor's session cookie.
 pub(super) struct SessionDriver {
     /// The `{ secret: … }` keys expression the cookie is signed with.
@@ -207,43 +215,73 @@ pub(super) struct SessionDriver {
 }
 
 impl SessionDriver {
+    /// The driver for `seam`'s actor in participant `ns`, signing with `keys`.
+    pub(super) fn of(seam: &bynk_check::actors::SignedCookieSeam, ns: &str, keys: TsExpr) -> Self {
+        SessionDriver {
+            keys,
+            actor: seam.actor.clone(),
+            cookie: seam.cookie.clone(),
+            ttl_secs: seam.ttl_secs,
+            sessions: SessionAgentRef::of(seam, ns),
+        }
+    }
+
+    /// #4385: the bad session cookie `kind` (`"forged"`: signed with a key the seam does not hold;
+    /// `"expired"`: issued before the cookie's `ttl`; `"revoked"`, with `sessions = true`: a registered
+    /// session, then revoked), as the cookie's `name=value` expression and the statements to run once
+    /// it is issued. `None` for any other kind, and for `"revoked"` without `sessions`.
+    pub(super) fn bad_cookie(&self, kind: &str) -> Option<BadCookie> {
+        let sub = || str_lit("bynk-test");
+        let now = || call(ident("__bynkNow"), Vec::new());
+        match kind {
+            "forged" => {
+                let forged_keys = TsExpr::object(vec![(
+                    "secret".to_string(),
+                    call(ident("__newSessionKey"), Vec::new()),
+                )]);
+                Some(BadCookie {
+                    cookie: self.pair(&forged_keys, sub(), now()),
+                    after: Vec::new(),
+                })
+            }
+            "expired" => {
+                let before_ttl = binary(
+                    TsBinaryOp::Sub,
+                    binary(TsBinaryOp::Sub, now(), num_lit(self.ttl_secs)),
+                    num_lit(3600),
+                );
+                Some(BadCookie {
+                    cookie: self.pair(&self.keys, sub(), before_ttl),
+                    after: Vec::new(),
+                })
+            }
+            "revoked" => self.sessions.as_ref().map(|agent| BadCookie {
+                cookie: self.pair(&self.keys, sub(), now()),
+                after: agent.revoke(sub()),
+            }),
+            _ => None,
+        }
+    }
+
     /// #4385: `__auth["cookie"] = <bad session cookie>` for each of `by Forged` (signed with a key
     /// the seam does not hold), `by Expired` (issued before the cookie's `ttl`) and, with
     /// `sessions = true`, `by Revoked` (a registered session, then revoked), guarded by `is(<bad>)`.
     pub(super) fn bad_cookie_stmts(&self, is: &dyn Fn(&str) -> TsExpr) -> Vec<TsStmt> {
-        use crate::ts_build::{assign, if_, index};
-        let cookie = || index(ident("__auth"), str_lit("cookie"));
-        let sub = || str_lit("bynk-test");
-        let forged_keys = TsExpr::object(vec![(
-            "secret".to_string(),
-            call(ident("__newSessionKey"), Vec::new()),
-        )]);
-        let before_ttl = binary(
-            TsBinaryOp::Sub,
-            binary(
-                TsBinaryOp::Sub,
-                call(ident("__bynkNow"), Vec::new()),
-                num_lit(self.ttl_secs),
-            ),
-            num_lit(3600),
-        );
-        let now = || call(ident("__bynkNow"), Vec::new());
-        let mut out = vec![
-            if_(
-                is("forged"),
-                assign(cookie(), self.pair(&forged_keys, sub(), now())),
-            ),
-            if_(
-                is("expired"),
-                assign(cookie(), self.pair(&self.keys, sub(), before_ttl)),
-            ),
-        ];
-        if let Some(agent) = &self.sessions {
-            let mut revoked = vec![assign(cookie(), self.pair(&self.keys, sub(), now()))];
-            revoked.extend(agent.revoke(sub()));
-            out.push(if_(is("revoked"), crate::ts_build::block(revoked)));
-        }
-        out
+        use crate::ts_build::{assign, block, if_, index};
+        let slot = || index(ident("__auth"), str_lit("cookie"));
+        ["forged", "expired", "revoked"]
+            .into_iter()
+            .filter_map(|kind| {
+                let bad = self.bad_cookie(kind)?;
+                let set = assign(slot(), bad.cookie);
+                let body = if bad.after.is_empty() {
+                    set
+                } else {
+                    block(std::iter::once(set).chain(bad.after).collect())
+                };
+                Some(if_(is(kind), body))
+            })
+            .collect()
     }
 
     /// The pair the acting principal sends: for a `sessions = true` actor, the case's one session

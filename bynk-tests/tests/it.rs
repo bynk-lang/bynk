@@ -109,6 +109,8 @@ mod integration {
     mod field_op_index;
     #[path = "firstparty_sources.rs"]
     mod firstparty_sources;
+    #[path = "fixture_fmt_gate.rs"]
+    mod fixture_fmt_gate;
     #[path = "fuzz_smoke.rs"]
     mod fuzz_smoke;
     #[path = "host_globals_qualified.rs"]
@@ -655,4 +657,6 @@ mod system {
     mod ws_bearer_handshake;
     #[path = "ws_behaviour.rs"]
     mod ws_behaviour;
+    #[path = "ws_system_actors_workerd.rs"]
+    mod ws_system_actors_workerd;
 }

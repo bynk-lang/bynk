@@ -3,7 +3,7 @@
 //! Crate-hygiene D1 (#2982, PR 2): split out of `tests_emit.rs`.
 
 use super::api_key_driver::{ApiKeyDriver, KeyRoute, push_api_key_drivers};
-use super::session_driver::{SessionAgentRef, SessionDriver};
+use super::session_driver::SessionDriver;
 use super::*;
 use crate::emitter::RuntimeUse;
 // #1759: every namespace a test module imports, from one definition.
@@ -243,7 +243,8 @@ pub(super) fn emit_system_http_support(
         (target, table),
         runtime_use,
         &secret_read_of,
-        (&mut secrets, &mut routes),
+        (&mut secrets, &mut session_secrets, &mut routes),
+        &mut has_oidc,
     );
     let mut svc_names: Vec<&String> = table.services.keys().collect();
     svc_names.sort();
@@ -462,18 +463,7 @@ pub(super) fn emit_system_http_support(
                         // The actor's declared roots, replaced by its
                         // `trustFrom` variable's JSON when the case's `env`
                         // sets it, as the Worker's seam reads them.
-                        let declared = object_of(vec![
-                            ("issuer", str_lit(seam.issuer.clone())),
-                            ("audience", str_lit(seam.audience.clone())),
-                            ("jwks", str_lit(seam.jwks.clone())),
-                        ]);
-                        let trust = match &seam.trust_from {
-                            Some(var) => call(
-                                ident("__bynkOidcTrustOf"),
-                                vec![declared, secret_read_of(var)],
-                            ),
-                            None => declared,
-                        };
+                        let trust = system_request::oidc_trust(&seam, &secret_read_of);
                         oidc_trust = Some(trust.clone());
                         signs_claims = true;
                         let oidc_route = (sname.clone(), method.as_str().to_string(), path.clone());
@@ -1727,13 +1717,11 @@ fn session_route(
         );
     };
     session_secrets.insert(seam.secret.clone());
-    let session = SessionDriver {
-        keys: TsExpr::object(vec![("secret".to_string(), secret_read_of(&seam.secret))]),
-        actor: seam.actor.clone(),
-        cookie: seam.cookie.clone(),
-        ttl_secs: seam.ttl_secs,
-        sessions: SessionAgentRef::of(&seam, ns),
-    };
+    let session = SessionDriver::of(
+        &seam,
+        ns,
+        TsExpr::object(vec![("secret".to_string(), secret_read_of(&seam.secret))]),
+    );
     let pair = session.principal_pair(ident("__sub"), now_secs());
     (
         Some(session),
