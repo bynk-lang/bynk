@@ -324,6 +324,91 @@ const execLike = () => {
   }
 }
 
+// #5206: observing must not change what the clock waits for. A provider holds the raw capability it
+// calls, so its nested call is not a call made through `deps`; the recorder wraps the capability
+// itself, so the nested call is recorded too and is still not counted in flight. The same case
+// auto-advances the same way with the recorder and without it, whether `within` times out or not.
+for (const waitMs of [3000, 1000]) {
+  for (const recorded of [false, true]) {
+    __bynkResetVirtualTime();
+    const exec = execLike();
+    const rates: any = { rate: async () => { await __bynkSleep(waitMs); return 7; } };
+    const pricing: any = { quote: async () => (await rates.rate()) * 2 };
+    const deps: any = { Pricing: pricing, Rates: rates };
+    __bynkTrackDeps(deps);
+    const obs = { log: {} as Record<string, { args: any[]; order: number }[]>, n: 0 };
+    if (recorded) __bynkRecordDeps(deps, { Pricing: ["quote"], Rates: ["rate"] }, obs);
+    const call = __bynkWithin(deps.Pricing.quote(), 2000, exec);
+    const r: any = await __bynkSettleVirtual({ __exec: exec }, call);
+    const what = `wait ${waitMs}ms, ${recorded ? "recorded" : "not recorded"}`;
+    check(r.tag === (waitMs > 2000 ? "Err" : "Ok"), `within decided the same way (${what})`);
+    check(__bynkClockNow === waitMs, `the clock reached the stub (${what}): ${__bynkClockNow}`);
+    check(__bynkInflight === 0, `nothing left in flight (${what})`);
+    if (recorded) {
+      check(obs.log["Pricing.quote"]?.length === 1, `the bounded call was recorded (${what})`);
+      check(obs.log["Rates.rate"]?.length === 1, `the nested call was recorded (${what})`);
+    }
+  }
+}
+
+// #5206: the recorder over a stub overlay with no base (a stubbed consumed service, a stub with no
+// provider): its `get` answers EVERY unknown property with a throwing function, so the recorder
+// must find the capability itself without reading a marker property from it. Without virtual time
+// (nothing tracks the deps) and with it, a call is recorded and still reaches the stub.
+for (const tracked of [false, true]) {
+  __bynkResetVirtualTime();
+  const stub: any = { authorise: async (amount: number) => amount + 1 };
+  const deps: any = { Pay: __bynkOverlay(undefined, stub, "Pay") };
+  if (tracked) __bynkTrackDeps(deps);
+  const obs = { log: {} as Record<string, { args: any[]; order: number }[]>, n: 0 };
+  __bynkRecordDeps(deps, { Pay: ["authorise"] }, obs);
+  const got = await deps.Pay.authorise(41);
+  check(got === 42, `the recorded call still reaches the stub (tracked=${tracked})`);
+  check(obs.log["Pay.authorise"]?.length === 1, `the call over a base-less overlay was recorded (tracked=${tracked})`);
+  check(obs.log["Pay.authorise"]?.[0]?.args[0] === 41, "with its argument");
+}
+
+// #5206: a drive that cannot move fails the case with the state it is in, and does not wait for
+// ever. Here the nested call IS made through `deps` (so it is counted): two calls in flight, one
+// waiting on virtual time, so the clock does not advance.
+{
+  __bynkResetVirtualTime();
+  const deps: any = {
+    Rates: { rate: async () => { await __bynkSleep(3000); return 7; } },
+    Pricing: { quote: async () => (await deps.Rates.rate()) * 2 },
+  };
+  __bynkTrackDeps(deps);
+  let message = "";
+  try {
+    await __bynkSettleVirtual({}, deps.Pricing.quote());
+  } catch (e) {
+    message = String(e);
+  }
+  check(message.includes("did not settle"), `a stalled drive is reported: ${message}`);
+  check(message.includes("2 capability call(s) in flight, 1 waiting on virtual time, 1 timer(s) pending"), `it names the state: ${message}`);
+  check(message.includes("nested under a `within`"), "it ends with the hint");
+}
+
+// A slow call in flight that keeps making progress is not a stall: each gap is shorter than the
+// limit although the whole takes longer, and a real call that is merely slow settles.
+{
+  __bynkResetVirtualTime();
+  const deps: any = {
+    Slow: {
+      go: async () => {
+        for (let i = 0; i < 4; i++) {
+          await sleep(120);
+          await __bynkSleep(1);
+        }
+        return 9;
+      },
+    },
+  };
+  __bynkTrackDeps(deps);
+  const r: any = await __bynkSettleVirtual({}, deps.Slow.go());
+  check(r === 9, "a call that keeps moving finishes");
+}
+
 console.log("virtual time ok");
 "#;
 
@@ -388,6 +473,14 @@ fn the_virtual_time_runtime_advances_only_virtual_time() {
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).unwrap();
     let runtime = include_str!("../../../bynk-emit/src/testgen/test_runtime/virtual_time.ts");
+    // #5206: the stall limit is one constant; the script runs with a short one.
+    assert!(runtime.contains("const __BYNK_STALL_MS = 30000;"));
+    let runtime = runtime.replace(
+        "const __BYNK_STALL_MS = 30000;",
+        "const __BYNK_STALL_MS = 250;",
+    );
+    let observation = include_str!("../../../bynk-emit/src/testgen/test_runtime/observation.ts");
+    let overlay = include_str!("../../../bynk-emit/src/testgen/test_runtime/stub_overlay.ts");
     // The real helper, reading the harness timers from `exec.timers`.
     fs::write(
         tmp.join("result.ts"),
@@ -407,7 +500,9 @@ fn the_virtual_time_runtime_advances_only_virtual_time() {
     .unwrap();
     fs::write(
         tmp.join("vt.mts"),
-        format!("import {{ __bynkWithin }} from \"./settle.ts\";\n{runtime}\n{VIRTUAL_SCRIPT}"),
+        format!(
+            "import {{ __bynkWithin }} from \"./settle.ts\";\n{runtime}\n{observation}\n{overlay}\n{VIRTUAL_SCRIPT}"
+        ),
     )
     .unwrap();
     let run = Command::new("node")

@@ -1671,6 +1671,20 @@ stub Pricing.quote(_) never                        // never completes
   `within(2.seconds)` against a stub `after 3.seconds` therefore yields
   `Err(TimedOut { after: 2.seconds })` every time, with no sleeping. **A tie goes to
   the effect:** a stub that completes exactly at the deadline wins.
+- **Observing a call never changes the clock.** A call a provider makes to another
+  capability, and the call a handler makes, are recorded alike (`expect Rates.rate called
+  once` sees a nested call), but only the calls the addressed call makes through its
+  capabilities count as in flight, so a case advances the clock the same way with an
+  `expect … called` in it as without one.
+- **A stall fails the case, it does not hang it.** If the clock cannot move (a call in flight
+  is not a stub waiting on `after` or `never`) and nothing else moves either (no timer fires,
+  no capability call is issued or settles) for 30 seconds of real time, the case fails
+  with the state it was in: how many capability calls are in flight, how many wait on virtual
+  time, how many timers are pending, and a hint to look for a non-stub call nested under a
+  `within`. A call into a real provider that is only slow (a database starting, a heavy
+  query) settles inside that time. The limit applies to the cases that run on virtual time
+  (`unit` and `integration` cases whose target calls `within` or whose stubs take time);
+  there is no other per-case time limit.
 - **Abandoned effects settle at the end of the call**, as detached effects do. An abandoned
   `after` effect completes by moving the clock on; an abandoned `never` is left, since
   nothing will ever finish it. A call that can never complete and has no `within` to
