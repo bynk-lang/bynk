@@ -1,0 +1,25 @@
+version = 2
+
+[events]
+
+[agents."shop.Cart"]
+version = 1
+floor = 1
+
+[[agents."shop.Cart".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.Cart".shapes.fields]]
+name = "line"
+kind = "Cell"
+type = "{a: Int, b: String}"
+refinement = "{a: Int, b: String}"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "line"
+type = "{}"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "line.a: Int, b"
+type = "String"

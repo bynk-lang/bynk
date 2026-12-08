@@ -34,7 +34,9 @@ pub(super) fn unsupported_leaf(ty: &StructTy) -> Option<String> {
         StructTy::Named(n) => Some(format!("`{n}`, which the lock records by name only")),
         StructTy::Back(_) => None,
         StructTy::List(t) | StructTy::Set(t) | StructTy::Option(t) => unsupported_leaf(t),
-        StructTy::Result(a, b) | StructTy::Map(a, b) => unsupported_leaf(a).or_else(|| unsupported_leaf(b)),
+        StructTy::Result(a, b) | StructTy::Map(a, b) => {
+            unsupported_leaf(a).or_else(|| unsupported_leaf(b))
+        }
         StructTy::Record(fields) => fields.iter().find_map(|(_, t)| unsupported_leaf(t)),
         StructTy::Sum { variants, .. } => variants
             .iter()
@@ -65,7 +67,10 @@ impl<'a> Walk<'a> {
                 CompileError::new(
                     "bynk.test.seed_not_a_literal",
                     expr.span,
-                    format!("a typed `seed` takes a literal value, and {} is computed", found(expr)),
+                    format!(
+                        "a typed `seed` takes a literal value, and {} is computed",
+                        found(expr)
+                    ),
                 )
                 .with_note(format!(
                     "write out the value the field stores, a `{}`, as a literal",
@@ -89,7 +94,9 @@ impl<'a> Walk<'a> {
             StructTy::List(t) => match collection_args(expr, "List") {
                 Some(Elements::Empty) => {}
                 None => match &expr.kind {
-                    ExprKind::ListLit(items, ..) => items.iter().for_each(|i| self.value(i, t, ctx)),
+                    ExprKind::ListLit(items, ..) => {
+                        items.iter().for_each(|i| self.value(i, t, ctx))
+                    }
                     _ => mismatch(expr, ty, ctx),
                 },
                 Some(_) => mismatch(expr, ty, ctx),
@@ -105,7 +112,9 @@ impl<'a> Walk<'a> {
                 None => mismatch(expr, ty, ctx),
             },
             StructTy::Record(fields) => match &expr.kind {
-                ExprKind::AnonRecord { fields: written, .. } => {
+                ExprKind::AnonRecord {
+                    fields: written, ..
+                } => {
                     self.stack.push(ty);
                     self.fields(expr, written, fields, "the record", ctx);
                     self.stack.pop();
@@ -155,16 +164,17 @@ impl<'a> Walk<'a> {
 
     /// One `{ key: k, value: v }` entry of a `Map.of([...])`.
     fn entry(&mut self, entry: &Expr, k: &'a StructTy, v: &'a StructTy, ctx: &mut Ctx) {
-        let (ExprKind::AnonRecord { fields, .. }
-        | ExprKind::RecordConstruction { fields, .. }) = &entry.kind
+        let (ExprKind::AnonRecord { fields, .. } | ExprKind::RecordConstruction { fields, .. }) =
+            &entry.kind
         else {
-            ctx.errors.push(
-                CompileError::new(
-                    "bynk.types.type_mismatch",
-                    entry.span,
-                    format!("a map entry is `{{ key: …, value: … }}`, but this is {}", found(entry)),
+            ctx.errors.push(CompileError::new(
+                "bynk.types.type_mismatch",
+                entry.span,
+                format!(
+                    "a map entry is `{{ key: …, value: … }}`, but this is {}",
+                    found(entry)
                 ),
-            );
+            ));
             return;
         };
         let mut seen: Vec<&str> = Vec::new();
@@ -277,7 +287,13 @@ impl<'a> Walk<'a> {
             (_, None) => {}
             (_, Some(fields)) => {
                 self.stack.push(ty);
-                self.fields(expr, fields, &variant.payload, &format!("the variant `{name}`"), ctx);
+                self.fields(
+                    expr,
+                    fields,
+                    &variant.payload,
+                    &format!("the variant `{name}`"),
+                    ctx,
+                );
                 self.stack.pop();
             }
         }
@@ -458,6 +474,97 @@ fn missing(at: &Expr, field: &str, what: &str, ctx: &mut Ctx) {
             at.span,
             format!("{what} is missing the field `{field}`"),
         )
-        .with_note(format!("a typed seed writes every field; add `{field}: <value>`")),
+        .with_note(format!(
+            "a typed seed writes every field; add `{field}: <value>`"
+        )),
     );
+}
+
+/// The characters the lock's type strings cannot carry in a name (`struct_ty`'s terminators).
+const STRUCTURAL: [char; 10] = [':', ',', '|', '(', ')', '[', ']', '{', '}', ' '];
+
+/// A wire name or discriminator, reached from the agent's stored types as it is declared now, that
+/// holds a structural character: the lock writes it unescaped, so a string holding one cannot be read
+/// back as the shape it came from (`struct_ty`'s module doc). A seed of the agent is refused, and
+/// points to `raw`. A name changed since the version the seed names is not caught here.
+pub(super) fn ambiguous_wire_name(
+    agent: &AgentDecl,
+    types: &std::collections::HashMap<String, std::sync::Arc<TypeDecl>>,
+) -> Option<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut found = None;
+    let mut refs: Vec<&TypeRef> = agent
+        .store_fields
+        .iter()
+        .flat_map(|f| f.kind.args.iter())
+        .collect();
+    while let Some(t) = refs.pop() {
+        match t {
+            TypeRef::Named(id) => visit(&id.name, types, &mut seen, &mut refs, &mut found),
+            TypeRef::App { name, args, .. } => {
+                visit(&name.name, types, &mut seen, &mut refs, &mut found);
+                refs.extend(args.iter());
+            }
+            TypeRef::Option(a, _) | TypeRef::List(a, _) | TypeRef::Set(a, _) => refs.push(a),
+            TypeRef::Result(a, b, _) | TypeRef::Map(a, b, _) => {
+                refs.push(a);
+                refs.push(b);
+            }
+            _ => {}
+        }
+        if found.is_some() {
+            break;
+        }
+    }
+    found
+}
+
+fn visit<'t>(
+    name: &str,
+    types: &'t std::collections::HashMap<String, std::sync::Arc<TypeDecl>>,
+    seen: &mut std::collections::HashSet<String>,
+    refs: &mut Vec<&'t TypeRef>,
+    found: &mut Option<String>,
+) {
+    let Some(decl) = types.get(name) else { return };
+    if !seen.insert(name.to_string()) {
+        return;
+    }
+    let bad = |n: &str| n.contains(STRUCTURAL);
+    let mut check = |n: String, what: &str| {
+        if found.is_none() && bad(&n) {
+            *found = Some(format!("{what} `{n}` of `{name}`"));
+        }
+    };
+    match &decl.body {
+        TypeBody::Record(r) => {
+            for f in &r.fields {
+                check(
+                    f.wire_name().unwrap_or_else(|| f.name.name.clone()),
+                    "the field",
+                );
+                refs.push(&f.type_ref);
+            }
+        }
+        TypeBody::Sum(s) => {
+            if let Some(d) = decl.discriminator() {
+                check(d, "the discriminator");
+            }
+            for v in &s.variants {
+                check(
+                    v.wire_name().unwrap_or_else(|| v.name.name.clone()),
+                    "the variant",
+                );
+                for p in &v.payload {
+                    check(
+                        p.wire_name().unwrap_or_else(|| p.name.name.clone()),
+                        "the field",
+                    );
+                    refs.push(&p.type_ref);
+                }
+            }
+        }
+        TypeBody::RefinedCollection { shape, .. } => refs.push(shape),
+        TypeBody::Refined { .. } | TypeBody::Opaque { .. } => {}
+    }
 }

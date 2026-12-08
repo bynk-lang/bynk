@@ -1,1 +1,1 @@
-bynk.test.seed_unsupported_type a typed `seed` cannot write `nick`
+bynk.test.seed_unsupported_type a typed `seed` cannot write `ttl`

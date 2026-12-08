@@ -1,0 +1,34 @@
+suite shop.orders as system {
+	case "a sum with a payload and a list of records are seeded in the participant" {
+		seed shop.carts.Cart("c1") at 1 {
+			status: Paid { amount: 12, note: Some("gift") },
+			lines: [{ sku: "a", qty: 1 }, { sku: "b", qty: 2 }],
+		}
+		let amount <- shop.orders.paid("c1")
+		let lines <- shop.orders.lineCount("c1")
+		expect amount == 12
+		expect lines == 2
+	}
+
+	case "a bare variant is seeded" {
+		seed shop.carts.Cart("c2") at 1 {
+			status: Open,
+			lines: [],
+		}
+		let amount <- shop.orders.paid("c2")
+		expect amount == 0
+	}
+
+	case "a jurisdiction-pinned agent is seeded with an option and a map of records" {
+		seed shop.carts.Vault("v1") at 1 {
+			note: Some("fragile"),
+			stock: Map.of([MapEntry { key: "apple", value: { sku: "apple", qty: 4 } }]),
+		}
+		let note <- shop.orders.vaultNote("v1")
+		let apples <- shop.orders.vaultUnits("v1", "apple")
+		let plums <- shop.orders.vaultUnits("v1", "plum")
+		expect note == "fragile"
+		expect apples == Some(4)
+		expect plums == None
+	}
+}

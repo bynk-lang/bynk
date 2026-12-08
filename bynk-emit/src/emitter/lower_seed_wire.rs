@@ -26,30 +26,59 @@ pub(super) fn lower_wire(expr: &Expr, pre: &mut Pre, cx: &mut LowerCtx) -> TsExp
 }
 
 fn wire(expr: &Expr, store_map: bool, pre: &mut Pre, cx: &mut LowerCtx) -> TsExpr {
-    match &expr.kind {
-        ExprKind::Paren(inner) => wire(inner, store_map, pre, cx),
-        ExprKind::None => tagged("None", Vec::new()),
-        ExprKind::Some(v) => tagged("Some", vec![("value".to_string(), wire(v, false, pre, cx))]),
-        ExprKind::Ok(v) => tagged("Ok", vec![("value".to_string(), wire(v, false, pre, cx))]),
-        ExprKind::Err(v) => tagged("Err", vec![("error".to_string(), wire(v, false, pre, cx))]),
-        ExprKind::ListLit(items, ..) => array(items, pre, cx),
-        ExprKind::AnonRecord { fields, .. } => TsExpr::object(field_entries(fields, pre, cx)),
-        ExprKind::Ident(id) => variant(expr, &id.name, Vec::new(), cx),
-        ExprKind::RecordConstruction {
-            type_name, fields, ..
-        } => {
-            let payload = field_entries(fields, pre, cx);
-            variant(expr, &type_name.name, payload, cx)
-        }
-        ExprKind::MethodCall {
-            receiver,
-            method,
-            args,
-            ..
-        } => collection(receiver, &method.name, args, store_map, pre, cx),
-        // A scalar literal, or a negated one.
-        _ => pre.lower_node(expr, cx),
+    if let ExprKind::Paren(inner) = &expr.kind {
+        return wire(inner, store_map, pre, cx);
     }
+    if let Some(structured) = structured(expr, store_map, pre, cx) {
+        return structured;
+    }
+    // A scalar literal, or a negated one.
+    pre.lower_node(expr, cx)
+}
+
+/// The stored form of an expression that is not a scalar, or `None` for a scalar.
+fn structured(expr: &Expr, store_map: bool, pre: &mut Pre, cx: &mut LowerCtx) -> Option<TsExpr> {
+    if matches!(expr.kind, ExprKind::None) {
+        return Some(tagged("None", Vec::new()));
+    }
+    if let ExprKind::Some(v) = &expr.kind {
+        return Some(tagged(
+            "Some",
+            vec![("value".to_string(), wire(v, false, pre, cx))],
+        ));
+    }
+    if let ExprKind::Ok(v) = &expr.kind {
+        return Some(tagged(
+            "Ok",
+            vec![("value".to_string(), wire(v, false, pre, cx))],
+        ));
+    }
+    if let ExprKind::Err(v) = &expr.kind {
+        return Some(tagged(
+            "Err",
+            vec![("error".to_string(), wire(v, false, pre, cx))],
+        ));
+    }
+    if let ExprKind::ListLit(items, ..) = &expr.kind {
+        return Some(array(items, pre, cx));
+    }
+    if let ExprKind::AnonRecord { fields, .. } = &expr.kind {
+        return Some(TsExpr::object(field_entries(fields, pre, cx)));
+    }
+    if let ExprKind::Ident(id) = &expr.kind {
+        return Some(variant(expr, &id.name, Vec::new(), cx));
+    }
+    if let ExprKind::RecordConstruction {
+        type_name, fields, ..
+    } = &expr.kind
+    {
+        let payload = field_entries(fields, pre, cx);
+        return Some(variant(expr, &type_name.name, payload, cx));
+    }
+    if let ExprKind::MethodCall { receiver, args, .. } = &expr.kind {
+        return Some(collection(receiver, args, store_map, pre, cx));
+    }
+    None
 }
 
 fn field_entries(
@@ -81,12 +110,7 @@ fn tagged(tag: &str, rest: Vec<(String, TsExpr)>) -> TsExpr {
 }
 
 /// A sum variant: tagged under the sum's discriminator with the variant's wire name.
-fn variant(
-    expr: &Expr,
-    name: &str,
-    payload: Vec<(String, TsExpr)>,
-    cx: &mut LowerCtx,
-) -> TsExpr {
+fn variant(expr: &Expr, name: &str, payload: Vec<(String, TsExpr)>, cx: &mut LowerCtx) -> TsExpr {
     let key = match cx.commons().callees.get(&expr.id) {
         Some(Callee::SeedVariant { discriminator }) => {
             discriminator.clone().unwrap_or_else(|| "kind".to_string())
@@ -101,7 +125,6 @@ fn variant(
 /// `List.empty()`, `Set.empty()`, `Map.empty()`, `Set.of([…])`, `Map.of([{ key, value }, …])`.
 fn collection(
     receiver: &Expr,
-    method: &str,
     args: &[Expr],
     store_map: bool,
     pre: &mut Pre,
@@ -111,35 +134,37 @@ fn collection(
         unreachable!("the checker admits `List`, `Set` and `Map` constructors only");
     };
     let items: &[Expr] = match args {
-        [list] => match &list.kind {
-            ExprKind::ListLit(items, ..) => items,
-            _ => unreachable!("the checker admits a list literal here"),
-        },
+        [list] => {
+            let ExprKind::ListLit(items, ..) = &list.kind else {
+                unreachable!("the checker admits a list literal here");
+            };
+            items
+        }
         _ => &[],
     };
     if kind.name != "Map" {
-        let _ = method;
         return array(items, pre, cx);
     }
     // A map's entries are `{ key: k, value: v }` records.
-    let entries: Vec<(&Expr, &Expr)> = items
-        .iter()
-        .map(|entry| {
-            let (ExprKind::AnonRecord { fields, .. }
-            | ExprKind::RecordConstruction { fields, .. }) = &entry.kind
-            else {
-                unreachable!("the checker admits a `{{ key, value }}` entry here");
-            };
-            let part = |name: &str| {
-                fields
-                    .iter()
-                    .find(|f| f.name.name == name)
-                    .and_then(|f| f.value.as_ref())
-                    .unwrap_or_else(|| unreachable!("the checker requires `{name}`"))
-            };
-            (part("key"), part("value"))
-        })
-        .collect();
+    let entries: Vec<(&Expr, &Expr)> =
+        items
+            .iter()
+            .map(|entry| {
+                let (ExprKind::AnonRecord { fields, .. }
+                | ExprKind::RecordConstruction { fields, .. }) = &entry.kind
+                else {
+                    unreachable!("the checker admits a `{{ key, value }}` entry here");
+                };
+                let part = |name: &str| {
+                    fields
+                        .iter()
+                        .find(|f| f.name.name == name)
+                        .and_then(|f| f.value.as_ref())
+                        .unwrap_or_else(|| unreachable!("the checker requires `{name}`"))
+                };
+                (part("key"), part("value"))
+            })
+            .collect();
     if store_map {
         // An object keyed by the key's text; the checker admits string literal keys here.
         let props = entries

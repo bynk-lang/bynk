@@ -11,20 +11,23 @@
 //! against and does not pretend to: the values are typed against the agent as it is declared now, and
 //! the version and the field names are left for a build that reads the lock.
 //!
-//! The first increment seeds `Cell` and `Map` fields (`bynk.test.seed_unsupported_kind` for the
-//! rest), of a base value type: `String`, `Int`, `Float` or `Bool`, with `String` keys
-//! (`bynk.test.seed_unsupported_type`). The snapshot's structural type string names no type a case
-//! could write a literal of, so a richer value waits on a way to name an old record shape. Only the
-//! structural type is checked: a refinement on the stored type is not, so a seed can write a value
-//! the real type would refuse, and the first load then faults as it would for such a record.
+//! A typed seed writes `Cell` and `Map` fields (`bynk.test.seed_unsupported_kind` for the rest). The
+//! value of each is checked against the structural type the lock records for the field
+//! (`seed_wire.rs`): a literal of that type, so a record, a sum variant, an `Option`, a list or a map
+//! is written as its stored JSON would be, not as a value of a declared type. A leaf with no literal
+//! (`Duration`, `Instant`, `Bytes`, `Decimal`, `()`) is `bynk.test.seed_unsupported_type`, as is a
+//! `Cell` holding a `Set` itself and an agent whose current declaration reaches a wire name the lock
+//! cannot write unescaped (`struct_ty`'s module doc). Only the structural type is checked: a
+//! refinement on the stored type is not, so a seed can write a value the real type would refuse, and
+//! the first load then faults as it would for such a record.
 
 use std::collections::HashMap;
 
 use bynk_project::schema_registry::{AgentShape, StoreShape};
 
 use super::seed::Target;
-use crate::struct_ty::StructTy;
 use super::*;
+use crate::struct_ty::StructTy;
 
 /// Check a typed seed's version and fields against the lock's snapshot.
 pub(super) fn check_typed_seed(
@@ -40,6 +43,20 @@ pub(super) fn check_typed_seed(
     };
     if target.locks.is_none() {
         check_without_lock(fields, target, ctx);
+        return;
+    }
+    if let Some(which) = super::seed_wire::ambiguous_wire_name(&target.agent, &target.types) {
+        ctx.errors.push(
+            CompileError::new(
+                "bynk.test.seed_unsupported_type",
+                s.keyword,
+                format!(
+                    "a typed `seed` cannot write `{}`: {which} holds a character the lock cannot write unescaped",
+                    target.agent.name.name
+                ),
+            )
+            .with_note("the lock's type strings would read back as another shape; seed the whole record with `raw`"),
+        );
         return;
     }
     let Some(shape) = snapshot_of(s, version, target, ctx) else {
@@ -273,8 +290,7 @@ fn stored_struct(stored: &StoreShape) -> Result<StructTy, String> {
 /// literal.
 fn writable(stored: &StoreShape) -> bool {
     supported_kind(stored)
-        && stored_struct(stored)
-            .is_ok_and(|t| super::seed_wire::unsupported_leaf(&t).is_none())
+        && stored_struct(stored).is_ok_and(|t| super::seed_wire::unsupported_leaf(&t).is_none())
 }
 
 /// Whether the expression is a literal of some type other than a map.

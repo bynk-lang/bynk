@@ -1,0 +1,48 @@
+suite shop
+
+case "every shape round trips" {
+  seed Cart("a") at 1 {
+    note: Some("hi"),
+    status: Paid { amount: 7, note: None },
+    lines: [{ sku: "x", qty: 2 }, { sku: "y", qty: 3 }],
+    tags: { ids: Set.of(["red", "blue"]) },
+    prices: Map.of([{ key: "x", value: 1.5 }]),
+    outcome: Err("bad"),
+    qty: Map.of([{ key: "x", value: 4 }]),
+    tree: Node { left: Leaf { n: 1 }, right: Node { left: Leaf { n: 2 }, right: Leaf { n: 3 } } }
+  }
+  let n <- Cart("a").noteOf()
+  expect n == Some("hi")
+  let s <- Cart("a").statusOf()
+  expect s == Paid(7, None)
+  let c <- Cart("a").lineCount()
+  expect c == 2
+  let t <- Cart("a").hasTag("red")
+  expect t
+  let p <- Cart("a").price("x")
+  expect p == Some(1.5)
+  let o <- Cart("a").outcomeOf()
+  expect o == Err("bad")
+  let u <- Cart("a").units("x")
+  expect u == Some(4)
+  let tt <- Cart("a").treeTotal()
+  expect tt == 6
+}
+
+case "bare variants and empties" {
+  let Open = 5
+  seed Cart("b") at 1 {
+    note: None,
+    status: Open,
+    lines: [],
+    tags: { ids: Set.empty() },
+    prices: Map.empty(),
+    outcome: Ok(3),
+    qty: Map.empty(),
+    tree: Leaf { n: 0 }
+  }
+  let s <- Cart("b").statusOf()
+  expect s == Status.Open
+  let o <- Cart("b").outcomeOf()
+  expect o == Ok(3)
+}

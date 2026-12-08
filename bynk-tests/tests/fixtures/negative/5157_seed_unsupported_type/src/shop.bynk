@@ -7,7 +7,7 @@ agent Cart {
 	store total: Cell[Int] = 0
 	store qty: Map[String, Int]
 	store tags: Set[String]
-	store nick: Cell[Option[String]] = None
+	store ttl: Cell[Duration] = 5.minutes
 	store extra: Cell[Int] = 0
 
 	on call ping() -> Effect[Int] {
