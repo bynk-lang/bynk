@@ -449,14 +449,14 @@ fn a_handler_with_a_nested_if_tail_maps_as_it_did_when_it_was_text() {
     let (ts, map) = compile_file(&dir, true, "handlers.ts");
     let _ = std::fs::remove_dir_all(&dir);
     let (_, mappings) = parse_map(&map);
-    let start = ts.find("const k = 1;").expect("the handler body");
+    let start = ts.find("const k: number = 1;").expect("the handler body");
     let end = ts[start..].find("\n    }\n").expect("the end of the body");
     let body = &ts[start..start + end + "\n    }".len()];
     assert_eq!(body, HANDLER_IF_BODY);
     assert_eq!(mappings, HANDLER_IF_MAPPINGS);
 }
 
-const HANDLER_IF_BODY: &str = r#"const k = 1;
+const HANDLER_IF_BODY: &str = r#"const k: number = 1;
     if (k > 0) {
       const __r0 = find(k);
       if (__r0.tag === "None") return HttpResult.NotFound;

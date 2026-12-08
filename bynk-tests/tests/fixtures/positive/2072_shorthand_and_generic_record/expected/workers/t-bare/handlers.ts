@@ -18,7 +18,7 @@ export type Page<T> = __CommonsPage<T>;
 
 export const paged = {
   async call(deps: { env: { T_PAY: __ServiceBinding }; identity: string }): globalThis.Promise<number> {
-    const size = 1;
+    const size: number = 1;
     return __callService(deps.env.T_PAY, "paged", __serialise_Page_Cents({ items: [(250 as Cents), (3 as Cents)], size }), (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))(__j), "t.bare", "b47553082c55c98f", deps.env, "t.pay");
   },
 };

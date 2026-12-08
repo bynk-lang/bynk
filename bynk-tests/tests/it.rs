@@ -569,6 +569,8 @@ mod system {
     mod pass_through_check_behaviour;
     #[path = "pass_through_workerd.rs"]
     mod pass_through_workerd;
+    #[path = "production_literal_lets_behaviour.rs"]
+    mod production_literal_lets_behaviour;
     #[path = "property_behaviour.rs"]
     mod property_behaviour;
     #[path = "question_in_case_behaviour.rs"]

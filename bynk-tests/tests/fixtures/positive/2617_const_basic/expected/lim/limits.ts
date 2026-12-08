@@ -138,6 +138,6 @@ export function adminName(): string {
 }
 
 export function shadowed(): number {
-  const MaxRetries = 7;
+  const MaxRetries: number = 7;
   return MaxRetries;
 }
