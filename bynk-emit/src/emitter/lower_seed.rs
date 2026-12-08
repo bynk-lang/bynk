@@ -42,7 +42,9 @@ pub(super) fn lower_seed(body: &mut Body, s: &bynk_syntax::ast::SeedStmt, cx: &m
                 key,
                 json,
                 // #3819: a pinned agent is reached through the restricted view of the namespace.
-                jurisdiction.map_or_else(|| ident("undefined"), |j| crate::ts_build::str_lit(&j)),
+                jurisdiction.map_or_else(super::internal_fault::undefined_node, |j| {
+                    crate::ts_build::str_lit(&j)
+                }),
             ],
         }));
         return;
