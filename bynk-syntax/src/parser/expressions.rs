@@ -1427,7 +1427,7 @@ impl<'a> Parser<'a> {
     /// #3110: the items of a record literal after its `{` — an optional
     /// `...base` spread, then `name: value` fields — up to (not including) the
     /// `}`. Trivia runs parallel to the spread (if any) and then the fields.
-    fn parse_record_items(&mut self, spread: bool) -> Result<RecordItems, CompileError> {
+    pub(super) fn parse_record_items(&mut self, spread: bool) -> Result<RecordItems, CompileError> {
         let mut items = Vec::new();
         let mut base = None;
         let mut fields = Vec::new();

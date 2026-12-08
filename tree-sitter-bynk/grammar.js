@@ -1914,15 +1914,25 @@ module.exports = grammar({
         field("amount", $._expression),
       ),
 
-    // #5157: `seed <instance> raw <json>` — write an agent instance's stored record before the
+    // #5157: `seed <instance> raw <json>` or `seed <instance> at <N> { … }` — write an agent instance's stored record before the
     // case first touches it. The compiler admits it only in a `case` body, on `Agent(key)`;
     // `seed` and `raw` are contextual.
     seed_stmt: ($) =>
       seq(
         "seed",
         field("instance", $._expression),
-        "raw",
-        field("record", $._expression),
+        choice(
+          seq("raw", field("record", $._expression)),
+          // `at <N> { field: value, … }`: the record a build at version N wrote, checked against the lock.
+          seq(
+            "at",
+            field("version", $._expression),
+            "{",
+            optional(sep1($.field_init, ",")),
+            optional(","),
+            "}",
+          ),
+        ),
       ),
 
     // #2640 (concurrent effects, slice 0): `par { let a <- e1  let b <- e2 }` —

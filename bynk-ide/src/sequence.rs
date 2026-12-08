@@ -746,10 +746,8 @@ impl<'a> Builder<'a> {
             Statement::Advance(a) => self.walk_value(&a.amount, current_block, depth, None, false),
             Statement::Seed(s) => {
                 self.walk_value(&s.instance, current_block, depth, None, false);
-                match &s.body {
-                    bynk_syntax::ast::SeedBody::Raw { json, .. } => {
-                        self.walk_value(json, current_block, depth, None, false)
-                    }
+                for e in s.body.exprs() {
+                    self.walk_value(e, current_block, depth, None, false);
                 }
             }
             Statement::Par(p) => {

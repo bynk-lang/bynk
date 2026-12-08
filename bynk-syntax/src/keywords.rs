@@ -237,6 +237,10 @@ pub const CONTEXTUAL_KEYWORDS: &[KeywordInfo] = &[
         "Move the test harness's clock forward in a `case` (`advance Clock by 15.minutes`).",
     ),
     k(
+        "at",
+        "In a `seed` statement, introduces the record a build at an earlier schema version wrote, with each field checked against the lock (`seed Cart(\"a\") at 1 { owner: \"ann\" }`); an ordinary name everywhere else.",
+    ),
+    k(
         "by",
         "A clause word only in its positions — naming the actor a handler consumes after the return type or on a service header (`… -> T by <name>: <Actor>`), the actor of a call (`let r <- f() by User(\"bob\")`), and the amount of `advance Clock by <Duration>`; an ordinary name (a parameter, a binding, a field) everywhere else.",
     ),

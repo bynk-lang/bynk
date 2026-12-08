@@ -1188,16 +1188,16 @@ pub fn describe_seed_at(source: &str, offset: usize) -> Option<String> {
     let on_line = |i: usize| tokens[i].span.start >= line_start;
     let doc_word = match word {
         "seed" if seed_at(idx) => "seed",
-        // The statement's own `raw` is the first one after its `seed`: a later `raw` on the line (a
-        // name inside the record expression) is an ordinary identifier.
-        "raw"
+        // The statement's own `raw` or `at` is the first one after its `seed`: a later one on the line
+        // (a name inside the record expression) is an ordinary identifier.
+        "raw" | "at"
             if (0..idx)
                 .rev()
                 .take_while(|&i| on_line(i))
-                .find(|&i| seed_at(i) || text(i) == Some("raw"))
+                .find(|&i| seed_at(i) || matches!(text(i), Some("raw" | "at")))
                 .is_some_and(seed_at) =>
         {
-            "raw"
+            word
         }
         _ => return None,
     };
@@ -1207,7 +1207,7 @@ pub fn describe_seed_at(source: &str, offset: usize) -> Option<String> {
         .map(|k| k.meaning)
         .unwrap_or_default();
     Some(format!(
-        "```bynk\nseed <Agent(key)> raw <json>\n```\n\n{doc}\n\nIt writes only the record: the instance's first call loads it through the real `loadState`, so the `__v` check, any `migrate` step, the zero-merge and the validation all run as they do in production."
+        "```bynk\nseed <Agent(key)> raw <json>\nseed <Agent(key)> at <N> {{ <field>: <value>, … }}\n```\n\n{doc}\n\nIt writes only the record: the instance's first call loads it through the real `loadState`, so the `__v` check, any `migrate` step, the zero-merge and the validation all run as they do in production."
     ))
 }
 

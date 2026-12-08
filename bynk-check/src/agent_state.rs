@@ -1234,9 +1234,9 @@ fn pattern_sets(pattern: &Pattern, states: &[String]) -> PatternStates {
 
 /// #5157: the expressions a `seed` statement evaluates, in order: the instance, then what it writes.
 fn seed_exprs(s: &bynk_syntax::ast::SeedStmt) -> Vec<&Expr> {
-    match &s.body {
-        bynk_syntax::ast::SeedBody::Raw { json, .. } => vec![&s.instance, json],
-    }
+    std::iter::once(&s.instance)
+        .chain(s.body.exprs())
+        .collect()
 }
 
 #[cfg(test)]

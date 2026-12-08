@@ -77,3 +77,39 @@ suite shop {
         (binary_expr
           (identifier)
           (number_literal))))))
+
+================================================================================
+seed: an agent instance's record at an earlier version, typed
+================================================================================
+
+suite shop {
+  case "a version-1 cart migrates on load" {
+    seed Cart("a") at 1 {
+      owner: "ann",
+      count: 2
+    }
+    expect true
+  }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (suite_decl
+    (qualified_name
+      (identifier))
+    (case
+      (string_literal)
+      (seed_stmt
+        (call
+          (identifier)
+          (string_literal))
+        (number_literal)
+        (field_init
+          (identifier)
+          (string_literal))
+        (field_init
+          (identifier)
+          (number_literal)))
+      (expect_expr
+        (boolean_literal)))))

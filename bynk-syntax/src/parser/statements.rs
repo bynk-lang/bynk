@@ -801,42 +801,73 @@ impl<'a> Parser<'a> {
             && self.tokens.get(self.pos + 1).map(|t| t.kind) == Some(TokenKind::Ident)
     }
 
-    /// #5157: `seed <instance> raw <json>`.
+    /// #5157: `seed <instance> raw <json>` or `seed <instance> at <N> { <field>: <value>, … }`.
     fn parse_seed_stmt(&mut self) -> Result<Statement, CompileError> {
         let keyword = self.expect_ident("to start a `seed` statement")?.span;
         let instance = self.parse_expr()?;
-        let is_raw = self.peek_kind() == Some(TokenKind::Ident)
-            && self
-                .tokens
-                .get(self.pos)
-                .is_some_and(|t| self.slice(t.span) == "raw");
-        if !is_raw {
-            return Err(match self.peek() {
+        let word = |p: &Self| {
+            (p.peek_kind() == Some(TokenKind::Ident))
+                .then(|| p.tokens.get(p.pos).map(|t| p.slice(t.span).to_string()))
+                .flatten()
+        };
+        match word(self).as_deref() {
+            Some("raw") => {
+                let raw = self.expect_ident("as `raw` in the `seed` statement")?.span;
+                let json = self.parse_expr()?;
+                let span = keyword.merge(json.span);
+                Ok(Statement::Seed(SeedStmt {
+                    keyword,
+                    instance,
+                    body: SeedBody::Raw { keyword: raw, json },
+                    span,
+                    trivia: Trivia::default(),
+                }))
+            }
+            Some("at") => {
+                let at = self.expect_ident("as `at` in the `seed` statement")?.span;
+                let version = self.parse_expr()?;
+                self.expect(TokenKind::LBrace, "to open the seeded record")?;
+                let (_, fields, trivia) = self.parse_record_items(false)?;
+                let close = self.expect(TokenKind::RBrace, "to close the seeded record")?;
+                if let Some(f) = fields.iter().find(|f| f.value.is_none()) {
+                    return Err(CompileError::new(
+                        "bynk.parse.expected_token",
+                        f.span,
+                        format!(
+                            "a seeded field names its value: write `{}: <value>`",
+                            f.name.name
+                        ),
+                    ));
+                }
+                Ok(Statement::Seed(SeedStmt {
+                    keyword,
+                    instance,
+                    body: SeedBody::Typed {
+                        keyword: at,
+                        version,
+                        fields,
+                        trivia,
+                    },
+                    span: keyword.merge(close.span),
+                    trivia: Trivia::default(),
+                }))
+            }
+            _ => Err(match self.peek() {
                 Some(t) => CompileError::new(
                     "bynk.parse.expected_token",
                     t.span,
                     format!(
-                        "expected `raw` after the instance in `seed`, found {}",
+                        "expected `raw` or `at` after the instance in `seed`, found {}",
                         t.kind.describe()
                     ),
                 ),
                 None => CompileError::new(
                     "bynk.parse.unexpected_eof",
                     self.eof_span(),
-                    "expected `raw` after the instance in `seed`, found end of file",
+                    "expected `raw` or `at` after the instance in `seed`, found end of file",
                 ),
-            });
+            }),
         }
-        let raw = self.expect_ident("as `raw` in the `seed` statement")?.span;
-        let json = self.parse_expr()?;
-        let span = keyword.merge(json.span);
-        Ok(Statement::Seed(SeedStmt {
-            keyword,
-            instance,
-            body: SeedBody::Raw { keyword: raw, json },
-            span,
-            trivia: Trivia::default(),
-        }))
     }
 
     /// #2640: `par {` opens a concurrent binding block. `par` is contextual, and
