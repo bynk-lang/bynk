@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "run_id": 47996615096,
+  "run_attempt": 1,
+  "event": "pull_request",
+  "conclusion": "cancelled",
+  "head_branch": "claude/L42-site-theme-046",
+  "head_sha": "c8a557a18b483fb2e46f6322e0034303237a9990",
+  "fork": false,
+  "created_at": "2026-12-08T05:44:31Z",
+  "run_started_at": "2026-12-08T05:44:31Z",
+  "updated_at": "2026-12-08T05:44:54Z",
+  "duration_s": 23,
+  "pr": 5180,
+  "jobs": [],
+  "failed_jobs": [],
+  "runner_s": {},
+  "ejection": false,
+  "merge": null,
+  "junit": {
+    "available": false,
+    "reason": "no artifacts"
+  }
+}
