@@ -5,6 +5,7 @@
 
 | Probe | From | To | Version | PR | Reason |
 |---|---|---|---|---|---|
+| ts_writes | 518 | 519 | v0.915.0 | #5175 | the system seed helper is authored test-runtime TypeScript (agent_seed.ts) whose namespace hook writes through the harness state, with no typed emitter node for it (#5157) |
 | ts_writes | 514 | 520 | v0.884.0 | #4790 | the routing table's per-route guard is JSON the emitter writes as text, like the table itself (#3898) |
 | ts_writes | 487 | 514 | v0.865.0 | #4743 | the new listing renderers and site descriptions build CLI text with `format!`, which the line scanner counts as it counts every `format!` in the crate; none of it is TypeScript |
 | ts_writes | 487 | 514 | v0.856.2 | #4703 | the publisher's producer binding adds one `__QueueProducer` entry to the generated `Env` interface, written as a typed member by the existing binding table |
