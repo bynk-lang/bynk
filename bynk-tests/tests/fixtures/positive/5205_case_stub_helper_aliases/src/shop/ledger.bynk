@@ -1,0 +1,18 @@
+context shop.ledger
+
+// #5205: a case-scoped stub of a D1 operation inlines the suite's helpers
+// into the stub class; those helpers spell types from a consumed context,
+// a commons and `bynk.cloudflare`, so the class needs every alias.
+
+uses ledger_money
+consumes bynk
+consumes bynk.cloudflare { D1, SqlRun, SqlError, SqlValue }
+consumes shop.orders { OrderPlaced, Receipt as Booked }
+
+capability Sales = D1
+
+service book {
+	on call(id: String) -> Effect[Result[SqlRun, SqlError]] by Caller given Sales {
+		Sales.run("INSERT INTO sales (id) VALUES (?1)", [Text(id)])
+	}
+}

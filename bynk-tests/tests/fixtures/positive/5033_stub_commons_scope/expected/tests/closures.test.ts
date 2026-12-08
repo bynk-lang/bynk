@@ -33,6 +33,8 @@ class __Stub_Registry {
     type PollError = __ns_model.PollError;
     type PollId = __ns_model.PollId;
     type PollStatus = __ns_model.PollStatus;
+    const { Ticket } = __ns_polls;
+    type Ticket = __ns_polls.Ticket;
     if (this.__case === "a closed poll is reported through the stubbed capability") {
       return Err(PollError.Closed);
     }
@@ -46,6 +48,8 @@ class __Stub_Registry {
     type PollError = __ns_model.PollError;
     type PollId = __ns_model.PollId;
     type PollStatus = __ns_model.PollStatus;
+    const { Ticket } = __ns_polls;
+    type Ticket = __ns_polls.Ticket;
     if (this.__case === "a stub value reaches a commons type through a field of the type its signature names") {
       return { status: PollStatus.Shut };
     }

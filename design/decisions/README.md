@@ -17,6 +17,7 @@ or a row links to no file. Summaries and statuses are curated by hand; the
 
 | # | Decision | Status |
 |---|---|---|
+| [1232](1232-request-input-question-lints.md) | **The `?` lint covers every raw request-input accessor, and `result.ok()?`, and not typed request records** (v0.916) — query.get, cookies.get and result.ok() under `?` in an HttpResult handler warn, as headers.get already does | Accepted (v0.916) |
 | [1231](1231-test-seeding-agent-state.md) | **A test case seeds an agent instance's stored record, which the real load chain then reads** (v0.914) — The `seed` statement: typed against the lock plus a raw form, per case, loading only through `loadState`, at unit, integration and system, refused under `--against` | Accepted (v0.914) |
 | [1230](1230-d1-seed-test-handle.md) | **A case seeds a participant's test D1 database through a `D1.seed` write handle** (v0.913) — The write counterpart of `D1.peek`: literal data SQL checked against the migrations, per case, local only | Accepted (v0.913) |
 | [1229](1229-list-range.md) | **List.range: an integer range as a kernel static, half open and capped** (v0.912) — The shape, placement, element type and size limit of the one way to build a range of integers | Accepted (v0.912) |
