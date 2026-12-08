@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { __bynkSeedAgent } from "../src/testing/agent_seed.ts";
+import { __bynkSeedAgent, __bynkSeedAgentIn } from "../src/testing/agent_seed.ts";
 
 // A `DurableObjectState` double: only `storage.put` matters to a seed.
 function instance() {
@@ -33,4 +33,15 @@ test("a record that is not an object fails", async () => {
 test("an instance with no in-process state is refused", async () => {
   await assert.rejects(__bynkSeedAgent({}, "{}"), /held in process/);
   await assert.rejects(__bynkSeedAgent(null, "{}"), /held in process/);
+});
+
+test("a namespace seed writes the record under the serialised key", async () => {
+  const seeded: Array<[string, unknown]> = [];
+  const namespace = { __bynkSeed: async (name: string, record: object) => void seeded.push([name, record]) };
+  await __bynkSeedAgentIn(namespace, "c1", '{"owner":"ann"}');
+  assert.deepEqual(seeded, [["c1", { owner: "ann" }]]);
+});
+
+test("a namespace that is not in process cannot be seeded", async () => {
+  await assert.rejects(() => __bynkSeedAgentIn({}, "c1", "{}"), /in process/);
 });

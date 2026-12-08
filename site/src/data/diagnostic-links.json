@@ -2033,6 +2033,9 @@
   "bynk.test.seed_not_a_database": [
     "/reference/testing/#seed-a-database"
   ],
+  "bynk.test.seed_after_use": [
+    "/reference/testing/#seeding-agent-state"
+  ],
   "bynk.test.seed_not_a_row_write": [
     "/reference/testing/#seed-a-database"
   ],

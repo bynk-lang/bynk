@@ -442,6 +442,21 @@ pub(super) fn emit_integration_module(
         }
         stmts.extend(super::api_key_driver::preamble());
     }
+    // #5157: a case that seeds a participant's agent reaches its Durable Object namespace through
+    // that participant's `env`, so the harness hands it back.
+    if cases
+        .iter()
+        .any(|c| super::test_module::case_seeds_agent(&c.case.body))
+    {
+        for p in harness_participants {
+            let has_agent = bindings_of(p)
+                .iter()
+                .any(|b| matches!(b.source, BindingSource::Agent { .. }));
+            if has_agent && !exposed.contains(p) {
+                exposed.push(p.clone());
+            }
+        }
+    }
     if peeks {
         for p in harness_participants {
             let has_d1 = bindings_of(p)
@@ -689,6 +704,7 @@ pub(super) fn emit_integration_module(
                 c,
                 bynk_check::checker::Callee::D1Peek { .. }
                     | bynk_check::checker::Callee::D1Seed { .. }
+                    | bynk_check::checker::Callee::AgentSeed { .. }
             )
         });
         case_out.push(crate::ts_build::const_typed(

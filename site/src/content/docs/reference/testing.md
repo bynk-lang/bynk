@@ -2228,12 +2228,33 @@ case "a record from a newer build faults on load" {
   them, so a seed lasts for its case: the next case starts from nothing, seeded or
   not. A `seed` is a statement of a `case` body; in a service, an agent, a function
   or a `property` it is `bynk.test.seed_outside_case`.
+- **Seed before use.** The seed writes the record under an instance that, if it has already
+  served a call, has loaded its state from the old one: the write would bypass the agent's
+  queue and leave what the instance holds and what is stored disagreeing. A `seed` of an
+  `Agent(key)` that a statement above it in the case already built is
+  `bynk.test.seed_after_use`; seed first, then call. The check follows the instance by
+  its written key, so it does not see an instance reached through another route.
 - **Tiers.** It works at `unit` and at `integration` within the target's own context,
-  where the agent is in scope. Seeding a participant's agent at `system`, and a
-  multi-Worker `integration` case, are not available yet. Under
-  `bynk test --against` a case with a `seed` is refused
-  (`bynk.test.remote_unsupported_seed`), or skipped under `--skip-unsupported`: a
-  deployment's storage is out of the runner's reach.
+  where the agent is in scope, and at `system`, where a case names a participant's agent
+  by the participant: `seed shop.carts.Cart("c1") raw "{…}"`. The record goes into the
+  participant's own in-process Durable Object namespace, so what its services then
+  read through the wire is the seeded record. Under `bynk test --against` a case with a
+  `seed` is refused (`bynk.test.remote_unsupported_seed`), or skipped under
+  `--skip-unsupported`: a deployment's storage is out of the runner's reach.
+
+  ```bynk,ignore
+  suite shop.orders as system {
+    case "a seeded cart is what the service reads" {
+      seed shop.carts.Cart("c1") raw "{\"owner\":\"ann\"}"
+      let o <- shop.orders.whose("c1")
+      expect o == "ann"
+    }
+  }
+  ```
+
+  The participant must declare the agent (`bynk.test.seed_not_an_instance` otherwise). At
+  `system` the check for a seed after use cannot see which service call built an
+  instance, so the seed goes first in the case by convention there.
 - **It is a test statement.** The code that writes the record is part of the test
   build only, and a deployable bundle carries no way to write an instance's storage.
 - **Seeding has other forms to come.** A typed record of an earlier version, checked

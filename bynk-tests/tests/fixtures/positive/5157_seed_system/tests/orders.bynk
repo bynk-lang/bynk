@@ -1,0 +1,19 @@
+suite shop.orders as system {
+  case "a seeded record is what the participant's service reads" {
+    seed shop.carts.Cart("c1") raw "{\"owner\":\"ann\"}"
+    let o <- shop.orders.whose("c1")
+    expect o == "ann"
+  }
+
+  case "a seeded record is written over by the app afterwards" {
+    seed shop.carts.Cart("c2") raw "{\"__v\":1,\"owner\":\"bob\"}"
+    let _ <- shop.carts.rename("c2", "cy")
+    let o <- shop.orders.whose("c2")
+    expect o == "cy"
+  }
+
+  case "a seed lasts for its case: the next case starts empty" {
+    let o <- shop.orders.whose("c1")
+    expect o == "nobody"
+  }
+}

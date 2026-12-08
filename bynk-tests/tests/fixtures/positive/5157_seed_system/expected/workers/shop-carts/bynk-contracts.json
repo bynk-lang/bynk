@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "provides": {
+    "owner": "8a616089fc0f6201",
+    "rename": "ab0070d45da6223e"
+  },
+  "expects": {},
+  "provides_shapes": {
+    "owner": "Svc(\"owner\",P(\"id\",B(\"String\")),Ret(B(\"String\")))",
+    "rename": "Svc(\"rename\",P(\"id\",B(\"String\")),P(\"next\",B(\"String\")),Ret(U()))"
+  },
+  "agent_shapes": {
+    "shop.carts.Cart": "b7bc6892f8605439"
+  }
+}

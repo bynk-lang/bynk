@@ -128,6 +128,7 @@ pub mod schema_registry;
 #[cfg(test)]
 mod scope_tests;
 pub mod secrets;
+mod seed_use;
 pub mod shadow_uses;
 pub mod stability;
 pub mod store_ops;

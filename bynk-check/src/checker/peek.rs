@@ -152,6 +152,8 @@ const WRITE_OPS: &[&str] = &["run", "batch"];
 #[derive(Debug, Clone, Default)]
 pub struct PeekEnv {
     pub participants: BTreeMap<String, BTreeMap<String, PeekCap>>,
+    /// #5157: each participant's agents, by participant name, for `seed <participant>.<Agent>(key)`.
+    pub agents: BTreeMap<String, BTreeMap<String, Arc<AgentDecl>>>,
 }
 
 /// One capability of a participant: its signatures, and for a `D1` instance

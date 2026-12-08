@@ -1,0 +1,7 @@
+suite demo.cart {
+  case "a seed comes first" {
+    let before <- Cart("a").owner()
+    seed Cart("a") raw "{}"
+    expect true
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "provides": {
+    "whose": "9056f622e1c5f312"
+  },
+  "expects": {
+    "shop.carts": {
+      "owner": "8a616089fc0f6201"
+    }
+  },
+  "provides_shapes": {
+    "whose": "Svc(\"whose\",P(\"id\",B(\"String\")),Ret(B(\"String\")))"
+  },
+  "expects_shapes": {
+    "shop.carts": {
+      "owner": "Svc(\"owner\",P(\"id\",B(\"String\")),Ret(B(\"String\")))"
+    }
+  }
+}

@@ -3267,7 +3267,11 @@ instance, `Agent(key)` (`bynk.test.seed_not_an_instance`), and its record MUST b
 the case first reaches the instance, and loads nothing: the instance's first call runs
 the agent's `loadState` unchanged, so the stored version marker is checked, the nearest
 `migrate` step runs, and the record is zero-merged and validated as in production
-(§ Migration steps). A record with no `__v` is version 1. A case that holds a `seed` is
+(§ Migration steps). A record with no `__v` is version 1. In a `system`-tier `case` the
+instance is written `<participant>.Agent(key)`, naming an agent the participant declares
+(`bynk.test.seed_not_an_instance`), and the record is written into that participant's own
+agent namespace. A `seed` MUST NOT follow a statement of the same `case` that builds the
+same `Agent(key)` (`bynk.test.seed_after_use`). A case that holds a `seed` is
 refused in a run against a real runtime (`bynk.test.remote_unsupported_seed`).
 
 In a `system`-tier `case`, a `svc.schedule("…", …)` address runs the cron

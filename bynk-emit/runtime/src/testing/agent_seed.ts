@@ -2,11 +2,9 @@
 // first touches it. It writes only the record: the instance's first call loads it through its own
 // `loadState`, so the `__v` check, any `migrate` step, the zero-merge and the validation all run as
 // they do in production. A test-only module: a deployable bundle never carries it.
-export async function __bynkSeedAgent(instance: unknown, json: string): Promise<void> {
-  const state = (instance as { state?: { storage?: { put(key: string, value: unknown): Promise<void> } } } | null)?.state;
-  if (state === undefined || state.storage === undefined) {
-    throw new globalThis.Error("`seed` writes into an agent instance held in process, and this agent is not one");
-  }
+import { serialiseAgentKey } from "../agent.ts";
+
+function parseRecord(json: string): object {
   let record: unknown;
   try {
     record = globalThis.JSON.parse(json);
@@ -16,5 +14,24 @@ export async function __bynkSeedAgent(instance: unknown, json: string): Promise<
   if (record === null || typeof record !== "object" || globalThis.Array.isArray(record)) {
     throw new globalThis.Error("`seed … raw` takes a JSON object as the stored record");
   }
+  return record;
+}
+
+// A `system` case's `seed <participant>.<Agent>(key) raw …`: the instance lives in the participant's own
+// in-process Durable Object namespace (`namespace`, the participant `env`'s binding for the agent).
+export async function __bynkSeedAgentIn(namespace: unknown, key: unknown, json: string): Promise<void> {
+  const seed = (namespace as { __bynkSeed?: (name: string, record: object) => Promise<void> } | null)?.__bynkSeed;
+  if (seed === undefined) {
+    throw new globalThis.Error("`seed` writes into an agent of a participant the harness stands up in process, and this namespace is not one");
+  }
+  await seed(serialiseAgentKey(key), parseRecord(json));
+}
+
+export async function __bynkSeedAgent(instance: unknown, json: string): Promise<void> {
+  const state = (instance as { state?: { storage?: { put(key: string, value: unknown): Promise<void> } } } | null)?.state;
+  if (state === undefined || state.storage === undefined) {
+    throw new globalThis.Error("`seed` writes into an agent instance held in process, and this agent is not one");
+  }
+  const record = parseRecord(json);
   await state.storage.put("state", record);
 }

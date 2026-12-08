@@ -6475,6 +6475,14 @@ npm install --save-dev wrangler@latest",
                   let r <- api.GET(\"/me\") by Revoked   // ✓ once the actor keeps sessions",
     },
     Explain {
+        code: "bynk.test.seed_after_use",
+        blurb: "A `seed` writes an agent instance's stored record, and an instance that has already served a call in the case holds state it loaded from the record before. Writing the record then replaces it under the instance without going through the agent's queue, so what the instance holds and what is stored disagree. Seed the instance first, before the case calls it.",
+        example: "let before <- Cart(\"a\").owner()\n\
+                  seed Cart(\"a\") raw \"{}\"    // ✗ Cart(\"a\") has already served a call\n\
+                  seed Cart(\"a\") raw \"{}\"    // ✓ first in the case\n\
+                  let after <- Cart(\"a\").owner()",
+    },
+    Explain {
         code: "bynk.test.seed_batch_not_inline",
         blurb: "The `batch` of a `D1.seed` handle is a list literal of \
                 `SqlStatement` records written inline, so every statement that \
@@ -12634,6 +12642,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.test.revoked_needs_sessions_route",
         "A case drives `by Revoked` at an address that is not an http route guarded by a single `SignedCookie` actor with `sessions = true` or a single `ApiKey` actor; it sends a revoked session's correctly signed cookie, or a revoked key, so only a seam that keeps sessions or keys can refuse it.",
         &["case"],
+    ),
+    dg(
+        "bynk.test.seed_after_use",
+        "A `seed` statement writes an agent instance that an earlier statement of the case has already called.",
+        &["seed_stmt"],
     ),
     dg(
         "bynk.test.seed_batch_not_inline",

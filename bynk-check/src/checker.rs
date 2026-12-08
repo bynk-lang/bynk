@@ -1031,6 +1031,13 @@ pub enum Callee {
         binding: String,
         local: String,
     },
+    /// #5157: `seed <participant>.<Agent>(key) raw …` in a `system` case: the instance is seeded on
+    /// the participant's own Durable Object namespace `binding`, in its `env`. Recorded under the
+    /// instance expression's id.
+    AgentSeed {
+        participant: String,
+        binding: String,
+    },
     /// #3563: `D1.seed(<participant>.<Cap>)`. As [`Callee::D1Peek`], but the
     /// handle writes: it is the participant's own database (not its read-only
     /// view), and its calls are the capability's `run` and `batch`.

@@ -1952,6 +1952,10 @@
   ],
   "seed_stmt": [
     {
+      "code": "bynk.test.seed_after_use",
+      "summary": "A `seed` statement writes an agent instance that an earlier statement of the case has already called."
+    },
+    {
       "code": "bynk.test.seed_not_an_instance",
       "summary": "A `seed` statement names something other than one agent instance, written `Agent(key)`."
     },

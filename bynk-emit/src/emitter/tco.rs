@@ -289,6 +289,7 @@ fn self_call_args<'e>(
         | Callee::D1Sql(_)
         | Callee::D1Peek { .. }
         | Callee::D1Seed { .. }
+        | Callee::AgentSeed { .. }
         | Callee::D1Decode(_)
         | Callee::CrossCap { .. }
         | Callee::Cross { .. }
