@@ -64,6 +64,10 @@ fn a_contract_failure_prints_its_arguments_and_result_readably() {
         ),
         "a record's fields:\n{text}"
     );
+    assert!(
+        text.contains("of grow (s=Circle(radius: 5), result=25)"),
+        "a variant with a payload, in Bynk's syntax with named fields:\n{text}"
+    );
     // The contract attack's own report prints the same way beside its counterexample line.
     assert!(
         text.contains("shrunk counterexample:  reference = \"\", cents = 1001"),

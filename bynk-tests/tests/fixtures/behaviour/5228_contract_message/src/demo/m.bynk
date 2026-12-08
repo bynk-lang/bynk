@@ -18,3 +18,14 @@ fn chargeRecord(c: Charge) -> Result[String, PayError]
 {
   if c.cents > 1000 { Err(Declined) } else { Ok(c.reference) }
 }
+
+type Shape = | Dot | Circle(radius: Int)
+
+fn grow(s: Shape) -> Int
+  ensures small: result < 10
+{
+  match s {
+    Dot => 0
+    Circle(r) => r * r
+  }
+}

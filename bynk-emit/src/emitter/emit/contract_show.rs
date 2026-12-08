@@ -5,10 +5,18 @@
 //! carries a guard (`contracts` on, a free function with a `requires` or `ensures`) defines its own
 //! private `__bynkShow` once, above its functions. A deploy build has neither the guard nor this.
 //!
-//! It prints a value as it is written in Bynk: a string quoted (so an empty one shows), a `bigint`
-//! as its digits, a list, a `Set.of` / `Map.of`, a record as `{"field":value}`, an `Option` as
-//! `None` / `Some(x)`, a `Result` as `Ok(x)` / `Err(x)` and a payload-less sum variant as its bare
-//! name. It is not the test runtime's `__bynkShow`, which prints a `Result` as its JSON.
+//! It prints a value as it is written in Bynk. The format, pinned by
+//! `bynk-tests/tests/system/contract_message_readable.rs`:
+//!
+//! - a string JSON-quoted (`""`, `"o1"`), a number or `bigint` as its digits, `true` / `false`;
+//! - a list `[1,2]`, a set `Set.of([1,2])`, a map `Map.of([{"key":k,"value":v}])`;
+//! - a record `{"field":value,"other":value}`, as the test runtime's `__bynkShow` prints one;
+//! - an `Option` `None` / `Some(x)`, as the test runtime prints it;
+//! - a `Result` `Ok(x)` / `Err(x)`;
+//! - a sum variant without a payload as its bare name (`Declined`), and with one in Bynk's own
+//!   syntax with named fields, `Circle(radius: 5)`, a nested value printed the same way.
+//!
+//! It is not the test runtime's `__bynkShow`, which prints a `Result` and a sum as their JSON.
 //!
 //! ```ts
 //! function __bynkShow(v: unknown): string {
@@ -23,6 +31,7 @@
 //!     if (typeof o.tag === "string" && keys.length === 1) return o.tag;
 //!     if ((o.tag === "Ok" || o.tag === "Some") && keys.length === 2) return o.tag + "(" + __bynkShow(o.value) + ")";
 //!     if (o.tag === "Err" && keys.length === 2) return "Err(" + __bynkShow(o.error) + ")";
+//!     if (typeof o.tag === "string") return o.tag + "(" + keys.filter((k) => k !== "tag").map((k) => k + ": " + __bynkShow(o[k])).join(", ") + ")";
 //!     return "{" + keys.map((k) => globalThis.JSON.stringify(k) + ":" + __bynkShow(o[k])).join(",") + "}";
 //!   }
 //!   return globalThis.String(v);
@@ -105,6 +114,35 @@ pub(crate) fn contract_show_helper() -> TsStmt {
         str_lit("}"),
     );
 
+    // `o.tag + "(" + keys.filter((k) => k !== "tag").map((k) => k + ": " + __bynkShow(o[k])).join(", ") + ")"`:
+    // a variant with a payload, in Bynk's own syntax.
+    let not_tag = block_arrow(
+        vec![TsParam::new("k".to_string(), Some(TsType::named("string")))],
+        false,
+        vec![ret(strict_neq(ident("k"), str_lit("tag")))],
+    );
+    let named = block_arrow(
+        vec![TsParam::new("k".to_string(), Some(TsType::named("string")))],
+        false,
+        vec![ret(cat(
+            cat(ident("k"), str_lit(": ")),
+            show(index(o(), ident("k"))),
+        ))],
+    );
+    let payload = method_call(
+        method_call(
+            method_call(ident("keys"), "filter", vec![not_tag]),
+            "map",
+            vec![named],
+        ),
+        "join",
+        vec![str_lit(", ")],
+    );
+    let variant = cat(
+        cat(cat(member(o(), "tag"), str_lit("(")), payload),
+        str_lit(")"),
+    );
+
     let object_branch = block(vec![
         const_("o", as_expr(v(), TsType::named("Record<string, unknown>"))),
         const_(
@@ -123,6 +161,7 @@ pub(crate) fn contract_show_helper() -> TsStmt {
             and_expr(has_tag("Err"), keys_len(2)),
             wrapped(str_lit("Err("), member(o(), "error")),
         ),
+        if_return(is_typeof(member(o(), "tag"), "string"), variant),
         ret(record),
     ]);
 
