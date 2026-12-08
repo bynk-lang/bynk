@@ -2,7 +2,9 @@
 //!
 //! Crate-hygiene D1 (#2982, PR 2): split out of `tests_emit.rs`.
 
-use super::stub_clause::{alias_tested_args, arg_alias, clause_reply_payload, type_key_cond};
+use super::stub_clause::{
+    alias_tested_args, arg_alias, bind_consumed_context_types, clause_reply_payload, type_key_cond,
+};
 use super::*;
 
 mod r2;
@@ -1222,59 +1224,6 @@ fn method_scope(
         body.extend(emit_ns_destructure(&test_ns(ctx), &names, &types));
     }
     (body, taken)
-}
-
-/// #5205: the public types of each context the target consumes (adapters are bound by the caller),
-/// less the names the method already binds, renamed as the target's `consumes` renames them.
-fn bind_consumed_context_types(
-    body: &mut Vec<TsStmt>,
-    taken: &mut HashSet<String>,
-    owning_unit: &str,
-    unit_tables: &HashMap<String, UnitTable>,
-    unit_consumes: &HashMap<String, Vec<String>>,
-) {
-    let consumed = unit_consumes
-        .get(owning_unit)
-        .map_or(&[][..], |c| c.as_slice());
-    for q in consumed {
-        let Some(table) = unit_tables.get(q) else {
-            continue;
-        };
-        if table.kind == Some(UnitKind::Adapter) {
-            continue;
-        }
-        let renames: HashMap<String, String> = unit_tables
-            .get(owning_unit)
-            .into_iter()
-            .flat_map(|t| &t.consumed_type_aliases)
-            .filter(|(_, a)| a.target == *q)
-            .map(|(alias, a)| (a.original.clone(), alias.clone()))
-            .collect();
-        let types = aliased_types(table, |n| {
-            // #4784: a first-party type of a platform type's name, which the target's braces
-            // leave out, is the name's meaning, as the case runner has it.
-            is_public_type(table, n)
-                && !displaced_by_selected(unit_tables, owning_unit, consumed, q, n)
-                && (renames.contains_key(n) || !taken.contains(n))
-        });
-        let names: Vec<String> = types.iter().map(|(n, _)| n.clone()).collect();
-        if names.is_empty() {
-            continue;
-        }
-        taken.extend(names.iter().map(|n| renames.get(n).unwrap_or(n).clone()));
-        let declared: HashSet<String> = renames
-            .keys()
-            .filter(|o| names.contains(*o) && taken.insert((*o).clone()))
-            .cloned()
-            .collect();
-        body.extend(emit_ns_destructure_renamed(
-            &test_ns(q),
-            &names,
-            &types,
-            &renames,
-            &declared,
-        ));
-    }
 }
 
 /// Each unit's `uses` commons, by unit name.
