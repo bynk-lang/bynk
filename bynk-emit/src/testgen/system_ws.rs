@@ -251,16 +251,9 @@ fn oidc_credential(
     ));
     out.code.push(shape.anonymous("noauth", Vec::new()));
     out.variants.push("noauth");
-    // The bad credentials, each presenting the tokens the HTTP driver does: `by WrongAlgorithm` and `by NoSubject`
-    // present two, and are refused only when the Worker refuses both.
-    for (name, kinds) in [
-        ("forged", &["forged"][..]),
-        ("expired", &["expired"]),
-        ("wrongissuer", &["wrongissuer"]),
-        ("wrongaudience", &["wrongaudience"]),
-        ("wrongalgorithm", &["algnone", "alghs256"]),
-        ("nosubject", &["emptysub", "nosub"]),
-    ] {
+    // The bad credentials, each presenting the tokens the HTTP driver does (`OIDC_BAD_PRINCIPALS`): `by WrongAlgorithm`
+    // and `by NoSubject` present two, and are refused only when the Worker refuses both.
+    for (name, kinds) in system_request::OIDC_BAD_PRINCIPALS {
         let mut body = Vec::new();
         let mut offers = Vec::new();
         // At most two tokens: the offer, and the one `alternates` holds.

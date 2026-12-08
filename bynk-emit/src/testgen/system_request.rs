@@ -332,6 +332,18 @@ pub(super) fn bearer_token(claims: TsExpr, secret: TsExpr) -> TsExpr {
     )
 }
 
+/// #3052, #3225: the bad-credential principals of an `Oidc` actor (the driver names after `by`) and the test-issuer
+/// token kinds each presents. `WrongAlgorithm` and `NoSubject` present two tokens, in turn, and the seam must refuse
+/// both. The HTTP and the WebSocket drivers both read this, so a principal added here is presented by both.
+pub(super) const OIDC_BAD_PRINCIPALS: [(&str, &[&str]); 6] = [
+    ("forged", &["forged"]),
+    ("expired", &["expired"]),
+    ("wrongissuer", &["wrongissuer"]),
+    ("wrongaudience", &["wrongaudience"]),
+    ("wrongalgorithm", &["algnone", "alghs256"]),
+    ("nosubject", &["emptysub", "nosub"]),
+];
+
 /// #3052: the trust roots an `Oidc` actor's tokens are minted for, and the Worker's seam checks: the actor's
 /// declared roots, replaced by its `trustFrom` variable's JSON when the case's `env` sets it.
 pub(super) fn oidc_trust(
