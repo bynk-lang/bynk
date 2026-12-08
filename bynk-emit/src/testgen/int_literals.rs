@@ -106,7 +106,9 @@ fn collect(e: &Expr, consts: &HashMap<String, ConstDecl>, out: &mut Vec<i64>) {
 /// constant on the chain must be declared exactly `Int` and the chain must end at a literal. The
 /// names are read in the one map of the constants visible to the target unit, not hop by hop in
 /// each declaring unit's scope, so a chain through an imported constant can land on a local
-/// constant of the same name. That only adds a boundary value to a test, never a wrong check.
+/// constant of the same name; a constant of a commons the target does not `uses` directly is not
+/// in the map and is skipped. Either way it only adds, or omits, a boundary value of a test, never a
+/// wrong check.
 fn const_value(name: &str, consts: &HashMap<String, ConstDecl>) -> Option<i64> {
     let start = consts.get(name)?;
     let lit = bynk_check::consts::chain_literal(start, BaseType::Int, 64, |n| consts.get(n))?;
