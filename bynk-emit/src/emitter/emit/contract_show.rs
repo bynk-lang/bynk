@@ -49,10 +49,13 @@ use crate::ts_build::{
     and_expr, as_expr, binary, block, block_arrow, call, cond_expr, const_, ident, if_, index,
     member, method_call, or_expr, ret, spread, str_lit, strict_eq, strict_neq, typeof_expr,
 };
-use bynk_ts::{TsBinaryOp, TsDecl, TsExpr, TsParam, TsStmt, TsType};
+use bynk_ts::{TsBinaryOp, TsDecl, TsExpr, TsParam, TsStmt, TsType, TsUnaryOp};
 
 /// The name the guard message and the helper share.
 pub(super) const SHOW: &str = "__bynkShow";
+
+/// The helper that writes a `Decimal` as its literal.
+const SHOW_DECIMAL: &str = "__bynkShowDecimal";
 
 fn show(value: TsExpr) -> TsExpr {
     call(ident(SHOW), vec![value])
@@ -86,8 +89,96 @@ fn wrapped(head: TsExpr, inner: TsExpr) -> TsExpr {
     cat(cat(head, show(inner)), str_lit(")"))
 }
 
+/// `(b) => b.toString(16).padStart(2, "0")`: one byte as two hex digits.
+fn hex_byte() -> TsExpr {
+    block_arrow(
+        vec![TsParam::new("b".to_string(), Some(TsType::named("number")))],
+        false,
+        vec![ret(method_call(
+            method_call(ident("b"), "toString", vec![crate::ts_build::num_lit(16)]),
+            "padStart",
+            vec![crate::ts_build::num_lit(2), str_lit("0")],
+        ))],
+    )
+}
+
+/// The module-private printers: `__bynkShow` and the `Decimal` literal writer it calls.
+pub(crate) fn contract_show_helpers() -> Vec<TsStmt> {
+    vec![contract_show_helper(), decimal_helper()]
+}
+
+/// `function __bynkShowDecimal(c: bigint, s: number): string`: a `Decimal` as its literal, the scale
+/// as written (`1.20d`, `-0.005d`, `5d`), as the test runtime prints one.
+fn decimal_helper() -> TsStmt {
+    let cat = |l, r| binary(TsBinaryOp::Add, l, r);
+    let neg = || {
+        binary(
+            TsBinaryOp::LessThan,
+            ident("c"),
+            TsExpr::Lit(bynk_ts::TsLit::Raw("0n".to_string())),
+        )
+    };
+    let abs = cond_expr(
+        neg(),
+        TsExpr::Unary {
+            op: TsUnaryOp::Neg,
+            expr: Box::new(ident("c")),
+        },
+        ident("c"),
+    );
+    // `abs.toString().padStart(s + 1, "0")`: at least one integer digit.
+    let padded = method_call(
+        method_call(crate::ts_build::paren(abs), "toString", vec![]),
+        "padStart",
+        vec![
+            binary(TsBinaryOp::Add, ident("s"), crate::ts_build::num_lit(1)),
+            str_lit("0"),
+        ],
+    );
+    let p = || ident("p");
+    let cut = || binary(TsBinaryOp::Sub, member(p(), "length"), ident("s"));
+    let with_point = cat(
+        cat(
+            method_call(p(), "slice", vec![crate::ts_build::num_lit(0), cut()]),
+            str_lit("."),
+        ),
+        method_call(p(), "slice", vec![cut()]),
+    );
+    let digits = cond_expr(
+        binary(
+            TsBinaryOp::GreaterThan,
+            ident("s"),
+            crate::ts_build::num_lit(0),
+        ),
+        with_point,
+        p(),
+    );
+    let text = cat(
+        cat(
+            cond_expr(neg(), str_lit("-"), str_lit("")),
+            crate::ts_build::paren(digits),
+        ),
+        str_lit("d"),
+    );
+    TsStmt::decl(
+        TsDecl::Function {
+            name: SHOW_DECIMAL.to_string(),
+            generics: Vec::new(),
+            params: vec![
+                TsParam::new("c".to_string(), Some(TsType::named("bigint"))),
+                TsParam::new("s".to_string(), Some(TsType::named("number"))),
+            ],
+            return_type: Some(TsType::named("string")),
+            body: vec![const_("p", padded), ret(text)],
+            is_async: false,
+            inline: false,
+        },
+        None,
+    )
+}
+
 /// The module-private printer, as one declaration.
-pub(crate) fn contract_show_helper() -> TsStmt {
+fn contract_show_helper() -> TsStmt {
     let cat = |l, r| binary(TsBinaryOp::Add, l, r);
     let num = |n: usize| crate::ts_build::num_lit(n);
     let v = || ident("v");
@@ -169,6 +260,21 @@ pub(crate) fn contract_show_helper() -> TsStmt {
             "keys",
             method_call(ident("globalThis.Object"), "keys", vec![o()]),
         ),
+        // A `Decimal` is `{ coefficient: bigint, scale: number }` (an `Int` is a `bigint`, so a record
+        // with an `Int` field named `scale` is not one).
+        if_return(
+            and_expr(
+                and_expr(
+                    is_typeof(member(o(), "coefficient"), "bigint"),
+                    is_typeof(member(o(), "scale"), "number"),
+                ),
+                keys_len(2),
+            ),
+            call(
+                ident(SHOW_DECIMAL),
+                vec![member(o(), "coefficient"), member(o(), "scale")],
+            ),
+        ),
         if_return(
             and_expr(is_typeof(member(o(), "tag"), "string"), keys_len(1)),
             member(o(), "tag"),
@@ -215,6 +321,21 @@ pub(crate) fn contract_show_helper() -> TsStmt {
             binary(TsBinaryOp::InstanceOf, v(), ident("globalThis.Map")),
             cat(cat(str_lit("Map.of("), show(map_entries)), str_lit(")")),
         ),
+        // `Bytes` as the constructor call that builds it, as the test runtime prints one.
+        if_return(
+            binary(TsBinaryOp::InstanceOf, v(), ident("globalThis.Uint8Array")),
+            cat(
+                cat(
+                    str_lit("Bytes.fromHex(\""),
+                    method_call(
+                        method_call(ident("globalThis.Array"), "from", vec![v(), hex_byte()]),
+                        "join",
+                        vec![str_lit("")],
+                    ),
+                ),
+                str_lit("\")"),
+            ),
+        ),
         // A plain object only: a class instance (a `Secret`, a `Bytes`) falls through to `String(v)`,
         // which is its own `toString` (`<secret>`), as the test runtime's printer does.
         if_(
@@ -251,11 +372,13 @@ pub(crate) fn contract_show_helper() -> TsStmt {
 
 #[cfg(test)]
 mod tests {
-    use super::contract_show_helper;
+    use super::contract_show_helpers;
 
     fn printed() -> String {
         let mut program = bynk_ts::TsProgram::new();
-        program.push(contract_show_helper());
+        for stmt in contract_show_helpers() {
+            program.push(stmt);
+        }
         bynk_ts::print(&program, "t.bynk", "", "t.ts").text
     }
 
@@ -281,5 +404,26 @@ mod tests {
             ts.contains("o.tag === \"Err\" && keys.length === 2 && keys.includes(\"error\")"),
             "{ts}"
         );
+    }
+
+    /// #5228: a `Decimal` prints as its literal and a `Bytes` as the constructor call that builds it,
+    /// not as `{"coefficient":120,"scale":2}` and `0,255,7`.
+    #[test]
+    fn a_decimal_and_a_bytes_print_as_bynk_writes_them() {
+        let ts = printed();
+        assert!(
+            ts.contains("typeof o.coefficient === \"bigint\" && typeof o.scale === \"number\" && keys.length === 2"),
+            "{ts}"
+        );
+        assert!(
+            ts.contains("return __bynkShowDecimal(o.coefficient, o.scale);"),
+            "{ts}"
+        );
+        assert!(
+            ts.contains("function __bynkShowDecimal(c: bigint, s: number): string"),
+            "{ts}"
+        );
+        assert!(ts.contains("v instanceof globalThis.Uint8Array"), "{ts}");
+        assert!(ts.contains("\"Bytes.fromHex(\\\"\""), "{ts}");
     }
 }

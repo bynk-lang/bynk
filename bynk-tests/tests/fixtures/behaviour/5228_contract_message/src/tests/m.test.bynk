@@ -28,4 +28,22 @@ suite demo.m {
     let r = accepted(7)
     expect 1 == 1
   }
+
+  case "a decimal argument and result" {
+    let r = scaled(1.20d)
+    expect 1 == 1
+  }
+
+  case "a bytes argument" {
+    let r = sizeOfBytes(Bytes.fromUtf8("abc"))
+    expect 1 == 1
+  }
+
+  case "a decimal expect failure" {
+    expect 1.20d + 0.05d == 1.3d
+  }
+
+  case "a bytes expect failure" {
+    expect Bytes.fromUtf8("ab") == Bytes.fromUtf8("cd")
+  }
 }

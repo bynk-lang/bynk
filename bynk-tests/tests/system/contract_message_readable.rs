@@ -1,5 +1,5 @@
 //! #5228: a contract failure's message prints each argument and `result` readably: a string quoted
-//! (so an empty one shows), a record's fields, and a `Result` as `Ok(…)` / `Err(…)` with a payload-less
+//! (so an empty one shows), a `Decimal` as its literal and a `Bytes` as `Bytes.fromHex("…")`, a record's fields, and a `Result` as `Ok(…)` / `Err(…)` with a payload-less
 //! variant as its bare name, not `[object Object]`. The guard runs in the unit's own module, so the
 //! printer is the module's own (a dev build carries no test runtime).
 
@@ -87,4 +87,26 @@ fn a_contract_failure_prints_its_arguments_and_result_readably() {
         text.contains("of charge (reference=\"\", cents=1001, result=Err(Declined))"),
         "{text}"
     );
+    // #5228: a `Decimal` as its literal and a `Bytes` as the constructor call that builds it, in a
+    // contract failure's message, in the attack's counterexample, and in an `expect` failure.
+    assert!(
+        text.contains("of scaled (d=1.20d, result=1.20d)"),
+        "a decimal argument and result:\n{text}"
+    );
+    assert!(
+        text.contains("of sizeOfBytes (b=Bytes.fromHex(\"616263\"), result=3)"),
+        "a bytes argument:\n{text}"
+    );
+    assert!(
+        text.contains("of sizeOfBytes (b=Bytes.fromHex(\"\"), result=0)"),
+        "the attack's empty bytes:\n{text}"
+    );
+    assert!(text.contains("actual:   1.25d == 1.3d"), "{text}");
+    assert!(
+        text.contains("actual:   Bytes.fromHex(\"6162\") == Bytes.fromHex(\"6364\")"),
+        "{text}"
+    );
+    // Neither a record of the decimal's parts nor a comma list of the bytes.
+    assert!(!text.contains("\"coefficient\""), "{text}");
+    assert!(!text.contains("b=97,98,99"), "{text}");
 }
