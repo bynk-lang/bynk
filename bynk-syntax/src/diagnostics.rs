@@ -5558,11 +5558,11 @@ bynk deploy --percentage 10   # start one, then promote it",
     },
     Explain {
         code: "bynk.split.not_yet",
-        blurb: "A gradual deployment is planned in stages. `bynk deploy --percentage N --dry-run` runs every check and shows what the run would do to each Worker, in the plan's `splits` and `refusals`. This build does not apply a split yet, so a real run is refused after the plan is printed, and `--promote` is not available yet. Use `--dry-run` to see the plan; a later release applies it.",
-        example: "bynk deploy --percentage 10\n\
-\x20\x20refused: a gradual deployment is planned but not applied yet\n\
+        blurb: "`bynk deploy --promote` plans a promotion but does not apply one yet: `--dry-run` runs every check and shows what it would do to each Worker, in the plan's `splits` and `refusals`, and a real run is refused after the plan is printed. (`--percentage` starts, adjusts and resumes a split; only the promotion is still to come.)",
+        example: "bynk deploy --promote\n\
+\x20\x20refused: a promotion is planned but not applied yet\n\
 \n\
-bynk deploy --percentage 10 --dry-run   # shows the plan",
+bynk deploy --promote --dry-run   # shows the plan",
     },
     Explain {
         code: "bynk.split.open",
@@ -5571,6 +5571,14 @@ bynk deploy --percentage 10 --dry-run   # shows the plan",
 \x20\x20shop-orders  refused: a gradual deployment is open and this build is not the open candidate\n\
 \n\
 bynk deploy --promote   # or: bynk revert",
+    },
+    Explain {
+        code: "bynk.split.partial",
+        blurb: "A gradual deployment of several Workers stopped part-way: a later Worker was refused or failed after an earlier one was already split. `bynk` undoes nothing, because the account is the truth and each Worker's own record says where it stands. The message lists the Workers that are split, those uploaded but not routed, and those not touched. Run the same command again to carry on from where it stopped (a Worker already split is left alone, an uploaded one is routed without uploading again), or `bynk revert` to put each Worker back.",
+        example: "bynk deploy --percentage 10 --yes\n\
+\x20\x20bynk.split.partial: the gradual deployment stopped part-way. Split: `shop-orders`. Uploaded, not routed: none. Untouched: `shop-web`\n\
+\n\
+bynk deploy --percentage 10 --yes   # carries on from `shop-web`",
     },
     Explain {
         code: "bynk.split.resource_changed",
@@ -12094,11 +12102,15 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.split.not_yet",
-        "`bynk deploy --percentage` or `--promote` was refused because this build plans a gradual deployment but does not apply one yet; `--percentage N --dry-run` shows the plan.",
+        "`bynk deploy --promote` was refused because this build plans a promotion but does not apply one yet; `--promote --dry-run` shows the plan.",
     ),
     d(
         "bynk.split.open",
         "`bynk deploy` refused because a gradual deployment is already open for the Worker and the request is not for the same candidate.",
+    ),
+    d(
+        "bynk.split.partial",
+        "A gradual deployment stopped part-way: some Workers are split, one may be uploaded but not routed, and the rest are untouched. Nothing is undone.",
     ),
     d(
         "bynk.split.resource_changed",

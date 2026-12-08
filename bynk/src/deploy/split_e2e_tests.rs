@@ -1,0 +1,584 @@
+//! #5131 (gradual deployments, slice 4b): a whole `bynk deploy --percentage`, end to end, with no
+//! account, in the style of `move_e2e_tests`. The run is [`crate::deploy::run`] itself, from the
+//! plan to the ledger. Two fakes stand in for Cloudflare:
+//!
+//! - **wrangler** is a shell script the run finds on its `PATH`. It keeps each Worker's
+//!   deployments (`state/dep/<script>`, newest first) and each version's deploy facts
+//!   (`state/facts/<version>`), and logs every call to `state/log`: a `deploy` is a new version at
+//!   100%, `versions upload` is a new version at 0%, `versions deploy` a new deployment, and
+//!   `deployments status` prints the newest.
+//! - **the REST API** is a local server ([`crate::cloudflare::rest::seam`]) answering the plan's
+//!   reads (the deployments and each version's facts) from those files.
+//!
+//! `shop.web` consumes `shop.orders`: two Workers, the callee first. The ledger and the account's
+//! files are what the tests assert, with the log of wrangler calls.
+//!
+//! Unix: the fake wrangler is `sh`.
+#![cfg(unix)]
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use super::facts::FACTS_VAR;
+use super::ledger::{DeployLock, read_lock};
+use super::move_e2e_tests::Tools;
+
+const ORDERS: &str = "context shop.orders\n\nservice ping {\n\ton call(n: Int) -> Effect[Int] by Caller {\n\t\tBODY\n\t}\n}\n";
+const WEB: &str = "context shop.web\n\nconsumes shop.orders as Orders\n\nservice go {\n\ton call(n: Int) -> Effect[Int] by Caller {\n\t\tlet r <- Orders.ping(n)\n\t\tBODY\n\t}\n}\n";
+
+/// The fake account and the project: `root/proj`, the account's files in `root/state`.
+struct Fixture {
+    root: PathBuf,
+    proj: PathBuf,
+    state: PathBuf,
+    wrangler: PathBuf,
+}
+
+impl Fixture {
+    fn new(label: &str) -> Self {
+        let root = std::env::temp_dir().join(format!(
+            "bynk-split-e2e-{label}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let (proj, state) = (root.join("proj"), root.join("state"));
+        std::fs::create_dir_all(proj.join("src/shop")).unwrap();
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::write(state.join("bynk-pid"), std::process::id().to_string()).unwrap();
+        std::fs::write(
+            proj.join("bynk.toml"),
+            "[project]\nname = \"splitting\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\"]\n",
+        )
+        .unwrap();
+        let wrangler = root.join("wrangler");
+        std::fs::write(
+            &wrangler,
+            format!(
+                r#"#!/bin/sh
+state='{state}'
+w=$(basename "$PWD")
+echo "$w: $*" >> "$state/log"
+# Signal bynk alone: it runs in the test process, whose pid the fixture wrote down; a parent that
+# is not that process (the harness) is never signalled.
+signal_bynk() {{
+  pid=$(cat "$state/bynk-pid")
+  if [ "$pid" != "$PPID" ] || [ "$pid" -le 1 ]; then
+    echo "refused to signal $pid (parent $PPID)" >> "$state/other"
+    return
+  fi
+  kill -"$1" "$pid"
+  sleep 1
+}}
+next() {{ n=$(cat "$state/n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$state/n"; echo $n; }}
+# A new deployment of script $1 holding versions $2 (`v1:90,v2:10`), newest first.
+deployment() {{
+  mkdir -p "$state/dep"; n=$(next)
+  {{ echo "d$n $2"; cat "$state/dep/$1" 2>/dev/null; }} > "$state/dep/$1.new"
+  mv "$state/dep/$1.new" "$state/dep/$1"
+}}
+facts_of() {{ for a in "$@"; do case "$a" in {facts}:*) printf '%s' "${{a#{facts}:}}" ;; esac; done; }}
+case "$1" in
+  whoami) exit 0 ;;
+  secret)
+    mkdir -p "$state/secrets/$w"
+    if [ "$2" = put ]; then cat > "$state/secrets/$w/$3"; echo '[]'; exit 0; fi
+    if [ "$2" = delete ]; then rm -f "$state/secrets/$w/$3"; exit 0; fi
+    # A secret deleted behind the plan's back: from the `hide-secrets-from`th list on, wrangler
+    # sees none, while the REST list the plan read still shows them.
+    n=$(cat "$state/lists" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$state/lists"
+    if [ -f "$state/fail-secrets-from" ] && [ "$n" -ge "$(cat "$state/fail-secrets-from")" ]; then echo "the account is unreachable" >&2; exit 1; fi
+    if [ -f "$state/hide-secrets-from" ] && [ "$n" -ge "$(cat "$state/hide-secrets-from")" ]; then echo '[]'; exit 0; fi
+    printf '['; sep=''
+    for f in "$state/secrets/$w"/*; do
+      [ -f "$f" ] || continue
+      printf '%s{{"name":"%s","type":"secret_text"}}' "$sep" "$(basename "$f")"; sep=','
+    done
+    echo ']'; exit 0 ;;
+  deploy)
+    prev=''
+    for a in "$@"; do
+      if [ "$prev" = --secrets-file ]; then
+        mkdir -p "$state/secrets/$w"
+        {{ tr ',' '\n' < "$a"; echo; }} | sed 's/[{{}}" ]//g' | while IFS=: read -r k v; do
+          [ -n "$k" ] && printf '%s' "$v" > "$state/secrets/$w/$k"
+        done
+      fi
+      prev="$a"
+    done
+    v="v$(next)"; mkdir -p "$state/facts"; facts_of "$@" > "$state/facts/$v"
+    deployment "$w" "$v:100"; exit 0 ;;
+  versions)
+    if [ "$2" = upload ]; then
+      if [ -f "$state/fail-upload-$w" ]; then echo "upload refused" >&2; exit 1; fi
+      v="v$(next)"; mkdir -p "$state/facts"; facts_of "$@" > "$state/facts/$v"
+      printf '{{"type":"wrangler-session"}}\n{{"type":"version-upload","version_id":"%s"}}\n' "$v" > "$WRANGLER_OUTPUT_FILE_PATH"
+      exit 0
+    fi
+    # `versions deploy v1@90% v2@10% --name script --message m -y`
+    spec=''; script=''; prev=''
+    for a in "$@"; do
+      case "$a" in *@*%) spec="$spec,$(echo "${{a%@*}}:${{a#*@}}" | tr -d '%')" ;; esac
+      [ "$prev" = --name ] && script="$a"
+      prev="$a"
+    done
+    deployment "$script" "${{spec#,}}"
+    # A Ctrl-C that reaches bynk while the routing lands (the terminal signals the whole group).
+    if [ -f "$state/ctrl-c-deploy-$script" ]; then rm "$state/ctrl-c-deploy-$script"; signal_bynk INT; fi
+    exit 0 ;;
+  deployments)
+    script=''; prev=''
+    for a in "$@"; do [ "$prev" = --name ] && script="$a"; prev="$a"; done
+    read -r id spec < "$state/dep/$script"
+    printf '{{"id":"%s","created_on":"2026-12-01T00:00:00Z","annotations":{{"workers/triggered_by":"upload"}},"versions":[' "$id"
+    sep=''
+    for pair in $(echo "$spec" | tr ',' ' '); do
+      printf '%s{{"version_id":"%s","percentage":%s}}' "$sep" "${{pair%:*}}" "${{pair#*:}}"; sep=','
+    done
+    echo ']}}'; exit 0 ;;
+  *) echo "$*" >> "$state/other"; exit 0 ;;
+esac
+"#,
+                state = state.display(),
+                facts = FACTS_VAR
+            ),
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&wrangler, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let fx = Fixture {
+            root,
+            proj,
+            state,
+            wrangler,
+        };
+        fx.sources("n", "r");
+        fx
+    }
+
+    /// The two contexts' handler bodies: a change of either is a new build of its Worker.
+    fn sources(&self, orders: &str, web: &str) {
+        std::fs::write(
+            self.proj.join("src/shop/orders.bynk"),
+            ORDERS.replace("BODY", orders),
+        )
+        .unwrap();
+        std::fs::write(
+            self.proj.join("src/shop/web.bynk"),
+            WEB.replace("BODY", web),
+        )
+        .unwrap();
+    }
+
+    fn lock(&self) -> DeployLock {
+        read_lock(&self.proj.join("bynk.deploy.lock")).unwrap()
+    }
+
+    /// Every wrangler call so far, as `worker-dir: arguments`, in order.
+    fn log(&self) -> Vec<String> {
+        std::fs::read_to_string(self.state.join("log"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// The calls of one kind (`versions upload`, `versions deploy`), without their arguments'
+    /// facts (a long JSON), so a test reads them as a list.
+    fn calls(&self, kind: &str) -> Vec<String> {
+        self.log()
+            .into_iter()
+            .filter(|line| line.contains(&format!(": {kind}")))
+            .map(|line| line.split(" --var ").next().unwrap_or_default().to_string())
+            .collect()
+    }
+
+    /// The newest deployment of `script` on the fake account: its versions and percentages.
+    fn newest(&self, script: &str) -> String {
+        deployments(&self.state, script)
+            .first()
+            .map(|(_, spec)| spec.clone())
+            .unwrap_or_default()
+    }
+
+    /// `bynk deploy --yes` against the fakes, with the options `change` sets.
+    fn run(&self, change: impl FnOnce(&mut super::DeployOptions)) -> ExitCode {
+        let server = Server::start(self.state.clone());
+        let mut opts = super::DeployOptions {
+            environment: "default".into(),
+            yes: true,
+            no_install: true,
+            ..super::DeployOptions::default()
+        };
+        change(&mut opts);
+        let tools = Tools {
+            wrangler: self.wrangler.clone(),
+        };
+        let _signals = crate::stop::TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        crate::stop::reset();
+        let held = crate::stop::defer();
+        let code = crate::cloudflare::rest::seam::with(server.base.clone(), || {
+            super::run(&tools, &self.proj, (18, 0), &opts)
+        });
+        drop(held);
+        crate::stop::reset();
+        let unexpected = server.stop();
+        assert!(
+            unexpected.is_empty(),
+            "unexpected REST calls: {unexpected:?}"
+        );
+        let other = std::fs::read_to_string(self.state.join("other")).unwrap_or_default();
+        assert!(other.is_empty(), "unexpected wrangler calls:\n{other}");
+        code
+    }
+
+    fn deploy(&self) -> ExitCode {
+        self.run(|_| {})
+    }
+
+    fn split(&self, percentage: u8) -> ExitCode {
+        self.run(|opts| opts.percentage = Some(percentage))
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+/// A script's deployments on the fake account, newest first: `(id, "v1:90,v2:10")`.
+fn deployments(state: &Path, script: &str) -> Vec<(String, String)> {
+    std::fs::read_to_string(state.join("dep").join(script))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| {
+            let (id, spec) = line.split_once(' ')?;
+            Some((id.to_string(), spec.to_string()))
+        })
+        .collect()
+}
+
+/// The local fake REST API, answering from the account's files until stopped.
+struct Server {
+    base: String,
+    stop: Arc<AtomicBool>,
+    thread: std::thread::JoinHandle<Vec<String>>,
+}
+
+impl Server {
+    fn start(state: PathBuf) -> Self {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopping = stop.clone();
+        let thread = std::thread::spawn(move || {
+            let mut unexpected = Vec::new();
+            while !stopping.load(Ordering::SeqCst) {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        stream.set_nonblocking(false).unwrap();
+                        if let Some(path) = answer(stream, &state) {
+                            unexpected.push(path);
+                        }
+                    }
+                    Err(_) => std::thread::sleep(std::time::Duration::from_millis(5)),
+                }
+            }
+            unexpected
+        });
+        Server { base, stop, thread }
+    }
+
+    fn stop(self) -> Vec<String> {
+        self.stop.store(true, Ordering::SeqCst);
+        self.thread.join().unwrap()
+    }
+}
+
+/// Answer one request; `Some(path)` when it is not one the fake knows.
+fn answer(stream: std::net::TcpStream, state: &Path) -> Option<String> {
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let mut line = String::new();
+    reader.read_line(&mut line).unwrap();
+    let path = line
+        .split_whitespace()
+        .nth(1)
+        .unwrap_or_default()
+        .to_string();
+    let mut length = 0usize;
+    loop {
+        let mut header = String::new();
+        if reader.read_line(&mut header).unwrap_or(0) == 0 || header == "\r\n" {
+            break;
+        }
+        if let Some(n) = header.to_ascii_lowercase().strip_prefix("content-length:") {
+            length = n.trim().parse().unwrap_or(0);
+        }
+    }
+    let _ = reader.read_exact(&mut vec![0u8; length]);
+    let route = path.strip_prefix("/accounts/acct").unwrap_or(&path);
+    let route = route.split('?').next().unwrap_or_default();
+    let segments: Vec<&str> = route.trim_start_matches('/').split('/').collect();
+    let (status, body, unknown) = match segments.as_slice() {
+        ["workers", "scripts", script, "deployments"] => {
+            let list = deployments(state, script);
+            if list.is_empty() {
+                (
+                    404,
+                    serde_json::json!({"success": false, "errors": [{"code": 10007, "message": "This Worker does not exist on your account."}]}),
+                    false,
+                )
+            } else {
+                let result: Vec<serde_json::Value> = list
+                    .iter()
+                    .map(|(id, spec)| {
+                        let versions: Vec<serde_json::Value> = spec
+                            .split(',')
+                            .filter_map(|pair| pair.split_once(':'))
+                            .map(|(v, p)| serde_json::json!({"version_id": v, "percentage": p.parse::<f64>().unwrap_or(0.0)}))
+                            .collect();
+                        serde_json::json!({"id": id, "created_on": "2026-12-01T00:00:00Z",
+                            "annotations": {"workers/triggered_by": "upload"}, "versions": versions})
+                    })
+                    .collect();
+                let n = result.len();
+                (
+                    200,
+                    serde_json::json!({"success": true, "errors": [], "result": {"deployments": result},
+                        "result_info": {"page": 1, "per_page": 50, "count": n, "total_count": n, "total_pages": 1}}),
+                    false,
+                )
+            }
+        }
+        ["workers", "scripts", _, "versions"] => (
+            200,
+            serde_json::json!({"success": true, "errors": [], "result": {"items": []}}),
+            false,
+        ),
+        ["workers", "scripts", _, "versions", version] => {
+            let facts = std::fs::read_to_string(state.join("facts").join(version)).ok();
+            let bindings: Vec<serde_json::Value> = facts
+                .filter(|text| !text.is_empty())
+                .map(|text| serde_json::json!({"name": FACTS_VAR, "type": "plain_text", "text": text}))
+                .into_iter()
+                .collect();
+            (
+                200,
+                serde_json::json!({"success": true, "errors": [], "result": {"resources": {"bindings": bindings}}}),
+                false,
+            )
+        }
+        ["workers", "scripts", script, "secrets"] => {
+            let held: Vec<serde_json::Value> =
+                std::fs::read_dir(state.join("secrets").join(script))
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .map(|f| serde_json::json!({"name": f.file_name().to_string_lossy(), "type": "secret_text"}))
+                    .collect();
+            (
+                200,
+                serde_json::json!({"success": true, "errors": [], "result": held}),
+                false,
+            )
+        }
+        _ => (
+            404,
+            serde_json::json!({"success": false, "errors": [{"code": 7003, "message": "no route"}]}),
+            true,
+        ),
+    };
+    let body = body.to_string();
+    let mut stream = stream;
+    let _ = write!(
+        stream,
+        "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    unknown.then_some(path)
+}
+
+/// A split of every Worker: each is uploaded and routed in dependency order, and the ledger records
+/// each at the asked percentage with the candidate's contracts filed.
+#[test]
+fn a_split_uploads_and_routes_every_worker_in_order_and_records_it() {
+    let fx = Fixture::new("whole");
+    assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+    let (orders, web) = (fx.newest("shop-orders"), fx.newest("shop-web"));
+    assert!(!orders.contains(','), "the stable alone: {orders}");
+    fx.sources("n + 1", "r + 1");
+    std::fs::write(fx.state.join("log"), "").unwrap();
+    assert_eq!(fx.split(10), ExitCode::SUCCESS, "{:?}", fx.log());
+    let uploads = fx.calls("versions upload");
+    assert_eq!(uploads.len(), 2, "{uploads:?}");
+    assert!(uploads[0].starts_with("shop-orders:") && uploads[1].starts_with("shop-web:"));
+    let routes = fx.calls("versions deploy");
+    assert_eq!(routes.len(), 2, "{routes:?}");
+    assert!(routes[0].contains("--name shop-orders") && routes[0].contains("@90%"));
+    assert!(routes[1].contains("--name shop-web") && routes[1].contains("@10%"));
+    // The account: each Worker's newest deployment is its stable at 90% and its candidate at 10%.
+    let stable_orders = orders.trim_end_matches(":100");
+    assert!(
+        fx.newest("shop-orders")
+            .starts_with(&format!("{stable_orders}:90,")),
+        "{}",
+        fx.newest("shop-orders")
+    );
+    assert!(fx.newest("shop-web").ends_with(":10"));
+    // The ledger: both split at 10%, each with the candidate's build and contracts.
+    let lock = fx.lock();
+    let splits = lock.splits("default");
+    assert_eq!(splits.len(), 2, "{splits:?}");
+    for (worker, record) in splits {
+        assert_eq!(record.percentage, 10, "{worker}");
+        assert!(
+            record.deployment.is_some() && record.build.is_some(),
+            "{worker}"
+        );
+        assert!(!record.candidate.is_empty() && record.candidate != record.stable);
+    }
+    assert!(!splits["shop-orders"].contracts.is_empty());
+    let _ = web;
+}
+
+/// A Worker that fails after an earlier one was split: the earlier stays split, the failed one is
+/// as far as it got, and the next run carries on (no second upload for the first).
+#[test]
+fn a_failure_part_way_leaves_the_first_split_and_a_rerun_carries_on() {
+    let fx = Fixture::new("partial");
+    assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+    fx.sources("n + 1", "r + 1");
+    std::fs::write(fx.state.join("fail-upload-shop-web"), "").unwrap();
+    assert_eq!(fx.split(10), ExitCode::FAILURE);
+    let lock = fx.lock();
+    let splits = lock.splits("default");
+    assert_eq!(
+        splits.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["shop-orders"],
+        "only the first Worker is split"
+    );
+    assert_eq!(splits["shop-orders"].percentage, 10);
+    let uploaded = fx.calls("versions upload").len();
+    std::fs::remove_file(fx.state.join("fail-upload-shop-web")).unwrap();
+    assert_eq!(fx.split(10), ExitCode::SUCCESS, "{:?}", fx.log());
+    let lock = fx.lock();
+    assert_eq!(lock.splits("default").len(), 2);
+    // The first Worker was not uploaded again: one more upload (the second Worker's) and its
+    // earlier refused attempt.
+    assert_eq!(fx.calls("versions upload").len(), uploaded + 1);
+}
+
+/// What the run printed as errors, so a test sees which refusal stopped it.
+fn printed() -> Vec<String> {
+    super::split_run::PRINTED.with(|p| p.borrow().clone())
+}
+
+/// The refusal entries a stopped Worker carried: their codes and facts.
+fn entries() -> Vec<serde_json::Value> {
+    super::split_run::ENTRIES.with(|e| e.borrow().clone())
+}
+
+/// Forget what an earlier run in this thread printed.
+fn forget() {
+    super::split_run::PRINTED.with(|p| p.borrow_mut().clear());
+    super::split_run::ENTRIES.with(|e| e.borrow_mut().clear());
+}
+
+/// §13 item 8: the secrets are read again just before the upload. The plan and the migrations
+/// saw the edge keys; wrangler's list, read again at the upload (the fifth `secret list` of the
+/// run), no longer shows them: the Worker is refused as `bynk.split.secrets` before anything is
+/// uploaded, by the re-read and not by the earlier decision of what the run would set.
+#[test]
+fn a_secret_gone_by_the_upload_refuses_the_worker_before_anything_is_uploaded() {
+    let fx = Fixture::new("secrets");
+    assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+    fx.sources("n + 1", "r + 1");
+    // Lists 3 and 4 are the run's reading of both Workers' secrets; the 5th is the re-read.
+    std::fs::write(fx.state.join("hide-secrets-from"), "5").unwrap();
+    forget();
+    assert_eq!(fx.split(10), ExitCode::FAILURE);
+    let said = printed();
+    assert!(
+        said.iter()
+            .any(|l| l.starts_with("bynk.split.secrets:") && l.contains("lacks")),
+        "{said:?}"
+    );
+    // The entry is the apply's own (`phase: apply`), found by the re-read of the secrets.
+    let found = entries();
+    assert!(
+        found.iter().any(|e| e["code"] == "bynk.split.secrets"
+            && e["phase"] == "apply"
+            && e["worker"] == "shop-orders"),
+        "{found:?}"
+    );
+    assert!(fx.calls("versions upload").is_empty(), "{:?}", fx.log());
+    assert!(fx.calls("versions deploy").is_empty());
+    assert!(fx.lock().splits("default").is_empty());
+}
+
+/// A secret list that cannot be read at the upload is refused with the cause, not assumed full.
+#[test]
+fn a_secret_list_that_fails_at_the_upload_is_refused_with_its_cause() {
+    let fx = Fixture::new("secrets-unreadable");
+    assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+    fx.sources("n + 1", "r + 1");
+    std::fs::write(fx.state.join("fail-secrets-from"), "5").unwrap();
+    forget();
+    assert_eq!(fx.split(10), ExitCode::FAILURE);
+    let said = printed();
+    assert!(
+        said.iter().any(|l| l.starts_with("bynk.split.secrets:")
+            && l.contains("could not be listed")
+            && l.contains("the account is unreachable")),
+        "{said:?}"
+    );
+    assert!(
+        entries()
+            .iter()
+            .any(|e| e["code"] == "bynk.split.secrets" && e["phase"] == "apply"),
+        "{:?}",
+        entries()
+    );
+    assert!(fx.calls("versions upload").is_empty(), "{:?}", fx.log());
+}
+
+/// A Ctrl-C that arrives while the first Worker's routing lands: that Worker is split and
+/// recorded, the second is never started, `bynk.split.partial` says so, and the run exits as
+/// interrupted (130), never success. A re-run carries on with the second Worker only.
+#[test]
+fn a_ctrl_c_between_workers_stops_the_run_with_its_report_and_a_rerun_carries_on() {
+    let fx = Fixture::new("ctrl-c");
+    assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+    fx.sources("n + 1", "r + 1");
+    std::fs::write(fx.state.join("ctrl-c-deploy-shop-orders"), "").unwrap();
+    forget();
+    assert_eq!(fx.split(10), ExitCode::from(130));
+    let said = printed();
+    assert!(
+        said.iter().any(|l| l.starts_with("bynk.split.partial:")
+            && l.contains("Split: `shop-orders`")
+            && l.contains("Untouched: `shop-web`")),
+        "{said:?}"
+    );
+    let lock = fx.lock();
+    assert_eq!(
+        lock.splits("default")
+            .keys()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        ["shop-orders"]
+    );
+    assert_eq!(fx.calls("versions upload").len(), 1, "{:?}", fx.log());
+    assert_eq!(fx.split(10), ExitCode::SUCCESS, "{:?}", fx.log());
+    assert_eq!(fx.lock().splits("default").len(), 2);
+    assert_eq!(fx.calls("versions upload").len(), 2);
+}

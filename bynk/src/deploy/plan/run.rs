@@ -668,14 +668,28 @@ fn deploy(
         return crate::deploy::move_run::cancel_set(&apply, &mut writer, placed, n)
             .map_err(Into::into);
     }
-    apply_plan(&apply, &mut writer)?;
-    prune_plan(&apply, &mut writer)?;
+    apply_or_split(&apply, &mut writer, opts.percentage)
+}
+
+/// The run's apply: a push of every Worker (then `--prune`), or, with `--percentage` (#5131), a
+/// split of each Worker's candidate, which prunes nothing.
+fn apply_or_split(
+    apply: &PlanApply<'_>,
+    writer: &mut LedgerWriter<'_>,
+    percentage: Option<u8>,
+) -> Result<(), Stop> {
+    if let Some(percentage) = percentage {
+        return crate::deploy::split_run::apply_splits(apply, writer, percentage)
+            .map_err(Into::into);
+    }
+    apply_plan(apply, writer)?;
+    prune_plan(apply, writer)?;
     Ok(())
 }
 
 /// #5130: the plan of a gradual deployment: for `--percentage`, each Worker's checks and what the
 /// run would do, and for `--promote` each open split it would promote; a real run is then refused
-/// with `bynk.split.not_yet` (slice 4 applies it).
+/// with `bynk.split.not_yet` (a start is applied by slice 4; a promotion by slice 5).
 fn with_gradual_deployment<'a>(
     plan: Plan<'a>,
     opts: &DeployOptions,
@@ -704,7 +718,8 @@ fn with_gradual_deployment<'a>(
         return plan;
     };
     let plan = plan.with_split_report(report);
-    if opts.dry_run {
+    // A start is applied (#5131); a promotion is not yet (slice 5).
+    if opts.dry_run || !opts.promote {
         plan
     } else {
         plan.with_refusal(refusals::split_not_yet(&format!(
@@ -1221,10 +1236,10 @@ mod tests {
         plan.refusals().iter().map(|e| e.code.clone()).collect()
     }
 
-    /// #5130 (3b-1): a real run of `--percentage` is planned and then refused with
-    /// `bynk.split.not_yet`; a dry run is not, whatever the checks found.
+    /// #5131: a real run of `--percentage` is planned and then applied: unlike `--promote`, it
+    /// is not refused with `bynk.split.not_yet`, whatever the checks found (their refusals stand).
     #[test]
-    fn a_real_percentage_run_is_refused_as_not_applied_yet_and_a_dry_run_is_not() {
+    fn a_real_percentage_run_is_not_refused_as_not_applied_yet() {
         let lock: DeployLock = toml::from_str("version = 1\n").unwrap();
         let (root, workers) = (std::path::Path::new("."), std::path::Path::new("./workers"));
         let resources = BTreeMap::new();
@@ -1240,8 +1255,8 @@ mod tests {
             scope,
             (root, workers),
         );
-        assert_eq!(split_codes(&plan), ["bynk.split.not_yet"]);
-        assert!(super::gradual_deployment_refused(&plan, &real).is_err());
+        assert!(split_codes(&plan).is_empty());
+        assert!(super::gradual_deployment_refused(&plan, &real).is_ok());
         let dry = DeployOptions {
             dry_run: true,
             ..real.clone()

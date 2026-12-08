@@ -385,7 +385,7 @@ pub(crate) fn report(stop: &MoveStop, lock: &DeployLock, environment: &str) -> E
 
 /// #4682: the exit byte of an interrupted move, from the signal the run held: `130` for a Ctrl-C
 /// (or when wrangler alone was signalled), `128 + sig` for any other, the shell's convention.
-fn interrupted_exit() -> u8 {
+pub(crate) fn interrupted_exit() -> u8 {
     match crate::stop::received().map(crate::stop::exit_byte) {
         Some(byte) if byte != 0 => byte,
         _ => INTERRUPTED_EXIT,

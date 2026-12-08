@@ -352,6 +352,23 @@ fn candidate_facts(cx: &Cx<'_>, worker: &str, worker_dir: &Path, declared: &Reso
     .attached(cx.project_root, worker)
 }
 
+/// #5131: the secrets `worker` wants that its account does not hold (`held`), read again just
+/// before the upload (§13 item 8): what the plan judged from an earlier read.
+pub(crate) fn secrets_missing(
+    resources: &BTreeMap<String, Resources>,
+    worker: &str,
+    held: &BTreeSet<String>,
+) -> BTreeSet<String> {
+    let Some(declared) = resources.get(worker) else {
+        return BTreeSet::new();
+    };
+    let edges = crate::deploy::secrets::project_edges(resources);
+    wanted_secrets(declared, worker, &edges)
+        .difference(held)
+        .cloned()
+        .collect()
+}
+
 /// The secrets a run would set if the Worker lacks them: what the compiler proved a handler reads,
 /// and the keys `deploy` mints when unset (an actor's signing key or pepper, a foreign caller's
 /// secret, a managed edge key).
