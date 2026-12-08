@@ -114,7 +114,7 @@ async function test_the_participant_s_unstubbed_binding_faults__it_is_not_an_err
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
-      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
     }
     return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
   }

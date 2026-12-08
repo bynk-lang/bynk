@@ -20,7 +20,7 @@ async function __prop_test_record_binding_s_own_fields_resolve_and_compare() {
   const __where = null;
   const __body = async (__vals: any[]) => {
     const [p] = __vals;
-    if (!(p.x <= p.y || p.y <= p.x)) { throw __bynkExpectFailure("tests/gen.test.bynk:18:14", 1066, 1090, "expect p.x <= p.y || p.y <= p.x"); }
+    if (!(p.x <= p.y || p.y <= p.x)) { throw __bynkExpectCompound("tests/gen.test.bynk:18:14", 1066, 1090, "expect p.x <= p.y || p.y <= p.x", () => __bynkRAllFalse([() => __bynkRCompare("p.x <= p.y", "<=", false, () => __bynkShow((p.x)), () => __bynkShow((p.y))), () => __bynkRCompare("p.y <= p.x", "<=", false, () => __bynkShow((p.y)), () => __bynkShow((p.x)))])); }
   };
   return await __bynkRunProperty({ seed: __bynkMix(__bynkSeed, 0), cases: 100, gens: __gens, where: __where, body: __body, name: "record binding's own fields resolve and compare", location: "tests/gen.test.bynk", file: "tests/gen.test.bynk" });
 }

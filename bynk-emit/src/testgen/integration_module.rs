@@ -35,17 +35,23 @@ fn case_try_stmt(
     // The tail's checkpoint falls on the `return` when the tail added no statement of its own.
     return_pass.span = tail_span;
     guarded.push(return_pass);
-    let failure =
-        |message: TsExpr, location: TsExpr, violation: Option<TsExpr>, actual: Option<TsExpr>| {
-            let mut error = vec![
-                ("message".to_string(), message),
-                ("location".to_string(), location),
-            ];
-            error.extend(violation.map(|v| ("violation".to_string(), v)));
-            // #3980: the value a failed `is` tested; absent otherwise.
-            error.extend(actual.map(|a| ("actual".to_string(), a)));
-            outcome(false, vec![("error".to_string(), TsExpr::object(error))])
-        };
+    let failure = |message: TsExpr,
+                   location: TsExpr,
+                   violation: Option<TsExpr>,
+                   detail: Option<TsExpr>| {
+        let mut error = vec![
+            bynk_ts::TsObjectEntry::prop("message".to_string(), message),
+            bynk_ts::TsObjectEntry::prop("location".to_string(), location),
+        ];
+        error.extend(violation.map(|v| bynk_ts::TsObjectEntry::prop("violation".to_string(), v)));
+        // #3980, #5217: what the failed expectation carries (`actual`, `failed`, `operands`),
+        // from one runtime helper; absent otherwise.
+        error.extend(detail.map(bynk_ts::TsObjectEntry::Spread));
+        outcome(
+            false,
+            vec![("error".to_string(), TsExpr::object_entries(error))],
+        )
+    };
     let expectation_failure = crate::ts_build::if_(
         crate::ts_build::binary(
             TsBinaryOp::InstanceOf,
@@ -56,7 +62,7 @@ fn case_try_stmt(
             crate::ts_build::member(ident("e"), "message"),
             crate::ts_build::member(ident("e"), "location"),
             None,
-            Some(crate::ts_build::member(ident("e"), "actual")),
+            Some(call(ident("__bynkFailureDetail"), vec![ident("e")])),
         )]),
     );
     let other_failure = failure(

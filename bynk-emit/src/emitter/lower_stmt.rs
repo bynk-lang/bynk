@@ -951,19 +951,7 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                         cx,
                     );
                 }
-                // #2622: an operand that holds a `Decimal` prints through the
-                // decimal-aware show, since `JSON.stringify` throws on a `bigint`.
-                let decimal = cx
-                    .commons()
-                    .expr_types
-                    .get(&l.id)
-                    .is_some_and(|te| mentions_decimal(te.ty, cx));
-                let show = if decimal {
-                    cx.note_decimal("__bynkDecimalShow");
-                    "__bynkDecimalShow"
-                } else {
-                    "__bynkShow"
-                };
+                let show = super::lower::expect_literals::operand_show(l, cx);
                 use super::lower::expect_literals::operand_shape;
                 let shapes = (operand_shape(l, cx), operand_shape(r, cx));
                 (
@@ -990,6 +978,12 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                 let c = pre.lower_node(&a.value, cx);
                 was = Some((r, head));
                 (c, ExpectDetail::Message(text))
+            } else if let Some(build) = super::lower::expect_compound::report(&a.value, cx) {
+                let c = pre.lower_node(&a.value, cx);
+                (
+                    super::lower::expect_narrowing::narrowing_proof_cond(c, cx),
+                    ExpectDetail::Compound(Box::new(build)),
+                )
             } else {
                 let c = pre.lower_node(&a.value, cx);
                 (
@@ -1135,6 +1129,8 @@ enum ExpectDetail {
     },
     /// A fixed message (the unescaped text).
     Message(String),
+    /// #5217: a failed `&&`, `||` or `implies`: the thunk that builds the report of its leaves.
+    Compound(Box<bynk_ts::TsExpr>),
 }
 
 /// `if (!(<cond>)) { throw __bynkExpectFailure(…); }` as an item (1A.17, Decision C): an `If`
@@ -1173,6 +1169,10 @@ fn expect_item(
             )
         }
         ExpectDetail::Message(m) => str_lit(m),
+        ExpectDetail::Compound(build) => {
+            let guard = super::lower::expect_compound::guard;
+            return stmt_item(guard(cond, location, (start, end), src, *build));
+        }
     };
     expect_if(cond, location, start, end, detail)
 }
@@ -1763,7 +1763,7 @@ fn match_if_chain(
 /// #2622: whether a value of type `ty` can hold a `Decimal` anywhere: it is one
 /// (or a refined or opaque type over one), or a container, record or sum that
 /// mentions one. A name that does not resolve counts as no.
-fn mentions_decimal(ty: TyId, cx: &LowerCtx) -> bool {
+pub(in crate::emitter) fn mentions_decimal(ty: TyId, cx: &LowerCtx) -> bool {
     use std::collections::HashSet;
     fn by_name(name: &str, cx: &LowerCtx, seen: &mut HashSet<String>) -> bool {
         if !seen.insert(name.to_string()) {

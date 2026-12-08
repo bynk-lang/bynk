@@ -459,6 +459,8 @@ mod system {
     mod example_tests_behaviour;
     #[path = "examples.rs"]
     mod examples;
+    #[path = "expect_compound_behaviour.rs"]
+    mod expect_compound_behaviour;
     #[path = "expect_is_narrowing_behaviour.rs"]
     mod expect_is_narrowing_behaviour;
     #[path = "expect_literal_narrowing_behaviour.rs"]
