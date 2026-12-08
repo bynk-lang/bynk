@@ -54,7 +54,9 @@ impl Project {
         let dir = std::env::temp_dir().join(format!("bynk-smoke-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         copy_dir(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(fixture),
+            &Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures")
+                .join(fixture),
             &dir.join("proj"),
         );
         Project { dir }
@@ -329,9 +331,16 @@ fn a_commons_project_runs_every_route_it_does_not_skip() {
     );
     // Six cases pass and the skipped one is in the document, with its reason.
     let all = outcomes(&doc);
-    assert_eq!(all.iter().filter(|(_, o)| o == "pass").count(), 6, "{doc:#}");
+    assert_eq!(
+        all.iter().filter(|(_, o)| o == "pass").count(),
+        6,
+        "{doc:#}"
+    );
     assert!(
-        all.contains(&("smoke: GET /slug/:s answers".to_string(), "skipped".to_string())),
+        all.contains(&(
+            "smoke: GET /slug/:s answers".to_string(),
+            "skipped".to_string()
+        )),
         "{doc:#}"
     );
 }

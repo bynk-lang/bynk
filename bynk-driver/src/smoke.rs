@@ -394,7 +394,13 @@ impl Smoke {
                         .iter()
                         .any(|k| k.suite == a.suite && named(&k.case))
             })
-            .map(|a| format!("{} `{}`", a.suite, a.prefix.trim_start_matches(CASE_PREFIX).trim()))
+            .map(|a| {
+                format!(
+                    "{} `{}`",
+                    a.suite,
+                    a.prefix.trim_start_matches(CASE_PREFIX).trim()
+                )
+            })
             .collect()
     }
 
@@ -1035,7 +1041,10 @@ service orders from http {
         let (_, smoke) = collect(&[
             ("src/shop/values.bynk", VALUES),
             ("src/shop/orders.bynk", ORDERS),
-            ("src/shop/orders.smoke.bynk", "suite shop.orders as system {}"),
+            (
+                "src/shop/orders.smoke.bynk",
+                "suite shop.orders as system {}",
+            ),
         ]);
         let (routes, cases, skipped) = smoke.summary();
         assert_eq!((routes, cases), (2, 0));
