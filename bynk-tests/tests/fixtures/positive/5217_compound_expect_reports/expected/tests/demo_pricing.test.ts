@@ -15,10 +15,10 @@ async function test_and__or__implies() {
     const { double, pair } = __ns_demo_pricing;
     const a = double(1);
     const b = double(2);
-    if (!(a === 2 && b === 4)) { throw __bynkExpectCompound("tests/pricing.test.bynk:7:12", 296, 312, "expect a == 2 && b == 4", () => __bynkRFirstFalse([{ held: () => a === 2, report: () => __bynkRCompare("a == 2", "==", false, () => __bynkShow((a)), () => __bynkShow((2))) }, { report: () => __bynkRCompare("b == 4", "==", false, () => __bynkShow((b)), () => __bynkShow((4))) }])); }
-    if (!((a as number) === 1 || (b as number) === 4)) { throw __bynkExpectCompound("tests/pricing.test.bynk:8:12", 324, 340, "expect a == 1 || b == 4", () => __bynkRAllFalse([() => __bynkRCompare("a == 1", "==", false, () => __bynkShow((a)), () => __bynkShow((1))), () => __bynkRCompare("b == 4", "==", false, () => __bynkShow((b)), () => __bynkShow((4)))])); }
-    if (!((!((a as number) === 1) || (b as number) === 0))) { throw __bynkExpectCompound("tests/pricing.test.bynk:9:12", 352, 373, "expect a == 1 implies b == 0", () => __bynkRImplies(() => __bynkRCompare("a == 1", "==", true, () => __bynkShow((a)), () => __bynkShow((1))), () => __bynkRCompare("b == 0", "==", false, () => __bynkShow((b)), () => __bynkShow((0))))); }
-    if (!(((a as number) === 2 || (b as number) === 0) && ((!((b as number) === 4) || a > 1)))) { throw __bynkExpectCompound("tests/pricing.test.bynk:10:12", 385, 429, "expect (a == 2 || b == 0) && (b == 4 implies a > 1)", () => __bynkRFirstFalse([{ held: () => ((a as number) === 2 || (b as number) === 0), report: () => __bynkRAllFalse([() => __bynkRCompare("a == 2", "==", false, () => __bynkShow((a)), () => __bynkShow((2))), () => __bynkRCompare("b == 0", "==", false, () => __bynkShow((b)), () => __bynkShow((0)))]) }, { report: () => __bynkRImplies(() => __bynkRCompare("b == 4", "==", true, () => __bynkShow((b)), () => __bynkShow((4))), () => __bynkRCompare("a > 1", ">", false, () => __bynkShow((a)), () => __bynkShow((1)))) }])); }
+    if (!(a === 2 && b === 4)) { throw __bynkExpectCompound("tests/pricing.test.bynk:5:12", 104, 120, "expect a == 2 && b == 4", () => __bynkRFirstFalse([{ held: () => a === 2, report: () => __bynkRCompare("a == 2", "==", false, () => __bynkShow((a)), () => __bynkShow((2))) }, { report: () => __bynkRCompare("b == 4", "==", false, () => __bynkShow((b)), () => __bynkShow((4))) }])); }
+    if (!((a as number) === 1 || (b as number) === 4)) { throw __bynkExpectCompound("tests/pricing.test.bynk:6:12", 132, 148, "expect a == 1 || b == 4", () => __bynkRAllFalse([() => __bynkRCompare("a == 1", "==", false, () => __bynkShow((a)), () => __bynkShow((1))), () => __bynkRCompare("b == 4", "==", false, () => __bynkShow((b)), () => __bynkShow((4)))])); }
+    if (!((!((a as number) === 1) || (b as number) === 0))) { throw __bynkExpectCompound("tests/pricing.test.bynk:7:12", 160, 181, "expect a == 1 implies b == 0", () => __bynkRImplies(() => __bynkRCompare("a == 1", "==", true, () => __bynkShow((a)), () => __bynkShow((1))), () => __bynkRCompare("b == 0", "==", false, () => __bynkShow((b)), () => __bynkShow((0))))); }
+    if (!(((a as number) === 2 || (b as number) === 0) && ((!((b as number) === 4) || a > 1)))) { throw __bynkExpectCompound("tests/pricing.test.bynk:8:12", 193, 237, "expect (a == 2 || b == 0) && (b == 4 implies a > 1)", () => __bynkRFirstFalse([{ held: () => ((a as number) === 2 || (b as number) === 0), report: () => __bynkRAllFalse([() => __bynkRCompare("a == 2", "==", false, () => __bynkShow((a)), () => __bynkShow((2))), () => __bynkRCompare("b == 0", "==", false, () => __bynkShow((b)), () => __bynkShow((0)))]) }, { report: () => __bynkRImplies(() => __bynkRCompare("b == 4", "==", true, () => __bynkShow((b)), () => __bynkShow((4))), () => __bynkRCompare("a > 1", ">", false, () => __bynkShow((a)), () => __bynkShow((1)))) }])); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -34,7 +34,7 @@ async function test_a_call_leaf() {
     const deps = __makeTestDeps();
     const { double, pair } = __ns_demo_pricing;
     const n = double(1);
-    if (!(n === 2 && double(n) === 4)) { throw __bynkExpectCompound("tests/pricing.test.bynk:15:12", 491, 515, "expect n == 2 && double(n) == 4", () => __bynkRFirstFalse([{ held: () => n === 2, report: () => __bynkRCompare("n == 2", "==", false, () => __bynkShow((n)), () => __bynkShow((2))) }, { report: () => __bynkRPlain("double(n) == 4", false) }])); }
+    if (!(n === 2 && double(n) === 4)) { throw __bynkExpectCompound("tests/pricing.test.bynk:13:12", 299, 323, "expect n == 2 && double(n) == 4", () => __bynkRFirstFalse([{ held: () => n === 2, report: () => __bynkRCompare("n == 2", "==", false, () => __bynkShow((n)), () => __bynkShow((2))) }, { report: () => __bynkRPlain("double(n) == 4", false) }])); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -50,7 +50,7 @@ async function test_an_is_binding() {
     const deps = __makeTestDeps();
     const { double, pair } = __ns_demo_pricing;
     const r = pair();
-    if (!(((__c: boolean) => __c)(r.tag === "Ok") && ((() => { const n = (r as Extract<typeof r, { tag: "Ok" }>).value; return n === 7; })()))) { throw __bynkExpectFailure("tests/pricing.test.bynk:20:12", 576, 596, "expect r is Ok(n) && n == 7"); }
+    if (!(((__c: boolean) => __c)(r.tag === "Ok") && ((() => { const n = (r as Extract<typeof r, { tag: "Ok" }>).value; return n === 7; })()))) { throw __bynkExpectFailure("tests/pricing.test.bynk:18:12", 384, 404, "expect r is Ok(n) && n == 7"); }
     const n = (r as Extract<typeof r, { tag: "Ok" }>).value;
     return { pass: true };
   } catch (e) {

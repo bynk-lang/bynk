@@ -1,5 +1,3 @@
-// #5217: a failed `&&`, `||` or `implies` names the leaves that failed. Only places, literals
-// and arithmetic over them are re-read for the report; a call leaf and an `is` binding are not.
 suite demo.pricing {
   case "and, or, implies" {
     let a = double(1)
