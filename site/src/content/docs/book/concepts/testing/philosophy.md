@@ -72,6 +72,13 @@ generates arguments — filtered by the function's `requires` — and attacks th
 `ensures` exactly as a `property` attacks its body. A contract is a property that
 is always on.
 
+"Always on" has one limit worth knowing. The runner generates arguments for a function
+whose parameters are primitives; a function that takes a record, a sum type, a list or an
+`Option`, returns an effect, or is a method keeps the guard at every call a test makes, but
+is not attacked. A run lists each such function as `guard only`, with the reason, so the
+gap is stated where it happens and not discovered later
+([the reference](/reference/testing/#contracts) has the list).
+
 This sharpens the division of labour. A `case` witnesses a named scenario; a
 contract states what one result always guarantees; a `property` earns its keep
 only when the claim is *relational* or *spans calls* — a monotonicity, a
