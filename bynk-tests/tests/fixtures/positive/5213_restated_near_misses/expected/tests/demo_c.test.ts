@@ -20,7 +20,7 @@ async function test_a_different_constant() {
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
-      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
     }
     return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
   }
@@ -35,7 +35,7 @@ async function test_a_different_constant_in_a_direct_call() {
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
-      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
     }
     return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
   }
@@ -47,11 +47,11 @@ async function test_a_different_pattern() {
     const deps = {};
     const { charge, half } = __ns_demo_c;
     const r = charge("o1", 100001);
-    if (!((!(((__c: boolean) => __c)(r.tag === "Ok")) || 100001 > 100000))) { throw __bynkExpectFailure("src/tests/c.test.bynk:31:12", 782, 816, "expect r is Ok(_) implies 100001 > 100000"); }
+    if (!((!(((__c: boolean) => __c)(r.tag === "Ok")) || 100001 > 100000))) { throw __bynkExpectCompound("src/tests/c.test.bynk:31:12", 782, 816, "expect r is Ok(_) implies 100001 > 100000", () => __bynkRImplies(() => __bynkRWas("r is Ok(_)", true, "r", () => __bynkShow(r)), () => __bynkRCompare("100001 > 100000", ">", false, () => __bynkShow((100001)), () => __bynkShow((100000))))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
-      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
     }
     return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
   }
@@ -103,7 +103,7 @@ async function __prop_test_a_different_limit() {
     const reference = __vals[0];
     const cents = globalThis.Number(__vals[1]);
     const __r0 = charge(reference, cents);
-    if (!((!(((__c: boolean) => __c)(__r0.tag === "Err")) || cents > 5))) { throw __bynkExpectFailure("src/tests/c.test.bynk:37:14", 965, 1017, "expect charge(reference, cents) is Err(_) implies cents > 5"); }
+    if (!((!(((__c: boolean) => __c)(__r0.tag === "Err")) || cents > 5))) { throw __bynkExpectCompound("src/tests/c.test.bynk:37:14", 965, 1017, "expect charge(reference, cents) is Err(_) implies cents > 5", () => __bynkRImplies(() => __bynkRPlain("charge(reference, cents) is Err(_)", true), () => __bynkRCompare("cents > 5", ">", false, () => __bynkShow((cents)), () => __bynkShow((5))))); }
   };
   return await __bynkRunProperty({ seed: __bynkMix(__bynkSeed, 2), cases: 100, gens: __gens, where: __where, body: __body, name: "a different limit", location: "src/tests/c.test.bynk", file: "src/tests/c.test.bynk" });
 }

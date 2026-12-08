@@ -95,3 +95,19 @@ pub(in crate::emitter) fn shown(show: &str, v: TsExpr, shape: Option<TsExpr>) ->
         args,
     }
 }
+
+/// The printer an `expect` failure report shows `operand` with. #2622: an operand that holds a
+/// `Decimal` prints through the decimal-aware show, since `JSON.stringify` throws on a `bigint`.
+pub(in crate::emitter) fn operand_show(operand: &Expr, cx: &mut LowerCtx) -> &'static str {
+    let decimal = cx
+        .commons()
+        .expr_types
+        .get(&operand.id)
+        .is_some_and(|te| crate::emitter::lower_stmt::mentions_decimal(te.ty, cx));
+    if decimal {
+        cx.note_decimal("__bynkDecimalShow");
+        "__bynkDecimalShow"
+    } else {
+        "__bynkShow"
+    }
+}
