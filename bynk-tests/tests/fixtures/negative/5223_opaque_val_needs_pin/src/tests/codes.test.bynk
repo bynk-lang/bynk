@@ -1,0 +1,6 @@
+suite demo.codes {
+  // A bare `Val` of an opaque `Matches` type with no `@example` cannot be generated.
+  case "bare Val of an opaque pattern type is refused" {
+    expect codeText(Val[Code]) == "mock"
+  }
+}

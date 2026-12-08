@@ -1,0 +1,12 @@
+commons demo.codes
+
+type Code = opaque String where Matches("[A-Z]{3}-[0-9]{4}") @example("ABC-0001")
+type Count = opaque Int where Positive
+type Sku = opaque String where Matches("[A-Z]{3}-[0-9]{4}")
+type Line = { sku: Code, qty: Count }
+
+fn codeText(c: Code) -> String { c.raw }
+fn countValue(n: Count) -> Int { n.raw }
+fn skuText(s: Sku) -> String { s.raw }
+fn lineCode(l: Line) -> String { l.sku.raw }
+fn lineQty(l: Line) -> Int { l.qty.raw }

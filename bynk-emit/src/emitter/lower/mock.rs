@@ -458,13 +458,13 @@ pub(super) fn lower_val(type_ref: &TypeRef, args: &[Expr], cx: &mut LowerCtx) ->
     // Refined literal pin. This `Val[T](lit)` path is test-only scaffolding, where
     // the branded type is an `any` value binding, not a type (ADR 0182) — so brand
     // via `unchecked_construct_test_node` (refined → `(lit as any)`), not a `(lit as T)`
-    // that would fail to resolve `T`. Opaque never reaches here (`NamedKind::Refined`).
+    // that would fail to resolve `T`. An opaque type (#5223) takes its own wrapper.
     let ty_node = tys.get(ty);
     if let (
         Some(arg),
         Ty::Named {
             name,
-            kind: NamedKind::Refined(_),
+            kind: kind @ (NamedKind::Refined(_) | NamedKind::Opaque(_)),
             ..
         },
     ) = (args.first(), &*ty_node)
@@ -475,7 +475,7 @@ pub(super) fn lower_val(type_ref: &TypeRef, args: &[Expr], cx: &mut LowerCtx) ->
         };
         let built = {
             let c = vec![value];
-            unchecked_construct_test_node(name, one(c), false)
+            unchecked_construct_test_node(name, one(c), matches!(kind, NamedKind::Opaque(_)))
         };
         return pre.finish(built);
     }

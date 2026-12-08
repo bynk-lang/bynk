@@ -523,10 +523,11 @@ pub(crate) fn check_val(
         return None;
     }
     match &*tys.get(ty) {
-        // Refined types: bare (generate a default) or a single literal pin.
+        // Refined and opaque-refined types (#5223): bare (generate a default, honouring the
+        // refinement and its `@example`) or a single literal pin checked against the refinement.
         Ty::Named {
             name,
-            kind: NamedKind::Refined(base),
+            kind: NamedKind::Refined(base) | NamedKind::Opaque(base),
             ..
         } => {
             let name = name.clone();
@@ -592,11 +593,11 @@ pub(crate) fn check_val(
                 }
             }
         }
-        // v0.9.4 slice 2: opaque / sum / record — bare generation only. Pins for
+        // v0.9.4 slice 2: sum / record — bare generation only. Pins for
         // these kinds (variant pins, record overrides) are a later increment.
         Ty::Named {
             name,
-            kind: NamedKind::Opaque(_) | NamedKind::Sum | NamedKind::Record,
+            kind: NamedKind::Sum | NamedKind::Record,
             ..
         } => {
             let name = name.clone();
@@ -609,7 +610,7 @@ pub(crate) fn check_val(
                             "pinned `Val[{name}](...)` is not yet supported for this kind of type — use bare `Val[{name}]`"
                         ),
                     )
-                    .with_note("literal pins are currently supported for refined types only"),
+                    .with_note("literal pins are currently supported for refined and opaque types only"),
                 );
             } else if !can_mock_bare(ty, &ctx.input.types, MOCK_DEPTH, tys) {
                 ctx.errors.push(
@@ -690,7 +691,11 @@ fn can_mock_bare(
                     .is_some_and(refinement_needs_pin_without_example),
                 // #3806: a refined collection has no bare value yet (slice 2 gives it one).
                 TypeBody::RefinedCollection { .. } => false,
-                TypeBody::Opaque { .. } => true,
+                // #5223: an opaque type's refinement is its own, so it needs a pin exactly as a
+                // refined type's does.
+                TypeBody::Opaque { refinement, .. } => !refinement
+                    .as_ref()
+                    .is_some_and(refinement_needs_pin_without_example),
                 TypeBody::Sum(s) => s.variants.first().is_some_and(|v| {
                     v.payload.iter().all(|f| {
                         resolve_type_ref(&f.type_ref, types, tys)
@@ -756,7 +761,10 @@ fn mock_pin_reason(
             .then(|| format!("`{name}` has a `Matches`, `IsoDate` or `Cron` refinement")),
         // #3806: a refined collection has no fabricated value yet (slice 2 gives it one).
         TypeBody::RefinedCollection { .. } => Some(format!("`{name}` is a refined collection")),
-        TypeBody::Opaque { .. } => None,
+        TypeBody::Opaque { refinement, .. } => refinement
+            .as_ref()
+            .is_some_and(refinement_needs_pin_without_example)
+            .then(|| format!("`{name}` has a `Matches`, `IsoDate` or `Cron` refinement")),
         TypeBody::Sum(s) => s
             .variants
             .first()

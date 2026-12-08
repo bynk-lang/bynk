@@ -1,0 +1,19 @@
+suite demo.codes {
+  case "Val of an opaque pattern type takes its example" {
+    expect codeText(Val[Code]) == "ABC-0001"
+  }
+
+  case "Val of an opaque positive type is positive" {
+    expect countValue(Val[Count]) == 1
+  }
+
+  case "an opaque type can be pinned" {
+    expect skuText(Val[Sku]("WDG-0002")) == "WDG-0002"
+  }
+
+  case "Val through a record holds valid opaque members" {
+    let l = Val[Line]
+    expect lineCode(l) == "ABC-0001"
+    expect lineQty(l) == 1
+  }
+}

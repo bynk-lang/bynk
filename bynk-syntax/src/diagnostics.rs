@@ -8242,7 +8242,7 @@ npm install --save-dev wrangler@latest",
     },
     Explain {
         code: "bynk.val.pin_unsupported",
-        blurb: "A pinned `Val[T](lit)` is accepted only for a refined type, where the literal is checked against the refinement. A sum, record or opaque type takes no pin, so one is refused. Use bare `Val[T]`, which builds the first variant, or every field, itself, or construct the value directly with a variant or a record literal. A pin that is not a literal at all is `bynk.val.pin_not_literal`.",
+        blurb: "A pinned `Val[T](lit)` is accepted only for a refined type or an opaque type over a base, where the literal is checked against the refinement. A sum or record takes no pin, so one is refused. Use bare `Val[T]`, which builds the first variant, or every field, itself, or construct the value directly with a variant or a record literal. A pin that is not a literal at all is `bynk.val.pin_not_literal`.",
         example: "// tests/demo.test.bynk\nlet s = Val[Status](1)   // ✗ `Status` is a sum\nlet s = Val[Status]      // ✓ bare `Val` picks the first variant",
     },
     Explain {
