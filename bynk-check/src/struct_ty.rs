@@ -20,9 +20,18 @@
 //! declaring unit's table did not hold (a name with nothing to expand). A field's `ty` is one `type`
 //! for a `Cell` and `K, V` for a `store Map`, which [`parse_list`] reads.
 //!
-//! A key or variant name is read up to the next structural character (`:`, `,`, `|`, `(`, `)`, `]`,
-//! `}`). A wire name (`@name`) that holds one of them cannot be read back, and is refused at parse time
-//! (`StructTyError`), so a seed of such a field is written with `raw`.
+//! A key, variant or discriminator name is read up to the next structural character: the parser stops a
+//! name at any of `:` `,` `|` `(` `)` `[` `]` `{` `}` or a space. The renderer does not escape, so a wire
+//! name (`@name`, `@discriminator`) that holds one of them is **ambiguous**: `@name("a: Int, b")` on a
+//! `String` field renders `{a: Int, b: String}`, which reads back as two fields; a variant `@name("A|B")`
+//! reads back as two variants; a discriminator `k|X` as the discriminator `k` and a variant `X`. The
+//! parser cannot tell such a string from the shape it resembles, so it does not refuse it; whoever
+//! relies on the parsed shape must refuse such a name where the declaration is in hand (a typed `seed`
+//! does, and points to `raw`). A wire name changed since the version a lock snapshot records is not
+//! caught that way. Nesting is bounded ([`MAX_DEPTH`]), so a hostile lock cannot overflow the stack.
+
+/// How deeply the types of a lock string may nest, past which [`parse`] refuses it.
+pub const MAX_DEPTH: usize = 256;
 
 use bynk_syntax::ast::BaseType;
 
@@ -81,7 +90,7 @@ impl std::error::Error for StructTyError {}
 
 /// Parse one stored type, such as a `Cell` field's `ty`.
 pub fn parse(s: &str) -> Result<StructTy, StructTyError> {
-    let mut p = Parser { s, at: 0 };
+    let mut p = Parser { s, at: 0, depth: 0 };
     let ty = p.ty()?;
     p.end()?;
     Ok(ty)
@@ -89,7 +98,7 @@ pub fn parse(s: &str) -> Result<StructTy, StructTyError> {
 
 /// Parse the `, `-separated types of a `store Map` field's `ty` (`K, V`), or any list of them.
 pub fn parse_list(s: &str) -> Result<Vec<StructTy>, StructTyError> {
-    let mut p = Parser { s, at: 0 };
+    let mut p = Parser { s, at: 0, depth: 0 };
     let mut out = vec![p.ty()?];
     while p.eat(",") {
         p.spaces();
@@ -153,6 +162,8 @@ fn render_fields(fields: &[(String, StructTy)]) -> String {
 struct Parser<'a> {
     s: &'a str,
     at: usize,
+    /// How many `ty()` calls are open.
+    depth: usize,
 }
 
 impl Parser<'_> {
@@ -214,6 +225,16 @@ impl Parser<'_> {
     }
 
     fn ty(&mut self) -> Result<StructTy, StructTyError> {
+        if self.depth >= MAX_DEPTH {
+            return self.err(format!("a type nests more than {MAX_DEPTH} deep"));
+        }
+        self.depth += 1;
+        let ty = self.ty_inner();
+        self.depth -= 1;
+        ty
+    }
+
+    fn ty_inner(&mut self) -> Result<StructTy, StructTyError> {
         self.spaces();
         let head = match self.peek() {
             Some('{') => self.record()?,
@@ -221,9 +242,10 @@ impl Parser<'_> {
             Some('@') => {
                 self.at += 1;
                 let digits = self.word();
+                // Digits only: `parse` alone would admit `+1`.
                 match digits.parse::<usize>() {
-                    Ok(n) => StructTy::Back(n),
-                    Err(_) => return self.err("`@` takes a number"),
+                    Ok(n) if digits.bytes().all(|b| b.is_ascii_digit()) => StructTy::Back(n),
+                    _ => return self.err("`@` takes a number"),
                 }
             }
             Some('(') => {
@@ -496,5 +518,53 @@ mod tests {
         }
         let e = parse("{a: Int").unwrap_err();
         assert_eq!(e.at, "{a: Int".len());
+    }
+
+    /// A wire name holding a structural character renders as the shape it resembles, so the parser
+    /// reads it as that shape; a typed `seed` refuses such a name where the declaration is in hand.
+    #[test]
+    fn a_wire_name_with_a_structural_character_reads_as_the_shape_it_resembles() {
+        // A field renamed `@name("a: Int, b")`, of type `String`.
+        assert_eq!(
+            round("{a: Int, b: String}"),
+            StructTy::Record(vec![
+                ("a".to_string(), base(BaseType::Int)),
+                ("b".to_string(), base(BaseType::String)),
+            ])
+        );
+        // A variant renamed `@name("A|B")`.
+        let StructTy::Sum { variants, .. } = round("|A|B") else {
+            panic!("a sum");
+        };
+        assert_eq!(variants.len(), 2);
+        // A discriminator `@discriminator("k|X")` over a variant `V`.
+        let StructTy::Sum {
+            discriminator,
+            variants,
+        } = round("|#k|X|V")
+        else {
+            panic!("a sum");
+        };
+        assert_eq!(discriminator.as_deref(), Some("k"));
+        assert_eq!(variants.len(), 2);
+    }
+
+    #[test]
+    fn nesting_past_the_limit_is_refused() {
+        let deep = |n: usize| format!("{}Int{}", "List[".repeat(n), "]".repeat(n));
+        assert!(parse(&deep(MAX_DEPTH - 1)).is_ok());
+        let err = parse(&deep(MAX_DEPTH + 44)).expect_err("too deep");
+        assert!(err.message.contains("nests more than"), "{err}");
+        // A deeply nested record or sum is bounded the same way.
+        let record = format!("{}Int{}", "{a: ".repeat(300), "}".repeat(300));
+        assert!(parse(&record).is_err());
+    }
+
+    #[test]
+    fn a_back_reference_takes_ascii_digits_only() {
+        assert_eq!(round("{next: Option[@1]}"), round("{next: Option[@1]}"));
+        for bad in ["@+1", "@-1", "@", "@x"] {
+            assert!(parse(bad).is_err(), "`{bad}` is not a back-reference");
+        }
     }
 }
