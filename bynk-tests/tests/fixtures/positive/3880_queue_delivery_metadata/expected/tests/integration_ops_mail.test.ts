@@ -106,8 +106,6 @@ async function test_delivery_may_come_first_in_the_handler__system_() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a handler without delivery is unchanged (system)", "the default delivery is the first attempt (system)", "attempts rise across retries (system)", "delivery may come first in the handler (system)"];
@@ -116,30 +114,26 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a handler without delivery is unchanged (system)")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a handler without delivery is unchanged (system)", ...(await test_a_handler_without_delivery_is_unchanged__system_()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a handler without delivery is unchanged (system)", ...(await test_a_handler_without_delivery_is_unchanged__system_()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the default delivery is the first attempt (system)")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the default delivery is the first attempt (system)", ...(await test_the_default_delivery_is_the_first_attempt__system_()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the default delivery is the first attempt (system)", ...(await test_the_default_delivery_is_the_first_attempt__system_()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("attempts rise across retries (system)")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "attempts rise across retries (system)", ...(await test_attempts_rise_across_retries__system_()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "attempts rise across retries (system)", ...(await test_attempts_rise_across_retries__system_()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("delivery may come first in the handler (system)")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "delivery may come first in the handler (system)", ...(await test_delivery_may_come_first_in_the_handler__system_()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "delivery may come first in the handler (system)", ...(await test_delivery_may_come_first_in_the_handler__system_()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

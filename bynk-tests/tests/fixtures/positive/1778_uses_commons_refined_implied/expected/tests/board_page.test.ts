@@ -29,8 +29,6 @@ async function test_a_second_commons_maps_a_refined_field() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a second commons maps a refined field"];
@@ -39,9 +37,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a second commons maps a refined field")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a second commons maps a refined field", ...(await test_a_second_commons_maps_a_refined_field()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a second commons maps a refined field", ...(await test_a_second_commons_maps_a_refined_field()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

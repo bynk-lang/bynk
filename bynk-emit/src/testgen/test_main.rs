@@ -190,8 +190,6 @@ pub(super) fn build_run_function(entries: &[(String, String)]) -> Vec<TsStmt> {
         TsStmt::if_stmt(
             call(ident("want"), vec![str_lit(name.to_string())]),
             block(vec![
-                // #5219: the case's console lines are kept with it.
-                expr_stmt(call(ident("__bynkCaseLogsBegin"), vec![])),
                 const_("started", call(ident("__bynkCaseNow"), vec![])),
                 const_(
                     "r",
@@ -204,11 +202,6 @@ pub(super) fn build_run_function(entries: &[(String, String)]) -> Vec<TsStmt> {
                         TsObjectEntry::prop(
                             "durationMs".to_string(),
                             call(ident("__bynkCaseSince"), vec![ident("started")]),
-                        ),
-                        // After the duration: the quiet window for late lines is not the case's time.
-                        TsObjectEntry::prop(
-                            "logs".to_string(),
-                            await_expr(call(ident("__bynkCaseLogsEnd"), vec![])),
                         ),
                     ]),
                 ),
@@ -248,7 +241,6 @@ pub(super) fn build_run_function(entries: &[(String, String)]) -> Vec<TsStmt> {
     body.extend(entries.iter().map(|(name, runner)| dispatch(name, runner)));
     body.push(TsStmt::return_stmt(Some(ident("results")), None));
     vec![
-        TestRuntimeModule::CaseLogHooks.splice(),
         TestRuntimeModule::CaseTiming.splice(),
         TsStmt::decl(
             TsDecl::Export(Box::new(TsDecl::ConstDecl {
@@ -289,34 +281,19 @@ pub(super) fn build_run_function(entries: &[(String, String)]) -> Vec<TsStmt> {
     ]
 }
 
-/// #5219: the case's console lines on its event, absent (`JSON.stringify` drops an undefined) when it wrote none.
-fn case_logs_entry() -> TsObjectEntry {
-    TsObjectEntry::prop("logs".to_string(), member(ident("r"), "logs"))
-}
-
-/// The `suite-end` event's entries, and (#5219) the lines no case of the suite claimed.
-fn suite_end_entries() -> Vec<TsObjectEntry> {
-    vec![
-        TsObjectEntry::prop("type".to_string(), str_lit("suite-end")),
-        TsObjectEntry::prop("name".to_string(), ident("suite")),
-        TsObjectEntry::prop(
-            "unattributed_logs".to_string(),
-            call(ident("__bynkLogsTake"), vec![]),
-        ),
-    ]
-}
-
-/// #5219: the human report's lines no case claimed, after the suite's last result.
-fn print_unattributed_logs() -> TsStmt {
-    expr_stmt(call(
-        ident("__bynkLogsPrintUnattributed"),
-        vec![call(ident("__bynkLogsTake"), vec![])],
-    ))
+/// The statement that runs a suite's selected cases: `runSelected(m.run, report)`, or, in a run that
+/// keeps each case's console lines (#5219), `runLogged(m, report)`, which needs the suite's case names.
+fn run_suite(logged: bool) -> TsStmt {
+    let (run, subject) = if logged {
+        ("runLogged", ident("m"))
+    } else {
+        ("runSelected", member(ident("m"), "run"))
+    };
+    expr_stmt(await_expr(call(ident(run), vec![subject, ident("report")])))
 }
 
 pub(super) fn console_log(arg: TsExpr) -> TsStmt {
-    // #5219: the runner's own line, through the real `console.log` and not the case log sink.
-    expr_stmt(call(ident("__bynkOut"), vec![arg]))
+    expr_stmt(method_call(ident("globalThis.console"), "log", vec![arg]))
 }
 
 /// #3437: a build whose modules carry the execution-context double drains the
@@ -378,13 +355,11 @@ impl DetachReports {
         self.drain().into_iter().chain(stmts).collect()
     }
 
-    /// The statements of the human `report`: drain, the case's line, then the reports, then (#5219)
-    /// the case's console lines under a failure, or under every case with `--logs`.
+    /// The statements of the human `report`: drain, the case's line, then the reports.
     fn wrap_human(&self, stmts: Vec<TsStmt>) -> Vec<TsStmt> {
         self.wrap_ndjson(stmts)
             .into_iter()
             .chain(self.print())
-            .chain([expr_stmt(call(ident("__bynkLogsPrint"), vec![ident("r")]))])
             .collect()
     }
 
@@ -410,8 +385,9 @@ impl DetachReports {
             crate::ts_build::for_of(
                 "d",
                 ident("detached"),
-                expr_stmt(call(
-                    ident("__bynkOut"),
+                expr_stmt(method_call(
+                    ident("console"),
+                    "log",
                     vec![TsExpr::template_lit(
                         vec![
                             "    ! a detached effect ".to_string(),
@@ -548,6 +524,8 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
         ),
     ));
 
+    // #5219: a run with a `system` suite keeps each case's console lines with the case (`runLogged`).
+    let logged = keeps_case_logs(tests);
     let emit_call = |entries: Vec<TsObjectEntry>| {
         expr_stmt(call(ident("emit"), vec![TsExpr::object_entries(entries)]))
     };
@@ -602,8 +580,9 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
                 is_async: false,
                 generics: Vec::new(),
                 return_type: None,
-                body: Box::new(TsArrowBody::Expr(Box::new(call(
-                    ident("__bynkOut"),
+                body: Box::new(TsArrowBody::Expr(Box::new(method_call(
+                    ident("globalThis.console"),
+                    "log",
                     vec![method_call(
                         ident("globalThis.JSON"),
                         "stringify",
@@ -680,7 +659,6 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
                                     .into_iter()
                                     .chain(retries_entry())
                                     .chain(detach.entries())
-                                    .chain(std::iter::once(case_logs_entry()))
                                     .chain(std::iter::once(duration_entry()))
                                     .collect(),
                                 ),
@@ -728,7 +706,6 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
                                     .chain(retries_entry())
                                     .chain(detach.entries())
                                     .chain(generative_entries())
-                                    .chain(std::iter::once(case_logs_entry()))
                                     .chain(std::iter::once(duration_entry()))
                                     .collect(),
                                 ),
@@ -740,11 +717,11 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
                     },
                     None,
                 ),
-                expr_stmt(await_expr(call(
-                    ident("runSelected"),
-                    vec![member(ident("m"), "run"), ident("report")],
-                ))),
-                emit_call(suite_end_entries()),
+                run_suite(logged),
+                emit_call(vec![
+                    TsObjectEntry::prop("type".to_string(), str_lit("suite-end")),
+                    TsObjectEntry::prop("name".to_string(), ident("suite")),
+                ]),
             ]),
             None,
         ),
@@ -828,11 +805,7 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
                         },
                         None,
                     ),
-                    expr_stmt(await_expr(call(
-                        ident("runSelected"),
-                        vec![member(ident("m"), "run"), ident("report")],
-                    ))),
-                    print_unattributed_logs(),
+                    run_suite(logged),
                 ]
                 .into_iter()
                 .chain(any_guard_only.then(guard_only_listing))
@@ -879,7 +852,6 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
     ));
 
     main_body.extend(shared.map(|(_, end)| TsStmt::comment(end, None)));
-    program.push(TestRuntimeModule::CaseLogs.splice());
     program.push(TestRuntimeModule::TestFilter.splice());
     program.push(TsStmt::decl(
         TsDecl::Function {
@@ -961,6 +933,13 @@ fn guard_only_listing() -> TsStmt {
 const SHARED_BEGIN: &str = "bynk:shared-begin test-runner#";
 const SHARED_END: &str = "bynk:shared-end";
 
+/// #5219: whether the run keeps each case's console lines with the case: it has a `system` suite.
+fn keeps_case_logs(tests: &[RunnableTest]) -> bool {
+    tests
+        .iter()
+        .any(|t| t.target_name.starts_with("system \u{b7} "))
+}
+
 /// The begin and end comment text for the fixed part of `main()` this build emits. The begin
 /// comment names the variant: the optional parts it carries, or `base`. `None` when the part
 /// holds something particular to this build (the snapshot report lists the modules that take a
@@ -974,6 +953,7 @@ fn runner_shared_comments(tests: &[RunnableTest], pg: bool) -> Option<(String, &
         (tests.iter().any(|t| t.generative), "generative"),
         (pg, "pg"),
         (tests.iter().any(|t| t.remote), "remote"),
+        (keeps_case_logs(tests), "logs"),
     ]
     .into_iter()
     .filter_map(|(on, name)| on.then_some(name))
@@ -1009,7 +989,7 @@ fn pglite_teardown() -> TsStmt {
 fn with_snapshot_report(human_branch: TsStmt, snapshot_report: &Option<TsStmt>) -> TsStmt {
     match snapshot_report {
         Some(decl) => {
-            // `if (process.env.BYNK_SNAPSHOT_REPORT === "1") { __bynkOut("\u0001bynk-snapshots " + globalThis.JSON.stringify(__snapshotFiles)); }`
+            // `if (process.env.BYNK_SNAPSHOT_REPORT === "1") { globalThis.console.log("\u0001bynk-snapshots " + globalThis.JSON.stringify(__snapshotFiles)); }`
             let marked = crate::ts_build::binary(
                 TsBinaryOp::Add,
                 crate::ts_build::raw_lit("\"\\u0001bynk-snapshots \""),
@@ -1136,7 +1116,7 @@ mod tests {
             printed.contains(r#"if (want("say \"hi\" \\ ok")) {"#),
             "{printed}"
         );
-        assert!(printed.contains(r#"const r = { name: "say \"hi\" \\ ok", ...(await test_a()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };"#), "{printed}");
+        assert!(printed.contains(r#"const r = { name: "say \"hi\" \\ ok", ...(await test_a()), durationMs: __bynkCaseSince(started) };"#), "{printed}");
     }
 
     /// #2267 stage 2: each case is timed, handed to `onCase` as it finishes and
@@ -1232,10 +1212,6 @@ mod tests {
              expected/tests/main.ts"
         )
         .replace(
-            "<<bynk-shared: testing/case_logs>>\n",
-            include_str!("../../../bynk-tests/tests/fixtures/shared/testing/case_logs.ts"),
-        )
-        .replace(
             "<<bynk-shared: testing/test_filter>>\n",
             include_str!("../../../bynk-tests/tests/fixtures/shared/testing/test_filter.ts"),
         )
@@ -1284,7 +1260,7 @@ mod tests {
         let printed = bynk_ts::print_stmt(&human, 0);
         assert!(
             printed.contains(
-                "if (process.env.BYNK_SNAPSHOT_REPORT === \"1\") { __bynkOut(\"\\u0001bynk-snapshots \" + globalThis.JSON.stringify(__snapshotFiles)); }"
+                "if (process.env.BYNK_SNAPSHOT_REPORT === \"1\") { globalThis.console.log(\"\\u0001bynk-snapshots \" + globalThis.JSON.stringify(__snapshotFiles)); }"
             ),
             "{printed}"
         );

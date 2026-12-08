@@ -62,8 +62,6 @@ async function test_a_where_pattern_matches_a_real_date() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an inline field is checked on decode", "is narrows to a real date", "a where pattern matches a real date"];
@@ -72,23 +70,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an inline field is checked on decode")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an inline field is checked on decode", ...(await test_an_inline_field_is_checked_on_decode()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an inline field is checked on decode", ...(await test_an_inline_field_is_checked_on_decode()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("is narrows to a real date")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "is narrows to a real date", ...(await test_is_narrows_to_a_real_date()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "is narrows to a real date", ...(await test_is_narrows_to_a_real_date()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a where pattern matches a real date")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a where pattern matches a real date", ...(await test_a_where_pattern_matches_a_real_date()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a where pattern matches a real date", ...(await test_a_where_pattern_matches_a_real_date()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

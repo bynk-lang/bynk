@@ -84,8 +84,6 @@ async function __prop_test_suite_B_s_property_sees_its_own_kit() {
   return await __bynkRunProperty({ seed: __bynkMix(__bynkSeed, 1), cases: 100, gens: __gens, where: __where, body: __body, name: "suite B's property sees its own kit", location: "tests/demo/desk_b.bynk", file: "tests/demo/desk_b.bynk" });
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["suite A sees kit_a's names", "suite B sees kit_b's names", "suite A's property sees its own kit", "suite B's property sees its own kit"];
@@ -94,30 +92,26 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("suite A sees kit_a's names")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "suite A sees kit_a's names", ...(await test_suite_A_sees_kit_a_s_names()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "suite A sees kit_a's names", ...(await test_suite_A_sees_kit_a_s_names()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("suite B sees kit_b's names")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "suite B sees kit_b's names", ...(await test_suite_B_sees_kit_b_s_names()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "suite B sees kit_b's names", ...(await test_suite_B_sees_kit_b_s_names()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("suite A's property sees its own kit")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "suite A's property sees its own kit", ...(await __prop_test_suite_A_s_property_sees_its_own_kit()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "suite A's property sees its own kit", ...(await __prop_test_suite_A_s_property_sees_its_own_kit()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("suite B's property sees its own kit")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "suite B's property sees its own kit", ...(await __prop_test_suite_B_s_property_sees_its_own_kit()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "suite B's property sees its own kit", ...(await __prop_test_suite_B_s_property_sees_its_own_kit()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

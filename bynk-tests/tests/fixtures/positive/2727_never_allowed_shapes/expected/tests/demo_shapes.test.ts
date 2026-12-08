@@ -26,8 +26,6 @@ async function test_the_allowed_shapes_run_when_the_fault_is_not_reached() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the allowed shapes run when the fault is not reached"];
@@ -36,9 +34,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the allowed shapes run when the fault is not reached")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the allowed shapes run when the fault is not reached", ...(await test_the_allowed_shapes_run_when_the_fault_is_not_reached()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the allowed shapes run when the fault is not reached", ...(await test_the_allowed_shapes_run_when_the_fault_is_not_reached()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

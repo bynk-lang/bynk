@@ -82,8 +82,6 @@ async function test_a_binding_fallback_behaves_the_same_flat() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the staircase and its flat form agree on every path", "the flat form yields the success value and each failure", "a binding fallback behaves the same flat"];
@@ -92,23 +90,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the staircase and its flat form agree on every path")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the staircase and its flat form agree on every path", ...(await test_the_staircase_and_its_flat_form_agree_on_every_path()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the staircase and its flat form agree on every path", ...(await test_the_staircase_and_its_flat_form_agree_on_every_path()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the flat form yields the success value and each failure")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the flat form yields the success value and each failure", ...(await test_the_flat_form_yields_the_success_value_and_each_failure()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the flat form yields the success value and each failure", ...(await test_the_flat_form_yields_the_success_value_and_each_failure()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a binding fallback behaves the same flat")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a binding fallback behaves the same flat", ...(await test_a_binding_fallback_behaves_the_same_flat()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a binding fallback behaves the same flat", ...(await test_a_binding_fallback_behaves_the_same_flat()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

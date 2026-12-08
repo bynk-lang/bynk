@@ -85,8 +85,6 @@ async function test_sort_and_max_use_the_imported_declaration_order() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a bounded generic from another unit orders an imported record", "rankOf counts the smaller elements", "sort and max use the imported declaration order"];
@@ -95,23 +93,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a bounded generic from another unit orders an imported record")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a bounded generic from another unit orders an imported record", ...(await test_a_bounded_generic_from_another_unit_orders_an_imported_record()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a bounded generic from another unit orders an imported record", ...(await test_a_bounded_generic_from_another_unit_orders_an_imported_record()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("rankOf counts the smaller elements")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "rankOf counts the smaller elements", ...(await test_rankOf_counts_the_smaller_elements()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "rankOf counts the smaller elements", ...(await test_rankOf_counts_the_smaller_elements()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("sort and max use the imported declaration order")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "sort and max use the imported declaration order", ...(await test_sort_and_max_use_the_imported_declaration_order()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "sort and max use the imported declaration order", ...(await test_sort_and_max_use_the_imported_declaration_order()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -98,8 +98,6 @@ async function test_the_target_s_own_same_named_type_is_its_own() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a borrowed record keeps its own context's field types", "a borrowed record crosses inside a list and an option", "the target's own same-named type is its own"];
@@ -108,23 +106,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a borrowed record keeps its own context's field types")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a borrowed record keeps its own context's field types", ...(await test_a_borrowed_record_keeps_its_own_context_s_field_types()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a borrowed record keeps its own context's field types", ...(await test_a_borrowed_record_keeps_its_own_context_s_field_types()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a borrowed record crosses inside a list and an option")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a borrowed record crosses inside a list and an option", ...(await test_a_borrowed_record_crosses_inside_a_list_and_an_option()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a borrowed record crosses inside a list and an option", ...(await test_a_borrowed_record_crosses_inside_a_list_and_an_option()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the target's own same-named type is its own")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the target's own same-named type is its own", ...(await test_the_target_s_own_same_named_type_is_its_own()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the target's own same-named type is its own", ...(await test_the_target_s_own_same_named_type_is_its_own()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

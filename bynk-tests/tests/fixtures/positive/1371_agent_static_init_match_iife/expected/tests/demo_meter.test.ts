@@ -47,8 +47,6 @@ async function test_a_fresh_Meter_key_reads_its_match_shaped_zero() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a fresh Meter key reads its match-shaped zero"];
@@ -57,9 +55,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a fresh Meter key reads its match-shaped zero")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a fresh Meter key reads its match-shaped zero", ...(await test_a_fresh_Meter_key_reads_its_match_shaped_zero()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a fresh Meter key reads its match-shaped zero", ...(await test_a_fresh_Meter_key_reads_its_match_shaped_zero()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

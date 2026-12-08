@@ -103,8 +103,6 @@ async function test_a_single_outcome_returns_each() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a direct fails clause", "returns each ending in fails", "a single-outcome returns each"];
@@ -113,23 +111,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a direct fails clause")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a direct fails clause", ...(await test_a_direct_fails_clause()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a direct fails clause", ...(await test_a_direct_fails_clause()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("returns each ending in fails")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "returns each ending in fails", ...(await test_returns_each_ending_in_fails()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "returns each ending in fails", ...(await test_returns_each_ending_in_fails()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a single-outcome returns each")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a single-outcome returns each", ...(await test_a_single_outcome_returns_each()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a single-outcome returns each", ...(await test_a_single_outcome_returns_each()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

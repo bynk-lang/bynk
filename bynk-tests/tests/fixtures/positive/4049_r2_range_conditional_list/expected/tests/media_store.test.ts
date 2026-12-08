@@ -1744,8 +1744,6 @@ async function test_EtagMatches_stays_R2Condition_s__bound_or_not__beside_the_re
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a byte range is read as a stream with the offset and length served", "a length past the end is clamped, and a start past the end faults", "a negative range faults, whatever the client sent", "a suffix is the last bytes, clamped to the object", "a range of a missing key is None", "a read that needs the etag to match reads, or answers not modified", "a read that needs the etag to differ reads, or answers not modified", "an unconditional read reads, and a missing key is Missing under any condition", "a delimited listing folds the keys under a path into its prefixes", "a listing with no delimiter has no prefixes", "EtagMatches stays R2Condition's, bound or not, beside the read-side conditions"];
@@ -1754,79 +1752,68 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a byte range is read as a stream with the offset and length served")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a byte range is read as a stream with the offset and length served", ...(await test_a_byte_range_is_read_as_a_stream_with_the_offset_and_length_served()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a byte range is read as a stream with the offset and length served", ...(await test_a_byte_range_is_read_as_a_stream_with_the_offset_and_length_served()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a length past the end is clamped, and a start past the end faults")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a length past the end is clamped, and a start past the end faults", ...(await test_a_length_past_the_end_is_clamped__and_a_start_past_the_end_faults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a length past the end is clamped, and a start past the end faults", ...(await test_a_length_past_the_end_is_clamped__and_a_start_past_the_end_faults()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a negative range faults, whatever the client sent")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a negative range faults, whatever the client sent", ...(await test_a_negative_range_faults__whatever_the_client_sent()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a negative range faults, whatever the client sent", ...(await test_a_negative_range_faults__whatever_the_client_sent()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a suffix is the last bytes, clamped to the object")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a suffix is the last bytes, clamped to the object", ...(await test_a_suffix_is_the_last_bytes__clamped_to_the_object()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a suffix is the last bytes, clamped to the object", ...(await test_a_suffix_is_the_last_bytes__clamped_to_the_object()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a range of a missing key is None")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a range of a missing key is None", ...(await test_a_range_of_a_missing_key_is_None()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a range of a missing key is None", ...(await test_a_range_of_a_missing_key_is_None()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a read that needs the etag to match reads, or answers not modified")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a read that needs the etag to match reads, or answers not modified", ...(await test_a_read_that_needs_the_etag_to_match_reads__or_answers_not_modified()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a read that needs the etag to match reads, or answers not modified", ...(await test_a_read_that_needs_the_etag_to_match_reads__or_answers_not_modified()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a read that needs the etag to differ reads, or answers not modified")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a read that needs the etag to differ reads, or answers not modified", ...(await test_a_read_that_needs_the_etag_to_differ_reads__or_answers_not_modified()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a read that needs the etag to differ reads, or answers not modified", ...(await test_a_read_that_needs_the_etag_to_differ_reads__or_answers_not_modified()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unconditional read reads, and a missing key is Missing under any condition")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unconditional read reads, and a missing key is Missing under any condition", ...(await test_an_unconditional_read_reads__and_a_missing_key_is_Missing_under_any_condition()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an unconditional read reads, and a missing key is Missing under any condition", ...(await test_an_unconditional_read_reads__and_a_missing_key_is_Missing_under_any_condition()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a delimited listing folds the keys under a path into its prefixes")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a delimited listing folds the keys under a path into its prefixes", ...(await test_a_delimited_listing_folds_the_keys_under_a_path_into_its_prefixes()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a delimited listing folds the keys under a path into its prefixes", ...(await test_a_delimited_listing_folds_the_keys_under_a_path_into_its_prefixes()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a listing with no delimiter has no prefixes")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a listing with no delimiter has no prefixes", ...(await test_a_listing_with_no_delimiter_has_no_prefixes()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a listing with no delimiter has no prefixes", ...(await test_a_listing_with_no_delimiter_has_no_prefixes()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("EtagMatches stays R2Condition's, bound or not, beside the read-side conditions")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "EtagMatches stays R2Condition's, bound or not, beside the read-side conditions", ...(await test_EtagMatches_stays_R2Condition_s__bound_or_not__beside_the_read_side_conditions()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "EtagMatches stays R2Condition's, bound or not, beside the read-side conditions", ...(await test_EtagMatches_stays_R2Condition_s__bound_or_not__beside_the_read_side_conditions()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

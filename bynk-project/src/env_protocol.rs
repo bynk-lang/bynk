@@ -258,7 +258,7 @@ pub const PROTOCOL: &[Entry] = &[
     process(
         TEST_LOGS,
         "bynk-driver::test_runner",
-        &[runtime("testing/case_logs.ts")],
+        &[runtime("testing/test_filter.ts")],
         None,
     ),
     process(

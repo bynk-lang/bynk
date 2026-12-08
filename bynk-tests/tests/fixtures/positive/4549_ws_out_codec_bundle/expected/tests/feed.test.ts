@@ -33,8 +33,6 @@ async function test_a_sum_frame_with_a_Decimal_and_a_list_of_options_is_sent() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a sum frame with a Decimal and a list of options is sent"];
@@ -43,9 +41,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a sum frame with a Decimal and a list of options is sent")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a sum frame with a Decimal and a list of options is sent", ...(await test_a_sum_frame_with_a_Decimal_and_a_list_of_options_is_sent()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a sum frame with a Decimal and a list of options is sent", ...(await test_a_sum_frame_with_a_Decimal_and_a_list_of_options_is_sent()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

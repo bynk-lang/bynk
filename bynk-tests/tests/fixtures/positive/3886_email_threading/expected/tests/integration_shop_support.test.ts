@@ -83,8 +83,6 @@ async function test_a_message_with_none_of_them_has_the_defaults() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the verdict is read from headerList too, as the Worker reads it", "threading, recipients, date and repeated headers reach the handler", "a message with none of them has the defaults"];
@@ -93,23 +91,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the verdict is read from headerList too, as the Worker reads it")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the verdict is read from headerList too, as the Worker reads it", ...(await test_the_verdict_is_read_from_headerList_too__as_the_Worker_reads_it()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the verdict is read from headerList too, as the Worker reads it", ...(await test_the_verdict_is_read_from_headerList_too__as_the_Worker_reads_it()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("threading, recipients, date and repeated headers reach the handler")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "threading, recipients, date and repeated headers reach the handler", ...(await test_threading__recipients__date_and_repeated_headers_reach_the_handler()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "threading, recipients, date and repeated headers reach the handler", ...(await test_threading__recipients__date_and_repeated_headers_reach_the_handler()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a message with none of them has the defaults")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a message with none of them has the defaults", ...(await test_a_message_with_none_of_them_has_the_defaults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a message with none of them has the defaults", ...(await test_a_message_with_none_of_them_has_the_defaults()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

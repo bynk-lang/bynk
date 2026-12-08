@@ -276,8 +276,6 @@ async function test_an__indexed_field_of_record_type_routes_an_equality_filter()
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a record key round-trips and is found by an equal key", "putting an equal record key replaces the entry", "upsert, contains and remove address the entry by value", "the stored values are still queryable", "sum keys with one payload and two variants are two entries", "a Set of records and a Set of Options", "a Decimal key is its value: 1.20 and 1.2 are one entry", "a Bytes key is found by equal bytes", "a Cache keyed by a record", "an @indexed field of record type routes an equality filter"];
@@ -286,72 +284,62 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a record key round-trips and is found by an equal key")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record key round-trips and is found by an equal key", ...(await test_a_record_key_round_trips_and_is_found_by_an_equal_key()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a record key round-trips and is found by an equal key", ...(await test_a_record_key_round_trips_and_is_found_by_an_equal_key()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("putting an equal record key replaces the entry")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "putting an equal record key replaces the entry", ...(await test_putting_an_equal_record_key_replaces_the_entry()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "putting an equal record key replaces the entry", ...(await test_putting_an_equal_record_key_replaces_the_entry()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("upsert, contains and remove address the entry by value")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "upsert, contains and remove address the entry by value", ...(await test_upsert__contains_and_remove_address_the_entry_by_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "upsert, contains and remove address the entry by value", ...(await test_upsert__contains_and_remove_address_the_entry_by_value()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the stored values are still queryable")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the stored values are still queryable", ...(await test_the_stored_values_are_still_queryable()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the stored values are still queryable", ...(await test_the_stored_values_are_still_queryable()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("sum keys with one payload and two variants are two entries")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "sum keys with one payload and two variants are two entries", ...(await test_sum_keys_with_one_payload_and_two_variants_are_two_entries()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "sum keys with one payload and two variants are two entries", ...(await test_sum_keys_with_one_payload_and_two_variants_are_two_entries()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Set of records and a Set of Options")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Set of records and a Set of Options", ...(await test_a_Set_of_records_and_a_Set_of_Options()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Set of records and a Set of Options", ...(await test_a_Set_of_records_and_a_Set_of_Options()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Decimal key is its value: 1.20 and 1.2 are one entry")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Decimal key is its value: 1.20 and 1.2 are one entry", ...(await test_a_Decimal_key_is_its_value__1_20_and_1_2_are_one_entry()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Decimal key is its value: 1.20 and 1.2 are one entry", ...(await test_a_Decimal_key_is_its_value__1_20_and_1_2_are_one_entry()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Bytes key is found by equal bytes")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Bytes key is found by equal bytes", ...(await test_a_Bytes_key_is_found_by_equal_bytes()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Bytes key is found by equal bytes", ...(await test_a_Bytes_key_is_found_by_equal_bytes()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Cache keyed by a record")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Cache keyed by a record", ...(await test_a_Cache_keyed_by_a_record()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Cache keyed by a record", ...(await test_a_Cache_keyed_by_a_record()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an @indexed field of record type routes an equality filter")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an @indexed field of record type routes an equality filter", ...(await test_an__indexed_field_of_record_type_routes_an_equality_filter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an @indexed field of record type routes an equality filter", ...(await test_an__indexed_field_of_record_type_routes_an_equality_filter()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

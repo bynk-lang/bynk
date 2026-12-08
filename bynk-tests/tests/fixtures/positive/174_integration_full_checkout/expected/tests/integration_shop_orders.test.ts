@@ -83,8 +83,6 @@ async function test_a_declined_payment_is_rejected_and_does_not_record() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["successful orders accumulate in the ledger", "a declined payment is rejected and does not record"];
@@ -93,16 +91,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("successful orders accumulate in the ledger")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "successful orders accumulate in the ledger", ...(await test_successful_orders_accumulate_in_the_ledger()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "successful orders accumulate in the ledger", ...(await test_successful_orders_accumulate_in_the_ledger()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a declined payment is rejected and does not record")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a declined payment is rejected and does not record", ...(await test_a_declined_payment_is_rejected_and_does_not_record()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a declined payment is rejected and does not record", ...(await test_a_declined_payment_is_rejected_and_does_not_record()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

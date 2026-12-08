@@ -58,8 +58,6 @@ async function test_a_value_inside_the_bound_is_built() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a value outside a field's bound faults the construction", "a value inside the bound is built"];
@@ -68,16 +66,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a value outside a field's bound faults the construction")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a value outside a field's bound faults the construction", ...(await test_a_value_outside_a_field_s_bound_faults_the_construction()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a value outside a field's bound faults the construction", ...(await test_a_value_outside_a_field_s_bound_faults_the_construction()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a value inside the bound is built")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a value inside the bound is built", ...(await test_a_value_inside_the_bound_is_built()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a value inside the bound is built", ...(await test_a_value_inside_the_bound_is_built()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

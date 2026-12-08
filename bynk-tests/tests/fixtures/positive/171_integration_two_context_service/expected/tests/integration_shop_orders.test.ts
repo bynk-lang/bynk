@@ -64,8 +64,6 @@ async function test_large_order_is_rejected_end_to_end() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["small order authorises across the wire", "large order is rejected end to end"];
@@ -74,16 +72,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("small order authorises across the wire")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "small order authorises across the wire", ...(await test_small_order_authorises_across_the_wire()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "small order authorises across the wire", ...(await test_small_order_authorises_across_the_wire()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("large order is rejected end to end")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "large order is rejected end to end", ...(await test_large_order_is_rejected_end_to_end()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "large order is rejected end to end", ...(await test_large_order_is_rejected_end_to_end()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -258,8 +258,6 @@ async function test_more_parts_than_maxParts_is_a_413() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a typed multipart body round-trips through the router", "text and file parts in the wire form", "an unchosen optional file input is None", "a missing required file is refused before the handler", "a refinement on a text part is checked", "a text part for a file field is a structural mismatch", "a body that is not multipart is a MalformedForm", "a file over maxFile is a 413", "a route's own @limit tightens the file cap", "more parts than maxParts is a 413"];
@@ -268,72 +266,62 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a typed multipart body round-trips through the router")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a typed multipart body round-trips through the router", ...(await test_a_typed_multipart_body_round_trips_through_the_router()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a typed multipart body round-trips through the router", ...(await test_a_typed_multipart_body_round_trips_through_the_router()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("text and file parts in the wire form")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "text and file parts in the wire form", ...(await test_text_and_file_parts_in_the_wire_form()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "text and file parts in the wire form", ...(await test_text_and_file_parts_in_the_wire_form()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unchosen optional file input is None")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unchosen optional file input is None", ...(await test_an_unchosen_optional_file_input_is_None()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an unchosen optional file input is None", ...(await test_an_unchosen_optional_file_input_is_None()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a missing required file is refused before the handler")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a missing required file is refused before the handler", ...(await test_a_missing_required_file_is_refused_before_the_handler()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a missing required file is refused before the handler", ...(await test_a_missing_required_file_is_refused_before_the_handler()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refinement on a text part is checked")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refinement on a text part is checked", ...(await test_a_refinement_on_a_text_part_is_checked()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a refinement on a text part is checked", ...(await test_a_refinement_on_a_text_part_is_checked()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a text part for a file field is a structural mismatch")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a text part for a file field is a structural mismatch", ...(await test_a_text_part_for_a_file_field_is_a_structural_mismatch()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a text part for a file field is a structural mismatch", ...(await test_a_text_part_for_a_file_field_is_a_structural_mismatch()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a body that is not multipart is a MalformedForm")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a body that is not multipart is a MalformedForm", ...(await test_a_body_that_is_not_multipart_is_a_MalformedForm()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a body that is not multipart is a MalformedForm", ...(await test_a_body_that_is_not_multipart_is_a_MalformedForm()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a file over maxFile is a 413")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a file over maxFile is a 413", ...(await test_a_file_over_maxFile_is_a_413()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a file over maxFile is a 413", ...(await test_a_file_over_maxFile_is_a_413()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a route's own @limit tightens the file cap")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a route's own @limit tightens the file cap", ...(await test_a_route_s_own__limit_tightens_the_file_cap()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a route's own @limit tightens the file cap", ...(await test_a_route_s_own__limit_tightens_the_file_cap()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("more parts than maxParts is a 413")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "more parts than maxParts is a 413", ...(await test_more_parts_than_maxParts_is_a_413()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "more parts than maxParts is a 413", ...(await test_more_parts_than_maxParts_is_a_413()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

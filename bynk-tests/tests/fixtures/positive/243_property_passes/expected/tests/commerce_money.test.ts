@@ -31,8 +31,6 @@ async function __prop_test_a_sorted_pair_stays_sorted() {
   return await __bynkRunProperty({ seed: __bynkMix(__bynkSeed, 0), cases: 100, gens: __gens, where: __where, body: __body, name: "a sorted pair stays sorted", location: "tests/money.test.bynk", file: "tests/money.test.bynk" });
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a sorted pair stays sorted"];
@@ -41,9 +39,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a sorted pair stays sorted")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a sorted pair stays sorted", ...(await __prop_test_a_sorted_pair_stays_sorted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a sorted pair stays sorted", ...(await __prop_test_a_sorted_pair_stays_sorted()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -40,8 +40,6 @@ async function test_message_and_close_recover_the_right_route_values() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["message and close recover the right route values"];
@@ -50,9 +48,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("message and close recover the right route values")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "message and close recover the right route values", ...(await test_message_and_close_recover_the_right_route_values()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "message and close recover the right route values", ...(await test_message_and_close_recover_the_right_route_values()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

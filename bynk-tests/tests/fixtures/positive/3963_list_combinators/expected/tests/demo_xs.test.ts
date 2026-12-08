@@ -130,8 +130,6 @@ async function test_filterMap_with_an_inline_lambda_that_changes_the_element_typ
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["filterMap keeps the Some results, in order", "filterMap on an empty list, and when every result is None", "zipWith pairs elements and stops at the shorter list", "takeWhile and skipWhile split at the first failing element", "takeWhile and skipWhile on empty, all-true and all-false", "count with a predicate, and count without", "filterMap with an inline lambda that changes the element type"];
@@ -140,51 +138,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("filterMap keeps the Some results, in order")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "filterMap keeps the Some results, in order", ...(await test_filterMap_keeps_the_Some_results__in_order()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "filterMap keeps the Some results, in order", ...(await test_filterMap_keeps_the_Some_results__in_order()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("filterMap on an empty list, and when every result is None")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "filterMap on an empty list, and when every result is None", ...(await test_filterMap_on_an_empty_list__and_when_every_result_is_None()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "filterMap on an empty list, and when every result is None", ...(await test_filterMap_on_an_empty_list__and_when_every_result_is_None()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("zipWith pairs elements and stops at the shorter list")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "zipWith pairs elements and stops at the shorter list", ...(await test_zipWith_pairs_elements_and_stops_at_the_shorter_list()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "zipWith pairs elements and stops at the shorter list", ...(await test_zipWith_pairs_elements_and_stops_at_the_shorter_list()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("takeWhile and skipWhile split at the first failing element")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "takeWhile and skipWhile split at the first failing element", ...(await test_takeWhile_and_skipWhile_split_at_the_first_failing_element()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "takeWhile and skipWhile split at the first failing element", ...(await test_takeWhile_and_skipWhile_split_at_the_first_failing_element()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("takeWhile and skipWhile on empty, all-true and all-false")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "takeWhile and skipWhile on empty, all-true and all-false", ...(await test_takeWhile_and_skipWhile_on_empty__all_true_and_all_false()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "takeWhile and skipWhile on empty, all-true and all-false", ...(await test_takeWhile_and_skipWhile_on_empty__all_true_and_all_false()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("count with a predicate, and count without")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "count with a predicate, and count without", ...(await test_count_with_a_predicate__and_count_without()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "count with a predicate, and count without", ...(await test_count_with_a_predicate__and_count_without()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("filterMap with an inline lambda that changes the element type")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "filterMap with an inline lambda that changes the element type", ...(await test_filterMap_with_an_inline_lambda_that_changes_the_element_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "filterMap with an inline lambda that changes the element type", ...(await test_filterMap_with_an_inline_lambda_that_changes_the_element_type()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

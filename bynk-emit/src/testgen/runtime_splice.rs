@@ -32,11 +32,6 @@ pub(super) enum TestRuntimeModule {
     AgentSeed,
     /// #1883: `__bynkAssetGet`, which answers a case's asset fetch from the embedded files.
     AssetGet,
-    /// #5219: what a generated module calls around each case (`__bynkCaseLogsBegin`) and to write a line
-    /// of its own (`__bynkOut`), over the sink `case_logs` puts on `globalThis`.
-    CaseLogHooks,
-    /// #5219: the console sink that keeps a case's logs with the case (`__bynkLogsBegin`, `__bynkOut`).
-    CaseLogs,
     /// #2267: the per-case timer (`CaseResult`, `__bynkCaseSince`).
     CaseTiming,
     /// #2137: the harness clock (`__bynkClockNow`, `__bynkAdvanceClock`) and the `Clock` that reads it.
@@ -87,11 +82,9 @@ pub(super) enum TestRuntimeModule {
 
 impl TestRuntimeModule {
     /// Every module, in the table's order.
-    pub(super) const ALL: [TestRuntimeModule; 27] = [
+    pub(super) const ALL: [TestRuntimeModule; 25] = [
         TestRuntimeModule::AgentSeed,
         TestRuntimeModule::AssetGet,
-        TestRuntimeModule::CaseLogHooks,
-        TestRuntimeModule::CaseLogs,
         TestRuntimeModule::CaseTiming,
         TestRuntimeModule::Clock,
         TestRuntimeModule::EvalValue,
@@ -122,8 +115,6 @@ impl TestRuntimeModule {
         match self {
             TestRuntimeModule::AgentSeed => "agent_seed",
             TestRuntimeModule::AssetGet => "asset_get",
-            TestRuntimeModule::CaseLogHooks => "case_log_hooks",
-            TestRuntimeModule::CaseLogs => "case_logs",
             TestRuntimeModule::CaseTiming => "case_timing",
             TestRuntimeModule::Clock => "clock",
             TestRuntimeModule::EvalValue => "eval_value",

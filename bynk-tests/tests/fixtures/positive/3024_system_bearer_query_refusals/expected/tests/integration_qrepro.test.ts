@@ -158,8 +158,6 @@ async function test_an_expired_token_is_refused() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a reader gets the report through the seam", "no credential is refused at the seam", "a forged token is refused", "an expired token is refused"];
@@ -168,30 +166,26 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a reader gets the report through the seam")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a reader gets the report through the seam", ...(await test_a_reader_gets_the_report_through_the_seam()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a reader gets the report through the seam", ...(await test_a_reader_gets_the_report_through_the_seam()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("no credential is refused at the seam")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "no credential is refused at the seam", ...(await test_no_credential_is_refused_at_the_seam()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "no credential is refused at the seam", ...(await test_no_credential_is_refused_at_the_seam()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a forged token is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a forged token is refused", ...(await test_a_forged_token_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a forged token is refused", ...(await test_a_forged_token_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an expired token is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an expired token is refused", ...(await test_an_expired_token_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an expired token is refused", ...(await test_an_expired_token_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

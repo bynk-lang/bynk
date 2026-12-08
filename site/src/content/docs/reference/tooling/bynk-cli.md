@@ -1728,6 +1728,8 @@ and the right choice for CI that wants one result.
 | `suite-begin` | `type`, `name`, `kind`, `tests` |
 | `case` | `type`, `suite`, then the document's case object: `name`, `outcome`, `message`, `location`, `retries`, `tier`, `kind`, `seed`, `counterexample`, `violation`, `refusals`, `origin`, `warnings`, `actual`, `logs`, each omitted when absent, then `durationMs` (omitted for a skipped case) |
 | `suite-end` | `type`, `name`, then `unattributed_logs` (omitted when empty; see [Logs](/reference/testing/#case-logs)) |
+
+A case's `logs` and a suite's `unattributed_logs` reach the stream first as runner events (`logs`, ahead of the case's own event; `suite-logs`, ahead of `suite-end`) that the driver folds into the events above; a consumer of the stream never sees them.
 | `run-end` | `type`, `passed`, `failed`, `skipped` and `transport` (a remote run only), then `snapshots` (`{ written, updated, obsolete }`, for a project that takes [snapshots](/reference/testing/#snapshots)) |
 | `error` | `type`, then the document's `error` object: `kind` (`compile` or `runtime`), `message`, `diagnostics`, `stderr` |
 

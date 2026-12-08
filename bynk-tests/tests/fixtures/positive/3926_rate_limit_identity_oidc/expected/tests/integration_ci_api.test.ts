@@ -302,8 +302,6 @@ async function test_an_expired_token_is_refused_and_never_consumes_the_limiter()
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a verified workload over the limit is refused with 429", "two workloads count separately", "a forged token is refused and never consumes the limiter", "a token for another issuer is refused and never consumes the limiter", "an expired token is refused and never consumes the limiter"];
@@ -312,37 +310,32 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a verified workload over the limit is refused with 429")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a verified workload over the limit is refused with 429", ...(await test_a_verified_workload_over_the_limit_is_refused_with_429()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a verified workload over the limit is refused with 429", ...(await test_a_verified_workload_over_the_limit_is_refused_with_429()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("two workloads count separately")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "two workloads count separately", ...(await test_two_workloads_count_separately()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "two workloads count separately", ...(await test_two_workloads_count_separately()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a forged token is refused and never consumes the limiter")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a forged token is refused and never consumes the limiter", ...(await test_a_forged_token_is_refused_and_never_consumes_the_limiter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a forged token is refused and never consumes the limiter", ...(await test_a_forged_token_is_refused_and_never_consumes_the_limiter()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a token for another issuer is refused and never consumes the limiter")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a token for another issuer is refused and never consumes the limiter", ...(await test_a_token_for_another_issuer_is_refused_and_never_consumes_the_limiter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a token for another issuer is refused and never consumes the limiter", ...(await test_a_token_for_another_issuer_is_refused_and_never_consumes_the_limiter()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an expired token is refused and never consumes the limiter")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an expired token is refused and never consumes the limiter", ...(await test_an_expired_token_is_refused_and_never_consumes_the_limiter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an expired token is refused and never consumes the limiter", ...(await test_an_expired_token_is_refused_and_never_consumes_the_limiter()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

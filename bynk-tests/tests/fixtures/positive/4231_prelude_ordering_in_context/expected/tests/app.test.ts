@@ -31,8 +31,6 @@ async function test_Ordering_needs_no_import_in_a_context() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["Ordering needs no import in a context"];
@@ -41,9 +39,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("Ordering needs no import in a context")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Ordering needs no import in a context", ...(await test_Ordering_needs_no_import_in_a_context()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "Ordering needs no import in a context", ...(await test_Ordering_needs_no_import_in_a_context()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

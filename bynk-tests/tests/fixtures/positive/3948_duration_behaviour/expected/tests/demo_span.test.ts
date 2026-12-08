@@ -164,8 +164,6 @@ async function test_AtLeast_and_AtMost_over_Int__Float_and_Decimal() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["conversions truncate a part unit", "conversions round a negative span towards zero", "a constant is admitted and converts", "Ttl.of refuses a span under a minute and admits a minute", "InRange over Duration bounds both ends", "AtLeast and AtMost over Int, Float and Decimal"];
@@ -174,44 +172,38 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("conversions truncate a part unit")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "conversions truncate a part unit", ...(await test_conversions_truncate_a_part_unit()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "conversions truncate a part unit", ...(await test_conversions_truncate_a_part_unit()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("conversions round a negative span towards zero")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "conversions round a negative span towards zero", ...(await test_conversions_round_a_negative_span_towards_zero()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "conversions round a negative span towards zero", ...(await test_conversions_round_a_negative_span_towards_zero()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a constant is admitted and converts")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a constant is admitted and converts", ...(await test_a_constant_is_admitted_and_converts()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a constant is admitted and converts", ...(await test_a_constant_is_admitted_and_converts()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Ttl.of refuses a span under a minute and admits a minute")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Ttl.of refuses a span under a minute and admits a minute", ...(await test_Ttl_of_refuses_a_span_under_a_minute_and_admits_a_minute()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "Ttl.of refuses a span under a minute and admits a minute", ...(await test_Ttl_of_refuses_a_span_under_a_minute_and_admits_a_minute()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("InRange over Duration bounds both ends")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "InRange over Duration bounds both ends", ...(await test_InRange_over_Duration_bounds_both_ends()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "InRange over Duration bounds both ends", ...(await test_InRange_over_Duration_bounds_both_ends()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("AtLeast and AtMost over Int, Float and Decimal")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "AtLeast and AtMost over Int, Float and Decimal", ...(await test_AtLeast_and_AtMost_over_Int__Float_and_Decimal()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "AtLeast and AtMost over Int, Float and Decimal", ...(await test_AtLeast_and_AtMost_over_Int__Float_and_Decimal()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

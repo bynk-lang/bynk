@@ -655,8 +655,6 @@ export function __deserialise_Price(json: __JsonValue, path: string = "$"): Resu
 }
 
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["sums are exact", "equality and order are by value; the scale is kept", "money in a refined type", "div states a scale and a mode", "round honours each mode", "conversions", "lists, keys and text", "a sum payload of a refined decimal round-trips", "a mocked value holds a decimal", "a mocked refined decimal lands inside a negative range", "rounding to the largest scale works", "a leading zero is refused on the wire but not by parse", "constants and field defaults", "a decimal field round-trips as a JSON string", "a malformed decimal on the wire is rejected at the field path", "addition is exact and commutative", "a positive price survives the wire"];
@@ -665,121 +663,104 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("sums are exact")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "sums are exact", ...(await test_sums_are_exact()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "sums are exact", ...(await test_sums_are_exact()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("equality and order are by value; the scale is kept")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "equality and order are by value; the scale is kept", ...(await test_equality_and_order_are_by_value__the_scale_is_kept()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "equality and order are by value; the scale is kept", ...(await test_equality_and_order_are_by_value__the_scale_is_kept()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("money in a refined type")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "money in a refined type", ...(await test_money_in_a_refined_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "money in a refined type", ...(await test_money_in_a_refined_type()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("div states a scale and a mode")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "div states a scale and a mode", ...(await test_div_states_a_scale_and_a_mode()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "div states a scale and a mode", ...(await test_div_states_a_scale_and_a_mode()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("round honours each mode")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "round honours each mode", ...(await test_round_honours_each_mode()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "round honours each mode", ...(await test_round_honours_each_mode()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("conversions")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "conversions", ...(await test_conversions()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "conversions", ...(await test_conversions()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("lists, keys and text")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "lists, keys and text", ...(await test_lists__keys_and_text()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "lists, keys and text", ...(await test_lists__keys_and_text()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a sum payload of a refined decimal round-trips")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a sum payload of a refined decimal round-trips", ...(await test_a_sum_payload_of_a_refined_decimal_round_trips()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a sum payload of a refined decimal round-trips", ...(await test_a_sum_payload_of_a_refined_decimal_round_trips()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a mocked value holds a decimal")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a mocked value holds a decimal", ...(await test_a_mocked_value_holds_a_decimal()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a mocked value holds a decimal", ...(await test_a_mocked_value_holds_a_decimal()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a mocked refined decimal lands inside a negative range")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a mocked refined decimal lands inside a negative range", ...(await test_a_mocked_refined_decimal_lands_inside_a_negative_range()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a mocked refined decimal lands inside a negative range", ...(await test_a_mocked_refined_decimal_lands_inside_a_negative_range()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("rounding to the largest scale works")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "rounding to the largest scale works", ...(await test_rounding_to_the_largest_scale_works()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "rounding to the largest scale works", ...(await test_rounding_to_the_largest_scale_works()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a leading zero is refused on the wire but not by parse")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a leading zero is refused on the wire but not by parse", ...(await test_a_leading_zero_is_refused_on_the_wire_but_not_by_parse()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a leading zero is refused on the wire but not by parse", ...(await test_a_leading_zero_is_refused_on_the_wire_but_not_by_parse()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("constants and field defaults")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "constants and field defaults", ...(await test_constants_and_field_defaults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "constants and field defaults", ...(await test_constants_and_field_defaults()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a decimal field round-trips as a JSON string")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a decimal field round-trips as a JSON string", ...(await test_a_decimal_field_round_trips_as_a_JSON_string()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a decimal field round-trips as a JSON string", ...(await test_a_decimal_field_round_trips_as_a_JSON_string()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a malformed decimal on the wire is rejected at the field path")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a malformed decimal on the wire is rejected at the field path", ...(await test_a_malformed_decimal_on_the_wire_is_rejected_at_the_field_path()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a malformed decimal on the wire is rejected at the field path", ...(await test_a_malformed_decimal_on_the_wire_is_rejected_at_the_field_path()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("addition is exact and commutative")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "addition is exact and commutative", ...(await __prop_test_addition_is_exact_and_commutative()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "addition is exact and commutative", ...(await __prop_test_addition_is_exact_and_commutative()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a positive price survives the wire")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a positive price survives the wire", ...(await __prop_test_a_positive_price_survives_the_wire()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a positive price survives the wire", ...(await __prop_test_a_positive_price_survives_the_wire()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

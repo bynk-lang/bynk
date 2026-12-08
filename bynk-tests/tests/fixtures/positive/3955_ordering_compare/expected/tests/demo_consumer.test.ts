@@ -31,8 +31,6 @@ async function test_a_unit_that_only_receives_an_Ordering_still_has_its_methods(
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a unit that only receives an Ordering still has its methods"];
@@ -41,9 +39,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a unit that only receives an Ordering still has its methods")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a unit that only receives an Ordering still has its methods", ...(await test_a_unit_that_only_receives_an_Ordering_still_has_its_methods()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a unit that only receives an Ordering still has its methods", ...(await test_a_unit_that_only_receives_an_Ordering_still_has_its_methods()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -1042,8 +1042,6 @@ async function test_a_latency_stub_that_wins_at_integration_is_Ok() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a stub slower than the deadline times out", "a stub faster than the deadline is Ok", "a tie goes to the effect", "a stub that never finishes times out", "a stub with no latency resolves at once", "the abandoned call is observed once the case settles", "the abandoned effect still ran: the clock reached its completion", "a fast effect still gives the Ok branch", "a lambda in the handler bounds each call alone", "advance Clock fires nothing when no timer is due", "in a par block each within bounds its own effect", "a real provider call under within is not timed out", "a latency stub drives the same timeout at integration", "a latency stub that wins at integration is Ok"];
@@ -1052,100 +1050,86 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a stub slower than the deadline times out")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stub slower than the deadline times out", ...(await test_a_stub_slower_than_the_deadline_times_out()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a stub slower than the deadline times out", ...(await test_a_stub_slower_than_the_deadline_times_out()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stub faster than the deadline is Ok")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stub faster than the deadline is Ok", ...(await test_a_stub_faster_than_the_deadline_is_Ok()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a stub faster than the deadline is Ok", ...(await test_a_stub_faster_than_the_deadline_is_Ok()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a tie goes to the effect")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a tie goes to the effect", ...(await test_a_tie_goes_to_the_effect()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a tie goes to the effect", ...(await test_a_tie_goes_to_the_effect()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stub that never finishes times out")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stub that never finishes times out", ...(await test_a_stub_that_never_finishes_times_out()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a stub that never finishes times out", ...(await test_a_stub_that_never_finishes_times_out()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stub with no latency resolves at once")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stub with no latency resolves at once", ...(await test_a_stub_with_no_latency_resolves_at_once()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a stub with no latency resolves at once", ...(await test_a_stub_with_no_latency_resolves_at_once()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the abandoned call is observed once the case settles")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the abandoned call is observed once the case settles", ...(await test_the_abandoned_call_is_observed_once_the_case_settles()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the abandoned call is observed once the case settles", ...(await test_the_abandoned_call_is_observed_once_the_case_settles()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the abandoned effect still ran: the clock reached its completion")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the abandoned effect still ran: the clock reached its completion", ...(await test_the_abandoned_effect_still_ran__the_clock_reached_its_completion()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the abandoned effect still ran: the clock reached its completion", ...(await test_the_abandoned_effect_still_ran__the_clock_reached_its_completion()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a fast effect still gives the Ok branch")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a fast effect still gives the Ok branch", ...(await test_a_fast_effect_still_gives_the_Ok_branch()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a fast effect still gives the Ok branch", ...(await test_a_fast_effect_still_gives_the_Ok_branch()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a lambda in the handler bounds each call alone")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a lambda in the handler bounds each call alone", ...(await test_a_lambda_in_the_handler_bounds_each_call_alone()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a lambda in the handler bounds each call alone", ...(await test_a_lambda_in_the_handler_bounds_each_call_alone()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("advance Clock fires nothing when no timer is due")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "advance Clock fires nothing when no timer is due", ...(await test_advance_Clock_fires_nothing_when_no_timer_is_due()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "advance Clock fires nothing when no timer is due", ...(await test_advance_Clock_fires_nothing_when_no_timer_is_due()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("in a par block each within bounds its own effect")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "in a par block each within bounds its own effect", ...(await test_in_a_par_block_each_within_bounds_its_own_effect()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "in a par block each within bounds its own effect", ...(await test_in_a_par_block_each_within_bounds_its_own_effect()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a real provider call under within is not timed out")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a real provider call under within is not timed out", ...(await test_a_real_provider_call_under_within_is_not_timed_out()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a real provider call under within is not timed out", ...(await test_a_real_provider_call_under_within_is_not_timed_out()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a latency stub drives the same timeout at integration")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a latency stub drives the same timeout at integration", ...(await test_a_latency_stub_drives_the_same_timeout_at_integration()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a latency stub drives the same timeout at integration", ...(await test_a_latency_stub_drives_the_same_timeout_at_integration()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a latency stub that wins at integration is Ok")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a latency stub that wins at integration is Ok", ...(await test_a_latency_stub_that_wins_at_integration_is_Ok()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a latency stub that wins at integration is Ok", ...(await test_a_latency_stub_that_wins_at_integration_is_Ok()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

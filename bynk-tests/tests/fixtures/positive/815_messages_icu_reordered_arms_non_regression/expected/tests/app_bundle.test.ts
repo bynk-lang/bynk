@@ -52,8 +52,6 @@ async function test_reordered_and_extra_arm_locale_still_renders_correctly() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["reference locale renders its own arm order fine", "reordered-and-extra-arm locale still renders correctly"];
@@ -62,16 +60,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("reference locale renders its own arm order fine")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "reference locale renders its own arm order fine", ...(await test_reference_locale_renders_its_own_arm_order_fine()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "reference locale renders its own arm order fine", ...(await test_reference_locale_renders_its_own_arm_order_fine()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("reordered-and-extra-arm locale still renders correctly")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "reordered-and-extra-arm locale still renders correctly", ...(await test_reordered_and_extra_arm_locale_still_renders_correctly()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "reordered-and-extra-arm locale still renders correctly", ...(await test_reordered_and_extra_arm_locale_still_renders_correctly()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -269,8 +269,6 @@ async function test_a_connection_the_server_did_not_close_has_no_close_code() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a client that leaves with a code is released with that code", "a bare close is a normal, clean closure", "the server closes a connection with a code and reason", "a connection the server did not close has no close code"];
@@ -279,30 +277,26 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a client that leaves with a code is released with that code")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a client that leaves with a code is released with that code", ...(await test_a_client_that_leaves_with_a_code_is_released_with_that_code()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a client that leaves with a code is released with that code", ...(await test_a_client_that_leaves_with_a_code_is_released_with_that_code()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a bare close is a normal, clean closure")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a bare close is a normal, clean closure", ...(await test_a_bare_close_is_a_normal__clean_closure()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a bare close is a normal, clean closure", ...(await test_a_bare_close_is_a_normal__clean_closure()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the server closes a connection with a code and reason")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the server closes a connection with a code and reason", ...(await test_the_server_closes_a_connection_with_a_code_and_reason()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the server closes a connection with a code and reason", ...(await test_the_server_closes_a_connection_with_a_code_and_reason()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a connection the server did not close has no close code")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a connection the server did not close has no close code", ...(await test_a_connection_the_server_did_not_close_has_no_close_code()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a connection the server did not close has no close code", ...(await test_a_connection_the_server_did_not_close_has_no_close_code()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

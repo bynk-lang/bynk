@@ -136,8 +136,6 @@ const TEST_CONTRACT = "harness";
 const TEST_MODULES = [
   "agent_seed",
   "asset_get",
-  "case_log_hooks",
-  "case_logs",
   "case_timing",
   "clock",
   "eval_value",

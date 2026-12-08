@@ -97,8 +97,6 @@ async function test_type_arguments_nest() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["one generic type at two instantiations", "a bounded generic over a derived type forwards both comparators", "a generic sum orders by variant and then payload", "type arguments nest"];
@@ -107,30 +105,26 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("one generic type at two instantiations")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "one generic type at two instantiations", ...(await test_one_generic_type_at_two_instantiations()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "one generic type at two instantiations", ...(await test_one_generic_type_at_two_instantiations()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a bounded generic over a derived type forwards both comparators")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a bounded generic over a derived type forwards both comparators", ...(await test_a_bounded_generic_over_a_derived_type_forwards_both_comparators()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a bounded generic over a derived type forwards both comparators", ...(await test_a_bounded_generic_over_a_derived_type_forwards_both_comparators()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a generic sum orders by variant and then payload")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a generic sum orders by variant and then payload", ...(await test_a_generic_sum_orders_by_variant_and_then_payload()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a generic sum orders by variant and then payload", ...(await test_a_generic_sum_orders_by_variant_and_then_payload()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("type arguments nest")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "type arguments nest", ...(await test_type_arguments_nest()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "type arguments nest", ...(await test_type_arguments_nest()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -180,8 +180,6 @@ async function test_headers_may_follow_a_Wire_body() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a signed raw body arrives with its headers", "a forged raw body is refused before the handler reads a header", "headers may follow a raw body", "a Wire body sent with headers meets the route's media type", "headers may follow a Wire body"];
@@ -190,37 +188,32 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a signed raw body arrives with its headers")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a signed raw body arrives with its headers", ...(await test_a_signed_raw_body_arrives_with_its_headers()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a signed raw body arrives with its headers", ...(await test_a_signed_raw_body_arrives_with_its_headers()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a forged raw body is refused before the handler reads a header")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a forged raw body is refused before the handler reads a header", ...(await test_a_forged_raw_body_is_refused_before_the_handler_reads_a_header()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a forged raw body is refused before the handler reads a header", ...(await test_a_forged_raw_body_is_refused_before_the_handler_reads_a_header()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("headers may follow a raw body")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "headers may follow a raw body", ...(await test_headers_may_follow_a_raw_body()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "headers may follow a raw body", ...(await test_headers_may_follow_a_raw_body()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Wire body sent with headers meets the route's media type")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Wire body sent with headers meets the route's media type", ...(await test_a_Wire_body_sent_with_headers_meets_the_route_s_media_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Wire body sent with headers meets the route's media type", ...(await test_a_Wire_body_sent_with_headers_meets_the_route_s_media_type()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("headers may follow a Wire body")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "headers may follow a Wire body", ...(await test_headers_may_follow_a_Wire_body()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "headers may follow a Wire body", ...(await test_headers_may_follow_a_Wire_body()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -478,8 +478,6 @@ async function test_a_handled_raw_body_carries_the_handler_s_typed_result() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a typed create returns Created over the real wire", "an empty sku is rejected at the boundary before the handler", "malformed json is rejected at the boundary", "valid raw input passes the boundary to the handler", "no credential is rejected at the seam", "no credential combined with a raw body is rejected at the seam", "no credential combined with a raw path and a typed body is rejected at the seam", "the wrong method is a 405 fall-through", "a handler-returned 400 is Handled, not a boundary rejection", "a raw path segment with a typed body passes both through the boundary", "a raw path segment failing refinement is rejected even with a typed body", "an empty raw path segment is the parent path, which does not answer PUT", "a typed path segment with a raw body passes both through the boundary", "a refinement rejection carries the router's detail", "a malformed body's rejection carries the parser's detail", "a handled raw body carries the handler's typed result"];
@@ -488,114 +486,98 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a typed create returns Created over the real wire")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a typed create returns Created over the real wire", ...(await test_a_typed_create_returns_Created_over_the_real_wire()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a typed create returns Created over the real wire", ...(await test_a_typed_create_returns_Created_over_the_real_wire()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an empty sku is rejected at the boundary before the handler")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an empty sku is rejected at the boundary before the handler", ...(await test_an_empty_sku_is_rejected_at_the_boundary_before_the_handler()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an empty sku is rejected at the boundary before the handler", ...(await test_an_empty_sku_is_rejected_at_the_boundary_before_the_handler()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("malformed json is rejected at the boundary")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "malformed json is rejected at the boundary", ...(await test_malformed_json_is_rejected_at_the_boundary()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "malformed json is rejected at the boundary", ...(await test_malformed_json_is_rejected_at_the_boundary()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("valid raw input passes the boundary to the handler")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "valid raw input passes the boundary to the handler", ...(await test_valid_raw_input_passes_the_boundary_to_the_handler()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "valid raw input passes the boundary to the handler", ...(await test_valid_raw_input_passes_the_boundary_to_the_handler()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("no credential is rejected at the seam")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "no credential is rejected at the seam", ...(await test_no_credential_is_rejected_at_the_seam()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "no credential is rejected at the seam", ...(await test_no_credential_is_rejected_at_the_seam()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("no credential combined with a raw body is rejected at the seam")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "no credential combined with a raw body is rejected at the seam", ...(await test_no_credential_combined_with_a_raw_body_is_rejected_at_the_seam()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "no credential combined with a raw body is rejected at the seam", ...(await test_no_credential_combined_with_a_raw_body_is_rejected_at_the_seam()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("no credential combined with a raw path and a typed body is rejected at the seam")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "no credential combined with a raw path and a typed body is rejected at the seam", ...(await test_no_credential_combined_with_a_raw_path_and_a_typed_body_is_rejected_at_the_seam()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "no credential combined with a raw path and a typed body is rejected at the seam", ...(await test_no_credential_combined_with_a_raw_path_and_a_typed_body_is_rejected_at_the_seam()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the wrong method is a 405 fall-through")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the wrong method is a 405 fall-through", ...(await test_the_wrong_method_is_a_405_fall_through()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the wrong method is a 405 fall-through", ...(await test_the_wrong_method_is_a_405_fall_through()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a handler-returned 400 is Handled, not a boundary rejection")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a handler-returned 400 is Handled, not a boundary rejection", ...(await test_a_handler_returned_400_is_Handled__not_a_boundary_rejection()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a handler-returned 400 is Handled, not a boundary rejection", ...(await test_a_handler_returned_400_is_Handled__not_a_boundary_rejection()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a raw path segment with a typed body passes both through the boundary")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a raw path segment with a typed body passes both through the boundary", ...(await test_a_raw_path_segment_with_a_typed_body_passes_both_through_the_boundary()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a raw path segment with a typed body passes both through the boundary", ...(await test_a_raw_path_segment_with_a_typed_body_passes_both_through_the_boundary()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a raw path segment failing refinement is rejected even with a typed body")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a raw path segment failing refinement is rejected even with a typed body", ...(await test_a_raw_path_segment_failing_refinement_is_rejected_even_with_a_typed_body()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a raw path segment failing refinement is rejected even with a typed body", ...(await test_a_raw_path_segment_failing_refinement_is_rejected_even_with_a_typed_body()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an empty raw path segment is the parent path, which does not answer PUT")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an empty raw path segment is the parent path, which does not answer PUT", ...(await test_an_empty_raw_path_segment_is_the_parent_path__which_does_not_answer_PUT()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an empty raw path segment is the parent path, which does not answer PUT", ...(await test_an_empty_raw_path_segment_is_the_parent_path__which_does_not_answer_PUT()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a typed path segment with a raw body passes both through the boundary")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a typed path segment with a raw body passes both through the boundary", ...(await test_a_typed_path_segment_with_a_raw_body_passes_both_through_the_boundary()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a typed path segment with a raw body passes both through the boundary", ...(await test_a_typed_path_segment_with_a_raw_body_passes_both_through_the_boundary()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refinement rejection carries the router's detail")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refinement rejection carries the router's detail", ...(await test_a_refinement_rejection_carries_the_router_s_detail()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a refinement rejection carries the router's detail", ...(await test_a_refinement_rejection_carries_the_router_s_detail()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a malformed body's rejection carries the parser's detail")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a malformed body's rejection carries the parser's detail", ...(await test_a_malformed_body_s_rejection_carries_the_parser_s_detail()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a malformed body's rejection carries the parser's detail", ...(await test_a_malformed_body_s_rejection_carries_the_parser_s_detail()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a handled raw body carries the handler's typed result")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a handled raw body carries the handler's typed result", ...(await test_a_handled_raw_body_carries_the_handler_s_typed_result()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a handled raw body carries the handler's typed result", ...(await test_a_handled_raw_body_carries_the_handler_s_typed_result()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

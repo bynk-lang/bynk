@@ -105,8 +105,6 @@ async function test_a_case_names_the_adapter_type_by_its_declared_name() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a case names the context type by its declared name", "a case names the adapter type by its declared name"];
@@ -115,16 +113,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a case names the context type by its declared name")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a case names the context type by its declared name", ...(await test_a_case_names_the_context_type_by_its_declared_name()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a case names the context type by its declared name", ...(await test_a_case_names_the_context_type_by_its_declared_name()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a case names the adapter type by its declared name")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a case names the adapter type by its declared name", ...(await test_a_case_names_the_adapter_type_by_its_declared_name()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a case names the adapter type by its declared name", ...(await test_a_case_names_the_adapter_type_by_its_declared_name()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

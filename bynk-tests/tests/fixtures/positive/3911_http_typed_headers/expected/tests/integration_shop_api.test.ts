@@ -170,8 +170,6 @@ async function test_an_unknown_enum_variant_is_a_mismatch() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a typed record is sent as headers", "absent headers take None and their defaults", "names match without case, a list splits and quoted commas stay", "a missing required header is a mismatch", "a non-numeric content-length is a mismatch", "a refinement failure is a violation", "an unknown enum variant is a mismatch"];
@@ -180,51 +178,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a typed record is sent as headers")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a typed record is sent as headers", ...(await test_a_typed_record_is_sent_as_headers()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a typed record is sent as headers", ...(await test_a_typed_record_is_sent_as_headers()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("absent headers take None and their defaults")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "absent headers take None and their defaults", ...(await test_absent_headers_take_None_and_their_defaults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "absent headers take None and their defaults", ...(await test_absent_headers_take_None_and_their_defaults()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("names match without case, a list splits and quoted commas stay")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "names match without case, a list splits and quoted commas stay", ...(await test_names_match_without_case__a_list_splits_and_quoted_commas_stay()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "names match without case, a list splits and quoted commas stay", ...(await test_names_match_without_case__a_list_splits_and_quoted_commas_stay()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a missing required header is a mismatch")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a missing required header is a mismatch", ...(await test_a_missing_required_header_is_a_mismatch()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a missing required header is a mismatch", ...(await test_a_missing_required_header_is_a_mismatch()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a non-numeric content-length is a mismatch")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a non-numeric content-length is a mismatch", ...(await test_a_non_numeric_content_length_is_a_mismatch()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a non-numeric content-length is a mismatch", ...(await test_a_non_numeric_content_length_is_a_mismatch()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refinement failure is a violation")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refinement failure is a violation", ...(await test_a_refinement_failure_is_a_violation()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a refinement failure is a violation", ...(await test_a_refinement_failure_is_a_violation()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unknown enum variant is a mismatch")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unknown enum variant is a mismatch", ...(await test_an_unknown_enum_variant_is_a_mismatch()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an unknown enum variant is a mismatch", ...(await test_an_unknown_enum_variant_is_a_mismatch()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -1273,8 +1273,6 @@ async function test_a_latency_stub_decides_the_race_at_integration() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the faster mirror wins", "the receiver wins when it is faster", "a fast fault loses to a slower success", "a fast fault in the receiver loses to a slower success too", "when every side faults, the call faults", "a same-instant tie goes to the receiver", "a same-instant tie in a chain goes to the earliest side", "the third of a chain can win", "the loser is still recorded", "both writes of a raced pair happen", "race then within: the race wins inside the deadline", "race then within times out when both sides never finish", "a lambda in the handler races each element alone", "a real provider answers", "a latency stub decides the race at integration"];
@@ -1283,107 +1281,92 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the faster mirror wins")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the faster mirror wins", ...(await test_the_faster_mirror_wins()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the faster mirror wins", ...(await test_the_faster_mirror_wins()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the receiver wins when it is faster")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the receiver wins when it is faster", ...(await test_the_receiver_wins_when_it_is_faster()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the receiver wins when it is faster", ...(await test_the_receiver_wins_when_it_is_faster()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a fast fault loses to a slower success")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a fast fault loses to a slower success", ...(await test_a_fast_fault_loses_to_a_slower_success()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a fast fault loses to a slower success", ...(await test_a_fast_fault_loses_to_a_slower_success()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a fast fault in the receiver loses to a slower success too")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a fast fault in the receiver loses to a slower success too", ...(await test_a_fast_fault_in_the_receiver_loses_to_a_slower_success_too()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a fast fault in the receiver loses to a slower success too", ...(await test_a_fast_fault_in_the_receiver_loses_to_a_slower_success_too()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("when every side faults, the call faults")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "when every side faults, the call faults", ...(await test_when_every_side_faults__the_call_faults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "when every side faults, the call faults", ...(await test_when_every_side_faults__the_call_faults()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a same-instant tie goes to the receiver")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a same-instant tie goes to the receiver", ...(await test_a_same_instant_tie_goes_to_the_receiver()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a same-instant tie goes to the receiver", ...(await test_a_same_instant_tie_goes_to_the_receiver()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a same-instant tie in a chain goes to the earliest side")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a same-instant tie in a chain goes to the earliest side", ...(await test_a_same_instant_tie_in_a_chain_goes_to_the_earliest_side()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a same-instant tie in a chain goes to the earliest side", ...(await test_a_same_instant_tie_in_a_chain_goes_to_the_earliest_side()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the third of a chain can win")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the third of a chain can win", ...(await test_the_third_of_a_chain_can_win()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the third of a chain can win", ...(await test_the_third_of_a_chain_can_win()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the loser is still recorded")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the loser is still recorded", ...(await test_the_loser_is_still_recorded()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the loser is still recorded", ...(await test_the_loser_is_still_recorded()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("both writes of a raced pair happen")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "both writes of a raced pair happen", ...(await test_both_writes_of_a_raced_pair_happen()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "both writes of a raced pair happen", ...(await test_both_writes_of_a_raced_pair_happen()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("race then within: the race wins inside the deadline")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "race then within: the race wins inside the deadline", ...(await test_race_then_within__the_race_wins_inside_the_deadline()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "race then within: the race wins inside the deadline", ...(await test_race_then_within__the_race_wins_inside_the_deadline()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("race then within times out when both sides never finish")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "race then within times out when both sides never finish", ...(await test_race_then_within_times_out_when_both_sides_never_finish()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "race then within times out when both sides never finish", ...(await test_race_then_within_times_out_when_both_sides_never_finish()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a lambda in the handler races each element alone")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a lambda in the handler races each element alone", ...(await test_a_lambda_in_the_handler_races_each_element_alone()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a lambda in the handler races each element alone", ...(await test_a_lambda_in_the_handler_races_each_element_alone()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a real provider answers")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a real provider answers", ...(await test_a_real_provider_answers()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a real provider answers", ...(await test_a_real_provider_answers()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a latency stub decides the race at integration")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a latency stub decides the race at integration", ...(await test_a_latency_stub_decides_the_race_at_integration()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a latency stub decides the race at integration", ...(await test_a_latency_stub_decides_the_race_at_integration()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

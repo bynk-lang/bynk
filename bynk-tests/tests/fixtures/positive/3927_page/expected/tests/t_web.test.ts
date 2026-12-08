@@ -116,8 +116,6 @@ async function test_an_error_page_carries_its_status_and_markup() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a page carries its markup", "a hostile name is escaped in the page", "an error page carries its status and markup"];
@@ -126,23 +124,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a page carries its markup")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a page carries its markup", ...(await test_a_page_carries_its_markup()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a page carries its markup", ...(await test_a_page_carries_its_markup()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a hostile name is escaped in the page")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a hostile name is escaped in the page", ...(await test_a_hostile_name_is_escaped_in_the_page()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a hostile name is escaped in the page", ...(await test_a_hostile_name_is_escaped_in_the_page()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an error page carries its status and markup")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an error page carries its status and markup", ...(await test_an_error_page_carries_its_status_and_markup()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an error page carries its status and markup", ...(await test_an_error_page_carries_its_status_and_markup()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

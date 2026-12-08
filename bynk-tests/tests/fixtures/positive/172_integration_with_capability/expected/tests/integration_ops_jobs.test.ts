@@ -45,8 +45,6 @@ async function test_tick_reads_the_clock_and_succeeds() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["tick reads the clock and succeeds"];
@@ -55,9 +53,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("tick reads the clock and succeeds")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "tick reads the clock and succeeds", ...(await test_tick_reads_the_clock_and_succeeds()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "tick reads the clock and succeeds", ...(await test_tick_reads_the_clock_and_succeeds()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

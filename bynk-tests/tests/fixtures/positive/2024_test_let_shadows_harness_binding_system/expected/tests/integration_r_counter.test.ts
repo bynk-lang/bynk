@@ -63,8 +63,6 @@ async function test_a_system_tier_local_named_like_an_asset() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a system-tier local named like an asset"];
@@ -73,9 +71,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a system-tier local named like an asset")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a system-tier local named like an asset", ...(await test_a_system_tier_local_named_like_an_asset()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a system-tier local named like an asset", ...(await test_a_system_tier_local_named_like_an_asset()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

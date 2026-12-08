@@ -386,8 +386,6 @@ async function test_a_method_that_bounds_a_call() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["every call shape threads the context", "a send from a helper runs on the handler's context", "a helper that bounds a call runs on virtual time", "a fast call is within the bound", "a method that bounds a call"];
@@ -396,37 +394,32 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("every call shape threads the context")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "every call shape threads the context", ...(await test_every_call_shape_threads_the_context()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "every call shape threads the context", ...(await test_every_call_shape_threads_the_context()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a send from a helper runs on the handler's context")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a send from a helper runs on the handler's context", ...(await test_a_send_from_a_helper_runs_on_the_handler_s_context()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a send from a helper runs on the handler's context", ...(await test_a_send_from_a_helper_runs_on_the_handler_s_context()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a helper that bounds a call runs on virtual time")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a helper that bounds a call runs on virtual time", ...(await test_a_helper_that_bounds_a_call_runs_on_virtual_time()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a helper that bounds a call runs on virtual time", ...(await test_a_helper_that_bounds_a_call_runs_on_virtual_time()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a fast call is within the bound")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a fast call is within the bound", ...(await test_a_fast_call_is_within_the_bound()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a fast call is within the bound", ...(await test_a_fast_call_is_within_the_bound()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a method that bounds a call")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a method that bounds a call", ...(await test_a_method_that_bounds_a_call()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a method that bounds a call", ...(await test_a_method_that_bounds_a_call()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

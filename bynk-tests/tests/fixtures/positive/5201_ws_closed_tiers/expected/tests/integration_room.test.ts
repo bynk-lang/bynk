@@ -103,8 +103,6 @@ async function test_a_server_close_is_still_one_after_the_client_goes_away_at_sy
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a client going away is not the server closing the connection at system", "a connection the server closes is closed, with the code and reason it gave at system", "a server close is still one after the client goes away at system"];
@@ -113,23 +111,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a client going away is not the server closing the connection at system")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a client going away is not the server closing the connection at system", ...(await test_a_client_going_away_is_not_the_server_closing_the_connection_at_system()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a client going away is not the server closing the connection at system", ...(await test_a_client_going_away_is_not_the_server_closing_the_connection_at_system()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a connection the server closes is closed, with the code and reason it gave at system")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a connection the server closes is closed, with the code and reason it gave at system", ...(await test_a_connection_the_server_closes_is_closed__with_the_code_and_reason_it_gave_at_system()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a connection the server closes is closed, with the code and reason it gave at system", ...(await test_a_connection_the_server_closes_is_closed__with_the_code_and_reason_it_gave_at_system()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a server close is still one after the client goes away at system")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a server close is still one after the client goes away at system", ...(await test_a_server_close_is_still_one_after_the_client_goes_away_at_system()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a server close is still one after the client goes away at system", ...(await test_a_server_close_is_still_one_after_the_client_goes_away_at_system()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

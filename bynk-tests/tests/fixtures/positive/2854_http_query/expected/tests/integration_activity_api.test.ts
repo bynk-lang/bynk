@@ -352,8 +352,6 @@ async function test_an_optional_enum_takes_a_variant() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a typed query round-trips through the router", "absent keys take None and their defaults", "unknown keys are ignored", "repeated keys fill a list", "a limit out of range is refused before the handler", "a malformed day is refused before the handler", "a non-numeric limit is a structural mismatch", "a repeated key on a single-valued field is refused", "an unknown enum variant is refused", "a path parameter meets the query", "the raw view over the wire", "a cached route answers each query on its path separately", "a decimal field reads canonical text", "a malformed decimal is refused", "an optional enum is not fooled by the name None", "an optional enum takes a variant"];
@@ -362,114 +360,98 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a typed query round-trips through the router")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a typed query round-trips through the router", ...(await test_a_typed_query_round_trips_through_the_router()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a typed query round-trips through the router", ...(await test_a_typed_query_round_trips_through_the_router()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("absent keys take None and their defaults")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "absent keys take None and their defaults", ...(await test_absent_keys_take_None_and_their_defaults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "absent keys take None and their defaults", ...(await test_absent_keys_take_None_and_their_defaults()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("unknown keys are ignored")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "unknown keys are ignored", ...(await test_unknown_keys_are_ignored()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "unknown keys are ignored", ...(await test_unknown_keys_are_ignored()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("repeated keys fill a list")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "repeated keys fill a list", ...(await test_repeated_keys_fill_a_list()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "repeated keys fill a list", ...(await test_repeated_keys_fill_a_list()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a limit out of range is refused before the handler")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a limit out of range is refused before the handler", ...(await test_a_limit_out_of_range_is_refused_before_the_handler()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a limit out of range is refused before the handler", ...(await test_a_limit_out_of_range_is_refused_before_the_handler()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a malformed day is refused before the handler")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a malformed day is refused before the handler", ...(await test_a_malformed_day_is_refused_before_the_handler()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a malformed day is refused before the handler", ...(await test_a_malformed_day_is_refused_before_the_handler()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a non-numeric limit is a structural mismatch")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a non-numeric limit is a structural mismatch", ...(await test_a_non_numeric_limit_is_a_structural_mismatch()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a non-numeric limit is a structural mismatch", ...(await test_a_non_numeric_limit_is_a_structural_mismatch()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a repeated key on a single-valued field is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a repeated key on a single-valued field is refused", ...(await test_a_repeated_key_on_a_single_valued_field_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a repeated key on a single-valued field is refused", ...(await test_a_repeated_key_on_a_single_valued_field_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unknown enum variant is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unknown enum variant is refused", ...(await test_an_unknown_enum_variant_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an unknown enum variant is refused", ...(await test_an_unknown_enum_variant_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a path parameter meets the query")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a path parameter meets the query", ...(await test_a_path_parameter_meets_the_query()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a path parameter meets the query", ...(await test_a_path_parameter_meets_the_query()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the raw view over the wire")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the raw view over the wire", ...(await test_the_raw_view_over_the_wire()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the raw view over the wire", ...(await test_the_raw_view_over_the_wire()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a cached route answers each query on its path separately")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a cached route answers each query on its path separately", ...(await test_a_cached_route_answers_each_query_on_its_path_separately()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a cached route answers each query on its path separately", ...(await test_a_cached_route_answers_each_query_on_its_path_separately()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a decimal field reads canonical text")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a decimal field reads canonical text", ...(await test_a_decimal_field_reads_canonical_text()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a decimal field reads canonical text", ...(await test_a_decimal_field_reads_canonical_text()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a malformed decimal is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a malformed decimal is refused", ...(await test_a_malformed_decimal_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a malformed decimal is refused", ...(await test_a_malformed_decimal_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an optional enum is not fooled by the name None")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an optional enum is not fooled by the name None", ...(await test_an_optional_enum_is_not_fooled_by_the_name_None()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an optional enum is not fooled by the name None", ...(await test_an_optional_enum_is_not_fooled_by_the_name_None()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an optional enum takes a variant")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an optional enum takes a variant", ...(await test_an_optional_enum_takes_a_variant()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an optional enum takes a variant", ...(await test_an_optional_enum_takes_a_variant()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

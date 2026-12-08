@@ -88,8 +88,6 @@ async function test_a_throwing_run_fails_the_case() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an Err run is the case's result", "an Ok run is a success", "a throwing run fails the case"];
@@ -98,23 +96,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an Err run is the case's result")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an Err run is the case's result", ...(await test_an_Err_run_is_the_case_s_result()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an Err run is the case's result", ...(await test_an_Err_run_is_the_case_s_result()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an Ok run is a success")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an Ok run is a success", ...(await test_an_Ok_run_is_a_success()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an Ok run is a success", ...(await test_an_Ok_run_is_a_success()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a throwing run fails the case")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a throwing run fails the case", ...(await test_a_throwing_run_fails_the_case()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a throwing run fails the case", ...(await test_a_throwing_run_fails_the_case()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

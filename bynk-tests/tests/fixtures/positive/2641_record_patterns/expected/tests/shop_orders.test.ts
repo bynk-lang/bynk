@@ -90,8 +90,6 @@ async function test_a_generic_record_takes_its_type_arguments_from_the_scrutinee
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a literal field, a shorthand binding and a guard", "a record nested in a variant payload", "a record pattern after is", "a generic record takes its type arguments from the scrutinee"];
@@ -100,30 +98,26 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a literal field, a shorthand binding and a guard")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a literal field, a shorthand binding and a guard", ...(await test_a_literal_field__a_shorthand_binding_and_a_guard()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a literal field, a shorthand binding and a guard", ...(await test_a_literal_field__a_shorthand_binding_and_a_guard()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a record nested in a variant payload")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record nested in a variant payload", ...(await test_a_record_nested_in_a_variant_payload()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a record nested in a variant payload", ...(await test_a_record_nested_in_a_variant_payload()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a record pattern after is")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record pattern after is", ...(await test_a_record_pattern_after_is()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a record pattern after is", ...(await test_a_record_pattern_after_is()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a generic record takes its type arguments from the scrutinee")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a generic record takes its type arguments from the scrutinee", ...(await test_a_generic_record_takes_its_type_arguments_from_the_scrutinee()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a generic record takes its type arguments from the scrutinee", ...(await test_a_generic_record_takes_its_type_arguments_from_the_scrutinee()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

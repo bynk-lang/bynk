@@ -104,8 +104,6 @@ async function test_an_advancing_clock_via_returns_each() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a specific argument pattern beats the fallback", "the fallback pattern applies to other arguments", "an advancing clock via returns each"];
@@ -114,23 +112,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a specific argument pattern beats the fallback")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a specific argument pattern beats the fallback", ...(await test_a_specific_argument_pattern_beats_the_fallback()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a specific argument pattern beats the fallback", ...(await test_a_specific_argument_pattern_beats_the_fallback()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the fallback pattern applies to other arguments")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the fallback pattern applies to other arguments", ...(await test_the_fallback_pattern_applies_to_other_arguments()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the fallback pattern applies to other arguments", ...(await test_the_fallback_pattern_applies_to_other_arguments()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an advancing clock via returns each")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an advancing clock via returns each", ...(await test_an_advancing_clock_via_returns_each()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an advancing clock via returns each", ...(await test_an_advancing_clock_via_returns_each()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

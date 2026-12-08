@@ -84,8 +84,6 @@ async function test_no_observation_when_the_seam_is_idle() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["records the observed calls", "no observation when the seam is idle"];
@@ -94,16 +92,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("records the observed calls")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "records the observed calls", ...(await test_records_the_observed_calls()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "records the observed calls", ...(await test_records_the_observed_calls()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("no observation when the seam is idle")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "no observation when the seam is idle", ...(await test_no_observation_when_the_seam_is_idle()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "no observation when the seam is idle", ...(await test_no_observation_when_the_seam_is_idle()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

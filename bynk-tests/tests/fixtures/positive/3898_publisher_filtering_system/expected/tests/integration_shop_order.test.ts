@@ -133,8 +133,6 @@ async function test_a_variant_pattern_is_tested_on_the_wire_form_of_the_payload(
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an unguarded subscriber receives every event", "a pattern excludes a subscriber the event does not match", "a schema guard excludes a subscriber the event's version does not match", "a variant pattern is tested on the wire form of the payload"];
@@ -143,30 +141,26 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an unguarded subscriber receives every event")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unguarded subscriber receives every event", ...(await test_an_unguarded_subscriber_receives_every_event()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an unguarded subscriber receives every event", ...(await test_an_unguarded_subscriber_receives_every_event()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a pattern excludes a subscriber the event does not match")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a pattern excludes a subscriber the event does not match", ...(await test_a_pattern_excludes_a_subscriber_the_event_does_not_match()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a pattern excludes a subscriber the event does not match", ...(await test_a_pattern_excludes_a_subscriber_the_event_does_not_match()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a schema guard excludes a subscriber the event's version does not match")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a schema guard excludes a subscriber the event's version does not match", ...(await test_a_schema_guard_excludes_a_subscriber_the_event_s_version_does_not_match()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a schema guard excludes a subscriber the event's version does not match", ...(await test_a_schema_guard_excludes_a_subscriber_the_event_s_version_does_not_match()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a variant pattern is tested on the wire form of the payload")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a variant pattern is tested on the wire form of the payload", ...(await test_a_variant_pattern_is_tested_on_the_wire_form_of_the_payload()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a variant pattern is tested on the wire form of the payload", ...(await test_a_variant_pattern_is_tested_on_the_wire_form_of_the_payload()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

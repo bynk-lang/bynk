@@ -1148,8 +1148,6 @@ export function __deserialise_Option_Receipt(json: __JsonValue, path: string = "
   return __b;
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a record key is claimed once", "a sum key round-trips a remembered value", "a refined String key round-trips", "an Int key round-trips", "a written type argument types its argument, with the key inferred", "a suite-level stub of a typed read returns its value", "a stub names the type no argument determines and leaves the key open", "a stubbed typed read returns the value it was given", "a stub and an observation naming the type match a call that inferred it", "a clause naming another type does not match", "an observation reads the stored key as a String", "claim is stubbed without a type argument"];
@@ -1158,86 +1156,74 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a record key is claimed once")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record key is claimed once", ...(await test_a_record_key_is_claimed_once()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a record key is claimed once", ...(await test_a_record_key_is_claimed_once()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a sum key round-trips a remembered value")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a sum key round-trips a remembered value", ...(await test_a_sum_key_round_trips_a_remembered_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a sum key round-trips a remembered value", ...(await test_a_sum_key_round_trips_a_remembered_value()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refined String key round-trips")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refined String key round-trips", ...(await test_a_refined_String_key_round_trips()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a refined String key round-trips", ...(await test_a_refined_String_key_round_trips()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an Int key round-trips")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an Int key round-trips", ...(await test_an_Int_key_round_trips()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an Int key round-trips", ...(await test_an_Int_key_round_trips()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a written type argument types its argument, with the key inferred")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a written type argument types its argument, with the key inferred", ...(await test_a_written_type_argument_types_its_argument__with_the_key_inferred()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a written type argument types its argument, with the key inferred", ...(await test_a_written_type_argument_types_its_argument__with_the_key_inferred()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a suite-level stub of a typed read returns its value")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a suite-level stub of a typed read returns its value", ...(await test_a_suite_level_stub_of_a_typed_read_returns_its_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a suite-level stub of a typed read returns its value", ...(await test_a_suite_level_stub_of_a_typed_read_returns_its_value()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stub names the type no argument determines and leaves the key open")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stub names the type no argument determines and leaves the key open", ...(await test_a_stub_names_the_type_no_argument_determines_and_leaves_the_key_open()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a stub names the type no argument determines and leaves the key open", ...(await test_a_stub_names_the_type_no_argument_determines_and_leaves_the_key_open()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stubbed typed read returns the value it was given")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stubbed typed read returns the value it was given", ...(await test_a_stubbed_typed_read_returns_the_value_it_was_given()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a stubbed typed read returns the value it was given", ...(await test_a_stubbed_typed_read_returns_the_value_it_was_given()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stub and an observation naming the type match a call that inferred it")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stub and an observation naming the type match a call that inferred it", ...(await test_a_stub_and_an_observation_naming_the_type_match_a_call_that_inferred_it()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a stub and an observation naming the type match a call that inferred it", ...(await test_a_stub_and_an_observation_naming_the_type_match_a_call_that_inferred_it()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a clause naming another type does not match")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a clause naming another type does not match", ...(await test_a_clause_naming_another_type_does_not_match()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a clause naming another type does not match", ...(await test_a_clause_naming_another_type_does_not_match()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an observation reads the stored key as a String")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an observation reads the stored key as a String", ...(await test_an_observation_reads_the_stored_key_as_a_String()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an observation reads the stored key as a String", ...(await test_an_observation_reads_the_stored_key_as_a_String()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("claim is stubbed without a type argument")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "claim is stubbed without a type argument", ...(await test_claim_is_stubbed_without_a_type_argument()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "claim is stubbed without a type argument", ...(await test_claim_is_stubbed_without_a_type_argument()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

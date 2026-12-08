@@ -83,8 +83,6 @@ async function test_lower_bounds_still_win_when_they_are_above_zero() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a negative range lands inside it", "a single-value range is that value", "lower bounds still win when they are above zero"];
@@ -93,23 +91,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a negative range lands inside it")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a negative range lands inside it", ...(await test_a_negative_range_lands_inside_it()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a negative range lands inside it", ...(await test_a_negative_range_lands_inside_it()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a single-value range is that value")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a single-value range is that value", ...(await test_a_single_value_range_is_that_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a single-value range is that value", ...(await test_a_single_value_range_is_that_value()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("lower bounds still win when they are above zero")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "lower bounds still win when they are above zero", ...(await test_lower_bounds_still_win_when_they_are_above_zero()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "lower bounds still win when they are above zero", ...(await test_lower_bounds_still_win_when_they_are_above_zero()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

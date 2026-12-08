@@ -256,8 +256,6 @@ async function test_a_body_field_is_validated_the_same_way() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a real date reaches the handler", "a leap day reaches the handler", "an impossible date is a 400 RefinementViolation before the handler", "a non-leap Feb 29 is refused", "a month out of range is refused", "an unpadded date is refused", "a body field is validated the same way"];
@@ -266,51 +264,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a real date reaches the handler")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a real date reaches the handler", ...(await test_a_real_date_reaches_the_handler()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a real date reaches the handler", ...(await test_a_real_date_reaches_the_handler()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a leap day reaches the handler")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a leap day reaches the handler", ...(await test_a_leap_day_reaches_the_handler()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a leap day reaches the handler", ...(await test_a_leap_day_reaches_the_handler()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an impossible date is a 400 RefinementViolation before the handler")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an impossible date is a 400 RefinementViolation before the handler", ...(await test_an_impossible_date_is_a_400_RefinementViolation_before_the_handler()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an impossible date is a 400 RefinementViolation before the handler", ...(await test_an_impossible_date_is_a_400_RefinementViolation_before_the_handler()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a non-leap Feb 29 is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a non-leap Feb 29 is refused", ...(await test_a_non_leap_Feb_29_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a non-leap Feb 29 is refused", ...(await test_a_non_leap_Feb_29_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a month out of range is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a month out of range is refused", ...(await test_a_month_out_of_range_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a month out of range is refused", ...(await test_a_month_out_of_range_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unpadded date is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unpadded date is refused", ...(await test_an_unpadded_date_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an unpadded date is refused", ...(await test_an_unpadded_date_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a body field is validated the same way")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a body field is validated the same way", ...(await test_a_body_field_is_validated_the_same_way()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a body field is validated the same way", ...(await test_a_body_field_is_validated_the_same_way()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

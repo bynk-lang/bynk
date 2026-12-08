@@ -5,8 +5,6 @@ declare const process: { exit(code: number): never; env: { [k: string]: string |
 
 import * as test_0 from "./mirror.test.js";
 
-<<bynk-shared: testing/case_logs>>
-
 <<bynk-shared: testing/test_filter>>
 
 async function main() {

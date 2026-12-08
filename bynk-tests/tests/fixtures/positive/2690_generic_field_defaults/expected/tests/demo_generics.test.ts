@@ -174,8 +174,6 @@ async function test_the_generic_decode_path_applies_the_pass_through_default() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a literal that leaves a concrete generic field out takes its default", "a written field keeps its value", "a body without the key decodes to the concrete default", "a present key decodes as sent", "a pass-through default holds at an instantiation", "a pass-through default is applied when decoding", "the generic decode path applies the pass-through default"];
@@ -184,51 +182,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a literal that leaves a concrete generic field out takes its default")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a literal that leaves a concrete generic field out takes its default", ...(await test_a_literal_that_leaves_a_concrete_generic_field_out_takes_its_default()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a literal that leaves a concrete generic field out takes its default", ...(await test_a_literal_that_leaves_a_concrete_generic_field_out_takes_its_default()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a written field keeps its value")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a written field keeps its value", ...(await test_a_written_field_keeps_its_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a written field keeps its value", ...(await test_a_written_field_keeps_its_value()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a body without the key decodes to the concrete default")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a body without the key decodes to the concrete default", ...(await test_a_body_without_the_key_decodes_to_the_concrete_default()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a body without the key decodes to the concrete default", ...(await test_a_body_without_the_key_decodes_to_the_concrete_default()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a present key decodes as sent")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a present key decodes as sent", ...(await test_a_present_key_decodes_as_sent()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a present key decodes as sent", ...(await test_a_present_key_decodes_as_sent()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a pass-through default holds at an instantiation")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a pass-through default holds at an instantiation", ...(await test_a_pass_through_default_holds_at_an_instantiation()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a pass-through default holds at an instantiation", ...(await test_a_pass_through_default_holds_at_an_instantiation()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a pass-through default is applied when decoding")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a pass-through default is applied when decoding", ...(await test_a_pass_through_default_is_applied_when_decoding()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a pass-through default is applied when decoding", ...(await test_a_pass_through_default_is_applied_when_decoding()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the generic decode path applies the pass-through default")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the generic decode path applies the pass-through default", ...(await test_the_generic_decode_path_applies_the_pass_through_default()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the generic decode path applies the pass-through default", ...(await test_the_generic_decode_path_applies_the_pass_through_default()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

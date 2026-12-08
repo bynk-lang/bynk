@@ -176,8 +176,6 @@ async function test_a_user_is_answered_by_the_Worker() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a visitor is answered by the Worker", "a user is answered by the Worker"];
@@ -186,16 +184,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a visitor is answered by the Worker")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a visitor is answered by the Worker", ...(await test_a_visitor_is_answered_by_the_Worker()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a visitor is answered by the Worker", ...(await test_a_visitor_is_answered_by_the_Worker()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a user is answered by the Worker")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a user is answered by the Worker", ...(await test_a_user_is_answered_by_the_Worker()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a user is answered by the Worker", ...(await test_a_user_is_answered_by_the_Worker()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

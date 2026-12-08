@@ -51,8 +51,6 @@ async function test_a_record_keyed_map_is_returned_to_the_caller_keyed_by_value(
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a record-keyed map survives the agent's stored state", "a record-keyed map is returned to the caller keyed by value"];
@@ -61,16 +59,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a record-keyed map survives the agent's stored state")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record-keyed map survives the agent's stored state", ...(await test_a_record_keyed_map_survives_the_agent_s_stored_state()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a record-keyed map survives the agent's stored state", ...(await test_a_record_keyed_map_survives_the_agent_s_stored_state()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a record-keyed map is returned to the caller keyed by value")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record-keyed map is returned to the caller keyed by value", ...(await test_a_record_keyed_map_is_returned_to_the_caller_keyed_by_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a record-keyed map is returned to the caller keyed by value", ...(await test_a_record_keyed_map_is_returned_to_the_caller_keyed_by_value()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

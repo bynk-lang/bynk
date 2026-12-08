@@ -85,8 +85,6 @@ async function test_either_order__and_a_literal_against_a_refined_value() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["o == None and None == o", "r == Ok(…) and r != Err(…)", "a suite compares against a bare constructor", "either order, and a literal against a refined value"];
@@ -95,30 +93,26 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("o == None and None == o")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "o == None and None == o", ...(await test_o____None_and_None____o()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "o == None and None == o", ...(await test_o____None_and_None____o()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("r == Ok(…) and r != Err(…)")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "r == Ok(…) and r != Err(…)", ...(await test_r____Ok____and_r____Err___()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "r == Ok(…) and r != Err(…)", ...(await test_r____Ok____and_r____Err___()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a suite compares against a bare constructor")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a suite compares against a bare constructor", ...(await test_a_suite_compares_against_a_bare_constructor()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a suite compares against a bare constructor", ...(await test_a_suite_compares_against_a_bare_constructor()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("either order, and a literal against a refined value")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "either order, and a literal against a refined value", ...(await test_either_order__and_a_literal_against_a_refined_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "either order, and a literal against a refined value", ...(await test_either_order__and_a_literal_against_a_refined_value()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

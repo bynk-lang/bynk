@@ -161,8 +161,6 @@ async function test_an_expired_token_is_refused_with_401() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a manager is admitted and welcomed by name at system", "a staff token without the manager claim is refused with 403", "a missing token is refused with 401", "a forged token is refused with 401", "an expired token is refused with 401"];
@@ -171,37 +169,32 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a manager is admitted and welcomed by name at system")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a manager is admitted and welcomed by name at system", ...(await test_a_manager_is_admitted_and_welcomed_by_name_at_system()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a manager is admitted and welcomed by name at system", ...(await test_a_manager_is_admitted_and_welcomed_by_name_at_system()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a staff token without the manager claim is refused with 403")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a staff token without the manager claim is refused with 403", ...(await test_a_staff_token_without_the_manager_claim_is_refused_with_403()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a staff token without the manager claim is refused with 403", ...(await test_a_staff_token_without_the_manager_claim_is_refused_with_403()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a missing token is refused with 401")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a missing token is refused with 401", ...(await test_a_missing_token_is_refused_with_401()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a missing token is refused with 401", ...(await test_a_missing_token_is_refused_with_401()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a forged token is refused with 401")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a forged token is refused with 401", ...(await test_a_forged_token_is_refused_with_401()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a forged token is refused with 401", ...(await test_a_forged_token_is_refused_with_401()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an expired token is refused with 401")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an expired token is refused with 401", ...(await test_an_expired_token_is_refused_with_401()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an expired token is refused with 401", ...(await test_an_expired_token_is_refused_with_401()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

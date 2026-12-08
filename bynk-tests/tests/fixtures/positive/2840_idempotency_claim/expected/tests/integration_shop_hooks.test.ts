@@ -180,8 +180,6 @@ async function test_a_stored_value_that_does_not_decode_reads_as_a_miss_over_the
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a claim is taken in the participant's database, once", "a failed handler releases its claim over the wire", "a remembered value is stored in the participant's database and read back", "a stored value that does not decode reads as a miss over the wire"];
@@ -190,30 +188,26 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a claim is taken in the participant's database, once")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a claim is taken in the participant's database, once", ...(await test_a_claim_is_taken_in_the_participant_s_database__once()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a claim is taken in the participant's database, once", ...(await test_a_claim_is_taken_in_the_participant_s_database__once()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a failed handler releases its claim over the wire")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a failed handler releases its claim over the wire", ...(await test_a_failed_handler_releases_its_claim_over_the_wire()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a failed handler releases its claim over the wire", ...(await test_a_failed_handler_releases_its_claim_over_the_wire()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a remembered value is stored in the participant's database and read back")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a remembered value is stored in the participant's database and read back", ...(await test_a_remembered_value_is_stored_in_the_participant_s_database_and_read_back()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a remembered value is stored in the participant's database and read back", ...(await test_a_remembered_value_is_stored_in_the_participant_s_database_and_read_back()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stored value that does not decode reads as a miss over the wire")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stored value that does not decode reads as a miss over the wire", ...(await test_a_stored_value_that_does_not_decode_reads_as_a_miss_over_the_wire()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a stored value that does not decode reads as a miss over the wire", ...(await test_a_stored_value_that_does_not_decode_reads_as_a_miss_over_the_wire()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

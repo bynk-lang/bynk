@@ -193,8 +193,6 @@ async function test_a_binder_less_Bearer_route_without_a_capability() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a binder-less Bearer route that takes a capability", "a binding Bearer route that takes a capability", "a binder-less Bearer route without a capability"];
@@ -203,23 +201,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a binder-less Bearer route that takes a capability")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a binder-less Bearer route that takes a capability", ...(await test_a_binder_less_Bearer_route_that_takes_a_capability()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a binder-less Bearer route that takes a capability", ...(await test_a_binder_less_Bearer_route_that_takes_a_capability()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a binding Bearer route that takes a capability")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a binding Bearer route that takes a capability", ...(await test_a_binding_Bearer_route_that_takes_a_capability()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a binding Bearer route that takes a capability", ...(await test_a_binding_Bearer_route_that_takes_a_capability()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a binder-less Bearer route without a capability")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a binder-less Bearer route without a capability", ...(await test_a_binder_less_Bearer_route_without_a_capability()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a binder-less Bearer route without a capability", ...(await test_a_binder_less_Bearer_route_without_a_capability()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

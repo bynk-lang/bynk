@@ -1131,8 +1131,6 @@ async function test_a_rate_limit_is_matched() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an unstubbed search faults", "an unstubbed answer faults", "a stubbed search is returned", "a stubbed answer is returned", "a rate limit is matched"];
@@ -1141,37 +1139,32 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an unstubbed search faults")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unstubbed search faults", ...(await test_an_unstubbed_search_faults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an unstubbed search faults", ...(await test_an_unstubbed_search_faults()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unstubbed answer faults")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unstubbed answer faults", ...(await test_an_unstubbed_answer_faults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an unstubbed answer faults", ...(await test_an_unstubbed_answer_faults()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stubbed search is returned")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stubbed search is returned", ...(await test_a_stubbed_search_is_returned()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a stubbed search is returned", ...(await test_a_stubbed_search_is_returned()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stubbed answer is returned")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stubbed answer is returned", ...(await test_a_stubbed_answer_is_returned()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a stubbed answer is returned", ...(await test_a_stubbed_answer_is_returned()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a rate limit is matched")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a rate limit is matched", ...(await test_a_rate_limit_is_matched()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a rate limit is matched", ...(await test_a_rate_limit_is_matched()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

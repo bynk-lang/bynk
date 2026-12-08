@@ -90,8 +90,6 @@ async function test_authorise_returns_Err_InsufficientFunds__for_large_amounts()
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["authorise returns Ok for a small positive amount", "authorise returns Err(Declined) for zero", "authorise returns Err(InsufficientFunds) for large amounts"];
@@ -100,23 +98,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("authorise returns Ok for a small positive amount")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "authorise returns Ok for a small positive amount", ...(await test_authorise_returns_Ok_for_a_small_positive_amount()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "authorise returns Ok for a small positive amount", ...(await test_authorise_returns_Ok_for_a_small_positive_amount()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("authorise returns Err(Declined) for zero")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "authorise returns Err(Declined) for zero", ...(await test_authorise_returns_Err_Declined__for_zero()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "authorise returns Err(Declined) for zero", ...(await test_authorise_returns_Err_Declined__for_zero()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("authorise returns Err(InsufficientFunds) for large amounts")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "authorise returns Err(InsufficientFunds) for large amounts", ...(await test_authorise_returns_Err_InsufficientFunds__for_large_amounts()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "authorise returns Err(InsufficientFunds) for large amounts", ...(await test_authorise_returns_Err_InsufficientFunds__for_large_amounts()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -152,8 +152,6 @@ async function test_a_queue_verdict_binds_its_reason() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a method on an Ok payload", "a field of an Ok payload", "the whole outcome compared", "a call's outcome is the handler's return type", "a cron outcome is the handler's Result", "a queue verdict binds its reason"];
@@ -162,44 +160,38 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a method on an Ok payload")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a method on an Ok payload", ...(await test_a_method_on_an_Ok_payload()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a method on an Ok payload", ...(await test_a_method_on_an_Ok_payload()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a field of an Ok payload")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a field of an Ok payload", ...(await test_a_field_of_an_Ok_payload()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a field of an Ok payload", ...(await test_a_field_of_an_Ok_payload()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the whole outcome compared")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the whole outcome compared", ...(await test_the_whole_outcome_compared()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the whole outcome compared", ...(await test_the_whole_outcome_compared()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a call's outcome is the handler's return type")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a call's outcome is the handler's return type", ...(await test_a_call_s_outcome_is_the_handler_s_return_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a call's outcome is the handler's return type", ...(await test_a_call_s_outcome_is_the_handler_s_return_type()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a cron outcome is the handler's Result")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a cron outcome is the handler's Result", ...(await test_a_cron_outcome_is_the_handler_s_Result()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a cron outcome is the handler's Result", ...(await test_a_cron_outcome_is_the_handler_s_Result()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a queue verdict binds its reason")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a queue verdict binds its reason", ...(await test_a_queue_verdict_binds_its_reason()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a queue verdict binds its reason", ...(await test_a_queue_verdict_binds_its_reason()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

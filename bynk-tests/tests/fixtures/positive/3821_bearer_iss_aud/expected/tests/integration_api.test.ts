@@ -439,8 +439,6 @@ async function test_a_case_env_that_sets_a_declared_actor_s_trustFrom_variable_i
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a learner token carries its declared issuer and audience and is admitted", "an internal token, on the same secret, is admitted at the internal route", "a partner token is admitted", "a missing, forged or expired token is refused", "a token for another issuer or another audience is refused where the actor declares one", "a refinement of Learner is admitted with its base's claims and the claim it checks", "a sum member checks the same claims and an absent token falls through to Visitor", "the driver mints the claims a trustFrom variable supplies, so the seam that reads it admits the principal", "a case env that sets a declared actor's trustFrom variable is what its token carries"];
@@ -449,65 +447,56 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a learner token carries its declared issuer and audience and is admitted")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a learner token carries its declared issuer and audience and is admitted", ...(await test_a_learner_token_carries_its_declared_issuer_and_audience_and_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a learner token carries its declared issuer and audience and is admitted", ...(await test_a_learner_token_carries_its_declared_issuer_and_audience_and_is_admitted()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an internal token, on the same secret, is admitted at the internal route")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an internal token, on the same secret, is admitted at the internal route", ...(await test_an_internal_token__on_the_same_secret__is_admitted_at_the_internal_route()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an internal token, on the same secret, is admitted at the internal route", ...(await test_an_internal_token__on_the_same_secret__is_admitted_at_the_internal_route()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a partner token is admitted")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a partner token is admitted", ...(await test_a_partner_token_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a partner token is admitted", ...(await test_a_partner_token_is_admitted()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a missing, forged or expired token is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a missing, forged or expired token is refused", ...(await test_a_missing__forged_or_expired_token_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a missing, forged or expired token is refused", ...(await test_a_missing__forged_or_expired_token_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a token for another issuer or another audience is refused where the actor declares one")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a token for another issuer or another audience is refused where the actor declares one", ...(await test_a_token_for_another_issuer_or_another_audience_is_refused_where_the_actor_declares_one()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a token for another issuer or another audience is refused where the actor declares one", ...(await test_a_token_for_another_issuer_or_another_audience_is_refused_where_the_actor_declares_one()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refinement of Learner is admitted with its base's claims and the claim it checks")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refinement of Learner is admitted with its base's claims and the claim it checks", ...(await test_a_refinement_of_Learner_is_admitted_with_its_base_s_claims_and_the_claim_it_checks()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a refinement of Learner is admitted with its base's claims and the claim it checks", ...(await test_a_refinement_of_Learner_is_admitted_with_its_base_s_claims_and_the_claim_it_checks()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a sum member checks the same claims and an absent token falls through to Visitor")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a sum member checks the same claims and an absent token falls through to Visitor", ...(await test_a_sum_member_checks_the_same_claims_and_an_absent_token_falls_through_to_Visitor()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a sum member checks the same claims and an absent token falls through to Visitor", ...(await test_a_sum_member_checks_the_same_claims_and_an_absent_token_falls_through_to_Visitor()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the driver mints the claims a trustFrom variable supplies, so the seam that reads it admits the principal")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the driver mints the claims a trustFrom variable supplies, so the seam that reads it admits the principal", ...(await test_the_driver_mints_the_claims_a_trustFrom_variable_supplies__so_the_seam_that_reads_it_admits_the_principal()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the driver mints the claims a trustFrom variable supplies, so the seam that reads it admits the principal", ...(await test_the_driver_mints_the_claims_a_trustFrom_variable_supplies__so_the_seam_that_reads_it_admits_the_principal()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a case env that sets a declared actor's trustFrom variable is what its token carries")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a case env that sets a declared actor's trustFrom variable is what its token carries", ...(await test_a_case_env_that_sets_a_declared_actor_s_trustFrom_variable_is_what_its_token_carries()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a case env that sets a declared actor's trustFrom variable is what its token carries", ...(await test_a_case_env_that_sets_a_declared_actor_s_trustFrom_variable_is_what_its_token_carries()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

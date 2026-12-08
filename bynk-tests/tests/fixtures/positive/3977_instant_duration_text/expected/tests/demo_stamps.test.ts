@@ -120,8 +120,6 @@ async function test_a_refined_duration_interpolates() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an instant and a duration interpolate as their toString", "an instant's toString is its RFC 3339 text", "expanded years", "a duration's text shows units, largest first", "a duration's ISO text", "a refined duration interpolates"];
@@ -130,44 +128,38 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an instant and a duration interpolate as their toString")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an instant and a duration interpolate as their toString", ...(await test_an_instant_and_a_duration_interpolate_as_their_toString()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an instant and a duration interpolate as their toString", ...(await test_an_instant_and_a_duration_interpolate_as_their_toString()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an instant's toString is its RFC 3339 text")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an instant's toString is its RFC 3339 text", ...(await test_an_instant_s_toString_is_its_RFC_3339_text()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an instant's toString is its RFC 3339 text", ...(await test_an_instant_s_toString_is_its_RFC_3339_text()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("expanded years")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "expanded years", ...(await test_expanded_years()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "expanded years", ...(await test_expanded_years()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a duration's text shows units, largest first")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a duration's text shows units, largest first", ...(await test_a_duration_s_text_shows_units__largest_first()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a duration's text shows units, largest first", ...(await test_a_duration_s_text_shows_units__largest_first()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a duration's ISO text")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a duration's ISO text", ...(await test_a_duration_s_ISO_text()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a duration's ISO text", ...(await test_a_duration_s_ISO_text()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refined duration interpolates")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refined duration interpolates", ...(await test_a_refined_duration_interpolates()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a refined duration interpolates", ...(await test_a_refined_duration_interpolates()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

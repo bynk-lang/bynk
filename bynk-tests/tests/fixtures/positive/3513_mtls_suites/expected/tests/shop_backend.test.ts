@@ -1448,8 +1448,6 @@ async function test_a_stubbed_sendBytes_answers_its_status() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an unstubbed send faults", "a stubbed response is returned", "a stubbed network error is matched", "the byte forms fault until stubbed too", "a stubbed byte response is read", "a stubbed sendBytes answers its status"];
@@ -1458,44 +1456,38 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an unstubbed send faults")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unstubbed send faults", ...(await test_an_unstubbed_send_faults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an unstubbed send faults", ...(await test_an_unstubbed_send_faults()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stubbed response is returned")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stubbed response is returned", ...(await test_a_stubbed_response_is_returned()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a stubbed response is returned", ...(await test_a_stubbed_response_is_returned()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stubbed network error is matched")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stubbed network error is matched", ...(await test_a_stubbed_network_error_is_matched()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a stubbed network error is matched", ...(await test_a_stubbed_network_error_is_matched()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the byte forms fault until stubbed too")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the byte forms fault until stubbed too", ...(await test_the_byte_forms_fault_until_stubbed_too()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the byte forms fault until stubbed too", ...(await test_the_byte_forms_fault_until_stubbed_too()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stubbed byte response is read")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stubbed byte response is read", ...(await test_a_stubbed_byte_response_is_read()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a stubbed byte response is read", ...(await test_a_stubbed_byte_response_is_read()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stubbed sendBytes answers its status")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stubbed sendBytes answers its status", ...(await test_a_stubbed_sendBytes_answers_its_status()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a stubbed sendBytes answers its status", ...(await test_a_stubbed_sendBytes_answers_its_status()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -68,8 +68,6 @@ async function test_a_limiter_refuses_past_its_limit_and_recovers__over_the_wire
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a limiter refuses past its limit and recovers, over the wire"];
@@ -78,9 +76,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a limiter refuses past its limit and recovers, over the wire")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a limiter refuses past its limit and recovers, over the wire", ...(await test_a_limiter_refuses_past_its_limit_and_recovers__over_the_wire()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a limiter refuses past its limit and recovers, over the wire", ...(await test_a_limiter_refuses_past_its_limit_and_recovers__over_the_wire()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

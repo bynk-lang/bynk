@@ -73,8 +73,6 @@ async function test_create_accepts_two_args_and_threads_deps() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["create accepts two args and threads deps"];
@@ -83,9 +81,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("create accepts two args and threads deps")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "create accepts two args and threads deps", ...(await test_create_accepts_two_args_and_threads_deps()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "create accepts two args and threads deps", ...(await test_create_accepts_two_args_and_threads_deps()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

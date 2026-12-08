@@ -71,8 +71,6 @@ async function test_an_unknown_tag_is_a_plain_string() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a tag is not part of the value", "a tagged string interpolates", "a tagged raw string keeps its backslashes", "an unknown tag is a plain string"];
@@ -81,30 +79,26 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a tag is not part of the value")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a tag is not part of the value", ...(await test_a_tag_is_not_part_of_the_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a tag is not part of the value", ...(await test_a_tag_is_not_part_of_the_value()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a tagged string interpolates")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a tagged string interpolates", ...(await test_a_tagged_string_interpolates()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a tagged string interpolates", ...(await test_a_tagged_string_interpolates()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a tagged raw string keeps its backslashes")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a tagged raw string keeps its backslashes", ...(await test_a_tagged_raw_string_keeps_its_backslashes()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a tagged raw string keeps its backslashes", ...(await test_a_tagged_raw_string_keeps_its_backslashes()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unknown tag is a plain string")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unknown tag is a plain string", ...(await test_an_unknown_tag_is_a_plain_string()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an unknown tag is a plain string", ...(await test_an_unknown_tag_is_a_plain_string()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -453,8 +453,6 @@ async function test_an_event_emitted_alongside_the_erase_is_released() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["close deletes the instance, which then reads as a fresh key", "a Map's entries and its indexed postings are gone", "only the erased key goes", "a handler that faults after erase() erased nothing", "the instance can be erased and reopened", "a write before erase() is discarded with the rest", "an event emitted alongside the erase is released"];
@@ -463,51 +461,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("close deletes the instance, which then reads as a fresh key")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "close deletes the instance, which then reads as a fresh key", ...(await test_close_deletes_the_instance__which_then_reads_as_a_fresh_key()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "close deletes the instance, which then reads as a fresh key", ...(await test_close_deletes_the_instance__which_then_reads_as_a_fresh_key()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Map's entries and its indexed postings are gone")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Map's entries and its indexed postings are gone", ...(await test_a_Map_s_entries_and_its_indexed_postings_are_gone()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Map's entries and its indexed postings are gone", ...(await test_a_Map_s_entries_and_its_indexed_postings_are_gone()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("only the erased key goes")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "only the erased key goes", ...(await test_only_the_erased_key_goes()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "only the erased key goes", ...(await test_only_the_erased_key_goes()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a handler that faults after erase() erased nothing")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a handler that faults after erase() erased nothing", ...(await test_a_handler_that_faults_after_erase___erased_nothing()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a handler that faults after erase() erased nothing", ...(await test_a_handler_that_faults_after_erase___erased_nothing()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the instance can be erased and reopened")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the instance can be erased and reopened", ...(await test_the_instance_can_be_erased_and_reopened()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the instance can be erased and reopened", ...(await test_the_instance_can_be_erased_and_reopened()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a write before erase() is discarded with the rest")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a write before erase() is discarded with the rest", ...(await test_a_write_before_erase___is_discarded_with_the_rest()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a write before erase() is discarded with the rest", ...(await test_a_write_before_erase___is_discarded_with_the_rest()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an event emitted alongside the erase is released")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an event emitted alongside the erase is released", ...(await test_an_event_emitted_alongside_the_erase_is_released()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an event emitted alongside the erase is released", ...(await test_an_event_emitted_alongside_the_erase_is_released()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

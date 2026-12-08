@@ -93,8 +93,6 @@ async function test_a_nested_stream_carrying_record_streams_too() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a RawStreamed body arrives over HTTP, read back as Raw", "a nested stream-carrying record streams too"];
@@ -103,16 +101,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a RawStreamed body arrives over HTTP, read back as Raw")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a RawStreamed body arrives over HTTP, read back as Raw", ...(await test_a_RawStreamed_body_arrives_over_HTTP__read_back_as_Raw()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a RawStreamed body arrives over HTTP, read back as Raw", ...(await test_a_RawStreamed_body_arrives_over_HTTP__read_back_as_Raw()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a nested stream-carrying record streams too")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a nested stream-carrying record streams too", ...(await test_a_nested_stream_carrying_record_streams_too()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a nested stream-carrying record streams too", ...(await test_a_nested_stream_carrying_record_streams_too()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

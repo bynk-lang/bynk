@@ -2530,8 +2530,6 @@ async function test_upsertValue_encodes_typed_metadata_as_upsert_would__and_a_fi
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an empty index returns no matches", "a write returns deterministic mutation ids and is queryable at once", "topK limits the matches", "a vector of the wrong length is a DimensionMismatch", "upsert replaces a vector in full and insert keeps the first", "deleteByIds removes vectors", "namespaces partition the index", "a filter selects by an indexed property", "returnMetadata Indexed returns only the indexed properties", "a filter on a property that is not indexed faults, naming the difference", "a filter the platform refuses is an InvalidInput value", "a limit is an InvalidInput value", "describe reports the dimensions and no metric, as a real index does", "a stub still replaces an operation", "upsertValue encodes typed metadata as upsert would, and a filter finds it"];
@@ -2540,107 +2538,92 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an empty index returns no matches")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an empty index returns no matches", ...(await test_an_empty_index_returns_no_matches()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an empty index returns no matches", ...(await test_an_empty_index_returns_no_matches()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a write returns deterministic mutation ids and is queryable at once")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a write returns deterministic mutation ids and is queryable at once", ...(await test_a_write_returns_deterministic_mutation_ids_and_is_queryable_at_once()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a write returns deterministic mutation ids and is queryable at once", ...(await test_a_write_returns_deterministic_mutation_ids_and_is_queryable_at_once()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("topK limits the matches")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "topK limits the matches", ...(await test_topK_limits_the_matches()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "topK limits the matches", ...(await test_topK_limits_the_matches()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a vector of the wrong length is a DimensionMismatch")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a vector of the wrong length is a DimensionMismatch", ...(await test_a_vector_of_the_wrong_length_is_a_DimensionMismatch()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a vector of the wrong length is a DimensionMismatch", ...(await test_a_vector_of_the_wrong_length_is_a_DimensionMismatch()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("upsert replaces a vector in full and insert keeps the first")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "upsert replaces a vector in full and insert keeps the first", ...(await test_upsert_replaces_a_vector_in_full_and_insert_keeps_the_first()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "upsert replaces a vector in full and insert keeps the first", ...(await test_upsert_replaces_a_vector_in_full_and_insert_keeps_the_first()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("deleteByIds removes vectors")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "deleteByIds removes vectors", ...(await test_deleteByIds_removes_vectors()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "deleteByIds removes vectors", ...(await test_deleteByIds_removes_vectors()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("namespaces partition the index")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "namespaces partition the index", ...(await test_namespaces_partition_the_index()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "namespaces partition the index", ...(await test_namespaces_partition_the_index()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a filter selects by an indexed property")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a filter selects by an indexed property", ...(await test_a_filter_selects_by_an_indexed_property()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a filter selects by an indexed property", ...(await test_a_filter_selects_by_an_indexed_property()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("returnMetadata Indexed returns only the indexed properties")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "returnMetadata Indexed returns only the indexed properties", ...(await test_returnMetadata_Indexed_returns_only_the_indexed_properties()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "returnMetadata Indexed returns only the indexed properties", ...(await test_returnMetadata_Indexed_returns_only_the_indexed_properties()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a filter on a property that is not indexed faults, naming the difference")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a filter on a property that is not indexed faults, naming the difference", ...(await test_a_filter_on_a_property_that_is_not_indexed_faults__naming_the_difference()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a filter on a property that is not indexed faults, naming the difference", ...(await test_a_filter_on_a_property_that_is_not_indexed_faults__naming_the_difference()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a filter the platform refuses is an InvalidInput value")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a filter the platform refuses is an InvalidInput value", ...(await test_a_filter_the_platform_refuses_is_an_InvalidInput_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a filter the platform refuses is an InvalidInput value", ...(await test_a_filter_the_platform_refuses_is_an_InvalidInput_value()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a limit is an InvalidInput value")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a limit is an InvalidInput value", ...(await test_a_limit_is_an_InvalidInput_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a limit is an InvalidInput value", ...(await test_a_limit_is_an_InvalidInput_value()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("describe reports the dimensions and no metric, as a real index does")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "describe reports the dimensions and no metric, as a real index does", ...(await test_describe_reports_the_dimensions_and_no_metric__as_a_real_index_does()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "describe reports the dimensions and no metric, as a real index does", ...(await test_describe_reports_the_dimensions_and_no_metric__as_a_real_index_does()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stub still replaces an operation")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stub still replaces an operation", ...(await test_a_stub_still_replaces_an_operation()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a stub still replaces an operation", ...(await test_a_stub_still_replaces_an_operation()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("upsertValue encodes typed metadata as upsert would, and a filter finds it")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "upsertValue encodes typed metadata as upsert would, and a filter finds it", ...(await test_upsertValue_encodes_typed_metadata_as_upsert_would__and_a_filter_finds_it()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "upsertValue encodes typed metadata as upsert would, and a filter finds it", ...(await test_upsertValue_encodes_typed_metadata_as_upsert_would__and_a_filter_finds_it()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

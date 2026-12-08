@@ -127,8 +127,6 @@ async function test_the_delay_is_readable_from_the_verdict__system_() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a backoff doubles with each attempt (system)", "a computed delay is clamped and rounded up (system)", "a plain retry carries no delay of its own (system)", "the delay is readable from the verdict (system)"];
@@ -137,30 +135,26 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a backoff doubles with each attempt (system)")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a backoff doubles with each attempt (system)", ...(await test_a_backoff_doubles_with_each_attempt__system_()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a backoff doubles with each attempt (system)", ...(await test_a_backoff_doubles_with_each_attempt__system_()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a computed delay is clamped and rounded up (system)")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a computed delay is clamped and rounded up (system)", ...(await test_a_computed_delay_is_clamped_and_rounded_up__system_()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a computed delay is clamped and rounded up (system)", ...(await test_a_computed_delay_is_clamped_and_rounded_up__system_()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a plain retry carries no delay of its own (system)")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a plain retry carries no delay of its own (system)", ...(await test_a_plain_retry_carries_no_delay_of_its_own__system_()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a plain retry carries no delay of its own (system)", ...(await test_a_plain_retry_carries_no_delay_of_its_own__system_()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the delay is readable from the verdict (system)")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the delay is readable from the verdict (system)", ...(await test_the_delay_is_readable_from_the_verdict__system_()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the delay is readable from the verdict (system)", ...(await test_the_delay_is_readable_from_the_verdict__system_()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

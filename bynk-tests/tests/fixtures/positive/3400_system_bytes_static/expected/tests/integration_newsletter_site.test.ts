@@ -78,8 +78,6 @@ async function test_a_first_party_record_s_other_statics_resolve_too() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a typed upload is sent as multipart and decoded", "a first-party record's other statics resolve too"];
@@ -88,16 +86,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a typed upload is sent as multipart and decoded")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a typed upload is sent as multipart and decoded", ...(await test_a_typed_upload_is_sent_as_multipart_and_decoded()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a typed upload is sent as multipart and decoded", ...(await test_a_typed_upload_is_sent_as_multipart_and_decoded()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a first-party record's other statics resolve too")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a first-party record's other statics resolve too", ...(await test_a_first_party_record_s_other_statics_resolve_too()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a first-party record's other statics resolve too", ...(await test_a_first_party_record_s_other_statics_resolve_too()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

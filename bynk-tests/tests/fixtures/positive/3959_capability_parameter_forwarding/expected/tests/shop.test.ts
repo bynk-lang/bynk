@@ -711,8 +711,6 @@ async function test_a_lambda_that_binds_stands_in_for_the_function_as_a_value() 
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a three-deep chain forwards the parameter to the bound instance", "recursion that swaps its bindings reads the instance each step binds", "a lambda that binds stands in for the function as a value"];
@@ -721,23 +719,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a three-deep chain forwards the parameter to the bound instance")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a three-deep chain forwards the parameter to the bound instance", ...(await test_a_three_deep_chain_forwards_the_parameter_to_the_bound_instance()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a three-deep chain forwards the parameter to the bound instance", ...(await test_a_three_deep_chain_forwards_the_parameter_to_the_bound_instance()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("recursion that swaps its bindings reads the instance each step binds")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "recursion that swaps its bindings reads the instance each step binds", ...(await test_recursion_that_swaps_its_bindings_reads_the_instance_each_step_binds()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "recursion that swaps its bindings reads the instance each step binds", ...(await test_recursion_that_swaps_its_bindings_reads_the_instance_each_step_binds()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a lambda that binds stands in for the function as a value")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a lambda that binds stands in for the function as a value", ...(await test_a_lambda_that_binds_stands_in_for_the_function_as_a_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a lambda that binds stands in for the function as a value", ...(await test_a_lambda_that_binds_stands_in_for_the_function_as_a_value()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

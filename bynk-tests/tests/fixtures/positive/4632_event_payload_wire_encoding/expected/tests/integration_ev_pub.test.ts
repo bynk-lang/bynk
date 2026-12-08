@@ -211,8 +211,6 @@ async function test_a_Decimal_event_does_not_take_a_plain_event_of_the_same_hand
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a plain payload is delivered", "a Map field arrives intact", "a Set field arrives intact", "a Bytes field arrives intact", "an Option field arrives intact", "a Decimal field arrives intact", "a handler's events are delivered together", "a Decimal event does not take a plain event of the same handler with it"];
@@ -221,58 +219,50 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a plain payload is delivered")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a plain payload is delivered", ...(await test_a_plain_payload_is_delivered()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a plain payload is delivered", ...(await test_a_plain_payload_is_delivered()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Map field arrives intact")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Map field arrives intact", ...(await test_a_Map_field_arrives_intact()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Map field arrives intact", ...(await test_a_Map_field_arrives_intact()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Set field arrives intact")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Set field arrives intact", ...(await test_a_Set_field_arrives_intact()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Set field arrives intact", ...(await test_a_Set_field_arrives_intact()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Bytes field arrives intact")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Bytes field arrives intact", ...(await test_a_Bytes_field_arrives_intact()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Bytes field arrives intact", ...(await test_a_Bytes_field_arrives_intact()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an Option field arrives intact")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an Option field arrives intact", ...(await test_an_Option_field_arrives_intact()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an Option field arrives intact", ...(await test_an_Option_field_arrives_intact()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Decimal field arrives intact")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Decimal field arrives intact", ...(await test_a_Decimal_field_arrives_intact()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Decimal field arrives intact", ...(await test_a_Decimal_field_arrives_intact()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a handler's events are delivered together")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a handler's events are delivered together", ...(await test_a_handler_s_events_are_delivered_together()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a handler's events are delivered together", ...(await test_a_handler_s_events_are_delivered_together()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Decimal event does not take a plain event of the same handler with it")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Decimal event does not take a plain event of the same handler with it", ...(await test_a_Decimal_event_does_not_take_a_plain_event_of_the_same_handler_with_it()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Decimal event does not take a plain event of the same handler with it", ...(await test_a_Decimal_event_does_not_take_a_plain_event_of_the_same_handler_with_it()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

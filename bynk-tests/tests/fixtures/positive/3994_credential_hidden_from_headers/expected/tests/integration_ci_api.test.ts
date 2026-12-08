@@ -672,8 +672,6 @@ async function test_a_route_with_no_credential_keeps_the_header_view() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a Bearer route's handler cannot read the token", "an Oidc route's handler cannot read the token", "a sum route's handler cannot read the token", "a Signature route's handler cannot read the signature header", "a Signature-or-Visitor sum hides the signature header", "the Visitor arm of a Bearer sum loses an Authorization header it was sent", "a route with no credential keeps the header view"];
@@ -682,51 +680,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a Bearer route's handler cannot read the token")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Bearer route's handler cannot read the token", ...(await test_a_Bearer_route_s_handler_cannot_read_the_token()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Bearer route's handler cannot read the token", ...(await test_a_Bearer_route_s_handler_cannot_read_the_token()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an Oidc route's handler cannot read the token")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an Oidc route's handler cannot read the token", ...(await test_an_Oidc_route_s_handler_cannot_read_the_token()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an Oidc route's handler cannot read the token", ...(await test_an_Oidc_route_s_handler_cannot_read_the_token()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a sum route's handler cannot read the token")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a sum route's handler cannot read the token", ...(await test_a_sum_route_s_handler_cannot_read_the_token()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a sum route's handler cannot read the token", ...(await test_a_sum_route_s_handler_cannot_read_the_token()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Signature route's handler cannot read the signature header")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Signature route's handler cannot read the signature header", ...(await test_a_Signature_route_s_handler_cannot_read_the_signature_header()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Signature route's handler cannot read the signature header", ...(await test_a_Signature_route_s_handler_cannot_read_the_signature_header()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Signature-or-Visitor sum hides the signature header")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Signature-or-Visitor sum hides the signature header", ...(await test_a_Signature_or_Visitor_sum_hides_the_signature_header()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Signature-or-Visitor sum hides the signature header", ...(await test_a_Signature_or_Visitor_sum_hides_the_signature_header()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the Visitor arm of a Bearer sum loses an Authorization header it was sent")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the Visitor arm of a Bearer sum loses an Authorization header it was sent", ...(await test_the_Visitor_arm_of_a_Bearer_sum_loses_an_Authorization_header_it_was_sent()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the Visitor arm of a Bearer sum loses an Authorization header it was sent", ...(await test_the_Visitor_arm_of_a_Bearer_sum_loses_an_Authorization_header_it_was_sent()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a route with no credential keeps the header view")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a route with no credential keeps the header view", ...(await test_a_route_with_no_credential_keeps_the_header_view()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a route with no credential keeps the header view", ...(await test_a_route_with_no_credential_keeps_the_header_view()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

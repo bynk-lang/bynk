@@ -69,8 +69,6 @@ async function test_each_value_crosses_back_and_is_read_by_its_own_context() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["each value crosses back and is read by its own context"];
@@ -79,9 +77,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("each value crosses back and is read by its own context")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "each value crosses back and is read by its own context", ...(await test_each_value_crosses_back_and_is_read_by_its_own_context()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "each value crosses back and is read by its own context", ...(await test_each_value_crosses_back_and_is_read_by_its_own_context()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

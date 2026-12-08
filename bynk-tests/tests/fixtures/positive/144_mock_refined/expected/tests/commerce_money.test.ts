@@ -42,8 +42,6 @@ async function test_pinned_mock_takes_the_given_literal() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["bare mock produces a default-valued quantity", "pinned mock takes the given literal"];
@@ -52,16 +50,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("bare mock produces a default-valued quantity")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "bare mock produces a default-valued quantity", ...(await test_bare_mock_produces_a_default_valued_quantity()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "bare mock produces a default-valued quantity", ...(await test_bare_mock_produces_a_default_valued_quantity()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("pinned mock takes the given literal")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "pinned mock takes the given literal", ...(await test_pinned_mock_takes_the_given_literal()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "pinned mock takes the given literal", ...(await test_pinned_mock_takes_the_given_literal()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

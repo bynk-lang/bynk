@@ -184,12 +184,18 @@ fn the_json_document_and_ndjson_stream_carry_every_cases_logs() {
     assert_eq!(logs("a case that logs nothing"), None, "omitted when empty");
 
     let stream = run(&dir, &["--format", "ndjson"]);
-    let carried = stream
+    // The runner sends a case's lines on a `logs` event ahead of the case's own; the stream folds it
+    // into the case event, which keeps the document's shape, with `logs` after `actual`.
+    let events: Vec<serde_json::Value> = stream
         .lines()
         .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .collect();
+    assert!(events.iter().all(|e| e["type"] != "logs"), "{stream}");
+    let attached = events
+        .iter()
         .filter(|e| e["type"] == "case" && e.get("logs").is_some())
         .count();
-    assert_eq!(carried, 3, "{stream}");
+    assert_eq!(attached, 3, "{stream}");
 }
 
 #[test]

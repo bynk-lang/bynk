@@ -80,8 +80,6 @@ async function test_a_visitor_is_welcomed_as_a_guest_at_system() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a staff member is welcomed by name at system", "a visitor is welcomed as a guest at system"];
@@ -90,16 +88,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a staff member is welcomed by name at system")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a staff member is welcomed by name at system", ...(await test_a_staff_member_is_welcomed_by_name_at_system()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a staff member is welcomed by name at system", ...(await test_a_staff_member_is_welcomed_by_name_at_system()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a visitor is welcomed as a guest at system")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a visitor is welcomed as a guest at system", ...(await test_a_visitor_is_welcomed_as_a_guest_at_system()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a visitor is welcomed as a guest at system", ...(await test_a_visitor_is_welcomed_as_a_guest_at_system()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

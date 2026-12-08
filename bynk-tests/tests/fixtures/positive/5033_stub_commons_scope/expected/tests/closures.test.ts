@@ -161,8 +161,6 @@ async function test_a_stub_value_reaches_a_commons_type_through_a_field_of_the_t
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a closed poll is reported through the stubbed service", "a closed poll is reported through the stubbed capability", "a stub value reaches a commons type through a field of the type its signature names"];
@@ -171,23 +169,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a closed poll is reported through the stubbed service")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a closed poll is reported through the stubbed service", ...(await test_a_closed_poll_is_reported_through_the_stubbed_service()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a closed poll is reported through the stubbed service", ...(await test_a_closed_poll_is_reported_through_the_stubbed_service()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a closed poll is reported through the stubbed capability")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a closed poll is reported through the stubbed capability", ...(await test_a_closed_poll_is_reported_through_the_stubbed_capability()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a closed poll is reported through the stubbed capability", ...(await test_a_closed_poll_is_reported_through_the_stubbed_capability()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stub value reaches a commons type through a field of the type its signature names")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stub value reaches a commons type through a field of the type its signature names", ...(await test_a_stub_value_reaches_a_commons_type_through_a_field_of_the_type_its_signature_names()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a stub value reaches a commons type through a field of the type its signature names", ...(await test_a_stub_value_reaches_a_commons_type_through_a_field_of_the_type_its_signature_names()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

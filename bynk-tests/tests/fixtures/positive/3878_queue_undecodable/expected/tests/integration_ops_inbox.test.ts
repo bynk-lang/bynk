@@ -107,8 +107,6 @@ async function test_a_handler_s_own_verdict_is_unchanged() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a decodable message is acked", "an undecodable message is neither acked nor retried", "a consumer with a dead-letter queue reads Undecodable too", "a handler's own verdict is unchanged"];
@@ -117,30 +115,26 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a decodable message is acked")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a decodable message is acked", ...(await test_a_decodable_message_is_acked()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a decodable message is acked", ...(await test_a_decodable_message_is_acked()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an undecodable message is neither acked nor retried")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an undecodable message is neither acked nor retried", ...(await test_an_undecodable_message_is_neither_acked_nor_retried()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an undecodable message is neither acked nor retried", ...(await test_an_undecodable_message_is_neither_acked_nor_retried()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a consumer with a dead-letter queue reads Undecodable too")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a consumer with a dead-letter queue reads Undecodable too", ...(await test_a_consumer_with_a_dead_letter_queue_reads_Undecodable_too()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a consumer with a dead-letter queue reads Undecodable too", ...(await test_a_consumer_with_a_dead_letter_queue_reads_Undecodable_too()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a handler's own verdict is unchanged")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a handler's own verdict is unchanged", ...(await test_a_handler_s_own_verdict_is_unchanged()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a handler's own verdict is unchanged", ...(await test_a_handler_s_own_verdict_is_unchanged()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

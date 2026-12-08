@@ -159,8 +159,6 @@ async function test_a_fault_in_a_service_with_a_fallback_is_the_fallback_s_forwa
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a reply and two forwards, with the tag on the forwards", "destinations that differ only in case are forwarded once", "a route with nothing to do is accepted", "a plain forward is still a forward", "a service with a fallback still reads its Route, tags and all", "a fault in a service with a fallback is the fallback's forward, with no tag"];
@@ -169,44 +167,38 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a reply and two forwards, with the tag on the forwards")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a reply and two forwards, with the tag on the forwards", ...(await test_a_reply_and_two_forwards__with_the_tag_on_the_forwards()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a reply and two forwards, with the tag on the forwards", ...(await test_a_reply_and_two_forwards__with_the_tag_on_the_forwards()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("destinations that differ only in case are forwarded once")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "destinations that differ only in case are forwarded once", ...(await test_destinations_that_differ_only_in_case_are_forwarded_once()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "destinations that differ only in case are forwarded once", ...(await test_destinations_that_differ_only_in_case_are_forwarded_once()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a route with nothing to do is accepted")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a route with nothing to do is accepted", ...(await test_a_route_with_nothing_to_do_is_accepted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a route with nothing to do is accepted", ...(await test_a_route_with_nothing_to_do_is_accepted()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a plain forward is still a forward")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a plain forward is still a forward", ...(await test_a_plain_forward_is_still_a_forward()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a plain forward is still a forward", ...(await test_a_plain_forward_is_still_a_forward()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a service with a fallback still reads its Route, tags and all")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a service with a fallback still reads its Route, tags and all", ...(await test_a_service_with_a_fallback_still_reads_its_Route__tags_and_all()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a service with a fallback still reads its Route, tags and all", ...(await test_a_service_with_a_fallback_still_reads_its_Route__tags_and_all()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a fault in a service with a fallback is the fallback's forward, with no tag")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a fault in a service with a fallback is the fallback's forward, with no tag", ...(await test_a_fault_in_a_service_with_a_fallback_is_the_fallback_s_forward__with_no_tag()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a fault in a service with a fallback is the fallback's forward, with no tag", ...(await test_a_fault_in_a_service_with_a_fallback_is_the_fallback_s_forward__with_no_tag()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

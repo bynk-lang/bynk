@@ -29,8 +29,6 @@ async function test_an_absent_key_takes_the_default__null_and_the_tagged_None_do
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an absent key takes the default, null and the tagged None do not"];
@@ -39,9 +37,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an absent key takes the default, null and the tagged None do not")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an absent key takes the default, null and the tagged None do not", ...(await test_an_absent_key_takes_the_default__null_and_the_tagged_None_do_not()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an absent key takes the default, null and the tagged None do not", ...(await test_an_absent_key_takes_the_default__null_and_the_tagged_None_do_not()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

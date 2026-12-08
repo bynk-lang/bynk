@@ -185,8 +185,6 @@ async function test_a_sum_constant_crosses_the_context_s_rebrand() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the context reads a used commons' constants", "a service answers with a used constant", "a service answers with the context's own constant", "a sibling file's function reads its sibling's constants", "a refined constant crosses the context's rebrand", "a sum constant crosses the context's rebrand"];
@@ -195,44 +193,38 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the context reads a used commons' constants")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the context reads a used commons' constants", ...(await test_the_context_reads_a_used_commons__constants()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the context reads a used commons' constants", ...(await test_the_context_reads_a_used_commons__constants()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a service answers with a used constant")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a service answers with a used constant", ...(await test_a_service_answers_with_a_used_constant()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a service answers with a used constant", ...(await test_a_service_answers_with_a_used_constant()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a service answers with the context's own constant")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a service answers with the context's own constant", ...(await test_a_service_answers_with_the_context_s_own_constant()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a service answers with the context's own constant", ...(await test_a_service_answers_with_the_context_s_own_constant()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a sibling file's function reads its sibling's constants")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a sibling file's function reads its sibling's constants", ...(await test_a_sibling_file_s_function_reads_its_sibling_s_constants()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a sibling file's function reads its sibling's constants", ...(await test_a_sibling_file_s_function_reads_its_sibling_s_constants()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refined constant crosses the context's rebrand")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refined constant crosses the context's rebrand", ...(await test_a_refined_constant_crosses_the_context_s_rebrand()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a refined constant crosses the context's rebrand", ...(await test_a_refined_constant_crosses_the_context_s_rebrand()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a sum constant crosses the context's rebrand")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a sum constant crosses the context's rebrand", ...(await test_a_sum_constant_crosses_the_context_s_rebrand()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a sum constant crosses the context's rebrand", ...(await test_a_sum_constant_crosses_the_context_s_rebrand()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

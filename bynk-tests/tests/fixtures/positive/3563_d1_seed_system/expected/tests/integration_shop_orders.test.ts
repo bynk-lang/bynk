@@ -238,8 +238,6 @@ async function test_a_trailing_semicolon__a_comment__update__delete_and_replace_
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a seeded row is there before the app runs", "the app sees what was seeded", "a batch seeds several rows", "a seed does not leak into the next case", "a trailing semicolon, a comment, update, delete and replace are seeds"];
@@ -248,37 +246,32 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a seeded row is there before the app runs")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a seeded row is there before the app runs", ...(await test_a_seeded_row_is_there_before_the_app_runs()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a seeded row is there before the app runs", ...(await test_a_seeded_row_is_there_before_the_app_runs()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the app sees what was seeded")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the app sees what was seeded", ...(await test_the_app_sees_what_was_seeded()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the app sees what was seeded", ...(await test_the_app_sees_what_was_seeded()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a batch seeds several rows")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a batch seeds several rows", ...(await test_a_batch_seeds_several_rows()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a batch seeds several rows", ...(await test_a_batch_seeds_several_rows()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a seed does not leak into the next case")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a seed does not leak into the next case", ...(await test_a_seed_does_not_leak_into_the_next_case()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a seed does not leak into the next case", ...(await test_a_seed_does_not_leak_into_the_next_case()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a trailing semicolon, a comment, update, delete and replace are seeds")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a trailing semicolon, a comment, update, delete and replace are seeds", ...(await test_a_trailing_semicolon__a_comment__update__delete_and_replace_are_seeds()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a trailing semicolon, a comment, update, delete and replace are seeds", ...(await test_a_trailing_semicolon__a_comment__update__delete_and_replace_are_seeds()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

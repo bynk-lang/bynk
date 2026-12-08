@@ -191,8 +191,6 @@ async function test_a_prefix_stops_at_the_first_odd_value__where_a_filter_would_
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["filterMap keeps the Somes, mapped", "count with a predicate", "takeWhile and skipWhile follow an explicit order", "takeWhile and skipWhile stop at the first failure, not the last", "an empty query yields nothing", "a Log takes and skips in the order it was written", "the windows of a Log and reversed keep an order to stop on", "a prefix stops at the first odd value, where a filter would keep the later even ones"];
@@ -201,58 +199,50 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("filterMap keeps the Somes, mapped")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "filterMap keeps the Somes, mapped", ...(await test_filterMap_keeps_the_Somes__mapped()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "filterMap keeps the Somes, mapped", ...(await test_filterMap_keeps_the_Somes__mapped()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("count with a predicate")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "count with a predicate", ...(await test_count_with_a_predicate()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "count with a predicate", ...(await test_count_with_a_predicate()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("takeWhile and skipWhile follow an explicit order")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "takeWhile and skipWhile follow an explicit order", ...(await test_takeWhile_and_skipWhile_follow_an_explicit_order()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "takeWhile and skipWhile follow an explicit order", ...(await test_takeWhile_and_skipWhile_follow_an_explicit_order()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("takeWhile and skipWhile stop at the first failure, not the last")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "takeWhile and skipWhile stop at the first failure, not the last", ...(await test_takeWhile_and_skipWhile_stop_at_the_first_failure__not_the_last()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "takeWhile and skipWhile stop at the first failure, not the last", ...(await test_takeWhile_and_skipWhile_stop_at_the_first_failure__not_the_last()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an empty query yields nothing")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an empty query yields nothing", ...(await test_an_empty_query_yields_nothing()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an empty query yields nothing", ...(await test_an_empty_query_yields_nothing()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Log takes and skips in the order it was written")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Log takes and skips in the order it was written", ...(await test_a_Log_takes_and_skips_in_the_order_it_was_written()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Log takes and skips in the order it was written", ...(await test_a_Log_takes_and_skips_in_the_order_it_was_written()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the windows of a Log and reversed keep an order to stop on")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the windows of a Log and reversed keep an order to stop on", ...(await test_the_windows_of_a_Log_and_reversed_keep_an_order_to_stop_on()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the windows of a Log and reversed keep an order to stop on", ...(await test_the_windows_of_a_Log_and_reversed_keep_an_order_to_stop_on()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a prefix stops at the first odd value, where a filter would keep the later even ones")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a prefix stops at the first odd value, where a filter would keep the later even ones", ...(await test_a_prefix_stops_at_the_first_odd_value__where_a_filter_would_keep_the_later_even_ones()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a prefix stops at the first odd value, where a filter would keep the later even ones", ...(await test_a_prefix_stops_at_the_first_odd_value__where_a_filter_would_keep_the_later_even_ones()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

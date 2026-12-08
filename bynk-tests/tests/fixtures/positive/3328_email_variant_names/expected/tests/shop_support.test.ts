@@ -129,8 +129,6 @@ async function test_every_verdict_name_resolves_to_EmailVerdict() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["every verdict name resolves to EmailVerdict"];
@@ -139,9 +137,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("every verdict name resolves to EmailVerdict")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "every verdict name resolves to EmailVerdict", ...(await test_every_verdict_name_resolves_to_EmailVerdict()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "every verdict name resolves to EmailVerdict", ...(await test_every_verdict_name_resolves_to_EmailVerdict()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

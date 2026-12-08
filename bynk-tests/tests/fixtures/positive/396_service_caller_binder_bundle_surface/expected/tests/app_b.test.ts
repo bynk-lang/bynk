@@ -24,8 +24,6 @@ async function test_whoami_reads_a_caller_identity_at_the_unit_tier() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["whoami reads a caller identity at the unit tier"];
@@ -34,9 +32,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("whoami reads a caller identity at the unit tier")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "whoami reads a caller identity at the unit tier", ...(await test_whoami_reads_a_caller_identity_at_the_unit_tier()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "whoami reads a caller identity at the unit tier", ...(await test_whoami_reads_a_caller_identity_at_the_unit_tier()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

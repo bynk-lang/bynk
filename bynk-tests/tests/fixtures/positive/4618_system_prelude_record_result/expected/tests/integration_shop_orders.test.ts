@@ -109,8 +109,6 @@ async function test_a_prelude_cookie_is_bound_and_read() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a prelude record is bound and read", "a list of prelude records is bound and read", "a prelude cookie is bound and read"];
@@ -119,23 +117,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a prelude record is bound and read")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a prelude record is bound and read", ...(await test_a_prelude_record_is_bound_and_read()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a prelude record is bound and read", ...(await test_a_prelude_record_is_bound_and_read()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a list of prelude records is bound and read")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a list of prelude records is bound and read", ...(await test_a_list_of_prelude_records_is_bound_and_read()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a list of prelude records is bound and read", ...(await test_a_list_of_prelude_records_is_bound_and_read()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a prelude cookie is bound and read")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a prelude cookie is bound and read", ...(await test_a_prelude_cookie_is_bound_and_read()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a prelude cookie is bound and read", ...(await test_a_prelude_cookie_is_bound_and_read()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -487,8 +487,6 @@ async function test_a_deeply_nested_document_is_refused__not_unwound() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["decodes the settings file", "an absent Option key and an absent default take their defaults", "an empty mapping takes every default", "T is inferred from the expected result type", "a refinement violation names its path", "a structural mismatch names its path", "a mismatch inside a sequence names its index", "on, off, yes and no stay strings", "quoted scalars are strings, and a timestamp stays a string", "plain numbers are not strings", "a syntax error is Malformed", "anchors, aliases, merge keys, tags and extra documents are refused", "a refusal says where", "a deeply nested document is refused, not unwound"];
@@ -497,100 +495,86 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("decodes the settings file")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "decodes the settings file", ...(await test_decodes_the_settings_file()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "decodes the settings file", ...(await test_decodes_the_settings_file()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an absent Option key and an absent default take their defaults")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an absent Option key and an absent default take their defaults", ...(await test_an_absent_Option_key_and_an_absent_default_take_their_defaults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an absent Option key and an absent default take their defaults", ...(await test_an_absent_Option_key_and_an_absent_default_take_their_defaults()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an empty mapping takes every default")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an empty mapping takes every default", ...(await test_an_empty_mapping_takes_every_default()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an empty mapping takes every default", ...(await test_an_empty_mapping_takes_every_default()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("T is inferred from the expected result type")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "T is inferred from the expected result type", ...(await test_T_is_inferred_from_the_expected_result_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "T is inferred from the expected result type", ...(await test_T_is_inferred_from_the_expected_result_type()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refinement violation names its path")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refinement violation names its path", ...(await test_a_refinement_violation_names_its_path()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a refinement violation names its path", ...(await test_a_refinement_violation_names_its_path()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a structural mismatch names its path")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a structural mismatch names its path", ...(await test_a_structural_mismatch_names_its_path()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a structural mismatch names its path", ...(await test_a_structural_mismatch_names_its_path()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a mismatch inside a sequence names its index")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a mismatch inside a sequence names its index", ...(await test_a_mismatch_inside_a_sequence_names_its_index()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a mismatch inside a sequence names its index", ...(await test_a_mismatch_inside_a_sequence_names_its_index()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("on, off, yes and no stay strings")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "on, off, yes and no stay strings", ...(await test_on__off__yes_and_no_stay_strings()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "on, off, yes and no stay strings", ...(await test_on__off__yes_and_no_stay_strings()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("quoted scalars are strings, and a timestamp stays a string")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "quoted scalars are strings, and a timestamp stays a string", ...(await test_quoted_scalars_are_strings__and_a_timestamp_stays_a_string()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "quoted scalars are strings, and a timestamp stays a string", ...(await test_quoted_scalars_are_strings__and_a_timestamp_stays_a_string()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("plain numbers are not strings")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "plain numbers are not strings", ...(await test_plain_numbers_are_not_strings()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "plain numbers are not strings", ...(await test_plain_numbers_are_not_strings()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a syntax error is Malformed")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a syntax error is Malformed", ...(await test_a_syntax_error_is_Malformed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a syntax error is Malformed", ...(await test_a_syntax_error_is_Malformed()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("anchors, aliases, merge keys, tags and extra documents are refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "anchors, aliases, merge keys, tags and extra documents are refused", ...(await test_anchors__aliases__merge_keys__tags_and_extra_documents_are_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "anchors, aliases, merge keys, tags and extra documents are refused", ...(await test_anchors__aliases__merge_keys__tags_and_extra_documents_are_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refusal says where")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refusal says where", ...(await test_a_refusal_says_where()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a refusal says where", ...(await test_a_refusal_says_where()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a deeply nested document is refused, not unwound")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a deeply nested document is refused, not unwound", ...(await test_a_deeply_nested_document_is_refused__not_unwound()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a deeply nested document is refused, not unwound", ...(await test_a_deeply_nested_document_is_refused__not_unwound()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

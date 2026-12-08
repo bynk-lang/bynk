@@ -89,8 +89,6 @@ async function test_a_segment_that_breaks_the_consumed_refinement_is_refused() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a route parameter of a consumed refined type is validated", "a segment that breaks the consumed refinement is refused"];
@@ -99,16 +97,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a route parameter of a consumed refined type is validated")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a route parameter of a consumed refined type is validated", ...(await test_a_route_parameter_of_a_consumed_refined_type_is_validated()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a route parameter of a consumed refined type is validated", ...(await test_a_route_parameter_of_a_consumed_refined_type_is_validated()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a segment that breaks the consumed refinement is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a segment that breaks the consumed refinement is refused", ...(await test_a_segment_that_breaks_the_consumed_refinement_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a segment that breaks the consumed refinement is refused", ...(await test_a_segment_that_breaks_the_consumed_refinement_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

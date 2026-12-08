@@ -42,8 +42,6 @@ async function test_a_variable_only_staging_sets_leaves_the_default_environment_
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a variable in [vars] sets the constant", "a variable only staging sets leaves the default environment its default"];
@@ -52,16 +50,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a variable in [vars] sets the constant")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a variable in [vars] sets the constant", ...(await test_a_variable_in__vars__sets_the_constant()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a variable in [vars] sets the constant", ...(await test_a_variable_in__vars__sets_the_constant()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a variable only staging sets leaves the default environment its default")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a variable only staging sets leaves the default environment its default", ...(await test_a_variable_only_staging_sets_leaves_the_default_environment_its_default()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a variable only staging sets leaves the default environment its default", ...(await test_a_variable_only_staging_sets_leaves_the_default_environment_its_default()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

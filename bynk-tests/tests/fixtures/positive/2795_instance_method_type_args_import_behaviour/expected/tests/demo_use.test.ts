@@ -51,8 +51,6 @@ async function test_a_type_named_only_in_an_explicit_static_list() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a type named only in an explicit instance-method list", "a type named only in an explicit static list"];
@@ -61,16 +59,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a type named only in an explicit instance-method list")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a type named only in an explicit instance-method list", ...(await test_a_type_named_only_in_an_explicit_instance_method_list()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a type named only in an explicit instance-method list", ...(await test_a_type_named_only_in_an_explicit_instance_method_list()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a type named only in an explicit static list")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a type named only in an explicit static list", ...(await test_a_type_named_only_in_an_explicit_static_list()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a type named only in an explicit static list", ...(await test_a_type_named_only_in_an_explicit_static_list()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

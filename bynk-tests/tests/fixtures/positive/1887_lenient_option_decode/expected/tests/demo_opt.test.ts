@@ -221,8 +221,6 @@ async function test_what_Json_encode_writes_decodes_back_to_the_same_value() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the issue's five rows decode", "a bare value is checked as the inner type", "a failed bare value names every Option form", "a tagged object with an extra key is a bare value", "Option[Option[Int]]: tagged forms win, bare forms nest", "a record with kind and value fields: the tagged reading wins", "a kind-tagged sum decodes bare or tagged", "what Json.encode writes decodes back to the same value"];
@@ -231,58 +229,50 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the issue's five rows decode")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the issue's five rows decode", ...(await test_the_issue_s_five_rows_decode()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the issue's five rows decode", ...(await test_the_issue_s_five_rows_decode()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a bare value is checked as the inner type")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a bare value is checked as the inner type", ...(await test_a_bare_value_is_checked_as_the_inner_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a bare value is checked as the inner type", ...(await test_a_bare_value_is_checked_as_the_inner_type()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a failed bare value names every Option form")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a failed bare value names every Option form", ...(await test_a_failed_bare_value_names_every_Option_form()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a failed bare value names every Option form", ...(await test_a_failed_bare_value_names_every_Option_form()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a tagged object with an extra key is a bare value")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a tagged object with an extra key is a bare value", ...(await test_a_tagged_object_with_an_extra_key_is_a_bare_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a tagged object with an extra key is a bare value", ...(await test_a_tagged_object_with_an_extra_key_is_a_bare_value()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Option[Option[Int]]: tagged forms win, bare forms nest")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Option[Option[Int]]: tagged forms win, bare forms nest", ...(await test_Option_Option_Int____tagged_forms_win__bare_forms_nest()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "Option[Option[Int]]: tagged forms win, bare forms nest", ...(await test_Option_Option_Int____tagged_forms_win__bare_forms_nest()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a record with kind and value fields: the tagged reading wins")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record with kind and value fields: the tagged reading wins", ...(await test_a_record_with_kind_and_value_fields__the_tagged_reading_wins()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a record with kind and value fields: the tagged reading wins", ...(await test_a_record_with_kind_and_value_fields__the_tagged_reading_wins()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a kind-tagged sum decodes bare or tagged")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a kind-tagged sum decodes bare or tagged", ...(await test_a_kind_tagged_sum_decodes_bare_or_tagged()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a kind-tagged sum decodes bare or tagged", ...(await test_a_kind_tagged_sum_decodes_bare_or_tagged()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("what Json.encode writes decodes back to the same value")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "what Json.encode writes decodes back to the same value", ...(await test_what_Json_encode_writes_decodes_back_to_the_same_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "what Json.encode writes decodes back to the same value", ...(await test_what_Json_encode_writes_decodes_back_to_the_same_value()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -183,8 +183,6 @@ async function test_at_system__a_run_key_sweeps_once_at_the_same_time() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["at system: none", "at system: the time alone", "at system: the schedule alone", "at system: the schedule, then the time", "at system: the time, then the schedule", "at system: a run key sweeps once at the same time"];
@@ -193,44 +191,38 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("at system: none")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "at system: none", ...(await test_at_system__none()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "at system: none", ...(await test_at_system__none()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("at system: the time alone")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "at system: the time alone", ...(await test_at_system__the_time_alone()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "at system: the time alone", ...(await test_at_system__the_time_alone()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("at system: the schedule alone")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "at system: the schedule alone", ...(await test_at_system__the_schedule_alone()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "at system: the schedule alone", ...(await test_at_system__the_schedule_alone()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("at system: the schedule, then the time")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "at system: the schedule, then the time", ...(await test_at_system__the_schedule__then_the_time()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "at system: the schedule, then the time", ...(await test_at_system__the_schedule__then_the_time()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("at system: the time, then the schedule")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "at system: the time, then the schedule", ...(await test_at_system__the_time__then_the_schedule()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "at system: the time, then the schedule", ...(await test_at_system__the_time__then_the_schedule()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("at system: a run key sweeps once at the same time")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "at system: a run key sweeps once at the same time", ...(await test_at_system__a_run_key_sweeps_once_at_the_same_time()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "at system: a run key sweeps once at the same time", ...(await test_at_system__a_run_key_sweeps_once_at_the_same_time()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -31,8 +31,6 @@ async function test_render_still_answers_from_the_reference_block_when_a_second_
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["render still answers from the reference block when a second, non-reference block exists"];
@@ -41,9 +39,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("render still answers from the reference block when a second, non-reference block exists")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "render still answers from the reference block when a second, non-reference block exists", ...(await test_render_still_answers_from_the_reference_block_when_a_second__non_reference_block_exists()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "render still answers from the reference block when a second, non-reference block exists", ...(await test_render_still_answers_from_the_reference_block_when_a_second__non_reference_block_exists()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

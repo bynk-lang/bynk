@@ -173,8 +173,6 @@ async function test_a_value_is_written_under_the_wire_names() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a field is read under its wire name", "the Bynk name is not a wire key", "an optional wire-named field is absent or present", "a decode error path names the wire key", "a sum is discriminated by its key, and a variant by its wire name", "the default key and the Bynk variant name no longer read", "an enum reads by wire name, as a bare string or tagged", "a value is written under the wire names"];
@@ -183,58 +181,50 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a field is read under its wire name")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a field is read under its wire name", ...(await test_a_field_is_read_under_its_wire_name()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a field is read under its wire name", ...(await test_a_field_is_read_under_its_wire_name()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the Bynk name is not a wire key")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the Bynk name is not a wire key", ...(await test_the_Bynk_name_is_not_a_wire_key()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the Bynk name is not a wire key", ...(await test_the_Bynk_name_is_not_a_wire_key()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an optional wire-named field is absent or present")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an optional wire-named field is absent or present", ...(await test_an_optional_wire_named_field_is_absent_or_present()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an optional wire-named field is absent or present", ...(await test_an_optional_wire_named_field_is_absent_or_present()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a decode error path names the wire key")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a decode error path names the wire key", ...(await test_a_decode_error_path_names_the_wire_key()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a decode error path names the wire key", ...(await test_a_decode_error_path_names_the_wire_key()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a sum is discriminated by its key, and a variant by its wire name")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a sum is discriminated by its key, and a variant by its wire name", ...(await test_a_sum_is_discriminated_by_its_key__and_a_variant_by_its_wire_name()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a sum is discriminated by its key, and a variant by its wire name", ...(await test_a_sum_is_discriminated_by_its_key__and_a_variant_by_its_wire_name()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the default key and the Bynk variant name no longer read")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the default key and the Bynk variant name no longer read", ...(await test_the_default_key_and_the_Bynk_variant_name_no_longer_read()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the default key and the Bynk variant name no longer read", ...(await test_the_default_key_and_the_Bynk_variant_name_no_longer_read()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an enum reads by wire name, as a bare string or tagged")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an enum reads by wire name, as a bare string or tagged", ...(await test_an_enum_reads_by_wire_name__as_a_bare_string_or_tagged()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an enum reads by wire name, as a bare string or tagged", ...(await test_an_enum_reads_by_wire_name__as_a_bare_string_or_tagged()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a value is written under the wire names")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a value is written under the wire names", ...(await test_a_value_is_written_under_the_wire_names()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a value is written under the wire names", ...(await test_a_value_is_written_under_the_wire_names()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

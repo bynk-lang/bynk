@@ -117,8 +117,6 @@ async function test_a_message_variant_binds_a_String() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a Raw body, matched in the case", "a Raw body, through an is test", "a match on the outcome, used as a value", "a message variant binds a String"];
@@ -127,30 +125,26 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a Raw body, matched in the case")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Raw body, matched in the case", ...(await test_a_Raw_body__matched_in_the_case()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Raw body, matched in the case", ...(await test_a_Raw_body__matched_in_the_case()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Raw body, through an is test")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Raw body, through an is test", ...(await test_a_Raw_body__through_an_is_test()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Raw body, through an is test", ...(await test_a_Raw_body__through_an_is_test()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a match on the outcome, used as a value")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a match on the outcome, used as a value", ...(await test_a_match_on_the_outcome__used_as_a_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a match on the outcome, used as a value", ...(await test_a_match_on_the_outcome__used_as_a_value()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a message variant binds a String")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a message variant binds a String", ...(await test_a_message_variant_binds_a_String()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a message variant binds a String", ...(await test_a_message_variant_binds_a_String()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

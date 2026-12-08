@@ -113,8 +113,6 @@ async function test_err_collects_the_problems_from_a_list_of_results() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["orElse leaves an Ok untouched and does not run the fallback", "orElse runs the fallback on Err, and its own Err wins when it fails too", "orElse can change the error type, using what failed", "orElse can recover with a value", "err gives the error as an Option, and None for an Ok", "err collects the problems from a list of results"];
@@ -123,44 +121,38 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("orElse leaves an Ok untouched and does not run the fallback")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "orElse leaves an Ok untouched and does not run the fallback", ...(await test_orElse_leaves_an_Ok_untouched_and_does_not_run_the_fallback()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "orElse leaves an Ok untouched and does not run the fallback", ...(await test_orElse_leaves_an_Ok_untouched_and_does_not_run_the_fallback()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("orElse runs the fallback on Err, and its own Err wins when it fails too")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "orElse runs the fallback on Err, and its own Err wins when it fails too", ...(await test_orElse_runs_the_fallback_on_Err__and_its_own_Err_wins_when_it_fails_too()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "orElse runs the fallback on Err, and its own Err wins when it fails too", ...(await test_orElse_runs_the_fallback_on_Err__and_its_own_Err_wins_when_it_fails_too()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("orElse can change the error type, using what failed")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "orElse can change the error type, using what failed", ...(await test_orElse_can_change_the_error_type__using_what_failed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "orElse can change the error type, using what failed", ...(await test_orElse_can_change_the_error_type__using_what_failed()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("orElse can recover with a value")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "orElse can recover with a value", ...(await test_orElse_can_recover_with_a_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "orElse can recover with a value", ...(await test_orElse_can_recover_with_a_value()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("err gives the error as an Option, and None for an Ok")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "err gives the error as an Option, and None for an Ok", ...(await test_err_gives_the_error_as_an_Option__and_None_for_an_Ok()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "err gives the error as an Option, and None for an Ok", ...(await test_err_gives_the_error_as_an_Option__and_None_for_an_Ok()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("err collects the problems from a list of results")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "err collects the problems from a list of results", ...(await test_err_collects_the_problems_from_a_list_of_results()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "err collects the problems from a list of results", ...(await test_err_collects_the_problems_from_a_list_of_results()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

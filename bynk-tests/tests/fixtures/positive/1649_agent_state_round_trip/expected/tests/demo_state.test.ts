@@ -278,8 +278,6 @@ async function test_a_transition_reads_the_decoded_prior_state() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an enum Cell", "an Option Cell", "a sum Cell with a payload", "a Result Cell", "a record Cell holding an Option", "a record Cell holding Bytes", "a List of enums", "a store Map of enums", "a Cache of Options", "a Log of sums", "a scalar beside an enum", "a transition reads the decoded prior state"];
@@ -288,86 +286,74 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an enum Cell")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an enum Cell", ...(await test_an_enum_Cell()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an enum Cell", ...(await test_an_enum_Cell()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an Option Cell")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an Option Cell", ...(await test_an_Option_Cell()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an Option Cell", ...(await test_an_Option_Cell()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a sum Cell with a payload")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a sum Cell with a payload", ...(await test_a_sum_Cell_with_a_payload()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a sum Cell with a payload", ...(await test_a_sum_Cell_with_a_payload()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Result Cell")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Result Cell", ...(await test_a_Result_Cell()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Result Cell", ...(await test_a_Result_Cell()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a record Cell holding an Option")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record Cell holding an Option", ...(await test_a_record_Cell_holding_an_Option()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a record Cell holding an Option", ...(await test_a_record_Cell_holding_an_Option()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a record Cell holding Bytes")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record Cell holding Bytes", ...(await test_a_record_Cell_holding_Bytes()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a record Cell holding Bytes", ...(await test_a_record_Cell_holding_Bytes()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a List of enums")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a List of enums", ...(await test_a_List_of_enums()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a List of enums", ...(await test_a_List_of_enums()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a store Map of enums")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a store Map of enums", ...(await test_a_store_Map_of_enums()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a store Map of enums", ...(await test_a_store_Map_of_enums()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Cache of Options")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Cache of Options", ...(await test_a_Cache_of_Options()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Cache of Options", ...(await test_a_Cache_of_Options()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Log of sums")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Log of sums", ...(await test_a_Log_of_sums()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Log of sums", ...(await test_a_Log_of_sums()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a scalar beside an enum")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a scalar beside an enum", ...(await test_a_scalar_beside_an_enum()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a scalar beside an enum", ...(await test_a_scalar_beside_an_enum()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a transition reads the decoded prior state")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a transition reads the decoded prior state", ...(await test_a_transition_reads_the_decoded_prior_state()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a transition reads the decoded prior state", ...(await test_a_transition_reads_the_decoded_prior_state()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -101,8 +101,6 @@ async function test_a_lambda_parameter_named_by() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an agent operation takes a parameter named by", "a store field named by", "a function takes a parameter named by", "a binding and record shorthand named by", "a lambda parameter named by"];
@@ -111,37 +109,32 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an agent operation takes a parameter named by")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an agent operation takes a parameter named by", ...(await test_an_agent_operation_takes_a_parameter_named_by()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an agent operation takes a parameter named by", ...(await test_an_agent_operation_takes_a_parameter_named_by()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a store field named by")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a store field named by", ...(await test_a_store_field_named_by()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a store field named by", ...(await test_a_store_field_named_by()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a function takes a parameter named by")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a function takes a parameter named by", ...(await test_a_function_takes_a_parameter_named_by()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a function takes a parameter named by", ...(await test_a_function_takes_a_parameter_named_by()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a binding and record shorthand named by")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a binding and record shorthand named by", ...(await test_a_binding_and_record_shorthand_named_by()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a binding and record shorthand named by", ...(await test_a_binding_and_record_shorthand_named_by()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a lambda parameter named by")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a lambda parameter named by", ...(await test_a_lambda_parameter_named_by()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a lambda parameter named by", ...(await test_a_lambda_parameter_named_by()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

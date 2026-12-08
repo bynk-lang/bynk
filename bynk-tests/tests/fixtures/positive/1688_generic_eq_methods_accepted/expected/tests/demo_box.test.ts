@@ -41,8 +41,6 @@ async function test_a_method_not_comparing_it_accepts_a_function_payload() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a method comparing its receiver's type parameter", "a method not comparing it accepts a function payload"];
@@ -51,16 +49,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a method comparing its receiver's type parameter")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a method comparing its receiver's type parameter", ...(await test_a_method_comparing_its_receiver_s_type_parameter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a method comparing its receiver's type parameter", ...(await test_a_method_comparing_its_receiver_s_type_parameter()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a method not comparing it accepts a function payload")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a method not comparing it accepts a function payload", ...(await test_a_method_not_comparing_it_accepts_a_function_payload()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a method not comparing it accepts a function payload", ...(await test_a_method_not_comparing_it_accepts_a_function_payload()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

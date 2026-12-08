@@ -355,8 +355,6 @@ async function test_a_self_call_under___is_unchanged() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a million self tail calls run in constant stack", "an accumulator pair swaps and reads old values", "an Effect function with a million self tail calls", "an Effect function that awaits before a million self tail calls", "a recursive match is a loop", "a nested match arm is a loop", "a pattern binder that shadows a parameter is passed on", "a guarded match arm is a loop", "each iteration's closure keeps its own binding", "a method tail call is a loop", "a generic tail call at its own instantiation is a loop", "requires holds on every iteration", "requires holds on every iteration of an Effect function", "requires reports the iteration whose arguments violate it", "an ensures function is unchanged", "a non-tail self call is unchanged", "mutual recursion is unchanged", "a shifting generic instantiation is unchanged", "a wrapped self call is unchanged", "a self call under ? is unchanged"];
@@ -365,142 +363,122 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a million self tail calls run in constant stack")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a million self tail calls run in constant stack", ...(await test_a_million_self_tail_calls_run_in_constant_stack()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a million self tail calls run in constant stack", ...(await test_a_million_self_tail_calls_run_in_constant_stack()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an accumulator pair swaps and reads old values")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an accumulator pair swaps and reads old values", ...(await test_an_accumulator_pair_swaps_and_reads_old_values()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an accumulator pair swaps and reads old values", ...(await test_an_accumulator_pair_swaps_and_reads_old_values()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an Effect function with a million self tail calls")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an Effect function with a million self tail calls", ...(await test_an_Effect_function_with_a_million_self_tail_calls()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an Effect function with a million self tail calls", ...(await test_an_Effect_function_with_a_million_self_tail_calls()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an Effect function that awaits before a million self tail calls")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an Effect function that awaits before a million self tail calls", ...(await test_an_Effect_function_that_awaits_before_a_million_self_tail_calls()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an Effect function that awaits before a million self tail calls", ...(await test_an_Effect_function_that_awaits_before_a_million_self_tail_calls()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a recursive match is a loop")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a recursive match is a loop", ...(await test_a_recursive_match_is_a_loop()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a recursive match is a loop", ...(await test_a_recursive_match_is_a_loop()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a nested match arm is a loop")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a nested match arm is a loop", ...(await test_a_nested_match_arm_is_a_loop()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a nested match arm is a loop", ...(await test_a_nested_match_arm_is_a_loop()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a pattern binder that shadows a parameter is passed on")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a pattern binder that shadows a parameter is passed on", ...(await test_a_pattern_binder_that_shadows_a_parameter_is_passed_on()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a pattern binder that shadows a parameter is passed on", ...(await test_a_pattern_binder_that_shadows_a_parameter_is_passed_on()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a guarded match arm is a loop")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a guarded match arm is a loop", ...(await test_a_guarded_match_arm_is_a_loop()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a guarded match arm is a loop", ...(await test_a_guarded_match_arm_is_a_loop()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("each iteration's closure keeps its own binding")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "each iteration's closure keeps its own binding", ...(await test_each_iteration_s_closure_keeps_its_own_binding()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "each iteration's closure keeps its own binding", ...(await test_each_iteration_s_closure_keeps_its_own_binding()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a method tail call is a loop")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a method tail call is a loop", ...(await test_a_method_tail_call_is_a_loop()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a method tail call is a loop", ...(await test_a_method_tail_call_is_a_loop()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a generic tail call at its own instantiation is a loop")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a generic tail call at its own instantiation is a loop", ...(await test_a_generic_tail_call_at_its_own_instantiation_is_a_loop()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a generic tail call at its own instantiation is a loop", ...(await test_a_generic_tail_call_at_its_own_instantiation_is_a_loop()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("requires holds on every iteration")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "requires holds on every iteration", ...(await test_requires_holds_on_every_iteration()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "requires holds on every iteration", ...(await test_requires_holds_on_every_iteration()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("requires holds on every iteration of an Effect function")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "requires holds on every iteration of an Effect function", ...(await test_requires_holds_on_every_iteration_of_an_Effect_function()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "requires holds on every iteration of an Effect function", ...(await test_requires_holds_on_every_iteration_of_an_Effect_function()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("requires reports the iteration whose arguments violate it")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "requires reports the iteration whose arguments violate it", ...(await test_requires_reports_the_iteration_whose_arguments_violate_it()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "requires reports the iteration whose arguments violate it", ...(await test_requires_reports_the_iteration_whose_arguments_violate_it()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an ensures function is unchanged")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an ensures function is unchanged", ...(await test_an_ensures_function_is_unchanged()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an ensures function is unchanged", ...(await test_an_ensures_function_is_unchanged()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a non-tail self call is unchanged")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a non-tail self call is unchanged", ...(await test_a_non_tail_self_call_is_unchanged()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a non-tail self call is unchanged", ...(await test_a_non_tail_self_call_is_unchanged()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("mutual recursion is unchanged")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "mutual recursion is unchanged", ...(await test_mutual_recursion_is_unchanged()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "mutual recursion is unchanged", ...(await test_mutual_recursion_is_unchanged()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a shifting generic instantiation is unchanged")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a shifting generic instantiation is unchanged", ...(await test_a_shifting_generic_instantiation_is_unchanged()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a shifting generic instantiation is unchanged", ...(await test_a_shifting_generic_instantiation_is_unchanged()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a wrapped self call is unchanged")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a wrapped self call is unchanged", ...(await test_a_wrapped_self_call_is_unchanged()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a wrapped self call is unchanged", ...(await test_a_wrapped_self_call_is_unchanged()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a self call under ? is unchanged")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a self call under ? is unchanged", ...(await test_a_self_call_under___is_unchanged()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a self call under ? is unchanged", ...(await test_a_self_call_under___is_unchanged()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

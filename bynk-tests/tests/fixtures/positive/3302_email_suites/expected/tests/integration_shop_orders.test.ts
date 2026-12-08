@@ -56,8 +56,6 @@ async function test_the_participant_s_binding_sends_and_answers_an_id() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the participant's binding sends and answers an id"];
@@ -66,9 +64,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the participant's binding sends and answers an id")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the participant's binding sends and answers an id", ...(await test_the_participant_s_binding_sends_and_answers_an_id()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the participant's binding sends and answers an id", ...(await test_the_participant_s_binding_sends_and_answers_an_id()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

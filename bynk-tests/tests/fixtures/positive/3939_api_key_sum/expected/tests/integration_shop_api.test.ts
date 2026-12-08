@@ -574,8 +574,6 @@ async function test_the_Partner_arm_s_handler_sees_no_Authorization_either() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a key with the acme prefix resolves the Client arm", "a key in X-Api-Key with the beta prefix resolves the Robot arm", "a Bearer token resolves the Partner arm", "a session cookie resolves the Browser arm", "a malformed acme key is refused", "an unknown acme key is refused", "a forged acme key is refused, and never reaches the Bearer arm", "an expired acme key is refused", "a malformed beta key is refused", "a forged beta key is refused", "a forged Bearer token is refused", "no credential is refused", "the Client arm's handler sees no key header", "the Robot arm's handler sees no key header", "the Partner arm's handler sees no Authorization either"];
@@ -584,107 +582,92 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a key with the acme prefix resolves the Client arm")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a key with the acme prefix resolves the Client arm", ...(await test_a_key_with_the_acme_prefix_resolves_the_Client_arm()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a key with the acme prefix resolves the Client arm", ...(await test_a_key_with_the_acme_prefix_resolves_the_Client_arm()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a key in X-Api-Key with the beta prefix resolves the Robot arm")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a key in X-Api-Key with the beta prefix resolves the Robot arm", ...(await test_a_key_in_X_Api_Key_with_the_beta_prefix_resolves_the_Robot_arm()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a key in X-Api-Key with the beta prefix resolves the Robot arm", ...(await test_a_key_in_X_Api_Key_with_the_beta_prefix_resolves_the_Robot_arm()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Bearer token resolves the Partner arm")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Bearer token resolves the Partner arm", ...(await test_a_Bearer_token_resolves_the_Partner_arm()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Bearer token resolves the Partner arm", ...(await test_a_Bearer_token_resolves_the_Partner_arm()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a session cookie resolves the Browser arm")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a session cookie resolves the Browser arm", ...(await test_a_session_cookie_resolves_the_Browser_arm()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a session cookie resolves the Browser arm", ...(await test_a_session_cookie_resolves_the_Browser_arm()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a malformed acme key is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a malformed acme key is refused", ...(await test_a_malformed_acme_key_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a malformed acme key is refused", ...(await test_a_malformed_acme_key_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unknown acme key is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unknown acme key is refused", ...(await test_an_unknown_acme_key_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an unknown acme key is refused", ...(await test_an_unknown_acme_key_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a forged acme key is refused, and never reaches the Bearer arm")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a forged acme key is refused, and never reaches the Bearer arm", ...(await test_a_forged_acme_key_is_refused__and_never_reaches_the_Bearer_arm()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a forged acme key is refused, and never reaches the Bearer arm", ...(await test_a_forged_acme_key_is_refused__and_never_reaches_the_Bearer_arm()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an expired acme key is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an expired acme key is refused", ...(await test_an_expired_acme_key_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an expired acme key is refused", ...(await test_an_expired_acme_key_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a malformed beta key is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a malformed beta key is refused", ...(await test_a_malformed_beta_key_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a malformed beta key is refused", ...(await test_a_malformed_beta_key_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a forged beta key is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a forged beta key is refused", ...(await test_a_forged_beta_key_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a forged beta key is refused", ...(await test_a_forged_beta_key_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a forged Bearer token is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a forged Bearer token is refused", ...(await test_a_forged_Bearer_token_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a forged Bearer token is refused", ...(await test_a_forged_Bearer_token_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("no credential is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "no credential is refused", ...(await test_no_credential_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "no credential is refused", ...(await test_no_credential_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the Client arm's handler sees no key header")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the Client arm's handler sees no key header", ...(await test_the_Client_arm_s_handler_sees_no_key_header()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the Client arm's handler sees no key header", ...(await test_the_Client_arm_s_handler_sees_no_key_header()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the Robot arm's handler sees no key header")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the Robot arm's handler sees no key header", ...(await test_the_Robot_arm_s_handler_sees_no_key_header()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the Robot arm's handler sees no key header", ...(await test_the_Robot_arm_s_handler_sees_no_key_header()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the Partner arm's handler sees no Authorization either")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the Partner arm's handler sees no Authorization either", ...(await test_the_Partner_arm_s_handler_sees_no_Authorization_either()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the Partner arm's handler sees no Authorization either", ...(await test_the_Partner_arm_s_handler_sees_no_Authorization_either()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -76,8 +76,6 @@ async function test_every_file_s_agents_are_reset_between_cases() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a sibling file's agent is constructed and called", "an agent and a service in two more files", "every file's agents are reset between cases"];
@@ -86,23 +84,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a sibling file's agent is constructed and called")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a sibling file's agent is constructed and called", ...(await test_a_sibling_file_s_agent_is_constructed_and_called()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a sibling file's agent is constructed and called", ...(await test_a_sibling_file_s_agent_is_constructed_and_called()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an agent and a service in two more files")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an agent and a service in two more files", ...(await test_an_agent_and_a_service_in_two_more_files()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an agent and a service in two more files", ...(await test_an_agent_and_a_service_in_two_more_files()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("every file's agents are reset between cases")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "every file's agents are reset between cases", ...(await test_every_file_s_agents_are_reset_between_cases()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "every file's agents are reset between cases", ...(await test_every_file_s_agents_are_reset_between_cases()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

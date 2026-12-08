@@ -54,8 +54,6 @@ async function test_placing_crosses_the_payment_edge() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["placing crosses the payment edge"];
@@ -64,9 +62,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("placing crosses the payment edge")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "placing crosses the payment edge", ...(await test_placing_crosses_the_payment_edge()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "placing crosses the payment edge", ...(await test_placing_crosses_the_payment_edge()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

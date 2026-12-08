@@ -177,8 +177,6 @@ async function test_join_on_a_list_of_refined_strings() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["padStart pads to a width, and leaves a wide string alone", "padStart and padEnd count code points, so an astral character is one position", "padEnd cuts a multi-character fill to fit", "join on a List[String], with an empty list", "isEmpty, trimStart and trimEnd", "lines splits on LF and CRLF, with no empty last line", "lastIndexOf, and replaceFirst inserting literally", "repeat makes n copies", "join on a list of refined strings"];
@@ -187,65 +185,56 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("padStart pads to a width, and leaves a wide string alone")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "padStart pads to a width, and leaves a wide string alone", ...(await test_padStart_pads_to_a_width__and_leaves_a_wide_string_alone()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "padStart pads to a width, and leaves a wide string alone", ...(await test_padStart_pads_to_a_width__and_leaves_a_wide_string_alone()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("padStart and padEnd count code points, so an astral character is one position")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "padStart and padEnd count code points, so an astral character is one position", ...(await test_padStart_and_padEnd_count_code_points__so_an_astral_character_is_one_position()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "padStart and padEnd count code points, so an astral character is one position", ...(await test_padStart_and_padEnd_count_code_points__so_an_astral_character_is_one_position()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("padEnd cuts a multi-character fill to fit")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "padEnd cuts a multi-character fill to fit", ...(await test_padEnd_cuts_a_multi_character_fill_to_fit()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "padEnd cuts a multi-character fill to fit", ...(await test_padEnd_cuts_a_multi_character_fill_to_fit()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("join on a List[String], with an empty list")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "join on a List[String], with an empty list", ...(await test_join_on_a_List_String___with_an_empty_list()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "join on a List[String], with an empty list", ...(await test_join_on_a_List_String___with_an_empty_list()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("isEmpty, trimStart and trimEnd")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "isEmpty, trimStart and trimEnd", ...(await test_isEmpty__trimStart_and_trimEnd()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "isEmpty, trimStart and trimEnd", ...(await test_isEmpty__trimStart_and_trimEnd()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("lines splits on LF and CRLF, with no empty last line")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "lines splits on LF and CRLF, with no empty last line", ...(await test_lines_splits_on_LF_and_CRLF__with_no_empty_last_line()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "lines splits on LF and CRLF, with no empty last line", ...(await test_lines_splits_on_LF_and_CRLF__with_no_empty_last_line()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("lastIndexOf, and replaceFirst inserting literally")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "lastIndexOf, and replaceFirst inserting literally", ...(await test_lastIndexOf__and_replaceFirst_inserting_literally()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "lastIndexOf, and replaceFirst inserting literally", ...(await test_lastIndexOf__and_replaceFirst_inserting_literally()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("repeat makes n copies")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "repeat makes n copies", ...(await test_repeat_makes_n_copies()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "repeat makes n copies", ...(await test_repeat_makes_n_copies()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("join on a list of refined strings")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "join on a list of refined strings", ...(await test_join_on_a_list_of_refined_strings()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "join on a list of refined strings", ...(await test_join_on_a_list_of_refined_strings()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

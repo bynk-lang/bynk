@@ -303,8 +303,6 @@ async function test_an__indexed_update_re_indexes_a___proto___entry() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a store Map stores, reads, counts and removes prototype-named keys", "a store Map has no inherited keys", "upsert on an inherited name starts from the default", "an object value under __proto__ adds no phantom keys", "a store Set handles prototype-named members", "a store Cache handles prototype-named keys", "an @indexed map indexes prototype-named field values", "groupBy and joinOn group by prototype-named keys", "update rewrites an existing __proto__ entry in place", "an @indexed update re-indexes a __proto__ entry"];
@@ -313,72 +311,62 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a store Map stores, reads, counts and removes prototype-named keys")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a store Map stores, reads, counts and removes prototype-named keys", ...(await test_a_store_Map_stores__reads__counts_and_removes_prototype_named_keys()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a store Map stores, reads, counts and removes prototype-named keys", ...(await test_a_store_Map_stores__reads__counts_and_removes_prototype_named_keys()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a store Map has no inherited keys")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a store Map has no inherited keys", ...(await test_a_store_Map_has_no_inherited_keys()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a store Map has no inherited keys", ...(await test_a_store_Map_has_no_inherited_keys()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("upsert on an inherited name starts from the default")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "upsert on an inherited name starts from the default", ...(await test_upsert_on_an_inherited_name_starts_from_the_default()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "upsert on an inherited name starts from the default", ...(await test_upsert_on_an_inherited_name_starts_from_the_default()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an object value under __proto__ adds no phantom keys")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an object value under __proto__ adds no phantom keys", ...(await test_an_object_value_under___proto___adds_no_phantom_keys()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an object value under __proto__ adds no phantom keys", ...(await test_an_object_value_under___proto___adds_no_phantom_keys()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a store Set handles prototype-named members")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a store Set handles prototype-named members", ...(await test_a_store_Set_handles_prototype_named_members()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a store Set handles prototype-named members", ...(await test_a_store_Set_handles_prototype_named_members()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a store Cache handles prototype-named keys")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a store Cache handles prototype-named keys", ...(await test_a_store_Cache_handles_prototype_named_keys()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a store Cache handles prototype-named keys", ...(await test_a_store_Cache_handles_prototype_named_keys()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an @indexed map indexes prototype-named field values")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an @indexed map indexes prototype-named field values", ...(await test_an__indexed_map_indexes_prototype_named_field_values()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an @indexed map indexes prototype-named field values", ...(await test_an__indexed_map_indexes_prototype_named_field_values()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("groupBy and joinOn group by prototype-named keys")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "groupBy and joinOn group by prototype-named keys", ...(await test_groupBy_and_joinOn_group_by_prototype_named_keys()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "groupBy and joinOn group by prototype-named keys", ...(await test_groupBy_and_joinOn_group_by_prototype_named_keys()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("update rewrites an existing __proto__ entry in place")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "update rewrites an existing __proto__ entry in place", ...(await test_update_rewrites_an_existing___proto___entry_in_place()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "update rewrites an existing __proto__ entry in place", ...(await test_update_rewrites_an_existing___proto___entry_in_place()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an @indexed update re-indexes a __proto__ entry")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an @indexed update re-indexes a __proto__ entry", ...(await test_an__indexed_update_re_indexes_a___proto___entry()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an @indexed update re-indexes a __proto__ entry", ...(await test_an__indexed_update_re_indexes_a___proto___entry()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -181,8 +181,6 @@ async function test_a_segment_that_breaks_the_refinement_is_a_violation() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["typed arguments are written as their segments", "a typed segment binds", "a segment that does not read is a structural mismatch", "a segment that breaks the refinement is a violation"];
@@ -191,30 +189,26 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("typed arguments are written as their segments")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "typed arguments are written as their segments", ...(await test_typed_arguments_are_written_as_their_segments()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "typed arguments are written as their segments", ...(await test_typed_arguments_are_written_as_their_segments()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a typed segment binds")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a typed segment binds", ...(await test_a_typed_segment_binds()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a typed segment binds", ...(await test_a_typed_segment_binds()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a segment that does not read is a structural mismatch")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a segment that does not read is a structural mismatch", ...(await test_a_segment_that_does_not_read_is_a_structural_mismatch()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a segment that does not read is a structural mismatch", ...(await test_a_segment_that_does_not_read_is_a_structural_mismatch()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a segment that breaks the refinement is a violation")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a segment that breaks the refinement is a violation", ...(await test_a_segment_that_breaks_the_refinement_is_a_violation()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a segment that breaks the refinement is a violation", ...(await test_a_segment_that_breaks_the_refinement_is_a_violation()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

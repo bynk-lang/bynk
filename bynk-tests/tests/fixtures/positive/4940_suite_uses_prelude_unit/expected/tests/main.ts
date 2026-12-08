@@ -7,8 +7,6 @@ import * as test_0 from "./app_age.test.js";
 import * as test_1 from "./app_rank.test.js";
 import * as test_2 from "./app_web.test.js";
 
-<<bynk-shared: testing/case_logs>>
-
 <<bynk-shared: testing/test_filter>>
 
 async function main() {

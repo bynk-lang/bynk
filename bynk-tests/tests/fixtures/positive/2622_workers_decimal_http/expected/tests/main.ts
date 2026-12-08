@@ -5,15 +5,13 @@ declare const process: { exit(code: number): never; env: { [k: string]: string |
 
 import * as test_0 from "./integration_shop.test.js";
 
-<<bynk-shared: testing/case_logs>>
-
 <<bynk-shared: testing/test_filter>>
 
 async function main() {
   const modules = [
     { name: "system · shop", names: test_0.__bynkCases, run: test_0.run },
   ];
-<<bynk-shared: test-runner#base>>
+<<bynk-shared: test-runner#logs>>
 }
 
 main();

@@ -234,8 +234,6 @@ async function test_a_handler_s_304_reaches_the_client() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["no If-Range: the careful handler answers 206 with its validator", "a matching If-Range gets the 206", "a stale If-Range gets the whole body as a 200", "a weak or date If-Range never matches an entity tag", "a handler that skips ifRangeHolds faults on a stale If-Range, never sends stale bytes", "the same handler answers 206 when If-Range is current", "a 206 with no validator cannot answer an If-Range request", "a date validator matches a date If-Range exactly", "a handler's 304 reaches the client"];
@@ -244,65 +242,56 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("no If-Range: the careful handler answers 206 with its validator")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "no If-Range: the careful handler answers 206 with its validator", ...(await test_no_If_Range__the_careful_handler_answers_206_with_its_validator()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "no If-Range: the careful handler answers 206 with its validator", ...(await test_no_If_Range__the_careful_handler_answers_206_with_its_validator()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a matching If-Range gets the 206")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a matching If-Range gets the 206", ...(await test_a_matching_If_Range_gets_the_206()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a matching If-Range gets the 206", ...(await test_a_matching_If_Range_gets_the_206()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stale If-Range gets the whole body as a 200")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stale If-Range gets the whole body as a 200", ...(await test_a_stale_If_Range_gets_the_whole_body_as_a_200()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a stale If-Range gets the whole body as a 200", ...(await test_a_stale_If_Range_gets_the_whole_body_as_a_200()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a weak or date If-Range never matches an entity tag")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a weak or date If-Range never matches an entity tag", ...(await test_a_weak_or_date_If_Range_never_matches_an_entity_tag()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a weak or date If-Range never matches an entity tag", ...(await test_a_weak_or_date_If_Range_never_matches_an_entity_tag()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a handler that skips ifRangeHolds faults on a stale If-Range, never sends stale bytes")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a handler that skips ifRangeHolds faults on a stale If-Range, never sends stale bytes", ...(await test_a_handler_that_skips_ifRangeHolds_faults_on_a_stale_If_Range__never_sends_stale_bytes()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a handler that skips ifRangeHolds faults on a stale If-Range, never sends stale bytes", ...(await test_a_handler_that_skips_ifRangeHolds_faults_on_a_stale_If_Range__never_sends_stale_bytes()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the same handler answers 206 when If-Range is current")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the same handler answers 206 when If-Range is current", ...(await test_the_same_handler_answers_206_when_If_Range_is_current()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the same handler answers 206 when If-Range is current", ...(await test_the_same_handler_answers_206_when_If_Range_is_current()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a 206 with no validator cannot answer an If-Range request")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a 206 with no validator cannot answer an If-Range request", ...(await test_a_206_with_no_validator_cannot_answer_an_If_Range_request()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a 206 with no validator cannot answer an If-Range request", ...(await test_a_206_with_no_validator_cannot_answer_an_If_Range_request()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a date validator matches a date If-Range exactly")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a date validator matches a date If-Range exactly", ...(await test_a_date_validator_matches_a_date_If_Range_exactly()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a date validator matches a date If-Range exactly", ...(await test_a_date_validator_matches_a_date_If_Range_exactly()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a handler's 304 reaches the client")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a handler's 304 reaches the client", ...(await test_a_handler_s_304_reaches_the_client()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a handler's 304 reaches the client", ...(await test_a_handler_s_304_reaches_the_client()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

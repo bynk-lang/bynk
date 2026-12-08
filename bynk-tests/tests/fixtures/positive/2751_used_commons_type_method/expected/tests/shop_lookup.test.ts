@@ -48,8 +48,6 @@ async function test_a_used_commons__method_is_called_from_a_test_case() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a used commons' methods are called from a service and a fn", "a used commons' method is called from a test case"];
@@ -58,16 +56,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a used commons' methods are called from a service and a fn")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a used commons' methods are called from a service and a fn", ...(await test_a_used_commons__methods_are_called_from_a_service_and_a_fn()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a used commons' methods are called from a service and a fn", ...(await test_a_used_commons__methods_are_called_from_a_service_and_a_fn()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a used commons' method is called from a test case")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a used commons' method is called from a test case", ...(await test_a_used_commons__method_is_called_from_a_test_case()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a used commons' method is called from a test case", ...(await test_a_used_commons__method_is_called_from_a_test_case()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

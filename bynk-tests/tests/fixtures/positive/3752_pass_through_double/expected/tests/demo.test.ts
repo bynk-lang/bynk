@@ -788,8 +788,6 @@ async function test_D5__an_ordinary_route_keeps_its_own_address() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["D20: the method, the URL and no body reach the exchange", "§8 credential leakage to the upstream: no inbound cookie or authorization is sent", "§8 credential leakage from the upstream: Set-Cookie, proxy-authenticate, hop-by-hop and its HSTS never pass", "§8 SSRF into the upstream's own private paths via ..: a double-encoded dot segment is InvalidPath, exchange called 0 times", "§8 SSRF into the upstream's own private paths: a decoded CR LF (header injection) is InvalidPath, exchange called 0 times", "§8 SSRF (protocol-relative): a path never changes the host", "D20: HEAD and OPTIONS are addressed on an ANY route and forwarded as sent", "D19: a stubbed timeout is the handler's 504", "D20: stubbing forward replaces the policy, and nothing is exchanged", "D5: an ordinary route keeps its own address"];
@@ -798,72 +796,62 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("D20: the method, the URL and no body reach the exchange")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "D20: the method, the URL and no body reach the exchange", ...(await test_D20__the_method__the_URL_and_no_body_reach_the_exchange()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "D20: the method, the URL and no body reach the exchange", ...(await test_D20__the_method__the_URL_and_no_body_reach_the_exchange()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("§8 credential leakage to the upstream: no inbound cookie or authorization is sent")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "§8 credential leakage to the upstream: no inbound cookie or authorization is sent", ...(await test__8_credential_leakage_to_the_upstream__no_inbound_cookie_or_authorization_is_sent()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "§8 credential leakage to the upstream: no inbound cookie or authorization is sent", ...(await test__8_credential_leakage_to_the_upstream__no_inbound_cookie_or_authorization_is_sent()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("§8 credential leakage from the upstream: Set-Cookie, proxy-authenticate, hop-by-hop and its HSTS never pass")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "§8 credential leakage from the upstream: Set-Cookie, proxy-authenticate, hop-by-hop and its HSTS never pass", ...(await test__8_credential_leakage_from_the_upstream__Set_Cookie__proxy_authenticate__hop_by_hop_and_its_HSTS_never_pass()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "§8 credential leakage from the upstream: Set-Cookie, proxy-authenticate, hop-by-hop and its HSTS never pass", ...(await test__8_credential_leakage_from_the_upstream__Set_Cookie__proxy_authenticate__hop_by_hop_and_its_HSTS_never_pass()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("§8 SSRF into the upstream's own private paths via ..: a double-encoded dot segment is InvalidPath, exchange called 0 times")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "§8 SSRF into the upstream's own private paths via ..: a double-encoded dot segment is InvalidPath, exchange called 0 times", ...(await test__8_SSRF_into_the_upstream_s_own_private_paths_via_____a_double_encoded_dot_segment_is_InvalidPath__exchange_called_0_times()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "§8 SSRF into the upstream's own private paths via ..: a double-encoded dot segment is InvalidPath, exchange called 0 times", ...(await test__8_SSRF_into_the_upstream_s_own_private_paths_via_____a_double_encoded_dot_segment_is_InvalidPath__exchange_called_0_times()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("§8 SSRF into the upstream's own private paths: a decoded CR LF (header injection) is InvalidPath, exchange called 0 times")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "§8 SSRF into the upstream's own private paths: a decoded CR LF (header injection) is InvalidPath, exchange called 0 times", ...(await test__8_SSRF_into_the_upstream_s_own_private_paths__a_decoded_CR_LF__header_injection__is_InvalidPath__exchange_called_0_times()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "§8 SSRF into the upstream's own private paths: a decoded CR LF (header injection) is InvalidPath, exchange called 0 times", ...(await test__8_SSRF_into_the_upstream_s_own_private_paths__a_decoded_CR_LF__header_injection__is_InvalidPath__exchange_called_0_times()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("§8 SSRF (protocol-relative): a path never changes the host")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "§8 SSRF (protocol-relative): a path never changes the host", ...(await test__8_SSRF__protocol_relative___a_path_never_changes_the_host()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "§8 SSRF (protocol-relative): a path never changes the host", ...(await test__8_SSRF__protocol_relative___a_path_never_changes_the_host()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("D20: HEAD and OPTIONS are addressed on an ANY route and forwarded as sent")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "D20: HEAD and OPTIONS are addressed on an ANY route and forwarded as sent", ...(await test_D20__HEAD_and_OPTIONS_are_addressed_on_an_ANY_route_and_forwarded_as_sent()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "D20: HEAD and OPTIONS are addressed on an ANY route and forwarded as sent", ...(await test_D20__HEAD_and_OPTIONS_are_addressed_on_an_ANY_route_and_forwarded_as_sent()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("D19: a stubbed timeout is the handler's 504")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "D19: a stubbed timeout is the handler's 504", ...(await test_D19__a_stubbed_timeout_is_the_handler_s_504()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "D19: a stubbed timeout is the handler's 504", ...(await test_D19__a_stubbed_timeout_is_the_handler_s_504()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("D20: stubbing forward replaces the policy, and nothing is exchanged")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "D20: stubbing forward replaces the policy, and nothing is exchanged", ...(await test_D20__stubbing_forward_replaces_the_policy__and_nothing_is_exchanged()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "D20: stubbing forward replaces the policy, and nothing is exchanged", ...(await test_D20__stubbing_forward_replaces_the_policy__and_nothing_is_exchanged()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("D5: an ordinary route keeps its own address")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "D5: an ordinary route keeps its own address", ...(await test_D5__an_ordinary_route_keeps_its_own_address()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "D5: an ordinary route keeps its own address", ...(await test_D5__an_ordinary_route_keeps_its_own_address()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -295,8 +295,6 @@ async function test_parTraverseTryWith_returns_the_first_Err_in_input_order__and
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["parTraverseWith keeps input order", "parForEachWith runs every step", "parTraverseAllWith collects every result", "parTraverseTryWith returns every value in input order when all succeed", "parTraverseTryWith returns the first Err in input order, and an early Err stops the rest"];
@@ -305,37 +303,32 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("parTraverseWith keeps input order")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "parTraverseWith keeps input order", ...(await test_parTraverseWith_keeps_input_order()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "parTraverseWith keeps input order", ...(await test_parTraverseWith_keeps_input_order()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("parForEachWith runs every step")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "parForEachWith runs every step", ...(await test_parForEachWith_runs_every_step()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "parForEachWith runs every step", ...(await test_parForEachWith_runs_every_step()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("parTraverseAllWith collects every result")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "parTraverseAllWith collects every result", ...(await test_parTraverseAllWith_collects_every_result()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "parTraverseAllWith collects every result", ...(await test_parTraverseAllWith_collects_every_result()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("parTraverseTryWith returns every value in input order when all succeed")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "parTraverseTryWith returns every value in input order when all succeed", ...(await test_parTraverseTryWith_returns_every_value_in_input_order_when_all_succeed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "parTraverseTryWith returns every value in input order when all succeed", ...(await test_parTraverseTryWith_returns_every_value_in_input_order_when_all_succeed()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("parTraverseTryWith returns the first Err in input order, and an early Err stops the rest")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "parTraverseTryWith returns the first Err in input order, and an early Err stops the rest", ...(await test_parTraverseTryWith_returns_the_first_Err_in_input_order__and_an_early_Err_stops_the_rest()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "parTraverseTryWith returns the first Err in input order, and an early Err stops the rest", ...(await test_parTraverseTryWith_returns_the_first_Err_in_input_order__and_an_early_Err_stops_the_rest()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

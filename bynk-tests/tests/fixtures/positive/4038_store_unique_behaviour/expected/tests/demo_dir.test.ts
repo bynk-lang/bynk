@@ -218,8 +218,6 @@ async function test_two_entries_with_the_same_nick_are_refused() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["distinct emails commit", "a duplicate put is refused", "two puts of one email in one handler are refused", "overwriting an entry with its own email is not a duplicate", "a value moved from one entry to another in one handler is allowed", "a value freed by a removal-free overwrite can be reused", "an equality filter routes through the unique index", "any number of entries may have no nick", "two entries with the same nick are refused"];
@@ -228,65 +226,56 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("distinct emails commit")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "distinct emails commit", ...(await test_distinct_emails_commit()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "distinct emails commit", ...(await test_distinct_emails_commit()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a duplicate put is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a duplicate put is refused", ...(await test_a_duplicate_put_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a duplicate put is refused", ...(await test_a_duplicate_put_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("two puts of one email in one handler are refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "two puts of one email in one handler are refused", ...(await test_two_puts_of_one_email_in_one_handler_are_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "two puts of one email in one handler are refused", ...(await test_two_puts_of_one_email_in_one_handler_are_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("overwriting an entry with its own email is not a duplicate")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "overwriting an entry with its own email is not a duplicate", ...(await test_overwriting_an_entry_with_its_own_email_is_not_a_duplicate()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "overwriting an entry with its own email is not a duplicate", ...(await test_overwriting_an_entry_with_its_own_email_is_not_a_duplicate()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a value moved from one entry to another in one handler is allowed")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a value moved from one entry to another in one handler is allowed", ...(await test_a_value_moved_from_one_entry_to_another_in_one_handler_is_allowed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a value moved from one entry to another in one handler is allowed", ...(await test_a_value_moved_from_one_entry_to_another_in_one_handler_is_allowed()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a value freed by a removal-free overwrite can be reused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a value freed by a removal-free overwrite can be reused", ...(await test_a_value_freed_by_a_removal_free_overwrite_can_be_reused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a value freed by a removal-free overwrite can be reused", ...(await test_a_value_freed_by_a_removal_free_overwrite_can_be_reused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an equality filter routes through the unique index")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an equality filter routes through the unique index", ...(await test_an_equality_filter_routes_through_the_unique_index()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an equality filter routes through the unique index", ...(await test_an_equality_filter_routes_through_the_unique_index()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("any number of entries may have no nick")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "any number of entries may have no nick", ...(await test_any_number_of_entries_may_have_no_nick()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "any number of entries may have no nick", ...(await test_any_number_of_entries_may_have_no_nick()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("two entries with the same nick are refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "two entries with the same nick are refused", ...(await test_two_entries_with_the_same_nick_are_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "two entries with the same nick are refused", ...(await test_two_entries_with_the_same_nick_are_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

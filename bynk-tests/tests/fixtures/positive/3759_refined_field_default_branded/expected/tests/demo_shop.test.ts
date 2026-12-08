@@ -74,8 +74,6 @@ async function test_a_record_built_in_a_test_body_takes_the_defaults() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the default rating is used", "every nested default is used as a Rating", "a record built in a test body takes the defaults"];
@@ -84,23 +82,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the default rating is used")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the default rating is used", ...(await test_the_default_rating_is_used()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the default rating is used", ...(await test_the_default_rating_is_used()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("every nested default is used as a Rating")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "every nested default is used as a Rating", ...(await test_every_nested_default_is_used_as_a_Rating()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "every nested default is used as a Rating", ...(await test_every_nested_default_is_used_as_a_Rating()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a record built in a test body takes the defaults")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record built in a test body takes the defaults", ...(await test_a_record_built_in_a_test_body_takes_the_defaults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a record built in a test body takes the defaults", ...(await test_a_record_built_in_a_test_body_takes_the_defaults()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

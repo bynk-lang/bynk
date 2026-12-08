@@ -64,8 +64,6 @@ async function test_a_duplicate_order_over_the_wire_is_a_409() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a duplicate order over the wire is a 409"];
@@ -74,9 +72,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a duplicate order over the wire is a 409")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a duplicate order over the wire is a 409", ...(await test_a_duplicate_order_over_the_wire_is_a_409()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a duplicate order over the wire is a 409", ...(await test_a_duplicate_order_over_the_wire_is_a_409()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

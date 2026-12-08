@@ -247,8 +247,6 @@ export function __deserialise_Status(json: __JsonValue, path: string = "$"): Res
 }
 
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["wireName is the @name, else the variant's own name", "wireName agrees with the plain codec", "fromWireName reads the wire name back", "fromWireName is exact: the Bynk name of a renamed variant, case and spaces are not it", "the round trip holds for every variant", "a payload-free sum written with pipes is an enum too", "wireName on a qualified variant (#5054)"];
@@ -257,51 +255,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("wireName is the @name, else the variant's own name")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "wireName is the @name, else the variant's own name", ...(await test_wireName_is_the__name__else_the_variant_s_own_name()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "wireName is the @name, else the variant's own name", ...(await test_wireName_is_the__name__else_the_variant_s_own_name()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("wireName agrees with the plain codec")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "wireName agrees with the plain codec", ...(await test_wireName_agrees_with_the_plain_codec()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "wireName agrees with the plain codec", ...(await test_wireName_agrees_with_the_plain_codec()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("fromWireName reads the wire name back")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "fromWireName reads the wire name back", ...(await test_fromWireName_reads_the_wire_name_back()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "fromWireName reads the wire name back", ...(await test_fromWireName_reads_the_wire_name_back()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("fromWireName is exact: the Bynk name of a renamed variant, case and spaces are not it")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "fromWireName is exact: the Bynk name of a renamed variant, case and spaces are not it", ...(await test_fromWireName_is_exact__the_Bynk_name_of_a_renamed_variant__case_and_spaces_are_not_it()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "fromWireName is exact: the Bynk name of a renamed variant, case and spaces are not it", ...(await test_fromWireName_is_exact__the_Bynk_name_of_a_renamed_variant__case_and_spaces_are_not_it()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the round trip holds for every variant")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the round trip holds for every variant", ...(await test_the_round_trip_holds_for_every_variant()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the round trip holds for every variant", ...(await test_the_round_trip_holds_for_every_variant()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a payload-free sum written with pipes is an enum too")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a payload-free sum written with pipes is an enum too", ...(await test_a_payload_free_sum_written_with_pipes_is_an_enum_too()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a payload-free sum written with pipes is an enum too", ...(await test_a_payload_free_sum_written_with_pipes_is_an_enum_too()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("wireName on a qualified variant (#5054)")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "wireName on a qualified variant (#5054)", ...(await test_wireName_on_a_qualified_variant___5054_()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "wireName on a qualified variant (#5054)", ...(await test_wireName_on_a_qualified_variant___5054_()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

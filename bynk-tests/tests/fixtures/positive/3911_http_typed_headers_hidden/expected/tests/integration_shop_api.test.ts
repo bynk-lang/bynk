@@ -124,8 +124,6 @@ async function test_without_the_credential_the_seam_refuses() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the consumed credential reads as absent, another header reads", "without the credential the seam refuses"];
@@ -134,16 +132,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the consumed credential reads as absent, another header reads")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the consumed credential reads as absent, another header reads", ...(await test_the_consumed_credential_reads_as_absent__another_header_reads()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the consumed credential reads as absent, another header reads", ...(await test_the_consumed_credential_reads_as_absent__another_header_reads()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("without the credential the seam refuses")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "without the credential the seam refuses", ...(await test_without_the_credential_the_seam_refuses()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "without the credential the seam refuses", ...(await test_without_the_credential_the_seam_refuses()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -109,8 +109,6 @@ async function test_a_fragment_s_block_takes_a_list__with_the_white_space_around
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a template's block is the value as JSON, with `</script>` inert", "U+2028 and U+2029 are escaped", "a fragment's block is the same encoding", "a fragment's block takes a list, with the white space around it kept"];
@@ -119,30 +117,26 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a template's block is the value as JSON, with `</script>` inert")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a template's block is the value as JSON, with `</script>` inert", ...(await test_a_template_s_block_is_the_value_as_JSON__with____script___inert()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a template's block is the value as JSON, with `</script>` inert", ...(await test_a_template_s_block_is_the_value_as_JSON__with____script___inert()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("U+2028 and U+2029 are escaped")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "U+2028 and U+2029 are escaped", ...(await test_U_2028_and_U_2029_are_escaped()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "U+2028 and U+2029 are escaped", ...(await test_U_2028_and_U_2029_are_escaped()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a fragment's block is the same encoding")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a fragment's block is the same encoding", ...(await test_a_fragment_s_block_is_the_same_encoding()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a fragment's block is the same encoding", ...(await test_a_fragment_s_block_is_the_same_encoding()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a fragment's block takes a list, with the white space around it kept")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a fragment's block takes a list, with the white space around it kept", ...(await test_a_fragment_s_block_takes_a_list__with_the_white_space_around_it_kept()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a fragment's block takes a list, with the white space around it kept", ...(await test_a_fragment_s_block_takes_a_list__with_the_white_space_around_it_kept()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -244,8 +244,6 @@ async function test_a_literal_route_beats_the_rest_beside_it() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the router binds the rest of the path as received", "an empty rest matches the route's own prefix", "an R2 key with a slash round-trips at the system tier", "a literal route beats the rest beside it"];
@@ -254,30 +252,26 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the router binds the rest of the path as received")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the router binds the rest of the path as received", ...(await test_the_router_binds_the_rest_of_the_path_as_received()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the router binds the rest of the path as received", ...(await test_the_router_binds_the_rest_of_the_path_as_received()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an empty rest matches the route's own prefix")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an empty rest matches the route's own prefix", ...(await test_an_empty_rest_matches_the_route_s_own_prefix()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an empty rest matches the route's own prefix", ...(await test_an_empty_rest_matches_the_route_s_own_prefix()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an R2 key with a slash round-trips at the system tier")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an R2 key with a slash round-trips at the system tier", ...(await test_an_R2_key_with_a_slash_round_trips_at_the_system_tier()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an R2 key with a slash round-trips at the system tier", ...(await test_an_R2_key_with_a_slash_round_trips_at_the_system_tier()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a literal route beats the rest beside it")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a literal route beats the rest beside it", ...(await test_a_literal_route_beats_the_rest_beside_it()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a literal route beats the rest beside it", ...(await test_a_literal_route_beats_the_rest_beside_it()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

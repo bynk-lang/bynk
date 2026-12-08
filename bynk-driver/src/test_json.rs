@@ -690,6 +690,7 @@ pub fn parse_ndjson(stdout: &str) -> ParsedRun {
     // attach by stream order, which relies on the runner running cases one at a
     // time: a warning raised while a case runs precedes that case's own event.
     let mut pending: Vec<Warning> = Vec::new();
+    let mut pending_logs: Option<Vec<LogLine>> = None;
     for line in stdout.lines() {
         let line = line.trim();
         if line.is_empty() {
@@ -708,18 +709,20 @@ pub fn parse_ndjson(stdout: &str) -> ParsedRun {
                     unattributed_logs: Vec::new(),
                 });
             }
-            Some("suite-end") => {
+            // #5219: a case's console lines precede its `case` event, as a warning does; the lines no
+            // case of the suite claimed come before its `suite-end`.
+            Some("logs") => pending_logs = value.get("logs").and_then(log_lines),
+            Some("suite-logs") => {
                 if let Some(suite) = run.suites.last_mut() {
-                    suite.unattributed_logs = value
-                        .get("unattributed_logs")
-                        .and_then(log_lines)
-                        .unwrap_or_default();
+                    suite.unattributed_logs =
+                        value.get("logs").and_then(log_lines).unwrap_or_default();
                 }
             }
             Some("warning") => pending.extend(Warning::from_event(&value)),
             Some("case") => {
                 let mut case = case_from_event(&value);
                 case.warnings = (!pending.is_empty()).then(|| std::mem::take(&mut pending));
+                case.logs = pending_logs.take();
                 if case.outcome == "pass" {
                     run.passed += 1;
                 } else {
@@ -795,7 +798,7 @@ pub(crate) fn case_from_event(value: &serde_json::Value) -> Case {
         origin: None,
         warnings: None,
         actual: str_opt(value, "actual"),
-        logs: value.get("logs").and_then(log_lines),
+        logs: None,
         duration_ms: value.get("durationMs").and_then(serde_json::Value::as_f64),
     }
 }
@@ -980,11 +983,15 @@ mod tests {
         let ndjson = concat!(
             r#"{"type":"suite-begin","name":"s","kind":"integration","tests":2}"#,
             "\n",
-            r#"{"type":"case","suite":"s","name":"c","outcome":"pass","logs":[{"level":"log","text":"one"},{"level":"error","text":"two"}]}"#,
+            r#"{"type":"logs","logs":[{"level":"log","text":"one"},{"level":"error","text":"two"}]}"#,
             "\n",
-            r#"{"type":"case","suite":"s","name":"quiet","outcome":"pass","logs":[]}"#,
+            r#"{"type":"case","suite":"s","name":"c","outcome":"pass"}"#,
             "\n",
-            r#"{"type":"suite-end","name":"s","unattributed_logs":[{"level":"warn","text":"late"}]}"#,
+            r#"{"type":"case","suite":"s","name":"quiet","outcome":"pass"}"#,
+            "\n",
+            r#"{"type":"suite-logs","logs":[{"level":"warn","text":"late"}]}"#,
+            "\n",
+            r#"{"type":"suite-end","name":"s"}"#,
             "\n",
             r#"{"type":"run-end","passed":2,"failed":0}"#,
             "\n",

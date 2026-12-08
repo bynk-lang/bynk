@@ -120,8 +120,6 @@ async function test_the_participant_s_unstubbed_binding_faults__it_is_not_an_err
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the participant's unstubbed binding faults, it is not an error value"];
@@ -130,9 +128,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the participant's unstubbed binding faults, it is not an error value")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the participant's unstubbed binding faults, it is not an error value", ...(await test_the_participant_s_unstubbed_binding_faults__it_is_not_an_error_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the participant's unstubbed binding faults, it is not an error value", ...(await test_the_participant_s_unstubbed_binding_faults__it_is_not_an_error_value()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

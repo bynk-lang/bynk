@@ -94,8 +94,6 @@ async function test_an_empty_seed_as_an_argument_with_a_concrete_parameter_type_
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an empty List seed", "an empty Map seed", "an empty Set seed, in a return and in a typed let", "folds over a Set and a Map with an empty seed", "an empty seed as an argument with a concrete parameter type, and a non-empty seed"];
@@ -104,37 +102,32 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an empty List seed")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an empty List seed", ...(await test_an_empty_List_seed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an empty List seed", ...(await test_an_empty_List_seed()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an empty Map seed")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an empty Map seed", ...(await test_an_empty_Map_seed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an empty Map seed", ...(await test_an_empty_Map_seed()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an empty Set seed, in a return and in a typed let")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an empty Set seed, in a return and in a typed let", ...(await test_an_empty_Set_seed__in_a_return_and_in_a_typed_let()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an empty Set seed, in a return and in a typed let", ...(await test_an_empty_Set_seed__in_a_return_and_in_a_typed_let()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("folds over a Set and a Map with an empty seed")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "folds over a Set and a Map with an empty seed", ...(await test_folds_over_a_Set_and_a_Map_with_an_empty_seed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "folds over a Set and a Map with an empty seed", ...(await test_folds_over_a_Set_and_a_Map_with_an_empty_seed()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an empty seed as an argument with a concrete parameter type, and a non-empty seed")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an empty seed as an argument with a concrete parameter type, and a non-empty seed", ...(await test_an_empty_seed_as_an_argument_with_a_concrete_parameter_type__and_a_non_empty_seed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an empty seed as an argument with a concrete parameter type, and a non-empty seed", ...(await test_an_empty_seed_as_an_argument_with_a_concrete_parameter_type__and_a_non_empty_seed()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

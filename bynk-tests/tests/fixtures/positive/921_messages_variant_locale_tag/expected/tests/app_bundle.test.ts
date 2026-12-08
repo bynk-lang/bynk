@@ -70,8 +70,6 @@ async function test_an_undeclared_locale_falls_back_to_the_reference() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the variant-subtagged locale renders its own translation", "the reference locale still renders its own", "an undeclared locale falls back to the reference"];
@@ -80,23 +78,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the variant-subtagged locale renders its own translation")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the variant-subtagged locale renders its own translation", ...(await test_the_variant_subtagged_locale_renders_its_own_translation()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the variant-subtagged locale renders its own translation", ...(await test_the_variant_subtagged_locale_renders_its_own_translation()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the reference locale still renders its own")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the reference locale still renders its own", ...(await test_the_reference_locale_still_renders_its_own()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the reference locale still renders its own", ...(await test_the_reference_locale_still_renders_its_own()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an undeclared locale falls back to the reference")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an undeclared locale falls back to the reference", ...(await test_an_undeclared_locale_falls_back_to_the_reference()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an undeclared locale falls back to the reference", ...(await test_an_undeclared_locale_falls_back_to_the_reference()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

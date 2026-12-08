@@ -126,8 +126,6 @@ async function test_a_prefixed_cookie_the_login_sets_is_the_one_the_view_reads()
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the router builds the raw view from the Cookie header", "a Wire string is the header text itself", "a prefixed cookie the login sets is the one the view reads"];
@@ -136,23 +134,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the router builds the raw view from the Cookie header")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the router builds the raw view from the Cookie header", ...(await test_the_router_builds_the_raw_view_from_the_Cookie_header()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the router builds the raw view from the Cookie header", ...(await test_the_router_builds_the_raw_view_from_the_Cookie_header()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Wire string is the header text itself")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Wire string is the header text itself", ...(await test_a_Wire_string_is_the_header_text_itself()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Wire string is the header text itself", ...(await test_a_Wire_string_is_the_header_text_itself()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a prefixed cookie the login sets is the one the view reads")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a prefixed cookie the login sets is the one the view reads", ...(await test_a_prefixed_cookie_the_login_sets_is_the_one_the_view_reads()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a prefixed cookie the login sets is the one the view reads", ...(await test_a_prefixed_cookie_the_login_sets_is_the_one_the_view_reads()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

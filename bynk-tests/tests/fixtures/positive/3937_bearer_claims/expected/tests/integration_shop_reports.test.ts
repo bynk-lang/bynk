@@ -162,8 +162,6 @@ async function test_a_token_without_the_claim_reads_as_none() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the signed token carries the claims", "a refinement's token carries its witness claim and the principal's", "a token without the claim reads as none"];
@@ -172,23 +170,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the signed token carries the claims")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the signed token carries the claims", ...(await test_the_signed_token_carries_the_claims()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the signed token carries the claims", ...(await test_the_signed_token_carries_the_claims()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refinement's token carries its witness claim and the principal's")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refinement's token carries its witness claim and the principal's", ...(await test_a_refinement_s_token_carries_its_witness_claim_and_the_principal_s()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a refinement's token carries its witness claim and the principal's", ...(await test_a_refinement_s_token_carries_its_witness_claim_and_the_principal_s()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a token without the claim reads as none")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a token without the claim reads as none", ...(await test_a_token_without_the_claim_reads_as_none()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a token without the claim reads as none", ...(await test_a_token_without_the_claim_reads_as_none()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -95,8 +95,6 @@ async function test_a_code_no_locale_declares_falls_back_to_bynk_locale_render_s
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the reference locale still renders its own translation", "a second, declared locale renders its own translation", "a locale not declared in the bundle falls back to the reference", "a code no locale declares falls back to bynk.locale.render's floor"];
@@ -105,30 +103,26 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the reference locale still renders its own translation")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the reference locale still renders its own translation", ...(await test_the_reference_locale_still_renders_its_own_translation()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the reference locale still renders its own translation", ...(await test_the_reference_locale_still_renders_its_own_translation()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a second, declared locale renders its own translation")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a second, declared locale renders its own translation", ...(await test_a_second__declared_locale_renders_its_own_translation()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a second, declared locale renders its own translation", ...(await test_a_second__declared_locale_renders_its_own_translation()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a locale not declared in the bundle falls back to the reference")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a locale not declared in the bundle falls back to the reference", ...(await test_a_locale_not_declared_in_the_bundle_falls_back_to_the_reference()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a locale not declared in the bundle falls back to the reference", ...(await test_a_locale_not_declared_in_the_bundle_falls_back_to_the_reference()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a code no locale declares falls back to bynk.locale.render's floor")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a code no locale declares falls back to bynk.locale.render's floor", ...(await test_a_code_no_locale_declares_falls_back_to_bynk_locale_render_s_floor()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a code no locale declares falls back to bynk.locale.render's floor", ...(await test_a_code_no_locale_declares_falls_back_to_bynk_locale_render_s_floor()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

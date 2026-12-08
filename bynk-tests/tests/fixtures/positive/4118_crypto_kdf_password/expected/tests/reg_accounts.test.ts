@@ -139,8 +139,6 @@ async function test_a_string_that_is_not_a_hash_is_never_a_match_and_always_stal
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["HKDF-SHA-256 matches RFC 5869 test case 1", "HKDF-SHA-256 matches RFC 5869 test case 3, with no salt and no info", "a hashed password verifies, a wrong one does not, and a hash is not stale", "a hash made at a lower count verifies but needs a new hash", "a string that is not a hash is never a match and always stale"];
@@ -149,37 +147,32 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("HKDF-SHA-256 matches RFC 5869 test case 1")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "HKDF-SHA-256 matches RFC 5869 test case 1", ...(await test_HKDF_SHA_256_matches_RFC_5869_test_case_1()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "HKDF-SHA-256 matches RFC 5869 test case 1", ...(await test_HKDF_SHA_256_matches_RFC_5869_test_case_1()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("HKDF-SHA-256 matches RFC 5869 test case 3, with no salt and no info")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "HKDF-SHA-256 matches RFC 5869 test case 3, with no salt and no info", ...(await test_HKDF_SHA_256_matches_RFC_5869_test_case_3__with_no_salt_and_no_info()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "HKDF-SHA-256 matches RFC 5869 test case 3, with no salt and no info", ...(await test_HKDF_SHA_256_matches_RFC_5869_test_case_3__with_no_salt_and_no_info()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a hashed password verifies, a wrong one does not, and a hash is not stale")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a hashed password verifies, a wrong one does not, and a hash is not stale", ...(await test_a_hashed_password_verifies__a_wrong_one_does_not__and_a_hash_is_not_stale()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a hashed password verifies, a wrong one does not, and a hash is not stale", ...(await test_a_hashed_password_verifies__a_wrong_one_does_not__and_a_hash_is_not_stale()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a hash made at a lower count verifies but needs a new hash")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a hash made at a lower count verifies but needs a new hash", ...(await test_a_hash_made_at_a_lower_count_verifies_but_needs_a_new_hash()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a hash made at a lower count verifies but needs a new hash", ...(await test_a_hash_made_at_a_lower_count_verifies_but_needs_a_new_hash()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a string that is not a hash is never a match and always stale")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a string that is not a hash is never a match and always stale", ...(await test_a_string_that_is_not_a_hash_is_never_a_match_and_always_stale()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a string that is not a hash is never a match and always stale", ...(await test_a_string_that_is_not_a_hash_is_never_a_match_and_always_stale()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

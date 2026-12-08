@@ -115,8 +115,6 @@ async function test_a___proto___key_falls_back_to_other() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["male arm", "female arm", "undeclared key falls back to other", "a prototype-name key falls back to other, not off the prototype chain", "a __proto__ key falls back to other"];
@@ -125,37 +123,32 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("male arm")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "male arm", ...(await test_male_arm()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "male arm", ...(await test_male_arm()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("female arm")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "female arm", ...(await test_female_arm()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "female arm", ...(await test_female_arm()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("undeclared key falls back to other")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "undeclared key falls back to other", ...(await test_undeclared_key_falls_back_to_other()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "undeclared key falls back to other", ...(await test_undeclared_key_falls_back_to_other()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a prototype-name key falls back to other, not off the prototype chain")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a prototype-name key falls back to other, not off the prototype chain", ...(await test_a_prototype_name_key_falls_back_to_other__not_off_the_prototype_chain()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a prototype-name key falls back to other, not off the prototype chain", ...(await test_a_prototype_name_key_falls_back_to_other__not_off_the_prototype_chain()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a __proto__ key falls back to other")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a __proto__ key falls back to other", ...(await test_a___proto___key_falls_back_to_other()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a __proto__ key falls back to other", ...(await test_a___proto___key_falls_back_to_other()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -86,8 +86,6 @@ async function test_a_Durable_Object_reads_its_record_key() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a Durable Object reads its string key", "a Durable Object reads its int key", "a Durable Object reads its record key"];
@@ -96,23 +94,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a Durable Object reads its string key")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Durable Object reads its string key", ...(await test_a_Durable_Object_reads_its_string_key()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Durable Object reads its string key", ...(await test_a_Durable_Object_reads_its_string_key()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Durable Object reads its int key")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Durable Object reads its int key", ...(await test_a_Durable_Object_reads_its_int_key()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Durable Object reads its int key", ...(await test_a_Durable_Object_reads_its_int_key()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Durable Object reads its record key")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Durable Object reads its record key", ...(await test_a_Durable_Object_reads_its_record_key()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Durable Object reads its record key", ...(await test_a_Durable_Object_reads_its_record_key()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

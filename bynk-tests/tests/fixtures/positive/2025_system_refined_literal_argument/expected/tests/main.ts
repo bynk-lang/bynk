@@ -7,8 +7,6 @@ import * as test_0 from "./integration_t_bare.test.js";
 import * as test_1 from "./integration_t_pay.test.js";
 import * as test_2 from "./integration_t_shadow.test.js";
 
-<<bynk-shared: testing/case_logs>>
-
 <<bynk-shared: testing/test_filter>>
 
 async function main() {
@@ -17,7 +15,7 @@ async function main() {
     { name: "system · t.pay", names: test_1.__bynkCases, run: test_1.run },
     { name: "system · t.shadow", names: test_2.__bynkCases, run: test_2.run },
   ];
-<<bynk-shared: test-runner#base>>
+<<bynk-shared: test-runner#logs>>
 }
 
 main();

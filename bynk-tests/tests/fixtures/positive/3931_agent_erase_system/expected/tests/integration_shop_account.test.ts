@@ -88,8 +88,6 @@ async function test_close_deletes_the_instance__its_entries_and_its_postings() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["close deletes the instance, its entries and its postings"];
@@ -98,9 +96,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("close deletes the instance, its entries and its postings")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "close deletes the instance, its entries and its postings", ...(await test_close_deletes_the_instance__its_entries_and_its_postings()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "close deletes the instance, its entries and its postings", ...(await test_close_deletes_the_instance__its_entries_and_its_postings()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

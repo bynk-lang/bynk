@@ -178,8 +178,6 @@ async function test_a_cron_handler_that_faults_fails_the_case() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the sweeper runs, then the count is read over the wire", "the sweeper's own Err is what the address yields", "a delivery is counted once, however often it is delivered", "a consumer's Retry carries its reason", "a consumer that faults is retried", "each case starts from clean state", "a cron handler that faults fails the case"];
@@ -188,51 +186,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the sweeper runs, then the count is read over the wire")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the sweeper runs, then the count is read over the wire", ...(await test_the_sweeper_runs__then_the_count_is_read_over_the_wire()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the sweeper runs, then the count is read over the wire", ...(await test_the_sweeper_runs__then_the_count_is_read_over_the_wire()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the sweeper's own Err is what the address yields")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the sweeper's own Err is what the address yields", ...(await test_the_sweeper_s_own_Err_is_what_the_address_yields()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the sweeper's own Err is what the address yields", ...(await test_the_sweeper_s_own_Err_is_what_the_address_yields()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a delivery is counted once, however often it is delivered")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a delivery is counted once, however often it is delivered", ...(await test_a_delivery_is_counted_once__however_often_it_is_delivered()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a delivery is counted once, however often it is delivered", ...(await test_a_delivery_is_counted_once__however_often_it_is_delivered()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a consumer's Retry carries its reason")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a consumer's Retry carries its reason", ...(await test_a_consumer_s_Retry_carries_its_reason()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a consumer's Retry carries its reason", ...(await test_a_consumer_s_Retry_carries_its_reason()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a consumer that faults is retried")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a consumer that faults is retried", ...(await test_a_consumer_that_faults_is_retried()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a consumer that faults is retried", ...(await test_a_consumer_that_faults_is_retried()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("each case starts from clean state")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "each case starts from clean state", ...(await test_each_case_starts_from_clean_state()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "each case starts from clean state", ...(await test_each_case_starts_from_clean_state()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a cron handler that faults fails the case")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a cron handler that faults fails the case", ...(await test_a_cron_handler_that_faults_fails_the_case()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a cron handler that faults fails the case", ...(await test_a_cron_handler_that_faults_fails_the_case()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

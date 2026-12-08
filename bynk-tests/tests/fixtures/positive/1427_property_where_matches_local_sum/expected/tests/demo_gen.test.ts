@@ -39,8 +39,6 @@ async function __prop_test_where_clause_matches_a_locally_constructed_sum() {
   return await __bynkRunProperty({ seed: __bynkMix(__bynkSeed, 0), cases: 100, gens: __gens, where: __where, body: __body, name: "where-clause matches a locally constructed sum", location: "tests/gen.test.bynk", file: "tests/gen.test.bynk" });
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["where-clause matches a locally constructed sum"];
@@ -49,9 +47,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("where-clause matches a locally constructed sum")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "where-clause matches a locally constructed sum", ...(await __prop_test_where_clause_matches_a_locally_constructed_sum()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "where-clause matches a locally constructed sum", ...(await __prop_test_where_clause_matches_a_locally_constructed_sum()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

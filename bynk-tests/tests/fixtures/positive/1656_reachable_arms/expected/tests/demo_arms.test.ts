@@ -87,8 +87,6 @@ async function test_a_refined_arm_does_not_cover_the_arms_after_it() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a guarded arm does not cover the same pattern after it", "a narrow arm precedes a wider one", "multi-field payloads", "a refined arm does not cover the arms after it"];
@@ -97,30 +95,26 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a guarded arm does not cover the same pattern after it")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a guarded arm does not cover the same pattern after it", ...(await test_a_guarded_arm_does_not_cover_the_same_pattern_after_it()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a guarded arm does not cover the same pattern after it", ...(await test_a_guarded_arm_does_not_cover_the_same_pattern_after_it()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a narrow arm precedes a wider one")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a narrow arm precedes a wider one", ...(await test_a_narrow_arm_precedes_a_wider_one()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a narrow arm precedes a wider one", ...(await test_a_narrow_arm_precedes_a_wider_one()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("multi-field payloads")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "multi-field payloads", ...(await test_multi_field_payloads()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "multi-field payloads", ...(await test_multi_field_payloads()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a refined arm does not cover the arms after it")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a refined arm does not cover the arms after it", ...(await test_a_refined_arm_does_not_cover_the_arms_after_it()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a refined arm does not cover the arms after it", ...(await test_a_refined_arm_does_not_cover_the_arms_after_it()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

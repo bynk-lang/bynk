@@ -90,8 +90,6 @@ async function test_each_case_starts_with_an_empty_namespace() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["events from a handler and an agent are delivered", "each case starts with an empty namespace"];
@@ -100,16 +98,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("events from a handler and an agent are delivered")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "events from a handler and an agent are delivered", ...(await test_events_from_a_handler_and_an_agent_are_delivered()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "events from a handler and an agent are delivered", ...(await test_events_from_a_handler_and_an_agent_are_delivered()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("each case starts with an empty namespace")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "each case starts with an empty namespace", ...(await test_each_case_starts_with_an_empty_namespace()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "each case starts with an empty namespace", ...(await test_each_case_starts_with_an_empty_namespace()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

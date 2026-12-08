@@ -180,8 +180,6 @@ async function __prop_test_a_helper_runs_inside_a_property() {
   return await __bynkRunProperty({ seed: __bynkMix(__bynkSeed, 0), cases: 100, gens: __gens, where: __where, body: __body, name: "a helper runs inside a property", location: "src/tests/desk.test.bynk", file: "src/tests/desk.test.bynk" });
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a helper runs with the case's stubs", "a helper's calls are observed", "a helper may call another", "a helper at integration reaches the real provider", "a helper runs inside a property"];
@@ -190,37 +188,32 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a helper runs with the case's stubs")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a helper runs with the case's stubs", ...(await test_a_helper_runs_with_the_case_s_stubs()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a helper runs with the case's stubs", ...(await test_a_helper_runs_with_the_case_s_stubs()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a helper's calls are observed")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a helper's calls are observed", ...(await test_a_helper_s_calls_are_observed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a helper's calls are observed", ...(await test_a_helper_s_calls_are_observed()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a helper may call another")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a helper may call another", ...(await test_a_helper_may_call_another()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a helper may call another", ...(await test_a_helper_may_call_another()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a helper at integration reaches the real provider")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a helper at integration reaches the real provider", ...(await test_a_helper_at_integration_reaches_the_real_provider()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a helper at integration reaches the real provider", ...(await test_a_helper_at_integration_reaches_the_real_provider()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a helper runs inside a property")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a helper runs inside a property", ...(await __prop_test_a_helper_runs_inside_a_property()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a helper runs inside a property", ...(await __prop_test_a_helper_runs_inside_a_property()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

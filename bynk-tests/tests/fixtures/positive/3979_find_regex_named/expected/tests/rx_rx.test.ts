@@ -73,8 +73,6 @@ async function test_only_the_named_groups_are_keys__not_the_whole_match__not_unn
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a named group is read by its name", "a name the pattern does not have, and no match", "a group that did not take part is None, not missing", "only the named groups are keys: not the whole match, not unnamed groups"];
@@ -83,30 +81,26 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a named group is read by its name")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a named group is read by its name", ...(await test_a_named_group_is_read_by_its_name()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a named group is read by its name", ...(await test_a_named_group_is_read_by_its_name()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a name the pattern does not have, and no match")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a name the pattern does not have, and no match", ...(await test_a_name_the_pattern_does_not_have__and_no_match()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a name the pattern does not have, and no match", ...(await test_a_name_the_pattern_does_not_have__and_no_match()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a group that did not take part is None, not missing")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a group that did not take part is None, not missing", ...(await test_a_group_that_did_not_take_part_is_None__not_missing()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a group that did not take part is None, not missing", ...(await test_a_group_that_did_not_take_part_is_None__not_missing()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("only the named groups are keys: not the whole match, not unnamed groups")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "only the named groups are keys: not the whole match, not unnamed groups", ...(await test_only_the_named_groups_are_keys__not_the_whole_match__not_unnamed_groups()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "only the named groups are keys: not the whole match, not unnamed groups", ...(await test_only_the_named_groups_are_keys__not_the_whole_match__not_unnamed_groups()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

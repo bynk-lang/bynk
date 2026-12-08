@@ -92,8 +92,6 @@ async function test_mail_Cloudflare_authenticated_is_answered() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["mail with no DMARC verdict is refused", "mail that failed DMARC is refused", "mail Cloudflare authenticated is answered"];
@@ -102,23 +100,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("mail with no DMARC verdict is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "mail with no DMARC verdict is refused", ...(await test_mail_with_no_DMARC_verdict_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "mail with no DMARC verdict is refused", ...(await test_mail_with_no_DMARC_verdict_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("mail that failed DMARC is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "mail that failed DMARC is refused", ...(await test_mail_that_failed_DMARC_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "mail that failed DMARC is refused", ...(await test_mail_that_failed_DMARC_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("mail Cloudflare authenticated is answered")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "mail Cloudflare authenticated is answered", ...(await test_mail_Cloudflare_authenticated_is_answered()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "mail Cloudflare authenticated is answered", ...(await test_mail_Cloudflare_authenticated_is_answered()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

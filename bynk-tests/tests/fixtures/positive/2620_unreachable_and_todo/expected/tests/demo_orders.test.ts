@@ -373,8 +373,6 @@ async function test_a_fault_argument_does_not_bind_a_type_variable() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a reachable arm returns its value", "an unreachable arm faults when evaluated", "an unreachable branch is not taken for a valid input", "an unreachable branch faults on an invalid input", "todo faults when it runs", "a handler that faults does not commit agent state", "bind on a fault call faults", "a fault in the first arm joins with the others", "a faulting guard with no else", "let else with a fault", "a fault in a lambda body", "a parameter named todo shadows the built-in", "a faulting guard in an effectful body", "a fault argument does not bind a type variable"];
@@ -383,100 +381,86 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a reachable arm returns its value")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a reachable arm returns its value", ...(await test_a_reachable_arm_returns_its_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a reachable arm returns its value", ...(await test_a_reachable_arm_returns_its_value()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unreachable arm faults when evaluated")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unreachable arm faults when evaluated", ...(await test_an_unreachable_arm_faults_when_evaluated()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an unreachable arm faults when evaluated", ...(await test_an_unreachable_arm_faults_when_evaluated()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unreachable branch is not taken for a valid input")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unreachable branch is not taken for a valid input", ...(await test_an_unreachable_branch_is_not_taken_for_a_valid_input()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an unreachable branch is not taken for a valid input", ...(await test_an_unreachable_branch_is_not_taken_for_a_valid_input()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unreachable branch faults on an invalid input")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unreachable branch faults on an invalid input", ...(await test_an_unreachable_branch_faults_on_an_invalid_input()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an unreachable branch faults on an invalid input", ...(await test_an_unreachable_branch_faults_on_an_invalid_input()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("todo faults when it runs")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "todo faults when it runs", ...(await test_todo_faults_when_it_runs()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "todo faults when it runs", ...(await test_todo_faults_when_it_runs()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a handler that faults does not commit agent state")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a handler that faults does not commit agent state", ...(await test_a_handler_that_faults_does_not_commit_agent_state()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a handler that faults does not commit agent state", ...(await test_a_handler_that_faults_does_not_commit_agent_state()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("bind on a fault call faults")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "bind on a fault call faults", ...(await test_bind_on_a_fault_call_faults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "bind on a fault call faults", ...(await test_bind_on_a_fault_call_faults()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a fault in the first arm joins with the others")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a fault in the first arm joins with the others", ...(await test_a_fault_in_the_first_arm_joins_with_the_others()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a fault in the first arm joins with the others", ...(await test_a_fault_in_the_first_arm_joins_with_the_others()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a faulting guard with no else")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a faulting guard with no else", ...(await test_a_faulting_guard_with_no_else()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a faulting guard with no else", ...(await test_a_faulting_guard_with_no_else()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("let else with a fault")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "let else with a fault", ...(await test_let_else_with_a_fault()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "let else with a fault", ...(await test_let_else_with_a_fault()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a fault in a lambda body")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a fault in a lambda body", ...(await test_a_fault_in_a_lambda_body()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a fault in a lambda body", ...(await test_a_fault_in_a_lambda_body()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a parameter named todo shadows the built-in")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a parameter named todo shadows the built-in", ...(await test_a_parameter_named_todo_shadows_the_built_in()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a parameter named todo shadows the built-in", ...(await test_a_parameter_named_todo_shadows_the_built_in()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a faulting guard in an effectful body")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a faulting guard in an effectful body", ...(await test_a_faulting_guard_in_an_effectful_body()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a faulting guard in an effectful body", ...(await test_a_faulting_guard_in_an_effectful_body()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a fault argument does not bind a type variable")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a fault argument does not bind a type variable", ...(await test_a_fault_argument_does_not_bind_a_type_variable()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a fault argument does not bind a type variable", ...(await test_a_fault_argument_does_not_bind_a_type_variable()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

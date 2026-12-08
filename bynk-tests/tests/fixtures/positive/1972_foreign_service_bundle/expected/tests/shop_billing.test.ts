@@ -822,8 +822,6 @@ async function test_an_instance_is_stubbed_under_its_own_name_at_integration() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a stubbed instance answers", "a failing call is the instance's error", "an instance is stubbed under its own name at integration"];
@@ -832,23 +830,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a stubbed instance answers")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stubbed instance answers", ...(await test_a_stubbed_instance_answers()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a stubbed instance answers", ...(await test_a_stubbed_instance_answers()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a failing call is the instance's error")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a failing call is the instance's error", ...(await test_a_failing_call_is_the_instance_s_error()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a failing call is the instance's error", ...(await test_a_failing_call_is_the_instance_s_error()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an instance is stubbed under its own name at integration")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an instance is stubbed under its own name at integration", ...(await test_an_instance_is_stubbed_under_its_own_name_at_integration()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an instance is stubbed under its own name at integration", ...(await test_an_instance_is_stubbed_under_its_own_name_at_integration()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

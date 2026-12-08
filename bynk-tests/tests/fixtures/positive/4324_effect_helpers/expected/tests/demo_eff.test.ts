@@ -108,8 +108,6 @@ async function test_andThen_chains_an_effect_into_a_generic_helper() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a generic helper wraps a plain value", "a generic helper over two effects keeps the first result", "effects sequence with <-", "a list of effects is not an effect of an effect, and each runs", "an option of an effect is fine", "andThen chains an effect into a generic helper"];
@@ -118,44 +116,38 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a generic helper wraps a plain value")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a generic helper wraps a plain value", ...(await test_a_generic_helper_wraps_a_plain_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a generic helper wraps a plain value", ...(await test_a_generic_helper_wraps_a_plain_value()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a generic helper over two effects keeps the first result")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a generic helper over two effects keeps the first result", ...(await test_a_generic_helper_over_two_effects_keeps_the_first_result()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a generic helper over two effects keeps the first result", ...(await test_a_generic_helper_over_two_effects_keeps_the_first_result()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("effects sequence with <-")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "effects sequence with <-", ...(await test_effects_sequence_with___()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "effects sequence with <-", ...(await test_effects_sequence_with___()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a list of effects is not an effect of an effect, and each runs")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a list of effects is not an effect of an effect, and each runs", ...(await test_a_list_of_effects_is_not_an_effect_of_an_effect__and_each_runs()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a list of effects is not an effect of an effect, and each runs", ...(await test_a_list_of_effects_is_not_an_effect_of_an_effect__and_each_runs()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an option of an effect is fine")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an option of an effect is fine", ...(await test_an_option_of_an_effect_is_fine()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an option of an effect is fine", ...(await test_an_option_of_an_effect_is_fine()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("andThen chains an effect into a generic helper")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "andThen chains an effect into a generic helper", ...(await test_andThen_chains_an_effect_into_a_generic_helper()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "andThen chains an effect into a generic helper", ...(await test_andThen_chains_an_effect_into_a_generic_helper()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

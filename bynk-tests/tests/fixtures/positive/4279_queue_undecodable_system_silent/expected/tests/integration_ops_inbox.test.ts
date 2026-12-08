@@ -102,8 +102,6 @@ async function test_a_helper_of_a_system_suite_may_name_Undecodable() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a system case reads the verdict a real queue gives", "an is test of Undecodable can match at system", "a helper of a system suite may name Undecodable"];
@@ -112,23 +110,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a system case reads the verdict a real queue gives")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a system case reads the verdict a real queue gives", ...(await test_a_system_case_reads_the_verdict_a_real_queue_gives()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a system case reads the verdict a real queue gives", ...(await test_a_system_case_reads_the_verdict_a_real_queue_gives()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an is test of Undecodable can match at system")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an is test of Undecodable can match at system", ...(await test_an_is_test_of_Undecodable_can_match_at_system()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an is test of Undecodable can match at system", ...(await test_an_is_test_of_Undecodable_can_match_at_system()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a helper of a system suite may name Undecodable")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a helper of a system suite may name Undecodable", ...(await test_a_helper_of_a_system_suite_may_name_Undecodable()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a helper of a system suite may name Undecodable", ...(await test_a_helper_of_a_system_suite_may_name_Undecodable()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

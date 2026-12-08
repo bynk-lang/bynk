@@ -108,8 +108,6 @@ async function __prop_test_a_different_limit() {
   return await __bynkRunProperty({ seed: __bynkMix(__bynkSeed, 2), cases: 100, gens: __gens, where: __where, body: __body, name: "a different limit", location: "src/tests/c.test.bynk", file: "src/tests/c.test.bynk" });
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a different constant", "a different constant in a direct call", "a different pattern", "a different bound argument", "binders that do not line up with the call", "a different limit"];
@@ -118,44 +116,38 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a different constant")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a different constant", ...(await test_a_different_constant()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a different constant", ...(await test_a_different_constant()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a different constant in a direct call")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a different constant in a direct call", ...(await test_a_different_constant_in_a_direct_call()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a different constant in a direct call", ...(await test_a_different_constant_in_a_direct_call()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a different pattern")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a different pattern", ...(await test_a_different_pattern()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a different pattern", ...(await test_a_different_pattern()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a different bound argument")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a different bound argument", ...(await __prop_test_a_different_bound_argument()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a different bound argument", ...(await __prop_test_a_different_bound_argument()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("binders that do not line up with the call")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "binders that do not line up with the call", ...(await __prop_test_binders_that_do_not_line_up_with_the_call()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "binders that do not line up with the call", ...(await __prop_test_binders_that_do_not_line_up_with_the_call()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a different limit")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a different limit", ...(await __prop_test_a_different_limit()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a different limit", ...(await __prop_test_a_different_limit()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

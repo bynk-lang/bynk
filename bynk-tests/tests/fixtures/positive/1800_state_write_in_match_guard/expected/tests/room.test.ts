@@ -66,8 +66,6 @@ async function test_a_write_in_a_guard_that_then_fails_is_committed() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a write in a match guard is committed", "a guard that does not write leaves the state alone", "a write in a guard that then fails is committed"];
@@ -76,23 +74,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a write in a match guard is committed")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a write in a match guard is committed", ...(await test_a_write_in_a_match_guard_is_committed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a write in a match guard is committed", ...(await test_a_write_in_a_match_guard_is_committed()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a guard that does not write leaves the state alone")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a guard that does not write leaves the state alone", ...(await test_a_guard_that_does_not_write_leaves_the_state_alone()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a guard that does not write leaves the state alone", ...(await test_a_guard_that_does_not_write_leaves_the_state_alone()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a write in a guard that then fails is committed")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a write in a guard that then fails is committed", ...(await test_a_write_in_a_guard_that_then_fails_is_committed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a write in a guard that then fails is committed", ...(await test_a_write_in_a_guard_that_then_fails_is_committed()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

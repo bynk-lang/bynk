@@ -105,8 +105,6 @@ async function test_a_variant_name_is_an_Ordering_only_where_the_context_says_so
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["compare answers an Ordering on every orderable type", "then breaks a tie and reverse flips an order", "sortWith sorts by the comparator, stably", "a variant name is an Ordering only where the context says so"];
@@ -115,30 +113,26 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("compare answers an Ordering on every orderable type")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "compare answers an Ordering on every orderable type", ...(await test_compare_answers_an_Ordering_on_every_orderable_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "compare answers an Ordering on every orderable type", ...(await test_compare_answers_an_Ordering_on_every_orderable_type()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("then breaks a tie and reverse flips an order")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "then breaks a tie and reverse flips an order", ...(await test_then_breaks_a_tie_and_reverse_flips_an_order()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "then breaks a tie and reverse flips an order", ...(await test_then_breaks_a_tie_and_reverse_flips_an_order()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("sortWith sorts by the comparator, stably")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "sortWith sorts by the comparator, stably", ...(await test_sortWith_sorts_by_the_comparator__stably()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "sortWith sorts by the comparator, stably", ...(await test_sortWith_sorts_by_the_comparator__stably()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a variant name is an Ordering only where the context says so")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a variant name is an Ordering only where the context says so", ...(await test_a_variant_name_is_an_Ordering_only_where_the_context_says_so()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a variant name is an Ordering only where the context says so", ...(await test_a_variant_name_is_an_Ordering_only_where_the_context_says_so()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

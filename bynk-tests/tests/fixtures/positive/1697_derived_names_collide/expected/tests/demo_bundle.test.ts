@@ -32,8 +32,6 @@ async function test_a_bundle_beside_user_names_for_its_tables_and_types() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a bundle beside user names for its tables and types"];
@@ -42,9 +40,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a bundle beside user names for its tables and types")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a bundle beside user names for its tables and types", ...(await test_a_bundle_beside_user_names_for_its_tables_and_types()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a bundle beside user names for its tables and types", ...(await test_a_bundle_beside_user_names_for_its_tables_and_types()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

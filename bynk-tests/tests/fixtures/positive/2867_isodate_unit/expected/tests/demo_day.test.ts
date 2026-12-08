@@ -143,8 +143,6 @@ async function test_Day_agrees_with_Instant_fromIso_on_a_midnight() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a literal is admitted at compile time", "real dates are accepted by .of", "impossible dates are refused by .of", "anything but exactly YYYY-MM-DD is refused", "Json.decode enforces the same rule", "Day agrees with Instant.fromIso on a midnight"];
@@ -153,44 +151,38 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a literal is admitted at compile time")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a literal is admitted at compile time", ...(await test_a_literal_is_admitted_at_compile_time()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a literal is admitted at compile time", ...(await test_a_literal_is_admitted_at_compile_time()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("real dates are accepted by .of")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "real dates are accepted by .of", ...(await test_real_dates_are_accepted_by__of()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "real dates are accepted by .of", ...(await test_real_dates_are_accepted_by__of()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("impossible dates are refused by .of")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "impossible dates are refused by .of", ...(await test_impossible_dates_are_refused_by__of()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "impossible dates are refused by .of", ...(await test_impossible_dates_are_refused_by__of()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("anything but exactly YYYY-MM-DD is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "anything but exactly YYYY-MM-DD is refused", ...(await test_anything_but_exactly_YYYY_MM_DD_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "anything but exactly YYYY-MM-DD is refused", ...(await test_anything_but_exactly_YYYY_MM_DD_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Json.decode enforces the same rule")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Json.decode enforces the same rule", ...(await test_Json_decode_enforces_the_same_rule()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "Json.decode enforces the same rule", ...(await test_Json_decode_enforces_the_same_rule()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Day agrees with Instant.fromIso on a midnight")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Day agrees with Instant.fromIso on a midnight", ...(await test_Day_agrees_with_Instant_fromIso_on_a_midnight()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "Day agrees with Instant.fromIso on a midnight", ...(await test_Day_agrees_with_Instant_fromIso_on_a_midnight()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

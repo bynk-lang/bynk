@@ -1055,8 +1055,6 @@ async function test_revokeAll_refuses_the_identity_s_session_and_leaves_another_
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a signed-in read works", "a state-changing request from the same origin works", "POST same-origin with a listed Origin is allowed", "POST same-origin with an unlisted Origin is allowed", "POST same-origin with a null Origin is allowed", "POST same-origin with no Origin is allowed", "GET same-origin with an unlisted Origin is not checked", "POST same-site with a listed Origin is allowed", "POST same-site with an unlisted Origin is refused", "POST same-site with a null Origin is refused", "POST same-site with no Origin is refused", "GET same-site with an unlisted Origin is not checked", "POST cross-site with a listed Origin is allowed", "POST cross-site with an unlisted Origin is refused", "POST cross-site with a null Origin is refused", "POST cross-site with no Origin is refused", "GET cross-site with an unlisted Origin is not checked", "POST none with a listed Origin is refused", "POST none with an unlisted Origin is refused", "POST none with a null Origin is refused", "POST none with no Origin is refused", "GET none with an unlisted Origin is not checked", "no cookie is refused", "a forged cookie is refused", "an expired cookie is refused", "a state-changing request with no cookie is refused as unauthenticated", "the handler never sees the session cookie in its headers", "a session cookie sent twice is refused", "another cookie beside the session cookie does not disturb it", "issue records a session", "expire ends the session", "a revoked session is refused", "revokeAll answers for the acting identity", "a session ended by expire is refused when replayed", "revokeAll refuses the identity's session and leaves another identity's valid"];
@@ -1065,247 +1063,212 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a signed-in read works")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a signed-in read works", ...(await test_a_signed_in_read_works()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a signed-in read works", ...(await test_a_signed_in_read_works()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a state-changing request from the same origin works")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a state-changing request from the same origin works", ...(await test_a_state_changing_request_from_the_same_origin_works()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a state-changing request from the same origin works", ...(await test_a_state_changing_request_from_the_same_origin_works()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("POST same-origin with a listed Origin is allowed")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "POST same-origin with a listed Origin is allowed", ...(await test_POST_same_origin_with_a_listed_Origin_is_allowed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "POST same-origin with a listed Origin is allowed", ...(await test_POST_same_origin_with_a_listed_Origin_is_allowed()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("POST same-origin with an unlisted Origin is allowed")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "POST same-origin with an unlisted Origin is allowed", ...(await test_POST_same_origin_with_an_unlisted_Origin_is_allowed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "POST same-origin with an unlisted Origin is allowed", ...(await test_POST_same_origin_with_an_unlisted_Origin_is_allowed()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("POST same-origin with a null Origin is allowed")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "POST same-origin with a null Origin is allowed", ...(await test_POST_same_origin_with_a_null_Origin_is_allowed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "POST same-origin with a null Origin is allowed", ...(await test_POST_same_origin_with_a_null_Origin_is_allowed()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("POST same-origin with no Origin is allowed")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "POST same-origin with no Origin is allowed", ...(await test_POST_same_origin_with_no_Origin_is_allowed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "POST same-origin with no Origin is allowed", ...(await test_POST_same_origin_with_no_Origin_is_allowed()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("GET same-origin with an unlisted Origin is not checked")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "GET same-origin with an unlisted Origin is not checked", ...(await test_GET_same_origin_with_an_unlisted_Origin_is_not_checked()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "GET same-origin with an unlisted Origin is not checked", ...(await test_GET_same_origin_with_an_unlisted_Origin_is_not_checked()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("POST same-site with a listed Origin is allowed")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "POST same-site with a listed Origin is allowed", ...(await test_POST_same_site_with_a_listed_Origin_is_allowed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "POST same-site with a listed Origin is allowed", ...(await test_POST_same_site_with_a_listed_Origin_is_allowed()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("POST same-site with an unlisted Origin is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "POST same-site with an unlisted Origin is refused", ...(await test_POST_same_site_with_an_unlisted_Origin_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "POST same-site with an unlisted Origin is refused", ...(await test_POST_same_site_with_an_unlisted_Origin_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("POST same-site with a null Origin is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "POST same-site with a null Origin is refused", ...(await test_POST_same_site_with_a_null_Origin_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "POST same-site with a null Origin is refused", ...(await test_POST_same_site_with_a_null_Origin_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("POST same-site with no Origin is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "POST same-site with no Origin is refused", ...(await test_POST_same_site_with_no_Origin_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "POST same-site with no Origin is refused", ...(await test_POST_same_site_with_no_Origin_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("GET same-site with an unlisted Origin is not checked")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "GET same-site with an unlisted Origin is not checked", ...(await test_GET_same_site_with_an_unlisted_Origin_is_not_checked()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "GET same-site with an unlisted Origin is not checked", ...(await test_GET_same_site_with_an_unlisted_Origin_is_not_checked()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("POST cross-site with a listed Origin is allowed")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "POST cross-site with a listed Origin is allowed", ...(await test_POST_cross_site_with_a_listed_Origin_is_allowed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "POST cross-site with a listed Origin is allowed", ...(await test_POST_cross_site_with_a_listed_Origin_is_allowed()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("POST cross-site with an unlisted Origin is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "POST cross-site with an unlisted Origin is refused", ...(await test_POST_cross_site_with_an_unlisted_Origin_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "POST cross-site with an unlisted Origin is refused", ...(await test_POST_cross_site_with_an_unlisted_Origin_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("POST cross-site with a null Origin is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "POST cross-site with a null Origin is refused", ...(await test_POST_cross_site_with_a_null_Origin_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "POST cross-site with a null Origin is refused", ...(await test_POST_cross_site_with_a_null_Origin_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("POST cross-site with no Origin is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "POST cross-site with no Origin is refused", ...(await test_POST_cross_site_with_no_Origin_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "POST cross-site with no Origin is refused", ...(await test_POST_cross_site_with_no_Origin_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("GET cross-site with an unlisted Origin is not checked")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "GET cross-site with an unlisted Origin is not checked", ...(await test_GET_cross_site_with_an_unlisted_Origin_is_not_checked()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "GET cross-site with an unlisted Origin is not checked", ...(await test_GET_cross_site_with_an_unlisted_Origin_is_not_checked()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("POST none with a listed Origin is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "POST none with a listed Origin is refused", ...(await test_POST_none_with_a_listed_Origin_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "POST none with a listed Origin is refused", ...(await test_POST_none_with_a_listed_Origin_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("POST none with an unlisted Origin is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "POST none with an unlisted Origin is refused", ...(await test_POST_none_with_an_unlisted_Origin_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "POST none with an unlisted Origin is refused", ...(await test_POST_none_with_an_unlisted_Origin_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("POST none with a null Origin is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "POST none with a null Origin is refused", ...(await test_POST_none_with_a_null_Origin_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "POST none with a null Origin is refused", ...(await test_POST_none_with_a_null_Origin_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("POST none with no Origin is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "POST none with no Origin is refused", ...(await test_POST_none_with_no_Origin_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "POST none with no Origin is refused", ...(await test_POST_none_with_no_Origin_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("GET none with an unlisted Origin is not checked")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "GET none with an unlisted Origin is not checked", ...(await test_GET_none_with_an_unlisted_Origin_is_not_checked()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "GET none with an unlisted Origin is not checked", ...(await test_GET_none_with_an_unlisted_Origin_is_not_checked()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("no cookie is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "no cookie is refused", ...(await test_no_cookie_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "no cookie is refused", ...(await test_no_cookie_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a forged cookie is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a forged cookie is refused", ...(await test_a_forged_cookie_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a forged cookie is refused", ...(await test_a_forged_cookie_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an expired cookie is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an expired cookie is refused", ...(await test_an_expired_cookie_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an expired cookie is refused", ...(await test_an_expired_cookie_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a state-changing request with no cookie is refused as unauthenticated")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a state-changing request with no cookie is refused as unauthenticated", ...(await test_a_state_changing_request_with_no_cookie_is_refused_as_unauthenticated()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a state-changing request with no cookie is refused as unauthenticated", ...(await test_a_state_changing_request_with_no_cookie_is_refused_as_unauthenticated()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the handler never sees the session cookie in its headers")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the handler never sees the session cookie in its headers", ...(await test_the_handler_never_sees_the_session_cookie_in_its_headers()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the handler never sees the session cookie in its headers", ...(await test_the_handler_never_sees_the_session_cookie_in_its_headers()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a session cookie sent twice is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a session cookie sent twice is refused", ...(await test_a_session_cookie_sent_twice_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a session cookie sent twice is refused", ...(await test_a_session_cookie_sent_twice_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("another cookie beside the session cookie does not disturb it")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "another cookie beside the session cookie does not disturb it", ...(await test_another_cookie_beside_the_session_cookie_does_not_disturb_it()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "another cookie beside the session cookie does not disturb it", ...(await test_another_cookie_beside_the_session_cookie_does_not_disturb_it()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("issue records a session")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "issue records a session", ...(await test_issue_records_a_session()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "issue records a session", ...(await test_issue_records_a_session()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("expire ends the session")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "expire ends the session", ...(await test_expire_ends_the_session()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "expire ends the session", ...(await test_expire_ends_the_session()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a revoked session is refused")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a revoked session is refused", ...(await test_a_revoked_session_is_refused()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a revoked session is refused", ...(await test_a_revoked_session_is_refused()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("revokeAll answers for the acting identity")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "revokeAll answers for the acting identity", ...(await test_revokeAll_answers_for_the_acting_identity()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "revokeAll answers for the acting identity", ...(await test_revokeAll_answers_for_the_acting_identity()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a session ended by expire is refused when replayed")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a session ended by expire is refused when replayed", ...(await test_a_session_ended_by_expire_is_refused_when_replayed()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a session ended by expire is refused when replayed", ...(await test_a_session_ended_by_expire_is_refused_when_replayed()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("revokeAll refuses the identity's session and leaves another identity's valid")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "revokeAll refuses the identity's session and leaves another identity's valid", ...(await test_revokeAll_refuses_the_identity_s_session_and_leaves_another_identity_s_valid()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "revokeAll refuses the identity's session and leaves another identity's valid", ...(await test_revokeAll_refuses_the_identity_s_session_and_leaves_another_identity_s_valid()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

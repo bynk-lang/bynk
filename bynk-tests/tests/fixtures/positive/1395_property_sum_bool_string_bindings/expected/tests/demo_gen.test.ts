@@ -28,8 +28,6 @@ async function __prop_test_generated_bindings_satisfy_their_own_trivial_shape() 
   return await __bynkRunProperty({ seed: __bynkMix(__bynkSeed, 0), cases: 100, gens: __gens, where: __where, body: __body, name: "generated bindings satisfy their own trivial shape", location: "tests/gen.test.bynk", file: "tests/gen.test.bynk" });
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["generated bindings satisfy their own trivial shape"];
@@ -38,9 +36,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("generated bindings satisfy their own trivial shape")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "generated bindings satisfy their own trivial shape", ...(await __prop_test_generated_bindings_satisfy_their_own_trivial_shape()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "generated bindings satisfy their own trivial shape", ...(await __prop_test_generated_bindings_satisfy_their_own_trivial_shape()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

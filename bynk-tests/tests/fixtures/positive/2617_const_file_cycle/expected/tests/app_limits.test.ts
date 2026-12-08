@@ -106,8 +106,6 @@ async function test_a_match_reads_a_constant_and_a_field_of_one() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["constants name each other across files", "functions call each other across files and read constants", "an is test reads a constant", "falsy constants read the same every time", "a match reads a constant and a field of one"];
@@ -116,37 +114,32 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("constants name each other across files")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "constants name each other across files", ...(await test_constants_name_each_other_across_files()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "constants name each other across files", ...(await test_constants_name_each_other_across_files()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("functions call each other across files and read constants")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "functions call each other across files and read constants", ...(await test_functions_call_each_other_across_files_and_read_constants()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "functions call each other across files and read constants", ...(await test_functions_call_each_other_across_files_and_read_constants()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an is test reads a constant")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an is test reads a constant", ...(await test_an_is_test_reads_a_constant()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an is test reads a constant", ...(await test_an_is_test_reads_a_constant()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("falsy constants read the same every time")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "falsy constants read the same every time", ...(await test_falsy_constants_read_the_same_every_time()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "falsy constants read the same every time", ...(await test_falsy_constants_read_the_same_every_time()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a match reads a constant and a field of one")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a match reads a constant and a field of one", ...(await test_a_match_reads_a_constant_and_a_field_of_one()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a match reads a constant and a field of one", ...(await test_a_match_reads_a_constant_and_a_field_of_one()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -83,8 +83,6 @@ async function test_legacy_reaches_ping() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a context reaches the sum as Caller", "legacy reaches the sum as itself", "legacy reaches ping"];
@@ -93,23 +91,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a context reaches the sum as Caller")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a context reaches the sum as Caller", ...(await test_a_context_reaches_the_sum_as_Caller()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a context reaches the sum as Caller", ...(await test_a_context_reaches_the_sum_as_Caller()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("legacy reaches the sum as itself")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "legacy reaches the sum as itself", ...(await test_legacy_reaches_the_sum_as_itself()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "legacy reaches the sum as itself", ...(await test_legacy_reaches_the_sum_as_itself()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("legacy reaches ping")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "legacy reaches ping", ...(await test_legacy_reaches_ping()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "legacy reaches ping", ...(await test_legacy_reaches_ping()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

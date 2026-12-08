@@ -79,8 +79,6 @@ async function test_return_type__annotation__parameter_and_constant_each_pick_th
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a stubbed bare variant builds the operation's error sum", "return type, annotation, parameter and constant each pick the sum"];
@@ -89,16 +87,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a stubbed bare variant builds the operation's error sum")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stubbed bare variant builds the operation's error sum", ...(await test_a_stubbed_bare_variant_builds_the_operation_s_error_sum()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a stubbed bare variant builds the operation's error sum", ...(await test_a_stubbed_bare_variant_builds_the_operation_s_error_sum()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("return type, annotation, parameter and constant each pick the sum")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "return type, annotation, parameter and constant each pick the sum", ...(await test_return_type__annotation__parameter_and_constant_each_pick_the_sum()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "return type, annotation, parameter and constant each pick the sum", ...(await test_return_type__annotation__parameter_and_constant_each_pick_the_sum()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

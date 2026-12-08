@@ -144,8 +144,6 @@ async function test_a_route_override_on_an_unmarked_service_round_trips() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a plain route round-trips through the lenient decoder", "a plain top-level None round-trips", "a tagged route still round-trips", "a route override on an unmarked service round-trips"];
@@ -154,30 +152,26 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a plain route round-trips through the lenient decoder")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a plain route round-trips through the lenient decoder", ...(await test_a_plain_route_round_trips_through_the_lenient_decoder()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a plain route round-trips through the lenient decoder", ...(await test_a_plain_route_round_trips_through_the_lenient_decoder()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a plain top-level None round-trips")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a plain top-level None round-trips", ...(await test_a_plain_top_level_None_round_trips()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a plain top-level None round-trips", ...(await test_a_plain_top_level_None_round_trips()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a tagged route still round-trips")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a tagged route still round-trips", ...(await test_a_tagged_route_still_round_trips()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a tagged route still round-trips", ...(await test_a_tagged_route_still_round_trips()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a route override on an unmarked service round-trips")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a route override on an unmarked service round-trips", ...(await test_a_route_override_on_an_unmarked_service_round_trips()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a route override on an unmarked service round-trips", ...(await test_a_route_override_on_an_unmarked_service_round_trips()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

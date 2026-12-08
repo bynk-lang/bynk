@@ -110,11 +110,14 @@ links to the `.bynk` source before any run. Suite name/kind and case names match
 a run document exactly, so the Test Explorer reconciles discovery and run onto
 the same tree items. This retires the editor's run-to-discover workaround.
 
-**Update (#5219): a case's console lines.** A case's `Case` gains an optional `logs`
+**Update (#5219): a case's console lines.** A `Case` gains an optional `logs`
 (`[{ level, text }]`, after `actual`), and a `Suite` an optional `unattributed_logs`
-(last), both omitted when empty, so a document without logs keeps its layout. The
-runner installs one run-wide sink over `console`; its own output uses the real
-methods it captured first, so a Worker's line can no longer be read as an event or
-land between result lines. A case that wrote logs waits for late ones (50 ms quiet,
-500 ms cap); one that wrote none does not wait. `bynk test --logs` prints every
-case's logs in the human report; by default only a failing case's are printed.
+(last), both omitted when empty, so a document without logs keeps its layout. In a
+run with a `system` suite the runner runs each case under one console sink and
+reports a case's lines on a runner event, `logs`, ahead of the case's own event (as
+a `warning` is), and the suite's unclaimed lines on `suite-logs` before `suite-end`;
+the driver folds both into the document and the stream. The sink is lifted while the
+runner prints, so its own lines are never captured. A case that wrote logs waits for
+late ones (50 ms quiet, 500 ms cap); one that wrote none does not wait. `bynk test
+--logs` prints every case's logs in the human report; by default only a failing
+case's are printed.

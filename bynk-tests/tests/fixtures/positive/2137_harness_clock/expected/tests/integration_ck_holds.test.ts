@@ -114,8 +114,6 @@ async function test_the_clock_starts_at_the_epoch__over_the_wire() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a hold expires sixteen minutes on, over the wire", "fourteen minutes is not enough, over the wire", "the clock starts at the epoch, over the wire"];
@@ -124,23 +122,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a hold expires sixteen minutes on, over the wire")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a hold expires sixteen minutes on, over the wire", ...(await test_a_hold_expires_sixteen_minutes_on__over_the_wire()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a hold expires sixteen minutes on, over the wire", ...(await test_a_hold_expires_sixteen_minutes_on__over_the_wire()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("fourteen minutes is not enough, over the wire")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "fourteen minutes is not enough, over the wire", ...(await test_fourteen_minutes_is_not_enough__over_the_wire()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "fourteen minutes is not enough, over the wire", ...(await test_fourteen_minutes_is_not_enough__over_the_wire()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the clock starts at the epoch, over the wire")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the clock starts at the epoch, over the wire", ...(await test_the_clock_starts_at_the_epoch__over_the_wire()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the clock starts at the epoch, over the wire", ...(await test_the_clock_starts_at_the_epoch__over_the_wire()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -101,8 +101,6 @@ async function test_the_service_answers_with_the_filled_shell() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the embed is the file's text", "the page fills the shell", "the service serves the embed as it is", "the service answers with the filled shell"];
@@ -111,30 +109,26 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the embed is the file's text")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the embed is the file's text", ...(await test_the_embed_is_the_file_s_text()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the embed is the file's text", ...(await test_the_embed_is_the_file_s_text()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the page fills the shell")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the page fills the shell", ...(await test_the_page_fills_the_shell()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the page fills the shell", ...(await test_the_page_fills_the_shell()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the service serves the embed as it is")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the service serves the embed as it is", ...(await test_the_service_serves_the_embed_as_it_is()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the service serves the embed as it is", ...(await test_the_service_serves_the_embed_as_it_is()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the service answers with the filled shell")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the service answers with the filled shell", ...(await test_the_service_answers_with_the_filled_shell()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the service answers with the filled shell", ...(await test_the_service_answers_with_the_filled_shell()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

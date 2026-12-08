@@ -61,8 +61,6 @@ async function test_a_record_of_qualified_types_generates_a_value() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a qualified type generates a value", "a record of qualified types generates a value"];
@@ -71,16 +69,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a qualified type generates a value")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a qualified type generates a value", ...(await test_a_qualified_type_generates_a_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a qualified type generates a value", ...(await test_a_qualified_type_generates_a_value()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a record of qualified types generates a value")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record of qualified types generates a value", ...(await test_a_record_of_qualified_types_generates_a_value()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a record of qualified types generates a value", ...(await test_a_record_of_qualified_types_generates_a_value()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

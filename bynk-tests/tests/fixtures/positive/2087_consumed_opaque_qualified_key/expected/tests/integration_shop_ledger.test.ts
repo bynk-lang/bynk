@@ -64,8 +64,6 @@ async function test_a_borrowed_opaque_field_crosses_back() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a borrowed opaque field matches its own type", "a borrowed opaque field crosses back"];
@@ -74,16 +72,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a borrowed opaque field matches its own type")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a borrowed opaque field matches its own type", ...(await test_a_borrowed_opaque_field_matches_its_own_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a borrowed opaque field matches its own type", ...(await test_a_borrowed_opaque_field_matches_its_own_type()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a borrowed opaque field crosses back")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a borrowed opaque field crosses back", ...(await test_a_borrowed_opaque_field_crosses_back()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a borrowed opaque field crosses back", ...(await test_a_borrowed_opaque_field_crosses_back()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

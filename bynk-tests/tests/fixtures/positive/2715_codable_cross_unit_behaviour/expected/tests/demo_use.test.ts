@@ -143,8 +143,6 @@ export function __deserialise_Rank(json: __JsonValue, path: string = "$"): Resul
 }
 
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a codec for an imported record and a comparator for an imported enum", "one parameter with both bounds", "a method of a generic type with a receiver bound"];
@@ -153,23 +151,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a codec for an imported record and a comparator for an imported enum")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a codec for an imported record and a comparator for an imported enum", ...(await test_a_codec_for_an_imported_record_and_a_comparator_for_an_imported_enum()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a codec for an imported record and a comparator for an imported enum", ...(await test_a_codec_for_an_imported_record_and_a_comparator_for_an_imported_enum()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("one parameter with both bounds")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "one parameter with both bounds", ...(await test_one_parameter_with_both_bounds()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "one parameter with both bounds", ...(await test_one_parameter_with_both_bounds()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a method of a generic type with a receiver bound")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a method of a generic type with a receiver bound", ...(await test_a_method_of_a_generic_type_with_a_receiver_bound()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a method of a generic type with a receiver bound", ...(await test_a_method_of_a_generic_type_with_a_receiver_bound()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -90,8 +90,6 @@ async function test_a_missing_object_is_NotFound_over_HTTP() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a streamed object arrives over HTTP, read back as Raw", "a missing object is NotFound over HTTP"];
@@ -100,16 +98,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a streamed object arrives over HTTP, read back as Raw")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a streamed object arrives over HTTP, read back as Raw", ...(await test_a_streamed_object_arrives_over_HTTP__read_back_as_Raw()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a streamed object arrives over HTTP, read back as Raw", ...(await test_a_streamed_object_arrives_over_HTTP__read_back_as_Raw()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a missing object is NotFound over HTTP")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a missing object is NotFound over HTTP", ...(await test_a_missing_object_is_NotFound_over_HTTP()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a missing object is NotFound over HTTP", ...(await test_a_missing_object_is_NotFound_over_HTTP()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

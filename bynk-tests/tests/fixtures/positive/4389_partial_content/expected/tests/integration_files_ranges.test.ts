@@ -184,8 +184,6 @@ async function test_a_304_built_in_a_helper_and_returned_from_a_POST_route_is_a_
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a 206 arrives over HTTP and reads back as PartialContent, with the range it states", "an unknown total is written * and reads back as None", "a range that is not one is a 500, not a malformed Content-Range", "a 304 arrives over HTTP and reads back as NotModified", "a 304 built in a helper and returned from a POST route is a 500"];
@@ -194,37 +192,32 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a 206 arrives over HTTP and reads back as PartialContent, with the range it states")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a 206 arrives over HTTP and reads back as PartialContent, with the range it states", ...(await test_a_206_arrives_over_HTTP_and_reads_back_as_PartialContent__with_the_range_it_states()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a 206 arrives over HTTP and reads back as PartialContent, with the range it states", ...(await test_a_206_arrives_over_HTTP_and_reads_back_as_PartialContent__with_the_range_it_states()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an unknown total is written * and reads back as None")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unknown total is written * and reads back as None", ...(await test_an_unknown_total_is_written___and_reads_back_as_None()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an unknown total is written * and reads back as None", ...(await test_an_unknown_total_is_written___and_reads_back_as_None()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a range that is not one is a 500, not a malformed Content-Range")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a range that is not one is a 500, not a malformed Content-Range", ...(await test_a_range_that_is_not_one_is_a_500__not_a_malformed_Content_Range()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a range that is not one is a 500, not a malformed Content-Range", ...(await test_a_range_that_is_not_one_is_a_500__not_a_malformed_Content_Range()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a 304 arrives over HTTP and reads back as NotModified")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a 304 arrives over HTTP and reads back as NotModified", ...(await test_a_304_arrives_over_HTTP_and_reads_back_as_NotModified()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a 304 arrives over HTTP and reads back as NotModified", ...(await test_a_304_arrives_over_HTTP_and_reads_back_as_NotModified()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a 304 built in a helper and returned from a POST route is a 500")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a 304 built in a helper and returned from a POST route is a 500", ...(await test_a_304_built_in_a_helper_and_returned_from_a_POST_route_is_a_500()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a 304 built in a helper and returned from a POST route is a 500", ...(await test_a_304_built_in_a_helper_and_returned_from_a_POST_route_is_a_500()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

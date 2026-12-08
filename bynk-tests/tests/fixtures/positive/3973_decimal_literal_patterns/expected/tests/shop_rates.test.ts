@@ -66,8 +66,6 @@ async function test_an_or_pattern_of_Decimal_literals() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a Decimal literal matches by value across scales", "a Decimal literal nests in a payload", "an or-pattern of Decimal literals"];
@@ -76,23 +74,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a Decimal literal matches by value across scales")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Decimal literal matches by value across scales", ...(await test_a_Decimal_literal_matches_by_value_across_scales()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Decimal literal matches by value across scales", ...(await test_a_Decimal_literal_matches_by_value_across_scales()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a Decimal literal nests in a payload")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a Decimal literal nests in a payload", ...(await test_a_Decimal_literal_nests_in_a_payload()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a Decimal literal nests in a payload", ...(await test_a_Decimal_literal_nests_in_a_payload()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an or-pattern of Decimal literals")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an or-pattern of Decimal literals", ...(await test_an_or_pattern_of_Decimal_literals()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an or-pattern of Decimal literals", ...(await test_an_or_pattern_of_Decimal_literals()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

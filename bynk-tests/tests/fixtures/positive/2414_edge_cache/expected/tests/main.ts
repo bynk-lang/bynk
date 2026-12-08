@@ -5,15 +5,13 @@ declare const process: { exit(code: number): never; env: { [k: string]: string |
 
 import * as test_0 from "./integration_registry_files.test.js";
 
-<<bynk-shared: testing/case_logs>>
-
 <<bynk-shared: testing/test_filter>>
 
 async function main() {
   const modules = [
     { name: "system · registry.files", names: test_0.__bynkCases, run: test_0.run },
   ];
-<<bynk-shared: test-runner#detach>>
+<<bynk-shared: test-runner#detach+logs>>
 }
 
 main();

@@ -4,7 +4,7 @@
   const PREFIX = "system \u00b7 ";
   const active = modules.filter((m) => selected(m.name.startsWith(PREFIX) ? m.name.slice(PREFIX.length) : m.name));
   if (process.env.BYNK_TEST_FORMAT === "ndjson") {
-    const emit = (o: unknown) => __bynkOut(globalThis.JSON.stringify(o));
+    const emit = (o: unknown) => globalThis.console.log(globalThis.JSON.stringify(o));
     emit({ type: "run-begin", suites: active.length });
     for (const m of active) {
       const integration = m.name.startsWith(PREFIX);
@@ -14,29 +14,27 @@
       function report(r: Result) {
         if (r.pass) {
           passed++;
-          emit({ type: "case", suite, name: r.name, outcome: "pass", logs: r.logs, durationMs: r.durationMs });
+          emit({ type: "case", suite, name: r.name, outcome: "pass", durationMs: r.durationMs });
         } else {
           failed++;
-          emit({ type: "case", suite, name: r.name, outcome: "fail", message: r.error && r.error.message, location: r.error && r.error.location, violation: r.error && r.error.violation, refusals: r.error && r.error.refusals, actual: r.error && r.error.actual, kind: r.kind, seed: r.seed, counterexample: r.counterexample, logs: r.logs, durationMs: r.durationMs });
+          emit({ type: "case", suite, name: r.name, outcome: "fail", message: r.error && r.error.message, location: r.error && r.error.location, violation: r.error && r.error.violation, refusals: r.error && r.error.refusals, actual: r.error && r.error.actual, kind: r.kind, seed: r.seed, counterexample: r.counterexample, durationMs: r.durationMs });
         }
       }
       await runSelected(m.run, report);
-      emit({ type: "suite-end", name: suite, unattributed_logs: __bynkLogsTake() });
+      emit({ type: "suite-end", name: suite });
     }
     emit({ type: "run-end", passed, failed, unmatched: unmatched() });
   } else {
-    __bynkOut("Running tests...\n");
+    globalThis.console.log("Running tests...\n");
     for (const m of active) {
-      __bynkOut(`${m.name}:`);
+      globalThis.console.log(`${m.name}:`);
       function report(r: Result) {
-        if (r.pass) { passed++; __bynkOut(`  \u2713 ${r.name}`); } else { failed++; __bynkOut(`  \u2717 ${r.name}`); if (r.error) __bynkOut(`    ${r.error.message}`); }
-        __bynkLogsPrint(r);
+        if (r.pass) { passed++; globalThis.console.log(`  \u2713 ${r.name}`); } else { failed++; globalThis.console.log(`  \u2717 ${r.name}`); if (r.error) globalThis.console.log(`    ${r.error.message}`); }
       }
       await runSelected(m.run, report);
-      __bynkLogsPrintUnattributed(__bynkLogsTake());
-      __bynkOut("");
+      globalThis.console.log("");
     }
-    __bynkOut(`${passed} passed, ${failed} failed.`);
+    globalThis.console.log(`${passed} passed, ${failed} failed.`);
     reportUnmatched();
   }
   if (failed > 0 || unmatched() !== undefined) process.exit(1);

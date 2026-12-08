@@ -285,8 +285,6 @@ async function test_a_bounded_generic_uses_the_operators_on_its_parameter() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an enum orders by variant declaration", "a record orders by its fields in order", "urgent keeps the high priority tasks in order", "a generic record is Ord at an instantiation", "Option orders None first", "List orders lexicographically", "Bytes order is unsigned lexicographic", "a bounded generic uses the operators on its parameter"];
@@ -295,58 +293,50 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an enum orders by variant declaration")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an enum orders by variant declaration", ...(await test_an_enum_orders_by_variant_declaration()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an enum orders by variant declaration", ...(await test_an_enum_orders_by_variant_declaration()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a record orders by its fields in order")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record orders by its fields in order", ...(await test_a_record_orders_by_its_fields_in_order()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a record orders by its fields in order", ...(await test_a_record_orders_by_its_fields_in_order()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("urgent keeps the high priority tasks in order")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "urgent keeps the high priority tasks in order", ...(await test_urgent_keeps_the_high_priority_tasks_in_order()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "urgent keeps the high priority tasks in order", ...(await test_urgent_keeps_the_high_priority_tasks_in_order()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a generic record is Ord at an instantiation")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a generic record is Ord at an instantiation", ...(await test_a_generic_record_is_Ord_at_an_instantiation()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a generic record is Ord at an instantiation", ...(await test_a_generic_record_is_Ord_at_an_instantiation()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Option orders None first")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Option orders None first", ...(await test_Option_orders_None_first()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "Option orders None first", ...(await test_Option_orders_None_first()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("List orders lexicographically")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "List orders lexicographically", ...(await test_List_orders_lexicographically()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "List orders lexicographically", ...(await test_List_orders_lexicographically()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Bytes order is unsigned lexicographic")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Bytes order is unsigned lexicographic", ...(await test_Bytes_order_is_unsigned_lexicographic()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "Bytes order is unsigned lexicographic", ...(await test_Bytes_order_is_unsigned_lexicographic()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a bounded generic uses the operators on its parameter")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a bounded generic uses the operators on its parameter", ...(await test_a_bounded_generic_uses_the_operators_on_its_parameter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a bounded generic uses the operators on its parameter", ...(await test_a_bounded_generic_uses_the_operators_on_its_parameter()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

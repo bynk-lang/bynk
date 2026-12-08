@@ -57,8 +57,6 @@ async function test_an_unstubbed_binding_is_an_error_response() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an unstubbed binding is an error response"];
@@ -67,9 +65,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an unstubbed binding is an error response")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an unstubbed binding is an error response", ...(await test_an_unstubbed_binding_is_an_error_response()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an unstubbed binding is an error response", ...(await test_an_unstubbed_binding_is_an_error_response()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

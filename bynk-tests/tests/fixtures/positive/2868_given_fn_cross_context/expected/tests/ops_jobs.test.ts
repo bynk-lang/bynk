@@ -43,8 +43,6 @@ async function test_a_handler_passes_the_consumed_capability_on() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a given fn reaches a consumed context's capability", "a handler passes the consumed capability on"];
@@ -53,16 +51,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a given fn reaches a consumed context's capability")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a given fn reaches a consumed context's capability", ...(await test_a_given_fn_reaches_a_consumed_context_s_capability()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a given fn reaches a consumed context's capability", ...(await test_a_given_fn_reaches_a_consumed_context_s_capability()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a handler passes the consumed capability on")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a handler passes the consumed capability on", ...(await test_a_handler_passes_the_consumed_capability_on()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a handler passes the consumed capability on", ...(await test_a_handler_passes_the_consumed_capability_on()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

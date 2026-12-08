@@ -1,52 +1,107 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  __bynkLogsBegin,
-  __bynkLogsEnd,
-  __bynkLogsTake,
-  __bynkLogQuietMs,
-  __bynkLogCapMs,
-} from "../src/testing/case_logs.ts";
+// The runner's own lines go through the `console.log` captured when `test_filter` loads, so this file
+// swaps `console.log` for a collector before it imports the module.
+const runnerLines: string[] = [];
+globalThis.console.log = (...args: unknown[]): void => void runnerLines.push(args.join(" "));
+const { runLogged, __bynkLogQuietMs } = await import("../src/testing/test_filter.ts");
+type Result = import("../src/testing/test_filter.ts").Result;
 
-// The sink replaces `console` for the rest of this file's process, which is its job.
-test("a case keeps the lines it writes, with their level, and a log-free case pays no wait", async () => {
-  __bynkLogsBegin();
-  globalThis.console.info("one");
-  globalThis.console.error({ message: "two", level: "error" });
-  const logs = await __bynkLogsEnd();
-  assert.deepEqual(logs, [
-    { level: "info", text: "one" },
-    { level: "error", text: '{"message":"two","level":"error"}' },
-  ]);
+// A fake module: each case runs its body, then reports itself as the real module's `run` does.
+type Body = () => void | Promise<void>;
+function module(cases: Record<string, Body>) {
+  return {
+    names: Object.keys(cases),
+    run: async (only?: string, onCase?: (r: Result) => void): Promise<Result[]> => {
+      const results: Result[] = [];
+      for (const [name, body] of Object.entries(cases)) {
+        if (only !== undefined && only !== name) continue;
+        await body();
+        const r: Result = { name, pass: true };
+        results.push(r);
+        onCase?.(r);
+      }
+      return results;
+    },
+  };
+}
 
-  __bynkLogsBegin();
+async function captured<T>(f: () => Promise<T>): Promise<{ value: T; lines: string[] }> {
+  runnerLines.length = 0;
+  const value = await f();
+  return { value, lines: [...runnerLines] };
+}
+
+test("a passing case's logs are not printed, a failing case's are, under its result", async () => {
+  const m = module({
+    quiet: () => void globalThis.console.info("hidden"),
+    loud: () => void globalThis.console.error({ message: "boom" }),
+  });
+  const seen: string[] = [];
+  const { lines } = await captured(() =>
+    runLogged(m, (r) => {
+      // The case's own result: pretend `loud` failed.
+      if (r.name === "loud") r.pass = false;
+      seen.push(r.name);
+    }),
+  );
+  assert.deepEqual(seen, ["quiet", "loud"]);
+  assert.deepEqual(lines, ["    logs:", '      [error] {"message":"boom"}']);
+});
+
+test("a case with no log lines pays no wait", async () => {
+  const m = module({ a: () => {}, b: () => {} });
   const started = Date.now();
-  assert.equal(await __bynkLogsEnd(), undefined);
-  assert.ok(Date.now() - started < __bynkLogQuietMs, "a case with no lines must not wait");
+  await captured(() => runLogged(m, () => {}));
+  assert.ok(Date.now() - started < __bynkLogQuietMs, "no case wrote a line, so none may wait");
 });
 
-test("a line that lands within the quiet window belongs to the case, one that lands after the cap is unattributed", async () => {
-  __bynkLogsBegin();
-  globalThis.console.log("early");
-  setTimeout(() => globalThis.console.log("late but in the window"), __bynkLogQuietMs / 2);
-  setTimeout(() => globalThis.console.log("far too late"), __bynkLogCapMs + 400);
-  const logs = await __bynkLogsEnd();
-  assert.deepEqual(logs?.map((l) => l.text), ["early", "late but in the window"]);
-  await new Promise((r) => setTimeout(r, __bynkLogCapMs + 600));
-  assert.deepEqual(__bynkLogsTake()?.map((l) => l.text), ["far too late"]);
-  assert.equal(__bynkLogsTake(), undefined);
+test("a line within the quiet window belongs to the case", async () => {
+  // The 25 ms timer expires before the case's first 50 ms check, whatever the load: timers fire in the order they expire.
+  const m = module({
+    first: () => {
+      globalThis.console.log("early");
+      setTimeout(() => globalThis.console.log("in the window"), __bynkLogQuietMs / 2);
+    },
+  });
+  const { lines } = await captured(() => runLogged(m, (r) => void (r.pass = false)));
+  assert.deepEqual(lines, ["    logs:", "      [log] early", "      [log] in the window"]);
 });
 
-test("a patch that restores the console it found restores the sink, so a later line is still kept", async () => {
-  __bynkLogsBegin();
-  // What `__bynkScheduled` and friends do: swap `console.error` for a verdict recorder, restore after.
-  const before = globalThis.console.error;
-  const verdicts: unknown[][] = [];
-  globalThis.console.error = (...args: unknown[]): void => void verdicts.push(args);
-  globalThis.console.error("EventDelivery retried");
-  globalThis.console.error = before;
-  globalThis.console.error("after the verdict");
-  const logs = await __bynkLogsEnd();
-  assert.equal(verdicts.length, 1);
-  assert.deepEqual(logs?.map((l) => l.text), ["after the verdict"]);
+test("a line after the case's window closed is the suite's unattributed, printed after the last result", async () => {
+  // The case's one check expires at 50 ms and sees nothing new, so the window closes; the line at 75 ms
+  // expires before the final drain's check (which is scheduled after 50 ms), so it falls in the drain.
+  const m = module({
+    first: () => {
+      globalThis.console.log("early");
+      setTimeout(() => globalThis.console.log("after the window"), __bynkLogQuietMs * 1.5);
+    },
+  });
+  const { lines } = await captured(() => runLogged(m, (r) => void (r.pass = false)));
+  assert.deepEqual(lines, [
+    "    logs:",
+    "      [log] early",
+    "  logs (unattributed):",
+    "    [log] after the window",
+  ]);
+});
+
+test("a console patch that restores what it found keeps the sink", async () => {
+  const m = module({
+    job: () => {
+      const before = globalThis.console.error;
+      globalThis.console.error = (): void => {};
+      globalThis.console.error("EventDelivery retried");
+      globalThis.console.error = before;
+      globalThis.console.error("after the verdict");
+    },
+  });
+  const seen: Result[] = [];
+  const { lines } = await captured(() =>
+    runLogged(m, (r) => {
+      r.pass = false;
+      seen.push(r);
+    }),
+  );
+  assert.deepEqual(lines, ["    logs:", "      [error] after the verdict"]);
 });

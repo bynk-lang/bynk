@@ -329,8 +329,6 @@ async function test_a_participant_type__a_sum_and_a_generic_instance_round_trip(
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a commons record round-trips, tagged", "a commons record round-trips, plain", "a participant type, a sum and a generic instance round-trip"];
@@ -339,23 +337,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a commons record round-trips, tagged")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a commons record round-trips, tagged", ...(await test_a_commons_record_round_trips__tagged()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a commons record round-trips, tagged", ...(await test_a_commons_record_round_trips__tagged()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a commons record round-trips, plain")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a commons record round-trips, plain", ...(await test_a_commons_record_round_trips__plain()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a commons record round-trips, plain", ...(await test_a_commons_record_round_trips__plain()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a participant type, a sum and a generic instance round-trip")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a participant type, a sum and a generic instance round-trip", ...(await test_a_participant_type__a_sum_and_a_generic_instance_round_trip()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a participant type, a sum and a generic instance round-trip", ...(await test_a_participant_type__a_sum_and_a_generic_instance_round_trip()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

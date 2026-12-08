@@ -24,8 +24,6 @@ async function test_the_pattern__with_the_value_as_an_argument() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the pattern, with the value as an argument"];
@@ -34,9 +32,8 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the pattern, with the value as an argument")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the pattern, with the value as an argument", ...(await test_the_pattern__with_the_value_as_an_argument()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the pattern, with the value as an argument", ...(await test_the_pattern__with_the_value_as_an_argument()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

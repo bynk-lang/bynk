@@ -64,8 +64,6 @@ async function test_a_frame_over_maxFrame_faults_the_send() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a binary frame is echoed as it is", "a frame over maxFrame faults the send"];
@@ -74,16 +72,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a binary frame is echoed as it is")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a binary frame is echoed as it is", ...(await test_a_binary_frame_is_echoed_as_it_is()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a binary frame is echoed as it is", ...(await test_a_binary_frame_is_echoed_as_it_is()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a frame over maxFrame faults the send")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a frame over maxFrame faults the send", ...(await test_a_frame_over_maxFrame_faults_the_send()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a frame over maxFrame faults the send", ...(await test_a_frame_over_maxFrame_faults_the_send()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -67,8 +67,6 @@ async function test_an_intake_message_is_acked() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a buyer's cart is their own", "the sweeper runs clean", "an intake message is acked"];
@@ -77,23 +75,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a buyer's cart is their own")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a buyer's cart is their own", ...(await test_a_buyer_s_cart_is_their_own()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a buyer's cart is their own", ...(await test_a_buyer_s_cart_is_their_own()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the sweeper runs clean")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the sweeper runs clean", ...(await test_the_sweeper_runs_clean()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the sweeper runs clean", ...(await test_the_sweeper_runs_clean()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an intake message is acked")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an intake message is acked", ...(await test_an_intake_message_is_acked()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an intake message is acked", ...(await test_an_intake_message_is_acked()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

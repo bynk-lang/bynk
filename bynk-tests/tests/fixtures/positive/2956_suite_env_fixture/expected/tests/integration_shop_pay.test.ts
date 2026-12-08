@@ -154,8 +154,6 @@ async function test_system__a_case_env_overrides_with_another_fixture() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["system: the Worker reads a fixture from the suite env", "system: a token signed with the fixture secret is admitted", "system: a case env gives a literal over the fixture", "system: a case env overrides with another fixture"];
@@ -164,30 +162,26 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("system: the Worker reads a fixture from the suite env")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "system: the Worker reads a fixture from the suite env", ...(await test_system__the_Worker_reads_a_fixture_from_the_suite_env()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "system: the Worker reads a fixture from the suite env", ...(await test_system__the_Worker_reads_a_fixture_from_the_suite_env()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("system: a token signed with the fixture secret is admitted")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "system: a token signed with the fixture secret is admitted", ...(await test_system__a_token_signed_with_the_fixture_secret_is_admitted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "system: a token signed with the fixture secret is admitted", ...(await test_system__a_token_signed_with_the_fixture_secret_is_admitted()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("system: a case env gives a literal over the fixture")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "system: a case env gives a literal over the fixture", ...(await test_system__a_case_env_gives_a_literal_over_the_fixture()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "system: a case env gives a literal over the fixture", ...(await test_system__a_case_env_gives_a_literal_over_the_fixture()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("system: a case env overrides with another fixture")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "system: a case env overrides with another fixture", ...(await test_system__a_case_env_overrides_with_another_fixture()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "system: a case env overrides with another fixture", ...(await test_system__a_case_env_overrides_with_another_fixture()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

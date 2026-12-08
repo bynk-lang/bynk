@@ -184,8 +184,6 @@ export function __deserialise_Envelope_Card(json: __JsonValue, path: string = "$
   return Ok({ payload: __payload, code: __code } as __ns_demo_shapes.Envelope<__ns_demo_shapes.Card>);
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["encoding agrees across units", "decoding agrees across units, a refinement violation included"];
@@ -194,16 +192,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("encoding agrees across units")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "encoding agrees across units", ...(await test_encoding_agrees_across_units()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "encoding agrees across units", ...(await test_encoding_agrees_across_units()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("decoding agrees across units, a refinement violation included")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "decoding agrees across units, a refinement violation included", ...(await test_decoding_agrees_across_units__a_refinement_violation_included()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "decoding agrees across units, a refinement violation included", ...(await test_decoding_agrees_across_units__a_refinement_violation_included()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -156,8 +156,6 @@ async function test_a_held_lambda_with_a_pattern_parameter() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["map reads a field with no throwaway name", "fold mixes a name and a pattern parameter", "renamed and wildcard fields, with a block body", "a nested record pattern filters", "a generic record is typed from the expected function type", "two pattern parameters in one lambda", "a held lambda with a pattern parameter"];
@@ -166,51 +164,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("map reads a field with no throwaway name")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "map reads a field with no throwaway name", ...(await test_map_reads_a_field_with_no_throwaway_name()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "map reads a field with no throwaway name", ...(await test_map_reads_a_field_with_no_throwaway_name()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("fold mixes a name and a pattern parameter")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "fold mixes a name and a pattern parameter", ...(await test_fold_mixes_a_name_and_a_pattern_parameter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "fold mixes a name and a pattern parameter", ...(await test_fold_mixes_a_name_and_a_pattern_parameter()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("renamed and wildcard fields, with a block body")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "renamed and wildcard fields, with a block body", ...(await test_renamed_and_wildcard_fields__with_a_block_body()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "renamed and wildcard fields, with a block body", ...(await test_renamed_and_wildcard_fields__with_a_block_body()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a nested record pattern filters")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a nested record pattern filters", ...(await test_a_nested_record_pattern_filters()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a nested record pattern filters", ...(await test_a_nested_record_pattern_filters()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a generic record is typed from the expected function type")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a generic record is typed from the expected function type", ...(await test_a_generic_record_is_typed_from_the_expected_function_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a generic record is typed from the expected function type", ...(await test_a_generic_record_is_typed_from_the_expected_function_type()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("two pattern parameters in one lambda")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "two pattern parameters in one lambda", ...(await test_two_pattern_parameters_in_one_lambda()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "two pattern parameters in one lambda", ...(await test_two_pattern_parameters_in_one_lambda()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a held lambda with a pattern parameter")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a held lambda with a pattern parameter", ...(await test_a_held_lambda_with_a_pattern_parameter()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a held lambda with a pattern parameter", ...(await test_a_held_lambda_with_a_pattern_parameter()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

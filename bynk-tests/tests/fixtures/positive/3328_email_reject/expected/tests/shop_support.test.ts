@@ -238,8 +238,6 @@ async function test_a_small_message_gets_through() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an oversized message is rejected with its reason", "a small message gets through"];
@@ -248,16 +246,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an oversized message is rejected with its reason")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an oversized message is rejected with its reason", ...(await test_an_oversized_message_is_rejected_with_its_reason()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an oversized message is rejected with its reason", ...(await test_an_oversized_message_is_rejected_with_its_reason()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a small message gets through")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a small message gets through", ...(await test_a_small_message_gets_through()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a small message gets through", ...(await test_a_small_message_gets_through()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

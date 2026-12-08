@@ -124,8 +124,6 @@ async function test_a_path_parameter_that_breaks_its_predicate_is_refused__not_b
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a path parameter that meets its predicate is accepted", "a path parameter that breaks its predicate is refused, not built"];
@@ -134,16 +132,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a path parameter that meets its predicate is accepted")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a path parameter that meets its predicate is accepted", ...(await test_a_path_parameter_that_meets_its_predicate_is_accepted()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a path parameter that meets its predicate is accepted", ...(await test_a_path_parameter_that_meets_its_predicate_is_accepted()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a path parameter that breaks its predicate is refused, not built")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a path parameter that breaks its predicate is refused, not built", ...(await test_a_path_parameter_that_breaks_its_predicate_is_refused__not_built()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a path parameter that breaks its predicate is refused, not built", ...(await test_a_path_parameter_that_breaks_its_predicate_is_refused__not_built()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

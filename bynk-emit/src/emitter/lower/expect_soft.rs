@@ -42,8 +42,14 @@ fn log_line(entries: Vec<(String, TsExpr)>) -> TsStmt {
         vec![TsExpr::object(entries)],
     );
     TsStmt::expr_stmt(
-        // #5219: the runner's own line, through the real `console.log` and not the case's log sink.
-        call(crate::ts_build::ident("__bynkOut"), vec![json]),
+        // #5219: the runner's own line, not a case's log: out through the real console when the run
+        // keeps a case's console lines.
+        call(
+            crate::ts_build::raw_lit(
+                "((globalThis as unknown as { __bynkLogSink?: { out(line: string): void } }).__bynkLogSink?.out ?? globalThis.console.log)",
+            ),
+            vec![json],
+        ),
         None,
     )
 }

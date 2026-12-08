@@ -62,8 +62,6 @@ async function test_mutual_recursion_forwards_the_comparator_in_both_directions(
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a recursive bounded generic forwards its comparator", "recursion at a derived type", "mutual recursion forwards the comparator in both directions"];
@@ -72,23 +70,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a recursive bounded generic forwards its comparator")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a recursive bounded generic forwards its comparator", ...(await test_a_recursive_bounded_generic_forwards_its_comparator()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a recursive bounded generic forwards its comparator", ...(await test_a_recursive_bounded_generic_forwards_its_comparator()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("recursion at a derived type")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "recursion at a derived type", ...(await test_recursion_at_a_derived_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "recursion at a derived type", ...(await test_recursion_at_a_derived_type()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("mutual recursion forwards the comparator in both directions")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "mutual recursion forwards the comparator in both directions", ...(await test_mutual_recursion_forwards_the_comparator_in_both_directions()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "mutual recursion forwards the comparator in both directions", ...(await test_mutual_recursion_forwards_the_comparator_in_both_directions()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

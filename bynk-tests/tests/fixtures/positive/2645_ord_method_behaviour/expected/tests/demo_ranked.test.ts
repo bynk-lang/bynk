@@ -96,8 +96,6 @@ async function test_a_method_s_own_type_parameter_takes_a_comparator() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a method with a receiver-parameter bound", "a method on an enum-typed receiver", "a bound declared on the receiver type holds in its methods", "a method's own type parameter takes a comparator"];
@@ -106,30 +104,26 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a method with a receiver-parameter bound")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a method with a receiver-parameter bound", ...(await test_a_method_with_a_receiver_parameter_bound()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a method with a receiver-parameter bound", ...(await test_a_method_with_a_receiver_parameter_bound()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a method on an enum-typed receiver")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a method on an enum-typed receiver", ...(await test_a_method_on_an_enum_typed_receiver()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a method on an enum-typed receiver", ...(await test_a_method_on_an_enum_typed_receiver()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a bound declared on the receiver type holds in its methods")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a bound declared on the receiver type holds in its methods", ...(await test_a_bound_declared_on_the_receiver_type_holds_in_its_methods()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a bound declared on the receiver type holds in its methods", ...(await test_a_bound_declared_on_the_receiver_type_holds_in_its_methods()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a method's own type parameter takes a comparator")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a method's own type parameter takes a comparator", ...(await test_a_method_s_own_type_parameter_takes_a_comparator()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a method's own type parameter takes a comparator", ...(await test_a_method_s_own_type_parameter_takes_a_comparator()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

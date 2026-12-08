@@ -180,8 +180,6 @@ async function test_a_streamed_overrun_is_rendered_by_on_rejected__like_any_othe
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a streamed body round-trips through the router", "a body of exactly the cap is delivered whole", "a body past the cap is refused on the bytes read, with no content-length to go by", "a streamed route refuses another content type", "a streamed overrun is rendered by on rejected, like any other 413"];
@@ -190,37 +188,32 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a streamed body round-trips through the router")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a streamed body round-trips through the router", ...(await test_a_streamed_body_round_trips_through_the_router()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a streamed body round-trips through the router", ...(await test_a_streamed_body_round_trips_through_the_router()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a body of exactly the cap is delivered whole")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a body of exactly the cap is delivered whole", ...(await test_a_body_of_exactly_the_cap_is_delivered_whole()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a body of exactly the cap is delivered whole", ...(await test_a_body_of_exactly_the_cap_is_delivered_whole()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a body past the cap is refused on the bytes read, with no content-length to go by")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a body past the cap is refused on the bytes read, with no content-length to go by", ...(await test_a_body_past_the_cap_is_refused_on_the_bytes_read__with_no_content_length_to_go_by()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a body past the cap is refused on the bytes read, with no content-length to go by", ...(await test_a_body_past_the_cap_is_refused_on_the_bytes_read__with_no_content_length_to_go_by()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a streamed route refuses another content type")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a streamed route refuses another content type", ...(await test_a_streamed_route_refuses_another_content_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a streamed route refuses another content type", ...(await test_a_streamed_route_refuses_another_content_type()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a streamed overrun is rendered by on rejected, like any other 413")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a streamed overrun is rendered by on rejected, like any other 413", ...(await test_a_streamed_overrun_is_rendered_by_on_rejected__like_any_other_413()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a streamed overrun is rendered by on rejected, like any other 413", ...(await test_a_streamed_overrun_is_rendered_by_on_rejected__like_any_other_413()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

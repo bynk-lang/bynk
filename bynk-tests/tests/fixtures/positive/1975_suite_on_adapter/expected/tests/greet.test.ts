@@ -315,8 +315,6 @@ async function test_a_stub_on_the_adapter_s_capability_answers_instead() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the binding reads its secret", "the binding falls back without one", "a stub on the adapter's capability answers instead"];
@@ -325,23 +323,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the binding reads its secret")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the binding reads its secret", ...(await test_the_binding_reads_its_secret()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the binding reads its secret", ...(await test_the_binding_reads_its_secret()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the binding falls back without one")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the binding falls back without one", ...(await test_the_binding_falls_back_without_one()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the binding falls back without one", ...(await test_the_binding_falls_back_without_one()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stub on the adapter's capability answers instead")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stub on the adapter's capability answers instead", ...(await test_a_stub_on_the_adapter_s_capability_answers_instead()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a stub on the adapter's capability answers instead", ...(await test_a_stub_on_the_adapter_s_capability_answers_instead()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

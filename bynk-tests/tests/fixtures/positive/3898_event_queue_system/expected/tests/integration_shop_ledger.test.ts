@@ -183,8 +183,6 @@ async function test_a_faulting_handler_is_retried() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["an event is delivered through the subscriber's event queue", "the same envelope delivered twice runs the handler once", "a default envelope is a fresh emission each time", "the pattern guard excludes an event without running the handler", "a queue whose name extends another's routes to its own service", "a faulting handler is retried"];
@@ -193,44 +191,38 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("an event is delivered through the subscriber's event queue")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an event is delivered through the subscriber's event queue", ...(await test_an_event_is_delivered_through_the_subscriber_s_event_queue()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an event is delivered through the subscriber's event queue", ...(await test_an_event_is_delivered_through_the_subscriber_s_event_queue()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the same envelope delivered twice runs the handler once")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the same envelope delivered twice runs the handler once", ...(await test_the_same_envelope_delivered_twice_runs_the_handler_once()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the same envelope delivered twice runs the handler once", ...(await test_the_same_envelope_delivered_twice_runs_the_handler_once()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a default envelope is a fresh emission each time")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a default envelope is a fresh emission each time", ...(await test_a_default_envelope_is_a_fresh_emission_each_time()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a default envelope is a fresh emission each time", ...(await test_a_default_envelope_is_a_fresh_emission_each_time()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the pattern guard excludes an event without running the handler")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the pattern guard excludes an event without running the handler", ...(await test_the_pattern_guard_excludes_an_event_without_running_the_handler()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the pattern guard excludes an event without running the handler", ...(await test_the_pattern_guard_excludes_an_event_without_running_the_handler()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a queue whose name extends another's routes to its own service")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a queue whose name extends another's routes to its own service", ...(await test_a_queue_whose_name_extends_another_s_routes_to_its_own_service()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a queue whose name extends another's routes to its own service", ...(await test_a_queue_whose_name_extends_another_s_routes_to_its_own_service()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a faulting handler is retried")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a faulting handler is retried", ...(await test_a_faulting_handler_is_retried()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a faulting handler is retried", ...(await test_a_faulting_handler_is_retried()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

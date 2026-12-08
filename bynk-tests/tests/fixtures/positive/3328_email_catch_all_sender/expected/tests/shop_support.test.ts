@@ -238,8 +238,6 @@ async function test_the_catch_all_handles_the_rest() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["the named service is the default Sender's", "the catch-all handles the rest"];
@@ -248,16 +246,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("the named service is the default Sender's")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the named service is the default Sender's", ...(await test_the_named_service_is_the_default_Sender_s()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the named service is the default Sender's", ...(await test_the_named_service_is_the_default_Sender_s()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the catch-all handles the rest")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the catch-all handles the rest", ...(await test_the_catch_all_handles_the_rest()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the catch-all handles the rest", ...(await test_the_catch_all_handles_the_rest()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

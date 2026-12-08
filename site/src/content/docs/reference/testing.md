@@ -2951,7 +2951,9 @@ handler bodies per-statement). A one-click VS Code launch is in progress.
 
 A `system` case runs the deployable Worker in the runner's own process, so the Worker's
 `Logger.*` calls and `console.*` writes would land among the result lines, and where they landed
-depended on timing. `bynk test` now keeps them with the case instead. Each case's console lines
+depended on timing. A run that has a `system` suite now keeps them with the case instead (a run of
+`unit` and `integration` suites only is unchanged: their platform `Logger` is a
+[recording double](#platform-doubles) that prints nothing). Each case's console lines
 (`debug`, `info`, `log`, `warn`, `error`; an object is one line of JSON) are held until the case
 finishes, and a case that wrote logs waits for further ones until 50 ms pass with no new line, or
 500 ms in all, whichever is first. A case that wrote none never waits.
@@ -2962,16 +2964,14 @@ finishes, and a case that wrote logs waits for further ones until 50 ms pass wit
 - `--logs` prints every case's logs that way, passing ones included.
 - `--format json` and `--format ndjson` always carry a case's `logs` (`[{ "level", "text" }]`,
   after `actual`; omitted when empty).
-- A line no case can claim (written while no case was running: work a Worker left behind that
-  outlived its case's quiet window) is printed under `logs (unattributed):` at the **end of its
-  suite**, never between results, and is the suite's `unattributed_logs` in the document and in
-  the `suite-end` event.
+- A line no case can claim (written after a case's window closed, in a short drain after the suite's
+  last case) is printed under `logs (unattributed):` at the **end of its suite**, never between
+  results, and is the suite's `unattributed_logs` in the document.
 
-So the report is the same on every run. A `unit` or `integration` case prints nothing here because
-its platform `Logger` is the [recording double](#platform-doubles). A remote run (`--against`)
-captures none: its Workers log in their own process, and `bynk dev`'s output stays in
-`.bynk-dev-<n>.log`. A line written by a Worker after its case's window closed is attributed to
-whichever case is running when it arrives.
+So the report is the same on every run. A remote run (`--against`) captures none: its Workers log
+in their own process, and `bynk dev`'s output stays in `.bynk-dev-<n>.log`. A line a Worker writes
+long after its case, while a later case is running, is attributed to that later case: the runner has
+no way to tell whose request it came from.
 
 ### Machine-readable output (`--format json`)
 

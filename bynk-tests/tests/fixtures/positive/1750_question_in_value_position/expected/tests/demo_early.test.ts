@@ -144,8 +144,6 @@ async function test_an_embedding_converts() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["binding if propagates Err", "statement if propagates Err", "match arms propagate Err", "nested propagates Err", "a nested guard propagates Err", "a lambda's own result stays the lambda's", "an embedding converts"];
@@ -154,51 +152,44 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("binding if propagates Err")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "binding if propagates Err", ...(await test_binding_if_propagates_Err()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "binding if propagates Err", ...(await test_binding_if_propagates_Err()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("statement if propagates Err")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "statement if propagates Err", ...(await test_statement_if_propagates_Err()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "statement if propagates Err", ...(await test_statement_if_propagates_Err()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("match arms propagate Err")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "match arms propagate Err", ...(await test_match_arms_propagate_Err()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "match arms propagate Err", ...(await test_match_arms_propagate_Err()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("nested propagates Err")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "nested propagates Err", ...(await test_nested_propagates_Err()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "nested propagates Err", ...(await test_nested_propagates_Err()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a nested guard propagates Err")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a nested guard propagates Err", ...(await test_a_nested_guard_propagates_Err()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a nested guard propagates Err", ...(await test_a_nested_guard_propagates_Err()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a lambda's own result stays the lambda's")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a lambda's own result stays the lambda's", ...(await test_a_lambda_s_own_result_stays_the_lambda_s()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a lambda's own result stays the lambda's", ...(await test_a_lambda_s_own_result_stays_the_lambda_s()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an embedding converts")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an embedding converts", ...(await test_an_embedding_converts()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an embedding converts", ...(await test_an_embedding_converts()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

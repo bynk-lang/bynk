@@ -48,8 +48,6 @@ async function test_a_case_calls_a_given_fn_directly__with_the_target_s_capabili
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a given fn logs and counts through the target's capabilities", "a case calls a given fn directly, with the target's capabilities"];
@@ -58,16 +56,14 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a given fn logs and counts through the target's capabilities")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a given fn logs and counts through the target's capabilities", ...(await test_a_given_fn_logs_and_counts_through_the_target_s_capabilities()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a given fn logs and counts through the target's capabilities", ...(await test_a_given_fn_logs_and_counts_through_the_target_s_capabilities()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a case calls a given fn directly, with the target's capabilities")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a case calls a given fn directly, with the target's capabilities", ...(await test_a_case_calls_a_given_fn_directly__with_the_target_s_capabilities()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a case calls a given fn directly, with the target's capabilities", ...(await test_a_case_calls_a_given_fn_directly__with_the_target_s_capabilities()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

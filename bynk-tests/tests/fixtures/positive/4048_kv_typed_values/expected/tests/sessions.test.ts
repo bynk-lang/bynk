@@ -836,8 +836,6 @@ async function test_putValue_takes_the_options_of_putWith() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a record with a list, a sum and an option round-trips", "a missing key is None", "the stored text is what Json.encode writes", "a stored value of the wrong shape faults", "stored text that is not JSON faults", "putValue takes the options of putWith"];
@@ -846,44 +844,38 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a record with a list, a sum and an option round-trips")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a record with a list, a sum and an option round-trips", ...(await test_a_record_with_a_list__a_sum_and_an_option_round_trips()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a record with a list, a sum and an option round-trips", ...(await test_a_record_with_a_list__a_sum_and_an_option_round_trips()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a missing key is None")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a missing key is None", ...(await test_a_missing_key_is_None()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a missing key is None", ...(await test_a_missing_key_is_None()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("the stored text is what Json.encode writes")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "the stored text is what Json.encode writes", ...(await test_the_stored_text_is_what_Json_encode_writes()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "the stored text is what Json.encode writes", ...(await test_the_stored_text_is_what_Json_encode_writes()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a stored value of the wrong shape faults")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a stored value of the wrong shape faults", ...(await test_a_stored_value_of_the_wrong_shape_faults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a stored value of the wrong shape faults", ...(await test_a_stored_value_of_the_wrong_shape_faults()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("stored text that is not JSON faults")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "stored text that is not JSON faults", ...(await test_stored_text_that_is_not_JSON_faults()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "stored text that is not JSON faults", ...(await test_stored_text_that_is_not_JSON_faults()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("putValue takes the options of putWith")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "putValue takes the options of putWith", ...(await test_putValue_takes_the_options_of_putWith()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "putValue takes the options of putWith", ...(await test_putValue_takes_the_options_of_putWith()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

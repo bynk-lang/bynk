@@ -127,8 +127,6 @@ async function test_Result_bindings() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a then-branch reads the right operand's binding", "a later operand reads a middle operand's binding", "field bindings of a user sum", "a negated || and an implies", "an or-pattern reads each alternative's fields", "Result bindings"];
@@ -137,44 +135,38 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a then-branch reads the right operand's binding")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a then-branch reads the right operand's binding", ...(await test_a_then_branch_reads_the_right_operand_s_binding()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a then-branch reads the right operand's binding", ...(await test_a_then_branch_reads_the_right_operand_s_binding()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a later operand reads a middle operand's binding")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a later operand reads a middle operand's binding", ...(await test_a_later_operand_reads_a_middle_operand_s_binding()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a later operand reads a middle operand's binding", ...(await test_a_later_operand_reads_a_middle_operand_s_binding()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("field bindings of a user sum")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "field bindings of a user sum", ...(await test_field_bindings_of_a_user_sum()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "field bindings of a user sum", ...(await test_field_bindings_of_a_user_sum()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a negated || and an implies")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a negated || and an implies", ...(await test_a_negated____and_an_implies()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a negated || and an implies", ...(await test_a_negated____and_an_implies()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("an or-pattern reads each alternative's fields")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "an or-pattern reads each alternative's fields", ...(await test_an_or_pattern_reads_each_alternative_s_fields()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "an or-pattern reads each alternative's fields", ...(await test_an_or_pattern_reads_each_alternative_s_fields()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("Result bindings")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "Result bindings", ...(await test_Result_bindings()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "Result bindings", ...(await test_Result_bindings()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

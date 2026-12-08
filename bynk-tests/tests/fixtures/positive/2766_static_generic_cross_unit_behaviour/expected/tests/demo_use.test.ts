@@ -75,8 +75,6 @@ async function test_explicit_type_arguments_on_an_imported_generic_type() {
   }
 }
 
-<<bynk-shared: testing/case_log_hooks>>
-
 <<bynk-shared: testing/case_timing>>
 
 export const __bynkCases: readonly string[] = ["a concrete site and an imported element type", "a rigid caller forwards its witness", "explicit type arguments on an imported generic type"];
@@ -85,23 +83,20 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
   const want = (n: string): boolean => only === undefined || only === n;
   if (want("a concrete site and an imported element type")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a concrete site and an imported element type", ...(await test_a_concrete_site_and_an_imported_element_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a concrete site and an imported element type", ...(await test_a_concrete_site_and_an_imported_element_type()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("a rigid caller forwards its witness")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "a rigid caller forwards its witness", ...(await test_a_rigid_caller_forwards_its_witness()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "a rigid caller forwards its witness", ...(await test_a_rigid_caller_forwards_its_witness()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
   if (want("explicit type arguments on an imported generic type")) {
-    __bynkCaseLogsBegin();
     const started = __bynkCaseNow();
-    const r = { name: "explicit type arguments on an imported generic type", ...(await test_explicit_type_arguments_on_an_imported_generic_type()), durationMs: __bynkCaseSince(started), logs: await __bynkCaseLogsEnd() };
+    const r = { name: "explicit type arguments on an imported generic type", ...(await test_explicit_type_arguments_on_an_imported_generic_type()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
