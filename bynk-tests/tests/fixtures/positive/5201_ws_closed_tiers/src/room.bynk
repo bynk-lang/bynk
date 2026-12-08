@@ -1,0 +1,37 @@
+context room
+
+type Frame = { text: String }
+
+// #5201: `closed()` is the server closing the connection, at every tier. A client going away (`svc.close(tc)`) is not
+// that, even when `on close` removes the held connection from the agent's store, which closes it; an agent closing a
+// connection of its own accord (here, a banned name) is, and sets the code and reason it gave.
+service live from websocket(in: Frame, out: Frame) {
+  on open(name: String) -> Effect[()] by who: Visitor {
+    let _ <- connection.send(Frame { text: "welcome" })
+    let _ <- Room("main").join(name, connection)
+  }
+
+  on close(name: String) -> Effect[()] by who: Visitor {
+    let _ <- Room("main").leave(name)
+  }
+}
+
+agent Room {
+  key id: String
+  store held: Map[String, Connection[Frame]]
+
+  on call join(name: String, conn: Connection[Frame]) -> Effect[()] {
+    if name == "banned" {
+      let _ <- conn.close(4001, "banned")
+      ()
+    } else {
+      let _ <- held.put(name, conn)
+      ()
+    }
+  }
+
+  on call leave(name: String) -> Effect[()] {
+    let _ <- held.remove(name)
+    ()
+  }
+}

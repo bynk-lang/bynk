@@ -15,4 +15,11 @@ suite desk as integration {
     expect ann.sent() == [Frame { text: "welcome ann" }]
     expect bo.sent() == [Frame { text: "welcome bo" }]
   }
+
+  case "a client going away is not the server closing the connection at integration" {
+    let tc = TestConnection[Frame]()
+    let _ <- live.open(tc) by Staff("ann")
+    let _ <- live.close(tc)
+    expect tc.closed() == false
+  }
 }
