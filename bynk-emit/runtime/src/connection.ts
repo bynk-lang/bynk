@@ -129,7 +129,14 @@ export function webSocketAdmit(
 // `TestConnection` and asserts what the agent sent.
 export class TestConnection<F> implements Connection<F> {
   readonly sent: F[] = [];
+  // #5201: `closed` is the server closing the connection, which `closed()`, `closeCode()` and `closeReason()` read.
+  // A connection whose client has gone away (`svc.close(tc)`) is released rather than closed: what follows (an agent
+  // removing the held connection, which closes it) completes the close handshake and is no server close, as at
+  // `system`, where the platform answers the client's close frame the same way whether or not the connection is
+  // dropped. Sends on it fail either way.
   closed = false;
+  private disposed = false;
+  private clientGone = false;
   // #3902: the code and reason the server closed with, when it gave them.
   closeCode: number | undefined = undefined;
   closeReason: string | undefined = undefined;
@@ -144,14 +151,21 @@ export class TestConnection<F> implements Connection<F> {
   encode: ((frame: F) => unknown) | undefined = undefined;
 
   async send(frame: F): Promise<void> {
-    if (this.closed) throw new Error("send on a closed TestConnection");
+    if (this.closed || this.disposed) throw new Error("send on a closed TestConnection");
     const wire = this.encode === undefined ? frame : this.encode(frame);
     if (this.maxFrame !== undefined) checkOutboundFrame(wire, this.maxFrame);
     this.sent.push(frame);
   }
 
   async close(code?: number, reason?: string): Promise<void> {
+    // The arguments are checked first, as `WorkersConnection.close` checks them, so a code an application may not send
+    // faults whether or not the client already went away.
     const given = closeArguments(code, reason);
+    if (this.clientGone) {
+      // The client already went away: this closes nothing the client did not close, so it is not the server closing.
+      this.disposed = true;
+      return;
+    }
     this.closed = true;
     this.closeCode = given.code;
     this.closeReason = given.reason;
@@ -188,6 +202,11 @@ export class TestConnection<F> implements Connection<F> {
     this.depsValue = deps;
     this.maxFrame = maxFrame;
     this.encode = encode;
+  }
+
+  /** `svc.close(tc)`: the client went away, so a close that follows releases the connection and is no server close. */
+  clientClosing(): void {
+    this.clientGone = true;
   }
 
   /** The route values and `deps` from `open`; a case that skipped `open` fails. */

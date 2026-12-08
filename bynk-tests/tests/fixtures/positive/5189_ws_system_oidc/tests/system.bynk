@@ -17,9 +17,7 @@ suite desk as system {
     expect bo.sent() == [Frame { text: "welcome bo" }]
   }
 
-  // At `system` only: the connection's owner here is the Worker's Durable Object, which a client going away
-  // does not close.
-  case "a client going away is not the server closing the connection" {
+  case "a client going away is not the server closing the connection at system" {
     let tc = TestConnection[Frame]()
     let _ <- live.open(tc) by Staff("ann")
     let _ <- live.close(tc)

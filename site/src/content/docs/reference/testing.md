@@ -254,7 +254,9 @@ suite chat as system {
   fail misleadingly or pass vacuously. Assert a refusal in a `suite … as system`.
 - **`svc.close(tc)` is a client close frame**, and the case waits for the object's `on close` to finish, so a
   following address sees its effects. The client going away does not set `closed()`; the server closing does,
-  with `closeCode()` and `closeReason()`, as at `unit`.
+  with `closeCode()` and `closeReason()`, as at `unit`. That holds when `on close` removes the held connection from
+  an agent's store, which closes it: the platform answers a client's close frame with a close frame whether or not
+  the connection is dropped, so a close after the client's completes that handshake and is not the server closing.
 - **Frames cross the wire form**: the case's frame is written by the `in` type's codec and the server's frames are
   read by the `out` type's, so a frame the server's own type would refuse fails the case. A service with
   `in: Bytes` or `out: Bytes` sends and reads binary messages.
@@ -271,7 +273,9 @@ suite chat as system {
   order (`List[F]`), `tc.closed()` is `true` once the server closed it, and
   `tc.closeCode()` and `tc.closeReason()` are the code and reason it closed with
   (`Option[Int]` and `Option[String]`; `None` when it gave none). The client
-  going away (`svc.close(tc)`) does not set `closed()`. All are plain
+  going away (`svc.close(tc)`) does not set `closed()`, nor does a close that
+  follows it (an agent removing the held connection), though a `send` on that
+  connection fails. All are plain
   reads, not effects. `message` takes a decoded frame of the service's `in`
   type; there is no raw-text form.
 - **Handing a connection to an agent.** `tc.connection()` gives the owned
