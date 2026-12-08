@@ -1,0 +1,15 @@
+---
+#5157: a test seeds an agent's stored record with `seed <instance> raw <json>`. The first call
+then loads it through the real `loadState`: the `__v` check, the zero-merge, the validation.
+---
+context shop
+
+agent Cart {
+  key id: String
+
+  store owner: Cell[String] = "nobody"
+
+  on call owner() -> Effect[String] {
+    owner
+  }
+}

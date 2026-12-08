@@ -426,6 +426,12 @@ fn visit_stmt<'a>(s: &'a Statement, f: &mut dyn FnMut(&'a bynk_syntax::ast::Expr
         Statement::Do(d) => visit_expr(&d.value, f),
         Statement::Assign(a) => visit_expr(&a.value, f),
         Statement::Advance(a) => visit_expr(&a.amount, f),
+        Statement::Seed(s) => {
+            visit_expr(&s.instance, f);
+            match &s.body {
+                bynk_syntax::ast::SeedBody::Raw { json, .. } => visit_expr(json, f),
+            }
+        }
         Statement::Par(p) => {
             for s in &p.statements {
                 visit_stmt(s, f);

@@ -1162,10 +1162,50 @@ pub fn describe_advance_at(source: &str, offset: usize) -> Option<String> {
     )
 }
 
+/// #5157 (ADR 0156): hover for the contextual `seed` keyword of a `seed <instance> raw <json>`
+/// statement, and for its `raw`. `None` anywhere else, so an ordinary identifier named `seed` or
+/// `raw` keeps its own hover.
+pub fn describe_seed_at(source: &str, offset: usize) -> Option<String> {
+    let tokens = tokenize(source).ok()?;
+    let idx = tokens
+        .iter()
+        .position(|t| t.span.start <= offset && offset < t.span.end)?;
+    let text = |i: usize| tokens.get(i).map(|t| &source[t.span.start..t.span.end]);
+    let word = text(idx)?;
+    if tokens.get(idx)?.kind != bynk_syntax::lexer::TokenKind::Ident {
+        return None;
+    }
+    // The statement's `seed`: an identifier spelled `seed` followed by another identifier, which
+    // no expression continues with. `raw` is the one after it on the same line.
+    let seed_at = |i: usize| {
+        text(i) == Some("seed")
+            && tokens.get(i).map(|t| t.kind) == Some(bynk_syntax::lexer::TokenKind::Ident)
+            && tokens.get(i + 1).map(|t| t.kind) == Some(bynk_syntax::lexer::TokenKind::Ident)
+    };
+    let line_start = source[..tokens[idx].span.start]
+        .rfind('\n')
+        .map_or(0, |i| i + 1);
+    let on_line = |i: usize| tokens[i].span.start >= line_start;
+    let doc_word = match word {
+        "seed" if seed_at(idx) => "seed",
+        "raw" if (0..idx).rev().take_while(|&i| on_line(i)).any(seed_at) => "raw",
+        _ => return None,
+    };
+    let doc = bynk_syntax::keywords::CONTEXTUAL_KEYWORDS
+        .iter()
+        .find(|k| k.word == doc_word)
+        .map(|k| k.meaning)
+        .unwrap_or_default();
+    Some(format!(
+        "```bynk\nseed <Agent(key)> raw <json>\n```\n\n{doc}\n\nIt writes only the record: the instance's first call loads it through the real `loadState`, so the `__v` check, any `migrate` step, the zero-merge and the validation all run as they do in production."
+    ))
+}
+
 /// The hover of a contextual word that only means something in its own shape: `advance`
 /// (#2137) and the `delivery` section of a queue consumer with its keys (#3877) and a queue verdict's `RetryAfter` (#3881).
 pub fn describe_contextual_word_at(source: &str, offset: usize) -> Option<String> {
     describe_advance_at(source, offset)
+        .or_else(|| describe_seed_at(source, offset))
         .or_else(|| crate::queue_delivery::describe_delivery_at(source, offset))
         .or_else(|| crate::email_fallback::describe_fallback_at(source, offset))
         .or_else(|| crate::field_rename::describe_replaces_at(source, offset))

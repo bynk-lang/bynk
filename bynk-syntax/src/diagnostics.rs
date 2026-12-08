@@ -6540,6 +6540,13 @@ npm install --save-dev wrangler@latest",
                   }",
     },
     Explain {
+        code: "bynk.test.seed_not_an_instance",
+        blurb: "`seed` writes the stored record of one agent instance, so it names the instance as the agent class applied to its key, `Cart(\"a\")`. A key on its own, or any other value, is not an instance: there is no storage to write it into. Name the agent and pass the key, as a call of that agent does.",
+        example: "let key = \"a\"\n\
+                  seed key raw \"{}\"          // ✗ a key is not an instance\n\
+                  seed Cart(key) raw \"{}\"    // ✓ the agent class applied to the key",
+    },
+    Explain {
         code: "bynk.test.seed_not_bound",
         blurb: "`D1.seed(<participant>.<Capability>)` gives a case a handle on a \
                 participant's test database, and the handle is a value of its own: \
@@ -6563,7 +6570,10 @@ npm install --save-dev wrangler@latest",
                 `system` suite stands one up, so a seed is refused in a `unit` \
                 or `integration` case, a `property`, and in the app's own code. \
                 A `unit` or `integration` case seeds through a helper `fn` that \
-                names the capability.",
+                names the capability. The `seed` statement that writes an agent \
+                instance's stored record (`seed Cart(\"a\") raw \"{…}\"`) is a \
+                statement of a `case` body at any tier, so it is refused in a \
+                service, an agent, a function and a `property`.",
         example: "// tests/orders.test.bynk\n\
                   suite shop.orders {\n\
                   \x20\x20case \"seeds\" {\n\
@@ -12625,7 +12635,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     dg(
         "bynk.test.remote_unsupported_seed",
-        "A `system` case seeds a participant's test database with `D1.seed`, which a run against a real runtime (`bynk test --against`) can't honour: a deployment has no in-process database, and seeding a deployed D1 would write real data.",
+        "A `system` case seeds a participant's storage with `seed` or `D1.seed`, which a run against a real runtime (`bynk test --against`) can't honour: a deployment's storage is out of the runner's reach, and reaching it would make a test run write real data.",
         &["case"],
     ),
     d(
@@ -12653,14 +12663,19 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         &["case"],
     ),
     dg(
+        "bynk.test.seed_not_an_instance",
+        "A `seed` statement names something other than one agent instance, written `Agent(key)`.",
+        &["seed_stmt"],
+    ),
+    dg(
         "bynk.test.seed_not_bound",
         "`D1.seed` is used anywhere but as the value of a `let`; the handle is what a case writes through.",
         &["case"],
     ),
     dg(
         "bynk.test.seed_outside_case",
-        "A seed (`D1.seed`) is used outside a `system` case; only a `system` suite stands up a participant's test storage.",
-        &["case"],
+        "A seed (`D1.seed`) is used outside a `system` case, or a `seed` statement outside a test `case` body (in a service, an agent, a function or a property); only a case starts from seeded state.",
+        &["case", "seed_stmt"],
     ),
     dg(
         "bynk.test.seed_read",

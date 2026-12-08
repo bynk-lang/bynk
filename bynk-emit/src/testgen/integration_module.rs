@@ -377,6 +377,13 @@ pub(super) fn emit_integration_module(
     if harness_participants.iter().any(sends) {
         stmts.push(TestRuntimeModule::Send.splice());
     }
+    // #5157: the helper a `seed` writes an instance's record with.
+    if cases
+        .iter()
+        .any(|c| super::test_module::case_seeds_agent(&c.case.body))
+    {
+        stmts.push(TestRuntimeModule::AgentSeed.splice());
+    }
     // #2138: `run.id`, for a module whose cases read it.
     if cases.iter().any(|c| case_reads_run_id(&c.case.body)) {
         stmts.push(run_id_stmt(remote.is_some()));

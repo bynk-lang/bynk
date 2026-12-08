@@ -1,0 +1,12 @@
+{
+  "blurb": "`seed` writes the stored record of one agent instance, so it names the instance as the agent class applied to its key, `Cart(\"a\")`. A key on its own, or any other value, is not an instance: there is no storage to write it into. Name the agent and pass the key, as a call of that agent does.",
+  "category": "Tests",
+  "categoryAnchor": "tests",
+  "code": "bynk.test.seed_not_an_instance",
+  "constructs": [
+    "seed_stmt"
+  ],
+  "example": "let key = \"a\"\nseed key raw \"{}\"          // ✗ a key is not an instance\nseed Cart(key) raw \"{}\"    // ✓ the agent class applied to the key",
+  "severity": "error",
+  "summary": "A `seed` statement names something other than one agent instance, written `Agent(key)`."
+}

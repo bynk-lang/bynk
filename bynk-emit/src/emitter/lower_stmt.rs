@@ -429,7 +429,7 @@ fn push_if(body: &mut Body, cond: bynk_ts::TsExpr, then_body: Body, else_body: B
 }
 
 /// `await <value>;` as an item: an `ExprStmt(Await)` node.
-fn do_item(value: bynk_ts::TsExpr) -> Item {
+pub(super) fn do_item(value: bynk_ts::TsExpr) -> Item {
     stmt_item(bynk_ts::TsStmt::expr_stmt(
         bynk_ts::TsExpr::Await(Box::new(value)),
         None,
@@ -867,6 +867,7 @@ fn emit_par(body: &mut Body, p: &bynk_syntax::ast::ParStmt, cx: &mut LowerCtx) {
             | Statement::Expect(..)
             | Statement::Assign(..)
             | Statement::Advance(..)
+            | Statement::Seed(..)
             | Statement::Par(..) => {
                 cx.emitted_await = saved_await;
                 continue;
@@ -1047,7 +1048,7 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
             // time for the detail would hoist a second copy, which runs before
             // the `if` on every `expect`, pass or fail (#3768).
             let (cond, detail) = if let ExprKind::BinOp(op, l, r) = &a.value.kind
-                && let Some(sym) = comparison_op_symbol(*op)
+                && let Some(sym) = super::expect_op::comparison_op_symbol(*op)
             {
                 let before = pre.len();
                 let mut lv = pre.lower_node(l, cx);
@@ -1163,6 +1164,7 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                 None,
             )));
         }
+        Statement::Seed(s) => super::lower_seed::lower_seed(body, s, cx),
         Statement::Do(d) => {
             // v0.146 (ADR 0170): `do expr` → `await expr;`. The binder-free
             // `let _ <- expr` — the effect runs and joins the handler, its
@@ -1351,26 +1353,6 @@ fn expect_if(
         TsStmt::inline_block(vec![throw], None),
         None,
     ))
-}
-
-/// v0.112: the source operator symbol for a comparison `BinOp`, or `None` for
-/// non-comparison operators (which get the source-text-only failure report).
-fn comparison_op_symbol(op: BinOp) -> Option<&'static str> {
-    match op {
-        BinOp::Eq => Some("=="),
-        BinOp::NotEq => Some("!="),
-        BinOp::Lt => Some("<"),
-        BinOp::LtEq => Some("<="),
-        BinOp::Gt => Some(">"),
-        BinOp::GtEq => Some(">="),
-        BinOp::Implies
-        | BinOp::Or
-        | BinOp::And
-        | BinOp::Add
-        | BinOp::Sub
-        | BinOp::Mul
-        | BinOp::Div => None,
-    }
 }
 
 #[cfg(test)]

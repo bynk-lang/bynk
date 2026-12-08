@@ -2191,6 +2191,56 @@ case "an existing order blocks a second one" {
   (`bynk.test.remote_unsupported_seed`), or skipped under `--skip-unsupported`:
   seeding a deployed database would write real data.
 
+## Seeding an agent's stored record — `seed` {#seeding-agent-state}
+
+An agent's stored record carries a schema version, and a `migrate` step carries an
+older record to the current shape. To prove a step, or that old records still load
+after a type changes, a case has to start from a record an earlier build wrote.
+`seed` writes one instance's stored record before the case first touches it:
+
+```bynk,ignore
+case "a record from a build before the `__v` marker loads as version 1" {
+  seed Cart("a") raw "{\"owner\":\"ann\"}"
+  let o <- Cart("a").owner()
+  expect o == "ann"
+}
+
+case "a record from a newer build faults on load" {
+  seed Cart("n") raw "{\"__v\":99,\"owner\":\"cy\"}"
+  expect Cart("n").owner() faults
+}
+```
+
+- **It writes the record and stops.** `seed <instance> raw <json>` puts the JSON object
+  in the instance's storage under the key a handler's commit writes (`"state"`),
+  as given and unchecked, and nothing is loaded. The instance's **first call** runs the
+  real `loadState`: the stored version marker (`__v`) is checked, the nearest
+  `migrate` step runs, the record is zero-merged and validated. A record that does
+  not load faults as it would in production (`NewerSchema`, `NoMigrationPath`,
+  `RehydrationViolation`), and the case sees that fault. A record with no `__v` is
+  version 1.
+- **The instance is `Agent(key)`.** The agent class applied to its key, as a call
+  of that agent writes it. Anything else is `bynk.test.seed_not_an_instance`.
+- **The record is a `String`** holding a JSON object: the stored record, as a build
+  wrote it. Text that is not valid JSON, or is not an object, fails the case when
+  the seed runs, naming the problem.
+- **It is per case.** Agent state starts empty for each case and is reset between
+  them, so a seed lasts for its case: the next case starts from nothing, seeded or
+  not. A `seed` is a statement of a `case` body; in a service, an agent, a function
+  or a `property` it is `bynk.test.seed_outside_case`.
+- **Tiers.** It works at `unit` and at `integration` within the target's own context,
+  where the agent is in scope. Seeding a participant's agent at `system`, and a
+  multi-Worker `integration` case, are not available yet. Under
+  `bynk test --against` a case with a `seed` is refused
+  (`bynk.test.remote_unsupported_seed`), or skipped under `--skip-unsupported`: a
+  deployment's storage is out of the runner's reach.
+- **It is a test statement.** The code that writes the record is part of the test
+  build only, and a deployable bundle carries no way to write an instance's storage.
+- **Seeding has other forms to come.** A typed record of an earlier version, checked
+  against `bynk.schema.lock`, is tracked in
+  [#5157](https://github.com/bynk-lang/bynk/issues/5157), and seeding a D1 database in
+  [#3563](https://github.com/bynk-lang/bynk/issues/3563).
+
 ## `Val[T]` — value fabrication {#val}
 
 `Val[T]` fabricates a valid inhabitant of `T` drawn from its refinement domain;

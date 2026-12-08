@@ -5398,3 +5398,58 @@ mod collection_type_decl {
         }
     }
 }
+
+/// #5157: `seed <instance> raw <json>` is a statement, and `seed` and `raw` stay ordinary names
+/// everywhere else: only `seed` followed directly by an identifier opens one.
+#[cfg(test)]
+mod seed_5157 {
+    use super::*;
+    use crate::ast::{SeedBody, Statement};
+    use crate::lexer::tokenize;
+
+    fn unit(src: &str) -> SourceUnit {
+        let toks = tokenize(src).unwrap();
+        parse_unit(&toks, src).unwrap_or_else(|e| panic!("{src}\n{e:?}"))
+    }
+
+    fn case_statements(src: &str) -> Vec<Statement> {
+        let SourceUnit::Suite(suite) = unit(src) else {
+            panic!("a suite")
+        };
+        suite.cases[0].body.statements.clone()
+    }
+
+    #[test]
+    fn a_seed_statement_parses_with_its_instance_and_record() {
+        let stmts = case_statements(
+            "suite s {\n  case \"c\" {\n    seed Cart(\"a\") raw \"{}\"\n    expect true\n  }\n}\n",
+        );
+        let Statement::Seed(seed) = &stmts[0] else {
+            panic!("a seed statement, got {:?}", stmts[0])
+        };
+        assert!(matches!(seed.instance.kind, ExprKind::Call { .. }));
+        assert!(
+            matches!(&seed.body, SeedBody::Raw { json, .. } if matches!(json.kind, ExprKind::StrLit(..)))
+        );
+    }
+
+    #[test]
+    fn seed_and_raw_stay_ordinary_names() {
+        let stmts = case_statements(
+            "suite s {\n  case \"c\" {\n    let seed = 1\n    let raw = seed + 1\n    let n = seed(raw)\n    expect raw == 2\n  }\n}\n",
+        );
+        assert!(
+            stmts.iter().all(|s| !matches!(s, Statement::Seed(_))),
+            "no `seed` statement: {stmts:?}"
+        );
+    }
+
+    #[test]
+    fn a_seed_without_raw_is_a_parse_error() {
+        let src =
+            "suite s {\n  case \"c\" {\n    seed Cart(\"a\") \"{}\"\n    expect true\n  }\n}\n";
+        let toks = tokenize(src).unwrap();
+        let errs = parse_unit(&toks, src).expect_err("`raw` is required");
+        assert!(errs[0].message.contains("`raw`"), "{errs:?}");
+    }
+}

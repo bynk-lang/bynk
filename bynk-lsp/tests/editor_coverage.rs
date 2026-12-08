@@ -68,6 +68,19 @@ fn every_contextual_keyword_has_a_hover_path() {
             "advance: no hover path — describe_advance_at returned None"
         );
     }
+    // #5157: `seed` and `raw` are keywords only in a test case's `seed <instance> raw <json>`.
+    let seed = "suite Scaffold {\n  case \"t\" {\n    seed Cart(\"a\") raw \"{}\"\n  }\n}\n";
+    for word in ["seed", "raw"] {
+        assert!(
+            CONTEXTUAL_KEYWORDS.iter().any(|k| k.word == word),
+            "`{word}` is a contextual keyword"
+        );
+        let offset = seed.find(word).expect("the word is in the fixture");
+        assert!(
+            symbols::describe_seed_at(seed, offset).is_some(),
+            "{word}: no hover path — describe_seed_at returned None"
+        );
+    }
     // #3191: `by` is a keyword only in its clause positions.
     let by = "context Scaffold\n\nservice s from http {\n  on GET(\"/\") () -> Effect[HttpResult[String]] by who: Visitor {\n    Ok(\"x\")\n  }\n}\n";
     assert!(
@@ -149,7 +162,16 @@ fn every_contextual_keyword_has_a_hover_path() {
     for kw in CONTEXTUAL_KEYWORDS.iter().filter(|k| {
         !matches!(
             k.word,
-            "advance" | "by" | "par" | "derives" | "private" | "fixture" | "template" | "tests"
+            "advance"
+                | "by"
+                | "par"
+                | "derives"
+                | "private"
+                | "fixture"
+                | "template"
+                | "tests"
+                | "seed"
+                | "raw"
         )
     }) {
         let offset = source

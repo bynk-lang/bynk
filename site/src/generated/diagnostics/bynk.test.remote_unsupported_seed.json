@@ -8,5 +8,5 @@
   ],
   "example": null,
   "severity": "error",
-  "summary": "A `system` case seeds a participant's test database with `D1.seed`, which a run against a real runtime (`bynk test --against`) can't honour: a deployment has no in-process database, and seeding a deployed D1 would write real data."
+  "summary": "A `system` case seeds a participant's storage with `seed` or `D1.seed`, which a run against a real runtime (`bynk test --against`) can't honour: a deployment's storage is out of the runner's reach, and reaching it would make a test run write real data."
 }

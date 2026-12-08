@@ -112,9 +112,11 @@ Not lexer keywords: the lexer treats these as ordinary identifiers, and they car
 | `migrate` | An agent's migration step: carries a stored record from an older schema version to the current shape (`migrate from 1 (old: CartV1) { … }`). |
 | `par` | Opens a concurrent binding block (`par { let a <- e1  let b <- e2 }`): every effect is issued before any is awaited, and the block completes when all have settled. |
 | `private` | Before a `fn`, `type`, `messages`, `asset`, `embed`, `template` or `const` declaration in a commons or context: visible only within its own unit (and that unit's suites), never through `uses` (`private fn helper(…)`). |
+| `raw` | In a `seed` statement, introduces the stored record as JSON text, written as given and unchecked (`seed Cart("a") raw "{…}"`); an ordinary name everywhere else. |
 | `removed` | Declares an agent class gone (`removed agent Old`): its stored data is deleted at the next deploy, after a named confirmation. |
 | `replaces` | Renames an agent class (`agent New replaces Old`): the old class's stored data and schema history move to the new one. After a field's type (`name: T replaces old`, `store name: Cell[T] replaces old`) it renames the field: the old name is read where the field is stored, locked or decoded, and the new one is written. |
 | `store` | A persisted agent-state field. |
+| `seed` | In a test `case`, write an agent instance's stored record before the case first touches it (`seed Cart("a") raw "{…}"`); the first call then loads it through the real `loadState`, so a `migrate` step runs. An ordinary name everywhere else. |
 | `template` | At item position, declares an HTML template read from `embeds/` (`template shell: PageFields = "embeds/page.html"`): its `\(name)` placeholders are checked against the fields record, each escaped for its context, and `shell.fill(fields)` is `Html` (experimental, behind `bynk.html.typed`). An ordinary name everywhere else. |
 | `tests` | After `for` in a commons header (`commons shop.kit for tests`): a test-only commons, which only suites and other test-only commons may `uses`, left out of every deployable. |
 

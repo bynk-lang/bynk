@@ -1,0 +1,33 @@
+suite shop
+
+case "a record with no `__v` loads as version 1" {
+  seed Cart("a") raw "{\"owner\":\"ann\"}"
+  let o <- Cart("a").owner()
+  expect o == "ann"
+}
+
+case "a record stamped version 1 loads" {
+  seed Cart("b") raw "{\"__v\":1,\"owner\":\"bob\"}"
+  let o <- Cart("b").owner()
+  expect o == "bob"
+}
+
+case "a seed lasts for its case: the next case starts empty" {
+  let o <- Cart("a").owner()
+  expect o == "nobody"
+}
+
+case "an unseeded key reads the zero" {
+  let o <- Cart("z").owner()
+  expect o == "nobody"
+}
+
+case "a record from a newer build faults on load" {
+  seed Cart("n") raw "{\"__v\":99,\"owner\":\"cy\"}"
+  expect Cart("n").owner() faults
+}
+
+case "a marker below the readable range faults on load" {
+  seed Cart("m") raw "{\"__v\":0,\"owner\":\"di\"}"
+  expect Cart("m").owner() faults
+}

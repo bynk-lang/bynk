@@ -96,6 +96,7 @@ pub(super) fn check_par(p: &ParStmt, scope_end: usize, ctx: &mut Ctx) {
                     Statement::Expect(_) => "`expect`",
                     Statement::Assign(_) => "`:=`, since `store` writes stay sequential",
                     Statement::Advance(_) => "`advance`",
+                    Statement::Seed(_) => "`seed`",
                     Statement::Par(_) => "a nested `par`",
                     Statement::EffectLet(_) | Statement::Do(_) => unreachable!(),
                 };

@@ -2036,6 +2036,9 @@
   "bynk.test.seed_not_a_row_write": [
     "/reference/testing/#seed-a-database"
   ],
+  "bynk.test.seed_not_an_instance": [
+    "/reference/testing/#seeding-agent-state"
+  ],
   "bynk.test.seed_not_bound": [
     "/reference/testing/#seed-a-database"
   ],
