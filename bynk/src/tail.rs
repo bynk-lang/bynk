@@ -928,7 +928,7 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
             .stderr(Stdio::piped());
         // Piped, wrangler can't see our terminal: it colours as `--color` says.
         bynk_driver::colour::apply_to_child(&mut cmd, true);
-        let mut child = match cmd.spawn() {
+        let mut child = match spawn_tail_child(&mut cmd) {
             Ok(c) => c,
             Err(e) => {
                 emsg!("bynk: error: could not run wrangler tail: {e}");
@@ -980,6 +980,50 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
     }
     ExitCode::from(code)
 }
+
+/// Start one `wrangler tail`. #5186: it must not outlive `bynk tail`, because each one holds one
+/// of Cloudflare's live-log slots until it ends; see [`die_with_parent`].
+pub fn spawn_tail_child(cmd: &mut std::process::Command) -> std::io::Result<std::process::Child> {
+    die_with_parent(cmd);
+    cmd.spawn()
+}
+
+/// Make `cmd`'s process end when `bynk tail` does, even when `bynk tail` is killed with SIGKILL and
+/// runs no clean-up (#5186). Without it each `wrangler tail` is reparented to init and keeps its
+/// Cloudflare live-log slot until it is killed by hand.
+///
+/// Linux: `PR_SET_PDEATHSIG` with SIGTERM, so wrangler can still close its tail on the way out. The
+/// kernel sends it when the *thread* that started the child ends, which here is the thread `bynk`
+/// runs its command on (`main` spawns it): it ends with the process (SIGKILL ends every thread), or
+/// if `bynk tail` panics, when the children should stop too. Where wrangler is started through
+/// `npx`, `npx` passes the signal on to its own child.
+///
+/// macOS and Windows have no equivalent that is both small and testable, so a SIGKILLed `bynk tail`
+/// still leaves its `wrangler tail` running there; the SIGTERM and Ctrl-C paths clean up as before
+/// (`stop_all`), and the reference says so.
+#[cfg(target_os = "linux")]
+fn die_with_parent(cmd: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: the closure runs between fork and exec, so it makes only async-signal-safe calls
+    // (`prctl`, `getppid`, `_exit`) and allocates nothing.
+    unsafe {
+        let parent = libc::getpid();
+        cmd.pre_exec(move || {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM as libc::c_ulong) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            // The parent may have died between the fork and the `prctl`, which would have
+            // left this process with no parent to watch.
+            if libc::getppid() != parent {
+                libc::_exit(1);
+            }
+            Ok(())
+        });
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn die_with_parent(_cmd: &mut std::process::Command) {}
 
 /// A line of a `wrangler tail`'s stderr as it is forwarded: with its Worker's name in front when
 /// several Workers share stderr.
