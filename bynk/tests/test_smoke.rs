@@ -44,12 +44,19 @@ struct Project {
 }
 
 impl Project {
-    /// A fresh copy of the fixture.
+    /// A fresh copy of the `smoke` fixture.
     fn new(name: &str) -> Self {
+        Self::of("smoke", name)
+    }
+
+    /// A fresh copy of the fixture `fixture`.
+    fn of(fixture: &str, name: &str) -> Self {
         let dir = std::env::temp_dir().join(format!("bynk-smoke-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         copy_dir(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/smoke"),
+            &Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures")
+                .join(fixture),
             &dir.join("proj"),
         );
         Project { dir }
@@ -269,6 +276,73 @@ fn print_writes_the_synthesised_suite_and_names_the_skip() {
     // Nothing ran, and nothing was written into the project.
     assert!(!p.dir.join("out").exists());
     assert!(!p.dir.join("proj/src/shop/api.smoke.bynk").exists());
+}
+
+/// #5204: the routes' types come from a commons. The suite for a context
+/// carries the context's `uses`, so a route that takes `Sku` or `OrderId`
+/// checks; a context whose every route takes such a type (and ends in a doc
+/// block with nothing after it, a parse warning) still gets its suite; and a
+/// route that cannot be built is listed as skipped with its reason.
+#[test]
+fn print_gives_a_commons_typed_route_its_cases_and_lists_what_it_skips() {
+    let p = Project::of("smoke_commons", "commons-print");
+    let o = p.test(&["--smoke", "--print"]);
+    let stdout = String::from_utf8_lossy(&o.stdout);
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    assert!(o.status.success(), "{stdout}\n{stderr}");
+    for suite in ["shop.ledger", "shop.orders"] {
+        assert!(
+            stdout.contains(&format!("suite {suite} as system {{\n  uses shop.values\n")),
+            "{suite} carries its context's `uses`\n{stdout}"
+        );
+    }
+    for call in [
+        r#"api.GET("/sales/:sku", Val[Sku]) by Admin(Val[StaffId])"#,
+        r#"orders.PUT("/orders/:id", Val[OrderId], Val[Order]) by Visitor"#,
+        r#"orders.GET("/orders/:id", Val[OrderId]) by Visitor"#,
+        r#"orders.GET("/stock/:sku", Val[Sku]) by Visitor"#,
+    ] {
+        assert!(stdout.contains(call), "{call}\n{stdout}");
+    }
+    assert!(
+        stdout.contains(
+            r#"// skipped `shop.orders` case "smoke: GET /slug/:s answers" [bynk.val.needs_pin]"#
+        ),
+        "{stdout}"
+    );
+}
+
+/// #5204: the counts a run prints add up: five routes, six cases that run and
+/// one skip, all of them passing in process.
+#[test]
+fn a_commons_project_runs_every_route_it_does_not_skip() {
+    if !have("node") {
+        eprintln!("skipping: `node` is not available");
+        return;
+    }
+    let p = Project::of("smoke_commons", "commons-run");
+    let o = p.test(&["--smoke", "--format", "json"]);
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    let doc = document(&o);
+    assert!(o.status.success(), "{doc:#}\n{stderr}");
+    assert!(
+        stderr.contains("smoke: 6 cases from 5 routes, 1 skipped"),
+        "{stderr}"
+    );
+    // Six cases pass and the skipped one is in the document, with its reason.
+    let all = outcomes(&doc);
+    assert_eq!(
+        all.iter().filter(|(_, o)| o == "pass").count(),
+        6,
+        "{doc:#}"
+    );
+    assert!(
+        all.contains(&(
+            "smoke: GET /slug/:s answers".to_string(),
+            "skipped".to_string()
+        )),
+        "{doc:#}"
+    );
 }
 
 #[test]
