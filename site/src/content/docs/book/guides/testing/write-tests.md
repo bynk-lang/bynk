@@ -285,7 +285,9 @@ and the runner **generates** arguments (filtered by `requires`) to attack the
 `ensures` — reporting a shrunk counterexample if one breaks. In the deploy build
 the checks are stripped, so contracts cost nothing in production. A contract is a
 property that is always on; reach for a `property` only when a claim is relational
-or spans calls. See the [testing reference](/reference/testing/#contracts).
+or spans calls. The runner attacks functions over primitive parameters; one that takes a
+record, a list or an `Option` is listed in the run as `guard only` and is checked only at
+the calls your tests make. See the [testing reference](/reference/testing/#contracts).
 
 ## Constrain a state change with `transition`
 

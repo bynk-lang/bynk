@@ -1,0 +1,6 @@
+[project]
+name = "restated-near-misses"
+version = "0.1.0"
+
+[paths]
+include = ["src"]

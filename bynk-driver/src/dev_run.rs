@@ -417,6 +417,7 @@ fn merge(docs: &[serde_json::Value]) -> TestRun {
                     name,
                     kind: s["kind"].as_str().unwrap_or("integration").to_string(),
                     cases: cases.collect(),
+                    guard_only: Vec::new(),
                 }),
             }
         }

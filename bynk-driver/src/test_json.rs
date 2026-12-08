@@ -148,6 +148,30 @@ pub struct Suite {
     pub name: String,
     pub kind: String,
     pub cases: Vec<Case>,
+    /// #5214: the contracted functions the runner does not attack, each with why — listed,
+    /// not cases and not counted. Absent when there are none, so every document that has
+    /// none keeps its layout. Attached from the compile's table, like a case's tier.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub guard_only: Vec<GuardOnlyEntry>,
+}
+
+/// #5214: the compile's guard-only functions, as a document lists them.
+pub(crate) fn guard_only_entries(list: &[crate::project::GuardOnly]) -> Vec<GuardOnlyEntry> {
+    list.iter()
+        .map(|g| GuardOnlyEntry {
+            name: format!("contract {}", g.function),
+            reason: g.reason.clone(),
+        })
+        .collect()
+}
+
+/// #5214: one contracted function the runner does not attack.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GuardOnlyEntry {
+    /// The line's name for it, as a case's would be: `contract total`.
+    pub name: String,
+    /// Why, as `a record parameter` or `an effectful return`.
+    pub reason: String,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -454,6 +478,7 @@ impl TestRun {
             let Some(known) = discovered.iter().find(|d| d.name == suite.name) else {
                 continue;
             };
+            suite.guard_only = guard_only_entries(&known.guard_only);
             for case in &mut suite.cases {
                 let known_case = known.cases.iter().find(|c| c.name == case.name);
                 if let Some(tier) = known_case.and_then(|c| c.tier) {
@@ -520,6 +545,7 @@ impl TestRun {
                     name: suite.clone(),
                     kind: "integration".to_string(),
                     cases: vec![case],
+                    guard_only: Vec::new(),
                 }),
             }
         }
@@ -655,6 +681,7 @@ pub fn parse_ndjson(stdout: &str) -> ParsedRun {
                     name: str_field(&value, "name"),
                     kind: str_field(&value, "kind"),
                     cases: Vec::new(),
+                    guard_only: Vec::new(),
                 });
             }
             Some("warning") => pending.extend(Warning::from_event(&value)),
@@ -917,6 +944,7 @@ mod tests {
                 })
                 .collect(),
             skipped: Vec::new(),
+            guard_only: Vec::new(),
             envs: Vec::new(),
         }
     }
@@ -1150,6 +1178,7 @@ mod tests {
                 },
             ],
             skipped: Vec::new(),
+            guard_only: Vec::new(),
             envs: Vec::new(),
         }];
         let ndjson = concat!(

@@ -72,9 +72,9 @@ mod worker_bindings;
 
 pub use agent_deps::AgentDepsPlan;
 pub use bynk_emit::emit_model::{
-    Artefacts, DiscoveredCase, DiscoveredSuite, Document, ImportExt, ProjectOutput, RemoteSkip,
-    RemoteTests, TestLocation, WORKER_ASSETS_DIR, is_worker_asset_path, is_worker_migration_path,
-    node_wasm_shim, sibling_path, wasm_shim_path, worker_assets_dir,
+    Artefacts, DiscoveredCase, DiscoveredSuite, Document, GuardOnly, ImportExt, ProjectOutput,
+    RemoteSkip, RemoteTests, TestLocation, WORKER_ASSETS_DIR, is_worker_asset_path,
+    is_worker_migration_path, node_wasm_shim, sibling_path, wasm_shim_path, worker_assets_dir,
 };
 pub use entry::{
     D1SqlRef, EmailForward, ProjectCheck, check_project, checked_callees, compile_project,

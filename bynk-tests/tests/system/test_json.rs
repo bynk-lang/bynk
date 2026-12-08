@@ -66,6 +66,7 @@ fn golden_document_normal() {
         suites: Some(vec![Suite {
             name: "commerce.payment".to_string(),
             kind: "unit".to_string(),
+            guard_only: Vec::new(),
             cases: vec![
                 Case {
                     name: "charges the card".to_string(),
@@ -159,11 +160,13 @@ fn golden_document_discovered() {
         Suite {
             name: "commerce.payment".to_string(),
             kind: "unit".to_string(),
+            guard_only: Vec::new(),
             cases: vec![case("charges the card", 2), case("rejects expired card", 6)],
         },
         Suite {
             name: "checkout".to_string(),
             kind: "integration".to_string(),
+            guard_only: Vec::new(),
             cases: vec![Case {
                 name: "places an order".to_string(),
                 outcome: "discovered".to_string(),
@@ -534,6 +537,7 @@ fn golden_document_with_tiers() {
     let run = TestRun::discovered(vec![Suite {
         name: "orders".to_string(),
         kind: "unit".to_string(),
+        guard_only: Vec::new(),
         cases: vec![
             Case {
                 name: "totals".to_string(),
@@ -633,6 +637,7 @@ fn golden_document_failed_property() {
         suites: Some(vec![Suite {
             name: "m".to_string(),
             kind: "unit".to_string(),
+            guard_only: Vec::new(),
             cases: vec![
                 property("never seventy three", "fail", Some("p = 73")),
                 property("throws", "fail", None),
@@ -680,6 +685,7 @@ fn golden_document_refusals() {
         suites: Some(vec![Suite {
             name: "demo.wallet".to_string(),
             kind: "unit".to_string(),
+            guard_only: Vec::new(),
             cases: vec![
                 history(Some(vec![Refusal {
                     index: 0,

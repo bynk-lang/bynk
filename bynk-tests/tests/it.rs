@@ -471,6 +471,8 @@ mod system {
     mod float_codec_behaviour;
     #[path = "generic_call_type_args_behaviour.rs"]
     mod generic_call_type_args_behaviour;
+    #[path = "guard_only_contracts.rs"]
+    mod guard_only_contracts;
     #[path = "header_question_lint.rs"]
     mod header_question_lint;
     #[path = "history_behaviour.rs"]
@@ -587,6 +589,8 @@ mod system {
     mod render_long_lines;
     #[path = "requires_range_fold_behaviour.rs"]
     mod requires_range_fold_behaviour;
+    #[path = "restated_by_test.rs"]
+    mod restated_by_test;
     #[path = "runtime_helpers.rs"]
     mod runtime_helpers;
     #[path = "schema_lock_check_and_test_cli.rs"]

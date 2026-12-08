@@ -1,0 +1,74 @@
+commons demo.c
+
+// #5214: `times` is attacked (a `contract times` case); every other contracted function
+// here is listed as `guard only` with the reason, and is not a case.
+
+type Qty = Int where InRange(1, 1000)
+
+type Price = Int where InRange(1, 10000)
+
+type Line = { qty: Qty, cents: Price }
+
+type Shape = | Dot | Circle(radius: Qty)
+
+type Schedule = String where Cron
+
+fn times(qty: Qty, cents: Price) -> Int
+  ensures small: result <= 10000000
+{
+  qty * cents
+}
+
+fn total(l: Line) -> Int
+  ensures small: result <= 10000000
+{
+  l.qty * l.cents
+}
+
+fn area(s: Shape) -> Int
+  ensures small: result <= 10000000
+{
+  match s {
+    Dot => 0
+    Circle(r) => r * r
+  }
+}
+
+fn sum(xs: List[Qty]) -> Int
+  ensures small: result <= 10000000
+{
+  xs.fold(0, (acc, x) => acc + x)
+}
+
+fn orZero(q: Option[Qty]) -> Int
+  ensures small: result <= 10000000
+{
+  match q {
+    Some(n) => n
+    None => 0
+  }
+}
+
+fn nextRun(s: Schedule) -> Int
+  ensures small: result <= 10000000
+{
+  1
+}
+
+fn Qty.double(q: Qty) -> Int
+  ensures small: result <= 10000000
+{
+  q * 2
+}
+
+// No parameter to generate, so no line (a method with none included).
+fn Qty.zero() -> Int
+  ensures small: result <= 10000000
+{
+  0
+}
+
+// No `ensures`, so no contract and no line.
+fn plain(l: Line) -> Int {
+  l.qty
+}
