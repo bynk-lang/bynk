@@ -65,6 +65,9 @@ struct CaseEvent<'a> {
 struct SuiteEnd<'a> {
     r#type: &'static str,
     name: &'a str,
+    /// #5219: the lines no case of the suite claimed; absent when there are none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    unattributed_logs: Vec<crate::test_json::LogLine>,
 }
 
 #[derive(Serialize)]
@@ -124,10 +127,11 @@ fn case_event(suite: &str, case: &Case) -> String {
     })
 }
 
-fn suite_end(name: &str) -> String {
+fn suite_end(name: &str, unattributed_logs: Vec<crate::test_json::LogLine>) -> String {
     line(&SuiteEnd {
         r#type: "suite-end",
         name,
+        unattributed_logs,
     })
 }
 
@@ -184,7 +188,7 @@ pub fn events_for(run: &TestRun) -> String {
         for case in cases {
             out.push_str(&case_event(&suite.name, case));
         }
-        out.push_str(&suite_end(&suite.name));
+        out.push_str(&suite_end(&suite.name, suite.unattributed_logs.clone()));
     }
     for suite in suites {
         for case in suite.cases.iter().filter(|c| c.outcome == "skipped") {
@@ -316,6 +320,10 @@ pub struct Stream<'a> {
     /// carries. They attach by stream order, which relies on cases running
     /// one at a time.
     pending: Vec<Warning>,
+    /// #5219: the case's console lines, from the `logs` event that precedes its `case` event.
+    pending_logs: Option<Vec<crate::test_json::LogLine>>,
+    /// #5219: the lines no case of the suite claimed, from the `suite-logs` event before `suite-end`.
+    pending_suite_logs: Vec<crate::test_json::LogLine>,
     /// Every warning the run raised, for the driver to write to stderr.
     warnings: Vec<Warning>,
     /// #2842: the runner's `snapshots` event, once it has come.
@@ -329,6 +337,8 @@ impl<'a> Stream<'a> {
             ended: false,
             unmatched: Unmatched::default(),
             pending: Vec::new(),
+            pending_logs: None,
+            pending_suite_logs: Vec::new(),
             warnings: Vec::new(),
             snapshot_report: None,
         }
@@ -400,11 +410,23 @@ impl<'a> Stream<'a> {
                 let mut case = case_from_event(&value);
                 case.warnings =
                     (!self.pending.is_empty()).then(|| std::mem::take(&mut self.pending));
+                case.logs = self.pending_logs.take();
                 case.tier = self.tier_of(text("suite"), &case.name).map(str::to_string);
                 case.origin = self.origin_of(text("suite"), &case.name);
                 case_event(text("suite"), &case)
             }
-            "suite-end" => suite_end(text("name")),
+            "logs" => {
+                self.pending_logs = value.get("logs").and_then(crate::test_json::log_lines);
+                String::new()
+            }
+            "suite-logs" => {
+                self.pending_suite_logs = value
+                    .get("logs")
+                    .and_then(crate::test_json::log_lines)
+                    .unwrap_or_default();
+                String::new()
+            }
+            "suite-end" => suite_end(text("name"), std::mem::take(&mut self.pending_suite_logs)),
             "snapshots" => {
                 self.snapshot_report = value
                     .get("files")
@@ -436,6 +458,7 @@ impl<'a> Stream<'a> {
                             actual: None,
                             cases: None,
                             ran: None,
+                            logs: None,
                             duration_ms: None,
                         },
                     ));
@@ -577,6 +600,7 @@ mod tests {
             actual: None,
             cases: None,
             ran: None,
+            logs: None,
             duration_ms: None,
         }
     }
@@ -737,18 +761,21 @@ mod tests {
                 kind: "unit".to_string(),
                 cases: vec![case("one", "pass"), case("two", "skipped")],
                 guard_only: Vec::new(),
+                unattributed_logs: Vec::new(),
             },
             Suite {
                 name: "demo.s".to_string(),
                 kind: "integration".to_string(),
                 cases: vec![case("advances", "skipped")],
                 guard_only: Vec::new(),
+                unattributed_logs: Vec::new(),
             },
             Suite {
                 name: "demo.empty".to_string(),
                 kind: "unit".to_string(),
                 cases: Vec::new(),
                 guard_only: Vec::new(),
+                unattributed_logs: Vec::new(),
             },
         ]);
         run.passed = 1;

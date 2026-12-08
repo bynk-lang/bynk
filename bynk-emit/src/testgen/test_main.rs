@@ -281,6 +281,17 @@ pub(super) fn build_run_function(entries: &[(String, String)]) -> Vec<TsStmt> {
     ]
 }
 
+/// The statement that runs a suite's selected cases: `runSelected(m.run, report)`, or, in a run that
+/// keeps each case's console lines (#5219), `runLogged(m, report)`, which needs the suite's case names.
+fn run_suite(logged: bool) -> TsStmt {
+    let (run, subject) = if logged {
+        ("runLogged", ident("m"))
+    } else {
+        ("runSelected", member(ident("m"), "run"))
+    };
+    expr_stmt(await_expr(call(ident(run), vec![subject, ident("report")])))
+}
+
 pub(super) fn console_log(arg: TsExpr) -> TsStmt {
     expr_stmt(method_call(ident("globalThis.console"), "log", vec![arg]))
 }
@@ -513,6 +524,8 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
         ),
     ));
 
+    // #5219: a run with a `system` suite keeps each case's console lines with the case (`runLogged`).
+    let logged = keeps_case_logs(tests);
     let emit_call = |entries: Vec<TsObjectEntry>| {
         expr_stmt(call(ident("emit"), vec![TsExpr::object_entries(entries)]))
     };
@@ -703,10 +716,7 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
                     },
                     None,
                 ),
-                expr_stmt(await_expr(call(
-                    ident("runSelected"),
-                    vec![member(ident("m"), "run"), ident("report")],
-                ))),
+                run_suite(logged),
                 emit_call(vec![
                     TsObjectEntry::prop("type".to_string(), str_lit("suite-end")),
                     TsObjectEntry::prop("name".to_string(), ident("suite")),
@@ -795,10 +805,7 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
                         },
                         None,
                     ),
-                    expr_stmt(await_expr(call(
-                        ident("runSelected"),
-                        vec![member(ident("m"), "run"), ident("report")],
-                    ))),
+                    run_suite(logged),
                 ]
                 .into_iter()
                 .chain(any_guard_only.then(guard_only_listing))
@@ -926,6 +933,13 @@ fn guard_only_listing() -> TsStmt {
 const SHARED_BEGIN: &str = "bynk:shared-begin test-runner#";
 const SHARED_END: &str = "bynk:shared-end";
 
+/// #5219: whether the run keeps each case's console lines with the case: it has a `system` suite.
+fn keeps_case_logs(tests: &[RunnableTest]) -> bool {
+    tests
+        .iter()
+        .any(|t| t.target_name.starts_with("system \u{b7} "))
+}
+
 /// The begin and end comment text for the fixed part of `main()` this build emits. The begin
 /// comment names the variant: the optional parts it carries, or `base`. `None` when the part
 /// holds something particular to this build (the snapshot report lists the modules that take a
@@ -939,6 +953,7 @@ fn runner_shared_comments(tests: &[RunnableTest], pg: bool) -> Option<(String, &
         (tests.iter().any(|t| t.generative), "generative"),
         (pg, "pg"),
         (tests.iter().any(|t| t.remote), "remote"),
+        (keeps_case_logs(tests), "logs"),
     ]
     .into_iter()
     .filter_map(|(on, name)| on.then_some(name))

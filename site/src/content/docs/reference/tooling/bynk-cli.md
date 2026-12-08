@@ -1540,6 +1540,7 @@ bynk test [INPUT] [--each] [--env NAME] [-o OUTPUT] [--no-run] [--require-tests]
 | `--env NAME` | `default` | The environment whose `[env.<name>.vars]` values the project's [`env(…)` constants](/reference/constants/#values-that-differ-per-environment) take, as for `bynk build`. A suite's `env { … }` is run-time and unaffected. Refused with `--mutate` and `--against`, which would ignore it. |
 | `--require-tests` | off | Fail when the project declares no tests. Without it, `bynk test` prints `warning: no tests found in <dir>` on stderr and exits 0; with it that is an `error:` and exit 1 (`error.kind == "no_tests"` under `--format json`). Applies with `--no-run`. At a workspace root, each member must declare a test. |
 | `--format` | `rich` | `rich` is the grouped ✓ / ✗ human output; `json` is a single pinned JSON document of results, for tooling; `ndjson` is the same results as a stream of one JSON event per line, written as each suite finishes (see [Streaming results](#streaming-results)). `ndjson` is refused with `--coverage` and `--no-run`, and across a workspace. |
+| `--logs` | off | Print every case's console output under its result, passing cases included. In a local run that has a `system` suite, `bynk test` keeps each case's console lines (a Worker's `Logger.*` and `console.*`) until the case finishes and prints them, indented under `logs:`, only for a case that fails; passing cases print none. See [Logs](/reference/testing/#case-logs). A run with no `system` suite, and a remote run (`--against`), capture none. |
 | `--inspect` | off | Launch the runner under Node's inspector (`node --inspect-brk`) and print the inspector URL. Requires Node ≥ 22.18 (or ≥ 23.6 unflagged). Does not run `tsc`. |
 | `--seed HEX` | random | Root seed for generative `property` tests (e.g. `0x5f3a`). A failing property prints the seed it used; re-running with `--seed <hex>` reproduces the run byte-for-byte. |
 | `--case NAME` | — | Run only the test cases named `NAME`, across suites — the filter behind the editor's per-case *▷ Run Test* lens. Repeat the flag to run several cases in one process. See [Selecting tests](#selecting-tests). No effect with `--no-run`. |
@@ -1725,11 +1726,12 @@ and the right choice for CI that wants one result.
 |---|---|
 | `run-begin` | `type`, `suites` |
 | `suite-begin` | `type`, `name`, `kind`, `tests` |
-| `case` | `type`, `suite`, then the document's case object: `name`, `outcome`, `message`, `location`, `retries`, `tier`, `kind`, `seed`, `counterexample`, `violation`, `refusals`, `origin`, `warnings`, `actual`, `cases`, `ran`, each omitted when absent, then `durationMs` (omitted for a skipped case) |
-| `suite-end` | `type`, `name` |
+| `case` | `type`, `suite`, then the document's case object: `name`, `outcome`, `message`, `location`, `retries`, `tier`, `kind`, `seed`, `counterexample`, `violation`, `refusals`, `origin`, `warnings`, `actual`, `cases`, `ran`, `logs`, each omitted when absent, then `durationMs` (omitted for a skipped case) |
+| `suite-end` | `type`, `name`, then `unattributed_logs` (omitted when empty; see [Logs](/reference/testing/#case-logs)) |
 | `run-end` | `type`, `passed`, `failed`, `skipped` and `transport` (a remote run only), then `snapshots` (`{ written, updated, obsolete }`, for a project that takes [snapshots](/reference/testing/#snapshots)) |
 | `error` | `type`, then the document's `error` object: `kind` (`compile` or `runtime`), `message`, `diagnostics`, `stderr` |
 
+- A case's `logs` and a suite's `unattributed_logs` reach the stream first as runner events (`logs`, ahead of the case's own event; `suite-logs`, ahead of `suite-end`) that the driver folds into the events above; a consumer of the stream never sees them.
 - The stream ends with **exactly one** of `run-end` or `error`. A project that does
   not compile is a single `error` with `kind: "compile"`; a runner that dies before
   `run-end` ends the stream with an `error` with `kind: "runtime"` and its stderr;
