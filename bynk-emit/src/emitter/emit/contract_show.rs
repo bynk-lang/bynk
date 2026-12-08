@@ -16,7 +16,9 @@
 //! - a sum variant without a payload as its bare name (`Declined`), and with one in Bynk's own
 //!   syntax with named fields, `Circle(radius: 5)`, a nested value printed the same way.
 //!
-//! It is not the test runtime's `__bynkShow`, which prints a `Result` and a sum as their JSON.
+//! Anything else (a `Secret`, a `Bytes`, a `Decimal` is a plain object and prints as its record) falls
+//! to `String(v)`, so a `Secret` keeps its `<secret>` marker. It is not the test runtime's `__bynkShow`,
+//! which prints a `Result` and a sum as their JSON.
 //!
 //! ```ts
 //! function __bynkShow(v: unknown): string {
@@ -25,7 +27,7 @@
 //!   if (globalThis.Array.isArray(v)) return "[" + v.map(__bynkShow).join(",") + "]";
 //!   if (v instanceof globalThis.Set) return "Set.of(" + __bynkShow([...v]) + ")";
 //!   if (v instanceof globalThis.Map) return "Map.of(" + __bynkShow([...v].map((e) => ({ key: e[0], value: e[1] }))) + ")";
-//!   if (v !== null && typeof v === "object") {
+//!   if (v !== null && typeof v === "object" && globalThis.Object.getPrototypeOf(v) === globalThis.Object.prototype) {
 //!     const o = v as Record<string, unknown>;
 //!     const keys = globalThis.Object.keys(o);
 //!     if (typeof o.tag === "string" && keys.length === 1) return o.tag;
@@ -192,10 +194,18 @@ pub(crate) fn contract_show_helper() -> TsStmt {
             binary(TsBinaryOp::InstanceOf, v(), ident("globalThis.Map")),
             cat(cat(str_lit("Map.of("), show(map_entries)), str_lit(")")),
         ),
+        // A plain object only: a class instance (a `Secret`, a `Bytes`) falls through to `String(v)`,
+        // which is its own `toString` (`<secret>`), as the test runtime's printer does.
         if_(
             and_expr(
-                strict_neq(v(), crate::ts_build::null_lit()),
-                is_typeof(v(), "object"),
+                and_expr(
+                    strict_neq(v(), crate::ts_build::null_lit()),
+                    is_typeof(v(), "object"),
+                ),
+                strict_eq(
+                    method_call(ident("globalThis.Object"), "getPrototypeOf", vec![v()]),
+                    member(ident("globalThis.Object"), "prototype"),
+                ),
             ),
             object_branch,
         ),

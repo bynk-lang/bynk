@@ -832,12 +832,10 @@ fn requires_guards(body: &mut Body, f: &FnDecl, cx: &mut LowerCtx) {
 /// `arc-c-lower-rs-permanent-exclusion` names a *permanent* Arc C exclusion,
 /// not the temporarily-unconverted-but-convertible-later machinery
 /// `pred_condition_and_message` (`emitter.rs` proper) turned out to be. The
-/// error message (backtick-quoted, with its own already-escaped `\``
-/// clause-name delimiters and `${param}=...`-style interpolations already
-/// baked in as literal text by `param_dump`) is carried the same way as one
-/// opaque [`bynk_ts::TsExpr::template_lit`] part with zero real `exprs` —
-/// `parts` prints verbatim, so this reproduces the exact byte output with no
-/// decomposition needed.
+/// error message is a real [`bynk_ts::TsExpr::template_lit`] (#5228): its literal parts carry the
+/// already-escaped `\`` clause-name delimiters, and between them sit real `__bynkShow(param)` /
+/// `__bynkShow(result)` calls (the module's own printer, `contract_show`), built by
+/// `contract_message`.
 ///
 /// The result-capturing IIFE (`const result = (async () => { <body> }
 /// )();`/`const result = (() => { <body> })();`) stays ONE opaque
@@ -910,8 +908,9 @@ fn contract_guarded_body_stmts(
 /// Shared builder for the contract call-site guard's own real `if (!(pred))
 /// { const __e = new Error(`msg`); __e.name = "BynkContractError"; throw
 /// __e; }` shape — identical for a `requires`/`ensures` clause, differing
-/// only in `pred`/`msg`, both still-opaque text (see `emit_contract_guarded_
-/// body`'s own doc for why).
+/// only in `pred` (still the opaque lowered predicate, see
+/// `emit_contract_guarded_body`'s own doc for why) and the message's template `parts` and the
+/// `shown` expressions between them (#5228).
 fn contract_guard_if_stmt(
     pred: bynk_ts::TsExpr,
     parts: Vec<String>,

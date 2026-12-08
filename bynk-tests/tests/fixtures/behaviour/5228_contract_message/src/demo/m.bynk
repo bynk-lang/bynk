@@ -29,3 +29,35 @@ fn grow(s: Shape) -> Int
     Circle(r) => r * r
   }
 }
+
+// A list, an `Option`, an `Ok` and a `None`, each in a failing postcondition; a set and a map fail under the
+// contract attack, which draws them (no case writes one).
+fn firstOf(xs: List[Int]) -> Option[Int]
+  ensures never_some: result is None
+{
+  xs.first()
+}
+
+fn nothing(n: Int) -> Option[Int]
+  ensures always_some: result is Some(_)
+{
+  None
+}
+
+fn accepted(n: Int) -> Result[Int, PayError]
+  ensures always_declines: result is Err(_)
+{
+  Ok(n)
+}
+
+fn sizeOfSet(s: Set[Int]) -> Int
+  ensures never_positive: result < 0
+{
+  s.length()
+}
+
+fn sizeOfMap(m: Map[String, Int]) -> Int
+  ensures never_positive: result < 0
+{
+  m.length()
+}

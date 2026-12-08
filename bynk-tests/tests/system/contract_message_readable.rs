@@ -68,6 +68,16 @@ fn a_contract_failure_prints_its_arguments_and_result_readably() {
         text.contains("of grow (s=Circle(radius: 5), result=25)"),
         "a variant with a payload, in Bynk's syntax with named fields:\n{text}"
     );
+    assert!(
+        text.contains("of firstOf (xs=[1,2], result=Some(1))"),
+        "a list argument and `Some(x)`:\n{text}"
+    );
+    assert!(text.contains("of nothing (n=3, result=None)"), "{text}");
+    assert!(text.contains("of accepted (n=7, result=Ok(7))"), "{text}");
+    // A set and a map are drawn by the contract attack (no case writes one), and print as `Set.of` /
+    // `Map.of`.
+    assert!(text.contains("of sizeOfSet (s=Set.of("), "{text}");
+    assert!(text.contains("of sizeOfMap (m=Map.of("), "{text}");
     // The contract attack's own report prints the same way beside its counterexample line.
     assert!(
         text.contains("shrunk counterexample:  reference = \"\", cents = 1001"),
