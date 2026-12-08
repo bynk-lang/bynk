@@ -55,3 +55,18 @@ case "bare variants and empties" {
 	let o <- Cart("b").outcomeOf()
 	expect o == Ok(3)
 }
+
+case "a parenthesised map key is the same key" {
+	seed Cart("p") at 1 {
+		note: None,
+		status: Open,
+		lines: [],
+		tags: { ids: Set.empty() },
+		prices: Map.empty(),
+		outcome: Ok(1),
+		qty: Map.of([{ key: ("a"), value: 1 }]),
+		tree: Leaf { n: 0 },
+	}
+	let u <- Cart("p").units("a")
+	expect u == Some(1)
+}

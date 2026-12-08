@@ -41,10 +41,6 @@ pub(super) fn check_typed_seed(
         // The instance named no agent, which is reported already; the values are left untyped.
         return;
     };
-    if target.locks.is_none() {
-        check_without_lock(fields, target, ctx);
-        return;
-    }
     if let Some(which) = super::seed_wire::ambiguous_wire_name(&target.agent, &target.types) {
         ctx.errors.push(
             CompileError::new(
@@ -57,6 +53,10 @@ pub(super) fn check_typed_seed(
             )
             .with_note("the lock's type strings would read back as another shape; seed the whole record with `raw`"),
         );
+        return;
+    }
+    if target.locks.is_none() {
+        check_without_lock(fields, target, ctx);
         return;
     }
     let Some(shape) = snapshot_of(s, version, target, ctx) else {
@@ -99,7 +99,21 @@ pub(super) fn check_typed_seed(
             continue;
         }
         written.insert(name, field.name.span);
-        check_field_value(stored, value, ctx);
+        let declared = target
+            .agent
+            .store_fields
+            .iter()
+            .find(|f| f.name.name == stored.name)
+            .map(|f| f.kind.args.as_slice());
+        check_field_value(
+            &stored.name,
+            &stored.kind,
+            stored_struct(stored),
+            declared,
+            target,
+            value,
+            ctx,
+        );
     }
     let step_reads = migrate_reads(target, shape.version);
     for stored in &shape.fields {
@@ -140,32 +154,68 @@ pub(super) fn check_typed_seed(
     }
 }
 
-/// A seed in a build that read no lock: each value is typed against the agent as it is declared now,
-/// so a correct seed raises nothing, and a field this version of the agent does not declare is typed
-/// as written. The version and the field names are checked by a build that reads the lock.
+/// A seed in a build that read no lock: each value is checked against the structural type of the field
+/// as the agent declares it now, which is the closest thing to a snapshot there is, so a correct seed
+/// raises nothing and is emitted as it is with a lock. The version and the field names are checked by a
+/// build that reads the lock, and a field this version of the agent does not declare is left alone.
 fn check_without_lock(fields: &[FieldInit], target: &Target, ctx: &mut Ctx) {
-    let tys = ctx.tys;
     for field in fields {
         let Some(value) = &field.value else { continue };
-        let declared = target
+        let Some(declared) = target
             .agent
             .store_fields
             .iter()
-            .find(|f| f.name.name == field.name.name);
-        let expected = declared.and_then(|f| {
-            let arg = |i: usize| {
-                f.kind
-                    .args
-                    .get(i)
-                    .and_then(|a| resolve_type_ref(a, &target.types, tys))
-            };
-            match f.kind.head.name.as_str() {
-                "Cell" => arg(0),
-                "Map" => Some(tys.intern(Ty::Map(arg(0)?, arg(1)?))),
-                _ => None,
-            }
-        });
-        let _ = type_of(value, expected, ctx);
+            .find(|f| f.name.name == field.name.name)
+        else {
+            continue;
+        };
+        let ty = declared_struct(declared, &target.types);
+        check_field_value(
+            &field.name.name,
+            declared.kind.head.name.as_str(),
+            ty,
+            Some(&declared.kind.args),
+            target,
+            value,
+            ctx,
+        );
+    }
+}
+
+/// A declared field's structural type, as the lock would record it: a `Cell`'s one type, or a
+/// `store Map`'s `Map[K, V]` with `String` keys.
+fn declared_struct(
+    field: &bynk_syntax::ast::StoreField,
+    types: &HashMap<String, std::sync::Arc<TypeDecl>>,
+) -> Result<StructTy, String> {
+    let render = |t: &TypeRef| {
+        let text = crate::contract::canon_storage_type(t, types).0;
+        crate::struct_ty::parse(&text).map_err(|e| format!("its type `{text}` cannot be read: {e}"))
+    };
+    match (field.kind.head.name.as_str(), field.kind.args.as_slice()) {
+        ("Cell", [t]) => cell_struct(render(t)?),
+        ("Map", [k, v]) => map_struct(render(k)?, render(v)?),
+        (kind, _) => Err(format!("it is a `{kind}` field")),
+    }
+}
+
+/// A `Cell` holds a `Set` natively, which a seed's JSON cannot write; a set inside a record or a list is
+/// an array, which can be.
+fn cell_struct(ty: StructTy) -> Result<StructTy, String> {
+    match ty {
+        StructTy::Set(_) => Err(
+            "a `Cell` holding a `Set` is stored as a native set, which a seed's JSON cannot write"
+                .to_string(),
+        ),
+        ty => Ok(ty),
+    }
+}
+
+/// A `store Map`'s type: its keys are text.
+fn map_struct(k: StructTy, v: StructTy) -> Result<StructTy, String> {
+    match k {
+        StructTy::Base(BaseType::String) => Ok(StructTy::Map(Box::new(k), Box::new(v))),
+        _ => Err("its `Map` key is not a `String`".to_string()),
     }
 }
 
@@ -267,18 +317,14 @@ fn stored_struct(stored: &StoreShape) -> Result<StructTy, String> {
         format!("the lock's type `{}` cannot be read: {e}", stored.ty)
     };
     match stored.kind.as_str() {
-        "Cell" => match crate::struct_ty::parse(&stored.ty).map_err(unread)? {
-            // A `Cell` holding a set keeps it as a native `Set`, which JSON cannot write; a set inside a
-            // record or a list is stored as an array, which can be.
-            StructTy::Set(_) => Err("a `Cell` holding a `Set` is stored as a native set, which a seed's JSON cannot write".to_string()),
-            ty => Ok(ty),
-        },
-        "Map" => match crate::struct_ty::parse_list(&stored.ty).map_err(unread)?.as_slice() {
-            [k @ StructTy::Base(BaseType::String), v] => {
-                Ok(StructTy::Map(Box::new(k.clone()), Box::new(v.clone())))
-            }
+        "Cell" => cell_struct(crate::struct_ty::parse(&stored.ty).map_err(unread)?),
+        "Map" => match crate::struct_ty::parse_list(&stored.ty)
+            .map_err(unread)?
+            .as_slice()
+        {
+            [k, v] => map_struct(k.clone(), v.clone()),
             _ => Err(format!(
-                "its type `Map[{}]` has a key that is not a `String`",
+                "its type `Map[{}]` is not a key and a value",
                 stored.ty
             )),
         },
@@ -311,15 +357,23 @@ fn is_non_map_literal(value: &Expr) -> bool {
     )
 }
 
-/// Check one written field's value against the stored field.
-fn check_field_value(stored: &StoreShape, value: &Expr, ctx: &mut Ctx) {
-    let name = &stored.name;
-    if !supported_kind(stored) {
+/// Check one written field's value against the field's structural type. `declared` is the field's
+/// type as the agent declares it now, which the lock's `@N` back-references are checked against.
+fn check_field_value(
+    name: &str,
+    kind: &str,
+    ty: Result<StructTy, String>,
+    declared: Option<&[TypeRef]>,
+    target: &Target,
+    value: &Expr,
+    ctx: &mut Ctx,
+) {
+    if !matches!(kind, "Cell" | "Map") {
         ctx.errors.push(
             CompileError::new(
                 "bynk.test.seed_unsupported_kind",
                 value.span,
-                format!("`{name}` is a `{}` field, which a typed `seed` cannot write yet", stored.kind),
+                format!("`{name}` is a `{kind}` field, which a typed `seed` cannot write yet"),
             )
             .with_note("a typed seed writes `Cell` and `Map` fields; leave this one out, and it starts empty, or seed the whole record with `raw`"),
         );
@@ -335,14 +389,28 @@ fn check_field_value(stored: &StoreShape, value: &Expr, ctx: &mut Ctx) {
             .with_note("leave the field out and it starts from its default, or seed the whole record with `raw`"),
         );
     };
-    let ty = match stored_struct(stored) {
+    let ty = match ty {
         Ok(t) => t,
         Err(why) => return unsupported(why, ctx),
     };
     if let Some(leaf) = super::seed_wire::unsupported_leaf(&ty) {
         return unsupported(format!("it holds {leaf}"), ctx);
     }
-    if stored.kind == "Map" {
+    if super::seed_wire::has_back(&ty) {
+        let why = match declared {
+            Some(args) => super::seed_wire::numbering_unsafe(args, &target.types),
+            None => Some("a type the agent no longer declares".to_string()),
+        };
+        if let Some(why) = why {
+            return unsupported(
+                format!(
+                    "it is recursive through {why}, whose `@N` back-references the lock numbers differently from the type it checks"
+                ),
+                ctx,
+            );
+        }
+    }
+    if kind == "Map" {
         ctx.callees.insert(value.id, Callee::SeedStoreMap);
         if is_non_map_literal(value) {
             ctx.errors.push(

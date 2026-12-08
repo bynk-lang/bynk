@@ -125,7 +125,7 @@ impl<'a> Walk<'a> {
                 discriminator,
                 variants,
             } => self.sum(expr, ty, discriminator.as_deref(), variants, ctx),
-            StructTy::Back(n) => match self.stack.len().checked_sub(*n) {
+            StructTy::Back(n) => match self.stack.len().checked_sub(*n).filter(|_| *n > 0) {
                 Some(at) => {
                     // The enclosing type is checked afresh, from where it stood: what is inside it
                     // numbers its own back-references from there.
@@ -566,5 +566,67 @@ fn visit<'t>(
         }
         TypeBody::RefinedCollection { shape, .. } => refs.push(shape),
         TypeBody::Refined { .. } | TypeBody::Opaque { .. } => {}
+    }
+}
+
+/// Whether the lock's `@N` back-references in a field of these declared types cannot be trusted to
+/// count the records and sums the checker walks. The lock numbers `@N` over every named type its
+/// renderer expands: a refined collection (`type Forest = List[Tree] where …`) counts, though it leaves no
+/// mark in the string, and a generic's arguments are rendered outside its body. A recursive type through
+/// either is refused rather than risk reading `@N` as the wrong type, and a seed of it is written with
+/// `raw`. Returns the type that makes it so.
+pub(super) fn numbering_unsafe(
+    args: &[TypeRef],
+    types: &std::collections::HashMap<String, std::sync::Arc<TypeDecl>>,
+) -> Option<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut refs: Vec<&TypeRef> = args.iter().collect();
+    while let Some(t) = refs.pop() {
+        match t {
+            TypeRef::Named(id) => {
+                let Some(decl) = types.get(&id.name) else {
+                    continue;
+                };
+                if !seen.insert(id.name.clone()) {
+                    continue;
+                }
+                match &decl.body {
+                    TypeBody::Record(r) => refs.extend(r.fields.iter().map(|f| &f.type_ref)),
+                    TypeBody::Sum(s) => refs.extend(
+                        s.variants
+                            .iter()
+                            .flat_map(|v| v.payload.iter().map(|p| &p.type_ref)),
+                    ),
+                    TypeBody::RefinedCollection { .. } => {
+                        return Some(format!("the refined collection `{}`", id.name));
+                    }
+                    TypeBody::Refined { .. } | TypeBody::Opaque { .. } => {}
+                }
+            }
+            TypeRef::App { name, .. } => return Some(format!("the generic `{}`", name.name)),
+            TypeRef::Option(a, _) | TypeRef::List(a, _) | TypeRef::Set(a, _) => refs.push(a),
+            TypeRef::Result(a, b, _) | TypeRef::Map(a, b, _) => {
+                refs.push(a);
+                refs.push(b);
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Whether a structural type holds a `@N` back-reference.
+pub(super) fn has_back(ty: &StructTy) -> bool {
+    match ty {
+        StructTy::Back(_) => true,
+        StructTy::Base(_) | StructTy::Unit | StructTy::Named(_) => false,
+        StructTy::List(t) | StructTy::Set(t) | StructTy::Option(t) => has_back(t),
+        StructTy::Result(a, b) | StructTy::Map(a, b) => has_back(a) || has_back(b),
+        StructTy::Record(fs) => fs.iter().any(|(_, t)| has_back(t)),
+        StructTy::Sum { variants, .. } => variants
+            .iter()
+            .flat_map(|v| v.payload.iter())
+            .any(|(_, t)| has_back(t)),
+        StructTy::Generic(h, args) => has_back(h) || args.iter().any(has_back),
     }
 }

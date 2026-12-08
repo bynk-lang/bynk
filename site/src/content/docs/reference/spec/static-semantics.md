@@ -3287,7 +3287,8 @@ stored sum, written bare or `V { f: v, … }` by wire names, and resolved agains
 and not the scope (`bynk.test.seed_unknown_variant`). A computed value is
 `bynk.test.seed_not_a_literal`, a value of another shape `bynk.types.type_mismatch`. A field
 holding a leaf with no literal (`Duration`, `Instant`, `Bytes`, `Decimal`, `()`), a type the lock
-holds by name only, or a `Cell` holding a `Set`, cannot be written (`bynk.test.seed_unsupported_type`);
+holds by name only, a `Cell` holding a `Set`, or a type recursing through a refined collection or a
+generic, cannot be written (`bynk.test.seed_unsupported_type`);
 it starts from its default, unless
 the `migrate` step that reads the version decodes it and it has no zero value, which is refused
 likewise. Only the structural type of a value is checked, not a refinement of it. The

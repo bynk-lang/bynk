@@ -1,0 +1,1 @@
+bynk.test.seed_unsupported_type a typed `seed` cannot write `node`: it is recursive through the generic `Box`

@@ -111,11 +111,13 @@ fn tagged(tag: &str, rest: Vec<(String, TsExpr)>) -> TsExpr {
 
 /// A sum variant: tagged under the sum's discriminator with the variant's wire name.
 fn variant(expr: &Expr, name: &str, payload: Vec<(String, TsExpr)>, cx: &mut LowerCtx) -> TsExpr {
+    // The checker records the sum's discriminator on a variant it read against a type. A build that read no
+    // lock and holds no declaration of the field leaves it unrecorded: the default key then.
     let key = match cx.commons().callees.get(&expr.id) {
-        Some(Callee::SeedVariant { discriminator }) => {
-            discriminator.clone().unwrap_or_else(|| "kind".to_string())
-        }
-        _ => unreachable!("the checker records a seeded variant's discriminator"),
+        Some(Callee::SeedVariant {
+            discriminator: Some(d),
+        }) => d.clone(),
+        _ => "kind".to_string(),
     };
     let mut entries = vec![(key, str_lit(name))];
     entries.extend(payload);
@@ -170,6 +172,10 @@ fn collection(
         let props = entries
             .into_iter()
             .map(|(k, v)| {
+                let mut k = k;
+                while let ExprKind::Paren(inner) = &k.kind {
+                    k = inner;
+                }
                 let ExprKind::StrLit(key) = &k.kind else {
                     unreachable!("the checker admits a string literal key here");
                 };

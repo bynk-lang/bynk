@@ -2331,8 +2331,9 @@ case "a record from a newer build faults on load" {
   wrong shape is `bynk.types.type_mismatch`; a nested field the type lacks, leaves out or repeats
   is `bynk.test.seed_unknown_field`, `bynk.test.seed_missing_field` or
   `bynk.resolve.duplicate_field_init`. A leaf with no literal (`Duration`, `Instant`, `Bytes`,
-  `Decimal`, `()`), a type the lock holds only by name, and a `Cell` that holds a `Set` itself are
-  `bynk.test.seed_unsupported_type`; leave such a field out and it starts from its default,
+  `Decimal`, `()`), a type the lock holds only by name, a `Cell` that holds a `Set` itself, and a type
+  that recurses through a refined collection or a generic (the lock numbers its `@N` back-references over
+  those too) are `bynk.test.seed_unsupported_type`; leave such a field out and it starts from its default,
   unless a `migrate` step reads it: a step decodes the old record before the default is merged
   in, so a field the step reads, and that has no zero value, must be in the
   record. A seed cannot write it, and it is refused with `bynk.test.seed_unsupported_type`;
