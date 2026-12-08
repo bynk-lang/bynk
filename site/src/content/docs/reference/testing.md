@@ -1090,11 +1090,12 @@ just a location.
 A failed case's report hangs at one level under its `✗`: the predicate, the
 operands (`expected:` and `actual:`), what a subject `was`, the `file:line:col`
 (`at`) and, for a failing `property`, its counterexample and reproduce lines all
-start in the same column, and a block inside the report (`none held:` and the
-leaves under it, or a case's `logs:`) is indented one level further. (The cases
-sit under their suite's heading, so in a run the `✗` is at two spaces and the
-lines under it at four; the examples below leave the heading out.) `--format json`
-carries the same text unindented.
+start in the same column, and the lines a block inside the report holds (the
+leaves under `none held:`, or the entries under a case's `logs:`) are indented one
+level further. (The cases sit under their suite's heading, so in a run the `✗` is
+at two spaces and the lines under it at four; the examples below leave the heading
+out.) `--format json` carries the message as it was built, without the human
+print's extra indent.
 
 A failed `is` reports the value it tested. When the subject is a name or a field
 path, the failure adds `<subject> was <value>`, so the case that fails says what
