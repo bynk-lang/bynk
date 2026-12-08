@@ -16,6 +16,7 @@
 //! Unix: the fake wrangler is `sh`.
 #![cfg(unix)]
 
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -809,4 +810,81 @@ fn the_first_revert_after_a_promotion_goes_back_to_the_stable() {
         assert_eq!(located.target_version, stable[i], "the stable it replaced");
         assert_ne!(located.live_version, stable[i]);
     }
+}
+
+/// #5133: `bynk revert` on split Workers, through the real account seam (REST reads and wrangler
+/// calls to the fakes): each goes back to its stable by `versions deploy <stable>@100%` with the
+/// revert message (never `rollback`), the split entries leave the ledger, and the account's newest
+/// deployment is the stable alone.
+#[test]
+fn a_revert_puts_each_split_worker_back_to_its_stable() {
+    use super::revert::{LiveAccount, RevertOptions, execute, plan};
+    let fx = Fixture::new("revert-split");
+    assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+    let stable: Vec<String> = ["shop-orders", "shop-web"]
+        .iter()
+        .map(|w| fx.newest(w).trim_end_matches(":100").to_string())
+        .collect();
+    fx.sources("n + 1", "r + 1");
+    assert_eq!(fx.split(10), ExitCode::SUCCESS, "{:?}", fx.log());
+    std::fs::write(fx.state.join("log"), "").unwrap();
+    let mut lock = fx.lock();
+    let workers = lock.deployed_workers("default");
+    let server = Server::start(fx.state.clone());
+    let opts = RevertOptions {
+        environment: "default".into(),
+        ..RevertOptions::default()
+    };
+    let lock_path = fx.proj.join("bynk.deploy.lock");
+    let mut done = Vec::new();
+    let planned = crate::cloudflare::rest::seam::with(server.base.clone(), || {
+        let rest =
+            crate::cloudflare::rest::for_purpose("revert", crate::migrate::SWEEP_TOKEN_NEEDS)
+                .expect("the fake REST");
+        let tools = Tools {
+            wrangler: fx.wrangler.clone(),
+        };
+        let probe = crate::probe::detect(
+            &tools,
+            "wrangler",
+            crate::probe::DetectOpts {
+                project_root: Some(&fx.proj),
+                allow_npx: false,
+                manager: None,
+            },
+        );
+        let api = crate::cloudflare::Account::new(crate::cloudflare::Wrangler::new(
+            &probe.provenance,
+            &fx.proj,
+        ));
+        let account = LiveAccount { rest, api: &api };
+        let now = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(4_000_000_000);
+        let planned = plan(&account, &lock, &BTreeMap::new(), &workers, &opts, now).unwrap();
+        assert!(planned.plan.ok, "{}", planned.plan.render(false));
+        execute(
+            &account, &planned, &mut lock, &lock_path, "default", &mut done,
+        )
+        .unwrap();
+        planned
+    });
+    assert!(server.stop().is_empty());
+    assert_eq!(done.len(), 2);
+    assert_eq!(planned.plan.splits.len(), 2);
+    let deploys = fx.calls("versions deploy");
+    assert_eq!(deploys.len(), 2, "{deploys:?}");
+    for (i, script) in ["shop-orders", "shop-web"].iter().enumerate() {
+        let call = deploys
+            .iter()
+            .find(|c| c.contains(&format!("--name {script}")))
+            .unwrap();
+        assert!(call.contains(&format!("{}@100%", stable[i])), "{call}");
+        assert!(call.contains("--message bynk revert"), "{call}");
+        assert_eq!(fx.newest(script), format!("{}:100", stable[i]));
+    }
+    assert!(
+        fx.log().iter().all(|l| !l.contains(": rollback")),
+        "never a rollback: {:?}",
+        fx.log()
+    );
+    assert!(fx.lock().splits("default").is_empty());
 }

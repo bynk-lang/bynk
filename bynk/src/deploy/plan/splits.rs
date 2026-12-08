@@ -36,6 +36,10 @@ pub(crate) struct PlanSplit {
     /// `would_adjust` only: the percentage the run asks for.
     #[serde(skip_serializing_if = "Option::is_none")]
     requested: Option<u8>,
+    /// `would_revert` only (`bynk revert --dry-run`, read from the account): whether the ledger
+    /// records this very split. `false` when it records none, or another pair or share.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ledger_agrees: Option<bool>,
 }
 
 /// The splits `lock` records in `environment`, in Worker order.
@@ -61,6 +65,7 @@ pub(super) fn recorded(
             percentage: split.percentage,
             source: "ledger",
             requested: None,
+            ledger_agrees: None,
         })
         .collect()
 }
@@ -100,6 +105,27 @@ impl PlanSplit {
             percentage,
             source: "account",
             requested,
+            ledger_agrees: None,
+        }
+    }
+
+    /// #5133: the entry `bynk revert` reports for a Worker (its deployed name, hosting `contexts`)
+    /// it would put back to its `stable`, read from the account, with whether the ledger agrees.
+    pub(crate) fn would_revert(
+        (worker, contexts): (String, Vec<String>),
+        (stable, candidate): (String, String),
+        (percentage, ledger_agrees): (u8, bool),
+    ) -> PlanSplit {
+        PlanSplit {
+            worker,
+            contexts,
+            state: "would_revert",
+            stable,
+            candidate: Some(candidate),
+            percentage,
+            source: "account",
+            requested: None,
+            ledger_agrees: Some(ledger_agrees),
         }
     }
 
@@ -137,6 +163,10 @@ impl PlanSplit {
                 self.worker,
                 self.percentage,
                 self.requested.unwrap_or(self.percentage)
+            ),
+            ("would_revert", Some(candidate)) => format!(
+                "{}  stable {stable}  candidate {candidate}  {}%  would go back to the stable",
+                self.worker, self.percentage
             ),
             ("would_promote", Some(candidate)) => format!(
                 "{}  stable {stable}  candidate {candidate}  {}%  would promote the candidate to 100%",

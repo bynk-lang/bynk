@@ -116,6 +116,15 @@ impl DeployLock {
         true
     }
 
+    /// #5133: remove `worker`'s split from `environment`, leaving the Worker's own record as it is
+    /// (a revert of a split goes back to the stable, which the record always described). `false`
+    /// when there was none.
+    pub(crate) fn remove_split(&mut self, environment: &str, worker: &str) -> bool {
+        self.environments
+            .get_mut(environment)
+            .is_some_and(|env| env.splits.remove(worker).is_some())
+    }
+
     /// Record `worker`'s split in `environment`, replacing any earlier record of it.
     pub(crate) fn record_split(&mut self, environment: &str, worker: &str, split: SplitRecord) {
         self.environments
