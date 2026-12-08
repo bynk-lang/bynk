@@ -810,21 +810,33 @@ fn parse_tail_json(
             } else {
                 message_text(exception)
             };
-            let mut lines = text.lines();
-            let headline = lines.next().unwrap_or("").to_string();
+            let mut lines = text.lines().peekable();
             let named = exception
                 .get("name")
                 .and_then(|v| v.as_str())
                 .map(str::to_string);
-            let (name, message) = headline.split_once(": ").map_or(
-                (named.clone(), headline.clone()),
-                |(name, message)| {
-                    (
-                        named.clone().or_else(|| Some(name.to_string())),
-                        message.to_string(),
-                    )
-                },
-            );
+            // #5185: the Workers tail's `stack` can be frames only, with no `Name: message`
+            // header line. Its first line is then a frame, not the error's text: the name and
+            // message are the exception's own (`name`, `message`), and every line is a frame.
+            let (name, message) = if lines.peek().is_some_and(|line| is_frame(line)) {
+                let message = exception
+                    .get("message")
+                    .or_else(|| exception.get("text"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default();
+                (named.clone(), message.to_string())
+            } else {
+                let headline = lines.next().unwrap_or("").to_string();
+                headline.split_once(": ").map_or(
+                    (named.clone(), headline.clone()),
+                    |(name, message)| {
+                        (
+                            named.clone().or_else(|| Some(name.to_string())),
+                            message.to_string(),
+                        )
+                    },
+                )
+            };
             let frames = lines
                 .map(|line| rewriter.rewrite(worker, line).trim().to_string())
                 .collect();
@@ -1645,6 +1657,117 @@ mod tests {
         .map(tail_event_line)
         .collect();
         assert!(plain.join("\n").contains("SECRET-BODY-1"));
+    }
+
+    /// The `(name, message, frames)` of each exception in a Workers tail event whose `exceptions`
+    /// array is `exceptions` (JSON), as `opts` lets them be written.
+    fn exception_fields(
+        exceptions: &str,
+        opts: &TailShape,
+    ) -> Vec<(Option<String>, Option<String>, Vec<String>)> {
+        let dir = scratch("exception-fields");
+        let rewriter = Rewriter::new(&dir);
+        let raw: serde_json::Value = serde_json::from_str(&format!(
+            r#"{{"eventTimestamp":1,"exceptions":{exceptions}}}"#
+        ))
+        .unwrap();
+        let got = parse_tail_json(&raw, "shop-orders", "shop.orders", &rewriter, &shapes())
+            .into_iter()
+            .filter_map(|e| e.shaped(opts))
+            .filter_map(|e| match e {
+                TailEvent::Exception {
+                    name,
+                    message,
+                    frames,
+                    ..
+                } => Some((name, message, frames)),
+                _ => None,
+            })
+            .collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        got
+    }
+
+    /// #5185: a stack that opens with its `Name: message` header gives the name and message from
+    /// the header and the frames from the lines after it (as before).
+    #[test]
+    fn a_stack_with_a_header_gives_the_name_and_message_from_it() {
+        let got = exception_fields(
+            r#"[{"name":"Error","message":"IGNORED","stack":"Error: Unreachable: alpha boom (src/a.bynk:13:21)\n    at fault (../../__bynk_runtime/errors.ts:123:13)\n    at handler (index.js:9:3)"}]"#,
+            &TailShape::default(),
+        );
+        assert_eq!(
+            got,
+            vec![(
+                Some("Error".to_string()),
+                Some("Unreachable: alpha boom (src/a.bynk:13:21)".to_string()),
+                vec![
+                    "at fault (../../__bynk_runtime/errors.ts:123:13)".to_string(),
+                    "at handler (index.js:9:3)".to_string()
+                ]
+            )]
+        );
+    }
+
+    /// #5185: a stack of frames only (the Workers tail sends no header line) names the error from
+    /// `exception.name` and `exception.message`, and keeps every frame, the first included.
+    #[test]
+    fn a_stack_of_frames_only_takes_the_name_and_message_from_the_exception() {
+        let got = exception_fields(
+            r#"[{"name":"Error","message":"Unreachable: alpha boom (src/a.bynk:13:21)","stack":"    at fault (../../__bynk_runtime/errors.ts:123:13)\n    at handler (index.js:9:3)"}]"#,
+            &TailShape::default(),
+        );
+        assert_eq!(
+            got,
+            vec![(
+                Some("Error".to_string()),
+                Some("Unreachable: alpha boom (src/a.bynk:13:21)".to_string()),
+                vec![
+                    "at fault (../../__bynk_runtime/errors.ts:123:13)".to_string(),
+                    "at handler (index.js:9:3)".to_string()
+                ]
+            )],
+            "the message is the error's, never a frame"
+        );
+    }
+
+    /// #5185: with no stack the text is the exception's `message`, as before.
+    #[test]
+    fn an_exception_with_no_stack_is_named_by_its_name_and_message() {
+        let got = exception_fields(
+            r#"[{"name":"TypeError","message":"x is not a function"}]"#,
+            &TailShape::default(),
+        );
+        assert_eq!(
+            got,
+            vec![(
+                Some("TypeError".to_string()),
+                Some("x is not a function".to_string()),
+                vec![]
+            )]
+        );
+    }
+
+    /// #5185: `--omit-text` still drops the message of a frames-only stack, and with it every
+    /// word of the error's text; the name and the frames stay.
+    #[test]
+    fn omit_text_drops_the_message_of_a_frames_only_stack() {
+        let opts = TailShape {
+            omit_text: true,
+            ..TailShape::default()
+        };
+        let got = exception_fields(
+            r#"[{"name":"Error","message":"SECRET card 4111 declined","stack":"    at fault (../../__bynk_runtime/errors.ts:123:13)"}]"#,
+            &opts,
+        );
+        assert_eq!(
+            got,
+            vec![(
+                Some("Error".to_string()),
+                None,
+                vec!["at fault (../../__bynk_runtime/errors.ts:123:13)".to_string()]
+            )]
+        );
     }
 
     fn shaped_lines(opts: &TailShape, context: &str, name: &str) -> Vec<String> {
