@@ -821,18 +821,17 @@ fn parse_tail_json(
             let (name, message) = if lines.peek().is_some_and(|line| is_frame(line)) {
                 let message = exception
                     .get("message")
-                    .or_else(|| exception.get("text"))
                     .and_then(|v| v.as_str())
-                    .unwrap_or_default();
-                (named.clone(), message.to_string())
+                    .or_else(|| exception.get("text").and_then(|v| v.as_str()));
+                (named.clone(), message.map(str::to_string))
             } else {
                 let headline = lines.next().unwrap_or("").to_string();
                 headline.split_once(": ").map_or(
-                    (named.clone(), headline.clone()),
+                    (named.clone(), Some(headline.clone())),
                     |(name, message)| {
                         (
                             named.clone().or_else(|| Some(name.to_string())),
-                            message.to_string(),
+                            Some(message.to_string()),
                         )
                     },
                 )
@@ -849,7 +848,7 @@ fn parse_tail_json(
                 route: route.clone(),
                 status,
                 name,
-                message: Some(message),
+                message,
                 frames,
                 at: epoch_ms(exception.get("timestamp")).or(event_time),
                 version: version.clone(),
@@ -1745,6 +1744,39 @@ mod tests {
                 Some("x is not a function".to_string()),
                 vec![]
             )]
+        );
+    }
+
+    /// #5185: on a frames-only stack, a `message` that is missing or not a string falls back to
+    /// the exception's `text`; with neither the message is absent (`null`), not an empty string
+    /// that would group every such exception together.
+    #[test]
+    fn a_frames_only_stack_falls_back_to_text_and_then_to_no_message() {
+        let frame = "    at fault (../../__bynk_runtime/errors.ts:123:13)";
+        let message = |json: &str| {
+            let got = exception_fields(json, &TailShape::default());
+            assert_eq!(got.len(), 1, "{json}");
+            assert_eq!(got[0].2.len(), 1, "the one frame is kept: {json}");
+            got[0].1.clone()
+        };
+        assert_eq!(
+            message(&format!(
+                r#"[{{"name":"Error","text":"from text","stack":"{frame}"}}]"#
+            )),
+            Some("from text".to_string()),
+            "no message key"
+        );
+        assert_eq!(
+            message(&format!(
+                r#"[{{"name":"Error","message":null,"text":"from text","stack":"{frame}"}}]"#
+            )),
+            Some("from text".to_string()),
+            "a null message"
+        );
+        assert_eq!(
+            message(&format!(r#"[{{"name":"Error","stack":"{frame}"}}]"#)),
+            None,
+            "neither"
         );
     }
 
