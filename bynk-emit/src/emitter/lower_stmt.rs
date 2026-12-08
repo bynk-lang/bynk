@@ -2375,7 +2375,7 @@ mod stmt_node_tests {
         for want in [
             "const a: number = x;",
             "const b: string = \"s\";",
-            "const c: boolean = true;",
+            "const c: boolean = true as boolean;",
             "const d: Id = id;",
             "const e: Option<number> = o;",
             "const g: Result<number, string> = r;",
