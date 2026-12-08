@@ -1,0 +1,104 @@
+// #5225 and #5226: what a generative property reports about the cases it ran, and how far a
+// failing tuple shrinks.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { ExpectationError } from "../src/testing/expectation.ts";
+import { __bynkRunProperty, __bynkShrinkInt, __bynkShrinkWithin } from "../src/testing/property.ts";
+
+const int = (name: string, lo: bigint, hi: bigint) => ({
+  name,
+  boundaries: [lo, hi],
+  gen: (rng: any) => rng.intWide(lo, hi),
+  shrink: (v: any) => __bynkShrinkInt(v, lo),
+  show: (v: any) => String(v),
+});
+const fail = (detail: string) => new ExpectationError("t.bynk:1:1", 0, 1, detail);
+const run = (spec: any) =>
+  __bynkRunProperty({ seed: 7, cases: 100, name: "p", location: "t.bynk", file: "t.bynk", ...spec });
+
+test("a property whose `where` rejects every draw fails, naming it (#5225)", async () => {
+  const r = await run({
+    gens: [int("a", 1n, 1000n)],
+    where: (v: any[]) => v[0] > 5000n,
+    body: async () => { throw fail("expect a < 0"); },
+  });
+  assert.equal(r.pass, false);
+  assert.equal(r.kind, "property");
+  assert.match(r.error!.message, /property "p"/);
+  assert.match(r.error!.message, /no draw satisfied the `where` in [\d,]+ attempts/);
+  assert.equal(r.ran, 0);
+  assert.equal(r.cases, 100);
+});
+
+test("a rare `where` that still lets some cases run passes, and says how many (#5225)", async () => {
+  // About one draw in forty is kept: some cases run, fewer than asked for.
+  const r = await run({
+    gens: [int("a", 1n, 1000n)],
+    where: (v: any[]) => v[0] % 40n === 0n,
+    body: async () => {},
+  });
+  assert.equal(r.pass, true);
+  assert.ok(r.ran! > 0 && r.ran! < 100, `ran ${r.ran}`);
+  assert.equal(r.cases, 100);
+  assert.match(r.note!, new RegExp(`^passed after ${r.ran} of 100 cases; the \`where\` rejected [\\d,]+ draws$`));
+});
+
+test("a full run carries its counts and no note (#5225)", async () => {
+  const r = await run({ gens: [int("a", 1n, 1000n)], where: null, body: async () => {} });
+  assert.deepEqual([r.pass, r.cases, r.ran, r.note], [true, 100, 100, undefined]);
+});
+
+test("a failure reports the cases it ran (#5225)", async () => {
+  const r = await run({
+    gens: [int("a", 1n, 1000n)],
+    where: null,
+    body: async (v: any[]) => { if (v[0] >= 17n) throw fail("expect a < 17"); },
+  });
+  assert.equal(r.pass, false);
+  assert.ok(r.ran! >= 1 && r.cases === 100);
+});
+
+test("two bindings shrink to a local minimum, or say the budget ran out (#5226)", async () => {
+  const gens = [int("q", 1n, 1000n), int("c", 1n, 10000000n)];
+  const body = async (v: any[]) => { if (v[0] * v[1] > 10000000n) throw fail("expect q * c <= 10000000"); };
+  const r = await run({ gens, where: null, body });
+  assert.equal(r.pass, false);
+  const m = /q = (\d+), c = (\d+)/.exec(r.counterexample!)!;
+  const q = BigInt(m[1]), c = BigInt(m[2]);
+  assert.ok(q * c > 10000000n, "the counterexample still fails");
+  const atBudget = /shrinking stopped at its budget/.test(r.error!.message);
+  // A local minimum: no single step down in either binding still fails.
+  const minimal = (q - 1n < 1n || (q - 1n) * c <= 10000000n) && (c - 1n < 1n || q * (c - 1n) <= 10000000n);
+  assert.ok(minimal || atBudget, `q = ${q}, c = ${c} is neither a local minimum nor flagged: ${r.error!.message}`);
+  // The issue's own run stopped at q = 18, not 17, and said nothing.
+  assert.ok(q <= 17n || atBudget, `q = ${q}`);
+});
+
+test("a negative counterexample shrinks to the local minimum too (#5226)", async () => {
+  // A plain `Int` has floor 0 and a range of both signs; this one fails for every x <= -1000.
+  const gen = {
+    name: "x",
+    boundaries: [-9007199254740991n, 9007199254740991n],
+    gen: (rng: any) => rng.intWide(-9007199254740991n, 9007199254740991n),
+    shrink: (v: any) => __bynkShrinkInt(v, 0n),
+    show: (v: any) => String(v),
+  };
+  const r = await run({
+    gens: [gen],
+    where: null,
+    body: async (v: any[]) => { if (v[0] <= -1000n) throw fail("expect x > -1000"); },
+  });
+  assert.equal(r.pass, false);
+  assert.equal(r.counterexample, "x = -1000");
+});
+
+test("a run that stops at its budget says so, even when the last pass found nothing (#5226)", async () => {
+  const gens = [int("q", 1n, 1000n), int("c", 1n, 10000000n)];
+  const body = async (v: any[]) => { if (v[0] * v[1] > 10000000n) throw fail("expect q * c <= 10000000"); };
+  // A budget of 3 body runs cannot get there.
+  const tight = await __bynkShrinkWithin(gens, null, body, [1000n, 10000000n], 3);
+  assert.equal(tight.exhausted, true);
+  // A generous one reaches a local minimum and does not claim otherwise.
+  const roomy = await __bynkShrinkWithin(gens, null, body, [1000n, 10000000n], 400);
+  assert.equal(roomy.exhausted, false);
+});

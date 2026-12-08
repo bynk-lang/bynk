@@ -1968,6 +1968,10 @@
       "summary": "A typed `seed` has no schema-lock history of its agent to be checked against."
     },
     {
+      "code": "bynk.test.seed_not_a_literal",
+      "summary": "A typed `seed` writes a value that is computed (a name, a call, an operator), not written out as a literal of the stored type."
+    },
+    {
       "code": "bynk.test.seed_not_an_instance",
       "summary": "A `seed` statement names something other than one agent instance, written `Agent(key)`."
     },
@@ -1978,6 +1982,10 @@
     {
       "code": "bynk.test.seed_unknown_field",
       "summary": "A typed `seed` writes a field its version's snapshot does not hold."
+    },
+    {
+      "code": "bynk.test.seed_unknown_variant",
+      "summary": "A typed `seed` writes a sum variant its field's stored type does not have."
     },
     {
       "code": "bynk.test.seed_unknown_version",

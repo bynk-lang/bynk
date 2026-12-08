@@ -1,0 +1,179 @@
+version = 2
+
+[events]
+
+[agents."shop.Cart"]
+version = 1
+floor = 1
+
+[[agents."shop.Cart".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.Cart".shapes.fields]]
+name = "lines"
+kind = "Cell"
+type = "List[{qty: Int, sku: String}]"
+refinement = "List[{qty: Int, sku: String}]"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "lines"
+type = "List"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "lines[]"
+type = "{}"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "lines[].qty"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "lines[].sku"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "note"
+kind = "Cell"
+type = "Option[String]"
+refinement = "Option[String]"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "note"
+type = "Option"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "note?"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "outcome"
+kind = "Cell"
+type = "Result[Int, String]"
+refinement = "Result[Int, String]"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "outcome"
+type = "Result"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "outcome|Err"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "outcome|Ok"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "prices"
+kind = "Cell"
+type = "Map[String, Float]"
+refinement = "Map[String, Float]"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "prices"
+type = "Map[String]"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "prices{}"
+type = "Float"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "qty"
+kind = "Map"
+type = "String, Int"
+refinement = "String, Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "qty#0"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "qty#1"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "status"
+kind = "Cell"
+type = "|Open|Paid(amount: Int, note: Option[String])|Void(reason: String)"
+refinement = "|Open|Paid(amount: Int, note: Option[String])|Void(reason: String)"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "status"
+type = "|"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "status|Open"
+type = "variant"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "status|Paid"
+type = "variant"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "status|Paid.amount"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "status|Paid.note"
+type = "Option"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "status|Paid.note?"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "status|Void"
+type = "variant"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "status|Void.reason"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "tags"
+kind = "Cell"
+type = "{ids: Set[String]}"
+refinement = "{ids: Set[String]}"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "tags"
+type = "{}"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "tags.ids"
+type = "Set"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "tags.ids[]"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "tree"
+kind = "Cell"
+type = "|#type|Leaf(n: Int)|Node(left: @1, right: @1)"
+refinement = "|#type|Leaf(n: Int)|Node(left: @1, right: @1)"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "tree"
+type = "|"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "tree|Leaf"
+type = "variant"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "tree|Leaf.n"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "tree|Node"
+type = "variant"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "tree|Node.left"
+type = "@1"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "tree|Node.right"
+type = "@1"

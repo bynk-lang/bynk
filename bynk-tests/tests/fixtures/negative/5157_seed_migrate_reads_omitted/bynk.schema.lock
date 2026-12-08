@@ -21,19 +21,23 @@ path = "owner"
 type = "String"
 
 [[agents."shop.Cart".shapes.fields]]
-name = "status"
+name = "window"
 kind = "Cell"
-type = "|Closed|Open"
-refinement = "|Closed|Open"
+type = "|Open|Timed(span: Duration)"
+refinement = "|Open|Timed(span: Duration)"
 
 [[agents."shop.Cart".shapes.fields.paths]]
-path = "status"
+path = "window"
 type = "|"
 
 [[agents."shop.Cart".shapes.fields.paths]]
-path = "status|Closed"
+path = "window|Open"
 type = "variant"
 
 [[agents."shop.Cart".shapes.fields.paths]]
-path = "status|Open"
+path = "window|Timed"
 type = "variant"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "window|Timed.span"
+type = "Duration"

@@ -1,0 +1,8 @@
+suite shop
+
+case "a recursive type through a refined collection" {
+  seed Cart("a") at 1 {
+    doc: Some({ root: { kids: [], v: 1 } })
+  }
+  expect true
+}

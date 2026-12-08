@@ -7,6 +7,9 @@ export type Result = {
   kind?: string;
   seed?: string;
   counterexample?: string;
+  cases?: number;
+  ran?: number;
+  note?: string;
 };
 export type Filter = {
   program?: string;

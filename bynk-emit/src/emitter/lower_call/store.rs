@@ -1055,6 +1055,7 @@ fn param_independent(e: &Expr, pname: &str) -> bool {
         | ExprKind::None
         | ExprKind::UnitLit
         | ExprKind::RecordSpread { .. }
+        | ExprKind::AnonRecord { .. }
         | ExprKind::EffectPure(..)
         | ExprKind::Expect(..)
         | ExprKind::Val { .. }

@@ -700,4 +700,89 @@ fn a_contract_attack_takes_the_integers_its_clauses_name() {
     // `Quantity` is `InRange(1, 1000)`: 100000 is outside it, so it is no boundary of `qty`.
     let qty = descriptor("qty");
     assert!(!qty.contains("100000"), "{qty}");
+
+/// #5225 and #5226: a property that ran no case fails, a short run passes and says so, both
+/// report `cases` and `ran` as data, and two bindings shrink to a local minimum.
+#[test]
+fn a_property_that_ran_no_case_fails_and_a_short_run_says_so() {
+    if cfg!(windows) || !have_runner() {
+        if std::env::var(REQUIRE_ENV).is_ok() && !cfg!(windows) {
+            panic!("no TypeScript runner on PATH, but {REQUIRE_ENV} is set");
+        }
+        eprintln!("skipping: needs a TypeScript runner on a Unix host");
+        return;
+    }
+    let dir =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/behaviour/property_runs");
+    let out_root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("runs")
+        .join("out");
+    let run = |extra: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_bynk-under-test"))
+            .arg("test")
+            .arg(&dir)
+            .arg("--output")
+            .arg(&out_root)
+            .args(["--seed", "0x7"])
+            .args(extra)
+            .output()
+            .expect("run bynk test")
+    };
+
+    let json = run(&["--format", "json"]);
+    let doc: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap_or_else(|e| {
+        panic!(
+            "a JSON document: {e}\n{}",
+            String::from_utf8_lossy(&json.stderr)
+        )
+    });
+    let impossible = case_named(&doc, "impossible");
+    assert_eq!(impossible["outcome"], "fail", "{impossible}");
+    let message = impossible["message"].as_str().unwrap();
+    assert!(
+        message.contains("property \"impossible\" ran no cases: no draw satisfied the `where` in"),
+        "{message}"
+    );
+    assert_eq!(
+        (impossible["cases"].as_u64(), impossible["ran"].as_u64()),
+        (Some(100), Some(0))
+    );
+
+    let rare = case_named(&doc, "rare");
+    assert_eq!(
+        rare["outcome"], "pass",
+        "a short run is not a failure: {rare}"
+    );
+    let ran = rare["ran"].as_u64().expect("ran");
+    assert!(ran > 0 && ran < 100, "ran {ran}: {rare}");
+    assert_eq!(rare["cases"].as_u64(), Some(100));
+
+    // Two bindings: a local minimum, or a note that the budget ran out.
+    let two = case_named(&doc, "two");
+    assert_eq!(two["outcome"], "fail", "{two}");
+    let shown = two["counterexample"].as_str().unwrap();
+    let (q, c) = shown
+        .strip_prefix("q = ")
+        .and_then(|s| s.split_once(", c = "))
+        .map(|(q, c)| (q.parse::<i64>().unwrap(), c.parse::<i64>().unwrap()))
+        .unwrap_or_else(|| panic!("a `q = …, c = …` counterexample: {shown}"));
+    assert!(q * c > 10_000_000, "{shown} still fails");
+    let at_budget = two["message"]
+        .as_str()
+        .unwrap()
+        .contains("shrinking stopped at its budget");
+    let minimal = (q == 1 || (q - 1) * c <= 10_000_000) && (c == 1 || q * (c - 1) <= 10_000_000);
+    assert!(
+        minimal || at_budget,
+        "{shown} is neither minimal nor flagged"
+    );
+
+    // The rich output says what the short run did.
+    let rich = run(&[]);
+    let text = String::from_utf8_lossy(&rich.stdout);
+    assert!(text.contains("✓ rare\n    passed after "), "{text}");
+    assert!(
+        text.contains("of 100 cases; the `where` rejected "),
+        "{text}"
+    );
 }

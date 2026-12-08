@@ -2316,6 +2316,7 @@ module.exports = grammar({
         $.field_access,
         $.call,
         $.record_construction,
+        $.anon_record,
         $.record_spread,
         $.question_expr,
         $.ok_expr,
@@ -2491,6 +2492,11 @@ module.exports = grammar({
 
     // #4403: the type may be read through a `uses` clause — `Y.Point { … }` by an
     // alias, `lib.y.Point { … }` by the commons' full name.
+    // #5191: `{ field: value, … }` — an anonymous record, valid only as a value of a typed `seed`. The
+    // compiler's parser refuses it elsewhere (`bynk.parse.expected_expression`); this grammar stays
+    // permissive, as it is about every position-dependent rule.
+    anon_record: ($) => seq("{", sep1($.anon_field, ","), optional(","), "}"),
+    anon_field: ($) => seq(field("name", $.identifier), ":", field("value", $._expression)),
     record_construction: ($) =>
       seq(
         field("type", choice($.identifier, $.qualified_type_ref)),

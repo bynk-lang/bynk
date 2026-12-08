@@ -1,0 +1,1 @@
+bynk.test.seed_not_a_literal a typed `seed` takes a literal value

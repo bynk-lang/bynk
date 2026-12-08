@@ -660,6 +660,10 @@ struct Parser<'a> {
     /// delimited sub-expression (parentheses, call arguments, list, record
     /// field). Mirrors Rust's `NO_STRUCT_LITERAL` restriction.
     no_record_literal: bool,
+    /// #5191: set while parsing the value of a typed `seed … at N { … }` field, where `{ field: value }`
+    /// reads as an anonymous record (the lock's structural type says what it is). Anywhere else the
+    /// same text is refused by [`Parser::parse_primary`].
+    in_seed_value: bool,
     /// #2721: set while parsing a match-arm guard's spine, where a `(` is never a
     /// lambda head: the `=>` after `)` is the arm's own arrow. Cleared by
     /// `parse_expr` on entry to any delimited sub-expression.
@@ -733,6 +737,7 @@ impl<'a> Parser<'a> {
             trivia,
             depth: 0,
             no_record_literal: false,
+            in_seed_value: false,
             in_guard: false,
             is_pattern_tail: false,
             brace_depth: 0,
@@ -5477,6 +5482,41 @@ mod seed_5157 {
         let toks = tokenize(src).unwrap();
         let errs = parse_unit(&toks, src).expect_err("a name is not a version");
         assert!(errs[0].message.contains("integer literal"), "{errs:?}");
+    }
+
+    #[test]
+    fn a_seed_value_may_be_an_anonymous_record_nested_in_a_literal() {
+        let stmts = case_statements(
+            "suite s {\n  case \"c\" {\n    seed Cart(\"a\") at 1 {\n      line: { sku: \"a\", qty: 2 },\n      lines: [{ sku: \"b\", qty: 1 }],\n      note: Some({ text: \"x\" }),\n      none: {}\n    }\n    expect true\n  }\n}\n",
+        );
+        let Statement::Seed(seed) = &stmts[0] else {
+            panic!("a seed statement, got {:?}", stmts[0])
+        };
+        let SeedBody::Typed { fields, .. } = &seed.body else {
+            panic!("a typed seed")
+        };
+        let kinds: Vec<&str> = fields
+            .iter()
+            .map(|f| match &f.value.as_ref().unwrap().kind {
+                ExprKind::AnonRecord { .. } => "record",
+                ExprKind::ListLit(..) => "list",
+                ExprKind::Some(..) => "some",
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(kinds, ["record", "list", "some", "record"]);
+    }
+
+    #[test]
+    fn an_anonymous_record_outside_a_seed_is_a_parse_error() {
+        let src =
+            "suite s {\n  case \"c\" {\n    let r = { sku: \"a\" }\n    expect true\n  }\n}\n";
+        let toks = tokenize(src).unwrap();
+        let errs = parse_unit(&toks, src).expect_err("an anonymous record is a seed value only");
+        assert_eq!(
+            errs[0].category, "bynk.parse.expected_expression",
+            "{errs:?}"
+        );
     }
 
     #[test]

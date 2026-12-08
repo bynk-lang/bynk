@@ -3279,11 +3279,20 @@ write only fields that snapshot holds (`bynk.test.seed_unknown_field`) and each 
 once (`bynk.resolve.duplicate_field_init`), write every field of it that a seed can write (`bynk.test.seed_missing_field`), and
 give each a value of the stored type (a `Map` field a map: `bynk.test.seed_kind_mismatch`).
 A seed can write a `Cell` or `Map` field (`bynk.test.seed_unsupported_kind` for another
-kind) of a `String`, `Int`, `Float` or `Bool` value, with `String` map keys
-(`bynk.test.seed_unsupported_type`); a field it cannot write starts from its default, unless
+kind). The value is read against the structural type the lock records for the field and MUST be
+a literal of it: a scalar, `None`/`Some`/`Ok`/`Err`, a list, `Set.of`, `Map.of`, an anonymous
+record `{ f: v, … }` naming each of its fields once (`bynk.test.seed_unknown_field`,
+`bynk.test.seed_missing_field`, `bynk.resolve.duplicate_field_init`), or a variant of the
+stored sum, written bare or `V { f: v, … }` by wire names, and resolved against that sum
+and not the scope (`bynk.test.seed_unknown_variant`). A computed value is
+`bynk.test.seed_not_a_literal`, a value of another shape `bynk.types.type_mismatch`. A field
+holding a leaf with no literal (`Duration`, `Instant`, `Bytes`, `Decimal`, `()`), a type the lock
+holds by name only, a `Cell` holding a `Set`, or a type recursing through a refined collection or a
+generic, cannot be written (`bynk.test.seed_unsupported_type`);
+it starts from its default, unless
 the `migrate` step that reads the version decodes it and it has no zero value, which is refused
 likewise. Only the structural type of a value is checked, not a refinement of it. The
-record is written stamped `__v: N`, with a `Map` as the object of its entries and no storage
+record is written stamped `__v: N`, with a `store Map` as the object of its entries and no storage
 layout marker, so the instance's first load upgrades the layout. A case that holds a `seed` is
 refused in a run against a real runtime (`bynk.test.remote_unsupported_seed`).
 
