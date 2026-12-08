@@ -3010,14 +3010,16 @@ finishes, and a case that wrote logs waits for further ones until 50 ms pass wit
 - `--logs` prints every case's logs that way, passing ones included.
 - `--format json` and `--format ndjson` always carry a case's `logs` (`[{ "level", "text" }]`,
   after `actual`; omitted when empty).
-- A line no case can claim (written after a case's window closed, in a short drain after the suite's
-  last case) is printed under `logs (unattributed):` at the **end of its suite**, never between
-  results, and is the suite's `unattributed_logs` in the document.
+- A line that arrives after its case's window closed is printed under `logs (unattributed):` at the
+  **end of its suite**, never between results, and is the suite's `unattributed_logs` in the
+  document. It is labelled with the case that caused it (`[case "name"] [log] …`; `case` in the
+  document), because each case runs in its own async context, which follows the Worker's timers,
+  `waitUntil` work and promises whatever the timing. A line with no case context (written by code
+  the runner did not start from a case) is attributed by the window alone and carries no label.
 
 So the report is the same on every run. A remote run (`--against`) captures none: its Workers log
-in their own process, and `bynk dev`'s output stays in `.bynk-dev-<n>.log`. A line a Worker writes
-long after its case, while a later case is running, is attributed to that later case: the runner has
-no way to tell whose request it came from.
+in their own process, and `bynk dev`'s output stays in `.bynk-dev-<n>.log`. A line written after the
+suite's last case has finished and its short drain has closed is not captured.
 
 ### Machine-readable output (`--format json`)
 

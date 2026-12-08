@@ -165,6 +165,10 @@ pub struct Suite {
 pub struct LogLine {
     pub level: String,
     pub text: String,
+    /// On an unattributed line, the case that caused it, when the runner could tell (a line
+    /// from an earlier, already-reported case's own async work).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub case: Option<String>,
 }
 
 /// #5219: the `logs` array of a runner event, or `None` when it is absent or empty.
@@ -175,6 +179,7 @@ pub(crate) fn log_lines(value: &serde_json::Value) -> Option<Vec<LogLine>> {
         .map(|l| LogLine {
             level: str_field(l, "level"),
             text: str_field(l, "text"),
+            case: l.get("case").and_then(|c| c.as_str()).map(str::to_string),
         })
         .collect();
     (!lines.is_empty()).then_some(lines)
@@ -1007,7 +1012,7 @@ mod tests {
             "\n",
             r#"{"type":"case","suite":"s","name":"quiet","outcome":"pass"}"#,
             "\n",
-            r#"{"type":"suite-logs","logs":[{"level":"warn","text":"late"}]}"#,
+            r#"{"type":"suite-logs","logs":[{"level":"warn","text":"late","case":"c"}]}"#,
             "\n",
             r#"{"type":"suite-end","name":"s"}"#,
             "\n",
@@ -1021,11 +1026,13 @@ mod tests {
             Some(vec![
                 LogLine {
                     level: "log".into(),
-                    text: "one".into()
+                    text: "one".into(),
+                    case: None
                 },
                 LogLine {
                     level: "error".into(),
-                    text: "two".into()
+                    text: "two".into(),
+                    case: None
                 },
             ])
         );
@@ -1034,7 +1041,8 @@ mod tests {
             suite.unattributed_logs,
             vec![LogLine {
                 level: "warn".into(),
-                text: "late".into()
+                text: "late".into(),
+                case: Some("c".into())
             }]
         );
         let json = serde_json::to_string(suite).unwrap();
@@ -1043,7 +1051,7 @@ mod tests {
             "{json}"
         );
         assert!(
-            json.ends_with(r#""unattributed_logs":[{"level":"warn","text":"late"}]}"#),
+            json.ends_with(r#""unattributed_logs":[{"level":"warn","text":"late","case":"c"}]}"#),
             "{json}"
         );
         assert_eq!(json.matches("\"logs\"").count(), 1, "{json}");

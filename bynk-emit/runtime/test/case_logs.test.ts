@@ -82,7 +82,31 @@ test("a line after the case's window closed is the suite's unattributed, printed
     "    logs:",
     "      [log] early",
     "  logs (unattributed):",
-    "    [log] after the window",
+    '    [case "first"] [log] after the window',
+  ]);
+});
+
+test("a line from an earlier case that arrives during a later one is that earlier case's, unattributed and labelled", async () => {
+  // Case `first` starts a timer that fires 150 ms later, long after its own window closed and while
+  // `second` (which runs 300 ms) is open. The store follows the timer, so the line is `first`'s.
+  const m = module({
+    first: () => {
+      globalThis.console.log("early");
+      setTimeout(() => globalThis.console.log("late"), 150);
+    },
+    second: async () => {
+      await new Promise((r) => setTimeout(r, 300));
+      globalThis.console.log("second's own line");
+    },
+  });
+  const { lines } = await captured(() => runLogged(m, (r) => void (r.pass = false)));
+  assert.deepEqual(lines, [
+    "    logs:",
+    "      [log] early",
+    "    logs:",
+    "      [log] second's own line",
+    "  logs (unattributed):",
+    '    [case "first"] [log] late',
   ]);
 });
 

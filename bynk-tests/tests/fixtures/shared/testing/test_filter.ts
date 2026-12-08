@@ -44,11 +44,15 @@ function planned(names: readonly string[]): number {
 // one at a time under one console sink: a line a case writes is kept in that case's buffer, a line
 // written while no case is open is kept as the suite's "unattributed", and neither reaches the
 // terminal as it is written. The sink is lifted while the runner prints (a result, an event), so its
-// own lines are never captured and a Worker's line can never be read as a protocol event. A narrow
+// own lines are never captured and a Worker's line can never be read as a protocol event. Each case
+// runs inside an `AsyncLocalStorage` store naming it, which follows the Worker's own async work (a
+// timer, `waitUntil`, a promise the case's requests started), so a line is attributed to the case that
+// caused it whatever the wall-clock timing: one from an earlier, already-reported case is the suite's
+// unattributed, labelled with that case's name. A narrow
 // patch elsewhere in the runtime (the cron / queue / email drivers) saves and restores whatever is
 // installed, which is this sink. A smoke warning, written by the runtime from inside a case, is the
 // runner's line, not the Worker's: it goes out through `__bynkLogSink` below.
-type CaseLog = { level: string; text: string };
+type CaseLog = { level: string; text: string; case?: string };
 /** A case that wrote logs waits for late ones until this long passes with no new line… */
 const __bynkLogQuietMs = 50;
 /** …or this long after its body returned, whichever is first. A case that wrote no log never waits. */
@@ -66,6 +70,12 @@ const __bynkOut = (line: string): void => out(line);
 const __bynkErr = (line: string): void => err(line);
 (globalThis as unknown as { __bynkLogSink?: unknown }).__bynkLogSink = { out: __bynkOut, err: __bynkErr };
 
+type CaseRecord = { name: string; lines: CaseLog[]; open: boolean };
+type Als = { run<T>(store: CaseRecord, f: () => T): T; getStore(): CaseRecord | undefined };
+const als: Als | undefined = (() => {
+  const hooks = (process as unknown as { getBuiltinModule?(id: string): { AsyncLocalStorage: new () => Als } | undefined }).getBuiltinModule?.("node:async_hooks");
+  return hooks === undefined ? undefined : new hooks.AsyncLocalStorage();
+})();
 let current: CaseLog[] | null = null;
 let unattributed: CaseLog[] = [];
 const text = (args: unknown[]): string =>
@@ -84,7 +94,11 @@ const text = (args: unknown[]): string =>
 function sinkOn(): void {
   for (const level of logMethods) {
     (globalThis.console as unknown as RealConsole)[level] = (...args: unknown[]): void => {
-      (current ?? unattributed).push({ level, text: text(args) });
+      const record = als?.getStore();
+      const line = { level, text: text(args) };
+      if (record === undefined) (current ?? unattributed).push(line);
+      else if (record.open) record.lines.push(line);
+      else unattributed.push({ ...line, case: record.name });
     };
   }
 }
@@ -115,8 +129,9 @@ const asNdjson: boolean = process.env.BYNK_TEST_FORMAT === "ndjson";
 function printLines(logs: CaseLog[], indent: string): void {
   for (const l of logs) {
     const [first, ...rest] = l.text.split("\n");
-    __bynkOut(`${indent}[${l.level}] ${first}`);
-    for (const more of rest) __bynkOut(`${indent}${" ".repeat(l.level.length + 3)}${more}`);
+    const label = l.case === undefined ? "" : `[case ${globalThis.JSON.stringify(l.case)}] `;
+    __bynkOut(`${indent}${label}[${l.level}] ${first}`);
+    for (const more of rest) __bynkOut(`${indent}${" ".repeat(label.length + l.level.length + 3)}${more}`);
   }
 }
 // Hand a finished case to the runner, with its logs: an ndjson `logs` event ahead of the case's own
@@ -147,10 +162,12 @@ async function runLogged(
     for (const name of names) {
       current = [];
       const mine = current;
-      const found = await m.run(name);
+      const record: CaseRecord = { name, lines: mine, open: true };
+      const found = await (als === undefined ? m.run(name) : als.run(record, () => m.run(name)));
       if (found.length > 0 && filter?.cases !== undefined) matchedCases.add(name);
       if (mine.length > 0) await settleLogs(mine);
       current = null;
+      record.open = false;
       anyLogs ||= mine.length > 0;
       found.forEach((r, i) => deliver(r, i === 0 && mine.length > 0 ? mine : undefined, onCase));
       results.push(...found);
