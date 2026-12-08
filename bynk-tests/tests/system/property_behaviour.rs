@@ -186,8 +186,8 @@ fn a_failed_property_reports_its_seed_and_counterexample_as_data() {
         failed["message"]
             .as_str()
             .unwrap()
-            // #4199: a widened draw changes which case first hits the counterexample.
-            .contains("property failed after 38 cases (seed 0x5f3a)"),
+            // #4199, #5227: a widened draw changes which case first hits the counterexample.
+            .contains("property failed after 4 cases (seed 0x5f3a)"),
         "the message text is the pinned one: {failed}"
     );
     let passed = case_named(&whole, "stays at least zero");
