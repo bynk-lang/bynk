@@ -138,6 +138,11 @@
 ; as the head of a `par_stmt`.
 (par_stmt "par" @keyword)
 
+; #5157: `seed`, `raw` and `at` are contextual (ordinary names elsewhere), so each is a keyword
+; only as a token of a `seed_stmt`: `seed Agent(key) raw "…"` and `seed Agent(key) at 1 { … }`.
+; The `raw` here is the statement's own token, not a raw string (which has no keyword).
+(seed_stmt ["seed" "raw" "at"] @keyword)
+
 ; v0.117: the `trace(Cap.op)` escape hatch — a test-only builtin.
 "trace" @keyword
 
