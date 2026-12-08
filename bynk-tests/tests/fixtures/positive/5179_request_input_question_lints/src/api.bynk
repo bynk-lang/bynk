@@ -35,9 +35,11 @@ service api from http {
     }
 
     // A bare `.ok()` is the deliberate discard of an error, and `bearer()` is not a request input
-    // a missing client answers `400` for: neither is flagged.
+    // a missing client answers `400` for (an absent token is an authentication matter): neither is
+    // flagged.
     on GET("/discard") (headers: RequestHeaders) -> Effect[HttpResult[String]] by v: Visitor {
         let o = load().ok()
-        Ok("x")
+        let token = headers.bearer()?
+        Ok(token)
     }
 }

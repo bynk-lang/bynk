@@ -69,6 +69,9 @@ export const api = {
   },
   async http_GET_discard(headers: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> }, deps: {}): globalThis.Promise<HttpResult<string>> {
     const o = ((__r: Result<string, string>) => __r.tag === "Ok" ? Some(__r.value) : None)(load());
-    return HttpResult.Ok("x");
+    const __r0 = headers.bearer();
+    if (__r0.tag === "None") return HttpResult.NotFound;
+    const token = __r0.value;
+    return HttpResult.Ok(token);
   },
 };
