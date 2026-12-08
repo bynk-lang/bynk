@@ -2,7 +2,13 @@
 // failing tuple shrinks.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ExpectationError } from "../src/testing/expectation.ts";
+import {
+  ExpectationError,
+  __bynkExpectCompound,
+  __bynkRAllFalse,
+  __bynkRCompare,
+  __bynkShow,
+} from "../src/testing/expectation.ts";
 import { __bynkRng, __bynkRunProperty, __bynkShrinkInt, __bynkShrinkWithin } from "../src/testing/property.ts";
 
 const int = (name: string, lo: bigint, hi: bigint) => ({
@@ -139,4 +145,49 @@ test("a mid-range Int counterexample is found on every default-sized run (#5227)
     assert.equal(r.pass, false, `seed ${seed} missed the mid-range`);
     assert.equal(r.counterexample, "n = 1001", `seed ${seed}`);
   }
+});
+
+// #5217: the report of a failed `||` in the shrunk run reaches the property's failure, and the JSON.
+const compoundFail = (n: bigint) =>
+  __bynkExpectCompound("t.bynk:1:1", 0, 1, "expect n > 5 || n < 0", () =>
+    __bynkRAllFalse([
+      () => __bynkRCompare("n > 5", ">", false, () => __bynkShow(n), () => __bynkShow(5n)),
+      () => __bynkRCompare("n < 0", "<", false, () => __bynkShow(n), () => __bynkShow(0n)),
+    ]),
+  );
+
+test("a failed compound expect keeps its report, and `failed` and `operands`, in the property failure (#5217)", async () => {
+  const r = await run({
+    gens: [int("n", 0n, 1000n)],
+    where: null,
+    body: async (v: any[]) => { if (!(v[0] > 5n)) throw compoundFail(v[0]); },
+  });
+  assert.equal(r.pass, false);
+  const message = r.error!.message;
+  assert.match(message, /shrunk counterexample:\s+n = 0\n/);
+  assert.match(message, /\n  expect n > 5 \|\| n < 0\n  none held:\n/);
+  assert.match(message, /\n    failed: n > 5\n/);
+  assert.match(message, /\n  reproduce: bynk test /);
+  assert.deepEqual((r.error as any).failed, ["n > 5", "n < 0"]);
+});
+
+test("a plain failure in a property is reported as before: one line (#5217)", async () => {
+  const r = await run({
+    gens: [int("a", 1n, 1000n)],
+    where: null,
+    body: async (v: any[]) => { if (v[0] >= 17n) throw fail("expect a < 17\n  expected: a < 17"); },
+  });
+  assert.doesNotMatch(r.error!.message, /expected: a < 17/);
+  assert.equal((r.error as any).failed, undefined);
+});
+
+test("a long report in a property failure is cut (#5217)", async () => {
+  const many = Array.from({ length: 30 }, (_, i) => () => __bynkRCompare(`x${i} > 0`, ">", false, () => "0", () => "0"));
+  const r = await run({
+    gens: [int("n", 0n, 10n)],
+    where: null,
+    body: async () => { throw __bynkExpectCompound("t.bynk:1:1", 0, 1, "expect many", () => __bynkRAllFalse(many)); },
+  });
+  assert.match(r.error!.message, /more lines/);
+  assert.ok(r.error!.message.split("\n").length < 30);
 });

@@ -156,6 +156,19 @@ fn a_failed_compound_expect_names_the_failed_leaves_and_their_values() {
         "pass"
     );
 
+    // A `property`'s failure keeps the report of the shrunk run, and `failed` in the JSON.
+    let property = case(&doc, "a property reports the leaves of a compound expect");
+    let text = property["message"].as_str().unwrap();
+    assert!(
+        text.contains("none held:") && text.contains("failed: n > 5"),
+        "{text}"
+    );
+    assert!(
+        text.contains("property failed after") && text.contains("reproduce: bynk test"),
+        "{text}"
+    );
+    assert_eq!(property["failed"], serde_json::json!(["n > 5", "n < 0"]));
+
     // A pass carries neither.
     let pass = case(&doc, "a passing compound passes");
     assert_eq!(pass["outcome"], "pass");
