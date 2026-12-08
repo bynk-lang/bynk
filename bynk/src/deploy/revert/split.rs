@@ -27,10 +27,13 @@ pub(crate) struct SplitFound {
 /// The split in `deployments` (newest first) when the newest deployment is one, `None` when it is
 /// not (a Worker serving one version). `record` is the ledger's split for the Worker. `Err` is a
 /// split that cannot be placed: the history does not say which version is the stable, or the
-/// ledger names a different one or a different pair.
+/// ledger names a different one or a different pair. `worker` and `environment` are named in the
+/// command that settles a disagreement (`bynk lock forget-split`, #5210).
 pub(crate) fn locate_split(
     deployments: &[Deployment],
     record: Option<&SplitRecord>,
+    worker: &str,
+    environment: &str,
 ) -> Result<Option<SplitFound>, String> {
     let Some(newest) = deployments.first() else {
         return Ok(None);
@@ -47,14 +50,17 @@ pub(crate) fn locate_split(
         };
         if !pair(a, b) {
             return Err(format!(
-                "the account's split is `{a}` and `{b}`, but the ledger records `{}` and `{}`: nothing has changed. The ledger and the account disagree and no command settles it as it stands: check the account, and if the account is right remove this Worker's `splits` entry from `bynk.deploy.lock`, so that a revert reads the split from the account's history",
-                record.stable, record.candidate
+                "the account's split is `{a}` and `{b}`, but the ledger records `{}` and `{}`: nothing has changed. The ledger and the account disagree: check the account, and if the account is right run `{}`, which forgets this Worker's ledger record so that a revert reads the split from the account's history",
+                record.stable,
+                record.candidate,
+                super::forget_split::command(worker, environment)
             ));
         }
         if record.stable != stable {
             return Err(format!(
-                "the ledger records `{}` as the stable but the history shows `{stable}` (the version that served alone before the split): nothing has changed. The ledger and the account disagree: check the account, and if the history is right remove this Worker's `splits` entry from `bynk.deploy.lock`, so that a revert reads the split from the history",
-                record.stable
+                "the ledger records `{}` as the stable but the history shows `{stable}` (the version that served alone before the split): nothing has changed. The ledger and the account disagree: check the account, and if the history is right run `{}`, which forgets this Worker's ledger record so that a revert reads the split from the history",
+                record.stable,
+                super::forget_split::command(worker, environment)
             ));
         }
     }
@@ -132,6 +138,14 @@ mod tests {
         }
     }
 
+    /// `locate_split` for the Worker `w` in the default environment.
+    fn locate(
+        deployments: &[Deployment],
+        record: Option<&SplitRecord>,
+    ) -> Result<Option<SplitFound>, String> {
+        locate_split(deployments, record, "w", "default")
+    }
+
     fn record(stable: &str, candidate: &str, percentage: u8) -> SplitRecord {
         SplitRecord {
             stable: stable.into(),
@@ -153,8 +167,8 @@ mod tests {
     #[test]
     fn a_worker_serving_one_version_has_no_split() {
         let h = [dep("d2", "upload", &[("s", 100)])];
-        assert_eq!(locate_split(&h, None), Ok(None));
-        assert_eq!(locate_split(&[], None), Ok(None));
+        assert_eq!(locate(&h, None), Ok(None));
+        assert_eq!(locate(&[], None), Ok(None));
     }
 
     /// The candidate is live and the stable is the target, whichever order the account lists them.
@@ -163,9 +177,7 @@ mod tests {
         for versions in [[("s", 90), ("c", 10)], [("c", 10), ("s", 90)]] {
             let mut h = split_history();
             h[0] = dep("d3", "deployment", &versions);
-            let found = locate_split(&h, Some(&record("s", "c", 10)))
-                .unwrap()
-                .unwrap();
+            let found = locate(&h, Some(&record("s", "c", 10))).unwrap().unwrap();
             assert_eq!(found.located.live_version, "c");
             assert_eq!(found.located.target_version, "s");
             assert_eq!(found.located.live_deployment, "d3");
@@ -181,7 +193,7 @@ mod tests {
     /// A split the ledger lost is still found, from the account alone (§7.3).
     #[test]
     fn an_unrecorded_split_is_read_from_the_history() {
-        let found = locate_split(&split_history(), None).unwrap().unwrap();
+        let found = locate(&split_history(), None).unwrap().unwrap();
         assert_eq!(found.located.target_version, "s");
         assert!(!found.recorded && !found.ledger_agrees);
     }
@@ -196,9 +208,7 @@ mod tests {
             dep("d3", "deployment", &[("s", 90), ("c", 10)]),
             dep("d2", "upload", &[("s", 100)]),
         ];
-        let found = locate_split(&h, Some(&record("s", "c", 10)))
-            .unwrap()
-            .unwrap();
+        let found = locate(&h, Some(&record("s", "c", 10))).unwrap().unwrap();
         assert_eq!(found.located.target_version, "s");
         assert_eq!(found.percentage, 50);
         assert!(
@@ -211,18 +221,43 @@ mod tests {
     /// shown: both versions are named, and nothing is guessed.
     #[test]
     fn a_ledger_that_disagrees_about_the_stable_is_refused_naming_both() {
-        let err = locate_split(&split_history(), Some(&record("c", "s", 10))).unwrap_err();
+        let err = locate(&split_history(), Some(&record("c", "s", 10))).unwrap_err();
         assert!(err.contains("`c` as the stable"), "{err}");
         assert!(err.contains("`s`"), "{err}");
-        assert!(err.contains("splits` entry"), "{err}");
+        assert!(
+            err.contains("`bynk lock forget-split --worker w`"),
+            "the remedy is a bynk command: {err}"
+        );
         assert!(!err.contains("--to"), "{err}");
+        assert!(!err.contains("bynk.deploy.lock"), "no hand edit: {err}");
     }
 
     #[test]
     fn a_ledger_split_of_other_versions_is_refused() {
-        let err = locate_split(&split_history(), Some(&record("x", "y", 10))).unwrap_err();
+        let err = locate(&split_history(), Some(&record("x", "y", 10))).unwrap_err();
         assert!(err.contains("`x` and `y`"), "{err}");
+        assert!(
+            err.contains("`bynk lock forget-split --worker w`"),
+            "the remedy is a bynk command: {err}"
+        );
         assert!(!err.contains("--to"), "{err}");
+        assert!(!err.contains("bynk.deploy.lock"), "no hand edit: {err}");
+    }
+
+    /// Another environment is named in the command, the default one is not.
+    #[test]
+    fn the_remedy_names_a_non_default_environment() {
+        let err = locate_split(
+            &split_history(),
+            Some(&record("c", "s", 10)),
+            "w",
+            "staging",
+        )
+        .unwrap_err();
+        assert!(
+            err.contains("`bynk lock forget-split --worker w --env staging`"),
+            "{err}"
+        );
     }
 
     /// No history to place the stable: refused, naming `--to`, never guessed.
@@ -240,11 +275,11 @@ mod tests {
             ],
         ] {
             // No record: no bynk command settles it, and the message says so, never `--to`.
-            let err = locate_split(&h, None).unwrap_err();
+            let err = locate(&h, None).unwrap_err();
             assert!(err.contains("no bynk command settles it"), "{err}");
             assert!(!err.contains("--to"), "{err}");
             // A recorded split is finished by `--promote`.
-            let err = locate_split(&h, Some(&record("s", "c", 10))).unwrap_err();
+            let err = locate(&h, Some(&record("s", "c", 10))).unwrap_err();
             assert!(err.contains("`bynk deploy --promote` finishes"), "{err}");
             assert!(!err.contains("--to"), "{err}");
         }
@@ -258,7 +293,7 @@ mod tests {
             dep("d3", "secret", &[("s", 100)]),
             dep("d2", "upload", &[("s", 100)]),
         ];
-        let found = locate_split(&h, None).unwrap().unwrap();
+        let found = locate(&h, None).unwrap().unwrap();
         assert_eq!(found.located.secret_changes, 1);
     }
 }
