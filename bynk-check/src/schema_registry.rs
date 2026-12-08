@@ -654,6 +654,19 @@ pub fn stamp_agent_locks(
     }
 }
 
+/// The editor's analysis stamps the lock's agent histories before it checks the suites, as a build does
+/// (#5192): `lock` is the reconciled registry the analysis read, `None` where it read none.
+pub fn with_agent_locks(
+    mut unit_tables: std::collections::HashMap<String, crate::symbols::UnitTable>,
+    lock: Option<&(
+        bynk_project::schema_registry::SchemaRegistry,
+        bynk_project::schema_registry::SchemaRegistry,
+    )>,
+) -> std::collections::HashMap<String, crate::symbols::UnitTable> {
+    stamp_agent_locks(&mut unit_tables, lock.map(|(_, updated)| updated));
+    unit_tables
+}
+
 /// How one agent class's live shape relates to its recorded current shape.
 #[derive(Debug, PartialEq, Eq)]
 enum AgentChange {
