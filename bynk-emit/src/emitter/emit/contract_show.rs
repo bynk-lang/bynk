@@ -1,0 +1,180 @@
+//! #5228: the printer a contract guard's failure message prints each argument and `result` with.
+//!
+//! The guard sits in the unit's own module, and a unit module has no test runtime: `__bynkShow`
+//! is spliced into the generated test files only, and a dev build has none. So a module that
+//! carries a guard (`contracts` on, a free function with a `requires` or `ensures`) defines its own
+//! private `__bynkShow` once, above its functions. A deploy build has neither the guard nor this.
+//!
+//! It prints a value as it is written in Bynk: a string quoted (so an empty one shows), a `bigint`
+//! as its digits, a list, a `Set.of` / `Map.of`, a record as `{"field":value}`, an `Option` as
+//! `None` / `Some(x)`, a `Result` as `Ok(x)` / `Err(x)` and a payload-less sum variant as its bare
+//! name. It is not the test runtime's `__bynkShow`, which prints a `Result` as its JSON.
+//!
+//! ```ts
+//! function __bynkShow(v: unknown): string {
+//!   if (typeof v === "string") return globalThis.JSON.stringify(v);
+//!   if (typeof v === "bigint") return globalThis.String(v);
+//!   if (globalThis.Array.isArray(v)) return "[" + v.map(__bynkShow).join(",") + "]";
+//!   if (v instanceof globalThis.Set) return "Set.of(" + __bynkShow([...v]) + ")";
+//!   if (v instanceof globalThis.Map) return "Map.of(" + __bynkShow([...v].map((e) => ({ key: e[0], value: e[1] }))) + ")";
+//!   if (v !== null && typeof v === "object") {
+//!     const o = v as Record<string, unknown>;
+//!     const keys = globalThis.Object.keys(o);
+//!     if (typeof o.tag === "string" && keys.length === 1) return o.tag;
+//!     if ((o.tag === "Ok" || o.tag === "Some") && keys.length === 2) return o.tag + "(" + __bynkShow(o.value) + ")";
+//!     if (o.tag === "Err" && keys.length === 2) return "Err(" + __bynkShow(o.error) + ")";
+//!     return "{" + keys.map((k) => globalThis.JSON.stringify(k) + ":" + __bynkShow(o[k])).join(",") + "}";
+//!   }
+//!   return globalThis.String(v);
+//! }
+//! ```
+
+use crate::ts_build::{
+    and_expr, as_expr, binary, block, block_arrow, call, const_, ident, if_, index, member,
+    method_call, or_expr, ret, spread, str_lit, strict_eq, strict_neq, typeof_expr,
+};
+use bynk_ts::{TsBinaryOp, TsDecl, TsExpr, TsParam, TsStmt, TsType};
+
+/// The name the guard message and the helper share.
+pub(super) const SHOW: &str = "__bynkShow";
+
+fn show(value: TsExpr) -> TsExpr {
+    call(ident(SHOW), vec![value])
+}
+
+fn is_typeof(value: TsExpr, ty: &str) -> TsExpr {
+    strict_eq(typeof_expr(value), str_lit(ty))
+}
+
+fn keys_len(n: usize) -> TsExpr {
+    strict_eq(member(ident("keys"), "length"), crate::ts_build::num_lit(n))
+}
+
+fn has_tag(tag: &str) -> TsExpr {
+    strict_eq(member(ident("o"), "tag"), str_lit(tag))
+}
+
+/// `if (cond) return value;`.
+fn if_return(cond: TsExpr, value: TsExpr) -> TsStmt {
+    if_(cond, TsStmt::inline_block(vec![ret(value)], None))
+}
+
+/// `"head" + inner + ")"`: how a wrapper variant prints.
+fn wrapped(head: TsExpr, inner: TsExpr) -> TsExpr {
+    let cat = |l, r| binary(TsBinaryOp::Add, l, r);
+    cat(cat(head, show(inner)), str_lit(")"))
+}
+
+/// The module-private printer, as one declaration.
+pub(crate) fn contract_show_helper() -> TsStmt {
+    let cat = |l, r| binary(TsBinaryOp::Add, l, r);
+    let num = |n: usize| crate::ts_build::num_lit(n);
+    let v = || ident("v");
+    let o = || ident("o");
+    let json = |x: TsExpr| method_call(ident("globalThis.JSON"), "stringify", vec![x]);
+    let joined = |items: TsExpr| method_call(items, "join", vec![str_lit(",")]);
+
+    // `[...v].map((e) => ({ key: e[0], value: e[1] }))`: a map's entries as records.
+    let entry = block_arrow(
+        vec![TsParam::new(
+            "e".to_string(),
+            Some(TsType::named("readonly unknown[]")),
+        )],
+        false,
+        vec![ret(TsExpr::object(vec![
+            ("key".to_string(), index(ident("e"), num(0))),
+            ("value".to_string(), index(ident("e"), num(1))),
+        ]))],
+    );
+    let map_entries = method_call(TsExpr::array(vec![spread(v())]), "map", vec![entry]);
+
+    // `keys.map((k) => JSON.stringify(k) + ":" + __bynkShow(o[k]))`: a record's fields.
+    let field = block_arrow(
+        vec![TsParam::new("k".to_string(), Some(TsType::named("string")))],
+        false,
+        vec![ret(cat(
+            cat(json(ident("k")), str_lit(":")),
+            show(index(o(), ident("k"))),
+        ))],
+    );
+    let record = cat(
+        cat(
+            str_lit("{"),
+            joined(method_call(ident("keys"), "map", vec![field])),
+        ),
+        str_lit("}"),
+    );
+
+    let object_branch = block(vec![
+        const_("o", as_expr(v(), TsType::named("Record<string, unknown>"))),
+        const_(
+            "keys",
+            method_call(ident("globalThis.Object"), "keys", vec![o()]),
+        ),
+        if_return(
+            and_expr(is_typeof(member(o(), "tag"), "string"), keys_len(1)),
+            member(o(), "tag"),
+        ),
+        if_return(
+            and_expr(or_expr(has_tag("Ok"), has_tag("Some")), keys_len(2)),
+            wrapped(cat(member(o(), "tag"), str_lit("(")), member(o(), "value")),
+        ),
+        if_return(
+            and_expr(has_tag("Err"), keys_len(2)),
+            wrapped(str_lit("Err("), member(o(), "error")),
+        ),
+        ret(record),
+    ]);
+
+    let body = vec![
+        if_return(is_typeof(v(), "string"), json(v())),
+        if_return(
+            is_typeof(v(), "bigint"),
+            call(ident("globalThis.String"), vec![v()]),
+        ),
+        if_return(
+            method_call(ident("globalThis.Array"), "isArray", vec![v()]),
+            cat(
+                cat(
+                    str_lit("["),
+                    joined(method_call(v(), "map", vec![ident(SHOW)])),
+                ),
+                str_lit("]"),
+            ),
+        ),
+        if_return(
+            binary(TsBinaryOp::InstanceOf, v(), ident("globalThis.Set")),
+            cat(
+                cat(str_lit("Set.of("), show(TsExpr::array(vec![spread(v())]))),
+                str_lit(")"),
+            ),
+        ),
+        if_return(
+            binary(TsBinaryOp::InstanceOf, v(), ident("globalThis.Map")),
+            cat(cat(str_lit("Map.of("), show(map_entries)), str_lit(")")),
+        ),
+        if_(
+            and_expr(
+                strict_neq(v(), crate::ts_build::null_lit()),
+                is_typeof(v(), "object"),
+            ),
+            object_branch,
+        ),
+        ret(call(ident("globalThis.String"), vec![v()])),
+    ];
+    TsStmt::decl(
+        TsDecl::Function {
+            name: SHOW.to_string(),
+            generics: Vec::new(),
+            params: vec![TsParam::new(
+                "v".to_string(),
+                Some(TsType::named("unknown")),
+            )],
+            return_type: Some(TsType::named("string")),
+            body,
+            is_async: false,
+            inline: false,
+        },
+        None,
+    )
+}

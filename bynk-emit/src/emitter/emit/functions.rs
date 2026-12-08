@@ -741,18 +741,48 @@ pub(super) fn emit_const_in(c: &ConstDecl, module: ModuleCtx<'_>) -> Vec<bynk_ts
     stmts
 }
 
-/// A `${…}` interpolation of each in-scope value for a contract failure report.
-fn contract_param_dump(f: &FnDecl, extra_result: bool) -> String {
-    let mut parts: Vec<String> = f
+/// #5228: the message of a contract failure, as a template literal's parts and the expressions
+/// between them: `<head> (<param>=<shown>, …, result=<shown>)`, each value printed by the module's
+/// `__bynkShow` (a string quoted, a record's fields, a `Result` as `Err(…)`), not interpolated bare.
+fn contract_message(
+    head: &str,
+    f: &FnDecl,
+    extra_result: bool,
+) -> (Vec<String>, Vec<bynk_ts::TsExpr>) {
+    let mut entries: Vec<(String, bynk_ts::TsExpr)> = f
         .params
         .iter()
         .filter(|p| p.name.name != "_")
-        .map(|p| format!("{n}=${{{v}}}", n = p.name.name, v = ts_ident(&p.name.name)))
+        .map(|p| {
+            (
+                p.name.name.clone(),
+                bynk_ts::TsExpr::Ident(ts_ident(&p.name.name)),
+            )
+        })
         .collect();
     if extra_result {
-        parts.push("result=${result}".to_string());
+        entries.push((
+            "result".to_string(),
+            bynk_ts::TsExpr::Ident("result".to_string()),
+        ));
     }
-    parts.join(", ")
+    let mut parts = Vec::new();
+    let mut shown = Vec::new();
+    let mut current = [head, " ("].concat();
+    for (i, (label, value)) in entries.into_iter().enumerate() {
+        if i > 0 {
+            current.push_str(", ");
+        }
+        current.push_str(&label);
+        current.push('=');
+        parts.push(std::mem::take(&mut current));
+        shown.push(crate::ts_build::call(
+            crate::ts_build::ident(super::contract_show::SHOW),
+            vec![value],
+        ));
+    }
+    parts.push(")".to_string());
+    (parts, shown)
 }
 
 /// `requires` guards of a contracted free function, parameters in scope. Also
@@ -767,12 +797,17 @@ fn requires_guards(body: &mut Body, f: &FnDecl, cx: &mut LowerCtx) {
         let mut pre = Pre::new();
         let pred = pre.lower_node(&c.predicate, cx);
         body.extend(pre.items());
-        let msg = format!(
-            "contract violated: precondition \\`{clause}\\` of {fn_name} ({dump})",
-            clause = c.name.name,
-            dump = contract_param_dump(f, false),
-        );
-        body.push(Item::Node(Box::new(contract_guard_if_stmt(pred, &msg))));
+        let head = [
+            "contract violated: precondition \\`",
+            &c.name.name,
+            "\\` of ",
+            &fn_name,
+        ]
+        .concat();
+        let (parts, shown) = contract_message(&head, f, false);
+        body.push(Item::Node(Box::new(contract_guard_if_stmt(
+            pred, parts, shown,
+        ))));
     }
 }
 
@@ -853,12 +888,17 @@ fn contract_guarded_body_stmts(
         let mut pre = Pre::new();
         let pred = pre.lower_node(&c.predicate, cx);
         body.extend(pre.items());
-        let msg = format!(
-            "contract violated: postcondition \\`{clause}\\` of {fn_name} ({dump})",
-            clause = c.name.name,
-            dump = contract_param_dump(f, true),
-        );
-        body.push(Item::Node(Box::new(contract_guard_if_stmt(pred, &msg))));
+        let head = [
+            "contract violated: postcondition \\`",
+            &c.name.name,
+            "\\` of ",
+            &fn_name,
+        ]
+        .concat();
+        let (parts, shown) = contract_message(&head, f, true);
+        body.push(Item::Node(Box::new(contract_guard_if_stmt(
+            pred, parts, shown,
+        ))));
     }
     body.push(Item::Node(Box::new(bynk_ts::TsStmt::return_stmt(
         Some(bynk_ts::TsExpr::Ident("result".to_string())),
@@ -872,17 +912,18 @@ fn contract_guarded_body_stmts(
 /// __e; }` shape — identical for a `requires`/`ensures` clause, differing
 /// only in `pred`/`msg`, both still-opaque text (see `emit_contract_guarded_
 /// body`'s own doc for why).
-fn contract_guard_if_stmt(pred: bynk_ts::TsExpr, msg: &str) -> bynk_ts::TsStmt {
+fn contract_guard_if_stmt(
+    pred: bynk_ts::TsExpr,
+    parts: Vec<String>,
+    shown: Vec<bynk_ts::TsExpr>,
+) -> bynk_ts::TsStmt {
     let cond = bynk_ts::TsExpr::Unary {
         op: bynk_ts::TsUnaryOp::Not,
         expr: Box::new(bynk_ts::TsExpr::Paren(Box::new(pred))),
     };
     let new_error = bynk_ts::TsExpr::New {
         callee: Box::new(bynk_ts::TsExpr::Ident("globalThis.Error".to_string())),
-        args: vec![bynk_ts::TsExpr::template_lit(
-            vec![msg.to_string()],
-            Vec::new(),
-        )],
+        args: vec![bynk_ts::TsExpr::template_lit(parts, shown)],
     };
     let const_e = bynk_ts::TsStmt::const_stmt(
         bynk_ts::TsBindingName::Ident("__e".to_string()),

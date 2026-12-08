@@ -1,0 +1,9 @@
+suite demo.m {
+  case "a scalar argument over the limit is declined" {
+    expect charge("", 100000) is Ok(_)
+  }
+
+  case "a record argument over the limit is declined" {
+    expect chargeRecord(Charge { reference: "", cents: 100000 }) is Ok(_)
+  }
+}
