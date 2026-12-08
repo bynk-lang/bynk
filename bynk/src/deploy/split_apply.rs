@@ -34,7 +34,7 @@ mod tests;
 
 /// The message recorded on every deployment this makes (`workers/message`), which a promote and a
 /// revert read to recognise Bynk's own (§8.2).
-const MESSAGE: &str = "bynk split";
+const MESSAGE: &str = crate::deploy::revert::SPLIT_MESSAGE;
 
 /// Where a split is read and recorded: the ledger, through whichever writer the run has.
 pub(crate) trait SplitLedger {
@@ -479,7 +479,7 @@ fn split_stable(ledger: &dyn SplitLedger, req: &Request<'_>) -> String {
 }
 
 /// The message recorded on the deployment a promotion makes, which `bynk revert` reads (§8.2).
-const PROMOTE_MESSAGE: &str = "bynk split promote";
+const PROMOTE_MESSAGE: &str = crate::deploy::revert::PROMOTE_MESSAGE;
 
 /// What a promotion did.
 #[derive(Debug, Clone, PartialEq, Eq)]

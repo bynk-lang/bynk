@@ -60,6 +60,7 @@ fn dep(id: &str, versions: &[(&str, u32)]) -> Deployment {
         id: id.into(),
         created_on: "t".into(),
         trigger: Some("deployment".into()),
+        message: None,
         versions: versions.iter().map(|(v, p)| (v.to_string(), *p)).collect(),
     }
 }

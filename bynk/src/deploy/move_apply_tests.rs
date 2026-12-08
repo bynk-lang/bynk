@@ -66,6 +66,7 @@ impl World {
                     id: id.clone(),
                     created_on: String::new(),
                     trigger: Some("upload".into()),
+                    message: None,
                     versions: vec![(version.clone(), 100)],
                 },
             );

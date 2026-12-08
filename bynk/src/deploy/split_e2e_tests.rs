@@ -76,10 +76,11 @@ signal_bynk() {{
   sleep 1
 }}
 next() {{ n=$(cat "$state/n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$state/n"; echo $n; }}
-# A new deployment of script $1 holding versions $2 (`v1:90,v2:10`), newest first.
+# A new deployment of script $1 holding versions $2 (`v1:90,v2:10`), made by trigger $3 with
+# message $4 (`-` for none, spaces as `_`), newest first.
 deployment() {{
   mkdir -p "$state/dep"; n=$(next)
-  {{ echo "d$n $2"; cat "$state/dep/$1" 2>/dev/null; }} > "$state/dep/$1.new"
+  {{ echo "d$n $2 $3 $4"; cat "$state/dep/$1" 2>/dev/null; }} > "$state/dep/$1.new"
   mv "$state/dep/$1.new" "$state/dep/$1"
 }}
 facts_of() {{ for a in "$@"; do case "$a" in {facts}:*) printf '%s' "${{a#{facts}:}}" ;; esac; done; }}
@@ -112,7 +113,7 @@ case "$1" in
       prev="$a"
     done
     v="v$(next)"; mkdir -p "$state/facts"; facts_of "$@" > "$state/facts/$v"
-    deployment "$w" "$v:100"; exit 0 ;;
+    deployment "$w" "$v:100" upload -; exit 0 ;;
   versions)
     if [ "$2" = upload ]; then
       if [ -f "$state/fail-upload-$w" ]; then echo "upload refused" >&2; exit 1; fi
@@ -121,14 +122,15 @@ case "$1" in
       exit 0
     fi
     # `versions deploy v1@90% v2@10% --name script --message m -y`
-    spec=''; script=''; prev=''
+    spec=''; script=''; prev=''; msg='-'
     for a in "$@"; do
       case "$a" in *@*%) spec="$spec,$(echo "${{a%@*}}:${{a#*@}}" | tr -d '%')" ;; esac
       [ "$prev" = --name ] && script="$a"
+      [ "$prev" = --message ] && msg=$(printf '%s' "$a" | tr ' ' '_')
       prev="$a"
     done
     if [ -f "$state/fail-deploy-$script" ]; then echo "the routing was refused" >&2; exit 1; fi
-    deployment "$script" "${{spec#,}}"
+    deployment "$script" "${{spec#,}}" deployment "$msg"
     # A Ctrl-C that reaches bynk while the routing lands (the terminal signals the whole group).
     if [ -f "$state/ctrl-c-deploy-$script" ]; then rm "$state/ctrl-c-deploy-$script"; signal_bynk INT; fi
     exit 0 ;;
@@ -140,7 +142,7 @@ case "$1" in
       n=$(cat "$state/status-n-$script" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$state/status-n-$script"
       if [ "$n" -ge 2 ]; then echo "the account is unreachable" >&2; exit 1; fi
     fi
-    read -r id spec < "$state/dep/$script"
+    read -r id spec _ < "$state/dep/$script"
     printf '{{"id":"%s","created_on":"2026-12-01T00:00:00Z","annotations":{{"workers/triggered_by":"upload"}},"versions":[' "$id"
     sep=''
     for pair in $(echo "$spec" | tr ',' ' '); do
@@ -266,12 +268,31 @@ impl Drop for Fixture {
 
 /// A script's deployments on the fake account, newest first: `(id, "v1:90,v2:10")`.
 fn deployments(state: &Path, script: &str) -> Vec<(String, String)> {
+    deployments_made(state, script)
+        .into_iter()
+        .map(|(id, spec, _, _)| (id, spec))
+        .collect()
+}
+
+/// [`deployments`] with the trigger and the message each was made with (`None` for none).
+fn deployments_made(state: &Path, script: &str) -> Vec<(String, String, String, Option<String>)> {
     std::fs::read_to_string(state.join("dep").join(script))
         .unwrap_or_default()
         .lines()
         .filter_map(|line| {
-            let (id, spec) = line.split_once(' ')?;
-            Some((id.to_string(), spec.to_string()))
+            let mut fields = line.split(' ');
+            let (id, spec) = (fields.next()?, fields.next()?);
+            let trigger = fields.next().unwrap_or("upload");
+            let message = fields
+                .next()
+                .filter(|m| *m != "-")
+                .map(|m| m.replace('_', " "));
+            Some((
+                id.to_string(),
+                spec.to_string(),
+                trigger.to_string(),
+                message,
+            ))
         })
         .collect()
 }
@@ -340,7 +361,7 @@ fn answer(stream: std::net::TcpStream, state: &Path) -> Option<String> {
     let segments: Vec<&str> = route.trim_start_matches('/').split('/').collect();
     let (status, body, unknown) = match segments.as_slice() {
         ["workers", "scripts", script, "deployments"] => {
-            let list = deployments(state, script);
+            let list = deployments_made(state, script);
             if list.is_empty() {
                 (
                     404,
@@ -350,14 +371,15 @@ fn answer(stream: std::net::TcpStream, state: &Path) -> Option<String> {
             } else {
                 let result: Vec<serde_json::Value> = list
                     .iter()
-                    .map(|(id, spec)| {
+                    .map(|(id, spec, trigger, message)| {
                         let versions: Vec<serde_json::Value> = spec
                             .split(',')
                             .filter_map(|pair| pair.split_once(':'))
                             .map(|(v, p)| serde_json::json!({"version_id": v, "percentage": p.parse::<f64>().unwrap_or(0.0)}))
                             .collect();
                         serde_json::json!({"id": id, "created_on": "2026-12-01T00:00:00Z",
-                            "annotations": {"workers/triggered_by": "upload"}, "versions": versions})
+                            "annotations": {"workers/triggered_by": trigger, "workers/message": message},
+                            "versions": versions})
                     })
                     .collect();
                 let n = result.len();
@@ -752,4 +774,39 @@ fn a_promotion_that_fails_part_way_is_partial_and_the_rerun_finishes_it() {
         "only the second Worker is routed again"
     );
     assert!(fx.lock().splits("default").is_empty());
+}
+
+/// #5132: after a split and its promotion, the deployments the account lists (read as `bynk
+/// revert` reads them, over REST) place the revert: the live version is the promoted candidate
+/// and the target is the stable the promotion replaced, not a refusal naming `--to`.
+#[test]
+fn the_first_revert_after_a_promotion_goes_back_to_the_stable() {
+    let fx = Fixture::new("promote-revert");
+    assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+    let stable: Vec<String> = ["shop-orders", "shop-web"]
+        .iter()
+        .map(|w| fx.newest(w).trim_end_matches(":100").to_string())
+        .collect();
+    fx.sources("n + 1", "r + 1");
+    assert_eq!(fx.split(10), ExitCode::SUCCESS, "{:?}", fx.log());
+    assert_eq!(fx.promote(), ExitCode::SUCCESS, "{:?}", fx.log());
+    let server = Server::start(fx.state.clone());
+    let located: Vec<_> = crate::cloudflare::rest::seam::with(server.base.clone(), || {
+        let rest =
+            crate::cloudflare::rest::for_purpose("revert", crate::migrate::SWEEP_TOKEN_NEEDS)
+                .expect("the fake REST");
+        ["shop-orders", "shop-web"]
+            .iter()
+            .map(|script| {
+                let history = super::revert::rest_deployments(&rest, script).unwrap();
+                super::revert::locate(&history, None)
+            })
+            .collect()
+    });
+    assert!(server.stop().is_empty());
+    for (i, located) in located.into_iter().enumerate() {
+        let located = located.unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(located.target_version, stable[i], "the stable it replaced");
+        assert_ne!(located.live_version, stable[i]);
+    }
 }

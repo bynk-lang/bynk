@@ -89,6 +89,9 @@ pub(crate) fn deployment(value: &Value) -> Result<Deployment, CloudflareError> {
         id: text("id")?,
         created_on: text("created_on")?,
         trigger,
+        message: value["annotations"]["workers/message"]
+            .as_str()
+            .map(str::to_string),
         versions,
     })
 }
@@ -204,6 +207,7 @@ mod tests {
                 id: "d3f".into(),
                 created_on: "2026-12-07T10:00:00.000000Z".into(),
                 trigger: Some("deployment".into()),
+                message: None,
                 versions: vec![("9b1c".into(), 90), ("4e7a".into(), 10)],
             }
         );
