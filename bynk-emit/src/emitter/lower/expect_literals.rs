@@ -1,9 +1,10 @@
-//! #5215, #5216: what a test case does about the TypeScript literal types of its literals, and
-//! how a failed comparison shows its operands.
+//! #5215, #5216, #5232: what the emitter does about the TypeScript literal types of its literals
+//! (in production code and in test cases alike), and how a failed comparison shows its operands.
 //!
-//! - **#5215.** `const a = 1` has TypeScript's literal type `1`, so a later `expect a == 2` is
-//!   TS2367 ("no overlap"). In a test case an unannotated `let` bound to a lowered literal takes
-//!   its primitive type, and a `==`/`!=` between two literals widens the left one.
+//! - **#5215, #5232.** `const a = 1` has TypeScript's literal type `1`, so a later `a == 2` (or
+//!   `expect a == 2`) is TS2367 ("no overlap"). An unannotated `let` bound to a lowered literal
+//!   takes its primitive type, and a `==`/`!=` between two literals widens the left one, wherever
+//!   the comparison sits (the shared binary-operator lowering calls it).
 //! - **#5216.** A comparison operand whose type holds a `Duration` or `Instant` prints through the
 //!   typed printer a failed `is` uses (#4229), so both read the same.
 
@@ -39,18 +40,10 @@ fn literal_primitive(value: &TsExpr) -> Option<&'static str> {
 /// `const t: boolean = true` back to `true`, which would still make `t == false` a type error.
 pub(in crate::emitter) fn widened_const(name: &str, value: &TsExpr) -> Option<TsStmt> {
     let primitive = literal_primitive(value)?;
-    let init = if primitive == "boolean" {
-        TsExpr::As {
-            expr: Box::new(value.clone()),
-            ty: TsType::named("boolean"),
-        }
-    } else {
-        value.clone()
-    };
     Some(TsStmt::const_stmt(
         TsBindingName::Ident(name.to_string()),
         Some(TsType::named(primitive)),
-        init,
+        assert_boolean(value.clone()),
         None,
     ))
 }
