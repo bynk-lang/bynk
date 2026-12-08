@@ -305,6 +305,27 @@
           }
         },
         {
+          "comment": "bynk-lang/bynk#5157: `seed` is a CONTEXTUAL keyword opening a test case's `seed <instance> …` statement (`seed Cart(\"c1\") raw \"…\"`, `seed shop.carts.Cart(\"c1\") at 1 { … }`). It is highlighted only as the first word of a line and only before an instance, a possibly qualified name and a `(`, so `seed` stays an ordinary identifier everywhere else (`let seed = 7`, `seed.next()`, `seed is Some(_)`, `f(seed)`).",
+          "match": "^\\s*(seed)\\b(?=\\s+[A-Za-z_][A-Za-z0-9_.]*\\s*\\()",
+          "captures": {
+            "1": { "name": "keyword.control.bynk" }
+          }
+        },
+        {
+          "comment": "bynk-lang/bynk#5157: `raw` is a CONTEXTUAL keyword in a `seed` statement, introducing the stored record as JSON text. It is highlighted only straight after the instance's closing `)` and before a string (or the end of the line), which no other construct allows, so `raw` stays an ordinary identifier elsewhere (`let raw = body`, `raw.length()`, `f(raw)`). The look-behind and the whitespace are outside the capture, so only the word is coloured.",
+          "match": "(?<=\\))\\s+(raw)\\b(?=\\s*(?:\"|$))",
+          "captures": {
+            "1": { "name": "keyword.control.bynk" }
+          }
+        },
+        {
+          "comment": "bynk-lang/bynk#5177: `at` is a CONTEXTUAL keyword in a `seed` statement, naming the schema version a typed record is written at (`seed Cart(\"c1\") at 1 { owner: \"ann\" }`). It is highlighted only straight after the instance's closing `)` and before an integer and `{` (or the end of the line), so `at` stays an ordinary identifier elsewhere (`let at = 3`, `at + 1`, `f(x) at`).",
+          "match": "(?<=\\))\\s+(at)\\b(?=\\s+[0-9]+\\s*(?:\\{|$))",
+          "captures": {
+            "1": { "name": "keyword.control.bynk" }
+          }
+        },
+        {
           "comment": "#3191: `by` is a CONTEXTUAL keyword — a clause word only where an actor follows it, `by <Actor>`, `by <binder>: <Actor>` or a call's `by <Actor>(…)` — and an ordinary name (a parameter, a binding, a field) everywhere else, so it is highlighted only before a capitalised actor name, optionally behind a binder and its colon.",
           "name": "keyword.control.bynk",
           "match": "\\bby\\b(?=\\s+(?:[A-Za-z_][A-Za-z0-9_]*\\s*:\\s*)?[A-Z])"
