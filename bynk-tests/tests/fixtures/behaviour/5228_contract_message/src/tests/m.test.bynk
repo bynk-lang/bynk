@@ -34,6 +34,21 @@ suite demo.m {
     expect 1 == 1
   }
 
+  case "a negative decimal with leading zeros" {
+    let r = changed(-0.005d)
+    expect 1 == 1
+  }
+
+  case "a decimal with no scale" {
+    let r = changed(5d)
+    expect 1 == 1
+  }
+
+  case "a zero decimal with a scale" {
+    let r = changed(0.00d)
+    expect 1 == 1
+  }
+
   case "a bytes argument" {
     let r = sizeOfBytes(Bytes.fromUtf8("abc"))
     expect 1 == 1

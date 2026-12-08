@@ -14,15 +14,22 @@
 //! - an `Option` `None` / `Some(x)`, as the test runtime prints it;
 //! - a `Result` `Ok(x)` / `Err(x)`;
 //! - a sum variant without a payload as its bare name (`Declined`), and with one in Bynk's own
-//!   syntax with named fields, `Circle(radius: 5)`, a nested value printed the same way.
+//!   syntax with named fields, `Circle(radius: 5)`, a nested value printed the same way;
+//! - a `Decimal` as its literal, the scale as written (`1.20d`, `-0.005d`, `5d`, `0.00d`), by a second
+//!   private helper, `__bynkShowDecimal`;
+//! - a `Bytes` as the constructor call that builds it, `Bytes.fromHex("00ff07")` (`Bytes` has no
+//!   literal), as the test runtime prints one.
 //!
 //! A sum variant is a plain object with a string `tag`. The same detection is the test runtime's
 //! (`bynk-emit/runtime/src/testing/expectation.ts`): `Ok` and `Some` are the wrapper only with exactly
 //! the one key `value`, `Err` with exactly `error`. A record with a field of its own named `tag` (the
 //! checker allows one) cannot be told from a variant, so it prints as one.
 //!
-//! Anything else (a `Secret`, a `Bytes`, a `Decimal` is a plain object and prints as its record) falls
-//! to `String(v)`, so a `Secret` keeps its `<secret>` marker. It is not the test runtime's `__bynkShow`,
+//! A `Decimal` is `{ coefficient: bigint, scale: number }`; an `Int` is a `bigint`, so a record whose
+//! `scale` field is an `Int` is not mistaken for one.
+//!
+//! Anything else (a `Secret`, a class instance) falls to `String(v)`, so a `Secret` keeps its
+//! `<secret>` marker. It is not the test runtime's `__bynkShow`,
 //! which prints the same format (#5228).
 //!
 //! ```ts
@@ -32,9 +39,11 @@
 //!   if (globalThis.Array.isArray(v)) return "[" + v.map(__bynkShow).join(",") + "]";
 //!   if (v instanceof globalThis.Set) return "Set.of(" + __bynkShow([...v]) + ")";
 //!   if (v instanceof globalThis.Map) return "Map.of(" + __bynkShow([...v].map((e) => ({ key: e[0], value: e[1] }))) + ")";
+//!   if (v instanceof globalThis.Uint8Array) return "Bytes.fromHex(\"" + globalThis.Array.from(v, (b: number) => b.toString(16).padStart(2, "0")).join("") + "\")";
 //!   if (v !== null && typeof v === "object" && globalThis.Object.getPrototypeOf(v) === globalThis.Object.prototype) {
 //!     const o = v as Record<string, unknown>;
 //!     const keys = globalThis.Object.keys(o);
+//!     if (typeof o.coefficient === "bigint" && typeof o.scale === "number" && keys.length === 2) return __bynkShowDecimal(o.coefficient, o.scale);
 //!     if (typeof o.tag === "string" && keys.length === 1) return o.tag;
 //!     if ((o.tag === "Ok" || o.tag === "Some") && keys.length === 2 && keys.includes("value")) return o.tag + "(" + __bynkShow(o.value) + ")";
 //!     if (o.tag === "Err" && keys.length === 2 && keys.includes("error")) return "Err(" + __bynkShow(o.error) + ")";
@@ -42,6 +51,11 @@
 //!     return "{" + keys.map((k) => globalThis.JSON.stringify(k) + ":" + __bynkShow(o[k])).join(",") + "}";
 //!   }
 //!   return globalThis.String(v);
+//! }
+//!
+//! function __bynkShowDecimal(c: bigint, s: number): string {
+//!   const p = (c < 0n ? -c : c).toString().padStart(s + 1, "0");
+//!   return (c < 0n ? "-" : "") + (s > 0 ? p.slice(0, p.length - s) + "." + p.slice(p.length - s) : p) + "d";
 //! }
 //! ```
 
@@ -336,7 +350,7 @@ fn contract_show_helper() -> TsStmt {
                 str_lit("\")"),
             ),
         ),
-        // A plain object only: a class instance (a `Secret`, a `Bytes`) falls through to `String(v)`,
+        // A plain object only: a class instance (a `Secret`) falls through to `String(v)`,
         // which is its own `toString` (`<secret>`), as the test runtime's printer does.
         if_(
             and_expr(

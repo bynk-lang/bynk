@@ -69,6 +69,14 @@ fn scaled(d: Decimal) -> Decimal
   d
 }
 
+// Fails for every value, so each scale and sign shows: `-0.005d` (a sign and padding zeros), `5d` (no
+// scale) and `0.00d` (zero with a scale).
+fn changed(d: Decimal) -> Decimal
+  ensures differs: result != d
+{
+  d
+}
+
 fn sizeOfBytes(b: Bytes) -> Int
   ensures never_positive: result < 0
 {

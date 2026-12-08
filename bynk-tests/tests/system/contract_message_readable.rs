@@ -93,6 +93,16 @@ fn a_contract_failure_prints_its_arguments_and_result_readably() {
         text.contains("of scaled (d=1.20d, result=1.20d)"),
         "a decimal argument and result:\n{text}"
     );
+    // The sign and the padding zeros, no scale, and a zero with a scale, through the emitted helper.
+    for shown in [
+        "of changed (d=-0.005d, result=-0.005d)",
+        "of changed (d=5d, result=5d)",
+        "of changed (d=0.00d, result=0.00d)",
+        // The attack's own counterexample.
+        "of scaled (d=1d, result=1d)",
+    ] {
+        assert!(text.contains(shown), "missing `{shown}`:\n{text}");
+    }
     assert!(
         text.contains("of sizeOfBytes (b=Bytes.fromHex(\"616263\"), result=3)"),
         "a bytes argument:\n{text}"
