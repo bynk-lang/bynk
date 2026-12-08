@@ -94,6 +94,7 @@ mod provisioning;
 mod revert;
 mod split_apply;
 mod split_checks;
+mod split_run;
 pub(crate) use revert::Deployment;
 mod secrets;
 mod senders;
@@ -217,6 +218,8 @@ mod messages_tests;
 mod move_e2e_tests;
 #[cfg(test)]
 mod snapshot_tests;
+#[cfg(test)]
+mod split_e2e_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

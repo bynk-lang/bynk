@@ -24,6 +24,7 @@ mod shared;
 mod skew;
 mod split_edges;
 mod split_plan;
+pub(crate) use split_plan::secrets_missing;
 mod split_promote;
 mod splits;
 #[cfg(test)]

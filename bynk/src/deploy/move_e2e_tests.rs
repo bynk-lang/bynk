@@ -28,8 +28,8 @@ use super::facts::{FACTS_VAR, Facts};
 use super::ledger::{DeployLock, MoveStep, read_lock};
 
 /// The run's tools: the fake wrangler, and the machine's own everything else.
-struct Tools {
-    wrangler: PathBuf,
+pub(super) struct Tools {
+    pub(super) wrangler: PathBuf,
 }
 
 impl Toolbox for Tools {

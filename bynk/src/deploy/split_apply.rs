@@ -18,9 +18,6 @@
 //! - **The routing is confirmed** by reading the deployments again: the newest must be exactly the
 //!   stable and the candidate at the asked percentages, else `bynk.split.unconfirmed` and the record
 //!   stays as the upload wrote it.
-// Slice 4b drives this from the run.
-#![allow(dead_code)]
-
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;
@@ -174,6 +171,7 @@ pub(crate) enum Stopped {
 
 impl Stopped {
     /// The step it stopped at, when it ran one.
+    #[cfg(test)]
     pub(crate) fn step(&self) -> Option<Step> {
         match self {
             Stopped::Refused(_) => None,

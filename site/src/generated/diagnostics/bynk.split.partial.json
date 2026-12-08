@@ -1,0 +1,10 @@
+{
+  "blurb": "A gradual deployment of several Workers stopped part-way: a later Worker was refused or failed after an earlier one was already split. `bynk` undoes nothing, because the account is the truth and each Worker's own record says where it stands. The message lists the Workers that are split, those uploaded but not routed, and those not touched. Run the same command again to carry on from where it stopped (a Worker already split is left alone, an uploaded one is routed without uploading again), or `bynk revert` to put each Worker back.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.partial",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10 --yes\n  bynk.split.partial: the gradual deployment stopped part-way. Split: `shop-orders`. Uploaded, not routed: none. Untouched: `shop-web`\n\nbynk deploy --percentage 10 --yes   # carries on from `shop-web`",
+  "severity": "error",
+  "summary": "A gradual deployment stopped part-way: some Workers are split, one may be uploaded but not routed, and the rest are untouched. Nothing is undone."
+}

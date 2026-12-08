@@ -1,5 +1,5 @@
 ---
 level: patch
 probes: diagnostic_coverage, explained_codes
-changelog: A gradual deployment can be applied to one Worker (upload the candidate, record it, route it, confirm it against the account, with a re-run resuming from any step); not yet reachable from `bynk deploy`
+changelog: `bynk deploy --percentage N` now starts, adjusts and resumes a gradual deployment of every Worker (upload the candidate, record it, route it, confirm it against the account), and a run that stops part-way is `bynk.split.partial`; `--promote` is still planned only
 ---

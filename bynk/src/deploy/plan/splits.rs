@@ -107,6 +107,12 @@ impl PlanSplit {
     pub(super) fn worker(&self) -> &str {
         &self.worker
     }
+
+    /// The stable version a run applies for `worker` (its deployed name), when this entry is
+    /// the plan of one: what the account was read to say, not what the ledger records.
+    pub(super) fn to_apply(&self, worker: &str) -> Option<&str> {
+        (self.source == "account" && self.worker == worker).then_some(self.stable.as_str())
+    }
 }
 
 impl PlanSplit {

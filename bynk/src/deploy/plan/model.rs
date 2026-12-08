@@ -1426,6 +1426,12 @@ impl<'a> Plan<'a> {
         &self.refusals
     }
 
+    /// #5131: the stable version of the split this plan applies to `worker` (its deployed name);
+    /// `None` for a Worker the plan leaves alone (its build is the one already live).
+    pub(crate) fn split_stable(&self, worker: &str) -> Option<&str> {
+        self.splits.iter().find_map(|split| split.to_apply(worker))
+    }
+
     /// #5130: what planning `--percentage` found: an entry for each Worker the run would split
     /// (replacing the ledger's record of it), and the refusals, warnings and notes of its checks.
     pub(super) fn with_split_report(mut self, report: super::split_plan::Report) -> Self {
