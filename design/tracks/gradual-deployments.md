@@ -537,6 +537,15 @@ Today revert refuses a split (H4). The new behaviour, and **only** for a Worker 
   `--context`/`--worker` act on the named Worker whether or not it is split (a split one goes back
   to its stable, an unsplit one to its previous deployment as before). D7 records the reason: an
   unsplit Worker should not be rolled back by a command meant for the split ones.
+- **A ledger that disagrees with the account** (#5210) is refused, never guessed past: the account
+  is split between other versions than the ledger records, or the history shows another stable than
+  the ledger names. `bynk lock forget-split --worker W` is the remedy: it removes that Worker's
+  `splits` entry through bynk (reading the deployments, writing nothing to the account), so the next
+  revert reads the split from the history. It also clears a record the account has moved past (a
+  split promoted or put back outside bynk), which an ordinary revert would clear only by rolling the
+  code back. It refuses when the ledger agrees (a revert or `--promote` handles that), when a move
+  is under way, and when the history cannot place the stable; that last case, with no record, still
+  needs a manual `wrangler versions deploy`.
 - **A revert of a promoted split** is an ordinary revert, and `locate` must cope with the history a
   `versions deploy` leaves: the promoted version has **no upload deployment** (an upload makes a
   version, not a deployment) and the deployment that promoted it has trigger `deployment`, which

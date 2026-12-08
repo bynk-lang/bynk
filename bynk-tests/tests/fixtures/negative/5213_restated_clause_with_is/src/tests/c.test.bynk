@@ -1,0 +1,6 @@
+suite demo.c {
+  case "a clause with `is`" {
+    let r = charge("o1", 100001)
+    expect r is Err(_) implies 100001 > 100000
+  }
+}

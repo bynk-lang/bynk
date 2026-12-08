@@ -2625,12 +2625,37 @@ fn discount(p: Int, pct: Int) -> Int
    the case count, the seed, and a shrunk counterexample with the same reproduce
    line a `property` gives. A contract is a property that is always on.
 
+   The runner attacks a function whose parameters are all primitives or refined
+   primitives. A contracted function it does not attack is **guard only**: point 1
+   still holds, so its `ensures` are checked at every call a test makes, but nothing
+   generates arguments for it. That is the case for a function with a **record, sum-type,
+   list, map, set, `Option`, `Result` or refined-collection parameter**, an **effectful return**, a **method**, and a
+   parameter the generator **cannot inhabit** (a `Cron` or an unsupported `Matches`
+   refinement). The run says so, after the suite's cases, one line per function:
+
+   ```text
+   demo.c:
+     ✓ the contracted functions answer
+     ✓ contract times
+     · contract total (guard only: a record parameter)
+     · contract orZero (guard only: an `Option` parameter)
+   ```
+
+   The line is not a case: it is not run, not counted in the totals, and does not fail
+   the run, and `--case` leaves the printed line out (the JSON document still carries the
+   list, as it does for any suite it reports). `bynk test --format json` carries the same list as
+   the suite's `guard_only` (`[{"name": "contract total", "reason": "a record parameter"}]`),
+   a key a suite with none omits, and `--no-run --format json` lists it before any run.
+   A function with no `ensures`, or with no parameters (nothing to generate), has no line. To have a claim about such
+   a function attacked, state it as a `property` over the same arguments
+   (`for all l: Line`), which generates records.
+
 **`ensures` vs `property`.** A claim about *one* result belongs in `ensures` —
 checked everywhere and generated for free. A `property` earns its keep only when
 the claim is **relational or spans calls** (monotonicity, a round-trip) — which no
 per-call postcondition can express. A `case`/`property` that merely restates a
 contract already declared at the source is redundant and flagged
-`bynk.contract.restated_by_test` (a conservative, syntactic check).
+`bynk.contract.restated_by_test`. The check is conservative and syntactic: it fires in a `case` or in a `property`'s `for all` body, whether the result is bound first (`let r = f(x)`) or the `expect` calls `f(x)` directly, and it compares clauses that use `is` and `implies` structurally. A different argument, constant or pattern is not a restatement.
 
 See [`bynk.contract.*` errors](/reference/diagnostics/#contracts).
 

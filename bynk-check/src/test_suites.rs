@@ -29,7 +29,7 @@
 //!
 //! **What stayed in `bynk-emit`** (pure TypeScript emission, or verified
 //! emit-only by call-site count): `block_uses_observation`,
-//! `target_service_handler_kinds`, `is_attackable_contract`,
+//! `target_service_handler_kinds`, `contract_attack`,
 //! `numeric_or_scalar_base`, `attackable_contracts`,
 //! `json_codec_qual_for_target`, `prop_history_binding`, `prop_is_history`,
 //! `SystemCaseInput`, `RunnableTest`, `discovered_location`,
@@ -4822,53 +4822,63 @@ fn check_test_case_body(
     case_callees
 }
 
-/// v0.115: within a test body, flag an `expect` that re-states a contract's
-/// `ensures`. Fires only on the clearest restatement: a binding `let r = f(args)`
-/// (or `r <- f(args)`) of a contracted free function's result, followed by an
-/// `expect E` that is α-equivalent to one of `f`'s `ensures` predicates under the
-/// substitution `result → r`, `params → args`. Syntactic — never semantic — so a
-/// merely-equivalent (but differently written) test is not flagged.
+/// v0.115: within a test body (a `case`, or a `property`'s `for all` body), flag
+/// an `expect` that re-states a contract's `ensures`. Fires only on the clearest
+/// restatement: either a binding `let r = f(args)` (or `r <- f(args)`) of a
+/// contracted free function's result followed by an `expect E`, or a direct
+/// `expect E` that calls `f(args)` itself (the call stands for `result`, as if
+/// it had been bound first). `E` must be α-equivalent to one of `f`'s `ensures`
+/// predicates under the substitution `result → r` (or the call), `params →
+/// args`. Syntactic — never semantic — so a merely-equivalent (but differently
+/// written) test is not flagged.
 fn check_restated_contract(
     body: &Block,
     resolved: &ResolvedCommons,
     errors: &mut Vec<CompileError>,
 ) {
-    // Map each locally-bound name to the contracted free function + call args it
-    // was bound from (`let r = f(a, b)`).
+    let contracted = |value| contracted_call(value, resolved);
+    // Each locally-bound name → the contracted free function + call args it was
+    // bound from (`let r = f(a, b)`).
     let mut bound: HashMap<String, (&FnDecl, &[Expr])> = HashMap::new();
     for stmt in &body.statements {
         let (name, value) = match stmt {
             Statement::Let(l) | Statement::EffectLet(l) => (&l.name.name, &l.value),
             _ => continue,
         };
-        if let ExprKind::Call {
-            name: callee, args, ..
-        } = &value.kind
-            && let Some(f) = resolved.fns.get(&callee.name)
-            && matches!(&f.name, FnName::Free(_))
-            && !f.ensures.is_empty()
-            && f.params.len() == args.len()
-        {
-            bound.insert(name.clone(), (f, args.as_slice()));
+        if let Some(found) = contracted(value) {
+            bound.insert(name.clone(), found);
         }
     }
-    if bound.is_empty() {
-        return;
-    }
-    for stmt in &body.statements {
+    'expects: for stmt in &body.statements {
         let Statement::Expect(e) = stmt else { continue };
+        // The candidate `result` stand-ins: each bound name, and each contracted
+        // call written directly inside the `expect`.
+        let mut candidates: Vec<(Expr, &FnDecl, &[Expr])> = Vec::new();
         for (result_name, (f, args)) in &bound {
-            // subst: result → r, each param → its call argument.
-            let result_ident = Expr {
-                id: ExprId::SYNTHETIC,
-                kind: ExprKind::Ident(Ident {
-                    name: result_name.clone(),
+            candidates.push((
+                Expr {
+                    id: ExprId::SYNTHETIC,
+                    kind: ExprKind::Ident(Ident {
+                        name: result_name.clone(),
+                        span: e.span,
+                    }),
                     span: e.span,
-                }),
-                span: e.span,
-            };
+                },
+                f,
+                args,
+            ));
+        }
+        let mut direct: Vec<&Expr> = Vec::new();
+        collect_contracted_calls(&e.value, &mut direct);
+        for call in direct {
+            if let Some((f, args)) = contracted(call) {
+                candidates.push((call.clone(), f, args));
+            }
+        }
+        for (result_expr, f, args) in &candidates {
+            // subst: result → r (or the call), each param → its call argument.
             let mut subst: HashMap<&str, &Expr> = HashMap::new();
-            subst.insert("result", &result_ident);
+            subst.insert("result", result_expr);
             for (p, a) in f.params.iter().zip(args.iter()) {
                 subst.insert(p.name.name.as_str(), a);
             }
@@ -4890,10 +4900,105 @@ fn check_restated_contract(
                             "a contract is checked everywhere for free — delete the restating test, or keep a `case` only for a specific witnessed value",
                         ),
                     );
-                    break;
+                    continue 'expects;
                 }
             }
         }
+    }
+}
+
+/// `f(args)` where `f` is a contracted free function called with its full arity.
+fn contracted_call<'a>(
+    value: &'a Expr,
+    resolved: &'a ResolvedCommons,
+) -> Option<(&'a FnDecl, &'a [Expr])> {
+    if let ExprKind::Call {
+        name: callee, args, ..
+    } = &value.kind
+        && let Some(f) = resolved.fns.get(&callee.name)
+        && matches!(&f.name, FnName::Free(_))
+        && !f.ensures.is_empty()
+        && f.params.len() == args.len()
+    {
+        Some((f, args.as_slice()))
+    } else {
+        None
+    }
+}
+
+/// The calls reachable through the operators a contract predicate can contain —
+/// the places a direct `expect f(args) …` can name the call.
+fn collect_contracted_calls<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
+    match &e.kind {
+        ExprKind::Call { .. } => out.push(e),
+        ExprKind::Paren(x) | ExprKind::UnaryOp(_, x) => collect_contracted_calls(x, out),
+        ExprKind::FieldAccess { receiver, .. } => collect_contracted_calls(receiver, out),
+        ExprKind::BinOp(_, l, r) => {
+            collect_contracted_calls(l, out);
+            collect_contracted_calls(r, out);
+        }
+        ExprKind::Is { value, .. } => collect_contracted_calls(value, out),
+        ExprKind::MethodCall { receiver, args, .. } => {
+            collect_contracted_calls(receiver, out);
+            for a in args {
+                collect_contracted_calls(a, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Structural equality of two `is` patterns, ignoring spans. Bindings must carry
+/// the same name (so a name used later in the predicate means the same thing on
+/// both sides) and must not shadow a substituted name. Only the plain forms are
+/// compared — wildcard, binding, literal, variant (positional and named
+/// payloads, nested); anything else is unequal.
+fn pattern_struct_eq(a: &Pattern, b: &Pattern, subst: &HashMap<&str, &Expr>) -> bool {
+    match (a, b) {
+        (Pattern::Wildcard(_), Pattern::Wildcard(_)) => true,
+        (Pattern::Binding(x), Pattern::Binding(y)) => {
+            x.name == y.name && !subst.contains_key(x.name.as_str())
+        }
+        (Pattern::Literal { value: x, .. }, Pattern::Literal { value: y, .. }) => x == y,
+        (
+            Pattern::Variant {
+                type_name: ta,
+                variant: va,
+                bindings: ba,
+                ..
+            },
+            Pattern::Variant {
+                type_name: tb,
+                variant: vb,
+                bindings: bb,
+                ..
+            },
+        ) => {
+            ta.as_ref().map(|i| &i.name) == tb.as_ref().map(|i| &i.name)
+                && va.name == vb.name
+                && ba.len() == bb.len()
+                && ba
+                    .iter()
+                    .zip(bb.iter())
+                    .all(|(x, y)| match (&x.kind, &y.kind) {
+                        (
+                            PatternBindingKind::Positional { pattern: px },
+                            PatternBindingKind::Positional { pattern: py },
+                        ) => pattern_struct_eq(px, py, subst),
+                        (
+                            PatternBindingKind::Named {
+                                field: fx,
+                                pattern: px,
+                            },
+                            PatternBindingKind::Named {
+                                field: fy,
+                                pattern: py,
+                            },
+                        ) => fx.name == fy.name && pattern_struct_eq(px, py, subst),
+                        _ => false,
+                    })
+        }
+        _ => false,
     }
 }
 
@@ -4921,6 +5026,30 @@ fn expr_alpha_eq_subst(pattern: &Expr, actual: &Expr, subst: &HashMap<&str, &Exp
         (ExprKind::UnaryOp(oa, a), ExprKind::UnaryOp(ob, b)) => {
             oa == ob && expr_alpha_eq_subst(a, b, subst)
         }
+        (
+            ExprKind::Is {
+                value: va,
+                pattern: pa,
+            },
+            ExprKind::Is {
+                value: vb,
+                pattern: pb,
+            },
+        ) => expr_alpha_eq_subst(va, vb, subst) && pattern_struct_eq(pa, pb, subst),
+        (ExprKind::Some(a), ExprKind::Some(b))
+        | (ExprKind::Ok(a), ExprKind::Ok(b))
+        | (ExprKind::Err(a), ExprKind::Err(b)) => expr_alpha_eq_subst(a, b, subst),
+        (ExprKind::None, ExprKind::None) => true,
+        (
+            ExprKind::FieldAccess {
+                receiver: ra,
+                field: fa,
+            },
+            ExprKind::FieldAccess {
+                receiver: rb,
+                field: fb,
+            },
+        ) => fa.name == fb.name && expr_alpha_eq_subst(ra, rb, subst),
         (
             ExprKind::MethodCall {
                 receiver: ra,
@@ -4961,6 +5090,28 @@ fn expr_struct_eq(a: &Expr, b: &Expr) -> bool {
             oa == ob && expr_struct_eq(la, lb) && expr_struct_eq(ra, rb)
         }
         (ExprKind::UnaryOp(oa, x), ExprKind::UnaryOp(ob, y)) => oa == ob && expr_struct_eq(x, y),
+        (
+            ExprKind::Call {
+                name: na, args: aa, ..
+            },
+            ExprKind::Call {
+                name: nb, args: ab, ..
+            },
+        ) => {
+            na.name == nb.name
+                && aa.len() == ab.len()
+                && aa.iter().zip(ab.iter()).all(|(x, y)| expr_struct_eq(x, y))
+        }
+        (
+            ExprKind::FieldAccess {
+                receiver: ra,
+                field: fa,
+            },
+            ExprKind::FieldAccess {
+                receiver: rb,
+                field: fb,
+            },
+        ) => fa.name == fb.name && expr_struct_eq(ra, rb),
         (
             ExprKind::MethodCall {
                 receiver: ra,
@@ -5908,6 +6059,9 @@ fn check_property_body(
     );
 
     check_d1_sql_sites(d1_sql, target_name, unit_tables, &callees, source, errors);
+
+    // A property that restates a contract clause over its `for all` binders.
+    check_restated_contract(&prop.forall.body, &resolved, errors);
 
     // Conservative restates-refinement flag: a single-binding property whose
     // body is exactly `expect <pred>` restating the bound var's refinement.

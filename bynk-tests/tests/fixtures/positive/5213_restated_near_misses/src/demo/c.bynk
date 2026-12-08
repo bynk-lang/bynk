@@ -1,0 +1,13 @@
+commons demo.c
+
+fn half(cents: Int) -> Int
+  ensures smaller: result <= cents
+{
+  cents / 2
+}
+
+fn charge(reference: String, cents: Int) -> Result[String, String]
+  ensures over: result is Err(_) implies cents > 100000
+{
+  if cents > 100000 { Err("no") } else { Ok("x") }
+}

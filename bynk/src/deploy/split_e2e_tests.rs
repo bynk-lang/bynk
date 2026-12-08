@@ -888,3 +888,228 @@ fn a_revert_puts_each_split_worker_back_to_its_stable() {
     );
     assert!(fx.lock().splits("default").is_empty());
 }
+
+/// #5210: `bynk lock forget-split`, end to end through the same fakes. The ledger names the wrong
+/// stable for one Worker (a disagreement `bynk revert` refuses, naming the command), the command
+/// forgets that one record and writes nothing to the account, its plan names the version the
+/// revert then deploys, and the revert goes back to the history's stable. A Worker whose record
+/// agrees with the account has nothing to forget.
+#[test]
+fn forget_split_settles_a_disagreement_so_that_a_revert_goes_back_to_the_historys_stable() {
+    use super::ledger::{SplitRecord, write_lock};
+    use super::revert::{
+        ForgetSplitOptions, LiveAccount, RevertOptions, execute, forget_split, plan,
+    };
+    let fx = Fixture::new("forget-split");
+    assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+    let stable: Vec<String> = ["shop-orders", "shop-web"]
+        .iter()
+        .map(|w| fx.newest(w).trim_end_matches(":100").to_string())
+        .collect();
+    fx.sources("n + 1", "r + 1");
+    assert_eq!(fx.split(10), ExitCode::SUCCESS, "{:?}", fx.log());
+
+    // The ledger comes to name the candidate as shop-orders' stable; shop-web's record is right.
+    let lock_path = fx.proj.join("bynk.deploy.lock");
+    let mut lock = fx.lock();
+    let right = lock.splits("default")["shop-orders"].clone();
+    assert_eq!(
+        right.stable, stable[0],
+        "the split is recorded as it was made"
+    );
+    lock.record_split(
+        "default",
+        "shop-orders",
+        SplitRecord {
+            stable: right.candidate.clone(),
+            candidate: right.stable.clone(),
+            ..right.clone()
+        },
+    );
+    write_lock(&lock_path, &lock).unwrap();
+    std::fs::write(fx.state.join("log"), "").unwrap();
+
+    let forget_opts = |worker: &str, dry_run: bool| ForgetSplitOptions {
+        environment: "default".into(),
+        context: Some(worker.into()),
+        by_worker: true,
+        dry_run,
+        yes: true,
+        ..ForgetSplitOptions::default()
+    };
+    let revert_opts = RevertOptions {
+        environment: "default".into(),
+        context: Some("shop-orders".into()),
+        by_worker: true,
+        ..RevertOptions::default()
+    };
+    // One revert of shop-orders, planned and, when it is allowed, carried out. Returns the plan's
+    // rendering and whether it was ok.
+    let revert_orders = |lock: &mut super::DeployLock| {
+        let tools = Tools {
+            wrangler: fx.wrangler.clone(),
+        };
+        let probe = crate::probe::detect(
+            &tools,
+            "wrangler",
+            crate::probe::DetectOpts {
+                project_root: Some(&fx.proj),
+                allow_npx: false,
+                manager: None,
+            },
+        );
+        let api = crate::cloudflare::Account::new(crate::cloudflare::Wrangler::new(
+            &probe.provenance,
+            &fx.proj,
+        ));
+        let rest =
+            crate::cloudflare::rest::for_purpose("revert", crate::migrate::SWEEP_TOKEN_NEEDS)
+                .expect("the fake REST");
+        let account = LiveAccount { rest, api: &api };
+        let now = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(4_000_000_000);
+        let planned = plan(
+            &account,
+            lock,
+            &BTreeMap::new(),
+            &["shop-orders".to_string()],
+            &revert_opts,
+            now,
+        )
+        .unwrap();
+        let rendered = planned.plan.render(false);
+        if planned.plan.ok {
+            execute(
+                &account,
+                &planned,
+                lock,
+                &lock_path,
+                "default",
+                &mut Vec::new(),
+            )
+            .unwrap();
+        }
+        (planned.plan.ok, rendered)
+    };
+
+    let server = Server::start(fx.state.clone());
+    let would_deploy = crate::cloudflare::rest::seam::with(server.base.clone(), || {
+        // (1) A revert refuses, and the refusal names the command that settles it.
+        let mut lock = fx.lock();
+        let (ok, text) = revert_orders(&mut lock);
+        assert!(!ok, "{text}");
+        assert!(
+            text.contains("`bynk lock forget-split --worker shop-orders`"),
+            "{text}"
+        );
+        assert!(!text.contains("bynk.deploy.lock"), "no hand edit: {text}");
+
+        // (2) The plan says what a revert would then deploy.
+        let read =
+            super::revert::forget_split::read_plan(&fx.proj, &forget_opts("shop-orders", true))
+                .unwrap_or_else(|e| panic!("{}", e.message));
+        assert_eq!(
+            read.plan.history_stable.as_deref(),
+            Some(stable[0].as_str())
+        );
+        assert_eq!(read.plan.revert_would.as_ref().unwrap().deploy, stable[0]);
+
+        // (3) A dry run changes nothing; the real run forgets the one record.
+        let before = std::fs::read_to_string(&lock_path).unwrap();
+        assert_eq!(
+            forget_split(&fx.proj, &forget_opts("shop-orders", true)),
+            ExitCode::SUCCESS
+        );
+        assert_eq!(std::fs::read_to_string(&lock_path).unwrap(), before);
+        assert_eq!(
+            forget_split(&fx.proj, &forget_opts("shop-orders", false)),
+            ExitCode::SUCCESS
+        );
+        read.plan.revert_would.unwrap().deploy
+    });
+    assert!(
+        fx.log().is_empty(),
+        "the command writes nothing to the account: {:?}",
+        fx.log()
+    );
+    let after = fx.lock();
+    assert!(after.splits("default").get("shop-orders").is_none());
+    assert!(
+        after.splits("default").get("shop-web").is_some(),
+        "only that Worker's record goes"
+    );
+
+    // (4) The same revert now succeeds, to the version the plan named, and only by `versions deploy`.
+    crate::cloudflare::rest::seam::with(server.base.clone(), || {
+        let mut lock = fx.lock();
+        let (ok, text) = revert_orders(&mut lock);
+        assert!(ok, "{text}");
+    });
+    assert_eq!(would_deploy, stable[0]);
+    let deploys = fx.calls("versions deploy");
+    assert_eq!(deploys.len(), 1, "{deploys:?}");
+    assert!(
+        deploys[0].contains(&format!("{}@100%", would_deploy)),
+        "{deploys:?}"
+    );
+    assert_eq!(fx.newest("shop-orders"), format!("{}:100", stable[0]));
+
+    // (5) shop-web's record agrees with the account: there is nothing to forget, and nothing moves.
+    let lock_before = std::fs::read_to_string(&lock_path).unwrap();
+    let log_before = fx.log();
+    let refused = crate::cloudflare::rest::seam::with(server.base.clone(), || {
+        forget_split(&fx.proj, &forget_opts("shop-web", false))
+    });
+    assert_eq!(refused, ExitCode::FAILURE);
+    assert_eq!(std::fs::read_to_string(&lock_path).unwrap(), lock_before);
+    assert_eq!(fx.log(), log_before);
+    assert!(server.stop().is_empty());
+}
+
+/// #5210: a split promoted outside bynk (`wrangler versions deploy <candidate>@100%`) leaves a
+/// ledger record the account has moved past. An ordinary `bynk revert` would roll the code back
+/// to clear it; `bynk lock forget-split` clears it, writes nothing to the account, and the plan
+/// says how the split ended.
+#[test]
+fn forget_split_clears_a_split_promoted_outside_bynk_without_touching_the_account() {
+    use super::revert::{ForgetSplitOptions, forget_split};
+    let fx = Fixture::new("forget-promoted");
+    assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+    fx.sources("n + 1", "r + 1");
+    assert_eq!(fx.split(10), ExitCode::SUCCESS, "{:?}", fx.log());
+    let candidate = fx.lock().splits("default")["shop-orders"].candidate.clone();
+    // Someone promotes the candidate with wrangler: a deployment of it alone, newest first.
+    let file = fx.state.join("dep").join("shop-orders");
+    let history = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(
+        &file,
+        format!("d99 {candidate}:100 deployment -\n{history}"),
+    )
+    .unwrap();
+    std::fs::write(fx.state.join("log"), "").unwrap();
+    let opts = ForgetSplitOptions {
+        environment: "default".into(),
+        context: Some("shop-orders".into()),
+        by_worker: true,
+        yes: true,
+        ..ForgetSplitOptions::default()
+    };
+    let server = Server::start(fx.state.clone());
+    let plan = crate::cloudflare::rest::seam::with(server.base.clone(), || {
+        let read = super::revert::forget_split::read_plan(&fx.proj, &opts)
+            .unwrap_or_else(|e| panic!("{}", e.message));
+        assert_eq!(forget_split(&fx.proj, &opts), ExitCode::SUCCESS);
+        read.plan
+    });
+    assert!(server.stop().is_empty());
+    assert_eq!(plan.case, "promoted_outside_bynk");
+    assert!(plan.revert_would.is_none());
+    assert!(
+        fx.log().is_empty(),
+        "no call to the account: {:?}",
+        fx.log()
+    );
+    assert_eq!(fx.newest("shop-orders"), format!("{candidate}:100"));
+    let lock = fx.lock();
+    assert!(lock.splits("default").get("shop-orders").is_none());
+    assert!(lock.splits("default").get("shop-web").is_some());
+}

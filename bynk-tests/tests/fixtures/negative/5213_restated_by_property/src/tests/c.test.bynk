@@ -1,0 +1,8 @@
+suite demo.c {
+  property "a property restating `smaller`" {
+    for all cents: Int {
+      let r = half(cents)
+      expect r <= cents
+    }
+  }
+}

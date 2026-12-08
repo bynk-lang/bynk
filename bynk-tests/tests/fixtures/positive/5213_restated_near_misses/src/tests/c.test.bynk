@@ -1,0 +1,40 @@
+suite demo.c {
+  // A different bound argument: the clause is over `cents`, not `other`.
+  property "a different bound argument" {
+    for all cents: Int, other: Int {
+      let r = half(cents)
+      expect r <= other
+    }
+  }
+
+  // Binders that do not line up with the call: `half(other)` against `cents`.
+  property "binders that do not line up with the call" {
+    for all cents: Int, other: Int {
+      let r = half(other)
+      expect r <= cents
+    }
+  }
+
+  // A different constant.
+  case "a different constant" {
+    let r = half(7)
+    expect r <= 8
+  }
+
+  case "a different constant in a direct call" {
+    expect half(7) <= 8
+  }
+
+  // A different pattern: `Ok(_)` is not the clause's `Err(_)`.
+  case "a different pattern" {
+    let r = charge("o1", 100001)
+    expect r is Ok(_) implies 100001 > 100000
+  }
+
+  // A different constant on the right of `implies`.
+  property "a different limit" {
+    for all reference: String, cents: Int {
+      expect charge(reference, cents) is Err(_) implies cents > 5
+    }
+  }
+}
