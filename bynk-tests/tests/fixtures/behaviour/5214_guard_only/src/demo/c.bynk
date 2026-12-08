@@ -1,7 +1,9 @@
 commons demo.c
 
-// #5214: `times` is attacked (a `contract times` case); every other contracted function
-// here is listed as `guard only` with the reason, and is not a case.
+// #5214: a contracted function is attacked (a `contract <fn>` case) wherever the generator can draw
+// every parameter: `times` and, since slice 2, the record, sum, list and `Option` ones. What stays
+// `guard only`, listed with the reason and not a case, is a method, a parameter the generator cannot
+// draw (`Schedule`, a `Cron`; a `Result`), and an effectful return.
 
 type Qty = Int where InRange(1, 1000)
 
@@ -46,6 +48,15 @@ fn orZero(q: Option[Qty]) -> Int
   match q {
     Some(n) => n
     None => 0
+  }
+}
+
+fn viaResult(r: Result[Int, String]) -> Int
+  ensures small: result <= 10000000
+{
+  match r {
+    Ok(n) => 1
+    Err(e) => 0
   }
 }
 

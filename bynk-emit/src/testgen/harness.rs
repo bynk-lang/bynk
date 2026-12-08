@@ -11,8 +11,8 @@ use bynk_check::d1_migrations::{D1Migrations, d1_database_name};
 use bynk_check::test_suites::{self};
 use bynk_check::wire_format;
 use bynk_syntax::ast::{
-    BaseType, Block, Commons, CommonsForm, Expr, ExprKind, FnDecl, FnName, Ident, PropertyDecl,
-    QualifiedName, Trivia, TypeBody, TypeDecl, TypeRef,
+    Block, Commons, CommonsForm, Expr, ExprKind, FnDecl, FnName, Ident, PropertyDecl,
+    QualifiedName, Trivia, TypeRef,
 };
 use bynk_syntax::span::Span;
 use bynk_ts::{TsArrowBody, TsBindingName, TsDecl, TsExpr, TsStmt, TsType};
@@ -850,57 +850,10 @@ pub(super) enum ContractAttack {
     /// Attacked.
     Attacked,
     /// Contracted but not attacked, with why (#5214): an effectful return (its
-    /// inputs include the world), a non-primitive parameter (its generated fields
-    /// are `bigint` and could mix with `number` arithmetic), or a parameter the
-    /// generator cannot inhabit (an over-narrow / `Matches`-pinned refinement) —
-    /// never a false error, mirroring an over-narrow `where`.
+    /// inputs include the world), a method, or a parameter the generator cannot
+    /// inhabit (an over-narrow / `Matches`-pinned refinement, a `Cron`, a `Result`)
+    /// — never a false error, mirroring an over-narrow `where`.
     GuardOnly(String),
-}
-
-/// What kind of non-primitive parameter this is, in the words of a guard-only line.
-fn composite_param_reason(
-    ty: checker::TyId,
-    types: &HashMap<String, Arc<TypeDecl>>,
-    tys: &Arc<Types>,
-) -> String {
-    let kind = match &*tys.get(ty) {
-        checker::Ty::Named { name, .. } => match types.get(name).map(|d| &d.body) {
-            Some(TypeBody::Record(_)) => "a record",
-            Some(TypeBody::Sum(_)) => "a sum-type",
-            Some(TypeBody::RefinedCollection { .. }) => "a refined-collection",
-            _ => "a composite",
-        },
-        checker::Ty::List(_) => "a list",
-        checker::Ty::Map(..) => "a map",
-        checker::Ty::Set(_) => "a set",
-        checker::Ty::Option(_) => "an `Option`",
-        checker::Ty::Result(..) => "a `Result`",
-        checker::Ty::Error
-        | checker::Ty::Never
-        | checker::Ty::Base(_)
-        | checker::Ty::Effect(_)
-        | checker::Ty::HttpResult(..)
-        | checker::Ty::QueueResult
-        | checker::Ty::HttpOutcome(_)
-        | checker::Ty::BoundaryRejection
-        | checker::Ty::Asset
-        | checker::Ty::RequestHeaders
-        | checker::Ty::RequestQuery
-        | checker::Ty::RequestCookies
-        | checker::Ty::TokenClaims
-        | checker::Ty::Query(_)
-        | checker::Ty::Stream(_)
-        | checker::Ty::Connection(_)
-        | checker::Ty::TestConnection(_)
-        | checker::Ty::ValidationError
-        | checker::Ty::DecodeError
-        | checker::Ty::Unit
-        | checker::Ty::Actor(_)
-        | checker::Ty::ActorSum(_)
-        | checker::Ty::Fn { .. }
-        | checker::Ty::Var(_) => "a composite",
-    };
-    [kind, " parameter"].concat()
 }
 
 pub(super) fn contract_attack(
@@ -927,13 +880,6 @@ pub(super) fn contract_attack(
         let Some(ty) = checker::resolve_type_ref(&p.type_ref, &resolved.types, tys) else {
             return ContractAttack::GuardOnly(GUARD_ONLY_UNRESOLVED.to_string());
         };
-        // Restrict to primitive (or refined-over-primitive) parameters: a
-        // generated composite carries `bigint` fields that would mix with the
-        // function's `number` arithmetic. Composite-param contracts are covered
-        // by the dev guard.
-        if numeric_or_scalar_base(ty, &resolved.types, tys).is_none() {
-            return ContractAttack::GuardOnly(composite_param_reason(ty, &resolved.types, tys));
-        }
         if !test_suites::prop_binding_generable(
             ty,
             &resolved.types,
@@ -955,57 +901,6 @@ pub(super) fn contract_attack(
         }
     }
     ContractAttack::Attacked
-}
-
-/// The primitive base type a parameter erases to — `Some(base)` for a base type
-/// or a refinement/opaque over one, `None` for a composite (record/sum/list/map/
-/// option/result/etc.). Used to gate a contract as attackable — every param
-/// must erase to a primitive `binding_gen`/`destructure_vals` can actually
-/// generate/coerce. (Previously also used to conditionally `Number(…)`-wrap a
-/// call argument at the attacked function's own call site — v0.114's
-/// generator/erasure split; #1426 made that redundant: `destructure_vals`
-/// coerces every `Int`-drawing local at the bind site now, so every argument
-/// reaching the call is already a real `number`.)
-pub(super) fn numeric_or_scalar_base(
-    ty: checker::TyId,
-    types: &HashMap<String, Arc<TypeDecl>>,
-    tys: &Arc<Types>,
-) -> Option<BaseType> {
-    match &*tys.get(ty) {
-        checker::Ty::Base(b) => Some(*b),
-        checker::Ty::Named { name, .. } => match &types.get(name)?.body {
-            TypeBody::Refined { base, .. } | TypeBody::Opaque { base, .. } => Some(*base),
-            TypeBody::Record(_) | TypeBody::Sum(_) | TypeBody::RefinedCollection { .. } => None,
-        },
-        checker::Ty::Error
-        | checker::Ty::Never
-        | checker::Ty::Result(..)
-        | checker::Ty::Option(_)
-        | checker::Ty::Effect(_)
-        | checker::Ty::HttpResult(_, _)
-        | checker::Ty::QueueResult
-        | checker::Ty::HttpOutcome(_)
-        | checker::Ty::BoundaryRejection
-        | checker::Ty::Asset
-        | checker::Ty::RequestHeaders
-        | checker::Ty::RequestQuery
-        | checker::Ty::RequestCookies
-        | checker::Ty::TokenClaims
-        | checker::Ty::List(_)
-        | checker::Ty::Map(..)
-        | checker::Ty::Set(_)
-        | checker::Ty::Query(_)
-        | checker::Ty::Stream(_)
-        | checker::Ty::Connection(_)
-        | checker::Ty::TestConnection(_)
-        | checker::Ty::ValidationError
-        | checker::Ty::DecodeError
-        | checker::Ty::Unit
-        | checker::Ty::Actor(_)
-        | checker::Ty::ActorSum(_)
-        | checker::Ty::Fn { .. }
-        | checker::Ty::Var(_) => None,
-    }
 }
 
 /// v0.115: the target unit's contracted free functions the runner can attack, in
