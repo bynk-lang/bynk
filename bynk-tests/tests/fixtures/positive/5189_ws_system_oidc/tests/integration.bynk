@@ -1,0 +1,18 @@
+// #5189: the same cases at `unit`, `integration` and `system` (the three files).
+suite desk as integration {
+  case "a staff member is admitted and welcomed by name at integration" {
+    let tc = TestConnection[Frame]()
+    let _ <- live.open(tc) by Staff("ann")
+    expect tc.sent() == [Frame { text: "welcome ann" }]
+    expect tc.closed() == false
+  }
+
+  case "two staff members are each welcomed by their own name at integration" {
+    let ann = TestConnection[Frame]()
+    let bo = TestConnection[Frame]()
+    let _ <- live.open(ann) by Staff("ann")
+    let _ <- live.open(bo) by Staff("bo")
+    expect ann.sent() == [Frame { text: "welcome ann" }]
+    expect bo.sent() == [Frame { text: "welcome bo" }]
+  }
+}

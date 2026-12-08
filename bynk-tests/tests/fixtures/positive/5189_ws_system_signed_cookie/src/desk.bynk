@@ -1,0 +1,37 @@
+context desk
+
+type StaffId = String where NonEmpty && MaxLength(64)
+type Frame = { text: String }
+
+// #5189: a `SignedCookie` actor behind a WebSocket, driven at `system` through a real upgrade. A browser attaches
+// the session cookie to the upgrade, and a WebSocket is not bound by the same-origin policy, so the service lists
+// the origins it trusts in `cors` and the Worker refuses an upgrade from any other before it reads the cookie.
+actor Staff { auth = SignedCookie(secret = "SESSION_KEY", ttl = 12.hours), identity = StaffId }
+
+service live from websocket(in: Frame, out: Frame) {
+  cors { origins: ["https://desk.example.com"], credentials: true }
+
+  on open() -> Effect[()] by who: Staff {
+    let _ <- connection.send(Frame { text: "welcome \(who.identity)" })
+    let _ <- Desk("main").keep(who.identity, connection)
+  }
+
+  on close() -> Effect[()] by who: Staff {
+    let _ <- Desk("main").drop(who.identity)
+  }
+}
+
+agent Desk {
+  key id: String
+  store held: Map[StaffId, Connection[Frame]]
+
+  on call keep(s: StaffId, conn: Connection[Frame]) -> Effect[()] {
+    let _ <- held.put(s, conn)
+    ()
+  }
+
+  on call drop(s: StaffId) -> Effect[()] {
+    let _ <- held.remove(s)
+    ()
+  }
+}

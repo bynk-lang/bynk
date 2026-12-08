@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "provides": {},
+  "expects": {},
+  "agent_shapes": {
+    "desk.Desk": "7fc32b9dd4bac1ac"
+  }
+}

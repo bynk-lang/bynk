@@ -382,12 +382,16 @@ pub(crate) fn emit_service(
                     "identity",
                     bynk_ts::TsType::named(s.identity_type.clone()),
                 );
-                // #2380 (L5): and the verified token's claims.
-                append_deps_field(
-                    &mut deps_members,
-                    "claims",
-                    crate::emitter::ts_types::token_claims_ts_type(),
-                );
+                // #2380 (L5): and the verified token's claims, on the HTTP path only: a WebSocket upgrade
+                // forwards the identity and expiry alone (#3904), so an `on open` binder has no `.claims`
+                // and its `deps` has none (#5189).
+                if matches!(protocol, ProtocolIr::Http) {
+                    append_deps_field(
+                        &mut deps_members,
+                        "claims",
+                        crate::emitter::ts_types::token_claims_ts_type(),
+                    );
+                }
             }
             // v0.54: a Caller-binding call handler's deps carries the
             // caller's context name as its `CallerId` identity (a `string`).

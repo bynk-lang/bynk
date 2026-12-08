@@ -16,8 +16,14 @@ type __WsUpgrade = {
   service: string;
   // The route values by the handler's parameter names, in the order it declares them.
   params: readonly (readonly [string, unknown])[];
-  // `Sec-WebSocket-Protocol` for the upgrade: `bynk.bearer, <token>`, or none.
+  // `Sec-WebSocket-Protocol` for the upgrade: `bynk.bearer, <token>`, `bynk.oidc, <token>`, or none.
   protocols: string | undefined;
+  // Headers a browser would add to the upgrade: the session `Cookie` of a `SignedCookie` actor, and the `Origin`
+  // its listed `cors` origins are checked against (#5189).
+  headers?: readonly (readonly [string, string])[];
+  // Further credentials of the same upgrade, tried in turn while the Worker keeps answering `401`: a bad credential
+  // that presents two tokens (`by WrongAlgorithm`, `by NoSubject`) is refused only when it refuses both.
+  alternates?: readonly (string | undefined)[];
 };
 
 function __wsHandleOf(tc: object, what: string): __WsHandle {
@@ -52,9 +58,17 @@ async function __bynkWsOpen<F>(
   __wsHandles.set(tc, handle);
   const url = new globalThis.URL("https://bynk.test/");
   for (const [name, value] of upgrade.params) url.searchParams.set(name, globalThis.String(value));
-  const headers = new globalThis.Headers({ Upgrade: "websocket" });
-  if (upgrade.protocols !== undefined) headers.set("Sec-WebSocket-Protocol", upgrade.protocols);
-  const response = await fetchUpgrade(new globalThis.Request(url, { headers }));
+  const attempt = async (protocols: string | undefined): Promise<globalThis.Response> => {
+    const headers = new globalThis.Headers({ Upgrade: "websocket" });
+    if (protocols !== undefined) headers.set("Sec-WebSocket-Protocol", protocols);
+    for (const [name, value] of upgrade.headers ?? []) headers.set(name, value);
+    return fetchUpgrade(new globalThis.Request(url, { headers }));
+  };
+  let response = await attempt(upgrade.protocols);
+  for (const next of upgrade.alternates ?? []) {
+    if (response.status !== 401) break;
+    response = await attempt(next);
+  }
   if (response.status !== 101) {
     handle.refused = response.status;
     tc.refused = response.status;

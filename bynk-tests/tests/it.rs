@@ -651,4 +651,6 @@ mod system {
     mod ws_bearer_handshake;
     #[path = "ws_behaviour.rs"]
     mod ws_behaviour;
+    #[path = "ws_system_actors_workerd.rs"]
+    mod ws_system_actors_workerd;
 }
