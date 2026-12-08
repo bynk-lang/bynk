@@ -48,4 +48,16 @@ suite demo.pricing {
     let d = 3.seconds
     expect d == 5.seconds && d > 1.second
   }
+
+  case "a number the claim pinned compiles" {
+    let a = double(0) + 1
+    let b = double(1)
+    expect a == 1 implies (a != 2 && b == 3)
+  }
+
+  case "a string the claim pinned compiles" {
+    let k = kind(0)
+    let amount = double(0) - 1
+    expect k == "refund" implies (k != "sale" && amount < 0)
+  }
 }

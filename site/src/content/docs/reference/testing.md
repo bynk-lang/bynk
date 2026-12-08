@@ -1138,16 +1138,21 @@ at tests/orders.test.bynk:12:10
 
 A failed `&&` names the first conjunct that failed; a failed `||` reports `none held:`
 and every disjunct; a failed `implies` says the antecedent held and names the
-consequent that failed. Each comparison leaf shows its operands the way a top-level
-comparison does, and the places its operands read are listed with their values.
-The report is built only after the claim has failed, and re-reads only places,
-literals and arithmetic or comparisons over them. A leaf that calls a function, divides,
-or runs anything else is named by its source alone: it is never run a second time. A
-predicate that binds a name with `is` (`expect r is Ok(n) && n > 3`), or whose operands
-need statements of their own before they can be read, keeps the plain message of
+consequent that failed. A comparison leaf shows its two sides the way a top-level
+comparison does. When a side is a computation (`left + holding`), the names it reads
+(`left`, `holding`) follow, each with its value; a side that is only a name (`a == 1`)
+adds no such line, since the comparison already shows it. A leaf that is a `Bool` name,
+or `name is Pattern`, shows the value of that name.
+
+The report is built only after the claim has failed, and re-reads only names, literals and
+arithmetic or comparisons over them. A leaf that calls a function, or divides, is named by
+its source alone: it is never run a second time, so its operands are not shown. A predicate
+that binds a name with `is` (`expect r is Ok(n) && n > 3`), or whose operands need
+statements of their own before they can be read (a `?`), keeps the plain message of
 `expect <source>` and no more. `--format json` carries the failed leaves as `failed` and
-the places with their values as `operands`. This covers `expect` in a `case` and in a
-`property`; the `ensures` and `invariant` clauses report their source as before.
+the names shown above as `operands`, each with its value. The report is for `expect` in a
+`case`; a `property` failure still shows its counterexample and the first line of the
+failing `expect`, and the `ensures` and `invariant` clauses report their source as before.
 
 The predicate is **pure**: it states a claim, it does not run anything. A call that
 has an effect, such as a capability operation or a service call, is refused
@@ -3037,9 +3042,9 @@ each case `{ name, outcome, message?, location? }` with `outcome` one of `"pass"
 or `"fail"`. A case that failed an `expect … is …` (or a `match`-arm `expect false`)
 also carries `actual`: the whole value tested, as the message prints it, where the
 message shows at most 2,000 characters of it. It is absent when the subject shows its
-type instead, or is redacted. A case that failed an `expect` over `&&`, `||` or `implies`
-also carries `failed` (the source of each leaf that failed, in order) and `operands` (a
-list of `{ expr, value }` for the places those leaves read), both absent otherwise.
+type instead, or is redacted. A case that failed an `expect` over `&&`, `||` or `implies` also carries `failed` (the source
+of each leaf that failed, in order) and `operands` (a list of `{ expr, value }` for the names
+read inside a computed side of a failed comparison), both absent otherwise.
 A project that doesn't compile yields `error.kind == "compile"`
 (the diagnostic lines); a runner that crashes mid-stream yields
 `error.kind == "runtime"` with the observed prefix and captured stderr. A project

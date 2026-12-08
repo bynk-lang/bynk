@@ -344,9 +344,46 @@ pub(in crate::emitter) fn compound_report(
     if binds_names(predicate) {
         return None;
     }
+    // The report runs where TypeScript has narrowed every read the claim compared (#5217).
+    let mut reads = Vec::new();
+    reads_of(predicate, cx, &mut reads);
+    let before = super::expect_narrowing::assume_narrowed(&reads, cx);
     let mut generator = Gen { cx, shower };
-    let report = generator.report_false(predicate, 0)?;
-    Some(arrow(Vec::new(), report))
+    let report = generator.report_false(predicate, 0);
+    super::expect_narrowing::restore_narrowed(before, cx);
+    Some(arrow(Vec::new(), report?))
+}
+
+/// The places `e` reads, lowered, so each can be marked narrowed.
+fn reads_of(e: &Expr, cx: &mut LowerCtx, out: &mut Vec<TsExpr>) {
+    match connective(e) {
+        Some(Conn::And(parts) | Conn::Or(parts)) => {
+            parts.iter().for_each(|p| reads_of(p, cx, out));
+        }
+        Some(Conn::Implies(p, q)) => {
+            reads_of(p, cx, out);
+            reads_of(q, cx, out);
+        }
+        None => {
+            let mut places = Vec::new();
+            match leaf(e, cx) {
+                Leaf::Compare(_, l, r) => {
+                    for operand in [l, r] {
+                        places_inside_or_self(operand, &mut places);
+                    }
+                }
+                Leaf::Is(value) | Leaf::Place(value) => places.push(value),
+                Leaf::Plain => {}
+            }
+            for place in places {
+                let mut pre = Pre::new();
+                let node = pre.lower_node(place, cx);
+                if pre.is_empty() {
+                    out.push(node);
+                }
+            }
+        }
+    }
 }
 
 /// `__bynkExpectCompound(location, start, end, head, build)`: the failure to throw.

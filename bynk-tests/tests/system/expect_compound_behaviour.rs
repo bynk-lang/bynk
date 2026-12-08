@@ -144,6 +144,18 @@ fn a_failed_compound_expect_names_the_failed_leaves_and_their_values() {
         "{duration}"
     );
 
+    // A read the whole claim compared with a literal is still comparable inside the report
+    // (TypeScript has narrowed it there): both of these must pass `tsc`.
+    let pinned = message("a number the claim pinned compiles");
+    assert!(
+        pinned.contains("failed: b == 3") && pinned.contains("actual:   2 == 3"),
+        "{pinned}"
+    );
+    assert_eq!(
+        case(&doc, "a string the claim pinned compiles")["outcome"],
+        "pass"
+    );
+
     // A pass carries neither.
     let pass = case(&doc, "a passing compound passes");
     assert_eq!(pass["outcome"], "pass");

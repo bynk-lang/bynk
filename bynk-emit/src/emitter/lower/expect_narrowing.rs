@@ -211,6 +211,24 @@ fn walk_binary(
     (rebuilt(left, right), Keys::default())
 }
 
+/// #5217: the report of a failed `&&`, `||` or `implies` is built inside the `throw` branch of
+/// `if (!(cond))`, where TypeScript has narrowed every read the whole claim compared with a
+/// literal. Marks each of `reads` as narrowed, so a comparison in the report widens it; returns
+/// the set to hand back to [`restore_narrowed`].
+pub(in crate::emitter) fn assume_narrowed(
+    reads: &[bynk_ts::TsExpr],
+    cx: &mut LowerCtx,
+) -> HashSet<String> {
+    let before = cx.narrowed_reads.clone();
+    cx.narrowed_reads.extend(reads.iter().filter_map(read_key));
+    before
+}
+
+/// Ends [`assume_narrowed`].
+pub(in crate::emitter) fn restore_narrowed(before: HashSet<String>, cx: &mut LowerCtx) {
+    cx.narrowed_reads = before;
+}
+
 /// A whole `expect` condition that is not a single comparison (`expect b`, `expect a == 1 && ok`):
 /// widened where an earlier conjunct narrowed a read, and what it narrows is recorded, since it
 /// passed.

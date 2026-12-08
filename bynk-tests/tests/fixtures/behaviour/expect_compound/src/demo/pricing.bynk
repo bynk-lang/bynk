@@ -3,3 +3,5 @@ context demo.pricing
 fn double(n: Int) -> Int { n * 2 }
 
 fn pair() -> Result[Int, String] { Ok(7) }
+
+fn kind(n: Int) -> String { if n > 0 { "sale" } else { "refund" } }
