@@ -654,6 +654,7 @@ mod tests {
                 doc: false,
             }],
             skipped: Vec::new(),
+            guard_only: Vec::new(),
             envs: Vec::new(),
         }];
         let mut stream = Stream::new(StreamContext {
@@ -731,16 +732,19 @@ mod tests {
                 name: "demo.m".to_string(),
                 kind: "unit".to_string(),
                 cases: vec![case("one", "pass"), case("two", "skipped")],
+                guard_only: Vec::new(),
             },
             Suite {
                 name: "demo.s".to_string(),
                 kind: "integration".to_string(),
                 cases: vec![case("advances", "skipped")],
+                guard_only: Vec::new(),
             },
             Suite {
                 name: "demo.empty".to_string(),
                 kind: "unit".to_string(),
                 cases: Vec::new(),
+                guard_only: Vec::new(),
             },
         ]);
         run.passed = 1;

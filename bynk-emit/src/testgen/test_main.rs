@@ -452,18 +452,38 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
     // selected case name and concatenates the results, so a module is still one
     // suite record. Unset runs the whole project unchanged.
     let mut main_body: Vec<TsStmt> = Vec::new();
+    // #5214: a run lists the contracted functions it does not attack. The list rides on the
+    // module entry, and only a build that has one carries it, so every other runner is unchanged.
+    let any_guard_only = tests.iter().any(|t| !t.guard_only.is_empty());
     let modules_items: Vec<TsExpr> = sorted
         .iter()
         .enumerate()
         .map(|(i, t)| {
-            TsExpr::object(vec![
+            let mut entries = vec![
                 ("name".to_string(), str_lit(t.target_name.clone())),
                 (
                     "names".to_string(),
                     member(ident(case_alias(i)), "__bynkCases"),
                 ),
                 ("run".to_string(), member(ident(case_alias(i)), "run")),
-            ])
+            ];
+            if any_guard_only {
+                entries.push((
+                    "guardOnly".to_string(),
+                    TsExpr::array(
+                        t.guard_only
+                            .iter()
+                            .map(|g| {
+                                TsExpr::array(vec![
+                                    str_lit(g.function.clone()),
+                                    str_lit(g.reason.clone()),
+                                ])
+                            })
+                            .collect(),
+                    ),
+                ));
+            }
+            TsExpr::object(entries)
         })
         .collect();
     main_body.push(const_("modules", TsExpr::multiline_array(modules_items)));
@@ -751,59 +771,94 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
         TsStmt::for_of(
             "m",
             ident("active"),
-            block(vec![
-                console_log(TsExpr::template_lit(
-                    vec![String::new(), ":".to_string()],
-                    vec![member(ident("m"), "name")],
-                )),
-                TsStmt::decl(
-                    TsDecl::Function {
-                        name: "report".to_string(),
-                        generics: Vec::new(),
-                        params: vec![TsParam::new("r".to_string(), Some(TsType::named("Result")))],
-                        return_type: None,
-                        body: detach.wrap_human(vec![TsStmt::if_else_same_line_stmt(
-                            member(ident("r"), "pass"),
-                            TsStmt::inline_block(
-                                vec![
-                                    TsStmt::increment(ident("passed"), None),
-                                    console_log(TsExpr::template_lit(
-                                        vec!["  \\u2713 ".to_string(), String::new()],
-                                        vec![member(ident("r"), "name")],
-                                    )),
-                                ],
-                                None,
-                            ),
-                            TsStmt::inline_block(
-                                vec![
-                                    TsStmt::increment(ident("failed"), None),
-                                    console_log(TsExpr::template_lit(
-                                        vec!["  \\u2717 ".to_string(), String::new()],
-                                        vec![member(ident("r"), "name")],
-                                    )),
-                                    if_(
-                                        member(ident("r"), "error"),
+            block(
+                vec![
+                    console_log(TsExpr::template_lit(
+                        vec![String::new(), ":".to_string()],
+                        vec![member(ident("m"), "name")],
+                    )),
+                    TsStmt::decl(
+                        TsDecl::Function {
+                            name: "report".to_string(),
+                            generics: Vec::new(),
+                            params: vec![TsParam::new(
+                                "r".to_string(),
+                                Some(TsType::named("Result")),
+                            )],
+                            return_type: None,
+                            body: detach.wrap_human(vec![TsStmt::if_else_same_line_stmt(
+                                member(ident("r"), "pass"),
+                                TsStmt::inline_block(
+                                    vec![
+                                        TsStmt::increment(ident("passed"), None),
                                         console_log(TsExpr::template_lit(
-                                            vec!["    ".to_string(), String::new()],
-                                            vec![member(member(ident("r"), "error"), "message")],
+                                            vec!["  \\u2713 ".to_string(), String::new()],
+                                            vec![member(ident("r"), "name")],
                                         )),
-                                    ),
-                                ],
+                                    ],
+                                    None,
+                                ),
+                                TsStmt::inline_block(
+                                    vec![
+                                        TsStmt::increment(ident("failed"), None),
+                                        console_log(TsExpr::template_lit(
+                                            vec!["  \\u2717 ".to_string(), String::new()],
+                                            vec![member(ident("r"), "name")],
+                                        )),
+                                        if_(
+                                            member(ident("r"), "error"),
+                                            console_log(TsExpr::template_lit(
+                                                vec!["    ".to_string(), String::new()],
+                                                vec![member(
+                                                    member(ident("r"), "error"),
+                                                    "message",
+                                                )],
+                                            )),
+                                        ),
+                                    ],
+                                    None,
+                                ),
                                 None,
-                            ),
-                            None,
-                        )]),
-                        is_async: false,
-                        inline: false,
-                    },
-                    None,
-                ),
-                expr_stmt(await_expr(call(
-                    ident("runSelected"),
-                    vec![member(ident("m"), "run"), ident("report")],
-                ))),
-                console_log(str_lit("")),
-            ]),
+                            )]),
+                            is_async: false,
+                            inline: false,
+                        },
+                        None,
+                    ),
+                    expr_stmt(await_expr(call(
+                        ident("runSelected"),
+                        vec![member(ident("m"), "run"), ident("report")],
+                    ))),
+                ]
+                .into_iter()
+                .chain(any_guard_only.then(|| {
+                    // #5214: not cases, so not run and not counted, and not listed when `--case`
+                    // narrowed the run to named cases. `  · contract total (guard only: a record parameter)`.
+                    if_(
+                        or_expr(
+                            strict_eq(ident("filter"), ident("undefined")),
+                            strict_eq(member(ident("filter"), "cases"), ident("undefined")),
+                        ),
+                        crate::ts_build::for_of(
+                            "g",
+                            member(ident("m"), "guardOnly"),
+                            console_log(TsExpr::template_lit(
+                                vec![
+                                    "  \\u00b7 contract ".to_string(),
+                                    " (guard only: ".to_string(),
+                                    ")".to_string(),
+                                ],
+                                vec![
+                                    crate::ts_build::index(ident("g"), num_lit("0")),
+                                    crate::ts_build::index(ident("g"), num_lit("1")),
+                                ],
+                            )),
+                        ),
+                    )
+                }))
+                .chain([console_log(str_lit(""))])
+                .collect(),
+            ),
             None,
         ),
         console_log(TsExpr::template_lit(
@@ -1093,6 +1148,7 @@ mod tests {
                 doc: false,
             }],
             skipped: Vec::new(),
+            guard_only: Vec::new(),
             envs: Vec::new(),
             remote: false,
             generative: false,
@@ -1159,6 +1215,7 @@ mod tests {
                 doc: false,
             }],
             skipped: Vec::new(),
+            guard_only: Vec::new(),
             envs: Vec::new(),
             remote: false,
             generative: false,

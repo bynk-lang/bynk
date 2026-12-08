@@ -956,6 +956,7 @@ pub(super) fn emit_integration_module(
             suite_name: suite.to_string(),
             cases: discovered,
             skipped,
+            guard_only: Vec::new(),
             envs,
             remote: remote.is_some(),
             generative: false,
