@@ -374,11 +374,12 @@ pub(in crate::emitter) fn guard(
     cond: TsExpr,
     location: &str,
     span: (usize, usize),
-    head: &str,
+    src: &str,
     build: TsExpr,
 ) -> bynk_ts::TsStmt {
     use bynk_ts::{TsStmt, TsUnaryOp};
-    let throw = TsStmt::throw_stmt(compound_failure(location, span, head, build), None);
+    let head = ["expect ", src].concat();
+    let throw = TsStmt::throw_stmt(compound_failure(location, span, &head, build), None);
     TsStmt::if_stmt(
         TsExpr::Unary {
             op: TsUnaryOp::Not,
@@ -387,4 +388,14 @@ pub(in crate::emitter) fn guard(
         TsStmt::inline_block(vec![throw], None),
         None,
     )
+}
+
+/// [`compound_report`] with the printers a top-level comparison's operands use (#2622, #5216).
+pub(in crate::emitter) fn report(predicate: &Expr, cx: &mut LowerCtx) -> Option<TsExpr> {
+    compound_report(predicate, cx, &|e, cx| {
+        (
+            super::expect_literals::operand_show(e, cx),
+            super::expect_literals::operand_shape(e, cx),
+        )
+    })
 }

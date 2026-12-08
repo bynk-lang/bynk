@@ -955,22 +955,6 @@ fn par_node(parts: Vec<ParPart>, pattern: &[String], hoisted: bool) -> bynk_ts::
     }
 }
 
-/// The printer an `expect` failure report shows `operand` with. #2622: an operand that holds a
-/// `Decimal` prints through the decimal-aware show, since `JSON.stringify` throws on a `bigint`.
-fn operand_show(operand: &Expr, cx: &mut LowerCtx) -> &'static str {
-    let decimal = cx
-        .commons()
-        .expr_types
-        .get(&operand.id)
-        .is_some_and(|te| mentions_decimal(te.ty, cx));
-    if decimal {
-        cx.note_decimal("__bynkDecimalShow");
-        "__bynkDecimalShow"
-    } else {
-        "__bynkShow"
-    }
-}
-
 fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
     // Slice 1 (ADR 0103 D2): every generated line this statement emits — including
     // the multi-line `?` expansion (temp / Err-guard / unwrap) — anchors to the
@@ -1064,7 +1048,6 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
             let src = expect_source_text_raw(cx, a.value.span);
             let mut pre = Pre::new();
             let mut was = None;
-            let mut compound = None;
             // Structural expected-vs-actual for a top-level comparison. Each
             // operand is lowered once and both the condition and the failure
             // detail read it. When an operand hoists statements (a `?` guard),
@@ -1095,7 +1078,7 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                         cx,
                     );
                 }
-                let show = operand_show(l, cx);
+                let show = super::lower::expect_literals::operand_show(l, cx);
                 use super::lower::expect_literals::operand_shape;
                 let shapes = (operand_shape(l, cx), operand_shape(r, cx));
                 (
@@ -1122,61 +1105,38 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                 let c = pre.lower_node(&a.value, cx);
                 was = Some((r, head));
                 (c, ExpectDetail::Message(text))
-            } else if let Some(build) =
-                super::lower::expect_compound::compound_report(&a.value, cx, &|e, cx| {
-                    (
-                        operand_show(e, cx),
-                        super::lower::expect_literals::operand_shape(e, cx),
-                    )
-                })
-            {
-                // #5217: a failed `&&`, `||` or `implies` names the conjunct that failed and its
-                // values.
+            } else if let Some(build) = super::lower::expect_compound::report(&a.value, cx) {
                 let c = pre.lower_node(&a.value, cx);
-                compound = Some(build);
                 (
                     super::lower::expect_narrowing::narrowing_proof_cond(c, cx),
-                    ExpectDetail::Message(["expect ", src.as_str()].concat()),
+                    ExpectDetail::Compound(Box::new(build)),
                 )
             } else {
                 let c = pre.lower_node(&a.value, cx);
                 (
                     super::lower::expect_narrowing::narrowing_proof_cond(c, cx),
-                    ExpectDetail::Message(["expect ", src.as_str()].concat()),
+                    ExpectDetail::Message(format!("expect {src}")),
                 )
             };
             body.extend(pre.items());
             let first = body.len();
-            if let Some(build) = compound {
-                let ExpectDetail::Message(head) = detail else {
-                    unreachable!("a compound report carries the source-only head")
-                };
-                body.push(stmt_item(super::lower::expect_compound::guard(
-                    cond,
-                    &location,
-                    (span_start, span_end),
-                    &head,
-                    build,
-                )));
-            } else {
-                match was {
-                    Some((r, head)) if !r.runtime_args().is_empty() => {
-                        body.push(stmt_item(super::lower::expect_was::guard(
-                            cond,
-                            &location,
-                            (span_start, span_end),
-                            &head,
-                            &r,
-                        )));
-                    }
-                    _ => body.push(expect_item(
+            match was {
+                Some((r, head)) if !r.runtime_args().is_empty() => {
+                    body.push(stmt_item(super::lower::expect_was::guard(
                         cond,
-                        detail,
                         &location,
-                        &src,
                         (span_start, span_end),
-                    )),
+                        &head,
+                        &r,
+                    )));
                 }
+                _ => body.push(expect_item(
+                    cond,
+                    detail,
+                    &location,
+                    &src,
+                    (span_start, span_end),
+                )),
             }
             // #3981: the names a statement-form `is` binds stay in scope to the end of the block.
             let declarations = if cx.expect_is_bindings {
@@ -1296,6 +1256,8 @@ enum ExpectDetail {
     },
     /// A fixed message (the unescaped text).
     Message(String),
+    /// #5217: a failed `&&`, `||` or `implies`: the thunk that builds the report of its leaves.
+    Compound(Box<bynk_ts::TsExpr>),
 }
 
 /// `if (!(<cond>)) { throw __bynkExpectFailure(…); }` as an item (1A.17, Decision C): an `If`
@@ -1334,6 +1296,10 @@ fn expect_item(
             )
         }
         ExpectDetail::Message(m) => str_lit(m),
+        ExpectDetail::Compound(build) => {
+            let guard = super::lower::expect_compound::guard;
+            return stmt_item(guard(cond, location, (start, end), src, *build));
+        }
     };
     expect_if(cond, location, start, end, detail)
 }
@@ -1924,7 +1890,7 @@ fn match_if_chain(
 /// #2622: whether a value of type `ty` can hold a `Decimal` anywhere: it is one
 /// (or a refined or opaque type over one), or a container, record or sum that
 /// mentions one. A name that does not resolve counts as no.
-fn mentions_decimal(ty: TyId, cx: &LowerCtx) -> bool {
+pub(in crate::emitter) fn mentions_decimal(ty: TyId, cx: &LowerCtx) -> bool {
     use std::collections::HashSet;
     fn by_name(name: &str, cx: &LowerCtx, seen: &mut HashSet<String>) -> bool {
         if !seen.insert(name.to_string()) {
