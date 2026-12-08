@@ -23,6 +23,28 @@ use bynk_model::{
 use bynk_syntax::ast::{CommonsItem, Expr, ExprKind, Handler, ServiceDecl};
 use std::collections::{HashMap, HashSet};
 
+/// v0.151: an `Oidc`-binding handler threads its `sub`-minted identity into `deps` exactly like `Bearer`, and (#2380, L5)
+/// the verified token's claims, on the HTTP path only: a WebSocket upgrade forwards the identity and expiry alone
+/// (#3904), so an `on open` binder has no `.claims` and its `deps` has none (#5189).
+fn append_oidc_deps(
+    deps_members: &mut Vec<bynk_ts::TsTypeMember>,
+    identity_type: &str,
+    protocol: &ProtocolIr,
+) {
+    append_deps_field(
+        deps_members,
+        "identity",
+        bynk_ts::TsType::named(identity_type),
+    );
+    if matches!(protocol, ProtocolIr::Http) {
+        append_deps_field(
+            deps_members,
+            "claims",
+            crate::emitter::ts_types::token_claims_ts_type(),
+        );
+    }
+}
+
 /// The runtime test a `via schema(...)` guard negates (events slice 4b, #990):
 /// `===` for a literal, `>=` and/or `<=` for a range, and none for `_`, which
 /// only forwards the envelope. Bounds are inclusive.
@@ -377,21 +399,7 @@ pub(crate) fn emit_service(
             // v0.151: an `Oidc`-binding handler threads its `sub`-minted
             // identity into deps exactly like Bearer.
             ActorSeamIr::Oidc(s) if s.binder.is_some() => {
-                append_deps_field(
-                    &mut deps_members,
-                    "identity",
-                    bynk_ts::TsType::named(s.identity_type.clone()),
-                );
-                // #2380 (L5): and the verified token's claims, on the HTTP path only: a WebSocket upgrade
-                // forwards the identity and expiry alone (#3904), so an `on open` binder has no `.claims`
-                // and its `deps` has none (#5189).
-                if matches!(protocol, ProtocolIr::Http) {
-                    append_deps_field(
-                        &mut deps_members,
-                        "claims",
-                        crate::emitter::ts_types::token_claims_ts_type(),
-                    );
-                }
+                append_oidc_deps(&mut deps_members, &s.identity_type, protocol);
             }
             // v0.54: a Caller-binding call handler's deps carries the
             // caller's context name as its `CallerId` identity (a `string`).
