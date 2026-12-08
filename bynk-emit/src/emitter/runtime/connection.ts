@@ -158,12 +158,14 @@ export class TestConnection<F> implements Connection<F> {
   }
 
   async close(code?: number, reason?: string): Promise<void> {
+    // The arguments are checked first, as `WorkersConnection.close` checks them, so a code an application may not send
+    // faults whether or not the client already went away.
+    const given = closeArguments(code, reason);
     if (this.clientGone) {
       // The client already went away: this closes nothing the client did not close, so it is not the server closing.
       this.disposed = true;
       return;
     }
-    const given = closeArguments(code, reason);
     this.closed = true;
     this.closeCode = given.code;
     this.closeReason = given.reason;

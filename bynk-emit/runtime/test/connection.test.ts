@@ -161,6 +161,16 @@ test("a close after the client went away releases the connection and is no serve
   await assert.rejects(tc.send("later"), /closed/);
 });
 
+test("a close code an application may not send faults after the client went away too (#5201)", async () => {
+  const tc = new TestConnection<string>();
+  tc.clientClosing();
+  await assert.rejects(tc.close(1001, "going away"), /not a close code an application may send/);
+  await assert.rejects(tc.close(5000), /not a close code an application may send/);
+  // A refused close releases nothing: the connection still takes a valid one.
+  await tc.close(4001, "bye");
+  assert.equal(tc.closed, false);
+});
+
 test("a server close before the client went away still sets closed, the code and the reason (#5201)", async () => {
   const tc = new TestConnection<string>();
   await tc.close(4001, "banned");

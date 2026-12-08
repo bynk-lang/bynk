@@ -1029,7 +1029,10 @@ fn a_client_close_is_answered_the_same_whether_or_not_on_close_drops_the_connect
         answers.push((name, answer));
         drop(wranglers);
     }
-    eprintln!("CLOSE-HANDSHAKE EVIDENCE: {answers:?}");
+    // The answer is a close frame with the code the client sent, whether or not `on close` drops the connection.
+    for (name, answer) in &answers {
+        assert_eq!(*answer, Some(1000), "the close frame {name} answers with");
+    }
     assert_eq!(
         answers[0].1, answers[1].1,
         "the server's answer to a client close must not depend on `on close` dropping the connection: {answers:?}"
