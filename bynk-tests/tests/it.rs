@@ -623,6 +623,8 @@ mod system {
     mod template_workerd;
     #[path = "test_json.rs"]
     mod test_json;
+    #[path = "test_let_literals_and_printers_behaviour.rs"]
+    mod test_let_literals_and_printers_behaviour;
     #[path = "test_runner_resolution.rs"]
     mod test_runner_resolution;
     #[path = "trace_propagation_workerd.rs"]
