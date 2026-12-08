@@ -1019,6 +1019,31 @@ fn detached_or_undefined(when_some: TsExpr) -> TsExpr {
     ))
 }
 
+/// The fields of a generative case's `Result` the runner copies onto its event, in `keys`' order.
+/// Every module's results are typed as the entry's `Result`, whose fields these are optional, so a
+/// build mixing generative and plain modules type-checks; none for a build with no generative
+/// module, so every other runner is unchanged, and `JSON.stringify` drops one a case leaves
+/// undefined.
+fn result_entries(generative: bool, keys: &[&str]) -> Vec<TsObjectEntry> {
+    if !generative {
+        return Vec::new();
+    }
+    keys.iter()
+        .map(|k| TsObjectEntry::prop((*k).to_string(), member(ident("r"), *k)))
+        .collect()
+}
+
+/// #5225: a property that ran fewer cases than it asked for says so under its `\u2713` line.
+fn short_run_note() -> TsStmt {
+    if_(
+        member(ident("r"), "note"),
+        console_log(TsExpr::template_lit(
+            vec!["    ".to_string(), String::new()],
+            vec![member(ident("r"), "note")],
+        )),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1190,29 +1215,4 @@ mod tests {
             "{printed}"
         );
     }
-}
-
-/// The fields of a generative case's `Result` the runner copies onto its event, in `keys`' order.
-/// Every module's results are typed as the entry's `Result`, whose fields these are optional, so a
-/// build mixing generative and plain modules type-checks; none for a build with no generative
-/// module, so every other runner is unchanged, and `JSON.stringify` drops one a case leaves
-/// undefined.
-fn result_entries(generative: bool, keys: &[&str]) -> Vec<TsObjectEntry> {
-    if !generative {
-        return Vec::new();
-    }
-    keys.iter()
-        .map(|k| TsObjectEntry::prop((*k).to_string(), member(ident("r"), *k)))
-        .collect()
-}
-
-/// #5225: a property that ran fewer cases than it asked for says so under its `\u2713` line.
-fn short_run_note() -> TsStmt {
-    if_(
-        member(ident("r"), "note"),
-        console_log(TsExpr::template_lit(
-            vec!["    ".to_string(), String::new()],
-            vec![member(ident("r"), "note")],
-        )),
-    )
 }
