@@ -1244,7 +1244,31 @@ pub(crate) fn plan(
     // Workers with no facts have no place in the call graph: list them last.
     ordered.extend(plans.into_values());
     let ok = ordered.iter().all(|w| w.ok);
-    let split_entries = splits
+    let split_entries = split_entries(lock, environment, &splits);
+    let notes = plan_notes(lock, opts, (workers.len(), &splits, &stale));
+    Ok(Planned {
+        plan: RevertPlan {
+            version: 1,
+            environment: environment.to_string(),
+            splits: split_entries,
+            notes,
+            workers: ordered,
+            ok,
+        },
+        located,
+        targets: target_facts,
+        splits,
+        settled,
+    })
+}
+
+/// #5133: the `would_revert` entry of each split Worker, read from the account.
+fn split_entries(
+    lock: &DeployLock,
+    environment: &str,
+    splits: &BTreeMap<String, split::SplitFound>,
+) -> Vec<crate::deploy::plan::PlanSplit> {
+    splits
         .iter()
         .map(|(worker, found)| {
             let members = lock.members_of(environment, worker);
@@ -1262,34 +1286,34 @@ pub(crate) fn plan(
                 (found.percentage, found.ledger_agrees),
             )
         })
-        .collect();
+        .collect()
+}
+
+/// What to know before confirming: how a whole-project revert steps the Workers back (and which of
+/// them have a split, #5133), and each ledger split the account no longer has.
+fn plan_notes(
+    lock: &DeployLock,
+    opts: &RevertOptions,
+    (selected, splits, stale): (
+        usize,
+        &BTreeMap<String, split::SplitFound>,
+        &BTreeSet<String>,
+    ),
+) -> Vec<String> {
     let mut notes = Vec::new();
-    if workers.len() > 1 && opts.context.is_none() {
-        notes.push(if splits.is_empty() && lock.splits(environment).is_empty() {
+    if selected > 1 && opts.context.is_none() {
+        notes.push(if splits.is_empty() && lock.splits(&opts.environment).is_empty() {
             "Every Worker goes back to its own previous deployment, whatever the last release touched. If the last release changed one context, revert just that one with `--context`.".to_string()
         } else {
             "Each selected Worker goes back: one with a gradual deployment to its stable, the others to their own previous deployment, whatever the last release touched. To revert just one, use `--context`.".to_string()
         });
     }
-    for worker in &stale {
+    for worker in stale {
         notes.push(format!(
             "`{worker}`: the ledger records a split the account no longer has (it was ended outside `bynk`); it is reverted as an ordinary Worker and the stale record is removed"
         ));
     }
-    Ok(Planned {
-        plan: RevertPlan {
-            version: 1,
-            environment: environment.to_string(),
-            splits: split_entries,
-            notes,
-            workers: ordered,
-            ok,
-        },
-        located,
-        targets: target_facts,
-        splits,
-        settled,
-    })
+    notes
 }
 
 /// Why an execution stopped.
