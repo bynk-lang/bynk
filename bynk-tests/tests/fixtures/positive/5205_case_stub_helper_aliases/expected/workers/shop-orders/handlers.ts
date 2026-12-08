@@ -4,6 +4,13 @@
 import { Ok, Err, type Result } from "../../__bynk_runtime/result.js";
 import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary.js";
 
+export interface Receipt {
+  readonly number: string;
+}
+
+export const Receipt = {
+};
+
 export interface OrderPlaced {
   readonly id: string;
   readonly total: number;

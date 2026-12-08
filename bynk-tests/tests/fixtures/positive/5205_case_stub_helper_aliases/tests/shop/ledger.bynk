@@ -1,7 +1,7 @@
 suite shop.ledger
 
 consumes bynk.cloudflare { SqlError, SqlRun }
-consumes shop.orders { OrderPlaced }
+consumes shop.orders { OrderPlaced, Receipt as Booked }
 
 fn placed(id: String) -> OrderPlaced {
 	OrderPlaced { id: id, total: 1 }
@@ -41,4 +41,14 @@ case "a case-scoped stub at integration over the same helpers" as integration {
 	stub Sales.run(_, _) returns failure(placed("d"))
 	let made <- book.call("d")
 	expect made == Err(Failed("disk I/O error for d"))
+}
+
+fn booking() -> Booked {
+	Booked { number: "n-1" }
+}
+
+case "a stub over helpers naming a type the target renames" {
+	stub Sales.run(_, _) returns Err(Failed("\(booking().number)"))
+	let made <- book.call("e")
+	expect made == Err(Failed("n-1"))
 }

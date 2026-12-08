@@ -1233,7 +1233,8 @@ fn bind_consumed_context_types(
     unit_tables: &HashMap<String, UnitTable>,
     unit_consumes: &HashMap<String, Vec<String>>,
 ) {
-    for q in unit_consumes.get(owning_unit).into_iter().flatten() {
+    let consumed = unit_consumes.get(owning_unit).map_or(&[][..], |c| c.as_slice());
+    for q in consumed {
         let Some(table) = unit_tables.get(q) else {
             continue;
         };
@@ -1248,7 +1249,11 @@ fn bind_consumed_context_types(
             .map(|(alias, a)| (a.original.clone(), alias.clone()))
             .collect();
         let types = aliased_types(table, |n| {
-            is_public_type(table, n) && (renames.contains_key(n) || !taken.contains(n))
+            // #4784: a first-party type of a platform type's name, which the target's braces
+            // leave out, is the name's meaning, as the case runner has it.
+            is_public_type(table, n)
+                && !displaced_by_selected(unit_tables, owning_unit, consumed, q, n)
+                && (renames.contains_key(n) || !taken.contains(n))
         });
         let names: Vec<String> = types.iter().map(|(n, _)| n.clone()).collect();
         if names.is_empty() {

@@ -1,8 +1,10 @@
 context shop.orders
 
-exports transparent { OrderPlaced }
+exports transparent { OrderPlaced, Receipt }
 
 // #5205: the type the ledger consumes, spelled by a suite helper.
+
+type Receipt = { number: String }
 
 type OrderPlaced = { id: String, total: Int }
 

@@ -7,7 +7,7 @@ context shop.ledger
 uses ledger_money
 consumes bynk
 consumes bynk.cloudflare { D1, SqlRun, SqlError, SqlValue }
-consumes shop.orders
+consumes shop.orders { OrderPlaced, Receipt as Booked }
 
 capability Sales = D1
 
