@@ -60,9 +60,10 @@ fn play_parent(dir: &Path) {
     std::fs::set_permissions(&script, perms).unwrap();
     let mut cmd = Command::new(&script);
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let _child = bynk::tail::spawn_tail_child(&mut cmd).expect("the fake wrangler starts");
+    let mut child = bynk::tail::spawn_tail_child(&mut cmd).expect("the fake wrangler starts");
     std::fs::write(dir.join("parent.ready"), "").unwrap();
-    std::thread::sleep(Duration::from_secs(300));
+    // Wait for it, as `bynk tail` does: this stand-in is killed while it waits.
+    let _ = child.wait();
 }
 
 #[test]
