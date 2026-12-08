@@ -1,0 +1,10 @@
+// #5189: a `system` case acting as a refinement actor presents the claims its predicate checks, as the HTTP driver
+// does, so the Worker admits it and the case reads what the server sent.
+suite room as system {
+  case "a refinement actor is admitted with the claims its predicate checks" {
+    let tc = TestConnection[Frame]()
+    let _ <- staff.open(tc, "abc") by Admin("root")
+    expect tc.refusedWith() == None
+    expect tc.sent() == [Frame { text: "hello" }]
+  }
+}

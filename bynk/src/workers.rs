@@ -167,9 +167,11 @@ impl Build {
 
 /// #3580: a traced build records per-request steps, and finds the request's
 /// record through `AsyncLocalStorage`, which a Worker has under `nodejs_als` (or
-/// `nodejs_compat`, which includes it). The flag goes through the ordinary
-/// `compatibility_flags` path, so it merges with the project's own; it is added
-/// only when neither is already listed, so the duplicate warning never fires.
+/// `nodejs_compat`, which includes it). #3895 made `nodejs_als` one of bynk's
+/// own default compatibility flags (left out only where the project lists
+/// `nodejs_compat`), so the traced build adds no flag of its own: adding it
+/// again made every traced build of a project that set no flags warn that it
+/// listed `nodejs_als` twice (#5186).
 fn with_trace(
     options: bynk_driver::project::CompileOptions,
     trace_requests: bool,
@@ -177,14 +179,7 @@ fn with_trace(
     if !trace_requests {
         return options;
     }
-    let mut flags = options.compatibility_flags.clone();
-    if !flags
-        .iter()
-        .any(|f| f == "nodejs_als" || f == "nodejs_compat")
-    {
-        flags.push("nodejs_als".to_string());
-    }
-    options.compatibility_flags(flags).trace_requests(true)
+    options.trace_requests(true)
 }
 
 /// #3790: whether a deploy `build` records a sample of requests: its environment names a
@@ -499,16 +494,41 @@ mod trace_flag_tests {
         with_trace(o, trace).compatibility_flags
     }
 
+    /// The duplicates `compatibility_flags` reports for `listed` after `with_trace`: what the
+    /// build warns about (`bynk.project.duplicate_compatibility_flag`).
+    fn duplicates(listed: &[&str], trace: bool) -> Vec<String> {
+        bynk_emit::compatibility_flags(&flags(listed, trace)).1
+    }
+
+    /// #5186: `nodejs_als` is one of bynk's own default flags, so a traced build needs to add
+    /// nothing, and adding it made every traced build of a project that set no flags warn that
+    /// it listed `nodejs_als` twice.
     #[test]
-    fn a_traced_build_adds_the_request_scope_flag_once() {
-        assert_eq!(flags(&[], true), ["nodejs_als"]);
-        assert_eq!(flags(&["x"], true), ["x", "nodejs_als"]);
+    fn a_traced_build_of_a_project_with_no_flags_adds_none_and_does_not_warn() {
+        assert!(flags(&[], true).is_empty());
+        assert_eq!(flags(&["x"], true), ["x"]);
+        assert!(duplicates(&[], true).is_empty());
+        assert!(duplicates(&["x"], true).is_empty());
+        // The traced Worker still gets the request scope: the default flags carry it.
+        let (merged, _) = bynk_emit::compatibility_flags(&flags(&[], true));
+        assert!(merged.iter().any(|f| f == "nodejs_als"), "{merged:?}");
+    }
+
+    /// A flag the user lists twice, or one the defaults already carry, is still reported, traced
+    /// or not.
+    #[test]
+    fn a_genuinely_duplicated_user_flag_still_warns() {
+        assert_eq!(duplicates(&["x", "x"], true), ["x"]);
+        assert_eq!(duplicates(&["nodejs_als"], true), ["nodejs_als"]);
+        assert_eq!(duplicates(&["nodejs_als"], false), ["nodejs_als"]);
     }
 
     #[test]
     fn a_flag_that_already_provides_it_is_left_alone() {
         assert_eq!(flags(&["nodejs_compat"], true), ["nodejs_compat"]);
         assert_eq!(flags(&["nodejs_als"], true), ["nodejs_als"]);
+        let (merged, _) = bynk_emit::compatibility_flags(&flags(&["nodejs_compat"], true));
+        assert!(!merged.iter().any(|f| f == "nodejs_als"), "{merged:?}");
     }
 
     #[test]

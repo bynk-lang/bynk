@@ -22,12 +22,16 @@ use bynk_ts::{TsExpr, TsParam, TsStmt, TsType};
 pub(super) struct WsDrivers {
     pub(super) code: Vec<TsStmt>,
     pub(super) service: SystemWsService,
-    /// The secret its actor signs with (to be set in the test process).
-    pub(super) secret: Option<String>,
+    /// The secrets its actors sign with (to be set in the test process).
+    pub(super) secrets: Vec<String>,
     /// Whether the secret is a `SignedCookie` session key, which the test process holds a real key for.
     pub(super) session_key: bool,
     /// Whether the drivers mint tokens with the test issuer (`Oidc`), which the module must carry.
     pub(super) oidc: bool,
+    /// Whether the actor is a refinement, whose claims the case's address passes (#2019).
+    pub(super) refined: bool,
+    /// For an actor sum, its primary member: the actor an address with no principal acts as (#2155).
+    pub(super) primary: Option<String>,
 }
 
 fn is_plain_bytes(t: &bynk_syntax::ast::TypeRef) -> bool {
@@ -46,10 +50,32 @@ fn driver_name(what: &str, service: &str) -> String {
 /// decoder, and the Worker the upgrade goes to.
 struct OpenShape<'a> {
     sname: &'a str,
-    params: Vec<TsParam>,
+    /// `tc` and the route's parameters: what every driver of the service starts with.
+    lead: Vec<TsParam>,
     route: TsExpr,
     decode: TsExpr,
     binding: String,
+}
+
+/// A driver's `__sub: string`, the identity the case acts as.
+fn sub_param() -> TsParam {
+    TsParam::new("__sub", Some(TsType::named("string")))
+}
+
+/// A trailing driver parameter of type `string` (`__as`, `__bad`, `__arm`).
+fn string_param(name: &str) -> TsParam {
+    TsParam::new(name, Some(TsType::named("string")))
+}
+
+/// `__claims: Record<string, unknown>`: the claims the acting refinement actor presents (#2019).
+fn claims_param() -> TsParam {
+    TsParam::new(
+        "__claims",
+        Some(TsType::named_with_args(
+            "globalThis.Record",
+            vec![TsType::named("string"), TsType::named("unknown")],
+        )),
+    )
 }
 
 impl OpenShape<'_> {
@@ -85,9 +111,16 @@ impl OpenShape<'_> {
 
     /// `__sysdrive_ws_<what>_<S>(tc, ...route, __sub)`: the driver that runs `tail` after the harness.
     fn driver(&self, what: &str, tail: Vec<TsStmt>) -> TsStmt {
+        self.driver_with(what, vec![sub_param()], tail)
+    }
+
+    /// The same driver with `trailing` parameters after the route's: the case's own `__sub` and whatever else the
+    /// lowering of its address passes (the claims a refinement presents, the member of an actor sum).
+    fn driver_with(&self, what: &str, trailing: Vec<TsParam>, tail: Vec<TsStmt>) -> TsStmt {
         let mut body = vec![harness_const()];
         body.extend(tail);
-        async_driver(driver_name(what, self.sname), self.params.clone(), body)
+        let params = self.lead.iter().cloned().chain(trailing).collect();
+        async_driver(driver_name(what, self.sname), params, body)
     }
 
     /// The driver that offers no credential: `by Nobody`, or a public service.
@@ -106,26 +139,38 @@ fn protocol_pair(marker: &str, token: TsExpr) -> TsExpr {
 struct Credential {
     code: Vec<TsStmt>,
     variants: Vec<&'static str>,
-    secret: Option<String>,
+    secrets: Vec<String>,
     session_key: bool,
     oidc: bool,
+    /// The actor is a refinement: the case's address passes the claims it presents (`__claims`).
+    refined: bool,
+    /// The actor is a sum: the case's address passes the member it acts as (`__as`), and names the member of a bad
+    /// credential (`by Forged(Member)`).
+    primary: Option<String>,
 }
 
-/// A `Bearer` actor: an HS256 token as the `bynk.bearer` subprotocol (#3900).
+/// A `Bearer` actor: an HS256 token as the `bynk.bearer` subprotocol (#3900). A refinement of one (#5189,
+/// decision C) signs the claims its predicate checks, which the case's address passes as `__claims` (the actor's
+/// witness, #2019), exactly as the HTTP driver does.
 fn bearer_credential(
     shape: &OpenShape,
     seam: &bynk_check::actors::BearerSeam,
     secret_read_of: &dyn Fn(&str) -> TsExpr,
 ) -> Credential {
+    let refined = seam.admission.is_some();
     let secret_read = secret_read_of(&seam.secret);
     let mint = system_request::BearerMint::of(seam.claims.clone(), secret_read_of);
-    let mut claim_entries = vec![
+    let mut claim_entries = Vec::new();
+    if refined {
+        claim_entries.push(bynk_ts::TsObjectEntry::Spread(ident("__claims")));
+    }
+    claim_entries.extend([
         bynk_ts::TsObjectEntry::prop("sub", ident("__sub")),
         bynk_ts::TsObjectEntry::prop(
             "exp",
             binary(bynk_ts::TsBinaryOp::Add, now_secs(), num_lit("3600")),
         ),
-    ];
+    ]);
     claim_entries.extend(system_request::bearer_claim_entries(&mint));
     let token = |claims: TsExpr, secret: TsExpr| {
         const_(
@@ -135,11 +180,15 @@ fn bearer_credential(
     };
     let offer = || shape.open_call(protocol_pair("bynk.bearer", ident("__token")), Vec::new());
     let mut out = Credential {
-        secret: Some(seam.secret.clone()),
+        secrets: vec![seam.secret.clone()],
+        refined,
         ..Credential::default()
     };
-    out.code.push(shape.driver(
+    let mut trailing = vec![sub_param()];
+    trailing.extend(refined.then(claims_param));
+    out.code.push(shape.driver_with(
         "open",
+        trailing,
         vec![
             token(TsExpr::object_entries(claim_entries), secret_read.clone()),
             offer(),
@@ -162,7 +211,8 @@ fn bearer_credential(
 }
 
 /// An `Oidc` actor (#5189): a token minted by the test issuer (#3052), offered as `["bynk.oidc", token]`, which is
-/// what the generated client (#3906, `http_client_ws.ts`) offers and the Worker's `oidc_stmts` reads.
+/// what the generated client (#3906, `http_client_ws.ts`) offers and the Worker's `oidc_stmts` reads. A refinement
+/// of one mints the claims its predicate checks into the token, which the case's address passes as `__claims`.
 fn oidc_credential(
     shape: &OpenShape,
     seam: &bynk_check::actors::OidcSeam,
@@ -170,44 +220,48 @@ fn oidc_credential(
 ) -> Credential {
     let trust = system_request::oidc_trust(seam, secret_read_of);
     // The token of `kind`, for `sub`: a valid `sub` unless the kind is the one under test.
-    let mint = |kind: &str, sub: TsExpr| {
+    let refined = seam.admission.is_some();
+    let mint = |kind: &str, sub: TsExpr, claims: TsExpr| {
         system_request::oidc_token_value(
             trust.clone(),
             system_request::object_of(vec![
                 ("sub", sub),
-                ("claims", TsExpr::object(Vec::new())),
+                ("claims", claims),
                 ("kind", str_lit(kind.to_string())),
             ]),
         )
     };
     let mut out = Credential {
         oidc: true,
+        refined,
         ..Credential::default()
     };
-    out.code.push(shape.driver(
+    let (claims, trailing) = if refined {
+        (ident("__claims"), vec![sub_param(), claims_param()])
+    } else {
+        (TsExpr::object(Vec::new()), vec![sub_param()])
+    };
+    out.code.push(shape.driver_with(
         "open",
+        trailing,
         vec![
-            const_("__token", mint("valid", ident("__sub"))),
+            const_("__token", mint("valid", ident("__sub"), claims)),
             shape.open_call(protocol_pair("bynk.oidc", ident("__token")), Vec::new()),
         ],
     ));
     out.code.push(shape.anonymous("noauth", Vec::new()));
     out.variants.push("noauth");
-    // The bad credentials, each presenting the tokens the HTTP driver does: `by WrongAlgorithm` and `by NoSubject`
-    // present two, and are refused only when the Worker refuses both.
-    for (name, kinds) in [
-        ("forged", &["forged"][..]),
-        ("expired", &["expired"]),
-        ("wrongissuer", &["wrongissuer"]),
-        ("wrongaudience", &["wrongaudience"]),
-        ("wrongalgorithm", &["algnone", "alghs256"]),
-        ("nosubject", &["emptysub", "nosub"]),
-    ] {
+    // The bad credentials, each presenting the tokens the HTTP driver does (`OIDC_BAD_PRINCIPALS`): `by WrongAlgorithm`
+    // and `by NoSubject` present two, and are refused only when the Worker refuses both.
+    for (name, kinds) in system_request::OIDC_BAD_PRINCIPALS {
         let mut body = Vec::new();
         let mut offers = Vec::new();
         // At most two tokens: the offer, and the one `alternates` holds.
         for (kind, var) in kinds.iter().zip(["__token", "__alt"]) {
-            body.push(const_(var, mint(kind, str_lit("bynk-test"))));
+            body.push(const_(
+                var,
+                mint(kind, str_lit("bynk-test"), TsExpr::object(Vec::new())),
+            ));
             offers.push(protocol_pair("bynk.oidc", ident(var)));
         }
         let first = offers.remove(0);
@@ -255,7 +309,7 @@ fn cookie_credential(
         ("headers", TsExpr::array(entries))
     };
     let mut out = Credential {
-        secret: Some(seam.secret.clone()),
+        secrets: vec![seam.secret.clone()],
         session_key: true,
         ..Credential::default()
     };
@@ -285,13 +339,81 @@ fn cookie_credential(
     out
 }
 
-/// The `open` driver of an actor no `system` driver presents yet: it fails the case saying so, never sending an
-/// upgrade the Worker would refuse for the wrong reason.
+/// An actor sum (#5189, decision B): the `open` driver takes the member the case acts as (`__as`, as the HTTP driver's
+/// sum drivers do, #2155) and offers that member's credential, so `by Staff("ann")` presents the `Bearer` member's
+/// token and `by Visitor` offers none. A sum's peers differ in scheme, and a WebSocket admits only `Bearer` and
+/// anonymous ones (`ws_client_credential`), so a WebSocket sum is one `Bearer` member and the anonymous ones: the
+/// only credential there is. A sum with no `Bearer` member offers nothing, and one with any other member is no sum
+/// this driver presents, `None`.
+///
+/// An anonymous member resolves any upgrade whose token is missing or bad, so the checker refuses `by Nobody` and a
+/// bad credential on such a sum (`bynk.test.nobody_needs_secured_route`): there is no refusing driver to emit.
+fn sum_credential(
+    shape: &OpenShape,
+    members: &[bynk_check::actors::SumMember],
+    secret_read_of: &dyn Fn(&str) -> TsExpr,
+) -> Option<Credential> {
+    use bynk_check::actors::SumMemberSeam;
+    let mut bearer = None;
+    for m in members {
+        match &m.seam {
+            SumMemberSeam::None => {}
+            SumMemberSeam::Bearer { secret, claims, .. } if bearer.is_none() => {
+                bearer = Some((
+                    m.actor_name.as_str(),
+                    secret.clone(),
+                    system_request::BearerMint::of(claims.clone(), secret_read_of),
+                ));
+            }
+            SumMemberSeam::Bearer { .. }
+            | SumMemberSeam::Signature(_)
+            | SumMemberSeam::Oidc(_)
+            | SumMemberSeam::SignedCookie(_)
+            | SumMemberSeam::ApiKey(_) => return None,
+        }
+    }
+    let (name, secret, mint) = bearer?;
+    let mut entries = vec![
+        bynk_ts::TsObjectEntry::prop("sub", ident("__sub")),
+        bynk_ts::TsObjectEntry::prop(
+            "exp",
+            binary(bynk_ts::TsBinaryOp::Add, now_secs(), num_lit("3600")),
+        ),
+    ];
+    entries.extend(system_request::bearer_claim_entries(&mint));
+    let token = await_expr(call(
+        ident("__bynkSignHs256"),
+        vec![TsExpr::object_entries(entries), secret_read_of(&secret)],
+    ));
+    // `__as === "<member>" ? "bynk.bearer, <token>" : undefined`: the member's own offer, or none.
+    let protocols = crate::ts_build::cond_expr(
+        crate::ts_build::strict_eq(ident("__as"), str_lit(name.to_string())),
+        protocol_pair("bynk.bearer", token),
+        ident("undefined"),
+    );
+    let mut out = Credential {
+        secrets: vec![secret],
+        ..Credential::default()
+    };
+    out.code.push(shape.driver_with(
+        "open",
+        vec![sub_param(), string_param("__as")],
+        vec![
+            const_("__protocols", protocols),
+            shape.open_call(ident("__protocols"), Vec::new()),
+        ],
+    ));
+    Some(out)
+}
+
+/// The `open` driver of an actor no `system` driver presents: it fails the case saying so, never sending an upgrade
+/// the Worker would refuse for the wrong reason. The checker admits only the actors above on a WebSocket `on open`, so
+/// this is a guard against one it comes to admit that this driver does not know.
 fn unsupported_credential(shape: &OpenShape) -> Credential {
     let message = [
         "`",
         shape.sname,
-        ".open` at `system`: this service's actor is not one a `system` case presents yet (only a lone `Bearer`, `Oidc` or `SignedCookie` actor, and public services, are); drive it at `unit` or `integration`",
+        ".open` at `system`: this service's actor is not one a `system` case can present; drive it at `unit` or `integration`",
     ]
     .concat();
     let fail = TsStmt::throw_stmt(
@@ -304,10 +426,54 @@ fn unsupported_credential(shape: &OpenShape) -> Credential {
     Credential {
         code: vec![async_driver(
             driver_name("open", shape.sname),
-            shape.params.clone(),
+            shape.lead.iter().cloned().chain([sub_param()]).collect(),
             vec![fail],
         )],
         ..Credential::default()
+    }
+}
+
+/// The credential `open`'s actor is presented with: an actor sum's members (#5189, B), a lone `Bearer`, `Oidc` or
+/// `SignedCookie` actor, a refinement of the first two with the claims its predicate needs (C), nothing for a public
+/// service, and, for an actor no `system` driver can present, the driver that fails the case saying so.
+fn credential_for(
+    shape: &OpenShape,
+    (open, decl): (&bynk_syntax::ast::Handler, &bynk_syntax::ast::ServiceDecl),
+    (table, ns): (&UnitTable, &str),
+    secret_read_of: &dyn Fn(&str) -> TsExpr,
+) -> Credential {
+    use bynk_check::actors::{WsClientCredential, ws_client_credential};
+    let public = || Credential {
+        code: vec![shape.anonymous("open", Vec::new())],
+        ..Credential::default()
+    };
+    let anonymous = matches!(
+        ws_client_credential(open, &table.actors),
+        WsClientCredential::None
+    );
+    if let Some(by) = open.by_clause.as_ref().filter(|by| by.is_sum()) {
+        let members = bynk_check::actors::sum_members_for(open, &table.actors).unwrap_or_default();
+        return match sum_credential(shape, &members, secret_read_of) {
+            Some(sum) => Credential {
+                primary: Some(by.primary().name.clone()),
+                ..sum
+            },
+            None if anonymous => public(),
+            None => unsupported_credential(shape),
+        };
+    }
+    if let Some(seam) = bynk_check::actors::bearer_seam_for(open, &table.actors) {
+        bearer_credential(shape, &seam, secret_read_of)
+    } else if let Some(seam) = bynk_check::actors::oidc_seam_for(open, &table.actors) {
+        oidc_credential(shape, &seam, secret_read_of)
+    } else if let Some(seam) = bynk_check::actors::signed_cookie_seam_for(open, &table.actors) {
+        let origins = crate::emitter::workers::csrf_origins(decl);
+        cookie_credential(shape, &seam, (ns, &origins), secret_read_of)
+    } else if anonymous {
+        // A public service: the upgrade offers no credential.
+        public()
+    } else {
+        unsupported_credential(shape)
     }
 }
 
@@ -319,9 +485,8 @@ fn unsupported_credential(shape: &OpenShape) -> Credential {
 /// - `__sysdrive_ws_message_<S>(tc, frame)` (only when the service has `on message`, #5116) and
 ///   `__sysdrive_ws_close_<S>(tc, info)` write on the open connection.
 ///
-/// An actor this driver cannot yet present (an actor sum, or an actor with an admission predicate) gets an `open`
-/// driver that fails the case with a message saying so, never an upgrade the Worker would refuse for the wrong
-/// reason.
+/// An actor this driver cannot present gets an `open` driver that fails the case with a message saying so, never an
+/// upgrade the Worker would refuse for the wrong reason.
 pub(super) fn ws_service_drivers(
     sname: &str,
     decl: &bynk_syntax::ast::ServiceDecl,
@@ -342,14 +507,13 @@ pub(super) fn ws_service_drivers(
     let type_ns = ns_qualifier(&ns);
     let mut code: Vec<TsStmt> = Vec::new();
 
-    let params: Vec<TsParam> = std::iter::once(TsParam::new("tc", Some(any_type())))
+    let lead: Vec<TsParam> = std::iter::once(TsParam::new("tc", Some(any_type())))
         .chain(open.params.iter().map(|p| {
             TsParam::new(
                 crate::emitter::ts_ident(&p.name.name),
                 Some(driver_param_type(&p.type_ref)),
             )
         }))
-        .chain([TsParam::new("__sub", Some(TsType::named("string")))])
         .collect();
     // `[["roomId", roomId], …]`: the route values by the parameter names the Worker reads from the query.
     let route = TsExpr::array(
@@ -387,45 +551,24 @@ pub(super) fn ws_service_drivers(
     };
     let shape = OpenShape {
         sname,
-        params,
+        lead,
         route,
         decode,
         binding: crate::emitter::bindings::service_binding(target).name,
     };
 
-    // A refinement actor needs the claims its predicate checks, and an actor sum a credential per member, which this
-    // driver does not present yet: both fall through to the driver that fails the case saying so.
-    let is_sum = open.by_clause.as_ref().is_some_and(|by| by.is_sum());
-    let credential = if is_sum {
-        unsupported_credential(&shape)
-    } else if let Some(seam) =
-        bynk_check::actors::bearer_seam_for(open, &table.actors).filter(|s| s.admission.is_none())
-    {
-        bearer_credential(&shape, &seam, secret_read_of)
-    } else if let Some(seam) =
-        bynk_check::actors::oidc_seam_for(open, &table.actors).filter(|s| s.admission.is_none())
-    {
-        oidc_credential(&shape, &seam, secret_read_of)
-    } else if let Some(seam) = bynk_check::actors::signed_cookie_seam_for(open, &table.actors) {
-        let origins = crate::emitter::workers::csrf_origins(decl);
-        cookie_credential(&shape, &seam, (&ns, &origins), secret_read_of)
-    } else if matches!(
-        bynk_check::actors::ws_client_credential(open, &table.actors),
-        bynk_check::actors::WsClientCredential::None
-    ) {
-        // A public service: the upgrade offers no credential.
-        Credential {
-            code: vec![shape.anonymous("open", Vec::new())],
-            ..Credential::default()
-        }
-    } else {
-        unsupported_credential(&shape)
-    };
+    let credential = credential_for(&shape, (open, decl), (table, &ns), secret_read_of);
     code.extend(credential.code);
     let service = SystemWsService {
         variants: credential.variants,
     };
-    let (secret, session_key, oidc) = (credential.secret, credential.session_key, credential.oidc);
+    let primary = credential.primary;
+    let (secrets, session_key, oidc, refined) = (
+        credential.secrets,
+        credential.session_key,
+        credential.oidc,
+        credential.refined,
+    );
 
     // #5116: `on message` is the one optional lifecycle handler (`on open` is what makes the service
     // driven at all, and the checker requires an `on close` beside the `connection` it hands over). The
@@ -472,9 +615,11 @@ pub(super) fn ws_service_drivers(
     Some(WsDrivers {
         code,
         service,
-        secret,
+        secrets,
         session_key,
         oidc,
+        refined,
+        primary,
     })
 }
 
@@ -491,7 +636,7 @@ pub(super) fn emit_ws_drivers(
         &mut std::collections::BTreeSet<String>,
         &mut Vec<TsStmt>,
     ),
-    oidc: &mut bool,
+    (oidc, claims): (&mut bool, &mut crate::emitter::ctx::SystemHttpClaims),
 ) -> HashMap<String, SystemWsService> {
     let mut driven = HashMap::new();
     let mut names: Vec<&String> = table.services.keys().collect();
@@ -508,10 +653,22 @@ pub(super) fn emit_ws_drivers(
             continue;
         };
         if drivers.session_key {
-            session_secrets.extend(drivers.secret.clone());
+            session_secrets.extend(drivers.secrets.iter().cloned());
         }
-        secrets.extend(drivers.secret);
+        secrets.extend(drivers.secrets);
         *oidc |= drivers.oidc;
+        // #2019, #2155: the claims a refinement presents and the member a sum acts as are passed by the case's
+        // address, which finds the service in the same tables the HTTP routes are in.
+        let route = SystemWsService::route(sname);
+        if drivers.refined {
+            claims.routes.insert(route.clone());
+            if drivers.oidc {
+                claims.oidc_routes.insert(route.clone());
+            }
+        }
+        if let Some(primary) = drivers.primary {
+            claims.sum_routes.insert(route, primary);
+        }
         routes.extend(drivers.code);
         driven.insert(sname.clone(), drivers.service);
     }

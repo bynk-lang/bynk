@@ -32,9 +32,17 @@ pub(crate) struct Deployment {
     /// Cloudflare reports a rollback (`wrangler rollback`, so `bynk revert`) as
     /// `deployment`, not `rollback` (#3112).
     pub(crate) trigger: Option<String>,
+    /// `annotations["workers/message"]`: what `wrangler versions deploy --message` recorded. Bynk's
+    /// own are [`SPLIT_MESSAGE`] and [`PROMOTE_MESSAGE`], which a revert reads (#5132).
+    pub(crate) message: Option<String>,
     /// `(version id, percentage)`.
     pub(crate) versions: Vec<(String, u32)>,
 }
+
+/// The message on a deployment that started, adjusted or resumed a gradual deployment.
+pub(crate) const SPLIT_MESSAGE: &str = "bynk split";
+/// The message on a deployment that promoted a gradual deployment's candidate.
+pub(crate) const PROMOTE_MESSAGE: &str = "bynk split promote";
 
 impl Deployment {
     fn is_secret(&self) -> bool {
@@ -100,6 +108,11 @@ const GRADUAL: &str = "a gradual deployment is in progress (traffic is split bet
 /// revert goes back past that upload rather than to the release just left.
 /// A secret change mints a version with the same code, so it never counts as
 /// the live code, but it can be a target (it is what was live).
+///
+/// Code that Bynk's own promotion made live has no upload (#5132): its
+/// activation is the promotion, a `versions deploy`, and the target is the
+/// stable of the split it promoted ([`promoted_from`]); `secret_changes` then
+/// counts from that split.
 pub(crate) fn locate(deployments: &[Deployment], to: Option<&str>) -> Result<Located, String> {
     let newest = deployments
         .first()
@@ -110,6 +123,7 @@ pub(crate) fn locate(deployments: &[Deployment], to: Option<&str>) -> Result<Loc
         .find(|d| !d.is_secret())
         .ok_or("every listed deployment is a secret change; the code's history is out of view")?;
     let live_code_version = live_code.sole_version().ok_or(GRADUAL)?.to_string();
+    let mut target_version: Option<String> = None;
     let target_index = match to {
         Some(id) => {
             if id == live_code_version || id == live_version {
@@ -123,21 +137,32 @@ pub(crate) fn locate(deployments: &[Deployment], to: Option<&str>) -> Result<Loc
                 })?
         }
         None => {
-            let upload = deployments
-                .iter()
-                .position(|d| {
-                    !d.is_secret()
-                        && !d.is_rollback()
-                        && d.sole_version() == Some(live_code_version.as_str())
-                })
-                .ok_or("the live version's own upload is out of the listed history, so what preceded it cannot be told (a version made live by `wrangler versions deploy` or the dashboard has no upload deployment: name the target with `--to`)")?;
-            if upload + 1 >= deployments.len() {
-                return Err("there is no earlier deployment in the Worker's listed history".into());
+            let upload = deployments.iter().position(|d| {
+                !d.is_secret()
+                    && !d.is_rollback()
+                    && d.sole_version() == Some(live_code_version.as_str())
+            });
+            match (upload, promoted_from(deployments, &live_code_version)) {
+                (Some(upload), _) => {
+                    if upload + 1 >= deployments.len() {
+                        return Err("there is no earlier deployment in the Worker's listed history".into());
+                    }
+                    upload + 1
+                }
+                // #5132: Bynk's own promotion has no upload; the stable it replaced is in the
+                // split it promoted.
+                (None, Some((split, stable))) => {
+                    target_version = Some(stable);
+                    split
+                }
+                (None, None) => return Err("the live version's own upload is out of the listed history, so what preceded it cannot be told (a version made live by `wrangler versions deploy` or the dashboard has no upload deployment: name the target with `--to`)".into()),
             }
-            upload + 1
         }
     };
-    let target = deployments[target_index].sole_version().ok_or(GRADUAL)?;
+    let target = match &target_version {
+        Some(version) => version.as_str(),
+        None => deployments[target_index].sole_version().ok_or(GRADUAL)?,
+    };
     if target == live_code_version || target == live_version {
         return Err(format!("version `{target}` is the one already live"));
     }
@@ -152,6 +177,32 @@ pub(crate) fn locate(deployments: &[Deployment], to: Option<&str>) -> Result<Loc
         target_version: target.to_string(),
         secret_changes,
     })
+}
+
+/// #5132: when `live_code_version` was made live by Bynk's own promotion (a `versions deploy`
+/// with [`PROMOTE_MESSAGE`], which has no upload deployment), the split it promoted and the stable
+/// that split was serving beside it: the nearest earlier deployment that is not a secret change
+/// must be a [`SPLIT_MESSAGE`] deployment of two versions, one of them the promoted candidate.
+/// `None` for anything else, which is then no upload and is left to `--to`.
+fn promoted_from(deployments: &[Deployment], live_code_version: &str) -> Option<(usize, String)> {
+    let promotion = deployments.iter().position(|d| {
+        !d.is_secret()
+            && d.message.as_deref() == Some(PROMOTE_MESSAGE)
+            && d.sole_version() == Some(live_code_version)
+    })?;
+    let (split, deployment) = deployments
+        .iter()
+        .enumerate()
+        .skip(promotion + 1)
+        .find(|(_, d)| !d.is_secret())?;
+    if deployment.message.as_deref() != Some(SPLIT_MESSAGE) {
+        return None;
+    }
+    match deployment.versions.as_slice() {
+        [(a, _), (b, _)] if a == live_code_version => Some((split, b.clone())),
+        [(a, _), (b, _)] if b == live_code_version => Some((split, a.clone())),
+        _ => None,
+    }
 }
 
 /// The registered diagnostic code of each refusal (`bynk explain <code>`).
@@ -1177,6 +1228,9 @@ pub(crate) fn rest_deployments(
                     trigger: d["annotations"]["workers/triggered_by"]
                         .as_str()
                         .map(str::to_string),
+                    message: d["annotations"]["workers/message"]
+                        .as_str()
+                        .map(str::to_string),
                     versions: d["versions"]
                         .as_array()
                         .map(|vs| {
@@ -1481,6 +1535,7 @@ mod tests {
             id: id.into(),
             created_on: "2026-01-01T00:00:00Z".into(),
             trigger: Some(trigger.into()),
+            message: None,
             versions: vec![(version.into(), 100)],
         }
     }
@@ -1603,6 +1658,104 @@ mod tests {
         assert!(err.contains("--to"), "the refusal names the way out: {err}");
         // And it is the way out: `--to` names the earlier version.
         assert_eq!(locate(&h, Some("v1")).unwrap().target_version, "v1");
+    }
+
+    /// A deployment made by `wrangler versions deploy` with `message`, of `versions`.
+    fn deployed(id: &str, message: Option<&str>, versions: &[(&str, u32)]) -> Deployment {
+        Deployment {
+            id: id.into(),
+            created_on: "2026-01-01T00:00:00Z".into(),
+            trigger: Some("deployment".into()),
+            message: message.map(str::to_string),
+            versions: versions.iter().map(|(v, p)| (v.to_string(), *p)).collect(),
+        }
+    }
+
+    /// #5132: a promotion is a `versions deploy` with no upload deployment, and the deployment
+    /// before it is the split. The first revert goes back to the stable the promotion left,
+    /// the one in that split that is not the promoted candidate.
+    #[test]
+    fn the_first_revert_after_a_promotion_goes_back_to_the_stable() {
+        let h = [
+            deployed("d4", Some(PROMOTE_MESSAGE), &[("c", 100)]),
+            deployed("d3", Some(SPLIT_MESSAGE), &[("s", 90), ("c", 10)]),
+            dep("d2", "upload", "s"),
+            dep("d1", "upload", "old"),
+        ];
+        let l = locate(&h, None).unwrap();
+        assert_eq!(
+            (l.live_version.as_str(), l.target_version.as_str()),
+            ("c", "s")
+        );
+        assert_eq!(l.live_deployment, "d4");
+        assert_eq!(l.secret_changes, 0);
+    }
+
+    /// Secret changes between the split and the promotion, or after it, do not hide the split,
+    /// and the ones newer than the target are counted as ever.
+    #[test]
+    fn a_secret_change_around_a_promotion_does_not_hide_the_split() {
+        let h = [
+            dep("d6", "secret", "c"),
+            deployed("d5", Some(PROMOTE_MESSAGE), &[("c", 100)]),
+            dep("d4", "secret", "s"),
+            deployed("d3", Some(SPLIT_MESSAGE), &[("s", 90), ("c", 10)]),
+            dep("d2", "upload", "s"),
+        ];
+        let l = locate(&h, None).unwrap();
+        assert_eq!(l.target_version, "s");
+        assert_eq!(l.live_deployment, "d6");
+        assert_eq!(l.secret_changes, 2);
+    }
+
+    /// A `versions deploy` that is not Bynk's promotion (the dashboard, another message, none) is
+    /// still no upload: the refusal names `--to`.
+    #[test]
+    fn a_version_deployed_with_another_message_is_still_refused_with_the_to_hint() {
+        for message in [None, Some("release 7"), Some(SPLIT_MESSAGE)] {
+            let h = [
+                deployed("d3", message, &[("c", 100)]),
+                deployed("d2", Some(SPLIT_MESSAGE), &[("s", 90), ("c", 10)]),
+                dep("d1", "upload", "s"),
+            ];
+            let err = locate(&h, None).unwrap_err();
+            assert!(err.contains("--to"), "{message:?}: {err}");
+        }
+    }
+
+    /// A promotion whose split has left the listed history cannot say what it replaced: refused,
+    /// naming `--to`, never guessed.
+    #[test]
+    fn a_promotion_with_no_split_before_it_is_refused() {
+        for before in [
+            vec![],
+            vec![dep("d1", "upload", "s")],
+            vec![deployed("d1", Some(SPLIT_MESSAGE), &[("s", 90), ("x", 10)])],
+            vec![deployed("d1", Some(SPLIT_MESSAGE), &[("c", 100)])],
+        ] {
+            let mut h = vec![deployed("d9", Some(PROMOTE_MESSAGE), &[("c", 100)])];
+            h.extend(before);
+            let err = locate(&h, None).unwrap_err();
+            assert!(err.contains("--to") || err.contains("no earlier"), "{err}");
+        }
+    }
+
+    /// Reverting the promotion is itself a re-activation: a second revert goes back past the
+    /// stable's own upload, as for any revert.
+    #[test]
+    fn a_second_revert_after_a_promotion_goes_back_past_the_stable() {
+        let h = [
+            deployed("d5", Some("bynk revert"), &[("s", 100)]),
+            deployed("d4", Some(PROMOTE_MESSAGE), &[("c", 100)]),
+            deployed("d3", Some(SPLIT_MESSAGE), &[("s", 90), ("c", 10)]),
+            dep("d2", "upload", "s"),
+            dep("d1", "upload", "old"),
+        ];
+        let l = locate(&h, None).unwrap();
+        assert_eq!(
+            (l.live_version.as_str(), l.target_version.as_str()),
+            ("s", "old")
+        );
     }
 
     #[test]

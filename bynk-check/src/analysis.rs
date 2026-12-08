@@ -1685,6 +1685,7 @@ fn analyse_project_inner(
     // ...)`), matching `run_checks`'s own `#696`-noted gap (attributing them
     // means threading a file through many internal push sites — out of scope
     // here, same as there).
+    let unit_tables = crate::schema_registry::with_agent_locks(unit_tables, lock_state.as_ref());
     crate::phase_timing::mark(crate::phase_timing::Level::Definition);
     let test_errors = unit_suite_errors(
         (&test_groups, &parsed, &kinds, &unit_tables, &policy),

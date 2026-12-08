@@ -648,8 +648,5 @@ fn an_oidc_upgrade_offers_the_token_after_bynk_oidc() {
 
 #[test]
 fn a_refinement_upgrade_is_refused_in_the_worker_before_the_durable_object() {
-    drive(
-        "3901_ws_system_unsupported_refinement",
-        REFINEMENT_DRIVER_TS,
-    );
+    drive("3901_ws_system_refinement", REFINEMENT_DRIVER_TS);
 }
