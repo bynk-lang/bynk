@@ -109,12 +109,13 @@ fn collect(e: &Expr, consts: &HashMap<String, ConstDecl>, out: &mut Vec<i64>) {
 fn const_value(name: &str, consts: &HashMap<String, ConstDecl>) -> Option<i64> {
     let start = consts.get(name)?;
     let lit = bynk_check::consts::chain_literal(start, BaseType::Int, 64, |n| consts.get(n))?;
-    match &lit.kind {
-        ExprKind::IntLit { value, .. } => Some(*value),
-        ExprKind::UnaryOp(UnaryOp::Neg, inner) => match &inner.kind {
-            ExprKind::IntLit { value, .. } => value.checked_neg(),
-            _ => None,
-        },
-        _ => None,
+    if let ExprKind::IntLit { value, .. } = &lit.kind {
+        return Some(*value);
     }
+    if let ExprKind::UnaryOp(UnaryOp::Neg, inner) = &lit.kind
+        && let ExprKind::IntLit { value, .. } = &inner.kind
+    {
+        return value.checked_neg();
+    }
+    None
 }
