@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "provides": {
+    "book": "7d30e4d3a8eaa502"
+  },
+  "expects": {},
+  "provides_shapes": {
+    "book": "Svc(\"book\",P(\"id\",B(\"String\")),Ret(R(Rec(\"SqlRun\",F(\"changes\",B(\"Int\")),F(\"lastRowId\",B(\"Int\"))),Sum(\"SqlError\",V(\"Constraint\",F(\"message\",B(\"String\"))),V(\"Failed\",F(\"message\",B(\"String\")))))))"
+  }
+}
