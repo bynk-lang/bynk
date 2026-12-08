@@ -197,6 +197,11 @@ fn the_fix_is_withheld_when_the_shape_is_exact_but_the_scrutinee_or_the_keyword_
         "paren",
         "  fn first(raw: String) -> Option[Int] {\n    match (parse(raw)) {\n      Ok(v) => Some(v),\n      Err(_) => None,\n    }\n  }",
     );
+    // A newline after `match` is not the exact `match ` the edit removes either.
+    left_untouched(
+        "newline",
+        "  fn first(raw: String) -> Option[Int] {\n    match\n    parse(raw) {\n      Ok(v) => Some(v),\n      Err(_) => None,\n    }\n  }",
+    );
     // More than one space after `match` is not the exact `match ` the edit removes.
     left_untouched(
         "gap",
