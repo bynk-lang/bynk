@@ -1,0 +1,9 @@
+commons shop.values
+
+type StaffId = String where NonEmpty
+// A type a route takes from a commons (#5204): the synthesised suite has to `uses` this commons.
+type Sku = opaque String where Matches("[A-Z]{3}-[0-9]{4}") @example("WDG-0001")
+type OrderId = opaque String where Matches("o-[0-9]+") @example("o-1")
+// No example and no generator: a route that takes it is skipped, with the reason shown.
+type Slug = String where Matches("[a-z-]+")
+type Order = { id: OrderId, sku: Sku, qty: Int where Positive }

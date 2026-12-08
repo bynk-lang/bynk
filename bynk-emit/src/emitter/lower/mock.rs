@@ -353,8 +353,16 @@ fn mock_value_of(
                     let d = refined_default(decl).unwrap_or_else(|| num_lit("0".to_string()));
                     unchecked_construct_test_node(name, d, false)
                 }
-                TypeBody::Opaque { base, .. } => {
-                    unchecked_construct_test_node(name, base_default_ts(*base), true)
+                TypeBody::Opaque {
+                    base, refinement, ..
+                } => {
+                    // #5204: an opaque type's refinement is the type's own, so a
+                    // value built with `Val[Sku]` honours it (a `Matches` type's
+                    // `@example`, a `NonEmpty`'s one character) as a refined type's does,
+                    // rather than a bare base default the boundary then refuses.
+                    let d = refinement_default(*base, refinement.as_ref())
+                        .unwrap_or_else(|| base_default_ts(*base));
+                    unchecked_construct_test_node(name, d, true)
                 }
                 TypeBody::Sum(s) => match s.variants.first()? {
                     v if v.payload.is_empty() => type_member_node(name, &v.name.name),
