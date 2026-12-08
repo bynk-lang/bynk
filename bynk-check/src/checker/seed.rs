@@ -126,7 +126,12 @@ fn check_qualified_instance(instance: &Expr, ctx: &mut Ctx) -> bool {
         }
         return true;
     }
-    let key_ty = resolve_type_ref(&agent.key_type, &ctx.input.types, tys);
+    // The key's type is the participant's to name: only a base type reads the same here, so a named key
+    // type is typed as written but not compared (this suite's own type of that name would be another).
+    let key_ty = match &agent.key_type {
+        TypeRef::Base(..) => resolve_type_ref(&agent.key_type, &ctx.input.types, tys),
+        _ => None,
+    };
     match key_ty {
         Some(k) => check_arg(&args[0], k, "the agent's key", ctx),
         None => {
@@ -138,6 +143,7 @@ fn check_qualified_instance(instance: &Expr, ctx: &mut Ctx) -> bool {
         Callee::AgentSeed {
             participant,
             binding: crate::worker_bindings::screaming_snake(&method.name),
+            jurisdiction: crate::agent_jurisdiction::jurisdiction_of(agent).map(str::to_string),
         },
     );
     true

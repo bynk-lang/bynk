@@ -14,5 +14,8 @@ export function compose(env: Env) {
     async whose(id: string) {
       return handlers.whose.call(id, deps);
     },
+    async whoseVault(id: string) {
+      return handlers.whoseVault.call(id, deps);
+    },
   };
 }

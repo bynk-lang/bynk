@@ -1037,6 +1037,8 @@ pub enum Callee {
     AgentSeed {
         participant: String,
         binding: String,
+        /// The agent's `@jurisdiction` (#3819): its instances live in that restricted namespace.
+        jurisdiction: Option<String>,
     },
     /// #3563: `D1.seed(<participant>.<Cap>)`. As [`Callee::D1Peek`], but the
     /// handle writes: it is the participant's own database (not its read-only

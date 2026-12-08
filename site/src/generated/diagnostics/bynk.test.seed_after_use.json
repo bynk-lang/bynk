@@ -6,7 +6,7 @@
   "constructs": [
     "seed_stmt"
   ],
-  "example": "let before <- Cart(\"a\").owner()\nseed Cart(\"a\") raw \"{}\"    // ✗ Cart(\"a\") has already served a call\nseed Cart(\"a\") raw \"{}\"    // ✓ first in the case\nlet after <- Cart(\"a\").owner()",
+  "example": "let before <- Cart(\"a\").owner()\nseed Cart(\"a\") raw \"{}\"    // ✗ Cart(\"a\") has already served a call\n\nseed Cart(\"a\") raw \"{}\"    // ✓ seed first, then call\nlet after <- Cart(\"a\").owner()",
   "severity": "error",
   "summary": "A `seed` statement writes an agent instance that an earlier statement of the case has already called."
 }

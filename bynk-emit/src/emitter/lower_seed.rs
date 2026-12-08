@@ -19,10 +19,11 @@ pub(super) fn lower_seed(body: &mut Body, s: &bynk_syntax::ast::SeedStmt, cx: &m
         Some(Callee::AgentSeed {
             participant,
             binding,
-        }) => Some((participant, binding)),
+            jurisdiction,
+        }) => Some((participant, binding, jurisdiction)),
         _ => None,
     };
-    if let Some((participant, binding)) = seeded_in {
+    if let Some((participant, binding, jurisdiction)) = seeded_in {
         let bynk_syntax::ast::ExprKind::MethodCall { args, .. } = &s.instance.kind else {
             unreachable!("the checker records `AgentSeed` on a qualified instance only");
         };
@@ -36,7 +37,13 @@ pub(super) fn lower_seed(body: &mut Body, s: &bynk_syntax::ast::SeedStmt, cx: &m
         cx.emitted_await = true;
         body.push(do_item(bynk_ts::TsExpr::Call {
             callee: Box::new(bynk_ts::TsExpr::Ident("__bynkSeedAgentIn".to_string())),
-            args: vec![namespace, key, json],
+            args: vec![
+                namespace,
+                key,
+                json,
+                // #3819: a pinned agent is reached through the restricted view of the namespace.
+                jurisdiction.map_or_else(|| ident("undefined"), |j| crate::ts_build::str_lit(&j)),
+            ],
         }));
         return;
     }

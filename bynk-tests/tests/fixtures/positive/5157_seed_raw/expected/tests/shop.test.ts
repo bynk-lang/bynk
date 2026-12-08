@@ -135,9 +135,50 @@ async function test_a_marker_below_the_readable_range_faults_on_load() {
   }
 }
 
+// case tier: unit
+async function test_a_second_seed_of_an_instance_nothing_has_called_replaces_the_first() {
+  try {
+    __ns_shop.__resetAgents();
+    const deps = __makeTestDeps();
+    const { Cart, __makeCart } = __ns_shop;
+    await __bynkSeedAgent(__makeCart("d"), "{\"owner\":\"first\"}");
+    await __bynkSeedAgent(__makeCart("d"), "{\"owner\":\"second\"}");
+    const o = await __makeCart("d").owner(deps);
+    if (!(o === "second")) { throw __bynkExpectFailure("tests/shop.bynk:39:10", 1012, 1025, "expect o == \"second\"\n  expected: o == \"second\"\n  actual:   " + __bynkShow((o)) + " == " + __bynkShow(("second"))); }
+    return { pass: true };
+  } catch (e) {
+    if (e instanceof ExpectationError) {
+      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+    }
+    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
+  }
+}
+
+// case tier: unit
+async function test_a_key_rebound_after_a_call_names_another_instance() {
+  try {
+    __ns_shop.__resetAgents();
+    const deps = __makeTestDeps();
+    const { Cart, __makeCart } = __ns_shop;
+    const k = "e";
+    const before = await __makeCart(k).owner(deps);
+    const __r0 = "f";
+    await __bynkSeedAgent(__makeCart(__r0), "{\"owner\":\"fay\"}");
+    const o = await __makeCart(__r0).owner(deps);
+    if (!(before === "nobody")) { throw __bynkExpectFailure("tests/shop.bynk:48:10", 1225, 1243, "expect before == \"nobody\"\n  expected: before == \"nobody\"\n  actual:   " + __bynkShow((before)) + " == " + __bynkShow(("nobody"))); }
+    if (!(o === "fay")) { throw __bynkExpectFailure("tests/shop.bynk:49:10", 1253, 1263, "expect o == \"fay\"\n  expected: o == \"fay\"\n  actual:   " + __bynkShow((o)) + " == " + __bynkShow(("fay"))); }
+    return { pass: true };
+  } catch (e) {
+    if (e instanceof ExpectationError) {
+      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+    }
+    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
+  }
+}
+
 <<bynk-shared: testing/case_timing>>
 
-export const __bynkCases: readonly string[] = ["a record with no `__v` loads as version 1", "a record stamped version 1 loads", "a seed lasts for its case: the next case starts empty", "an unseeded key reads the zero", "a record from a newer build faults on load", "a marker below the readable range faults on load"];
+export const __bynkCases: readonly string[] = ["a record with no `__v` loads as version 1", "a record stamped version 1 loads", "a seed lasts for its case: the next case starts empty", "an unseeded key reads the zero", "a record from a newer build faults on load", "a marker below the readable range faults on load", "a second seed of an instance nothing has called replaces the first", "a key rebound after a call names another instance"];
 
 export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
@@ -175,6 +216,18 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   if (want("a marker below the readable range faults on load")) {
     const started = __bynkCaseNow();
     const r = { name: "a marker below the readable range faults on load", ...(await test_a_marker_below_the_readable_range_faults_on_load()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("a second seed of an instance nothing has called replaces the first")) {
+    const started = __bynkCaseNow();
+    const r = { name: "a second seed of an instance nothing has called replaces the first", ...(await test_a_second_seed_of_an_instance_nothing_has_called_replaces_the_first()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("a key rebound after a call names another instance")) {
+    const started = __bynkCaseNow();
+    const r = { name: "a key rebound after a call names another instance", ...(await test_a_key_rebound_after_a_call_names_another_instance()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

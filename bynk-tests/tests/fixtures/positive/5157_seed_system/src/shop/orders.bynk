@@ -7,3 +7,9 @@ service whose {
     shop.carts.owner(id)
   }
 }
+
+service whoseVault {
+  on call(id: String) -> Effect[String] by Caller {
+    shop.carts.vaultOwner(id)
+  }
+}

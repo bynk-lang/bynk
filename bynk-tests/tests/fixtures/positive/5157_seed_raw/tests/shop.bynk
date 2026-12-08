@@ -31,3 +31,20 @@ case "a marker below the readable range faults on load" {
   seed Cart("m") raw "{\"__v\":0,\"owner\":\"di\"}"
   expect Cart("m").owner() faults
 }
+
+case "a second seed of an instance nothing has called replaces the first" {
+  seed Cart("d") raw "{\"owner\":\"first\"}"
+  seed Cart("d") raw "{\"owner\":\"second\"}"
+  let o <- Cart("d").owner()
+  expect o == "second"
+}
+
+case "a key rebound after a call names another instance" {
+  let k = "e"
+  let before <- Cart(k).owner()
+  let k = "f"
+  seed Cart(k) raw "{\"owner\":\"fay\"}"
+  let o <- Cart(k).owner()
+  expect before == "nobody"
+  expect o == "fay"
+}

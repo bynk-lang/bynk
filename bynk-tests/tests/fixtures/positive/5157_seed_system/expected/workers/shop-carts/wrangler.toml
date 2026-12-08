@@ -8,7 +8,15 @@ compatibility_flags = ["global_fetch_strictly_public", "nodejs_als"]
 name = "CART"
 class_name = "Cart"
 
+[[durable_objects.bindings]]
+name = "VAULT"
+class_name = "Vault"
+
 [exports.Cart]
+type = "durable-object"
+storage = "sqlite"
+
+[exports.Vault]
 type = "durable-object"
 storage = "sqlite"
 

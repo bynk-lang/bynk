@@ -19,12 +19,17 @@ function parseRecord(json: string): object {
 
 // A `system` case's `seed <participant>.<Agent>(key) raw …`: the instance lives in the participant's own
 // in-process Durable Object namespace (`namespace`, the participant `env`'s binding for the agent).
-export async function __bynkSeedAgentIn(namespace: unknown, key: unknown, json: string): Promise<void> {
+export async function __bynkSeedAgentIn(namespace: unknown, key: unknown, json: string, jurisdiction?: string): Promise<void> {
   const seed = (namespace as { __bynkSeed?: (name: string, record: object) => Promise<void> } | null)?.__bynkSeed;
   if (seed === undefined) {
     throw new globalThis.Error("`seed` writes into an agent of a participant the harness stands up in process, and this namespace is not one");
   }
-  await seed(serialiseAgentKey(key), parseRecord(json));
+  // #3819: a jurisdiction-pinned agent lives under the id its restricted view mints, as the generated
+  // Worker reaches it, so the record is written there and not under the unrestricted id.
+  const ns = namespace as { jurisdiction?(j: string): { idFromName(n: string): unknown } };
+  const name = serialiseAgentKey(key);
+  const id = jurisdiction === undefined || ns.jurisdiction === undefined ? name : String(ns.jurisdiction(jurisdiction).idFromName(name));
+  await seed(id, parseRecord(json));
 }
 
 export async function __bynkSeedAgent(instance: unknown, json: string): Promise<void> {

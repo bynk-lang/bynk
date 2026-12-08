@@ -6479,7 +6479,8 @@ npm install --save-dev wrangler@latest",
         blurb: "A `seed` writes an agent instance's stored record, and an instance that has already served a call in the case holds state it loaded from the record before. Writing the record then replaces it under the instance without going through the agent's queue, so what the instance holds and what is stored disagree. Seed the instance first, before the case calls it.",
         example: "let before <- Cart(\"a\").owner()\n\
                   seed Cart(\"a\") raw \"{}\"    // ✗ Cart(\"a\") has already served a call\n\
-                  seed Cart(\"a\") raw \"{}\"    // ✓ first in the case\n\
+                  \n\
+                  seed Cart(\"a\") raw \"{}\"    // ✓ seed first, then call\n\
                   let after <- Cart(\"a\").owner()",
     },
     Explain {

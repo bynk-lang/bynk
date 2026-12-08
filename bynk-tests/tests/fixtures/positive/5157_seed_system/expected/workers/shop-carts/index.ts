@@ -10,6 +10,8 @@ import * as handlers from "./handlers.js";
 
 export const Cart = __serialiseAgentClass(handlers.Cart);
 
+export const Vault = __serialiseAgentClass(handlers.Vault);
+
 function __bynkReportFault(ctx: { waitUntil(promise: globalThis.Promise<unknown>): void } | undefined, e: unknown): void {
   if (ctx === undefined) return;
   const fault = globalThis.Promise.reject(e);
@@ -77,6 +79,26 @@ export default {
               const next = __r_next.value;
               const result = await surface.rename(id, next);
               const body = null;
+              return new globalThis.Response(globalThis.JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+            }
+            case "vaultOwner": {
+              __route = "call vaultOwner";
+              const __contract = request.headers.get("X-Bynk-Contract");
+              if (__contract !== "423ddcd84e290907") {
+                globalThis.console.error("ContractMismatch shop.carts call vaultOwner", { service: "vaultOwner", expected: "423ddcd84e290907", actual: globalThis.String(__contract).slice(0, 16) });
+                return new globalThis.Response(globalThis.JSON.stringify({ kind: "ContractMismatch", service: "vaultOwner", expected: "423ddcd84e290907", actual: __contract }), { status: 409, headers: { "content-type": "application/json" } });
+              }
+              let args: __JsonValue;
+              try {
+                args = globalThis.JSON.parse(__body) as __JsonValue;
+              } catch {
+                return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "MalformedJson", details: "Invalid request body" })), { status: 400, headers: { "content-type": "application/json" } });
+              }
+              const __r_id = ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(args);
+              if (__r_id.tag === "Err") return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_id.error)), { status: 400, headers: { "content-type": "application/json" } });
+              const id = __r_id.value;
+              const result = await surface.vaultOwner(id);
+              const body = result as __JsonValue;
               return new globalThis.Response(globalThis.JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
             }
             default:

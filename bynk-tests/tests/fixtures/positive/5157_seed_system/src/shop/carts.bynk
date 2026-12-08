@@ -28,3 +28,21 @@ service rename {
     Cart(id).rename(next)
   }
 }
+
+// #5157: a jurisdiction-pinned agent lives in the restricted namespace (#3819); a seed reaches it there.
+@jurisdiction("eu")
+agent Vault {
+  key id: String
+
+  store owner: Cell[String] = "nobody"
+
+  on call owner() -> Effect[String] {
+    owner
+  }
+}
+
+service vaultOwner {
+  on call(id: String) -> Effect[String] by Caller {
+    Vault(id).owner()
+  }
+}

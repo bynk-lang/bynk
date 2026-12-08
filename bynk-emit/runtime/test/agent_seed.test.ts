@@ -45,3 +45,13 @@ test("a namespace seed writes the record under the serialised key", async () => 
 test("a namespace that is not in process cannot be seeded", async () => {
   await assert.rejects(() => __bynkSeedAgentIn({}, "c1", "{}"), /in process/);
 });
+
+test("a jurisdiction-pinned agent is seeded under the id its restricted view mints", async () => {
+  const seeded: Array<[string, unknown]> = [];
+  const namespace = {
+    __bynkSeed: async (name: string, record: object) => void seeded.push([name, record]),
+    jurisdiction: (j: string) => ({ idFromName: (n: string) => `${j}/${n}` }),
+  };
+  await __bynkSeedAgentIn(namespace, "c1", '{"owner":"ann"}', "eu");
+  assert.deepEqual(seeded, [["eu/c1", { owner: "ann" }]]);
+});

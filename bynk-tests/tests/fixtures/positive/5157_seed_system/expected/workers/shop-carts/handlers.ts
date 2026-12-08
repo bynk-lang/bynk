@@ -91,17 +91,92 @@ export function __makeCart(key: string, env?: { CART?: __DurableObjectNamespace 
 }
 
 export const owner = {
-  async call(id: string, deps: { env: { CART: __DurableObjectNamespace } }): globalThis.Promise<string> {
+  async call(id: string, deps: { env: { CART: __DurableObjectNamespace; VAULT: __DurableObjectNamespace } }): globalThis.Promise<string> {
     return __makeCart(id, deps.env).owner(deps);
   },
 };
 
 export const rename = {
-  async call(id: string, next: string, deps: { env: { CART: __DurableObjectNamespace } }): globalThis.Promise<void> {
+  async call(id: string, next: string, deps: { env: { CART: __DurableObjectNamespace; VAULT: __DurableObjectNamespace } }): globalThis.Promise<void> {
     return __makeCart(id, deps.env).rename(next, deps);
+  },
+};
+
+export interface VaultState {
+  readonly owner: string;
+}
+
+const __VaultRegistry = new __StateRegistry();
+function __zeroOfVaultState(): VaultState { return { owner: "nobody" }; }
+
+const __entryFieldsOfVault = [] as const;
+
+function __rehydrateVaultState(s: VaultState, stored: VaultState): void {
+  if (globalThis.Object.prototype.hasOwnProperty.call(stored, "owner")) {
+    const __r = ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "owner", expected: "string", actual: typeof __v } as __BoundaryError))((s.owner as unknown as __JsonValue));
+    if (__r.tag === "Err") throw __rehydrationViolation("Vault", __r.error);
+    (s as { -readonly [K in keyof typeof s]: (typeof s)[K] }).owner = __r.value as unknown as (typeof s)["owner"];
+  }
+}
+
+function __encodeVaultState(s: VaultState): globalThis.Record<string, unknown> {
+  return { ...s, owner: s.owner as __JsonValue };
+}
+
+export class Vault {
+  state: __DurableObjectState;
+  constructor(state: __DurableObjectState) {
+    this.state = state;
+  }
+
+  private async loadState(): globalThis.Promise<VaultState> {
+    const stored = await this.state.storage.get<VaultState>("state");
+    if (stored === undefined) return __zeroOfVaultState();
+    __checkStoredLayout("Vault", stored);
+    const __wholesale = await __readStored(this, this.state.storage, stored);
+    const __zero = __zeroOfVaultState();
+    __reportUnknownStoredKeys("Vault", __wholesale, __zero);
+    const __merged = { ...__zero, ...__wholesale };
+    __rehydrateVaultState(__merged, __wholesale);
+    return __merged;
+  }
+
+  private async commitState(s: VaultState): globalThis.Promise<void> {
+    await __commitStored(this, this.state.storage, __encodeVaultState(s), __entryFieldsOfVault, s);
+  }
+
+  async owner(deps: {}): globalThis.Promise<string> {
+    const __state = await this.loadState();
+    return __state.owner;
+  }
+
+  async fetch(request: globalThis.Request): globalThis.Promise<globalThis.Response> {
+    const url = new globalThis.URL(request.url);
+    if (url.pathname.startsWith("/_bynk/agent/")) {
+      const methodName = url.pathname.slice("/_bynk/agent/".length);
+      const { args, deps } = (await request.json()) as { args: unknown[]; deps: unknown };
+      const result = await (this as unknown as globalThis.Record<string, (...bynkArgs: unknown[]) => unknown>)[methodName](...__decodeAgentArgs(__VaultWire, methodName, args), deps);
+      return new globalThis.Response(globalThis.JSON.stringify(__encodeAgentResult(__VaultWire, methodName, result)), { headers: { "content-type": "application/json" } });
+    }
+    return new globalThis.Response("Not Found", { status: 404 });
+  }
+}
+
+const __VaultWire: __AgentWire = {
+  owner: { args: [], result: { enc: (__v: string) => __v as __JsonValue, dec: (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j) } },
+};
+
+export function __makeVault(key: string, env?: { VAULT?: __DurableObjectNamespace }): Vault {
+  return __makeAgent(__VaultRegistry, env?.VAULT, key, (state) => new Vault(state), __VaultWire, undefined, "eu");
+}
+
+export const vaultOwner = {
+  async call(id: string, deps: { env: { CART: __DurableObjectNamespace; VAULT: __DurableObjectNamespace } }): globalThis.Promise<string> {
+    return __makeVault(id, deps.env).owner(deps);
   },
 };
 
 export function __resetAgents(): void {
   __CartRegistry.reset();
+  __VaultRegistry.reset();
 }

@@ -9,3 +9,9 @@ export const whose = {
     return __callService(deps.env.SHOP_CARTS, "owner", id as __JsonValue, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j), "shop.orders", "8a616089fc0f6201", deps.env, "shop.carts");
   },
 };
+
+export const whoseVault = {
+  async call(id: string, deps: { env: { SHOP_CARTS: __ServiceBinding } }): globalThis.Promise<string> {
+    return __callService(deps.env.SHOP_CARTS, "vaultOwner", id as __JsonValue, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j), "shop.orders", "423ddcd84e290907", deps.env, "shop.carts");
+  },
+};

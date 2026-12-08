@@ -16,4 +16,10 @@ suite shop.orders as system {
     let o <- shop.orders.whose("c1")
     expect o == "nobody"
   }
+
+  case "a seed reaches a jurisdiction-pinned agent in its restricted namespace" {
+    seed shop.carts.Vault("v1") raw "{\"owner\":\"eve\"}"
+    let o <- shop.orders.whoseVault("v1")
+    expect o == "eve"
+  }
 }
