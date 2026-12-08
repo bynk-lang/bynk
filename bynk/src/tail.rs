@@ -982,7 +982,7 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
 }
 
 /// Start one `wrangler tail`. #5186: it must not outlive `bynk tail`, because each one holds one
-/// of Cloudflare's live-log slots until it ends; see [`die_with_parent`].
+/// of Cloudflare's live-log slots until it ends; `die_with_parent` makes it end with `bynk tail`.
 pub fn spawn_tail_child(cmd: &mut std::process::Command) -> std::io::Result<std::process::Child> {
     die_with_parent(cmd);
     cmd.spawn()
