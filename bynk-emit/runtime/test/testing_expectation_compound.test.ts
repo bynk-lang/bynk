@@ -45,7 +45,7 @@ test("a leaf that held says so, with its values, and is not listed as failed", (
 test("an `is` leaf and a plain leaf", () => {
   assert.deepEqual(__bynkRWas("r is Ok(_)", false, "r", show({ tag: "Err" })).lines, [
     "failed: r is Ok(_)",
-    '  r was {"tag":"Err"}',
+    `  r was ${__bynkShow({ tag: "Err" })}`,
   ]);
   assert.deepEqual(__bynkRPlain("ready(job)", false).lines, ["failed: ready(job)"]);
   assert.deepEqual(__bynkRPlain("ready(job)", true).lines, ["held: ready(job)"]);
