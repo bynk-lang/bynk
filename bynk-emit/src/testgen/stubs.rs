@@ -1233,7 +1233,9 @@ fn bind_consumed_context_types(
     unit_tables: &HashMap<String, UnitTable>,
     unit_consumes: &HashMap<String, Vec<String>>,
 ) {
-    let consumed = unit_consumes.get(owning_unit).map_or(&[][..], |c| c.as_slice());
+    let consumed = unit_consumes
+        .get(owning_unit)
+        .map_or(&[][..], |c| c.as_slice());
     for q in consumed {
         let Some(table) = unit_tables.get(q) else {
             continue;
