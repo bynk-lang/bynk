@@ -193,7 +193,7 @@ pub(crate) fn blocked_stranded_publishers(
 /// #5133 (§8.4): the pushed `worker`'s `provides` against every live caller's recorded `expects` in
 /// `lock`, classified: the half of the callee gate [`context_gate`] runs again against the ledger
 /// as if each open split were promoted.
-fn callee_skews_against(
+pub(crate) fn callee_skews_against(
     worker: &str,
     manifest: &ContractsManifest,
     lock: &DeployLock,

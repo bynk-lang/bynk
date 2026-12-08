@@ -756,6 +756,12 @@ fn with_open_splits_refused<'a>(
         .map(|worker| refusals::split_open(&opts.environment, worker, opts.dry_run))
         .collect();
     if opts.dry_run {
+        // The JSON plan carries the warnings; the human one says them on stderr.
+        if opts.format != DeployFormat::Json {
+            for entry in &open {
+                eprintln!("bynk: warning: {}", entry.line());
+            }
+        }
         plan.with_warnings(open)
     } else {
         open.into_iter().fold(plan, Plan::with_refusal)
