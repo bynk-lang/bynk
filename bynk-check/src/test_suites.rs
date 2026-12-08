@@ -4849,7 +4849,7 @@ fn check_restated_contract(
             bound.insert(name.clone(), found);
         }
     }
-    for stmt in &body.statements {
+    'expects: for stmt in &body.statements {
         let Statement::Expect(e) = stmt else { continue };
         // The candidate `result` stand-ins: each bound name, and each contracted
         // call written directly inside the `expect`.
@@ -4900,7 +4900,7 @@ fn check_restated_contract(
                             "a contract is checked everywhere for free — delete the restating test, or keep a `case` only for a specific witnessed value",
                         ),
                     );
-                    return;
+                    continue 'expects;
                 }
             }
         }
@@ -4932,6 +4932,7 @@ fn collect_contracted_calls<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
     match &e.kind {
         ExprKind::Call { .. } => out.push(e),
         ExprKind::Paren(x) | ExprKind::UnaryOp(_, x) => collect_contracted_calls(x, out),
+        ExprKind::FieldAccess { receiver, .. } => collect_contracted_calls(receiver, out),
         ExprKind::BinOp(_, l, r) => {
             collect_contracted_calls(l, out);
             collect_contracted_calls(r, out);
