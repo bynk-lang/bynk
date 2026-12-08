@@ -25,7 +25,7 @@ async function test_male_arm() {
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
-      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
     }
     return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
   }
@@ -46,7 +46,7 @@ async function test_female_arm() {
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
-      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
     }
     return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
   }
@@ -67,7 +67,7 @@ async function test_undeclared_key_falls_back_to_other() {
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
-      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
     }
     return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
   }
@@ -88,7 +88,7 @@ async function test_a_prototype_name_key_falls_back_to_other__not_off_the_protot
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
-      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
     }
     return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
   }
@@ -109,7 +109,7 @@ async function test_a___proto___key_falls_back_to_other() {
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
-      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
     }
     return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
   }

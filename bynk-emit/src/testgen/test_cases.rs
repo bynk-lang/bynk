@@ -813,11 +813,21 @@ pub(super) fn emit_test_case_function(
                 ("pass".to_string(), TsExpr::Lit(TsLit::Bool(false))),
                 (
                     "error".to_string(),
-                    TsExpr::object(vec![
-                        ("message".to_string(), member(ident("e"), "message")),
-                        ("location".to_string(), member(ident("e"), "location")),
-                        // #3980: the value a failed `is` tested; absent otherwise.
-                        ("actual".to_string(), member(ident("e"), "actual")),
+                    TsExpr::object_entries(vec![
+                        bynk_ts::TsObjectEntry::prop(
+                            "message".to_string(),
+                            member(ident("e"), "message"),
+                        ),
+                        bynk_ts::TsObjectEntry::prop(
+                            "location".to_string(),
+                            member(ident("e"), "location"),
+                        ),
+                        // #3980, #5217: the value a failed `is` tested, and the leaves of a
+                        // failed compound `expect`; from one runtime helper, absent otherwise.
+                        bynk_ts::TsObjectEntry::Spread(call(
+                            ident("__bynkFailureDetail"),
+                            vec![ident("e")],
+                        )),
                     ]),
                 ),
             ])),

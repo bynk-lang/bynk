@@ -3,6 +3,10 @@ export class ExpectationError extends Error {
   start: number;
   end: number;
   actual?: string;
+  // #5217: for a failed `&&`, `||` or `implies`: the leaf predicates that decided it, and the
+  // names (and field paths) it mentions with their values, each once, in source order.
+  failed?: string[];
+  operands?: Array<{ expr: string; value: string }>;
   constructor(location: string, start: number, end: number, detail: string, actual?: string) {
     super(`${detail}\n  at ${location}`);
     this.location = location;
@@ -15,19 +19,97 @@ export class ExpectationError extends Error {
 // `was` prints it with `__bynkShow`; it runs only on failure, and a throw while
 // printing leaves the report as it was. The message shows at most 2,000 characters; `actual`
 // (the `--format json` record) carries the whole text.
+function __bynkCut(full: string): string {
+  return full.length > 2000 ? `${full.slice(0, 2000)}… (${full.length - 2000} more characters; \`--format json\` has the whole value)` : full;
+}
 function __bynkWasText(label: string, was: (() => string) | undefined): { line: string, actual?: string } {
   if (was === undefined) return { line: "" };
   let full: string;
   try { full = was(); } catch { return { line: "" }; }
-  const shown = full.length > 2000 ? `${full.slice(0, 2000)}… (${full.length - 2000} more characters; \`--format json\` has the whole value)` : full;
-  return { line: `\n  ${label} was ${shown}`, actual: full };
+  return { line: `\n  ${label} was ${__bynkCut(full)}`, actual: full };
 }
 export function __bynkExpectFailure(location: string, start: number, end: number, detail: string, label?: string, was?: () => string) {
   const w = label === undefined ? { line: "" } : __bynkWasText(label, was);
   return new ExpectationError(location, start, end, detail + w.line, w.actual);
 }
+// #5217: what a failed `expect` over `&&`, `||` or `implies` says. The generated test module
+// builds the report from thunks that run only on failure, in the predicate's own short-circuit
+// order, so an operand the program did not evaluate is never evaluated for the report. A leaf's
+// values are printed by the thunk it is given (the same printer a top-level comparison or `is`
+// report uses); a throw while building leaves the plain report.
+export interface __BynkReport { lines: string[]; failed: string[]; operands: Array<{ expr: string; value: string }> }
+function __bynkIndent(lines: string[]): string[] { return lines.map((l) => "  " + l); }
+function __bynkMergeOperands(...lists: Array<Array<{ expr: string; value: string }>>): Array<{ expr: string; value: string }> {
+  const out: Array<{ expr: string; value: string }> = [];
+  for (const list of lists) for (const o of list) if (!out.some((x) => x.expr === o.expr)) out.push(o);
+  return out;
+}
+// A comparison leaf: `held` is whether it held. A failed one shows `expected` and `actual`, and the
+// names inside its operands; one that held shows its values only.
+export function __bynkRCompare(src: string, sym: string, held: boolean, left: () => string, right: () => string, names: Array<[string, () => string]> = []): __BynkReport {
+  const actual = `${__bynkCut(left())} ${sym} ${__bynkCut(right())}`;
+  if (held) return { lines: [`held: ${src}`, `  actual:   ${actual}`], failed: [], operands: [] };
+  return {
+    lines: [`failed: ${src}`, `  expected: ${src}`, `  actual:   ${actual}`],
+    failed: [src],
+    operands: names.map(([expr, value]) => ({ expr, value: __bynkCut(value()) })),
+  };
+}
+// An `is` leaf on a place, or a boolean place: the value tested.
+export function __bynkRWas(src: string, held: boolean, label: string, was: () => string): __BynkReport {
+  return { lines: [`${held ? "held" : "failed"}: ${src}`, `  ${label} was ${__bynkCut(was())}`], failed: held ? [] : [src], operands: [] };
+}
+// A leaf with no value to show: a call, say, which is never evaluated again.
+export function __bynkRPlain(src: string, held: boolean): __BynkReport {
+  return { lines: [`${held ? "held" : "failed"}: ${src}`], failed: held ? [] : [src], operands: [] };
+}
+// `&&` that is false: the first conjunct that failed. A part with a `held` is evaluated to find
+// out; the part without one is the last, which failed because every earlier one held.
+export function __bynkRFirstFalse(parts: Array<{ held?: () => boolean; report: () => __BynkReport }>): __BynkReport {
+  for (const p of parts) {
+    if (p.held === undefined || !p.held()) return p.report();
+  }
+  throw new Error("every conjunct held again");
+}
+// `||` that is false: no disjunct held, and each is reported.
+export function __bynkRAllFalse(parts: Array<() => __BynkReport>): __BynkReport {
+  const reports = parts.map((p) => p());
+  return {
+    lines: ["none held:", ...reports.flatMap((r) => __bynkIndent(r.lines))],
+    failed: reports.flatMap((r) => r.failed),
+    operands: __bynkMergeOperands(...reports.map((r) => r.operands)),
+  };
+}
+// `implies` that is false: the antecedent held and the consequent did not.
+export function __bynkRImplies(antecedent: () => __BynkReport, consequent: () => __BynkReport): __BynkReport {
+  const a = antecedent();
+  const c = consequent();
+  return { lines: ["the antecedent held:", ...__bynkIndent(a.lines), ...c.lines], failed: c.failed, operands: __bynkMergeOperands(a.operands, c.operands) };
+}
+export function __bynkExpectCompound(location: string, start: number, end: number, head: string, build: () => __BynkReport): ExpectationError {
+  let report: __BynkReport;
+  try { report = build(); } catch { return new ExpectationError(location, start, end, head); }
+  const lines = report.lines.map((l) => `\n  ${l}`).join("");
+  const operands = report.operands.map((o) => `\n  ${o.expr} was ${o.value}`).join("");
+  const e = new ExpectationError(location, start, end, head + lines + operands);
+  e.failed = report.failed;
+  if (report.operands.length > 0) e.operands = report.operands;
+  return e;
+}
 export function __bynkExpect(cond: boolean, location: string, start: number, end: number, detail: string, label?: string, was?: () => string): void {
   if (!cond) { throw __bynkExpectFailure(location, start, end, detail, label, was); }
+}
+// #3980, #5217: what a failed expectation carries beyond its message and location, for the
+// case's report: the whole value a failed `is` tested (`actual`), and the leaves of a failed
+// `&&`, `||` or `implies` with the places they read (`failed`, `operands`). Only the members the
+// error has are returned, so a later field changes this function and not the code every test
+// module emits.
+export function __bynkFailureDetail(e: any): { actual?: string; failed?: string[]; operands?: Array<{ expr: string; value: string }> } {
+  const out: { actual?: string; failed?: string[]; operands?: Array<{ expr: string; value: string }> } = {};
+  if (e.actual !== undefined) out.actual = e.actual;
+  if (e.failed !== undefined) out.failed = e.failed;
+  if (e.operands !== undefined) out.operands = e.operands;
+  return out;
 }
 // #2272: the declaration an invariant or transition violation names, as a failed case
 // reports it. `undefined` for any other error, so it is omitted from the report.

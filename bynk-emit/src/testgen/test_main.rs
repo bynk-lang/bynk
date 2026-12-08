@@ -698,10 +698,10 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
                                         ),
                                         // #2272: the steps of a failed history that an agent refused.
                                         error_prop("refusals"),
-                                        // #3980: the whole value a failed `is` tested; absent otherwise.
-                                        error_prop("actual"),
                                     ]
                                     .into_iter()
+                                    // #3980, #5217: what a failed `expect` carries; absent otherwise.
+                                    .chain(error_props(&["actual", "failed", "operands"]))
                                     .chain(retries_entry())
                                     .chain(detach.entries())
                                     .chain(generative_entries())
@@ -1061,6 +1061,11 @@ fn error_prop(name: &str) -> TsObjectEntry {
             member(member(ident("r"), "error"), name),
         ),
     )
+}
+
+/// `error_prop` for each of `names`.
+fn error_props(names: &[&str]) -> Vec<TsObjectEntry> {
+    names.iter().map(|n| error_prop(n)).collect()
 }
 
 fn snapshot_report_decl(sorted: &[&RunnableTest]) -> Option<TsStmt> {

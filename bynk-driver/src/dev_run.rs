@@ -393,6 +393,8 @@ fn merge(docs: &[serde_json::Value]) -> TestRun {
                 origin: c["origin"].as_str().map(str::to_string),
                 warnings: crate::test_json::warnings_from_json(c.get("warnings")),
                 actual: c["actual"].as_str().map(str::to_string),
+                failed: crate::test_json::failed_from_json(c),
+                operands: crate::test_json::operands_from_json(c),
                 cases: c["cases"].as_u64().map(|n| n as u32),
                 ran: c["ran"].as_u64().map(|n| n as u32),
                 logs: c.get("logs").and_then(crate::test_json::log_lines),
