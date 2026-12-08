@@ -207,7 +207,7 @@ mod tests {
                 id: "d3f".into(),
                 created_on: "2026-12-07T10:00:00.000000Z".into(),
                 trigger: Some("deployment".into()),
-                message: None,
+                message: Some("bynk split".into()),
                 versions: vec![("9b1c".into(), 90), ("4e7a".into(), 10)],
             }
         );
