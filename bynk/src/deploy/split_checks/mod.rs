@@ -2,11 +2,10 @@
 //! functions from what the ledger, the deploy facts, the candidate build and the account say
 //! to `bynk.split.*` entries (`design/tracks/gradual-deployments.md` §6, §7.3, §8.1 step 3).
 //!
-//! Slice 3a: nothing calls this yet. Slice 3b wires it into `bynk deploy --percentage` and
-//! `--promote` (the plan, `--dry-run`, `--format json`), and refuses a real run with
-//! `bynk.split.not_yet`. The rule is Decision C's, as for `bynk revert`: an unknown is a refusal,
-//! every refusal is applied before anything is uploaded, `--dry-run` included, and no `--yes`
-//! clears one.
+//! `bynk deploy --percentage` and `--promote` call this for the plan, `--dry-run` and
+//! `--format json`, and a real run applies what it passed. The rule is Decision C's, as for
+//! `bynk revert`: an unknown is a refusal, every refusal is applied before anything is uploaded,
+//! `--dry-run` included, and no `--yes` clears one.
 // The seam lands before its callers (slice 3b).
 #![allow(dead_code, unused_imports)]
 
@@ -201,6 +200,10 @@ pub(crate) fn check_start(
     findings.extend(found);
     let disposition = match reconciled {
         Reconciled::Refused => return refused(findings),
+        Reconciled::Promoted => {
+            findings.refuse(promoted_stale(run.worker));
+            return refused(findings);
+        }
         Reconciled::Clear => Disposition::WouldStart,
         Reconciled::ResumeRoute => {
             // §7.1: a Worker recorded at 0% already has a candidate, so a different build is
@@ -227,6 +230,15 @@ pub(crate) fn check_start(
         findings,
         disposition,
     }
+}
+
+/// The refusal of a start for a Worker whose candidate already serves alone (#5132).
+pub(crate) fn promoted_stale(worker: &str) -> Entry {
+    Entry::new(
+        code::LEDGER_STALE,
+        "the recorded candidate already serves alone at 100% (a promotion landed and was not recorded): nothing has changed; `bynk deploy --promote` records it",
+    )
+    .with("worker", worker)
 }
 
 fn refused(findings: Findings) -> StartVerdict {
@@ -302,6 +314,8 @@ pub(crate) fn check_promote(
     findings.extend(found);
     let promotes = match reconciled {
         Reconciled::Refused => false,
+        // Promoted already, its record lost: this run records it, with nothing left to judge.
+        Reconciled::Promoted => true,
         Reconciled::Clear | Reconciled::ResumeRoute => {
             let why = if reconciled == Reconciled::ResumeRoute {
                 "the candidate is uploaded but not routed, so there is no gradual deployment to promote: route it with `--percentage`, or `bynk revert` it"

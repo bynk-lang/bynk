@@ -472,6 +472,7 @@ account against **every state the ledger could be in after a stop**, not only th
 | open, at `p` or `0` | exactly the recorded stable and candidate at some `q` | step 4 landed and step 5's record did not: record `q`, then continue (for an adjustment, this is also how a lost `p` → `q` write is found) |
 | open | the same two versions at the same percentages | proceed |
 | open | any version id the ledger does not know (someone deployed, rolled back, or changed a secret) | `bynk.split.ledger_stale`: nothing changes; `bynk revert` or `--promote` settle it from the account |
+| open | the recorded candidate alone at 100% | a promotion landed and its record did not: `--promote` records it (the candidate's record replaces the Worker's, the split goes), without deploying again; a start is `bynk.split.ledger_stale` and names `--promote` |
 | no split | a deployment of two versions | `bynk.split.unrecorded`: the same, working from the account: `--promote` and `revert` read the candidate and its facts from the account, so a lost or old-bynk-rewritten ledger does not strand a split |
 
 `ledger_stale` is for a version id the ledger cannot account for; a known pair at an unrecorded
@@ -505,7 +506,8 @@ Semantics, exactly: make the **candidate** the Worker's only version at 100%.
 Order is the deploy order (callee first). With the four-way check holding, any order is safe for
 the contracts; callee first keeps the existing rule that a callee is never behind its callers.
 `--promote --context C` promotes one Worker; with no selector it promotes every open split in the
-environment. A partial run is the §5.4 case in reverse and resumes the same way.
+environment, passing over a Worker with none (promoted by an earlier run, or never split) so long as
+some Worker promotes, and refusing `bynk.split.none` when none does. A partial run is the §5.4 case in reverse and resumes the same way.
 
 ### 8.2 `bynk revert` during a split
 

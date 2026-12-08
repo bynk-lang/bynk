@@ -18,26 +18,36 @@ use crate::deploy::facts::{self, Built};
 use crate::deploy::plan::{Entry, secrets_missing};
 use crate::deploy::secrets::Secrets;
 use crate::deploy::split_apply::{
-    Applied, Outcome, Recorded, Request, Stopped, WriterLedger, apply_start,
+    Applied, Outcome, Recorded, Request, Stopped, WriterLedger, apply_promote, apply_start,
 };
 use crate::deploy::split_checks::code;
 use crate::deploy::{deployed_worker_name, parse_secret_list};
 
 /// How far a run got, for `bynk.split.partial`.
 #[derive(Debug, Default)]
-struct Progress {
-    /// Split: each routed at the asked percentage.
-    split: Vec<String>,
+pub(super) struct Progress {
+    /// What the run does, for the report's first list: `Split` or `Promoted`.
+    done: &'static str,
+    /// Split: each routed at the asked percentage (or promoted).
+    pub(super) split: Vec<String>,
     /// The Worker the run stopped at, when it was already split at an earlier share and the
     /// adjustment did not finish: still split, at the share it had.
-    earlier: Vec<String>,
+    pub(super) earlier: Vec<String>,
     /// The Worker the run stopped at, when it got as far as an upload that was not routed.
-    uploaded: Vec<String>,
+    pub(super) uploaded: Vec<String>,
     /// Not reached.
-    untouched: Vec<String>,
+    pub(super) untouched: Vec<String>,
 }
 
 impl Progress {
+    /// A run that starts splits (`Split`) or promotes them (`Promoted`).
+    pub(super) fn of(done: &'static str) -> Self {
+        Progress {
+            done,
+            ..Progress::default()
+        }
+    }
+
     fn is_partial(&self) -> bool {
         !self.split.is_empty() || !self.uploaded.is_empty() || !self.earlier.is_empty()
     }
@@ -67,7 +77,8 @@ impl Progress {
         Entry::new(
             code::PARTIAL,
             format!(
-                "the gradual deployment stopped part-way. Split: {}.{earlier} Uploaded, not routed: {}. Untouched: {}. Nothing is undone: run the same command again to carry on, or `bynk revert` to put each Worker back",
+                "the gradual deployment stopped part-way. {}: {}.{earlier} Uploaded, not routed: {}. Untouched: {}. Nothing is undone: run the same command again to carry on, or `bynk revert` to put each Worker back",
+                self.done,
                 list(&self.split),
                 list(&self.uploaded),
                 list(&self.untouched),
@@ -93,7 +104,7 @@ fn tag_of(build: Option<&str>) -> String {
 }
 
 /// Print `line` as an error, and keep it for a test to read.
-fn say(line: &str) {
+pub(super) fn say(line: &str) {
     emsg!("bynk: error: {line}");
     #[cfg(test)]
     PRINTED.with(|p| p.borrow_mut().push(line.to_string()));
@@ -121,7 +132,7 @@ pub(crate) fn apply_splits(
     let order = apply.order;
     let environment = apply.opts.environment.as_str();
     let mut resolved_secrets = BTreeMap::new();
-    let mut progress = Progress::default();
+    let mut progress = Progress::of("Split");
     // #4682: a Ctrl-C (which reaches wrangler too) stops the run at a Worker boundary with its
     // report, rather than ending `bynk` between an upload and its record.
     let _held = crate::stop::defer();
@@ -150,32 +161,43 @@ pub(crate) fn apply_splits(
                 progress.split.push(script);
             }
             Err(failed) => {
-                progress.untouched = untouched(apply, i + 1);
-                match writer
-                    .lock()
-                    .splits(environment)
-                    .get(worker.as_str())
-                    .map(|r| r.percentage)
-                {
-                    Some(0) => progress.uploaded.push(script.clone()),
-                    Some(_) => progress.earlier.push(script.clone()),
-                    None => {}
-                }
-                #[cfg(test)]
-                ENTRIES.with(|e| {
-                    e.borrow_mut()
-                        .extend(failed.0.iter().filter_map(|x| serde_json::to_value(x).ok()))
-                });
-                say(&failed.line());
-                return Err(stopped(&progress));
+                return Err(halt(apply, writer, progress, (i, worker, &script), &failed));
             }
         }
     }
     Ok(())
 }
 
+/// A Worker stopped the run: say what it was refused or failed with, and where the run stands.
+pub(super) fn halt(
+    apply: &PlanApply<'_>,
+    writer: &LedgerWriter<'_>,
+    mut progress: Progress,
+    (i, worker, script): (usize, &String, &String),
+    failed: &Failed,
+) -> ExitCode {
+    progress.untouched = untouched(apply, i + 1);
+    match writer
+        .lock()
+        .splits(&apply.opts.environment)
+        .get(worker.as_str())
+        .map(|r| r.percentage)
+    {
+        Some(0) => progress.uploaded.push(script.clone()),
+        Some(_) => progress.earlier.push(script.clone()),
+        None => {}
+    }
+    #[cfg(test)]
+    ENTRIES.with(|e| {
+        e.borrow_mut()
+            .extend(failed.0.iter().filter_map(|x| serde_json::to_value(x).ok()))
+    });
+    say(&failed.line());
+    stopped(&progress)
+}
+
 /// The Workers of the plan from `from` on, which a stopped run did not touch.
-fn untouched(apply: &PlanApply<'_>, from: usize) -> Vec<String> {
+pub(super) fn untouched(apply: &PlanApply<'_>, from: usize) -> Vec<String> {
     apply.order[from..]
         .iter()
         .map(|w| deployed_worker_name(&apply.opts.environment, w))
@@ -185,7 +207,7 @@ fn untouched(apply: &PlanApply<'_>, from: usize) -> Vec<String> {
 
 /// Report a run that stopped, with `bynk.split.partial` when it left anything changed, and the
 /// code it exits with: an interruption is never a success (`130` for Ctrl-C, `128 + signal`).
-fn stopped(progress: &Progress) -> ExitCode {
+pub(super) fn stopped(progress: &Progress) -> ExitCode {
     if progress.is_partial() {
         say(&progress.entry().line());
     }
@@ -193,6 +215,48 @@ fn stopped(progress: &Progress) -> ExitCode {
         Some(_) => ExitCode::from(crate::deploy::move_run::interrupted_exit()),
         None => ExitCode::FAILURE,
     }
+}
+
+/// Apply `--promote` to every open split of the plan, in order (§8.1): each candidate becomes
+/// its Worker's only version, without a build, provisioning or migrations. `Err` is the code the
+/// run exits with; every message has been printed.
+pub(crate) fn apply_promotions(
+    apply: &PlanApply<'_>,
+    writer: &mut LedgerWriter<'_>,
+) -> Result<(), ExitCode> {
+    let order = apply.order;
+    let environment = apply.opts.environment.as_str();
+    let mut progress = Progress::of("Promoted");
+    let _held = crate::stop::defer();
+    for (i, worker) in order.iter().enumerate() {
+        let script = deployed_worker_name(environment, worker);
+        if apply.plan.split_stable(&script).is_none() {
+            continue;
+        }
+        if crate::stop::received().is_some() {
+            progress.untouched = untouched(apply, i);
+            say("interrupted: no further Worker was started");
+            return Err(stopped(&progress));
+        }
+        eprintln!("bynk: promoting `{script}` ({}/{})…", i + 1, order.len());
+        let mut ledger = WriterLedger::new(writer, environment);
+        match apply_promote(apply.tools.api, &mut ledger, (worker, &script)) {
+            Ok(promoted) => {
+                let how = if promoted.already {
+                    "was already the only version; the record is made"
+                } else {
+                    "is now the only version"
+                };
+                eprintln!("bynk: `{script}`: `{}` {how}", promoted.candidate);
+                progress.split.push(script);
+            }
+            Err(stop) => {
+                let failed = Failed::of(stop);
+                return Err(halt(apply, writer, progress, (i, worker, &script), &failed));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// One line for a Worker that was split.
@@ -218,9 +282,18 @@ fn said(script: &str, percentage: u8, applied: &Applied) -> String {
 }
 
 /// What stopped a Worker: a refusal or failure of the split itself, or of what comes before it.
-struct Failed(Vec<Entry>, String);
+pub(super) struct Failed(Vec<Entry>, String);
 
 impl Failed {
+    /// What a stopped Worker says: its refusals, or its failure's text.
+    pub(super) fn of(stopped: Stopped) -> Self {
+        match stopped {
+            Stopped::Refused(entries) => Failed(entries, String::new()),
+            Stopped::Unconfirmed(entry) => Failed(vec![entry], String::new()),
+            other @ Stopped::Failed { .. } => Failed::message(other.to_string()),
+        }
+    }
+
     fn line(&self) -> String {
         if self.0.is_empty() {
             return self.1.clone();
@@ -355,11 +428,7 @@ fn one(
             candidate: &recorded,
         },
     )
-    .map_err(|stopped| match stopped {
-        Stopped::Refused(entries) => Failed(entries, String::new()),
-        Stopped::Unconfirmed(entry) => Failed(vec![entry], String::new()),
-        other @ Stopped::Failed { .. } => Failed::message(other.to_string()),
-    })
+    .map_err(Failed::of)
 }
 
 fn secrets_wanted(apply: &PlanApply<'_>, worker: &str) -> bool {

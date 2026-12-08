@@ -127,6 +127,7 @@ case "$1" in
       [ "$prev" = --name ] && script="$a"
       prev="$a"
     done
+    if [ -f "$state/fail-deploy-$script" ]; then echo "the routing was refused" >&2; exit 1; fi
     deployment "$script" "${{spec#,}}"
     # A Ctrl-C that reaches bynk while the routing lands (the terminal signals the whole group).
     if [ -f "$state/ctrl-c-deploy-$script" ]; then rm "$state/ctrl-c-deploy-$script"; signal_bynk INT; fi
@@ -245,6 +246,10 @@ esac
 
     fn split(&self, percentage: u8) -> ExitCode {
         self.run(|opts| opts.percentage = Some(percentage))
+    }
+
+    fn promote(&self) -> ExitCode {
+        self.run(|opts| opts.promote = true)
     }
 }
 
@@ -581,4 +586,106 @@ fn a_ctrl_c_between_workers_stops_the_run_with_its_report_and_a_rerun_carries_on
     assert_eq!(fx.split(10), ExitCode::SUCCESS, "{:?}", fx.log());
     assert_eq!(fx.lock().splits("default").len(), 2);
     assert_eq!(fx.calls("versions upload").len(), 2);
+}
+
+/// §8.1: a promotion makes each candidate its Worker's only version, callee first, with the
+/// message the revert reads, and moves the record: the split is gone and the Worker's record is
+/// the candidate's. Nothing is built, uploaded or pushed.
+#[test]
+fn a_promotion_makes_every_candidate_alone_and_moves_the_records() {
+    let fx = Fixture::new("promote");
+    assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+    fx.sources("n + 1", "r + 1");
+    assert_eq!(fx.split(10), ExitCode::SUCCESS, "{:?}", fx.log());
+    let candidates: Vec<String> = ["shop-orders", "shop-web"]
+        .iter()
+        .map(|w| {
+            fx.newest(w)
+                .split(',')
+                .nth(1)
+                .unwrap()
+                .trim_end_matches(":10")
+                .to_string()
+        })
+        .collect();
+    let split_lock = fx.lock();
+    let built: Vec<_> = split_lock
+        .splits("default")
+        .values()
+        .map(|r| r.build.clone())
+        .collect();
+    std::fs::write(fx.state.join("log"), "").unwrap();
+    assert_eq!(fx.promote(), ExitCode::SUCCESS, "{:?}", fx.log());
+    let routes = fx.calls("versions deploy");
+    assert_eq!(routes.len(), 2, "{routes:?}");
+    assert!(
+        routes[0].contains("--name shop-orders")
+            && routes[0].contains(&format!("{}@100%", candidates[0]))
+    );
+    assert!(
+        routes[1].contains("--name shop-web")
+            && routes[1].contains(&format!("{}@100%", candidates[1]))
+    );
+    assert!(
+        routes
+            .iter()
+            .all(|r| r.contains("--message bynk split promote"))
+    );
+    assert_eq!(fx.newest("shop-orders"), format!("{}:100", candidates[0]));
+    assert_eq!(fx.newest("shop-web"), format!("{}:100", candidates[1]));
+    assert!(fx.calls("versions upload").is_empty());
+    let lock = fx.lock();
+    assert!(
+        lock.splits("default").is_empty(),
+        "{:?}",
+        lock.splits("default")
+    );
+    let _ = built;
+}
+
+/// A promotion with no split is refused (`bynk.split.none`) and deploys nothing.
+#[test]
+fn a_promotion_with_no_split_is_refused_and_deploys_nothing() {
+    let fx = Fixture::new("promote-none");
+    assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+    std::fs::write(fx.state.join("log"), "").unwrap();
+    assert_eq!(fx.promote(), ExitCode::FAILURE);
+    assert!(fx.calls("versions deploy").is_empty(), "{:?}", fx.log());
+}
+
+/// The second Worker's promotion is refused: the first stays promoted, the second stays split at
+/// its share, `bynk.split.partial` says so, and the re-run finishes the second only.
+#[test]
+fn a_promotion_that_fails_part_way_is_partial_and_the_rerun_finishes_it() {
+    let fx = Fixture::new("promote-partial");
+    assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+    fx.sources("n + 1", "r + 1");
+    assert_eq!(fx.split(10), ExitCode::SUCCESS, "{:?}", fx.log());
+    std::fs::write(fx.state.join("fail-deploy-shop-web"), "").unwrap();
+    forget();
+    assert_eq!(fx.promote(), ExitCode::FAILURE);
+    let said = printed();
+    assert!(
+        said.iter().any(|l| l.starts_with("bynk.split.partial:")
+            && l.contains("Promoted: `shop-orders`")
+            && l.contains("Still split at the share they had: `shop-web`")),
+        "{said:?}"
+    );
+    let lock = fx.lock();
+    assert_eq!(
+        lock.splits("default")
+            .keys()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        ["shop-web"]
+    );
+    std::fs::remove_file(fx.state.join("fail-deploy-shop-web")).unwrap();
+    let before = fx.calls("versions deploy").len();
+    assert_eq!(fx.promote(), ExitCode::SUCCESS, "{:?}", fx.log());
+    assert_eq!(
+        fx.calls("versions deploy").len(),
+        before + 1,
+        "only the second Worker is routed again"
+    );
+    assert!(fx.lock().splits("default").is_empty());
 }

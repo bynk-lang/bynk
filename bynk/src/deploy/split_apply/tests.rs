@@ -142,11 +142,23 @@ struct Mem {
     writes: Vec<SplitRecord>,
     fail_write: Option<usize>,
     attempts: usize,
+    /// The Workers whose split was promoted, in order.
+    promoted: Vec<String>,
 }
 
 impl SplitLedger for Mem {
     fn split(&self, worker: &str) -> Option<SplitRecord> {
         self.splits.get(worker).cloned()
+    }
+
+    fn promote(&mut self, worker: &str) -> Result<(), String> {
+        self.attempts += 1;
+        if self.fail_write == Some(self.attempts) {
+            return Err("disk full".into());
+        }
+        self.splits.remove(worker);
+        self.promoted.push(worker.to_string());
+        Ok(())
     }
 
     fn record(&mut self, worker: &str, record: SplitRecord) -> Result<(), String> {
@@ -603,4 +615,146 @@ fn a_refused_adjustment_keeps_the_earlier_routed_record() {
     assert_eq!(stopped.step(), Some(Step::Route));
     assert_eq!(ledger.splits[SCRIPT].percentage, 10);
     assert_eq!(newest(&model), split(&[("s1", 90), ("v1", 10)]));
+}
+
+// ---- promoting -----------------------------------------------------------------------------------
+
+fn promote(model: &Rc<RefCell<Model>>, ledger: &mut Mem) -> Result<Promoted, Stopped> {
+    apply_promote(&api(model), ledger, (SCRIPT, SCRIPT))
+}
+
+/// The run `kill` stops, then the account and ledger as it left them, with the log cleared.
+fn promote_killed(kill: Kill, fail_write: Option<usize>) -> (Rc<RefCell<Model>>, Mem, Stopped) {
+    let (model, mut ledger) = open_at(10);
+    model.borrow_mut().kill = kill;
+    ledger.fail_write = fail_write;
+    let stopped = promote(&model, &mut ledger).expect_err("the first run is stopped");
+    {
+        let mut m = model.borrow_mut();
+        m.kill = Kill::None;
+        m.log.clear();
+    }
+    ledger.fail_write = None;
+    (model, ledger, stopped)
+}
+
+fn deploys(model: &Rc<RefCell<Model>>) -> usize {
+    calls(model)
+        .iter()
+        .filter(|l| l.starts_with("versions deploy"))
+        .count()
+}
+
+/// §8.1: the candidate becomes the only version at 100%, with the message the revert reads, and
+/// the ledger moves in one write: the split is gone and the Worker's record is replaced.
+#[test]
+fn a_promotion_makes_the_candidate_alone_and_moves_the_record() {
+    let (model, mut ledger) = open_at(10);
+    let promoted = promote(&model, &mut ledger).unwrap();
+    assert_eq!(
+        promoted,
+        Promoted {
+            candidate: "v1".into(),
+            already: false
+        }
+    );
+    assert_eq!(newest(&model), split(&[("v1", 100)]));
+    assert_eq!(
+        calls(&model)
+            .iter()
+            .filter(|l| l.starts_with("versions deploy"))
+            .collect::<Vec<_>>(),
+        ["versions deploy v1@100% --name shop-orders --message bynk split promote -y"]
+    );
+    assert!(ledger.splits.is_empty());
+    assert_eq!(ledger.promoted, [SCRIPT]);
+    assert_eq!(uploads(&model), 0);
+}
+
+/// A refused `versions deploy` changes nothing; the re-run promotes.
+#[test]
+fn a_refused_promotion_changes_nothing_and_the_rerun_promotes() {
+    let (model, mut ledger, stopped) = promote_killed(Kill::DeployRefused, None);
+    assert_eq!(stopped.step(), Some(Step::Route));
+    assert_eq!(ledger.splits[SCRIPT].percentage, 10);
+    assert!(ledger.promoted.is_empty());
+    assert!(promote(&model, &mut ledger).is_ok());
+    assert!(ledger.splits.is_empty());
+}
+
+/// A `versions deploy` that landed with its reply lost is settled by reading the account.
+#[test]
+fn a_promotion_that_landed_with_its_reply_lost_is_recorded() {
+    let (model, mut ledger) = open_at(10);
+    model.borrow_mut().kill = Kill::DeployLandsReplyLost;
+    let promoted = promote(&model, &mut ledger).unwrap();
+    assert!(!promoted.already);
+    assert_eq!(newest(&model), split(&[("v1", 100)]));
+    assert!(ledger.splits.is_empty());
+}
+
+/// The reading back fails after the deploy landed: the run stops at the confirmation, and the
+/// re-run records it from the account without deploying again.
+#[test]
+fn a_promotion_killed_confirming_is_recorded_by_the_rerun_without_deploying_again() {
+    // Status 1 is the read before the deploy, 2 the read after it.
+    let (model, mut ledger, stopped) = promote_killed(Kill::Status(2), None);
+    assert_eq!(stopped.step(), Some(Step::Confirm));
+    assert_eq!(newest(&model), split(&[("v1", 100)]));
+    assert_eq!(ledger.splits[SCRIPT].percentage, 10, "not recorded yet");
+    let promoted = promote(&model, &mut ledger).unwrap();
+    assert!(promoted.already);
+    assert_eq!(deploys(&model), 0);
+    assert!(ledger.splits.is_empty());
+}
+
+/// The record's write fails after the account moved: the re-run records it, deploying nothing.
+#[test]
+fn a_promotion_whose_record_failed_is_recorded_by_the_rerun() {
+    let (model, mut ledger, stopped) = promote_killed(Kill::None, Some(1));
+    assert_eq!(stopped.step(), Some(Step::RecordRouted));
+    assert_eq!(newest(&model), split(&[("v1", 100)]));
+    let promoted = promote(&model, &mut ledger).unwrap();
+    assert!(promoted.already);
+    assert_eq!(deploys(&model), 0);
+    assert!(ledger.splits.is_empty());
+}
+
+/// Something deployed on top of the promotion: unconfirmed, the ledger keeps the split, and the
+/// re-run is refused stale (the account has a version the ledger does not know).
+#[test]
+fn a_promotion_with_something_deployed_on_top_is_unconfirmed() {
+    let (model, mut ledger, stopped) = promote_killed(Kill::SomeoneDeploysAfter, None);
+    assert!(matches!(stopped, Stopped::Unconfirmed(_)), "{stopped}");
+    assert_eq!(ledger.splits[SCRIPT].percentage, 10);
+    let again = promote(&model, &mut ledger).expect_err("refused");
+    assert_eq!(again.codes(), vec![code::LEDGER_STALE]);
+    assert_eq!(deploys(&model), 0);
+}
+
+/// No split, or a candidate uploaded and not routed: there is nothing to promote, and nothing is
+/// called beyond the read.
+#[test]
+fn there_is_nothing_to_promote_without_a_routed_split() {
+    let model = Model::new("s1");
+    let mut ledger = Mem::default();
+    let none = promote(&model, &mut ledger).expect_err("no split");
+    assert_eq!(none.codes(), vec![code::NONE]);
+    let (model, mut ledger) = open_at(10);
+    ledger.splits.get_mut(SCRIPT).unwrap().percentage = 0;
+    model.borrow_mut().deployments = vec![dep("d0", &[("s1", 100)])];
+    let none = promote(&model, &mut ledger).expect_err("not routed");
+    assert_eq!(none.codes(), vec![code::NONE]);
+    assert_eq!(deploys(&model), 0);
+}
+
+/// A start against a split whose promotion landed unrecorded is refused stale, naming `--promote`;
+/// only a promotion goes on from there.
+#[test]
+fn a_start_against_an_unrecorded_promotion_is_refused_stale() {
+    let (model, mut ledger, _) = promote_killed(Kill::Status(2), None);
+    let refused = start(&api(&model), &mut ledger, 10, &recorded()).expect_err("refused");
+    assert_eq!(refused.codes(), vec![code::LEDGER_STALE]);
+    assert_eq!(uploads(&model), 0);
+    assert_eq!(deploys(&model), 0);
 }

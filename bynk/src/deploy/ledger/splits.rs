@@ -80,6 +80,26 @@ impl DeployLock {
         Some((record.contracts.as_ref()?, record.expects.as_ref()?))
     }
 
+    /// #5132: promote `worker`'s split (§8.1 step 6): the candidate's contracts, expects, build and
+    /// sampling rate replace the Worker's record, and the split entry is removed, in this one
+    /// change. `false` (and nothing changed) when there is no split or no record of the Worker.
+    pub(crate) fn promote_split(&mut self, environment: &str, worker: &str) -> bool {
+        let Some(env) = self.environments.get_mut(environment) else {
+            return false;
+        };
+        if !env.splits.contains_key(worker) || !env.workers.contains_key(worker) {
+            return false;
+        }
+        let split = env.splits.remove(worker).unwrap_or_default();
+        if let Some(record) = env.workers.get_mut(worker) {
+            record.contracts = Some(split.contracts);
+            record.expects = Some(split.expects);
+            record.build = split.build;
+            record.trace_sample = split.trace_sample;
+        }
+        true
+    }
+
     /// Record `worker`'s split in `environment`, replacing any earlier record of it.
     pub(crate) fn record_split(&mut self, environment: &str, worker: &str, split: SplitRecord) {
         self.environments
