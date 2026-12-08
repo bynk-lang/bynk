@@ -20,7 +20,7 @@ async function test_an_inline_field_is_checked_on_decode() {
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
-      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
     }
     return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
   }
@@ -38,7 +38,7 @@ async function test_is_narrows_to_a_real_date() {
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
-      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
     }
     return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
   }
@@ -56,7 +56,7 @@ async function test_a_where_pattern_matches_a_real_date() {
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
-      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
     }
     return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
   }

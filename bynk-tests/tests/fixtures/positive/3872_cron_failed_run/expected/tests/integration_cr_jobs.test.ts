@@ -50,7 +50,7 @@ async function test_an_Err_run_is_the_case_s_result() {
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
-      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
     }
     return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
   }
@@ -66,7 +66,7 @@ async function test_an_Ok_run_is_a_success() {
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
-      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
     }
     return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
   }
@@ -82,7 +82,7 @@ async function test_a_throwing_run_fails_the_case() {
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
-      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
     }
     return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
   }

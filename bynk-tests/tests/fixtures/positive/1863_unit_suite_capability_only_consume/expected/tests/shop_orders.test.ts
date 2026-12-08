@@ -220,7 +220,7 @@ async function test_a_service_is_given_the_consumed_context_s_provider() {
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
-      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
     }
     return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
   }
@@ -279,7 +279,7 @@ async function test_a_local_provider_is_built_with_the_consumed_capability() {
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
-      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
     }
     return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
   }
@@ -338,7 +338,7 @@ async function test_an_agent_is_given_the_consumed_context_s_provider() {
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
-      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
     }
     return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
   }
@@ -397,7 +397,7 @@ async function test_a_stub_replaces_the_consumed_context_s_provider() {
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
-      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
     }
     return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
   }
@@ -456,7 +456,7 @@ async function test_a_stub_reaches_a_provider_built_over_the_stubbed_capability(
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
-      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
     }
     return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
   }
@@ -515,7 +515,7 @@ async function test_a_prefixed_platform_capability_is_its_test_double() {
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
-      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
     }
     return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
   }
@@ -571,11 +571,11 @@ async function test_a_stub_reaches_every_provider_built_over_it() {
     const Rates = (deps as any).surface?.Rates;
     const f = await charge.call(deps);
     const r = await rate.call(deps);
-    if (!(f === 20 && r === 2)) { throw __bynkExpectFailure("tests/orders.bynk:38:12", 931, 948, "expect f == 20 && r == 2"); }
+    if (!(f === 20 && r === 2)) { throw __bynkExpectCompound("tests/orders.bynk:38:12", 931, 948, "expect f == 20 && r == 2", () => __bynkRFirstFalse([{ held: () => f === 20, report: () => __bynkRCompare("f == 20", "==", false, () => __bynkShow(f), () => __bynkShow(20)) }, { report: () => __bynkRCompare("r == 2", "==", false, () => __bynkShow(r), () => __bynkShow(2)) }])); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
-      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
     }
     return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
   }

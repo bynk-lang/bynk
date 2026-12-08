@@ -457,6 +457,8 @@ mod system {
     mod expect_literal_narrowing_behaviour;
     #[path = "expect_was_behaviour.rs"]
     mod expect_was_behaviour;
+    #[path = "expect_compound_behaviour.rs"]
+    mod expect_compound_behaviour;
     #[path = "failure_explanation_behaviour.rs"]
     mod failure_explanation_behaviour;
     #[path = "fetch_headers.rs"]

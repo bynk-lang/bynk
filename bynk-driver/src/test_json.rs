@@ -218,11 +218,52 @@ pub struct Case {
     /// document without one keeps its layout.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub actual: Option<String>,
+    /// #5217: the leaves of a failed `&&`, `||` or `implies` that failed (their source, in
+    /// order), when the case's `expect` was such a predicate. The message carries the full
+    /// report. Appended after `actual` and absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failed: Option<Vec<String>>,
+    /// #5217: the operand places of the failed leaves, with their values as the message shows
+    /// them. Appended after `failed` and absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub operands: Option<Vec<Operand>>,
     /// How long the case ran, in milliseconds, as its module measured it (#2267
     /// stage 2). Never part of the JSON document, which stays deterministic; the
     /// `ndjson` stream's `case` event carries it, last.
     #[serde(skip)]
     pub duration_ms: Option<f64>,
+}
+
+/// #5217: a place a failed compound `expect` read, and the value it held.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Operand {
+    pub expr: String,
+    pub value: String,
+}
+
+/// #5217: the `failed` leaves of a case, as the emitted document carries them.
+pub fn failed_from_json(value: &serde_json::Value) -> Option<Vec<String>> {
+    let items = value.get("failed")?.as_array()?;
+    Some(
+        items
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect(),
+    )
+}
+
+/// #5217: the `operands` of a case, as the emitted document carries them.
+pub fn operands_from_json(value: &serde_json::Value) -> Option<Vec<Operand>> {
+    let items = value.get("operands")?.as_array()?;
+    Some(
+        items
+            .iter()
+            .map(|o| Operand {
+                expr: str_field(o, "expr"),
+                value: str_field(o, "value"),
+            })
+            .collect(),
+    )
 }
 
 /// #2685: a warning a case raised without failing: a smoke case's answer
@@ -503,6 +544,8 @@ impl TestRun {
                 origin: None,
                 warnings: None,
                 actual: None,
+                failed: None,
+                operands: None,
                 duration_ms: None,
             };
             match suites.iter_mut().find(|s| &s.name == suite) {
@@ -727,6 +770,8 @@ pub(crate) fn case_from_event(value: &serde_json::Value) -> Case {
         origin: None,
         warnings: None,
         actual: str_opt(value, "actual"),
+        failed: failed_from_json(value),
+        operands: operands_from_json(value),
         duration_ms: value.get("durationMs").and_then(serde_json::Value::as_f64),
     }
 }

@@ -434,6 +434,8 @@ impl<'a> Stream<'a> {
                             origin: self.origin_of(suite, name),
                             warnings: None,
                             actual: None,
+                            failed: None,
+                            operands: None,
                             duration_ms: None,
                         },
                     ));
@@ -573,6 +575,8 @@ mod tests {
             origin: None,
             warnings: None,
             actual: None,
+            failed: None,
+            operands: None,
             duration_ms: None,
         }
     }

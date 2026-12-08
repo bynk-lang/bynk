@@ -99,6 +99,18 @@ export function __bynkExpectCompound(location: string, start: number, end: numbe
 export function __bynkExpect(cond: boolean, location: string, start: number, end: number, detail: string, label?: string, was?: () => string): void {
   if (!cond) { throw __bynkExpectFailure(location, start, end, detail, label, was); }
 }
+// #3980, #5217: what a failed expectation carries beyond its message and location, for the
+// case's report: the whole value a failed `is` tested (`actual`), and the leaves of a failed
+// `&&`, `||` or `implies` with the places they read (`failed`, `operands`). Only the members the
+// error has are returned, so a later field changes this function and not the code every test
+// module emits.
+export function __bynkFailureDetail(e: any): { actual?: string; failed?: string[]; operands?: Array<{ expr: string; value: string }> } {
+  const out: { actual?: string; failed?: string[]; operands?: Array<{ expr: string; value: string }> } = {};
+  if (e.actual !== undefined) out.actual = e.actual;
+  if (e.failed !== undefined) out.failed = e.failed;
+  if (e.operands !== undefined) out.operands = e.operands;
+  return out;
+}
 // #2272: the declaration an invariant or transition violation names, as a failed case
 // reports it. `undefined` for any other error, so it is omitted from the report.
 export function __bynkViolationOf(e: any): { kind: string, agent: string, name: string, location: string } | undefined {

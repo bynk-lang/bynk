@@ -1,0 +1,2 @@
+# #5217: a compound `expect` lowers with a failure report that runs only on failure.
+passed=3 failed=0

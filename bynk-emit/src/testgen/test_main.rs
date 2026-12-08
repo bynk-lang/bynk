@@ -698,6 +698,9 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
                                         error_prop("refusals"),
                                         // #3980: the whole value a failed `is` tested; absent otherwise.
                                         error_prop("actual"),
+                                        // #5217: the failed leaves of a compound `expect`.
+                                        error_prop("failed"),
+                                        error_prop("operands"),
                                     ]
                                     .into_iter()
                                     .chain(retries_entry())

@@ -1363,6 +1363,8 @@ fn discovery_suites(out: &ProjectOutput) -> Vec<Suite> {
                     origin: c.doc.then(|| "doc".to_string()),
                     warnings: None,
                     actual: None,
+                    failed: None,
+                    operands: None,
                     duration_ms: None,
                 })
                 .collect(),

@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {
   ExpectationError,
   __bynkExpectCompound,
+  __bynkFailureDetail,
   __bynkRAllFalse,
   __bynkRCompare,
   __bynkRFirstFalse,
@@ -141,4 +142,18 @@ test("the failure carries the report in its message and the structured parts as 
   );
   assert.deepEqual(e.failed, ["left + holding == 10"]);
   assert.deepEqual(e.operands, [{ expr: "left", value: "4" }]);
+});
+
+test("__bynkFailureDetail carries only what the error has", () => {
+  const plain = new ExpectationError("l", 0, 1, "expect x");
+  assert.deepEqual(__bynkFailureDetail(plain), {});
+  const withActual = new ExpectationError("l", 0, 1, "expect x is A", "v");
+  assert.deepEqual(__bynkFailureDetail(withActual), { actual: "v" });
+  const compound = __bynkExpectCompound("l", 0, 1, "expect a && b", () =>
+    __bynkRFirstFalse([{ report: () => __bynkRCompare("a == 1", "==", false, () => "2", () => "1", [["a", () => "2"]]) }]),
+  );
+  const d = __bynkFailureDetail(compound);
+  assert.deepEqual(d.failed, ["a == 1"]);
+  assert.deepEqual(d.operands, [{ expr: "a", value: "2" }]);
+  assert.equal("actual" in d, false);
 });

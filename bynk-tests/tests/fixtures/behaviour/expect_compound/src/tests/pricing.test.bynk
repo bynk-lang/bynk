@@ -1,0 +1,46 @@
+// #5217: a failed `&&`, `||` or `implies` names the leaves that failed and the values they read.
+suite demo.pricing {
+  case "and: the first leaf fails" {
+    let holding = double(1)
+    let left = double(2)
+    expect holding == 3 && left + holding == 10
+  }
+
+  case "and: a later leaf fails" {
+    let holding = double(1) + 1
+    let left = double(2)
+    expect holding == 3 && left + holding == 10
+  }
+
+  case "or: none held" {
+    let a = double(0)
+    let b = double(3)
+    expect a == 1 || b == 2
+  }
+
+  case "implies: the consequent fails" {
+    let left = double(0)
+    expect left == 0 implies left > 0
+  }
+
+  case "a call leaf is not run again" {
+    let n = double(1) + 1
+    expect n == 3 && double(n) == 7
+  }
+
+  case "nested" {
+    let a = double(1)
+    let b = double(2)
+    expect (a == 2 || b == 0) && (b == 4 implies a > 5)
+  }
+
+  case "an is binding keeps the plain report" {
+    let r = pair()
+    expect r is Ok(n) && n == 8
+  }
+
+  case "a passing compound passes" {
+    let n = double(1) + 1
+    expect n == 3 && double(n) == 6
+  }
+}

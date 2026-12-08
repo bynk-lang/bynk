@@ -391,6 +391,8 @@ fn merge(docs: &[serde_json::Value]) -> TestRun {
                 origin: c["origin"].as_str().map(str::to_string),
                 warnings: crate::test_json::warnings_from_json(c.get("warnings")),
                 actual: c["actual"].as_str().map(str::to_string),
+                failed: crate::test_json::failed_from_json(c),
+                operands: crate::test_json::operands_from_json(c),
                 // The groups run as `json`, whose document holds no durations.
                 duration_ms: None,
             });

@@ -1,0 +1,22 @@
+// #5217: a failed `&&`, `||` or `implies` names the leaves that failed. Only places, literals
+// and arithmetic over them are re-read for the report; a call leaf and an `is` binding are not.
+suite demo.pricing {
+  case "and, or, implies" {
+    let a = double(1)
+    let b = double(2)
+    expect a == 2 && b == 4
+    expect a == 1 || b == 4
+    expect a == 1 implies b == 0
+    expect (a == 2 || b == 0) && (b == 4 implies a > 1)
+  }
+
+  case "a call leaf" {
+    let n = double(1)
+    expect n == 2 && double(n) == 4
+  }
+
+  case "an is binding" {
+    let r = pair()
+    expect r is Ok(n) && n == 7
+  }
+}
