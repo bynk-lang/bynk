@@ -1,0 +1,6 @@
+suite demo.codes {
+  // The sum's first variant carries an opaque `Matches` type with no `@example`.
+  case "bare Val of a sum whose first variant holds an unexampled opaque type is refused" {
+    expect isBlank(Val[Pick]) == false
+  }
+}

@@ -1,0 +1,9 @@
+commons demo.codes
+
+type Code = opaque String where Matches("[A-Z]{3}-[0-9]{4}")
+
+type Pick =
+  | Coded(code: Code)
+  | Blank
+
+fn isBlank(p: Pick) -> Bool { p is Blank }
