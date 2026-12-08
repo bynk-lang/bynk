@@ -92,6 +92,7 @@ mod pins;
 mod plan;
 mod provisioning;
 mod revert;
+mod split_apply;
 mod split_checks;
 pub(crate) use revert::Deployment;
 mod secrets;

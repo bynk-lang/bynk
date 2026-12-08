@@ -81,7 +81,6 @@ impl DeployLock {
     }
 
     /// Record `worker`'s split in `environment`, replacing any earlier record of it.
-    #[cfg(test)]
     pub(crate) fn record_split(&mut self, environment: &str, worker: &str, split: SplitRecord) {
         self.environments
             .entry(environment.to_string())

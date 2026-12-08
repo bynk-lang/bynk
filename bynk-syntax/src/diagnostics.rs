@@ -5597,6 +5597,14 @@ bynk deploy --promote   # then rotate the secret",
 bynk deploy   # records it, then split",
     },
     Explain {
+        code: "bynk.split.unconfirmed",
+        blurb: "After routing traffic with `wrangler versions deploy`, `bynk` reads the Worker's deployments back and requires the newest to be exactly the stable and the candidate at the asked percentages. When it is not, because something else was deployed on top, or the routing did not land, nothing is assumed: the ledger is left as it was (the upload's record at `percentage = 0`, or the earlier routed share for an adjustment). A re-run records the split if the account comes to show the two versions at the asked percentages; if it shows something else, the re-run is refused until `bynk revert` or `bynk deploy --promote` settles the split from the account.",
+        example: "bynk deploy --percentage 10\n\
+\x20\x20bynk.split.unconfirmed: the account's newest deployment is not `9b1c` at 90% and `4e7a` at 10%\n\
+\n\
+bynk deploy --percentage 10   # re-run: settles it from the account",
+    },
+    Explain {
         code: "bynk.split.unrecorded",
         blurb: "The account is the truth about a split. A split the ledger does not record (a lost ledger, or one rewritten by an older `bynk`) is refused and nothing changes; `bynk revert` and `bynk deploy --promote` read the candidate and its facts from the account, so the split is never stranded.",
         example: "bynk deploy --percentage 10 --dry-run\n\
@@ -12093,6 +12101,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.split.trigger_set_unknown",
         "`bynk deploy --percentage` refused because the stable or the candidate records no cron trigger set, so a changed set cannot be ruled out.",
+    ),
+    d(
+        "bynk.split.unconfirmed",
+        "A gradual deployment's routing could not be confirmed: after `wrangler versions deploy`, the Worker's newest deployment was not the stable and the candidate at the asked percentages.",
     ),
     d(
         "bynk.split.unrecorded",

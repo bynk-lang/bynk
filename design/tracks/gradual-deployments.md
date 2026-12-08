@@ -387,6 +387,7 @@ and `provides`, from the ledger for a recorded split and from the version's fact
 
 | Code | Refused when | Assertion |
 |---|---|---|
+| `bynk.split.unconfirmed` | after `versions deploy` the Worker's newest deployment is not the stable and the candidate at the asked percentages (§5.2 step 5): something deployed on top, or the routing did not land; the ledger is left as it was | none: a re-run records the split if the account comes to show it, else `bynk revert` or `--promote` settles it |
 | `bynk.split.none` | `--promote` finds no open split for the Worker: none on the account and none in the ledger, or a candidate uploaded but not routed (`percentage = 0`); a split the ledger does not record or does not match is `unrecorded` or `ledger_stale` (§8.1 step 2) | none: start one with `--percentage` |
 | `bynk.split.no_stable` | the Worker is not on the account, or has no single-version deployment | none: run an ordinary deploy |
 | `bynk.split.open` | a split is already open for the Worker and the build or request is not the same candidate (§7.2) | none: promote or revert |
