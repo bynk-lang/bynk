@@ -17,13 +17,13 @@ bynk-tests/tests/fixtures/**/out-js/
 # Likewise for the examples: `bynk test` and `bynk compile` write here
 examples/**/out/
 examples/**/out-js/
+examples/**/bynk.schema.lock
+.github/codeql/bynk-emitted/canaries/**/bynk.schema.lock
 
 # And for the agent-onboarding tasks: an agent (or the harness) running `bynk test` in a task's
 # `start/` writes here; the start projects ship source only
 bynk-tests/agent-onboarding/**/out/
 bynk-tests/agent-onboarding/**/out-js/
-examples/**/bynk.schema.lock
-.github/codeql/bynk-emitted/canaries/**/bynk.schema.lock
 
 # Editor / OS
 .DS_Store
