@@ -344,6 +344,12 @@ pub(crate) fn secrets_file_passthrough_refusal(
     ))
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The codes of the refusals the last [`run`] on this thread stopped with, for a test.
+    pub(crate) static REFUSED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// Run the slice-0 single-context deployment pipeline.
 pub fn run(
     tb: &dyn Toolbox,
@@ -351,9 +357,15 @@ pub fn run(
     node_floor: (u32, u32),
     opts: &DeployOptions,
 ) -> ExitCode {
+    #[cfg(test)]
+    REFUSED.with(|r| r.borrow_mut().clear());
     match deploy(tb, project_root, node_floor, opts) {
         Ok(()) => ExitCode::SUCCESS,
         Err(stop) => {
+            #[cfg(test)]
+            REFUSED.with(|r| {
+                *r.borrow_mut() = stop.refusals.iter().map(|e| e.code.clone()).collect();
+            });
             // #3797: a client that asked for JSON reads the refusals from the document.
             if opts.format == DeployFormat::Json && !stop.refusals.is_empty() {
                 print!(
@@ -700,6 +712,9 @@ fn with_gradual_deployment<'a>(
     (order, resources, lock): (&[String], &BTreeMap<String, Resources>, &DeployLock),
     (project_root, workers_dir): (&Path, &Path),
 ) -> Plan<'a> {
+    if !opts.promote && opts.percentage.is_none() {
+        return with_open_splits_refused(plan, opts, order, lock);
+    }
     let reads = split_plan::RestReads::from_env();
     let reads = reads.as_ref().map(|r| r as &dyn split_plan::SplitReads);
     let cx = split_plan::Cx {
@@ -716,12 +731,41 @@ fn with_gradual_deployment<'a>(
     };
     let report = if opts.promote {
         split_promote::plan_promote(&cx, reads)
-    } else if opts.percentage.is_some() {
-        split_plan::plan_start(&cx, reads)
     } else {
-        return plan;
+        split_plan::plan_start(&cx, reads)
     };
     plan.with_split_report(report)
+}
+
+/// #5133 (§8.4, D5): an ordinary `bynk deploy` of a Worker with an open split is refused, naming
+/// it, before anything is pushed: it would replace the split with 100% of the new build, which is
+/// the sudden rollout a split exists to avoid, and end the split in the account without the user
+/// choosing to. The refusal is run-level, as every plan refusal is, so a whole-project deploy
+/// changes nothing; `--context` for another Worker is not refused. A `--dry-run` (`--plan`) is
+/// only a view and is not refused: it shows the open splits (§4.3), which the extension reads from
+/// it (§8.3), and carries the same text as a warning, so the plan predicts what a run would do.
+fn with_open_splits_refused<'a>(
+    plan: Plan<'a>,
+    opts: &DeployOptions,
+    order: &[String],
+    lock: &DeployLock,
+) -> Plan<'a> {
+    let open: Vec<Entry> = order
+        .iter()
+        .filter(|worker| lock.splits(&opts.environment).contains_key(*worker))
+        .map(|worker| refusals::split_open(&opts.environment, worker, opts.dry_run))
+        .collect();
+    if opts.dry_run {
+        // The JSON plan carries the warnings; the human one says them on stderr.
+        if opts.format != DeployFormat::Json {
+            for entry in &open {
+                eprintln!("bynk: warning: {}", entry.line());
+            }
+        }
+        plan.with_warnings(open)
+    } else {
+        open.into_iter().fold(plan, Plan::with_refusal)
+    }
 }
 
 /// #2055: a `--secrets-file` passed through after `--` clashes with the one a first deploy uploads.
@@ -757,12 +801,9 @@ fn supplied_secrets(opts: &DeployOptions) -> Vec<String> {
 }
 
 /// #5130: a plan of a gradual deployment that carries a refusal stops the run (`--dry-run`
-/// included, as every `bynk.split.*` refusal is), printing each refusal on stderr when the plan
-/// was printed as text.
+/// included, as every `bynk.split.*` refusal is, except `bynk.split.open` for a plain deploy, which
+/// a dry run only warns of), printing each refusal on stderr when the plan was printed as text.
 fn gradual_deployment_refused(plan: &Plan<'_>, opts: &DeployOptions) -> Result<(), Stop> {
-    if opts.percentage.is_none() && !opts.promote {
-        return Ok(());
-    }
     let refused: Vec<&Entry> = plan
         .refusals()
         .iter()
@@ -1230,6 +1271,71 @@ mod tests {
 
     fn split_codes(plan: &Plan<'_>) -> Vec<String> {
         plan.refusals().iter().map(|e| e.code.clone()).collect()
+    }
+
+    /// #5133 (§8.4, D5): a plain deploy of a Worker with an open split is refused as
+    /// `bynk.split.open`, naming it; a `--dry-run` view of it is not (it shows the split, which the
+    /// extension reads), and neither is a plain deploy of the others or of a run that does not
+    /// include it.
+    #[test]
+    fn a_plain_deploy_of_a_split_worker_is_refused_open_and_the_others_are_not() {
+        let mut lock: DeployLock = toml::from_str("version = 1\n").unwrap();
+        lock.record_split(
+            "default",
+            "shop-orders",
+            crate::deploy::ledger::SplitRecord {
+                stable: "a".into(),
+                candidate: "b".into(),
+                percentage: 10,
+                ..Default::default()
+            },
+        );
+        let (root, workers) = (std::path::Path::new("."), std::path::Path::new("./workers"));
+        let resources = BTreeMap::new();
+        let plain = DeployOptions {
+            environment: "default".into(),
+            ..DeployOptions::default()
+        };
+        let run = |order: &[String], opts: &DeployOptions| {
+            super::with_gradual_deployment(
+                empty_plan(&lock, &resources),
+                opts,
+                (order, &resources, &lock),
+                (root, workers),
+            )
+        };
+        let both = ["shop-orders".to_string(), "shop-web".to_string()];
+        let plan = run(&both, &plain);
+        assert_eq!(split_codes(&plan), ["bynk.split.open"]);
+        assert!(plan.refusals()[0].message.contains("`shop-orders`"));
+        assert!(super::gradual_deployment_refused(&plan, &plain).is_err());
+        let dry = DeployOptions {
+            dry_run: true,
+            ..plain.clone()
+        };
+        let dry_plan = run(&both, &dry);
+        assert!(super::gradual_deployment_refused(&dry_plan, &dry).is_ok());
+        // It warns what a real run would do, so the plan predicts it (the extension reads this).
+        assert!(dry_plan.refusals().is_empty());
+        let doc: serde_json::Value =
+            serde_json::from_str(&crate::deploy::plan_report(&dry_plan, DeployFormat::Json))
+                .unwrap();
+        let warned: Vec<&str> = doc["warnings"]
+            .as_array()
+            .map(|w| w.iter().filter_map(|e| e["code"].as_str()).collect())
+            .unwrap_or_default();
+        assert_eq!(warned, ["bynk.split.open"], "{doc}");
+        // A run that is `--context` for another Worker (its order holds only that Worker) is not.
+        let web = ["shop-web".to_string()];
+        let plan = run(&web, &plain);
+        assert!(split_codes(&plan).is_empty());
+        assert!(super::gradual_deployment_refused(&plan, &plain).is_ok());
+        // Another environment's split is not this environment's.
+        let staging = DeployOptions {
+            environment: "staging".into(),
+            ..plain
+        };
+        assert!(split_codes(&run(&both, &staging)).is_empty());
     }
 
     /// #5131: a real run of `--percentage` is planned and then applied: unlike `--promote`, it

@@ -56,6 +56,8 @@ pub(crate) use messages::foreign_binding_refusal;
 pub(crate) use model::kv_unchecked_note;
 #[cfg(test)]
 pub(crate) use model::{derive_plan, plan_report};
+#[cfg(test)]
+pub(crate) use run::REFUSED;
 pub use run::{DeployFormat, DeployOptions, run};
 pub(crate) use run::{
     conflicting_env_passthrough, rebuild, record_pushed_contracts, record_pushed_tombstones,
