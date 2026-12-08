@@ -17,6 +17,9 @@ pub(crate) enum Reconciled {
     /// The recorded stable and candidate are on the account at `percentage` (the account's, which
     /// may be one step ahead of the ledger's record).
     Open { percentage: u8 },
+    /// The recorded candidate serves alone at 100%: a promotion landed and its record did not
+    /// (#5132). Only `--promote` goes on from here, recording it; a start refuses it as stale.
+    Promoted,
     /// Refused: the findings say why.
     Refused,
 }
@@ -73,6 +76,7 @@ pub(crate) fn reconcile(
         (Some(split), [(only, 100)]) if split.percentage == 0 && *only == split.stable => {
             Reconciled::ResumeRoute
         }
+        (Some(split), [(only, 100)]) if *only == split.candidate => Reconciled::Promoted,
         (Some(_), [_]) => stale(
             "the ledger records a gradual deployment the account does not have (it was ended outside `bynk`)".into(),
             &mut findings,
@@ -173,9 +177,10 @@ mod tests {
             run(Some(&split(10)), &[("s", 100)]).1,
             ["bynk.split.ledger_stale"]
         );
+        // The candidate alone at 100%: a promotion landed and its record did not (#5132).
         assert_eq!(
-            run(Some(&split(10)), &[("c", 100)]).1,
-            ["bynk.split.ledger_stale"]
+            run(Some(&split(10)), &[("c", 100)]),
+            (Reconciled::Promoted, vec![])
         );
         // A split on the account the ledger does not record: unrecorded.
         assert_eq!(

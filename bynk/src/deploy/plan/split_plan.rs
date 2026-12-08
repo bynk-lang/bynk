@@ -1,6 +1,6 @@
 //! #5130 (slice 3b-1): the plan of `bynk deploy --percentage N`, which `--dry-run` and
-//! `--format json` show and a real run is refused after (`bynk.split.not_yet`, until slice 4
-//! applies it). `design/tracks/gradual-deployments.md` §5.3, §6, §7.3.
+//! `--format json` show and a real run applies (slice 4).
+//! `design/tracks/gradual-deployments.md` §5.3, §6, §7.3.
 //!
 //! The checks themselves are `deploy::split_checks`. This gathers what they read: each Worker's
 //! candidate facts from the build, the stable's facts and the newest deployment from the account,

@@ -672,12 +672,16 @@ fn deploy(
 }
 
 /// The run's apply: a push of every Worker (then `--prune`), or, with `--percentage` (#5131), a
-/// split of each Worker's candidate, which prunes nothing.
+/// split of each Worker's candidate, or, with `--promote` (#5132), a promotion of each open split;
+/// neither prunes anything.
 fn apply_or_split(
     apply: &PlanApply<'_>,
     writer: &mut LedgerWriter<'_>,
     percentage: Option<u8>,
 ) -> Result<(), Stop> {
+    if apply.opts.promote {
+        return crate::deploy::split_run::apply_promotions(apply, writer).map_err(Into::into);
+    }
     if let Some(percentage) = percentage {
         return crate::deploy::split_run::apply_splits(apply, writer, percentage)
             .map_err(Into::into);
@@ -688,8 +692,8 @@ fn apply_or_split(
 }
 
 /// #5130: the plan of a gradual deployment: for `--percentage`, each Worker's checks and what the
-/// run would do, and for `--promote` each open split it would promote; a real run is then refused
-/// with `bynk.split.not_yet` (a start is applied by slice 4; a promotion by slice 5).
+/// run would do, and for `--promote` each open split it would promote. A real run then applies it
+/// (#5131, #5132), unless a check refused.
 fn with_gradual_deployment<'a>(
     plan: Plan<'a>,
     opts: &DeployOptions,
@@ -710,22 +714,14 @@ fn with_gradual_deployment<'a>(
         accepted_schema_ahead: &opts.accept_schema_ahead,
         supplied_secrets: &supplied_secrets(opts),
     };
-    let (report, applied) = if opts.promote {
-        (split_promote::plan_promote(&cx, reads), "a promotion")
+    let report = if opts.promote {
+        split_promote::plan_promote(&cx, reads)
     } else if opts.percentage.is_some() {
-        (split_plan::plan_start(&cx, reads), "a gradual deployment")
+        split_plan::plan_start(&cx, reads)
     } else {
         return plan;
     };
-    let plan = plan.with_split_report(report);
-    // A start is applied (#5131); a promotion is not yet (slice 5).
-    if opts.dry_run || !opts.promote {
-        plan
-    } else {
-        plan.with_refusal(refusals::split_not_yet(&format!(
-            "{applied} is planned but not applied yet: run with `--dry-run` to see the plan"
-        )))
-    }
+    plan.with_split_report(report)
 }
 
 /// #2055: a `--secrets-file` passed through after `--` clashes with the one a first deploy uploads.
@@ -1281,10 +1277,10 @@ mod tests {
         assert!(super::gradual_deployment_refused(&plan, &plain).is_ok());
     }
 
-    /// `--promote` is planned like `--percentage`: a dry run reports what the checks found, a real
-    /// run is refused with `bynk.split.not_yet` after its plan.
+    /// `--promote` is planned like `--percentage`, and a real run applies it (#5132): neither is
+    /// refused for being unapplied, whatever the checks found.
     #[test]
-    fn a_real_promote_run_is_refused_as_not_applied_yet_and_a_dry_run_is_not() {
+    fn a_real_promote_run_is_not_refused_as_not_applied_yet() {
         let lock: DeployLock = toml::from_str("version = 1\n").unwrap();
         let (root, workers) = (std::path::Path::new("."), std::path::Path::new("./workers"));
         let resources = BTreeMap::new();
@@ -1300,9 +1296,8 @@ mod tests {
             scope,
             (root, workers),
         );
-        assert_eq!(split_codes(&plan), ["bynk.split.not_yet"]);
-        assert!(plan.refusals()[0].message.contains("a promotion"));
-        assert!(super::gradual_deployment_refused(&plan, &real).is_err());
+        assert!(split_codes(&plan).is_empty());
+        assert!(super::gradual_deployment_refused(&plan, &real).is_ok());
         let dry = DeployOptions {
             dry_run: true,
             ..real

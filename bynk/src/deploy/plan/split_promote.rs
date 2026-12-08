@@ -27,6 +27,8 @@ pub(super) fn plan_promote(
     let none = BTreeSet::new();
     let mut serving = split_edges::Served::new();
     let mut promoted = BTreeSet::new();
+    // Workers with no split anywhere: `none` for each, unless the run promotes others.
+    let mut without_split = BTreeSet::new();
     for worker in cx.order {
         let Some(declared) = cx.resources.get(worker) else {
             continue;
@@ -97,6 +99,9 @@ pub(super) fn plan_promote(
             state,
             ledger,
         );
+        if ledger.is_none() {
+            without_split.insert(name.clone());
+        }
         report.refusals.extend(verdict.findings.refusals);
         report.warnings.extend(verdict.findings.warnings);
         if let (true, Some(split), Some(candidate)) = (verdict.promotes, ledger, &candidate) {
@@ -111,6 +116,15 @@ pub(super) fn plan_promote(
                 },
             ));
         }
+    }
+    // §8.1: with no selector a run promotes every open split, so a Worker with none is passed
+    // over (it was promoted by an earlier run, or never split) as long as some Worker promotes;
+    // when none does, every `bynk.split.none` stands.
+    if !promoted.is_empty() {
+        report.refusals.retain(|e| {
+            let worker = e.subject.get("worker").and_then(|w| w.as_str());
+            !(e.code == "bynk.split.none" && worker.is_some_and(|w| without_split.contains(w)))
+        });
     }
     // §6.2, again: every pair that can meet once the stable has left.
     for worker in cx.resources.keys() {

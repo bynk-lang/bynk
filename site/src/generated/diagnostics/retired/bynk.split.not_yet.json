@@ -1,0 +1,6 @@
+{
+  "code": "bynk.split.not_yet",
+  "lastRelease": "0.915.0",
+  "replacement": "`bynk deploy --percentage N`, which starts, adjusts and resumes a split, and `bynk deploy --promote`, which promotes it",
+  "why": "`bynk deploy --percentage` and `--promote` now apply a gradual deployment, so a real run is no longer refused for being planned but not applied."
+}
