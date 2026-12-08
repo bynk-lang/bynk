@@ -26,7 +26,7 @@ use crate::cloudflare::CloudflareApi;
 use crate::deploy::apply::LedgerWriter;
 use crate::deploy::ledger::{Expects, SplitRecord};
 use crate::deploy::plan::Entry;
-use crate::deploy::split_checks::{AccountState, Reconciled, code, reconcile};
+use crate::deploy::split_checks::{AccountState, Reconciled, code, promoted_stale, reconcile};
 use crate::deploy::{DeployLock, Deployment};
 
 #[cfg(test)]
@@ -42,6 +42,9 @@ pub(crate) trait SplitLedger {
     fn split(&self, worker: &str) -> Option<SplitRecord>;
     /// Record `worker`'s split and write the ledger; a failure is the writer's text.
     fn record(&mut self, worker: &str, record: SplitRecord) -> Result<(), String>;
+    /// Promote `worker`'s split in one write (#5132): the candidate's record replaces the
+    /// Worker's, and the split goes.
+    fn promote(&mut self, worker: &str) -> Result<(), String>;
 }
 
 /// [`SplitLedger`] over the run's [`LedgerWriter`]: each record is one atomic write of the lock
@@ -75,6 +78,19 @@ impl SplitLedger for WriterLedger<'_, '_> {
         self.writer
             .change(move |lock: &mut DeployLock| lock.record_split(&environment, &worker, record))
     }
+
+    fn promote(&mut self, worker: &str) -> Result<(), String> {
+        let (environment, name) = (self.environment.to_string(), worker.to_string());
+        let mut promoted = false;
+        self.writer.change(|lock: &mut DeployLock| {
+            promoted = lock.promote_split(&environment, &name);
+        })?;
+        if promoted {
+            Ok(())
+        } else {
+            Err(format!("`{worker}` has no split to promote in the ledger"))
+        }
+    }
 }
 
 /// What the candidate carries into the ledger once it is routed (§4.1): its build identity (also
@@ -84,6 +100,9 @@ impl SplitLedger for WriterLedger<'_, '_> {
 pub(crate) struct Recorded {
     pub(crate) build: Option<String>,
     pub(crate) contracts: BTreeMap<String, String>,
+    /// The foreign callers' contracts and the contract owners (#5132), moved by a promotion.
+    pub(crate) foreign: BTreeMap<String, BTreeMap<String, String>>,
+    pub(crate) contract_owners: BTreeMap<String, String>,
     pub(crate) expects: Expects,
     pub(crate) trace_sample: Option<u32>,
 }
@@ -273,6 +292,8 @@ fn routed(
         deployment: Some(deployment.id.clone()),
         contracts: req.candidate.contracts.clone(),
         expects: req.candidate.expects.clone(),
+        foreign: req.candidate.foreign.clone(),
+        contract_owners: req.candidate.contract_owners.clone(),
         build: req.candidate.build.clone(),
         trace_sample: req.candidate.trace_sample,
     }
@@ -303,6 +324,7 @@ pub(crate) fn apply_start(
     };
     match reconciled {
         Reconciled::Refused => Err(Stopped::Refused(found.refusals)),
+        Reconciled::Promoted => Err(Stopped::Refused(vec![promoted_stale(req.script)])),
         Reconciled::Clear => {
             if status.sole_version() != Some(req.stable) {
                 return Err(stale(
@@ -454,4 +476,94 @@ fn split_stable(ledger: &dyn SplitLedger, req: &Request<'_>) -> String {
     ledger
         .split(req.worker)
         .map_or_else(|| req.stable.to_string(), |record| record.stable)
+}
+
+/// The message recorded on the deployment a promotion makes, which `bynk revert` reads (§8.2).
+const PROMOTE_MESSAGE: &str = "bynk split promote";
+
+/// What a promotion did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Promoted {
+    /// The candidate's version id, now the only version.
+    pub(crate) candidate: String,
+    /// The account already showed it alone: only the record was made.
+    pub(crate) already: bool,
+}
+
+/// §8.1 steps 4 to 6 for one Worker: `versions deploy <candidate>@100%`, read the deployments
+/// back, and move the candidate's record into the Worker's in one write. The account is read
+/// first (§7.3): a candidate already alone at 100% is a promotion whose record was lost, and is
+/// recorded without deploying again. Nothing is built, uploaded or provisioned.
+pub(crate) fn apply_promote(
+    api: &dyn CloudflareApi,
+    ledger: &mut dyn SplitLedger,
+    (worker, script): (&str, &str),
+) -> Result<Promoted, Stopped> {
+    let status = read(api, script)?;
+    let record = ledger.split(worker);
+    let (reconciled, found) = reconcile(script, AccountState::Newest(&status), record.as_ref());
+    let record_it = |ledger: &mut dyn SplitLedger| {
+        ledger
+            .promote(worker)
+            .map_err(|e| failed(Step::RecordRouted, e))
+    };
+    match (reconciled, record) {
+        (Reconciled::Refused, _) => Err(Stopped::Refused(found.refusals)),
+        (Reconciled::Promoted, Some(record)) => {
+            record_it(ledger)?;
+            Ok(Promoted {
+                candidate: record.candidate,
+                already: true,
+            })
+        }
+        (Reconciled::Open { .. }, Some(record)) => {
+            let candidate = record.candidate;
+            let deployed = api.versions_deploy(script, &[(candidate.as_str(), 100)], PROMOTE_MESSAGE);
+            let after = api.deployments_status(script);
+            match (deployed, after) {
+                (_, Ok(after)) if after.sole_version() == Some(candidate.as_str()) => {
+                    record_it(ledger)?;
+                    Ok(Promoted {
+                        candidate,
+                        already: false,
+                    })
+                }
+                // It did not land, or its answer was lost and the account says nothing happened.
+                (Err(e), Ok(_)) => Err(failed(Step::Route, e.said())),
+                (Err(e), Err(read)) => Err(failed(
+                    Step::Route,
+                    format!("{}; and the deployments could not be read to settle it ({read})", e.said()),
+                )),
+                (Ok(()), Err(e)) => Err(failed(Step::Confirm, e.to_string())),
+                (Ok(()), Ok(after)) => Err(Stopped::Unconfirmed(
+                    Entry::new(
+                        code::UNCONFIRMED,
+                        format!(
+                            "the account's newest deployment is not `{candidate}` alone at 100%: it holds {}; the ledger still records the split, so a re-run records the promotion if the account comes to show the candidate alone, and otherwise `bynk revert` settles it from the account",
+                            held(&after)
+                        ),
+                    )
+                    .with("worker", script),
+                )),
+            }
+        }
+        // No split, or one uploaded and not routed: there is nothing to promote.
+        _ => Err(Stopped::Refused(vec![
+            Entry::new(
+                code::NONE,
+                "no gradual deployment is open for this Worker, or its candidate is uploaded but not routed: there is nothing to promote",
+            )
+            .with("worker", script),
+        ])),
+    }
+}
+
+/// What a deployment holds, as a sentence part.
+fn held(deployment: &Deployment) -> String {
+    deployment
+        .versions
+        .iter()
+        .map(|(v, p)| format!("`{v}` at {p}%"))
+        .collect::<Vec<_>>()
+        .join(" and ")
 }

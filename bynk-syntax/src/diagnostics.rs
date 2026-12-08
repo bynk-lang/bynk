@@ -5595,14 +5595,6 @@ bynk deploy   # first deploy, then split",
 bynk deploy --percentage 10   # start one, then promote it",
     },
     Explain {
-        code: "bynk.split.not_yet",
-        blurb: "`bynk deploy --promote` plans a promotion but does not apply one yet: `--dry-run` runs every check and shows what it would do to each Worker, in the plan's `splits` and `refusals`, and a real run is refused after the plan is printed. (`--percentage` starts, adjusts and resumes a split; only the promotion is still to come.)",
-        example: "bynk deploy --promote\n\
-\x20\x20refused: a promotion is planned but not applied yet\n\
-\n\
-bynk deploy --promote --dry-run   # shows the plan",
-    },
-    Explain {
         code: "bynk.split.open",
         blurb: "While a split is open a plain deploy would replace it with 100% of the new build, which is the sudden rollout a split exists to avoid. `--promote` it, `bynk revert` it, or `--percentage` again for the same build to adjust it.",
         example: "bynk deploy --percentage 10 --dry-run\n\
@@ -8501,6 +8493,14 @@ pub const RETIRED: &[Retired] = &[
         why: "Every body-taking route now has a default 1 MiB body cap (#3921), so a multipart body can no longer be unbounded.",
         replacement: Some(
             "the default body cap (#3921), reported as `bynk.http.body_cap_defaulted`",
+        ),
+    },
+    Retired {
+        code: "bynk.split.not_yet",
+        last_release: "0.915.0",
+        why: "`bynk deploy --percentage` and `--promote` now apply a gradual deployment, so a real run is no longer refused for being planned but not applied.",
+        replacement: Some(
+            "`bynk deploy --percentage N`, which starts, adjusts and resumes a split, and `bynk deploy --promote`, which promotes it",
         ),
     },
     Retired {
@@ -12246,10 +12246,6 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.split.none",
         "`bynk deploy --promote` was refused for a Worker because no gradual deployment is open for it, or its candidate is uploaded but not routed.",
-    ),
-    d(
-        "bynk.split.not_yet",
-        "`bynk deploy --promote` was refused because this build plans a promotion but does not apply one yet; `--promote --dry-run` shows the plan.",
     ),
     d(
         "bynk.split.open",

@@ -33,6 +33,15 @@ pub(crate) struct SplitRecord {
     /// The candidate's `expects`, as [`WorkerRecord::expects`] holds the stable's.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) expects: Expects,
+    /// The contract each declared foreign caller may call the candidate at (actor → service →
+    /// hash), as [`WorkerRecord::foreign`] holds the stable's: moved into the Worker's record by a
+    /// promotion, so the next push's foreign check compares against what serves (#5132).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) foreign: BTreeMap<String, BTreeMap<String, String>>,
+    /// Which context owns each contract the candidate provides, as
+    /// [`WorkerRecord::contract_owners`] holds the stable's (#5132).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) contract_owners: BTreeMap<String, String>,
     /// The candidate's build identity (#5049).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) build: Option<String>,
@@ -80,6 +89,33 @@ impl DeployLock {
         Some((record.contracts.as_ref()?, record.expects.as_ref()?))
     }
 
+    /// #5132: promote `worker`'s split (§8.1 step 6): the candidate's contracts, expects, build and
+    /// sampling rate replace the Worker's record, and the split entry is removed, in this one
+    /// change, with its foreign-caller contracts and contract owners. `false` (and nothing
+    /// changed) when there is no split or no record of the Worker. What a push also records that a
+    /// promotion does not touch cannot differ between the two versions: a Worker that consumes a
+    /// queue, or whose resources changed, is not splittable (`bynk.split.unsupported_surface`,
+    /// `bynk.split.resource_changed`), so `consumes`, the class tombstones and the resource ids
+    /// are the stable's and the candidate's alike.
+    pub(crate) fn promote_split(&mut self, environment: &str, worker: &str) -> bool {
+        let Some(env) = self.environments.get_mut(environment) else {
+            return false;
+        };
+        if !env.splits.contains_key(worker) || !env.workers.contains_key(worker) {
+            return false;
+        }
+        let split = env.splits.remove(worker).unwrap_or_default();
+        if let Some(record) = env.workers.get_mut(worker) {
+            record.contracts = Some(split.contracts);
+            record.expects = Some(split.expects);
+            record.foreign = split.foreign;
+            record.contract_owners = split.contract_owners;
+            record.build = split.build;
+            record.trace_sample = split.trace_sample;
+        }
+        true
+    }
+
     /// Record `worker`'s split in `environment`, replacing any earlier record of it.
     pub(crate) fn record_split(&mut self, environment: &str, worker: &str, split: SplitRecord) {
         self.environments
@@ -116,6 +152,11 @@ mod tests {
                 "shop.pricing".into(),
                 BTreeMap::from([("Quote".into(), "ab12".into())]),
             )]),
+            foreign: BTreeMap::from([(
+                "partner".into(),
+                BTreeMap::from([("Quote".into(), "ab12".into())]),
+            )]),
+            contract_owners: BTreeMap::from([("Quote".into(), "shop.pricing".into())]),
             build: Some("b-1".into()),
             trace_sample: Some(1000),
         }
@@ -232,5 +273,69 @@ mod tests {
         lock.record_split("default", "api", full_split());
         assert_eq!(lock.written_version(), lock_version());
         assert_eq!(lock_version(), 1);
+    }
+
+    /// #5132: a promotion moves the candidate's record into the Worker's in one change: its
+    /// contracts, expects, foreign contracts, contract owners, build and sampling rate replace the
+    /// stable's, and the split goes. The Worker's other fields stay.
+    #[test]
+    fn promoting_a_split_moves_the_candidates_record_into_the_workers() {
+        let mut lock: DeployLock = toml::from_str("version = 1\n").unwrap();
+        lock.record_deployed(
+            "default",
+            "shop",
+            Some(BTreeMap::from([("Quote".to_string(), "old".to_string())])),
+        );
+        lock.record_expects("default", "shop", BTreeMap::new());
+        lock.record_script("default", "shop", "shop-script");
+        lock.record_contract_owners(
+            "default",
+            "shop",
+            BTreeMap::from([("Quote".to_string(), "shop.old".to_string())]),
+        );
+        lock.record_foreign(
+            "default",
+            "shop",
+            BTreeMap::from([(
+                "partner".to_string(),
+                BTreeMap::from([("q".into(), "old".into())]),
+            )]),
+        );
+        let split = full_split();
+        lock.record_split("default", "shop", split.clone());
+        assert!(lock.promote_split("default", "shop"));
+        assert!(lock.splits("default").is_empty());
+        let (contracts, expects) = lock.live_contract_record("default", "shop").unwrap();
+        assert_eq!(contracts, &split.contracts);
+        assert_eq!(expects, &split.expects);
+        assert_eq!(lock.live_foreign("default", "shop"), Some(&split.foreign));
+        let built = lock.recorded_built("default", "shop").unwrap();
+        assert_eq!(built.build, split.build);
+        assert_eq!(built.trace_sample, split.trace_sample);
+        assert_eq!(
+            lock.contract_owners_of("default", "shop"),
+            split.contract_owners
+        );
+        assert!(lock.is_deployed("default", "shop"));
+    }
+
+    /// Nothing to promote: no split, or a split whose Worker has no record, changes nothing and
+    /// says so.
+    #[test]
+    fn promoting_without_a_split_or_a_worker_record_changes_nothing() {
+        let mut lock: DeployLock = toml::from_str("version = 1\n").unwrap();
+        lock.record_deployed("default", "shop", Some(BTreeMap::new()));
+        assert!(!lock.promote_split("default", "shop"), "no split");
+        lock.record_split("default", "ghost", full_split());
+        assert!(!lock.promote_split("default", "ghost"), "no Worker record");
+        assert_eq!(
+            lock.splits("default").len(),
+            1,
+            "the split is left in place"
+        );
+        assert!(
+            !lock.promote_split("elsewhere", "shop"),
+            "no such environment"
+        );
     }
 }

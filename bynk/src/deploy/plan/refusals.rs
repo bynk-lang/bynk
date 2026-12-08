@@ -130,11 +130,6 @@ pub(crate) fn hyperdrive_unresolved(problem: &dyn std::fmt::Display) -> Entry {
     Entry::new(code::HYPERDRIVE_UNRESOLVED, problem.to_string())
 }
 
-/// #5130: a gradual deployment is planned but this build does not apply one yet (slice 4).
-pub(crate) fn split_not_yet(message: &str) -> Entry {
-    Entry::new("bynk.split.not_yet", message)
-}
-
 /// A changed `@jurisdiction` would make a new R2 bucket without `--yes`.
 pub(crate) fn recreate_needs_yes(message: &str) -> Entry {
     Entry::new(code::RECREATE_NEEDS_YES, message)
