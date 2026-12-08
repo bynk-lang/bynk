@@ -16,6 +16,13 @@ let __bynkVirtual = 0;
 const __BYNK_STALL_MS = 30000;
 let __bynkProgress = 0;
 const __bynkCounted = new globalThis.WeakSet<object>();
+// #5206: the object behind each counting layer `__bynkTrackDeps` lays over a capability, found by
+// the layer. A recorder (`__bynkRecordDeps`) wraps the operations of THAT object, never the
+// counting layer, so what it records is seen by every caller (a provider holding the raw capability
+// included) while only a call made through `deps` is counted in flight: whether a case observes
+// must not change what is counted. Held on `globalThis` so the recorder finds it whether or not
+// this module is spliced beside it.
+const __bynkRawOf: WeakMap<object, object> = ((globalThis as unknown as { __bynkRawOf?: WeakMap<object, object> }).__bynkRawOf ??= new globalThis.WeakMap());
 function __bynkResetVirtualTime(): void {
   __bynkClockNow = 0;
   __bynkTimerQueue = [];
@@ -94,13 +101,8 @@ function __bynkTrackDeps(deps: any): void {
   for (const cap of globalThis.Object.keys(deps)) {
     const impl = deps[cap];
     if (cap.startsWith("__") || impl === null || typeof impl !== "object") continue;
-    deps[cap] = new globalThis.Proxy(impl, {
+    const counting: object = new globalThis.Proxy(impl, {
       get(target, prop) {
-        // #5206: the object behind this counting layer. A recorder (`__bynkRecordDeps`) wraps the
-        // operations of THIS object, never the counting layer, so what it records is seen by every
-        // caller (a provider holding the raw capability included) while only a call made through
-        // `deps` is counted in flight. Whether a case observes must not change what is counted.
-        if (prop === "__bynkRaw") return target;
         const v = (target as any)[prop];
         if (typeof v !== "function") return v;
         return (...args: any[]) => {
@@ -121,6 +123,8 @@ function __bynkTrackDeps(deps: any): void {
         };
       },
     });
+    __bynkRawOf.set(counting, impl);
+    deps[cap] = counting;
   }
 }
 function __bynkStallMessage(): string {

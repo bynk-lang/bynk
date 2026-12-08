@@ -3,7 +3,7 @@ function __bynkRecordDeps(deps: any, spec: Record<string, string[]>, obs: { log:
     if (!deps || !deps[cap]) continue;
     // #5206: wrap the capability itself, not the layer that counts calls in flight (virtual-time
     // modules), so recording a call cannot change what the clock waits for.
-    const raw = deps[cap].__bynkRaw ?? deps[cap];
+    const raw = (globalThis as unknown as { __bynkRawOf?: WeakMap<object, any> }).__bynkRawOf?.get(deps[cap]) ?? deps[cap];
     for (const op of spec[cap]) {
       const orig = raw[op];
       if (typeof orig !== "function") continue;
