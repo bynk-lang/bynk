@@ -787,3 +787,47 @@ fn a_property_that_ran_no_case_fails_and_a_short_run_says_so() {
         "{text}"
     );
 }
+
+/// #5227: a plain `Int` is drawn across the magnitudes between 1,000 and 10^9, so a limit typed
+/// wrong in that range is found on every seed (it was missed on `0x1` to `0x6`). The limits are
+/// named constants, which the clause-literal mining cannot see, so this pins the draw itself.
+#[test]
+fn a_mid_range_int_is_found_by_a_property_and_a_contract_on_every_seed() {
+    if cfg!(windows) || !have_runner() {
+        if std::env::var(REQUIRE_ENV).is_ok() && !cfg!(windows) {
+            panic!("no TypeScript runner on PATH, but {REQUIRE_ENV} is set");
+        }
+        eprintln!("skipping: needs a TypeScript runner on a Unix host");
+        return;
+    }
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/behaviour/property_midrange");
+    for seed in ["0x1", "0x2", "0x3", "0x4", "0x5", "0x6"] {
+        let out_root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("midrange-{seed}"))
+            .join("out");
+        let out = Command::new(env!("CARGO_BIN_EXE_bynk-under-test"))
+            .arg("test")
+            .arg(&dir)
+            .arg("--output")
+            .arg(&out_root)
+            .args(["--format", "json", "--seed", seed])
+            .output()
+            .expect("run bynk test");
+        let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
+            panic!(
+                "a JSON document: {e}\n{}",
+                String::from_utf8_lossy(&out.stderr)
+            )
+        });
+        for name in ["no mid-range int", "contract fakeCharge"] {
+            let case = case_named(&doc, name);
+            assert_eq!(case["outcome"], "fail", "seed {seed}, {name}: {case}");
+        }
+        assert_eq!(
+            case_named(&doc, "no mid-range int")["counterexample"],
+            "n = 1001",
+            "seed {seed}"
+        );
+    }
+}

@@ -2482,6 +2482,15 @@ Generation draws from `T`'s **refinement domain** and includes boundary values:
 | plain `Int` | mostly small, with magnitudes up to about 2³¹ and the boundaries `0`, `±1` and the safe-integer limits `±(2⁵³ − 1)`; shrinks toward `0` |
 | plain `String` | 0 to 64 characters: letters of either case, digits, whitespace, punctuation, accented, CJK and astral characters, led by `""`, `" "`, `"A"`, a newline, `"é"` and `"😀"`; shrinks toward shorter strings, a code point at a time |
 
+A plain `Int` is drawn across the whole safe-integer range, with a magnitude tier for each power of
+ten from 10 to 10⁹ (and the 32-bit limit), so a value of every size is as likely as any other. An
+integer written in a contract's `requires` or `ensures`, or in a property's `where` or body, is
+where its edge is: the attack also tries it, one below it and one above it, for every `Int`
+binding whose range admits it (at most 16 values per attack, the lowest and highest eight if
+there are more), and takes its magnitude as a draw tier. A named `const` is not read; only a
+literal written in the clause. Because the attack now reaches edges it used to miss, a contract
+or property that passed before can fail now.
+
 A **refinement narrows the draw**: `Int where InRange(a, b)` stays in `[a, b]`, `Float
 where InRange(…)` in its range, `String where MaxLength(k)` within `k` characters, and
 so on. A plain `Int`'s draw reaches the safe-integer limits only through its boundary
