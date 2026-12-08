@@ -136,7 +136,7 @@ property_decl ::= "property" string_literal "{" for_all "}"
 for_all ::= "for" "all" for_all_binding ("," for_all_binding)* ("where" expression)? block
 for_all_binding ::= identifier ":" type_ref
 block ::= "{" statement* expression? "}"
-statement ::= let_stmt | effect_let_stmt | let_else_stmt | do_stmt | assign_stmt | advance_stmt | par_stmt | expect_expr
+statement ::= let_stmt | effect_let_stmt | let_else_stmt | do_stmt | assign_stmt | advance_stmt | seed_stmt | par_stmt | expect_expr
 let_stmt ::= "let" binding_name (":" type_ref)? "=" expression
 effect_let_stmt ::= "let" binding_name (":" type_ref)? "<-" expression call_site_actor?
 let_else_stmt ::= "let" (let_pattern | let_or_pattern | let_as_pattern) ("=" | "<-") expression call_site_actor? "else" (block | let_else_match) | "let" (record_pattern | let_paren_record_pattern) ("=" | "<-") expression call_site_actor? ("else" (block | let_else_match))?
@@ -150,8 +150,9 @@ call_site_actor ::= "by" identifier ("(" expression ("," expression)? ")")?
 do_stmt ::= "do" expression
 assign_stmt ::= (identifier | contextual_identifier) ":=" expression
 advance_stmt ::= "advance" identifier "by" expression
+seed_stmt ::= "seed" expression "raw" expression
 par_stmt ::= "par" "{" par_statement* "}"
-par_statement ::= let_stmt | effect_let_stmt | do_stmt | assign_stmt | advance_stmt | par_stmt | expect_expr
+par_statement ::= let_stmt | effect_let_stmt | do_stmt | assign_stmt | advance_stmt | seed_stmt | par_stmt | expect_expr
 binding_name ::= identifier | "_"
 expression ::= if_expr | match_expr | is_expr | expect_expr | binary_expr | unary_expr | primary
 expect_expr ::= "expect" (observation_expr | faults_expr | snapshot_expr | expression)
@@ -186,7 +187,7 @@ is_expr ::= expression "is" is_pattern
 binary_expr ::= expression "implies" expression | expression "||" expression | expression "&&" expression | expression ("==" | "!=") expression | expression ("<" | "<=" | ">" | ">=") expression | expression ("+" | "-") expression | expression ("*" | "/") expression
 unary_expr ::= ("!" | "-") expression
 primary ::= lambda_expr | paren_expr | method_call | field_access | call | record_construction | record_spread | question_expr | ok_expr | err_expr | some_expr | none_expr | effect_pure_expr | val_expr | wire_expr | trace_expr | list_literal | block | number_literal | float_literal | decimal_literal | string_literal | html_string | boolean_literal | unit_literal | self_expr | identifier | contextual_identifier
-contextual_identifier ::= "trace" | "advance" | "par" | "by"
+contextual_identifier ::= "trace" | "advance" | "seed" | "raw" | "par" | "by"
 lambda_expr ::= "(" (lambda_param ("," lambda_param)*)? ")" "=>" (expression | block)
 lambda_param ::= (identifier | contextual_identifier | "_") (":" type_ref)? | lambda_record_pattern | lambda_as_pattern
 lambda_as_pattern ::= lambda_record_pattern "as" identifier

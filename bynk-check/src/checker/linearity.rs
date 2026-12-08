@@ -194,6 +194,12 @@ impl Lin<'_> {
             Statement::Do(d) => self.walk_expr(&d.value, state),
             Statement::Assign(a) => self.walk_expr(&a.value, state),
             Statement::Advance(a) => self.walk_expr(&a.amount, state),
+            Statement::Seed(s) => {
+                self.walk_expr(&s.instance, state);
+                match &s.body {
+                    bynk_syntax::ast::SeedBody::Raw { json, .. } => self.walk_expr(json, state),
+                }
+            }
             Statement::Par(p) => {
                 for s in &p.statements {
                     self.walk_stmt(s, state, introduced);

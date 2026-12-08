@@ -28,6 +28,8 @@ type TestRuntimeRow = (
 /// named here (the `every_module_is_in_the_table_both_ways` test holds the two together).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum TestRuntimeModule {
+    /// #5157: `__bynkSeedAgent`, which writes a `seed` statement's record into an agent instance.
+    AgentSeed,
     /// #1883: `__bynkAssetGet`, which answers a case's asset fetch from the embedded files.
     AssetGet,
     /// #2267: the per-case timer (`CaseResult`, `__bynkCaseSince`).
@@ -80,7 +82,8 @@ pub(super) enum TestRuntimeModule {
 
 impl TestRuntimeModule {
     /// Every module, in the table's order.
-    pub(super) const ALL: [TestRuntimeModule; 24] = [
+    pub(super) const ALL: [TestRuntimeModule; 25] = [
+        TestRuntimeModule::AgentSeed,
         TestRuntimeModule::AssetGet,
         TestRuntimeModule::CaseTiming,
         TestRuntimeModule::Clock,
@@ -110,6 +113,7 @@ impl TestRuntimeModule {
     /// The module's name: its file under `runtime/src/testing/`, without the extension.
     pub(super) fn name(self) -> &'static str {
         match self {
+            TestRuntimeModule::AgentSeed => "agent_seed",
             TestRuntimeModule::AssetGet => "asset_get",
             TestRuntimeModule::CaseTiming => "case_timing",
             TestRuntimeModule::Clock => "clock",

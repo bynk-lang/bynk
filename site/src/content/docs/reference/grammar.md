@@ -2463,6 +2463,18 @@ forward. `advance` is contextual: it opens a statement only before
 **Static semantics.**
 {{#grammar-semantics advance_stmt}}
 
+### seed_stmt {#rule-seed_stmt}
+
+{{#grammar seed_stmt}}
+
+`seed <instance> raw <json>` (#5157) writes an agent instance's stored record before the
+test case first touches it. `seed` and `raw` are contextual: `seed` opens a statement
+only before an identifier. See
+[Seeding an agent's stored record](/reference/testing/#seeding-agent-state).
+
+**Static semantics.**
+{{#grammar-semantics seed_stmt}}
+
 ### par_stmt {#rule-par_stmt}
 
 {{#grammar par_stmt}}
@@ -2557,12 +2569,12 @@ surface. A test-only builtin.
 
 {{#grammar _contextual_identifier}}
 
-`trace`, `advance` and `par` used as ordinary names. Each is a contextual keyword —
-`trace` only in [`trace_expr`](#rule-trace_expr), `advance` only in
-[`advance_stmt`](#rule-advance_stmt) and `par` only in
-[`par_stmt`](#rule-par_stmt) — so outside those shapes each is an
-[`identifier`](#rule-identifier) like any other: a binding, a parameter, a call,
-or an assignment target.
+`trace`, `advance`, `seed`, `raw` and `par` used as ordinary names. Each is a contextual
+keyword — `trace` only in [`trace_expr`](#rule-trace_expr), `advance` only in
+[`advance_stmt`](#rule-advance_stmt), `seed` and `raw` only in
+[`seed_stmt`](#rule-seed_stmt) and `par` only in [`par_stmt`](#rule-par_stmt) — so outside
+those shapes each is an [`identifier`](#rule-identifier) like any other: a binding, a
+parameter, a call, or an assignment target.
 
 ### binding_name {#rule-_binding_name}
 

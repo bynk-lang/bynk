@@ -3259,6 +3259,17 @@ starts at the epoch; the `Clock` test double reads it at `unit` and
 ([§5.9d](#59d-test-double-provision--stub-v0118)), the clock is **virtual time**:
 `advance` also fires every timer that falls due by then, earliest first.
 
+A `seed <instance> raw <json>` statement
+([`seed_stmt`](/reference/grammar/#rule-seed_stmt)) MUST occur only in a `case`
+body (`bynk.test.seed_outside_case`; a `property` is not one), MUST name one agent
+instance, `Agent(key)` (`bynk.test.seed_not_an_instance`), and its record MUST be a
+`String`. It writes the record, a JSON object, as the instance's stored state, before
+the case first reaches the instance, and loads nothing: the instance's first call runs
+the agent's `loadState` unchanged, so the stored version marker is checked, the nearest
+`migrate` step runs, and the record is zero-merged and validated as in production
+(§ Migration steps). A record with no `__v` is version 1. A case that holds a `seed` is
+refused in a run against a real runtime (`bynk.test.remote_unsupported_seed`).
+
 In a `system`-tier `case`, a `svc.schedule("…", …)` address runs the cron
 handler through the participant Worker's `scheduled` entry point and yields the
 handler's `Result`, and a `svc.message(m)` address delivers `m`, after a JSON

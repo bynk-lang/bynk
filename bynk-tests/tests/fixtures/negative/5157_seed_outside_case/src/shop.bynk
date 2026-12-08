@@ -1,0 +1,19 @@
+context shop
+
+agent Cart {
+  key id: String
+
+  store owner: Cell[String] = "nobody"
+
+  on call owner() -> Effect[String] {
+    owner
+  }
+}
+
+// #5157: a `seed` is a test statement; a service handler has no case to seed for.
+service probe {
+  on call() -> Effect[String] by Caller {
+    seed Cart("a") raw "{}"
+    Cart("a").owner()
+  }
+}

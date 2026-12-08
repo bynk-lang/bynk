@@ -1,0 +1,8 @@
+suite shop
+
+// #5157: what a seed writes into is one agent instance, `Agent(key)`, not a key or a name.
+case "a seed names an instance" {
+  let key = "a"
+  seed key raw "{}"
+  expect true
+}

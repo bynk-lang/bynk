@@ -1,0 +1,7 @@
+suite demo.cart {
+  case "a seed names an instance" {
+    let key = "a"
+    seed Cart(key) raw "{}"
+    expect true
+  }
+}

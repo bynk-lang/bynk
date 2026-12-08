@@ -971,6 +971,7 @@
 /book/reference/diagnostics/bynk.test.seed_batch_not_inline/
 /book/reference/diagnostics/bynk.test.seed_not_a_database/
 /book/reference/diagnostics/bynk.test.seed_not_a_row_write/
+/book/reference/diagnostics/bynk.test.seed_not_an_instance/
 /book/reference/diagnostics/bynk.test.seed_not_bound/
 /book/reference/diagnostics/bynk.test.seed_outside_case/
 /book/reference/diagnostics/bynk.test.seed_read/
@@ -2352,6 +2353,7 @@
 /reference/diagnostics/bynk.test.seed_batch_not_inline/
 /reference/diagnostics/bynk.test.seed_not_a_database/
 /reference/diagnostics/bynk.test.seed_not_a_row_write/
+/reference/diagnostics/bynk.test.seed_not_an_instance/
 /reference/diagnostics/bynk.test.seed_not_bound/
 /reference/diagnostics/bynk.test.seed_outside_case/
 /reference/diagnostics/bynk.test.seed_read/

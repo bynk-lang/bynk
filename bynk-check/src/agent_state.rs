@@ -575,6 +575,7 @@ fn stmt_commits(s: &Statement, store: &HashMap<String, String>, bound: &mut Vec<
         Statement::Expect(a) => expr_commits(&a.value, store, bound),
         Statement::Do(d) => expr_commits(&d.value, store, bound),
         Statement::Advance(a) => expr_commits(&a.amount, store, bound),
+        Statement::Seed(s) => seed_exprs(s).iter().any(|e| expr_commits(e, store, bound)),
         Statement::Par(p) => p
             .statements
             .iter()
@@ -892,6 +893,9 @@ impl Walker<'_> {
             Statement::Do(d) => self.walk_expr(&d.value, paths, false),
             Statement::Expect(e) => self.walk_expr(&e.value, paths, false),
             Statement::Advance(a) => self.walk_expr(&a.amount, paths, false),
+            Statement::Seed(s) => seed_exprs(s)
+                .into_iter()
+                .fold(paths, |paths, e| self.walk_expr(e, paths, false)),
             Statement::Par(p) => p
                 .statements
                 .iter()
@@ -1225,6 +1229,13 @@ fn pattern_sets(pattern: &Pattern, states: &[String]) -> PatternStates {
         | Pattern::Range(_)
         | Pattern::Record { .. }
         | Pattern::List { .. } => PatternStates::default(),
+    }
+}
+
+/// #5157: the expressions a `seed` statement evaluates, in order: the instance, then what it writes.
+fn seed_exprs(s: &bynk_syntax::ast::SeedStmt) -> Vec<&Expr> {
+    match &s.body {
+        bynk_syntax::ast::SeedBody::Raw { json, .. } => vec![&s.instance, json],
     }
 }
 

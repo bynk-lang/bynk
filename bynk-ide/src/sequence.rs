@@ -744,6 +744,14 @@ impl<'a> Builder<'a> {
                 self.emit_assign(a, current_block);
             }
             Statement::Advance(a) => self.walk_value(&a.amount, current_block, depth, None, false),
+            Statement::Seed(s) => {
+                self.walk_value(&s.instance, current_block, depth, None, false);
+                match &s.body {
+                    bynk_syntax::ast::SeedBody::Raw { json, .. } => {
+                        self.walk_value(json, current_block, depth, None, false)
+                    }
+                }
+            }
             Statement::Par(p) => {
                 for inner in &p.statements {
                     self.walk_stmt(inner, current_block, depth);

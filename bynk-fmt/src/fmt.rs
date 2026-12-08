@@ -2997,6 +2997,16 @@ impl<'a> Formatter<'a> {
                 self.push(&format!("advance {} by ", a.cap.name));
                 self.format_expr(&a.amount);
             }
+            Statement::Seed(s) => {
+                self.push("seed ");
+                self.format_expr(&s.instance);
+                match &s.body {
+                    SeedBody::Raw { json, .. } => {
+                        self.push(" raw ");
+                        self.format_expr(json);
+                    }
+                }
+            }
             Statement::Par(p) => {
                 self.push("par {");
                 self.newline();
@@ -3852,6 +3862,7 @@ fn statement_trivia(s: &Statement) -> &Trivia {
         Statement::Do(d) => &d.trivia,
         Statement::Assign(a) => &a.trivia,
         Statement::Advance(a) => &a.trivia,
+        Statement::Seed(s) => &s.trivia,
         Statement::Par(p) => &p.trivia,
     }
 }

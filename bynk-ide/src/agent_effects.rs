@@ -227,6 +227,14 @@ impl Walker<'_> {
             Statement::Do(d) => self.walk_expr(&d.value, paths, false),
             Statement::Expect(e) => self.walk_expr(&e.value, paths, false),
             Statement::Advance(a) => self.walk_expr(&a.amount, paths, false),
+            Statement::Seed(s) => {
+                let paths = self.walk_expr(&s.instance, paths, false);
+                match &s.body {
+                    bynk_syntax::ast::SeedBody::Raw { json, .. } => {
+                        self.walk_expr(json, paths, false)
+                    }
+                }
+            }
             Statement::Assign(a) => {
                 let mut paths = self.walk_expr(&a.value, paths, false);
                 for p in &mut paths {

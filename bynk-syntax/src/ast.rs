@@ -4256,6 +4256,10 @@ pub enum Statement {
     /// (#2137, end-to-end testing track §3.4). `advance` is contextual: it
     /// opens a statement only before `<Ident> by`. Only valid in a `case` body.
     Advance(AdvanceStmt),
+    /// `seed <instance> raw <json>` — write an agent instance's stored record before the case
+    /// first touches it (#5157). `seed` is contextual: it opens a statement only before an
+    /// identifier, which no expression continues with. Only valid in a `case` body.
+    Seed(SeedStmt),
     /// `par { let a <- e1  let b <- e2 }` — a concurrent binding block (#2640,
     /// concurrent-effects slice 0). `par` is contextual: it opens a statement
     /// only before `{`. The parser admits any statements inside; the checker
@@ -4271,6 +4275,7 @@ impl Statement {
             Statement::Do(d) => d.span,
             Statement::Assign(a) => a.span,
             Statement::Advance(a) => a.span,
+            Statement::Seed(s) => s.span,
             Statement::Par(p) => p.span,
         }
     }
@@ -4303,6 +4308,34 @@ pub struct AdvanceStmt {
     pub amount: Expr,
     pub span: Span,
     pub trivia: Trivia,
+}
+
+/// #5157: `seed <instance> raw <json>` — writes `json`, the record an agent instance holds in
+/// storage, before the case first reaches the instance. The first call then loads it through the
+/// real `loadState` chain, so a test can start from a record an earlier build wrote.
+#[derive(Debug, Clone)]
+pub struct SeedStmt {
+    /// The contextual `seed` keyword.
+    pub keyword: Span,
+    /// The instance written into: `Agent(key)`, checked to be one.
+    pub instance: Expr,
+    /// What is written.
+    pub body: SeedBody,
+    pub span: Span,
+    pub trivia: Trivia,
+}
+
+/// What a `seed` writes.
+#[derive(Debug, Clone)]
+pub enum SeedBody {
+    /// `raw <json>`: the stored record as JSON text, written as given and unchecked. `raw` is a
+    /// contextual word, matched by text like `faults`.
+    Raw {
+        /// The contextual `raw` keyword.
+        keyword: Span,
+        /// A `String`: the JSON object stored under the instance's `"state"` key.
+        json: Expr,
+    },
 }
 
 /// #2842: the `matches snapshot "<name>"` tail of an `expect`. `matches` and
@@ -5689,6 +5722,12 @@ pub fn statement_exprs<'a>(s: &'a Statement, out: &mut Vec<&'a Expr>) {
         Statement::Do(d) => out.push(&d.value),
         Statement::Assign(a) => out.push(&a.value),
         Statement::Advance(a) => out.push(&a.amount),
+        Statement::Seed(s) => {
+            out.push(&s.instance);
+            match &s.body {
+                SeedBody::Raw { json, .. } => out.push(json),
+            }
+        }
         Statement::Par(p) => p.statements.iter().for_each(|s| statement_exprs(s, out)),
     }
 }
@@ -6439,6 +6478,18 @@ fn f(x: Int) -> Int {
                 span: _,
                 trivia: _,
             }) => out.push(("advance.amount", amount)),
+            Statement::Seed(SeedStmt {
+                keyword: _,
+                instance,
+                body,
+                span: _,
+                trivia: _,
+            }) => {
+                out.push(("seed.instance", instance));
+                match body {
+                    SeedBody::Raw { keyword: _, json } => out.push(("seed.raw", json)),
+                }
+            }
             Statement::Par(ParStmt {
                 keyword: _,
                 statements,
