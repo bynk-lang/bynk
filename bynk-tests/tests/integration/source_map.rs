@@ -293,7 +293,7 @@ fn value_position_if_iife_does_not_corrupt_earlier_checkpoints() {
     let at = |g: usize| lines[g].unwrap_or_else(|| panic!("gen line {g} unmapped"));
     // Source (0-based): line 2 = `let a = 1`, line 9 = `a + r`.
     assert_eq!(
-        at(gen_line_of(&ts, "const a = ")),
+        at(gen_line_of(&ts, "const a: number = ")),
         2,
         "`let a` keeps its own line"
     );
@@ -315,7 +315,7 @@ fn value_position_if_iife_statements_map_to_their_own_lines() {
         lines[gen_line_of(&ts, needle)].unwrap_or_else(|| panic!("{needle:?} unmapped\n{ts}"))
     };
     // Source (0-based): line 4 = `let y = 2`, line 5 = `y + 1`, line 7 = `0`.
-    assert_eq!(at("const y = "), 4, "{ts}");
+    assert_eq!(at("const y: number = "), 4, "{ts}");
     assert_eq!(at("return y + 1"), 5, "{ts}");
     assert_eq!(at("return 0"), 7, "{ts}");
 }

@@ -110,8 +110,8 @@ fn a_tsc_error_maps_back_to_the_bynk_line() {
     let ts_path = dir.join("out/greeting.ts");
     let ts = std::fs::read_to_string(&ts_path).unwrap();
     let broken = ts.replace(
-        "  const msg = ",
-        "  const __bad: number = \"x\"; const msg = ",
+        "  const msg: string = ",
+        "  const __bad: number = \"x\"; const msg: string = ",
     );
     assert_ne!(ts, broken, "the fault was injected");
     std::fs::write(&ts_path, broken).unwrap();
@@ -178,8 +178,8 @@ fn an_unmappable_error_is_still_reported() {
     std::fs::write(
         &ts_path,
         ts.replace(
-            "  const msg = ",
-            "  const __bad: number = \"x\"; const msg = ",
+            "  const msg: string = ",
+            "  const __bad: number = \"x\"; const msg: string = ",
         ),
     )
     .unwrap();

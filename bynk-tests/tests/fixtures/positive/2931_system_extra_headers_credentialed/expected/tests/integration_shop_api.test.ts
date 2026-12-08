@@ -289,7 +289,7 @@ async function test_a_let_bound_Authorization_header_does_not_displace_the_actor
     __bynkHarness = undefined;
     __bynkClockNow = 0;
     const deps = __makeHarness();
-    const line = "Authorization: Bearer not-a-token";
+    const line: string = "Authorization: Bearer not-a-token";
     const h = __requestHeaders([line, "X-Trace: 1"]);
     const r = await __sysdrive_api_http_GET_me(h, ("ada" as any), {});
     if (!(((__c: boolean) => __c)(r.tag === "Ok" && r.value === "ada"))) { throw __bynkExpectFailure("tests/api.bynk:32:10", 1313, 1327, "expect r is Ok(\"ada\")", "r", () => __bynkShow(r)); }

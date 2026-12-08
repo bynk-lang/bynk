@@ -97,7 +97,7 @@ export function paidTotal(o: Order): number {
  * A destructuring `let` shadows an outer name, and a later statement still sees it.
  */
 export function shadow(item: Item): number {
-  const qty = 100;
+  const qty: number = 100;
   const __letElse1475 = item;
   const __r0 = __letElse1475.qty;
   return __r0 + 1;
