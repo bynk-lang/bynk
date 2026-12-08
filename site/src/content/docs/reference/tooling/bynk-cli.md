@@ -697,7 +697,13 @@ Wrangler then resolves the account from its own login, which `bynk tail` does no
 read). A `log` event
 carries the worker, context, outcome, request method, route and status, level,
 and text. An `exception` event carries the same request metadata plus the
-exception name, message and `.bynk`-mapped frames. Each `log`, `exception` and
+exception name, message and `.bynk`-mapped frames. The message is the error's text without its
+`Name: ` prefix, and the name is given separately (a `request` event's `fault.message` keeps the whole
+first line, `Error: boom`, where the `exception` event has name `Error` and message `boom`). That
+holds whether the stack opens with a `Name: message` header or, as the Workers tail often sends it,
+with frames only: the name and message are then the exception's own `name` and `message` (its
+`text` if it has no `message`, and no message if it has neither), and every stack line is a frame.
+Each `log`, `exception` and
 `request` event also carries `at`, the time it happened in epoch milliseconds
 (below). A Worker built with
 [sampled request traces](#request-traces-on-a-deployed-worker) also yields `request`
