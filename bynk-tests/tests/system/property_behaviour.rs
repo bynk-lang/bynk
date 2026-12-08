@@ -700,6 +700,7 @@ fn a_contract_attack_takes_the_integers_its_clauses_name() {
     // `Quantity` is `InRange(1, 1000)`: 100000 is outside it, so it is no boundary of `qty`.
     let qty = descriptor("qty");
     assert!(!qty.contains("100000"), "{qty}");
+}
 
 /// #5225 and #5226: a property that ran no case fails, a short run passes and says so, both
 /// report `cases` and `ran` as data, and two bindings shrink to a local minimum.
