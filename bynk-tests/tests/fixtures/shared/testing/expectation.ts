@@ -72,6 +72,21 @@ function __bynkShowLeaf(x: any): unknown {
   if (x instanceof Uint8Array) return `Bytes.fromHex("${Array.from(x, (b) => b.toString(16).padStart(2, "0")).join("")}")`;
   return x;
 }
+// #5228: a sum variant (a plain object with a string `tag`) prints as Bynk writes it, the format a
+// contract failure's message uses (`contract_show.rs`): `Ok(x)` / `Err(x)` / `Some(x)`, a payload-less
+// variant as its bare name (`Declined`, `None`), any other as `Circle(radius: 5)`. `Ok` and `Some`
+// are the wrapper only with exactly the one key `value`, `Err` with exactly `error`. A record with
+// a field of its own named `tag` is indistinguishable from a variant and prints as one.
+// `shown` prints one payload value, given its key (the typed printer picks its shape by key).
+function __bynkShowVariant(v: any, shown: (x: unknown, key: string) => string): string | null {
+  if (typeof v.tag !== "string") return null;
+  const payload = Object.keys(v).filter((k) => k !== "tag");
+  if (payload.length === 0) return v.tag;
+  const only = payload.length === 1 ? payload[0] : "";
+  if ((v.tag === "Ok" || v.tag === "Some") && only === "value") return v.tag + "(" + shown(v.value, "value") + ")";
+  if (v.tag === "Err" && only === "error") return "Err(" + shown(v.error, "error") + ")";
+  return v.tag + "(" + payload.map((k) => k + ": " + shown(v[k], k)).join(", ") + ")";
+}
 function __bynkShow(v: unknown): string {
   try {
     if (typeof v === "bigint") return String(v);
@@ -84,10 +99,8 @@ function __bynkShow(v: unknown): string {
       return "Map.of([" + [...v].map(([k, x]) => "{\"key\":" + __bynkShow(k) + ",\"value\":" + __bynkShow(x) + "}").join(",") + "])";
     }
     if (v !== null && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype) {
-      // An `Option` prints as it is written.
-      const keys = Object.keys(v);
-      if ((v as any).tag === "None" && keys.length === 1) return "None";
-      if ((v as any).tag === "Some" && keys.length === 2 && keys.includes("value")) return "Some(" + __bynkShow((v as any).value) + ")";
+      const variant = __bynkShowVariant(v, (x) => __bynkShow(x));
+      if (variant !== null) return variant;
       return "{" + Object.keys(v).map((k) => JSON.stringify(k) + ":" + __bynkShow((v as any)[k])).join(",") + "}";
     }
     return JSON.stringify(v) ?? String(v);
@@ -117,6 +130,11 @@ function __bynkShowDuration(ms: number): string {
 function __bynkShowFields(v: any, shapes: Record<string, any>): string {
   return "{" + Object.keys(v).map((k) => JSON.stringify(k) + ":" + (shapes[k] != null ? __bynkShowTyped(v[k], shapes[k]) : __bynkShow(v[k]))).join(",") + "}";
 }
+// A variant printed with each payload field beside its own shape (a field without one prints blind).
+function __bynkShowTypedVariant(v: any, shapes: Record<string, any>): string {
+  const shown = (x: unknown, k: string) => (shapes[k] != null ? __bynkShowTyped(x, shapes[k]) : __bynkShow(x));
+  return __bynkShowVariant(v, shown) ?? __bynkShowFields(v, shapes);
+}
 // A value printed beside the shape of the `Duration`s and `Instant`s in its type
 // (`bynk-emit/src/testgen/show_shape.rs`): `"D"`, `"I"`, `["l", s]`, `["o", s]`,
 // `["res", ok, err]`, `["r", { f: s }]`, `["s", { Variant: { f: s } }]`.
@@ -132,9 +150,9 @@ function __bynkShowTyped(v: unknown, shape: any): string {
           if (obj !== null && typeof obj === "object" && obj.tag === "None") return "None";
           if (obj !== null && typeof obj === "object" && obj.tag === "Some") return "Some(" + __bynkShowTyped(obj.value, shape[1]) + ")";
           break;
-        case "res": if (obj !== null && typeof obj === "object") return __bynkShowFields(obj, { value: shape[1], error: shape[2] }); break;
+        case "res": if (obj !== null && typeof obj === "object") return __bynkShowTypedVariant(obj, { value: shape[1], error: shape[2] }); break;
         case "r": if (obj !== null && typeof obj === "object") return __bynkShowFields(obj, shape[1]); break;
-        case "s": if (obj !== null && typeof obj === "object") return __bynkShowFields(obj, shape[1][obj.tag] ?? {}); break;
+        case "s": if (obj !== null && typeof obj === "object") return __bynkShowTypedVariant(obj, shape[1][obj.tag] ?? {}); break;
       }
     }
   } catch { /* fall through to the type-blind printer */ }
