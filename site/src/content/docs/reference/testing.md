@@ -230,6 +230,16 @@ suite chat as system {
   | `Bearer` | `Sec-WebSocket-Protocol: bynk.bearer, <token>`, a token signed with the actor's secret, with its declared `iss` and `aud` | `Nobody`, `Forged`, `Expired`, `WrongIssuer`, `WrongAudience` |
   | `Oidc` | `Sec-WebSocket-Protocol: bynk.oidc, <token>`, a token the test issuer signs and publishes at the actor's `jwks` | `Nobody`, `Forged`, `Expired`, `WrongIssuer`, `WrongAudience`, `WrongAlgorithm`, `NoSubject` |
   | `SignedCookie` | the session `Cookie` the actor issues, and an `Origin` the service's `cors` lists (the first one) | `Nobody`, `Forged`, `Expired` |
+  | a refinement of a `Bearer` or `Oidc` actor | the base actor's credential, its token carrying the claims the predicate reads | those of the base actor |
+  | an actor sum (`by who: Staff \| Visitor`) | the credential of the member the case acts as: its `Bearer` token, or none for an anonymous member | none |
+
+  A refinement is presented the way the HTTP driver presents it (see [passing token claims](#token-claims)):
+  `by Manager("ann")` carries the claims `Manager`'s predicate needs, derived from it, or the ones a
+  `TokenClaims.of` line gives; acting as the base actor (`by Staff("ann")`) carries none, and the
+  Worker refuses it with `Some(403)`. An actor sum is one `Bearer` member and the anonymous ones, since a
+  WebSocket admits no other (and peers must differ in scheme): `by Staff("ann")` offers the token and
+  `by Visitor` offers none. An anonymous member resolves any upgrade whose token is missing or bad, so such a sum
+  has no failure principals (`bynk.test.nobody_needs_secured_route`).
 
   A `SignedCookie` upgrade is refused with `403` before the cookie is read when its `Origin` is not one the
   service lists, because a WebSocket is not bound by the same-origin policy. A case always presents a listed
@@ -248,8 +258,6 @@ suite chat as system {
 - **Frames cross the wire form**: the case's frame is written by the `in` type's codec and the server's frames are
   read by the `out` type's, so a frame the server's own type would refuse fails the case. A service with
   `in: Bytes` or `out: Bytes` sends and reads binary messages.
-- **An actor a `system` case cannot present yet** (an actor sum, or an actor with an admission predicate) fails
-  the case at `open` with a message saying so; drive that service at `unit` or `integration`.
 - A target whose only service is `from websocket` has a serialisation edge, so `suite … as system` needs
   nothing else (`bynk.tier.system_needs_wire`).
 

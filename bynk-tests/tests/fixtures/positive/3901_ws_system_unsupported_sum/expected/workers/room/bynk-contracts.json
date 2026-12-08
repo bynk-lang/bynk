@@ -1,8 +1,0 @@
-{
-  "version": 1,
-  "provides": {},
-  "expects": {},
-  "agent_shapes": {
-    "room.Rooms": "7fde587304d1ce03"
-  }
-}
