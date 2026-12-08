@@ -852,13 +852,17 @@ fn a_plain_deploy_while_a_worker_is_split_changes_nothing_and_exits_non_zero() {
     let fx = Fixture::with_orders_split("open-whole");
     let before = (fx.newest("shop-orders"), fx.newest("shop-web"));
     assert_eq!(fx.deploy(), ExitCode::FAILURE);
+    assert_eq!(refused(), ["bynk.split.open"]);
     assert!(fx.pushes().is_empty(), "{:?}", fx.log());
     assert_eq!((fx.newest("shop-orders"), fx.newest("shop-web")), before);
     assert_eq!(fx.lock().splits("default").len(), 1);
     // `--context` of the split Worker is refused alike.
     assert_eq!(fx.run_context("shop.orders", |_| {}), ExitCode::FAILURE);
+    assert_eq!(refused(), ["bynk.split.open"], "before any contract check");
     assert!(fx.pushes().is_empty(), "{:?}", fx.log());
     assert_eq!(fx.newest("shop-orders"), before.0);
+    // A dry run of the whole project still succeeds and warns, so the plan predicts the refusal.
+    assert_eq!(fx.run(|o| o.dry_run = true), ExitCode::SUCCESS);
 }
 
 /// §8.4: `--context` for a Worker that merely binds to the split one deploys normally when the
@@ -903,8 +907,54 @@ fn a_context_deploy_of_a_caller_is_refused_against_the_candidates_contract() {
     lock.record_split("default", "shop-orders", record);
     super::ledger::write_lock(&path, &lock).unwrap();
     assert_eq!(fx.run_context("shop.web", |_| {}), ExitCode::FAILURE);
+    assert_eq!(refused(), ["bynk.deploy.contract_skew"]);
     assert!(
         fx.log().iter().all(|l| !l.starts_with("shop-web: deploy ")),
+        "{:?}",
+        fx.log()
+    );
+}
+
+/// The refusal codes the last run on this thread stopped with.
+fn refused() -> Vec<String> {
+    super::REFUSED.with(|r| r.borrow().clone())
+}
+
+/// The callee half: `shop.web` is split and its candidate was compiled against a contract the
+/// callee does not provide (its `expects` in the ledger's split), though the stable's still match.
+/// A `--context` deploy of the callee `shop.orders` is refused by the skew gate, not by the split.
+#[test]
+fn a_context_deploy_of_a_callee_is_refused_against_the_candidates_expects() {
+    let fx = Fixture::new("open-callee-skew");
+    assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+    fx.sources("n + 1", "r + 1");
+    assert_eq!(
+        fx.run_context("shop.web", |o| o.percentage = Some(10)),
+        ExitCode::SUCCESS,
+        "{:?}",
+        fx.log()
+    );
+    std::fs::write(fx.state.join("log"), "").unwrap();
+    // Control: with the ledger as the split left it, the callee deploys (pairs pass both ways).
+    // The candidate's `expects` now name a contract `shop.orders` does not provide.
+    let path = fx.proj.join("bynk.deploy.lock");
+    let mut lock = fx.lock();
+    let mut record = lock.splits("default")["shop-web"].clone();
+    assert!(!record.expects.is_empty(), "the split carries its expects");
+    for services in record.expects.values_mut() {
+        for hash in services.values_mut() {
+            *hash = "deadbeef00000000".to_string();
+        }
+    }
+    lock.record_split("default", "shop-web", record);
+    super::ledger::write_lock(&path, &lock).unwrap();
+    assert_eq!(fx.run_context("shop.orders", |_| {}), ExitCode::FAILURE);
+    // Refused by the skew gate (its callee half), not by the split and not for another reason.
+    assert_eq!(refused(), ["bynk.deploy.contract_skew"]);
+    assert!(
+        fx.log()
+            .iter()
+            .all(|l| !l.starts_with("shop-orders: deploy ")),
         "{:?}",
         fx.log()
     );

@@ -117,21 +117,30 @@ impl DeployLock {
     }
 
     /// #5133 (§8.4): the ledger as it would stand if every open split in `environment` were
-    /// promoted: each split Worker's record is its candidate's. `None` when no split is open.
+    /// promoted: each split Worker's record is its candidate's. `Ok(None)` when no split is open.
     /// A `--context` deploy of another Worker is held to both versions of each split Worker (§6.2):
-    /// to the ledger as it is (the stable's records) and to this one (the candidate's).
-    pub(crate) fn as_if_promoted(&self, environment: &str) -> Option<DeployLock> {
+    /// to the ledger as it is (the stable's records) and to this one (the candidate's). A ledger
+    /// that cannot be copied, or a split whose Worker has no record of its own, is an `Err`, never
+    /// "no split": the check that wanted it must not be skipped.
+    pub(crate) fn as_if_promoted(&self, environment: &str) -> Result<Option<DeployLock>, String> {
         let open: Vec<String> = self.splits(environment).keys().cloned().collect();
         if open.is_empty() {
-            return None;
+            return Ok(None);
         }
         let mut promoted = toml::to_string(self)
-            .ok()
-            .and_then(|text| toml::from_str::<DeployLock>(&text).ok())?;
+            .map_err(|e| e.to_string())
+            .and_then(|text| toml::from_str::<DeployLock>(&text).map_err(|e| e.to_string()))
+            .map_err(|e| {
+                format!("could not copy bynk.deploy.lock to check the open splits ({e})")
+            })?;
         for worker in &open {
-            promoted.promote_split(environment, worker);
+            if !promoted.promote_split(environment, worker) {
+                return Err(format!(
+                    "`{worker}` has an open split but bynk.deploy.lock has no record of the Worker itself, so its candidate cannot be checked against"
+                ));
+            }
         }
-        Some(promoted)
+        Ok(Some(promoted))
     }
 
     /// #5133: remove `worker`'s split from `environment`, leaving the Worker's own record as it is
@@ -376,9 +385,9 @@ mod tests {
             "shop",
             Some(BTreeMap::from([("Quote".to_string(), "old".to_string())])),
         );
-        assert!(lock.as_if_promoted("default").is_none());
+        assert!(lock.as_if_promoted("default").unwrap().is_none());
         lock.record_split("default", "shop", full_split());
-        let promoted = lock.as_if_promoted("default").unwrap();
+        let promoted = lock.as_if_promoted("default").unwrap().unwrap();
         assert_eq!(
             promoted.live_contracts("default", "shop").unwrap()["Quote"],
             "ab12"
@@ -389,6 +398,19 @@ mod tests {
             "old"
         );
         assert_eq!(lock.splits("default").len(), 1);
-        assert!(lock.as_if_promoted("staging").is_none());
+        assert!(lock.as_if_promoted("staging").unwrap().is_none());
+    }
+
+    /// A split whose Worker has no record of its own cannot be checked against: an error, not
+    /// "no split".
+    #[test]
+    fn a_split_without_a_worker_record_is_an_error_not_no_split() {
+        let mut lock: DeployLock = toml::from_str("version = 1\n").unwrap();
+        lock.record_split("default", "ghost", full_split());
+        let err = lock.as_if_promoted("default").unwrap_err();
+        assert!(
+            err.contains("`ghost`") && err.contains("no record"),
+            "{err}"
+        );
     }
 }

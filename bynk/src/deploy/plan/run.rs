@@ -344,6 +344,12 @@ pub(crate) fn secrets_file_passthrough_refusal(
     ))
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The codes of the refusals the last [`run`] on this thread stopped with, for a test.
+    pub(crate) static REFUSED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// Run the slice-0 single-context deployment pipeline.
 pub fn run(
     tb: &dyn Toolbox,
@@ -351,9 +357,15 @@ pub fn run(
     node_floor: (u32, u32),
     opts: &DeployOptions,
 ) -> ExitCode {
+    #[cfg(test)]
+    REFUSED.with(|r| r.borrow_mut().clear());
     match deploy(tb, project_root, node_floor, opts) {
         Ok(()) => ExitCode::SUCCESS,
         Err(stop) => {
+            #[cfg(test)]
+            REFUSED.with(|r| {
+                *r.borrow_mut() = stop.refusals.iter().map(|e| e.code.clone()).collect();
+            });
             // #3797: a client that asked for JSON reads the refusals from the document.
             if opts.format == DeployFormat::Json && !stop.refusals.is_empty() {
                 print!(
@@ -726,36 +738,28 @@ fn with_gradual_deployment<'a>(
 }
 
 /// #5133 (§8.4, D5): an ordinary `bynk deploy` of a Worker with an open split is refused, naming
-/// it, before anything is pushed (`--dry-run` included): it would replace the split with 100% of
-/// the new build, which is the sudden rollout a split exists to avoid, and end the split in the
-/// account without the user choosing to. The refusal is run-level, as every plan refusal is, so a
-/// whole-project deploy changes nothing; `--context` for another Worker is not refused. A
-/// `--dry-run` (`--plan`) is only a view and is not refused: it shows the open splits (§4.3), which
-/// the extension reads from it (§8.3), and a run that would push still stops here.
+/// it, before anything is pushed: it would replace the split with 100% of the new build, which is
+/// the sudden rollout a split exists to avoid, and end the split in the account without the user
+/// choosing to. The refusal is run-level, as every plan refusal is, so a whole-project deploy
+/// changes nothing; `--context` for another Worker is not refused. A `--dry-run` (`--plan`) is
+/// only a view and is not refused: it shows the open splits (§4.3), which the extension reads from
+/// it (§8.3), and carries the same text as a warning, so the plan predicts what a run would do.
 fn with_open_splits_refused<'a>(
-    mut plan: Plan<'a>,
+    plan: Plan<'a>,
     opts: &DeployOptions,
     order: &[String],
     lock: &DeployLock,
 ) -> Plan<'a> {
+    let open: Vec<Entry> = order
+        .iter()
+        .filter(|worker| lock.splits(&opts.environment).contains_key(*worker))
+        .map(|worker| refusals::split_open(&opts.environment, worker, opts.dry_run))
+        .collect();
     if opts.dry_run {
-        return plan;
+        plan.with_warnings(open)
+    } else {
+        open.into_iter().fold(plan, Plan::with_refusal)
     }
-    for worker in order {
-        if lock.splits(&opts.environment).contains_key(worker) {
-            let name = crate::deploy::config::deployed_worker_name(&opts.environment, worker);
-            plan = plan.with_refusal(
-                Entry::new(
-                    crate::deploy::split_checks::code::OPEN,
-                    format!(
-                        "a gradual deployment is open for `{name}`: a plain deploy would replace it with 100% of the new build. `--promote` it, `bynk revert` it, or `--percentage` again for the same build"
-                    ),
-                )
-                .with("worker", name.as_str()),
-            );
-        }
-    }
-    plan
 }
 
 /// #2055: a `--secrets-file` passed through after `--` clashes with the one a first deploy uploads.
@@ -791,8 +795,8 @@ fn supplied_secrets(opts: &DeployOptions) -> Vec<String> {
 }
 
 /// #5130: a plan of a gradual deployment that carries a refusal stops the run (`--dry-run`
-/// included, as every `bynk.split.*` refusal is), printing each refusal on stderr when the plan
-/// was printed as text.
+/// included, as every `bynk.split.*` refusal is, except `bynk.split.open` for a plain deploy, which
+/// a dry run only warns of), printing each refusal on stderr when the plan was printed as text.
 fn gradual_deployment_refused(plan: &Plan<'_>, opts: &DeployOptions) -> Result<(), Stop> {
     let refused: Vec<&Entry> = plan
         .refusals()
@@ -1303,7 +1307,18 @@ mod tests {
             dry_run: true,
             ..plain.clone()
         };
-        assert!(super::gradual_deployment_refused(&run(&both, &dry), &dry).is_ok());
+        let dry_plan = run(&both, &dry);
+        assert!(super::gradual_deployment_refused(&dry_plan, &dry).is_ok());
+        // It warns what a real run would do, so the plan predicts it (the extension reads this).
+        assert!(dry_plan.refusals().is_empty());
+        let doc: serde_json::Value =
+            serde_json::from_str(&crate::deploy::plan_report(&dry_plan, DeployFormat::Json))
+                .unwrap();
+        let warned: Vec<&str> = doc["warnings"]
+            .as_array()
+            .map(|w| w.iter().filter_map(|e| e["code"].as_str()).collect())
+            .unwrap_or_default();
+        assert_eq!(warned, ["bynk.split.open"], "{doc}");
         // A run that is `--context` for another Worker (its order holds only that Worker) is not.
         let web = ["shop-web".to_string()];
         let plan = run(&web, &plain);

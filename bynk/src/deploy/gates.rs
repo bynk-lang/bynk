@@ -227,6 +227,15 @@ pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Resul
         runner,
     } = *gate;
     let env = opts.environment.as_str();
+    // #5133 (§8.4): a plain deploy of a Worker with an open split is refused before anything else
+    // is judged, so the refusal that names the remedies is the one the user sees.
+    if !opts.dry_run
+        && opts.percentage.is_none()
+        && !opts.promote
+        && let Some(worker) = selected.iter().find(|w| lock.splits(env).contains_key(*w))
+    {
+        return Err(Stop::error(plan::refusals::split_open(env, worker, false)));
+    }
     if opts.context.is_some()
         && let [worker] = selected
     {
@@ -333,7 +342,12 @@ pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Resul
             &opts.environment,
         );
         // #5133 (§8.4): a Worker it calls may be split, and then both its versions can answer.
-        let promoted = lock.as_if_promoted(&opts.environment);
+        let promoted = lock.as_if_promoted(&opts.environment).map_err(|why| {
+            Stop::error(Entry::new(
+                crate::deploy::split_checks::code::LEDGER_STALE,
+                why,
+            ))
+        })?;
         if let Some(promoted) = &promoted {
             let mut more = contract_skews(
                 &manifest.expects,
