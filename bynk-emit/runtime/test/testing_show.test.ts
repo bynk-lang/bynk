@@ -28,6 +28,11 @@ test("Ok, Some and Err need exactly their one payload key, else they are a varia
   assert.equal(__bynkShow({ tag: "Err", value: 1n }), "Err(value: 1)");
 });
 
+test("a payload field named tag prints under its Bynk name, not its in-memory $tag", () => {
+  assert.equal(__bynkShow({ tag: "Labelled", $tag: "x" }), 'Labelled(tag: "x")');
+  assert.equal(__bynkShowTyped({ tag: "Timed", $tag: 5 }, ["s", { Timed: { $tag: "I" } }]), "Timed(tag: Instant.fromEpochMillis(5))");
+});
+
 test("a variant named like an Object property is a plain variant", () => {
   assert.equal(__bynkShow({ tag: "constructor", n: 1n }), "constructor(n: 1)");
   assert.equal(__bynkShow({ tag: "toString" }), "toString");

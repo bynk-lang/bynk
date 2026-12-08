@@ -38,7 +38,7 @@
 //!     if (typeof o.tag === "string" && keys.length === 1) return o.tag;
 //!     if ((o.tag === "Ok" || o.tag === "Some") && keys.length === 2 && keys.includes("value")) return o.tag + "(" + __bynkShow(o.value) + ")";
 //!     if (o.tag === "Err" && keys.length === 2 && keys.includes("error")) return "Err(" + __bynkShow(o.error) + ")";
-//!     if (typeof o.tag === "string") return o.tag + "(" + keys.filter((k) => k !== "tag").map((k) => k + ": " + __bynkShow(o[k])).join(", ") + ")";
+//!     if (typeof o.tag === "string") return o.tag + "(" + keys.filter((k) => k !== "tag").map((k) => (k === "$tag" ? "tag" : k) + ": " + __bynkShow(o[k])).join(", ") + ")";
 //!     return "{" + keys.map((k) => globalThis.JSON.stringify(k) + ":" + __bynkShow(o[k])).join(",") + "}";
 //!   }
 //!   return globalThis.String(v);
@@ -46,8 +46,8 @@
 //! ```
 
 use crate::ts_build::{
-    and_expr, as_expr, binary, block, block_arrow, call, const_, ident, if_, index, member,
-    method_call, or_expr, ret, spread, str_lit, strict_eq, strict_neq, typeof_expr,
+    and_expr, as_expr, binary, block, block_arrow, call, cond_expr, const_, ident, if_, index,
+    member, method_call, or_expr, ret, spread, str_lit, strict_eq, strict_neq, typeof_expr,
 };
 use bynk_ts::{TsBinaryOp, TsDecl, TsExpr, TsParam, TsStmt, TsType};
 
@@ -137,7 +137,15 @@ pub(crate) fn contract_show_helper() -> TsStmt {
         vec![TsParam::new("k".to_string(), Some(TsType::named("string")))],
         false,
         vec![ret(cat(
-            cat(ident("k"), str_lit(": ")),
+            cat(
+                // A payload field named `tag` lives under `$tag` in memory (#1653).
+                cond_expr(
+                    strict_eq(ident("k"), str_lit("$tag")),
+                    str_lit("tag"),
+                    ident("k"),
+                ),
+                str_lit(": "),
+            ),
             show(index(o(), ident("k"))),
         ))],
     );
@@ -249,6 +257,13 @@ mod tests {
         let mut program = bynk_ts::TsProgram::new();
         program.push(contract_show_helper());
         bynk_ts::print(&program, "t.bynk", "", "t.ts").text
+    }
+
+    /// #1653: a payload field named `tag` lives under `$tag` in memory and prints as `tag`.
+    #[test]
+    fn a_payload_field_named_tag_prints_under_its_bynk_name() {
+        let ts = printed();
+        assert!(ts.contains("k === \"$tag\" ? \"tag\" : k"), "{ts}");
     }
 
     /// #5228 (the #5233 review nit): the wrapper variants need exactly their one payload key, as the

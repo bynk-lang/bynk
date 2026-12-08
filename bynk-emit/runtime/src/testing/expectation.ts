@@ -75,6 +75,7 @@ function __bynkShowLeaf(x: any): unknown {
 // #5228: a sum variant (a plain object with a string `tag`) prints as Bynk writes it, the format a
 // contract failure's message uses (`contract_show.rs`): `Ok(x)` / `Err(x)` / `Some(x)`, a payload-less
 // variant as its bare name (`Declined`, `None`), any other as `Circle(radius: 5)`. `Ok` and `Some`
+// A payload field named `tag` lives under `$tag` in memory (#1653) and prints as `tag`. `Ok` and `Some`
 // are the wrapper only with exactly the one key `value`, `Err` with exactly `error`. A record with
 // a field of its own named `tag` is indistinguishable from a variant and prints as one.
 // `shown` prints one payload value, given its key (the typed printer picks its shape by key).
@@ -86,7 +87,7 @@ function __bynkShowVariant(v: any, shown: (x: unknown, key: string) => string): 
   // `Ok` and `Some` wrap `value`, `Err` wraps `error`: exactly that one key, else it is a plain variant.
   const wrapped = Object.hasOwn(WRAPPER_KEY, v.tag) ? WRAPPER_KEY[v.tag] : undefined;
   if (wrapped !== undefined && payload.length === 1 && payload[0] === wrapped) return v.tag + "(" + shown(v[wrapped], wrapped) + ")";
-  return v.tag + "(" + payload.map((k) => k + ": " + shown(v[k], k)).join(", ") + ")";
+  return v.tag + "(" + payload.map((k) => (k === "$tag" ? "tag" : k) + ": " + shown(v[k], k)).join(", ") + ")";
 }
 export function __bynkShow(v: unknown): string {
   try {
