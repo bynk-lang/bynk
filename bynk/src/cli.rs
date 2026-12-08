@@ -870,7 +870,9 @@ pub enum Command {
         #[arg(default_value = ".")]
         path: PathBuf,
         /// Revert this context alone (dotted name or Worker directory).
-        /// Default: every Worker the ledger records for the environment.
+        /// Default: every Worker the ledger records for the environment, or,
+        /// when a gradual deployment is open, only the Workers that have one
+        /// (`--all` reverts the rest too).
         #[arg(long, value_name = "NAME", conflicts_with = "worker")]
         context: Option<String>,
         /// Revert this Worker alone, by its directory name: a
@@ -878,6 +880,11 @@ pub enum Command {
         /// group is one script, so every member goes back together.
         #[arg(long, value_name = "NAME")]
         worker: Option<String>,
+        /// Revert every Worker the ledger records for the environment, even
+        /// when a gradual deployment is open: a split one goes back to its
+        /// stable, the others to their previous deployment.
+        #[arg(long, conflicts_with_all = ["context", "worker", "to"])]
+        all: bool,
         /// The environment to revert.
         #[arg(long, default_value = "default", value_name = "NAME")]
         env: String,
