@@ -925,14 +925,7 @@ pub(super) fn emit_integration_module(
         emitter::runtime_files::runtime_import_stmts(false, &runtime_names, &runtime_import);
     // #3277: a case that reads a result's cookies names the `Cookie` type.
     if runtime_use.http_result_cookie() && tree_names_cookie(&stmts) {
-        head.push(TsStmt::decl(
-            TsDecl::Import {
-                type_only: true,
-                names: vec!["Cookie".to_string()],
-                from: "../bynk.js".to_string(),
-            },
-            None,
-        ));
+        head.push(cookie_type_import());
     }
     stmts.splice(import_idx..import_idx, head);
 
@@ -987,4 +980,16 @@ fn expose_seeded_agents<'a>(
             exposed.push(p.clone());
         }
     }
+}
+
+/// #3277: `import type { Cookie } from "../bynk.js"`, for a case that reads a result's cookies.
+fn cookie_type_import() -> TsStmt {
+    TsStmt::decl(
+        TsDecl::Import {
+            type_only: true,
+            names: vec!["Cookie".to_string()],
+            from: "../bynk.js".to_string(),
+        },
+        None,
+    )
 }
