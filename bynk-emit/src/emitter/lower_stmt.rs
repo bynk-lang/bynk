@@ -1070,8 +1070,7 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                     lv = pre.bind_temp(lv, cx);
                     rv = pre.bind_temp(rv, cx);
                 }
-                // Lowering the comparison widens a read an earlier one narrowed (#3775); this one
-                // is recorded only afterwards, so it does not widen itself.
+                // The comparison widens a read an earlier one narrowed (#3775); this one is recorded after.
                 let cond = build_value_bin_op(*op, l, vec![lv.clone(), rv.clone()], cx);
                 if matches!(op, BinOp::Eq | BinOp::NotEq) {
                     super::lower::expect_narrowing::record_narrowing(

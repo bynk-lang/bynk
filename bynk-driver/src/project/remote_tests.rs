@@ -345,7 +345,8 @@ mod tests {
         assert_ne!(names[0], "deps", "the harness's `deps` is renamed: {ts}");
         for n in names {
             assert!(
-                tries[0].contains(&format!("const {n} = ")),
+                tries[0].contains(&format!("const {n} = "))
+                    || tries[0].contains(&format!("const {n}: ")),
                 "`{n}` is bound in the attempt: {ts}"
             );
         }
@@ -392,7 +393,8 @@ mod tests {
         let names: Vec<&str> = ret.split(", ").collect();
         for n in &names {
             assert!(
-                tries[0].contains(&format!("const {n} = ")),
+                tries[0].contains(&format!("const {n} = "))
+                    || tries[0].contains(&format!("const {n}: ")),
                 "`{n}` is declared in the attempt: {ts}"
             );
         }
@@ -411,7 +413,8 @@ mod tests {
             .unwrap_or_else(|| panic!("the attempt returns its bindings: {ts}"));
         for n in ret.split(", ") {
             assert!(
-                tries[0].contains(&format!("const {n} = ")),
+                tries[0].contains(&format!("const {n} = "))
+                    || tries[0].contains(&format!("const {n}: ")),
                 "`{n}` is declared in the attempt: {ts}"
             );
         }
