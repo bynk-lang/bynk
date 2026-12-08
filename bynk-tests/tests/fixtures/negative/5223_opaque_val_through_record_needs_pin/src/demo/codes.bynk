@@ -1,0 +1,6 @@
+commons demo.codes
+
+type Code = opaque String where Matches("[A-Z]{3}-[0-9]{4}")
+type Line = { code: Code, qty: Int }
+
+fn lineQty(l: Line) -> Int { l.qty }

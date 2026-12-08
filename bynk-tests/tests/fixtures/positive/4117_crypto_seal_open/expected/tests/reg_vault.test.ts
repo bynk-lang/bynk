@@ -50,7 +50,7 @@ async function test_a_wrong_context__a_wrong_key_and_a_tampered_value_all_fail_t
     type Signature = __ns_bynk_crypto.Signature;
     type SigningKey = __ns_bynk_crypto.SigningKey;
     type VerifyKey = __ns_bynk_crypto.VerifyKey;
-    const key = "0000000000000000000000000000000000000000000000000000000000000001";
+    const key: string = "0000000000000000000000000000000000000000000000000000000000000001";
     const sealed = await sealer.call(key, "a@example.test", "customer-17", deps);
     const wrongContext = await opener.call(key, sealed, "customer-18", deps);
     const wrongKey = await opener.call("0000000000000000000000000000000000000000000000000000000000000002", sealed, "customer-17", deps);
@@ -81,7 +81,7 @@ async function test_the_same_value_never_seals_the_same_way_twice() {
     type Signature = __ns_bynk_crypto.Signature;
     type SigningKey = __ns_bynk_crypto.SigningKey;
     type VerifyKey = __ns_bynk_crypto.VerifyKey;
-    const key = "0000000000000000000000000000000000000000000000000000000000000001";
+    const key: string = "0000000000000000000000000000000000000000000000000000000000000001";
     const one = await sealer.call(key, "same", "ctx", deps);
     const two = await sealer.call(key, "same", "ctx", deps);
     if (!(one !== two)) { throw __bynkExpectFailure("tests/reg/vault.bynk:40:9", 1363, 1373, "expect one != two\n  expected: one != two\n  actual:   " + __bynkShow((one)) + " != " + __bynkShow((two))); }

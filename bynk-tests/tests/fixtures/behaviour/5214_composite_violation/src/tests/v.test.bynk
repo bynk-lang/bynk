@@ -1,0 +1,5 @@
+suite demo.v {
+  case "a small line is small" {
+    expect total(Line { qty: 2, cents: 3 }) == 6
+  }
+}

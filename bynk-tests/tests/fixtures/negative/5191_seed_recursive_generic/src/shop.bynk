@@ -1,0 +1,15 @@
+context shop
+
+type Box[T] = { v: T }
+
+type Node = { next: Option[Box[Node]] }
+
+agent Cart {
+  key id: String
+
+  store node: Cell[Node] = Node { next: None }
+
+  on call ping() -> Effect[Int] {
+    1
+  }
+}

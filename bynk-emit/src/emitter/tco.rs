@@ -152,6 +152,7 @@ fn walk_expr(
         | ExprKind::None
         | ExprKind::UnitLit
         | ExprKind::RecordSpread { .. }
+        | ExprKind::AnonRecord { .. }
         | ExprKind::EffectPure(_)
         | ExprKind::Expect(_)
         | ExprKind::Val { .. }
@@ -233,6 +234,7 @@ fn call_parts<'e>(
         | ExprKind::None
         | ExprKind::UnitLit
         | ExprKind::RecordSpread { .. }
+        | ExprKind::AnonRecord { .. }
         | ExprKind::EffectPure(_)
         | ExprKind::Expect(_)
         | ExprKind::Val { .. }
@@ -290,6 +292,8 @@ fn self_call_args<'e>(
         | Callee::D1Peek { .. }
         | Callee::D1Seed { .. }
         | Callee::AgentSeed { .. }
+        | Callee::SeedVariant { .. }
+        | Callee::SeedStoreMap
         | Callee::D1Decode(_)
         | Callee::CrossCap { .. }
         | Callee::Cross { .. }

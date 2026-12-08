@@ -1,0 +1,5 @@
+commons demo.codes
+
+type Sku = opaque String where Matches("[A-Z]{3}-[0-9]{4}")
+
+fn skuText(s: Sku) -> String { s.raw }

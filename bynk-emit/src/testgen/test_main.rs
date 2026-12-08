@@ -532,18 +532,16 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
     let detach = DetachReports {
         enabled: tests.iter().any(|t| t.detach_reports),
     };
-    let generative_entries = || -> Vec<TsObjectEntry> {
-        if !generative {
-            return Vec::new();
-        }
-        // Every module's results are typed as the entry's `Result`, whose fields
-        // these are optional, so a build mixing generative and plain modules
-        // type-checks.
-        ["kind", "seed", "counterexample"]
-            .into_iter()
-            .map(|k| TsObjectEntry::prop(k.to_string(), member(ident("r"), k)))
-            .collect()
+    let generative_entries = || {
+        result_entries(
+            generative,
+            &["kind", "seed", "counterexample", "cases", "ran"],
+        )
     };
+
+    // #5225: a passing property reports how many cases it asked for and how many ran, so a
+    // `where` that rejected most draws is visible; absent for a case that is not a property.
+    let ran_entries = || result_entries(generative, &["cases", "ran"]);
 
     // #2267 stage 2: how long the case ran, in milliseconds, measured by its module's
     // own `run`. Only the stream carries it; `--format json` keeps its document
@@ -646,6 +644,7 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
                                     .into_iter()
                                     .chain(retries_entry())
                                     .chain(detach.entries())
+                                    .chain(ran_entries())
                                     .chain(std::iter::once(duration_entry()))
                                     .collect(),
                                 ),
@@ -765,6 +764,7 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
                                             vec!["  \\u2713 ".to_string(), String::new()],
                                             vec![member(ident("r"), "name")],
                                         )),
+                                        short_run_note(),
                                     ],
                                     None,
                                 ),
@@ -1075,6 +1075,31 @@ fn detached_or_undefined(when_some: TsExpr) -> TsExpr {
         when_some,
         ident("undefined"),
     ))
+}
+
+/// The fields of a generative case's `Result` the runner copies onto its event, in `keys`' order.
+/// Every module's results are typed as the entry's `Result`, whose fields these are optional, so a
+/// build mixing generative and plain modules type-checks; none for a build with no generative
+/// module, so every other runner is unchanged, and `JSON.stringify` drops one a case leaves
+/// undefined.
+fn result_entries(generative: bool, keys: &[&str]) -> Vec<TsObjectEntry> {
+    if !generative {
+        return Vec::new();
+    }
+    keys.iter()
+        .map(|k| TsObjectEntry::prop((*k).to_string(), member(ident("r"), *k)))
+        .collect()
+}
+
+/// #5225: a property that ran fewer cases than it asked for says so under its `\u2713` line.
+fn short_run_note() -> TsStmt {
+    if_(
+        member(ident("r"), "note"),
+        console_log(TsExpr::template_lit(
+            vec!["    ".to_string(), String::new()],
+            vec![member(ident("r"), "note")],
+        )),
+    )
 }
 
 #[cfg(test)]

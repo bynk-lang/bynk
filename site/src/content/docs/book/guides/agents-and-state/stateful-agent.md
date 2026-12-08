@@ -342,13 +342,18 @@ what the migrated agent answers. Nothing in the test knows how the record is sto
   `bynk.test.seed_unknown_field`, a field it stored and the seed leaves out is
   `bynk.test.seed_missing_field`, and a version the lock holds no snapshot of is
   `bynk.test.seed_unknown_version`. Each value is checked against the stored type.
-- **Which fields can be seeded.** A typed seed writes `Cell` and `Map` fields whose values are a
-  `String`, `Int`, `Float` or `Bool` (a `Map` with `String` keys). A `Set`, `Log` or `Cache` field,
-  or a richer type, is left out and starts from its default; writing one is
-  `bynk.test.seed_unsupported_kind` or `bynk.test.seed_unsupported_type`. The exception is a
-  field the version's `migrate` step reads: the step decodes the old record before a default is
-  merged in, so a field it reads that has no zero value (a sum type, say) cannot be left out, and
-  a typed seed cannot write it either. Seed the whole record with `raw` then.
+- **Which fields can be seeded.** A typed seed writes `Cell` and `Map` fields, of any stored type
+  built from `String`, `Int`, `Float` and `Bool` with `Option`, `Result`, lists, sets, maps, records
+  and sums. Write the value as a literal of that type: `Some("ann")`, `[{ sku: "a", qty: 2 }]`,
+  `Paid { amount: 7 }`, or a bare `Open` for a variant with no payload. A record is `{ field: value }`
+  with every field named, by the name the lock records. A bare variant name means the variant of
+  the field's stored sum, even if a local of that name is in scope. A `Set`, `Log` or `Cache`
+  field, a `Duration`, `Instant`, `Bytes` or `Decimal` inside a value, and a `Cell` that holds a
+  `Set` itself, are left out and start from their default; writing one is
+  `bynk.test.seed_unsupported_kind` or `bynk.test.seed_unsupported_type`. The exception is a field
+  the version's `migrate` step reads: the step decodes the old record before a default is
+  merged in, so a field it reads that has no zero value cannot be left out, and a typed seed
+  cannot write it either when it holds one of those. Seed the whole record with `raw` then.
 - **Faults are tested with the raw form.** A record from a newer build, or a version below the
   readable range, is not a shape the lock describes. `seed Cart("n") raw "{\"__v\":99}"` writes
   the JSON as given, and `expect Cart("n").owner() faults` proves the load refuses it.

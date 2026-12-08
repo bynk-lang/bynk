@@ -84,6 +84,8 @@ fn golden_document_normal() {
                     origin: None,
                     warnings: None,
                     actual: None,
+                    cases: None,
+                    ran: None,
                     duration_ms: None,
                 },
                 Case {
@@ -108,6 +110,8 @@ fn golden_document_normal() {
                     origin: None,
                     warnings: None,
                     actual: None,
+                    cases: None,
+                    ran: None,
                     duration_ms: None,
                 },
             ],
@@ -148,6 +152,8 @@ fn golden_document_discovered() {
         origin: None,
         warnings: None,
         actual: None,
+        cases: None,
+        ran: None,
         duration_ms: None,
     };
     let run = TestRun::discovered(vec![
@@ -181,6 +187,8 @@ fn golden_document_discovered() {
                 origin: None,
                 warnings: None,
                 actual: None,
+                cases: None,
+                ran: None,
                 duration_ms: None,
             }],
         },
@@ -547,6 +555,8 @@ fn golden_document_with_tiers() {
                 origin: None,
                 warnings: None,
                 actual: None,
+                cases: None,
+                ran: None,
                 duration_ms: None,
             },
             Case {
@@ -565,6 +575,8 @@ fn golden_document_with_tiers() {
                 origin: None,
                 warnings: None,
                 actual: None,
+                cases: None,
+                ran: None,
                 duration_ms: None,
             },
             Case {
@@ -583,6 +595,8 @@ fn golden_document_with_tiers() {
                 origin: None,
                 warnings: None,
                 actual: None,
+                cases: None,
+                ran: None,
                 duration_ms: None,
             },
         ],
@@ -612,6 +626,8 @@ fn golden_document_failed_property() {
         origin: None,
         warnings: None,
         actual: None,
+        cases: None,
+        ran: None,
         duration_ms: None,
     };
     let run = TestRun {
@@ -658,6 +674,8 @@ fn golden_document_refusals() {
         origin: None,
         warnings: None,
         actual: None,
+        cases: None,
+        ran: None,
         duration_ms: None,
     };
     let run = TestRun {

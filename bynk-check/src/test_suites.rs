@@ -30,7 +30,7 @@
 //! **What stayed in `bynk-emit`** (pure TypeScript emission, or verified
 //! emit-only by call-site count): `block_uses_observation`,
 //! `target_service_handler_kinds`, `contract_attack`,
-//! `numeric_or_scalar_base`, `attackable_contracts`,
+//! `attackable_contracts`,
 //! `json_codec_qual_for_target`, `prop_history_binding`, `prop_is_history`,
 //! `SystemCaseInput`, `RunnableTest`, `discovered_location`,
 //! `discovery_manifest`, `sanitise_suite`, `emit_integration_module` and its

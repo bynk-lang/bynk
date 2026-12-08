@@ -569,6 +569,7 @@ pub fn body_writes_state(body: &Block, program: &TypedCommons) -> bool {
             | ExprKind::None
             | ExprKind::UnitLit
             | ExprKind::RecordSpread { .. }
+            | ExprKind::AnonRecord { .. }
             | ExprKind::EffectPure(_)
             | ExprKind::Expect(_)
             | ExprKind::Val { .. }

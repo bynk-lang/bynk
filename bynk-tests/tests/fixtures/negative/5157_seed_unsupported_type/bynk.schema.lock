@@ -11,18 +11,14 @@ version = 1
 additive = false
 
 [[agents."shop.Cart".shapes.fields]]
-name = "nick"
+name = "extra"
 kind = "Cell"
-type = "Option[String]"
-refinement = "Option[String]"
+type = "Int"
+refinement = "Int"
 
 [[agents."shop.Cart".shapes.fields.paths]]
-path = "nick"
-type = "Option"
-
-[[agents."shop.Cart".shapes.fields.paths]]
-path = "nick?"
-type = "String"
+path = "extra"
+type = "Int"
 
 [[agents."shop.Cart".shapes.fields]]
 name = "owner"
@@ -67,3 +63,13 @@ refinement = "Int"
 [[agents."shop.Cart".shapes.fields.paths]]
 path = "total"
 type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "ttl"
+kind = "Cell"
+type = "Duration"
+refinement = "Duration"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "ttl"
+type = "Duration"

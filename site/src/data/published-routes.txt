@@ -975,12 +975,16 @@
 /book/reference/diagnostics/bynk.test.remote_unsupported_seed/
 /book/reference/diagnostics/bynk.test.seed_batch_not_inline/
 /book/reference/diagnostics/bynk.test.seed_not_a_database/
+/reference/diagnostics/bynk.test.seed_not_a_literal/
+/book/reference/diagnostics/bynk.test.seed_not_a_literal/
 /book/reference/diagnostics/bynk.test.seed_after_use/
 /book/reference/diagnostics/bynk.test.seed_not_a_row_write/
 /book/reference/diagnostics/bynk.test.seed_kind_mismatch/
 /book/reference/diagnostics/bynk.test.seed_missing_field/
 /book/reference/diagnostics/bynk.test.seed_needs_lock/
 /book/reference/diagnostics/bynk.test.seed_unknown_field/
+/reference/diagnostics/bynk.test.seed_unknown_variant/
+/book/reference/diagnostics/bynk.test.seed_unknown_variant/
 /book/reference/diagnostics/bynk.test.seed_unknown_version/
 /book/reference/diagnostics/bynk.test.seed_unsupported_kind/
 /book/reference/diagnostics/bynk.test.seed_unsupported_type/

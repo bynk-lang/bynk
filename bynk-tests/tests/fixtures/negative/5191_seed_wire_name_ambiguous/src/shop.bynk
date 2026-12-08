@@ -1,0 +1,16 @@
+context shop
+
+type Line = {
+  @name("a: Int, b")
+  sku: String,
+}
+
+agent Cart {
+  key id: String
+
+  store line: Cell[Line] = Line { sku: "none" }
+
+  on call ping() -> Effect[Int] {
+    1
+  }
+}

@@ -1,0 +1,27 @@
+context shop.orders
+
+consumes shop.carts
+
+service paid {
+	on call(id: String) -> Effect[Int] by Caller {
+		shop.carts.paid(id)
+	}
+}
+
+service lineCount {
+	on call(id: String) -> Effect[Int] by Caller {
+		shop.carts.lineCount(id)
+	}
+}
+
+service vaultNote {
+	on call(id: String) -> Effect[String] by Caller {
+		shop.carts.vaultNote(id)
+	}
+}
+
+service vaultUnits {
+	on call(id: String, sku: String) -> Effect[Option[Int]] by Caller {
+		shop.carts.vaultUnits(id, sku)
+	}
+}

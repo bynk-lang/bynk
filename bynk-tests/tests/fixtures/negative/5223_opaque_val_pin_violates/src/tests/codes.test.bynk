@@ -1,0 +1,5 @@
+suite demo.codes {
+  case "a pin that breaks the refinement is refused" {
+    expect skuText(Val[Sku]("nope")) == "nope"
+  }
+}

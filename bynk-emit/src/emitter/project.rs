@@ -148,6 +148,16 @@ pub fn emit_project(
     // and before the functions. A unit that `uses` this one, or a sibling
     // file, imports it like a function (`record_name_ref`).
     body.extend(emit_consts(commons, ctx));
+    // #5228: a guard's failure message prints with a private `__bynkShow`, which this module
+    // defines once when it carries a guard (a unit module has no test runtime).
+    if ctx.contracts
+        && commons.commons.items.iter().any(|item| {
+            matches!(item, CommonsItem::Fn(f) if matches!(&f.name, FnName::Free(_))
+                && (!f.requires.is_empty() || !f.ensures.is_empty()))
+        })
+    {
+        body.push(super::emit::contract_show_helper());
+    }
     for item in &commons.commons.items {
         if let CommonsItem::Fn(f) = item
             && let FnName::Free(_) = &f.name

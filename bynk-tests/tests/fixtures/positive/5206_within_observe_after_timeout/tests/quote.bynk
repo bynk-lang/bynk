@@ -1,0 +1,64 @@
+// #5206: observing a call after `within` timed out on a stub one provider down. Whether a case
+// observes must not change whether the clock auto-advances to the abandoned effect.
+
+suite demo.quote {
+  case "late, value only" {
+    stub Rates.rate(_) returns 7 after 3.seconds
+    let r <- price.call("a") by Caller("x")
+    expect r is Err("late")
+  }
+
+  case "late, then observe the log" {
+    stub Rates.rate(_) returns 7 after 3.seconds
+    let r <- price.call("a") by Caller("x")
+    expect Logger.error called once
+  }
+
+  case "late, then observe the bounded call and the nested one" {
+    stub Rates.rate(_) returns 7 after 3.seconds
+    let r <- price.call("a") by Caller("x")
+    expect r is Err("late")
+    expect Pricing.quote called once
+    expect Rates.rate called once
+  }
+
+  case "never, then observe the log" {
+    stub Rates.rate(_) never
+    let r <- price.call("a") by Caller("x")
+    expect Logger.error called once
+  }
+
+  case "never, then observe the nested call" {
+    stub Rates.rate(_) never
+    let r <- price.call("a") by Caller("x")
+    expect r is Err("late")
+    expect Rates.rate called once
+  }
+
+  case "a stub on the bounded capability itself, then observe" {
+    stub Pricing.quote(_) returns 7 after 3.seconds
+    let r <- price.call("a") by Caller("x")
+    expect Logger.error called once
+  }
+
+  case "in time, then observe" {
+    stub Rates.rate(_) returns 7 after 1.second
+    let r <- price.call("a") by Caller("x")
+    expect r is Ok(14)
+    expect Logger.error never called
+  }
+
+  case "late, then observe, at integration" as integration {
+    stub Rates.rate(_) returns 7 after 3.seconds
+    let r <- price.call("a") by Caller("x")
+    expect r is Err("late")
+    expect Logger.error called once
+    expect Rates.rate called once
+  }
+
+  case "never, then observe, at integration" as integration {
+    stub Rates.rate(_) never
+    let r <- price.call("a") by Caller("x")
+    expect Logger.error called once
+  }
+}
