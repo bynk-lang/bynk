@@ -2386,22 +2386,30 @@ next `bynk revert` reads the split from the account's history, as it does for a 
 | `--env NAME` | `default` | The environment whose record to forget. |
 | `--path PATH` | `.` | The project directory. |
 | `--dry-run`, `--plan` | off | Print the plan and stop. Still reads Cloudflare. |
-| `--format short\|json` | `short` | `json` writes the plan as one JSON document: `environment`, `worker`, `ledger` (`stable`, `candidate`, `percentage`), `account` (the newest deployment's versions and shares), `history_stable`, `revert_would` (`deploy` and `over`) and `dry_run`. |
+| `--format short\|json` | `short` | `json` writes the plan as one JSON document: `ok` (`true`), `environment`, `worker`, `case`, `ledger` (`stable`, `candidate`, `percentage`), `account` (the newest deployment's versions and shares), `history_stable` and `revert_would` (`deploy` and `over`) when the account is still split, `note` and `dry_run`. A refusal or a failed read is a document too: `ok: false`, `environment`, `worker`, `dry_run` and `refusal`, beside the `bynk: error:` line on stderr. Missing credentials are `revert`'s structured `bynk.cloudflare.credentials_missing` error. |
 | `--yes` | off | Skip the confirmation, which a non-interactive run needs. It never overrides a refusal. |
 
 It reads the Worker's deployments from Cloudflare (`CLOUDFLARE_API_TOKEN` with "Workers Scripts: Read",
 and `CLOUDFLARE_ACCOUNT_ID`) and **never writes to Cloudflare**; the only file it changes is
-`bynk.deploy.lock`. The plan shows the ledger's record, the account's, the stable the history gives
-and what a following `bynk revert` would do (`revert_would`: the version it would put back at 100%).
-Forgetting also drops the candidate's recorded contracts, expects and build identity, which the
-ledger held only for a promotion.
+`bynk.deploy.lock`. The plan shows the ledger's record, the account's, and what forgetting means:
+
+- `case` `disagreement`: the account is still split, and the ledger names another pair or another
+  stable. The plan gives the stable the history shows and what a following `bynk revert` would do
+  (`revert_would`: the version it would put back at 100%). Forgetting drops the candidate's recorded
+  contracts, expects and build identity, which the ledger held only for a promotion.
+- `case` `promoted_outside_bynk`, `rolled_back_outside_bynk` or `not_split`: the account serves one
+  version while the ledger still records a split, because the split was ended outside bynk (for
+  example `wrangler versions deploy <candidate>@100%`). Forgetting changes no code. An ordinary
+  `bynk revert` would roll the Worker back to its previous deployment just to clear the record,
+  which is why this command is the way to clear it. After a split promoted outside bynk the Worker's
+  own record still describes the stable, and the next `bynk deploy` records the build it pushes.
 
 It refuses, changing nothing, when forgetting is not the remedy:
 
-- the Worker has no `splits` entry in that environment;
+- the Worker has no `splits` entry in that environment, or an agent move is under way for it (finish
+  the move with `bynk deploy` first, as `bynk revert` says);
 - the ledger agrees with the account about the split: `bynk revert` takes it back to its stable, and
   `bynk deploy --promote` finishes it, and the record is what a promotion needs;
-- the account serves one version, so the record is stale: an ordinary `bynk revert` removes it;
 - the history cannot place the stable (it was pruned or edited outside bynk): `bynk deploy --promote`
   finishes a recorded split, and without a record **no bynk command settles it**: check the account and
   put the stable back with `wrangler versions deploy`.

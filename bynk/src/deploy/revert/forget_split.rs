@@ -66,15 +66,46 @@ pub(crate) struct RevertWould {
 /// The plan: what the ledger records, what the account shows, and what a revert would then do.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct Plan {
+    /// Always `true`: a refusal is a [`refusal_document`] with `ok: false`, not a plan.
+    pub(crate) ok: bool,
     pub(crate) environment: String,
     pub(crate) worker: String,
+    /// Why the record is forgotten: `disagreement` (the account is split, and the ledger names
+    /// another pair or another stable), `promoted_outside_bynk` (the account serves the recorded
+    /// candidate alone), `rolled_back_outside_bynk` (it serves the recorded stable alone) or
+    /// `not_split` (it serves another version alone).
+    pub(crate) case: &'static str,
     pub(crate) ledger: Recorded,
     /// The account's newest deployment.
     pub(crate) account: Vec<Share>,
-    /// The version that served alone before the split, from the history.
-    pub(crate) history_stable: String,
-    pub(crate) revert_would: RevertWould,
+    /// The version that served alone before the split, from the history; absent when the account
+    /// is no longer split.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) history_stable: Option<String>,
+    /// What a following revert deploys; absent when the account is no longer split, where a
+    /// revert is an ordinary one (to the previous deployment).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) revert_would: Option<RevertWould>,
+    /// What forgetting means here, in words.
+    pub(crate) note: String,
     pub(crate) dry_run: bool,
+}
+
+/// What `--format json` writes for a refusal or a failed read: the same document shape as a plan,
+/// with `ok: false` and the reason (`revert`'s plan says `ok` the same way).
+pub(crate) fn refusal_document(
+    environment: &str,
+    worker: &str,
+    dry_run: bool,
+    message: &str,
+) -> serde_json::Value {
+    serde_json::json!({
+        "ok": false,
+        "environment": environment,
+        "worker": worker,
+        "dry_run": dry_run,
+        "refusal": message,
+    })
 }
 
 impl Plan {
@@ -85,23 +116,43 @@ impl Plan {
             .map(|s| format!("`{}` {}%", s.version, s.percentage))
             .collect::<Vec<_>>()
             .join(", ");
-        format!(
+        let mut out = format!(
             "bynk lock forget-split: Worker `{worker}`, environment `{env}`\n\
              \x20 the ledger records: stable `{ls}`, candidate `{lc}`, {lp}%\n\
-             \x20 the account has:    {account}\n\
-             \x20 the history says:   `{hs}` served alone before the split\n\
-             \x20 forgetting removes the record, with the candidate's recorded contracts, expects and build; a following `bynk revert --worker {worker}` would then deploy `{deploy}` at 100% over `{over}`\n\
-             \x20 nothing changes on Cloudflare\n",
+             \x20 the account has:    {account}\n",
             worker = self.worker,
             env = self.environment,
             ls = self.ledger.stable,
             lc = self.ledger.candidate,
             lp = self.ledger.percentage,
-            hs = self.history_stable,
-            deploy = self.revert_would.deploy,
-            over = self.revert_would.over,
-        )
+        );
+        if let Some(stable) = &self.history_stable {
+            out.push_str(&format!(
+                "  the history says:   `{stable}` served alone before the split\n"
+            ));
+        }
+        out.push_str(&format!(
+            "  {}\n  nothing changes on Cloudflare\n",
+            self.note
+        ));
+        out
     }
+}
+
+/// The account's newest deployment, as shares.
+fn shares(deployments: &[Deployment]) -> Vec<Share> {
+    deployments
+        .first()
+        .map(|d| {
+            d.versions
+                .iter()
+                .map(|(version, percentage)| Share {
+                    version: version.clone(),
+                    percentage: *percentage,
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Whether forgetting `record` is the remedy for what `deployments` (newest first) show, and if
@@ -113,6 +164,26 @@ pub(crate) fn assess(
     environment: &str,
     dry_run: bool,
 ) -> Result<Plan, String> {
+    let recorded = Recorded {
+        stable: record.stable.clone(),
+        candidate: record.candidate.clone(),
+        percentage: record.percentage,
+    };
+    let plan = |case, history: Option<split::SplitFound>, note: String| Plan {
+        ok: true,
+        environment: environment.to_string(),
+        worker: worker.to_string(),
+        case,
+        ledger: recorded.clone(),
+        account: shares(deployments),
+        history_stable: history.as_ref().map(|f| f.stable.clone()),
+        revert_would: history.map(|f| RevertWould {
+            deploy: f.stable,
+            over: f.candidate,
+        }),
+        note,
+        dry_run,
+    };
     // `revert`'s own view with the record: an `Err` is the disagreement it refuses.
     match split::locate_split(deployments, Some(record), worker, environment) {
         Ok(Some(found)) => {
@@ -121,10 +192,41 @@ pub(crate) fn assess(
                 found.stable, found.candidate
             ));
         }
+        // The account serves one version while the ledger still records a split: it was ended
+        // outside bynk. An ordinary `bynk revert` would roll the code back to the previous
+        // deployment just to clear the record, so forgetting it is the way to clear it.
         Ok(None) => {
-            return Err(format!(
-                "the account serves one version for `{worker}`, so the ledger's split record is stale and not a disagreement about a split: an ordinary `bynk revert --worker {worker}` removes it"
-            ));
+            let alone = deployments.first().and_then(|d| d.sole_version());
+            let (case, what) = match alone {
+                Some(v) if v == record.candidate => (
+                    "promoted_outside_bynk",
+                    format!(
+                        "the account serves the recorded candidate `{v}` alone: the split was promoted outside bynk. Forgetting drops the candidate's recorded contracts, expects and build, which `bynk deploy --promote` would have moved into the Worker's record; that record still describes the stable `{}`, and the next `bynk deploy` records the build it pushes",
+                        record.stable
+                    ),
+                ),
+                Some(v) if v == record.stable => (
+                    "rolled_back_outside_bynk",
+                    format!(
+                        "the account serves the recorded stable `{v}` alone: the split was put back outside bynk. Forgetting drops only the stale record; the Worker's own record already describes the stable"
+                    ),
+                ),
+                Some(v) => (
+                    "not_split",
+                    format!(
+                        "the account serves `{v}` alone, which the recorded split does not name, so the record is stale. Forgetting drops it"
+                    ),
+                ),
+                None => (
+                    "not_split",
+                    "the account serves no single version, so the record is stale. Forgetting drops it"
+                        .to_string(),
+                ),
+            };
+            let note = format!(
+                "{what}. Forgetting changes no code; a `bynk revert --worker {worker}` with the record in place would roll the code back to the previous deployment just to clear it"
+            );
+            return Ok(plan(case, None, note));
         }
         Err(_) => {}
     }
@@ -140,34 +242,11 @@ pub(crate) fn assess(
             ));
         }
     };
-    let account = deployments
-        .first()
-        .map(|d| {
-            d.versions
-                .iter()
-                .map(|(version, percentage)| Share {
-                    version: version.clone(),
-                    percentage: *percentage,
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    Ok(Plan {
-        environment: environment.to_string(),
-        worker: worker.to_string(),
-        ledger: Recorded {
-            stable: record.stable.clone(),
-            candidate: record.candidate.clone(),
-            percentage: record.percentage,
-        },
-        account,
-        history_stable: found.stable.clone(),
-        revert_would: RevertWould {
-            deploy: found.stable,
-            over: found.candidate,
-        },
-        dry_run,
-    })
+    let note = format!(
+        "forgetting removes the record, with the candidate's recorded contracts, expects and build; a following `bynk revert --worker {worker}` would then deploy `{}` at 100% over `{}`",
+        found.stable, found.candidate
+    );
+    Ok(plan("disagreement", Some(found), note))
 }
 
 /// `bynk lock forget-split`: read the ledger and the account, show the plan, and (unless
@@ -190,14 +269,32 @@ pub(crate) struct Read {
     pub(crate) plan: Plan,
 }
 
+/// Why nothing was planned: the reason, and whether it is the missing credentials (which
+/// `--format json` writes as the same structured error as `bynk revert`'s, not as a refusal).
+pub(crate) struct Failure {
+    pub(crate) message: String,
+    credentials: bool,
+}
+
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        Failure {
+            message,
+            credentials: false,
+        }
+    }
+}
+
 /// Read the ledger and the Worker's deployments, and decide whether forgetting is the remedy.
 /// Nothing is written, here or to the account.
-pub(crate) fn read_plan(root: &Path, opts: &ForgetSplitOptions) -> Result<Read, String> {
+pub(crate) fn read_plan(root: &Path, opts: &ForgetSplitOptions) -> Result<Read, Failure> {
     let environment = opts.environment.as_str();
     let lock_path = root.join(LOCK_FILE);
     let lock = read_lock(&lock_path)?;
     let Some(name) = opts.context.as_deref() else {
-        return Err("name the Worker with `--worker NAME` or `--context NAME`".to_string());
+        return Err("name the Worker with `--worker NAME` or `--context NAME`"
+            .to_string()
+            .into());
     };
     let select = RevertOptions {
         environment: environment.to_string(),
@@ -205,23 +302,26 @@ pub(crate) fn read_plan(root: &Path, opts: &ForgetSplitOptions) -> Result<Read, 
         ..RevertOptions::default()
     };
     let worker = select_worker(&lock, &lock.deployed_workers(environment), name, &select)?;
+    // As `revert::plan` does, before the account is read: a Worker of a move under way is not
+    // changed from here either (the ledger holds its move's record).
+    if let Some(finding) = move_open_finding(&lock, environment, &worker) {
+        return Err(format!("`{worker}` is left alone: {}", finding.detail).into());
+    }
     let Some(record) = lock.splits(environment).get(&worker).cloned() else {
         return Err(format!(
             "the ledger records no split for `{worker}` in environment `{environment}`: there is nothing to forget"
-        ));
+        )
+        .into());
     };
     let rest = match crate::cloudflare::rest::for_purpose("forget-split", TOKEN_NEEDS) {
         Ok(rest) => rest,
         Err(CloudflareError::Credentials(missing)) => {
-            let message = format!("{missing}; the token needs \"Workers Scripts: Read\"");
-            if opts.json
-                && let Some(unset) = crate::cloudflare::rest::missing_credentials()
-            {
-                println!("{}", unset.error_document(&message));
-            }
-            return Err(message);
+            return Err(Failure {
+                message: format!("{missing}; the token needs \"Workers Scripts: Read\""),
+                credentials: true,
+            });
         }
-        Err(other) => return Err(other.to_string()),
+        Err(other) => return Err(other.to_string().into()),
     };
     let script = deployed_worker_name(environment, &lock.script_of(environment, &worker));
     let deployments = rest_deployments(&rest, &script)
@@ -236,12 +336,34 @@ pub(crate) fn read_plan(root: &Path, opts: &ForgetSplitOptions) -> Result<Read, 
 }
 
 fn run(root: &Path, opts: &ForgetSplitOptions) -> Result<ExitCode, String> {
+    let read = match read_plan(root, opts) {
+        Ok(read) => read,
+        Err(failure) => {
+            // #3797's rule: a client that asked for JSON gets the failure as data, beside the
+            // stderr line (the missing credentials as `revert` writes them, anything else as a
+            // refusal document with `ok: false`).
+            if opts.json {
+                if failure.credentials {
+                    if let Some(unset) = crate::cloudflare::rest::missing_credentials() {
+                        println!("{}", unset.error_document(&failure.message));
+                    }
+                } else {
+                    let worker = opts.context.as_deref().unwrap_or_default();
+                    println!(
+                        "{}",
+                        refusal_document(&opts.environment, worker, opts.dry_run, &failure.message)
+                    );
+                }
+            }
+            return Err(failure.message);
+        }
+    };
     let Read {
         mut lock,
         lock_path,
         worker,
         plan,
-    } = read_plan(root, opts)?;
+    } = read;
     if opts.json {
         println!(
             "{}",
@@ -330,7 +452,7 @@ mod tests {
     fn a_ledger_that_names_the_wrong_stable_is_forgettable_and_the_plan_says_what_a_revert_does() {
         let plan = assess_for(&record("c", "s", 10), &split_history()).unwrap();
         assert_eq!(plan.ledger.stable, "c");
-        assert_eq!(plan.history_stable, "s");
+        assert_eq!(plan.history_stable.as_deref(), Some("s"));
         assert_eq!(
             plan.account,
             vec![
@@ -346,11 +468,12 @@ mod tests {
         );
         assert_eq!(
             plan.revert_would,
-            RevertWould {
+            Some(RevertWould {
                 deploy: "s".into(),
                 over: "c".into()
-            }
+            })
         );
+        assert_eq!(plan.case, "disagreement");
         let text = plan.render();
         assert!(
             text.contains("would then deploy `s` at 100% over `c`"),
@@ -363,7 +486,7 @@ mod tests {
     #[test]
     fn a_ledger_split_of_other_versions_is_forgettable() {
         let plan = assess_for(&record("x", "y", 10), &split_history()).unwrap();
-        assert_eq!(plan.revert_would.deploy, "s");
+        assert_eq!(plan.revert_would.unwrap().deploy, "s");
     }
 
     /// A ledger that agrees with the account has nothing to forget: a revert or a promotion handles
@@ -379,15 +502,125 @@ mod tests {
         }
     }
 
-    /// An account that serves one version leaves a stale record, which an ordinary revert removes.
+    /// The account serves one version while the ledger still records a split: it was ended outside
+    /// bynk. Forgetting is allowed (an ordinary revert would roll the code back to clear the
+    /// record), and the plan says which way it ended.
     #[test]
-    fn an_account_that_is_not_split_is_refused() {
-        let h = [dep("d2", "upload", &[("s", 100)])];
-        let err = assess_for(&record("s", "c", 10), &h).unwrap_err();
+    fn a_split_promoted_outside_bynk_is_forgettable_and_says_so() {
+        // `wrangler versions deploy c@100%`: the recorded candidate alone.
+        let h = [
+            dep("d4", "deployment", &[("c", 100)]),
+            dep("d3", "deployment", &[("s", 90), ("c", 10)]),
+            dep("d2", "upload", &[("s", 100)]),
+        ];
+        let plan = assess_for(&record("s", "c", 10), &h).unwrap();
+        assert_eq!(plan.case, "promoted_outside_bynk");
+        assert_eq!(plan.history_stable, None);
+        assert_eq!(plan.revert_would, None);
+        let text = plan.render();
+        assert!(text.contains("promoted outside bynk"), "{text}");
+        assert!(text.contains("`c`"), "{text}");
         assert!(
-            err.contains("an ordinary `bynk revert --worker w` removes it"),
-            "{err}"
+            text.contains("would roll the code back"),
+            "an ordinary revert is not the remedy: {text}"
         );
+        assert!(
+            text.contains("`bynk deploy`"),
+            "what re-records the contracts: {text}"
+        );
+        assert!(
+            plan.note.contains("contracts"),
+            "the dropped contracts are named: {}",
+            plan.note
+        );
+    }
+
+    /// The account serves the recorded stable alone: the split was put back outside bynk.
+    #[test]
+    fn a_split_rolled_back_outside_bynk_is_forgettable_and_says_so() {
+        let h = [
+            dep("d4", "deployment", &[("s", 100)]),
+            dep("d3", "deployment", &[("s", 90), ("c", 10)]),
+            dep("d2", "upload", &[("s", 100)]),
+        ];
+        let plan = assess_for(&record("s", "c", 10), &h).unwrap();
+        assert_eq!(plan.case, "rolled_back_outside_bynk");
+        assert!(plan.render().contains("put back outside bynk"));
+        assert_eq!(plan.revert_would, None);
+    }
+
+    /// Some other version serving alone is still a stale record, and still forgettable.
+    #[test]
+    fn a_split_the_account_has_moved_past_to_another_version_is_forgettable() {
+        let h = [dep("d4", "deployment", &[("z", 100)])];
+        let plan = assess_for(&record("s", "c", 10), &h).unwrap();
+        assert_eq!(plan.case, "not_split");
+        assert_eq!(plan.account.len(), 1);
+    }
+
+    /// A Worker of an agent move under way is left alone, as `revert::plan` leaves it, before the
+    /// account is read (no credentials are needed to be told so).
+    #[test]
+    fn a_worker_of_a_move_under_way_is_refused_before_the_account_is_read() {
+        use crate::deploy::ledger::{AgentMoveEntry, AgentMoveRecord, MoveStep};
+        let dir =
+            std::env::temp_dir().join(format!("bynk-forget-split-move-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut lock = DeployLock::default();
+        lock.record_deployed("default", "shop", Some(BTreeMap::new()));
+        lock.record_split("default", "shop", record("s", "c", 10));
+        lock.open_move(
+            "default",
+            AgentMoveRecord {
+                move_id: "3f9c2a71".into(),
+                step: MoveStep::Receiving,
+                started: "2026-11-27T10:15:02Z".into(),
+                bynk: "0.0.0".into(),
+                done: Vec::new(),
+                moves: vec![AgentMoveEntry {
+                    context: "shop.orders".into(),
+                    classes: vec!["Counter".into()],
+                    from_worker: "shop".into(),
+                    from_script: "shop".into(),
+                    to_worker: "core".into(),
+                    to_script: "core".into(),
+                }],
+                deployments: BTreeMap::new(),
+                namespaces: BTreeMap::new(),
+                committed: Vec::new(),
+            },
+        );
+        write_lock(&dir.join(LOCK_FILE), &lock).unwrap();
+        let opts = ForgetSplitOptions {
+            environment: "default".into(),
+            context: Some("shop".into()),
+            by_worker: true,
+            ..ForgetSplitOptions::default()
+        };
+        let failure = read_plan(&dir, &opts).err().expect("refused");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            failure.message.contains("agent move `3f9c2a71`"),
+            "{}",
+            failure.message
+        );
+        assert!(
+            failure.message.contains("`shop` is left alone"),
+            "{}",
+            failure.message
+        );
+    }
+
+    /// A refusal under `--format json` is a document with `ok: false` and the reason.
+    #[test]
+    fn a_refusal_document_says_ok_false_and_why() {
+        let doc = refusal_document("staging", "w", true, "the ledger records no split");
+        assert_eq!(doc["ok"], false);
+        assert_eq!(doc["environment"], "staging");
+        assert_eq!(doc["worker"], "w");
+        assert_eq!(doc["dry_run"], true);
+        assert_eq!(doc["refusal"], "the ledger records no split");
     }
 
     /// A history that cannot place the stable: forgetting would leave a revert refusing, so it is
@@ -417,6 +650,8 @@ mod tests {
         assert_eq!(json["environment"], "staging");
         assert_eq!(json["ledger"]["stable"], "c");
         assert_eq!(json["history_stable"], "s");
+        assert_eq!(json["ok"], true);
+        assert_eq!(json["case"], "disagreement");
         assert_eq!(json["revert_would"]["deploy"], "s");
         assert_eq!(json["revert_would"]["over"], "c");
         assert_eq!(json["account"][0]["version"], "s");

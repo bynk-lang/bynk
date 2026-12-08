@@ -115,3 +115,36 @@ fn missing_credentials_are_a_structured_error_under_json_and_the_ledger_is_untou
         before
     );
 }
+
+/// A refusal under `--format json` is a document on stdout with `ok: false` and the reason, so a
+/// script that parses the output gets something to parse; the `bynk: error:` line stays on stderr.
+#[test]
+fn a_refusal_under_json_is_a_document_with_ok_false() {
+    let dir = project("json_refusal", false);
+    let out = forget(
+        &dir,
+        false,
+        false,
+        &["--worker", "shop-orders", "--format", "json", "--dry-run"],
+    );
+    assert!(!out.status.success());
+    let doc: Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
+        panic!(
+            "stdout is not JSON ({e}): {}",
+            String::from_utf8_lossy(&out.stdout)
+        )
+    });
+    assert_eq!(doc["ok"], false);
+    assert_eq!(doc["environment"], "default");
+    assert_eq!(doc["worker"], "shop-orders");
+    assert_eq!(doc["dry_run"], true);
+    assert!(
+        doc["refusal"]
+            .as_str()
+            .unwrap()
+            .contains("records no split for `shop-orders`"),
+        "{doc}"
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("bynk: error:"), "{stderr}");
+}

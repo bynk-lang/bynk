@@ -1006,9 +1006,12 @@ fn forget_split_settles_a_disagreement_so_that_a_revert_goes_back_to_the_history
         // (2) The plan says what a revert would then deploy.
         let read =
             super::revert::forget_split::read_plan(&fx.proj, &forget_opts("shop-orders", true))
-                .unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(read.plan.history_stable, stable[0]);
-        assert_eq!(read.plan.revert_would.deploy, stable[0]);
+                .unwrap_or_else(|e| panic!("{}", e.message));
+        assert_eq!(
+            read.plan.history_stable.as_deref(),
+            Some(stable[0].as_str())
+        );
+        assert_eq!(read.plan.revert_would.as_ref().unwrap().deploy, stable[0]);
 
         // (3) A dry run changes nothing; the real run forgets the one record.
         let before = std::fs::read_to_string(&lock_path).unwrap();
@@ -1021,7 +1024,7 @@ fn forget_split_settles_a_disagreement_so_that_a_revert_goes_back_to_the_history
             forget_split(&fx.proj, &forget_opts("shop-orders", false)),
             ExitCode::SUCCESS
         );
-        read.plan.revert_would.deploy
+        read.plan.revert_would.unwrap().deploy
     });
     assert!(
         fx.log().is_empty(),
@@ -1060,4 +1063,53 @@ fn forget_split_settles_a_disagreement_so_that_a_revert_goes_back_to_the_history
     assert_eq!(std::fs::read_to_string(&lock_path).unwrap(), lock_before);
     assert_eq!(fx.log(), log_before);
     assert!(server.stop().is_empty());
+}
+
+/// #5210: a split promoted outside bynk (`wrangler versions deploy <candidate>@100%`) leaves a
+/// ledger record the account has moved past. An ordinary `bynk revert` would roll the code back
+/// to clear it; `bynk lock forget-split` clears it, writes nothing to the account, and the plan
+/// says how the split ended.
+#[test]
+fn forget_split_clears_a_split_promoted_outside_bynk_without_touching_the_account() {
+    use super::revert::{ForgetSplitOptions, forget_split};
+    let fx = Fixture::new("forget-promoted");
+    assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+    fx.sources("n + 1", "r + 1");
+    assert_eq!(fx.split(10), ExitCode::SUCCESS, "{:?}", fx.log());
+    let candidate = fx.lock().splits("default")["shop-orders"].candidate.clone();
+    // Someone promotes the candidate with wrangler: a deployment of it alone, newest first.
+    let file = fx.state.join("dep").join("shop-orders");
+    let history = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(
+        &file,
+        format!("d99 {candidate}:100 deployment -\n{history}"),
+    )
+    .unwrap();
+    std::fs::write(fx.state.join("log"), "").unwrap();
+    let opts = ForgetSplitOptions {
+        environment: "default".into(),
+        context: Some("shop-orders".into()),
+        by_worker: true,
+        yes: true,
+        ..ForgetSplitOptions::default()
+    };
+    let server = Server::start(fx.state.clone());
+    let plan = crate::cloudflare::rest::seam::with(server.base.clone(), || {
+        let read = super::revert::forget_split::read_plan(&fx.proj, &opts)
+            .unwrap_or_else(|e| panic!("{}", e.message));
+        assert_eq!(forget_split(&fx.proj, &opts), ExitCode::SUCCESS);
+        read.plan
+    });
+    assert!(server.stop().is_empty());
+    assert_eq!(plan.case, "promoted_outside_bynk");
+    assert!(plan.revert_would.is_none());
+    assert!(
+        fx.log().is_empty(),
+        "no call to the account: {:?}",
+        fx.log()
+    );
+    assert_eq!(fx.newest("shop-orders"), format!("{candidate}:100"));
+    let lock = fx.lock();
+    assert!(lock.splits("default").get("shop-orders").is_none());
+    assert!(lock.splits("default").get("shop-web").is_some());
 }

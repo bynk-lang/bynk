@@ -1222,9 +1222,11 @@ pub enum LockCommand {
     /// `bynk revert` reads the split from the account's history. It reads the Worker's
     /// deployments from Cloudflare and shows what the ledger says, what the account
     /// shows, the stable the history gives and what a revert would then do; it never
-    /// writes to Cloudflare. It refuses when the ledger agrees with the account (a
-    /// revert or `bynk deploy --promote` handles that), when the account is not split,
-    /// and when the history cannot place the stable (put the stable back with
+    /// writes to Cloudflare. It also clears a record the account has moved past (a split
+    /// promoted or put back outside bynk), which an ordinary `bynk revert` would clear
+    /// only by rolling the code back. It refuses when the ledger agrees with the account
+    /// (a revert or `bynk deploy --promote` handles that), when a move is under way, and
+    /// when the history cannot place the stable (put the stable back with
     /// `wrangler versions deploy`).
     ForgetSplit {
         /// Forget this context's Worker (dotted name). A Worker that holds several

@@ -1313,7 +1313,8 @@ fn plan_notes(
     }
     for worker in stale {
         notes.push(format!(
-            "`{worker}`: the ledger records a split the account no longer has (it was ended outside `bynk`); it is reverted as an ordinary Worker and the stale record is removed"
+            "`{worker}`: the ledger records a split the account no longer has (it was ended outside `bynk`); it is reverted as an ordinary Worker, which rolls its code back to the previous deployment, and the stale record is removed. To clear only the record, leave the code as it is: `{}`",
+            forget_split::command(worker, &opts.environment)
         ));
     }
     notes
