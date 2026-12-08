@@ -22,7 +22,10 @@ use crate::cloudflare::{CloudflareError, Rest};
 use crate::migrate::sweep::{Cloudflare as DoApi, SETTLING_MARGIN};
 use bynk_driver::emsg;
 
+pub(super) mod forget_split;
 mod split;
+
+pub use forget_split::{ForgetSplitOptions, forget_split};
 
 /// One entry of a Worker's deployment list, newest first.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1020,7 +1023,7 @@ pub(crate) fn plan(
                 .map_err(|e| format!("could not read the deployments: {e}"))?;
             // #5133: a split on the account goes back to its stable.
             let recorded = lock.splits(environment).get(worker);
-            let split = split::locate_split(&deployments, recorded)?;
+            let split = split::locate_split(&deployments, recorded, worker, environment)?;
             // A secret change after the revert's own `versions deploy` does not hide it: the
             // newest deployment that is not a secret change is the one to match, while the newest
             // of all is what `execute` re-reads before writing.

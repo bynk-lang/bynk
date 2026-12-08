@@ -2235,6 +2235,14 @@ It needs `CLOUDFLARE_API_TOKEN` (with Workers Scripts and D1 read access) and
 deployed it recorded its deploy facts; for any earlier version, redeploy its
 tag. A refusal exits non-zero and changes nothing.
 
+**A split the ledger and the account disagree about.** A revert of a split Worker reads the split from
+the account's history and refuses, changing nothing, when the ledger records a different pair of
+versions or names another stable than the history shows. The refusal names
+[`bynk lock forget-split`](#bynk-lock-forget-split), which removes that Worker's record so that the
+revert reads the split from the history. A split whose stable the history cannot place, with no
+ledger record, is refused too and still needs a manual `wrangler versions deploy` (with a record,
+`bynk deploy --promote` finishes it); `--to` does not get past any of these.
+
 **The JSON plan.** With `--format json`, `revert` writes the plan as one JSON document to
 stdout, before it asks to confirm (and instead of the confirmation with `--dry-run`):
 
@@ -2315,7 +2323,7 @@ the other commands that read the account say the same on stderr.
 
 ## `bynk lock`
 
-Changes to `bynk.schema.lock` that are a person's decision.
+Changes to the lock files that are a person's decision: to `bynk.schema.lock` (`accept-order`, `accept-analytics`) and to `bynk.deploy.lock` (`forget-split`).
 
 ### `bynk lock accept-order`
 
@@ -2357,6 +2365,49 @@ project directory (default `.`). Unlike `accept-order` it checks the project, be
 read from the checked units, and refuses one that does not check. **Exit code:** `0`, or non-zero
 when the instance is not found, the project does not check, or the lock cannot be written. Accepting
 a mapping that is already recorded says so and writes nothing.
+
+### `bynk lock forget-split`
+
+```text
+bynk lock forget-split (--worker NAME | --context NAME) [--env NAME] [--path PATH]
+                       [--dry-run] [--format short|json] [--yes]
+```
+
+Removes one Worker's recorded gradual deployment, its `splits` entry, from `bynk.deploy.lock`. It is
+the remedy for the two refusals `bynk revert` gives on a split Worker when the ledger and the account
+disagree: the account is split between other versions than the ledger records, or the history shows
+another stable than the ledger names. The refusal names the exact command. With the record gone, the
+next `bynk revert` reads the split from the account's history, as it does for a split the ledger lost.
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `--worker NAME` | none | The Worker, by its directory name: a `[deploy.workers.<key>]` group's key, or a context's dashed name. One of `--worker` and `--context` is required; there is no `--all`. |
+| `--context NAME` | none | The Worker holding this context (dotted name). Not with `--worker`. |
+| `--env NAME` | `default` | The environment whose record to forget. |
+| `--path PATH` | `.` | The project directory. |
+| `--dry-run`, `--plan` | off | Print the plan and stop. Still reads Cloudflare. |
+| `--format short\|json` | `short` | `json` writes the plan as one JSON document: `environment`, `worker`, `ledger` (`stable`, `candidate`, `percentage`), `account` (the newest deployment's versions and shares), `history_stable`, `revert_would` (`deploy` and `over`) and `dry_run`. |
+| `--yes` | off | Skip the confirmation, which a non-interactive run needs. It never overrides a refusal. |
+
+It reads the Worker's deployments from Cloudflare (`CLOUDFLARE_API_TOKEN` with "Workers Scripts: Read",
+and `CLOUDFLARE_ACCOUNT_ID`) and **never writes to Cloudflare**; the only file it changes is
+`bynk.deploy.lock`. The plan shows the ledger's record, the account's, the stable the history gives
+and what a following `bynk revert` would do (`revert_would`: the version it would put back at 100%).
+Forgetting also drops the candidate's recorded contracts, expects and build identity, which the
+ledger held only for a promotion.
+
+It refuses, changing nothing, when forgetting is not the remedy:
+
+- the Worker has no `splits` entry in that environment;
+- the ledger agrees with the account about the split: `bynk revert` takes it back to its stable, and
+  `bynk deploy --promote` finishes it, and the record is what a promotion needs;
+- the account serves one version, so the record is stale: an ordinary `bynk revert` removes it;
+- the history cannot place the stable (it was pruned or edited outside bynk): `bynk deploy --promote`
+  finishes a recorded split, and without a record **no bynk command settles it**: check the account and
+  put the stable back with `wrangler versions deploy`.
+
+**Exit code:** `0` after forgetting the record, or after a `--dry-run`; non-zero on a refusal, a
+declined confirmation, or when the ledger or the account cannot be read. Commit the changed lock.
 
 ---
 
