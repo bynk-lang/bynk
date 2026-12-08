@@ -1574,6 +1574,14 @@ fn peek_env(
             })
             .collect();
         env.participants.insert(p.clone(), caps);
+        env.agents.insert(
+            p.clone(),
+            table
+                .agents
+                .iter()
+                .map(|(name, decl)| (name.clone(), decl.clone()))
+                .collect(),
+        );
     }
     env
 }
@@ -2422,6 +2430,7 @@ fn check_test_bodies(
                 parsed[i].source(),
                 &mut errors,
             );
+            crate::seed_use::check_seed_after_use(&case.body, parsed[i].source(), &mut errors);
             let tier = case_effective_tier(case, test_decl);
             check_extra_headers_tier(case, tier, &case_callees, &mut errors);
             check_extra_headers_let(case, &case_callees, &mut errors);

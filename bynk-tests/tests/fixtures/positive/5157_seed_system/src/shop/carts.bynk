@@ -1,0 +1,48 @@
+---
+#5157: a participant that owns an agent, which a `system` case seeds.
+---
+context shop.carts
+
+agent Cart {
+  key id: String
+
+  store owner: Cell[String] = "nobody"
+
+  on call owner() -> Effect[String] {
+    owner
+  }
+
+  on call rename(next: String) -> Effect[()] {
+    owner := next
+  }
+}
+
+service owner {
+  on call(id: String) -> Effect[String] by Caller {
+    Cart(id).owner()
+  }
+}
+
+service rename {
+  on call(id: String, next: String) -> Effect[()] by Caller {
+    Cart(id).rename(next)
+  }
+}
+
+// #5157: a jurisdiction-pinned agent lives in the restricted namespace (#3819); a seed reaches it there.
+@jurisdiction("eu")
+agent Vault {
+  key id: String
+
+  store owner: Cell[String] = "nobody"
+
+  on call owner() -> Effect[String] {
+    owner
+  }
+}
+
+service vaultOwner {
+  on call(id: String) -> Effect[String] by Caller {
+    Vault(id).owner()
+  }
+}

@@ -2,11 +2,8 @@
 // first touches it. It writes only the record: the instance's first call loads it through its own
 // `loadState`, so the `__v` check, any `migrate` step, the zero-merge and the validation all run as
 // they do in production. A test-only module: a deployable bundle never carries it.
-async function __bynkSeedAgent(instance: unknown, json: string): Promise<void> {
-  const state = (instance as { state?: { storage?: { put(key: string, value: unknown): Promise<void> } } } | null)?.state;
-  if (state === undefined || state.storage === undefined) {
-    throw new globalThis.Error("`seed` writes into an agent instance held in process, and this agent is not one");
-  }
+
+function parseRecord(json: string): object {
   let record: unknown;
   try {
     record = globalThis.JSON.parse(json);
@@ -16,5 +13,29 @@ async function __bynkSeedAgent(instance: unknown, json: string): Promise<void> {
   if (record === null || typeof record !== "object" || globalThis.Array.isArray(record)) {
     throw new globalThis.Error("`seed … raw` takes a JSON object as the stored record");
   }
+  return record;
+}
+
+// A `system` case's `seed <participant>.<Agent>(key) raw …`: the instance lives in the participant's own
+// in-process Durable Object namespace (`namespace`, the participant `env`'s binding for the agent).
+async function __bynkSeedAgentIn(namespace: unknown, key: unknown, json: string, jurisdiction?: string): Promise<void> {
+  const seed = (namespace as { __bynkSeed?: (name: string, record: object) => Promise<void> } | null)?.__bynkSeed;
+  if (seed === undefined) {
+    throw new globalThis.Error("`seed` writes into an agent of a participant the harness stands up in process, and this namespace is not one");
+  }
+  // #3819: a jurisdiction-pinned agent lives under the id its restricted view mints, as the generated
+  // Worker reaches it, so the record is written there and not under the unrestricted id.
+  const ns = namespace as { jurisdiction?(j: string): { idFromName(n: string): unknown } };
+  const name = serialiseAgentKey(key);
+  const id = jurisdiction === undefined || ns.jurisdiction === undefined ? name : String(ns.jurisdiction(jurisdiction).idFromName(name));
+  await seed(id, parseRecord(json));
+}
+
+async function __bynkSeedAgent(instance: unknown, json: string): Promise<void> {
+  const state = (instance as { state?: { storage?: { put(key: string, value: unknown): Promise<void> } } } | null)?.state;
+  if (state === undefined || state.storage === undefined) {
+    throw new globalThis.Error("`seed` writes into an agent instance held in process, and this agent is not one");
+  }
+  const record = parseRecord(json);
   await state.storage.put("state", record);
 }

@@ -1125,5 +1125,13 @@ export function makeIntegrationDoNamespace(
       };
     },
   };
+  // #5157: a `system` case's `seed <participant>.<Agent>(key) raw …` writes the stored record of one
+  // instance of this namespace, creating it first so the write reaches the state its first call loads.
+  // Not a Cloudflare member: the name is the harness's own.
+  (doNamespace as unknown as { __bynkSeed: unknown }).__bynkSeed = async (name: string, record: object): Promise<void> => {
+    doNamespace.get(doNamespace.idFromName(name));
+    const state = states.get(name) as { storage: { put(key: string, value: unknown): Promise<void> } };
+    await state.storage.put("state", record);
+  };
   return doNamespace;
 }

@@ -1,0 +1,12 @@
+{
+  "blurb": "A `seed` writes an agent instance's stored record, and an instance that has already served a call in the case holds state it loaded from the record before. Writing the record then replaces it under the instance without going through the agent's queue, so what the instance holds and what is stored disagree. Seed the instance first, before the case calls it.",
+  "category": "Tests",
+  "categoryAnchor": "tests",
+  "code": "bynk.test.seed_after_use",
+  "constructs": [
+    "seed_stmt"
+  ],
+  "example": "let before <- Cart(\"a\").owner()\nseed Cart(\"a\") raw \"{}\"    // ✗ Cart(\"a\") has already served a call\n\nseed Cart(\"a\") raw \"{}\"    // ✓ seed first, then call\nlet after <- Cart(\"a\").owner()",
+  "severity": "error",
+  "summary": "A `seed` statement writes an agent instance that an earlier statement of the case has already called."
+}

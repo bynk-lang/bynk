@@ -7006,7 +7006,7 @@ fn record_unit_prefix(prefix: &Expr, consumed: &str, ctx: &mut Ctx) {
 
 /// Flatten an `Ident`/`FieldAccess` chain into its dotted name, or None if
 /// any segment isn't a bare identifier.
-fn flatten_ident_chain(expr: &Expr) -> Option<String> {
+pub(super) fn flatten_ident_chain(expr: &Expr) -> Option<String> {
     match &expr.kind {
         ExprKind::Ident(id) => Some(id.name.clone()),
         ExprKind::FieldAccess { receiver, field } => {

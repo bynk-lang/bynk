@@ -1,0 +1,1 @@
+bynk.test.seed_not_an_instance agent `Cart` is seeded by one key argument

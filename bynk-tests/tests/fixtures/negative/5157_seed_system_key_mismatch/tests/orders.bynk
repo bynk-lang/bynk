@@ -1,0 +1,7 @@
+// #5157: the key is typed against the agent's key type.
+suite shop.orders as system {
+  case "a seed key has the key type" {
+    seed shop.carts.Cart(1) raw "{}"
+    expect true
+  }
+}

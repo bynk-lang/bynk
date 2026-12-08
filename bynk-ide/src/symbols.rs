@@ -1188,7 +1188,17 @@ pub fn describe_seed_at(source: &str, offset: usize) -> Option<String> {
     let on_line = |i: usize| tokens[i].span.start >= line_start;
     let doc_word = match word {
         "seed" if seed_at(idx) => "seed",
-        "raw" if (0..idx).rev().take_while(|&i| on_line(i)).any(seed_at) => "raw",
+        // The statement's own `raw` is the first one after its `seed`: a later `raw` on the line (a
+        // name inside the record expression) is an ordinary identifier.
+        "raw"
+            if (0..idx)
+                .rev()
+                .take_while(|&i| on_line(i))
+                .find(|&i| seed_at(i) || text(i) == Some("raw"))
+                .is_some_and(seed_at) =>
+        {
+            "raw"
+        }
         _ => return None,
     };
     let doc = bynk_syntax::keywords::CONTEXTUAL_KEYWORDS

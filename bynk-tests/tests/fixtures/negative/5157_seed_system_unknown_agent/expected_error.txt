@@ -1,0 +1,1 @@
+bynk.test.seed_not_an_instance `shop.carts` declares no agent `Basket`

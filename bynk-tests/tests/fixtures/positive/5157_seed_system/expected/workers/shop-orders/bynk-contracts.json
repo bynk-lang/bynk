@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "provides": {
+    "whose": "9056f622e1c5f312",
+    "whoseVault": "0d729ba74c4ab4ac"
+  },
+  "expects": {
+    "shop.carts": {
+      "owner": "8a616089fc0f6201",
+      "vaultOwner": "423ddcd84e290907"
+    }
+  },
+  "provides_shapes": {
+    "whose": "Svc(\"whose\",P(\"id\",B(\"String\")),Ret(B(\"String\")))",
+    "whoseVault": "Svc(\"whoseVault\",P(\"id\",B(\"String\")),Ret(B(\"String\")))"
+  },
+  "expects_shapes": {
+    "shop.carts": {
+      "owner": "Svc(\"owner\",P(\"id\",B(\"String\")),Ret(B(\"String\")))",
+      "vaultOwner": "Svc(\"vaultOwner\",P(\"id\",B(\"String\")),Ret(B(\"String\")))"
+    }
+  }
+}

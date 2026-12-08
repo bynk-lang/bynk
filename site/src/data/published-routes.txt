@@ -970,6 +970,7 @@
 /book/reference/diagnostics/bynk.test.remote_unsupported_seed/
 /book/reference/diagnostics/bynk.test.seed_batch_not_inline/
 /book/reference/diagnostics/bynk.test.seed_not_a_database/
+/book/reference/diagnostics/bynk.test.seed_after_use/
 /book/reference/diagnostics/bynk.test.seed_not_a_row_write/
 /book/reference/diagnostics/bynk.test.seed_not_an_instance/
 /book/reference/diagnostics/bynk.test.seed_not_bound/
@@ -2353,6 +2354,7 @@
 /reference/diagnostics/bynk.test.revoked_needs_sessions_route/
 /reference/diagnostics/bynk.test.seed_batch_not_inline/
 /reference/diagnostics/bynk.test.seed_not_a_database/
+/reference/diagnostics/bynk.test.seed_after_use/
 /reference/diagnostics/bynk.test.seed_not_a_row_write/
 /reference/diagnostics/bynk.test.seed_not_an_instance/
 /reference/diagnostics/bynk.test.seed_not_bound/

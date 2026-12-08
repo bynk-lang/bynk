@@ -1,0 +1,7 @@
+// #5157: a participant agent is seeded by its one key.
+suite shop.orders as system {
+  case "a seed names the key" {
+    seed shop.carts.Cart() raw "{}"
+    expect true
+  }
+}
