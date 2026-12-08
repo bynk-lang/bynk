@@ -1,12 +1,6 @@
----
-level: minor
-probes: emit_diagnostics, diagnostic_coverage, explained_codes
-changelog: `?` on `query.get(…)`, `cookies.get(…)` or `result.ok()` in an `HttpResult` handler is warned (`bynk.http.query_question_not_found`, `bynk.http.cookie_question_not_found`, `bynk.http.result_ok_question_not_found`), like `headers.get(…)?`, with a `let … else` fix for the first two
----
+# 1232 — The `?` lint covers every raw request-input accessor, and `result.ok()?`, and not typed request records
 
-## ADR: request-input-question-lints
-title: The `?` lint covers every raw request-input accessor, and `result.ok()?`, and not typed request records
-summary: query.get, cookies.get and result.ok() under `?` in an HttpResult handler warn, as headers.get already does
+- **Status:** Accepted (v0.916)
 
 **Context.** ADR 0744 warned on `headers.get("X")?` in an `HttpResult` handler, because `?` on an `Option` answers `404 NotFound` (ADR 0177), which says the URL does not exist, where a missing request input is a `400`. The same reasoning holds for the other raw request-input accessors, and a second wrong-status case is `result.ok()?`, which drops an error and then answers `404` for it. Ruling (b) of #4992 chose the accessors, not the typed records. Accepted in #5179.
 

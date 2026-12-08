@@ -5,6 +5,7 @@
 
 | Probe | From | To | Version | PR | Reason |
 |---|---|---|---|---|---|
+| deploy_ledger_writes | 1 | 2 | v0.918.13 | #5218 | `bynk lock forget-split` (#5210) removes one split record from bynk.deploy.lock by hand: a second ledger write beside apply's and revert's, which cannot go through apply's LedgerWriter because the command holds no plan and writes nothing to the account |
 | ts_writes | 518 | 519 | v0.915.0 | #5175 | the system seed helper is authored test-runtime TypeScript (agent_seed.ts) whose namespace hook writes through the harness state, with no typed emitter node for it (#5157) |
 | ts_writes | 514 | 520 | v0.884.0 | #4790 | the routing table's per-route guard is JSON the emitter writes as text, like the table itself (#3898) |
 | ts_writes | 487 | 514 | v0.865.0 | #4743 | the new listing renderers and site descriptions build CLI text with `format!`, which the line scanner counts as it counts every `format!` in the crate; none of it is TypeScript |
