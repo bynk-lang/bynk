@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "provides": {
+    "whose": "9056f622e1c5f312"
+  },
+  "expects": {
+    "shop.carts": {
+      "who": "4b0c47412410ba46"
+    }
+  },
+  "provides_shapes": {
+    "whose": "Svc(\"whose\",P(\"id\",B(\"String\")),Ret(B(\"String\")))"
+  },
+  "expects_shapes": {
+    "shop.carts": {
+      "who": "Svc(\"who\",P(\"id\",B(\"String\")),Ret(B(\"String\")))"
+    }
+  }
+}

@@ -3271,7 +3271,17 @@ the agent's `loadState` unchanged, so the stored version marker is checked, the 
 instance is written `<participant>.Agent(key)`, naming an agent the participant declares
 (`bynk.test.seed_not_an_instance`), and the record is written into that participant's own
 agent namespace. A `seed` MUST NOT follow a statement of the same `case` that builds the
-same `Agent(key)` (`bynk.test.seed_after_use`). A case that holds a `seed` is
+same `Agent(key)` (`bynk.test.seed_after_use`). A typed `seed <instance> at N { f: v, … }` MUST
+name a version `N`, an integer literal, of which the schema lock holds a snapshot
+(`bynk.test.seed_unknown_version`; `bynk.test.seed_needs_lock` when the build has no lock),
+write only fields that snapshot holds (`bynk.test.seed_unknown_field`) and each at most
+once, write every field of it that a seed can write (`bynk.test.seed_missing_field`), and
+give each a value of the stored type (a `Map` field a map: `bynk.test.seed_kind_mismatch`).
+A seed can write a `Cell` or `Map` field (`bynk.test.seed_unsupported_kind` for another
+kind) of a `String`, `Int`, `Float` or `Bool` value, with `String` map keys
+(`bynk.test.seed_unsupported_type`); a field it cannot write starts from its default. The
+record is written stamped `__v: N`, with a `Map` as the object of its entries and no storage
+layout marker, so the instance's first load upgrades the layout. A case that holds a `seed` is
 refused in a run against a real runtime (`bynk.test.remote_unsupported_seed`).
 
 In a `system`-tier `case`, a `svc.schedule("…", …)` address runs the cron

@@ -972,6 +972,13 @@
 /book/reference/diagnostics/bynk.test.seed_not_a_database/
 /book/reference/diagnostics/bynk.test.seed_after_use/
 /book/reference/diagnostics/bynk.test.seed_not_a_row_write/
+/book/reference/diagnostics/bynk.test.seed_kind_mismatch/
+/book/reference/diagnostics/bynk.test.seed_missing_field/
+/book/reference/diagnostics/bynk.test.seed_needs_lock/
+/book/reference/diagnostics/bynk.test.seed_unknown_field/
+/book/reference/diagnostics/bynk.test.seed_unknown_version/
+/book/reference/diagnostics/bynk.test.seed_unsupported_kind/
+/book/reference/diagnostics/bynk.test.seed_unsupported_type/
 /book/reference/diagnostics/bynk.test.seed_not_an_instance/
 /book/reference/diagnostics/bynk.test.seed_not_bound/
 /book/reference/diagnostics/bynk.test.seed_outside_case/
@@ -2356,6 +2363,13 @@
 /reference/diagnostics/bynk.test.seed_not_a_database/
 /reference/diagnostics/bynk.test.seed_after_use/
 /reference/diagnostics/bynk.test.seed_not_a_row_write/
+/reference/diagnostics/bynk.test.seed_kind_mismatch/
+/reference/diagnostics/bynk.test.seed_missing_field/
+/reference/diagnostics/bynk.test.seed_needs_lock/
+/reference/diagnostics/bynk.test.seed_unknown_field/
+/reference/diagnostics/bynk.test.seed_unknown_version/
+/reference/diagnostics/bynk.test.seed_unsupported_kind/
+/reference/diagnostics/bynk.test.seed_unsupported_type/
 /reference/diagnostics/bynk.test.seed_not_an_instance/
 /reference/diagnostics/bynk.test.seed_not_bound/
 /reference/diagnostics/bynk.test.seed_outside_case/

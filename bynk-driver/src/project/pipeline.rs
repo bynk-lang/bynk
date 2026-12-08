@@ -460,6 +460,24 @@ fn reconcile_lock(
     }
 }
 
+/// #5157: the lock's agent histories, grouped by the unit that declares the class. A lock key is
+/// `<unit>.<Agent>`, and a unit's name has dots of its own, so the class is the last segment.
+fn agent_locks_by_unit(
+    lock: Option<&schema_registry::SchemaRegistry>,
+) -> HashMap<String, HashMap<String, bynk_project::schema_registry::AgentEntry>> {
+    let mut by_unit: HashMap<String, HashMap<String, bynk_project::schema_registry::AgentEntry>> =
+        HashMap::new();
+    for (key, entry) in lock.into_iter().flat_map(|l| l.agents()) {
+        if let Some((unit, class)) = key.rsplit_once('.') {
+            by_unit
+                .entry(unit.to_string())
+                .or_default()
+                .insert(class.to_string(), entry.clone());
+        }
+    }
+    by_unit
+}
+
 /// #4105: the column mapping of each `Analytics` instance written with `writeValue`, against the
 /// lock's `[analytics]`. Known only once the units are checked, so it runs after them.
 fn reconcile_analytics_mappings(
@@ -1191,12 +1209,16 @@ pub(super) fn run_checks(
     // on each unit's table, which is what the emission gates for service
     // handlers (the Worker entry, `compose`, the Bundle surface, the test
     // harness) already hold.
+    // #5157: and each agent class's recorded schema history, which a typed `seed` is checked against.
     let unit_tables: HashMap<String, UnitTable> = {
         let plan = Arc::new(exec_plan);
+        let mut locks =
+            agent_locks_by_unit(schema_registry_doc.as_ref().or(existing_registry.as_ref()));
         unit_tables
             .into_iter()
             .map(|(k, mut t)| {
                 t.exec_plan = Arc::clone(&plan);
+                t.agent_locks = Arc::new(locks.remove(&k).unwrap_or_default());
                 (k, t)
             })
             .collect()

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { __bynkSeedAgent, __bynkSeedAgentIn } from "../src/testing/agent_seed.ts";
+import { __bynkSeedAgent, __bynkSeedAgentIn, __bynkSeedRecord } from "../src/testing/agent_seed.ts";
 
 // A `DurableObjectState` double: only `storage.put` matters to a seed.
 function instance() {
@@ -54,4 +54,9 @@ test("a jurisdiction-pinned agent is seeded under the id its restricted view min
   };
   await __bynkSeedAgentIn(namespace, "c1", '{"owner":"ann"}', "eu");
   assert.deepEqual(seeded, [["eu/c1", { owner: "ann" }]]);
+});
+
+test("a typed record stamps the version and writes a Map as the object of its entries", () => {
+  const json = __bynkSeedRecord(2, { owner: "ann", n: 3, qty: new Map([["a", 1], ["b", 2]]) });
+  assert.deepEqual(JSON.parse(json), { __v: 2, owner: "ann", n: 3, qty: { a: 1, b: 2 } });
 });

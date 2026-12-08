@@ -3,6 +3,17 @@
 // `loadState`, so the `__v` check, any `migrate` step, the zero-merge and the validation all run as
 // they do in production. A test-only module: a deployable bundle never carries it.
 
+// A typed `seed … at N { … }`: the record a build at version `N` wrote, as JSON text. The fields are
+// Bynk values; a `Map` is stored as the object of its entries, which is how a build wrote it before
+// per-entry storage (no `__layout` marker, so the instance's first load upgrades it).
+function __bynkSeedRecord(version: number, fields: Record<string, unknown>): string {
+  const record: Record<string, unknown> = { __v: version };
+  for (const [name, value] of globalThis.Object.entries(fields)) {
+    record[name] = value instanceof globalThis.Map ? globalThis.Object.fromEntries(value) : value;
+  }
+  return globalThis.JSON.stringify(record);
+}
+
 function parseRecord(json: string): object {
   let record: unknown;
   try {

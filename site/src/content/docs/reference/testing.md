@@ -2257,10 +2257,38 @@ case "a record from a newer build faults on load" {
   instance, so the seed goes first in the case by convention there.
 - **It is a test statement.** The code that writes the record is part of the test
   build only, and a deployable bundle carries no way to write an instance's storage.
-- **Seeding has other forms to come.** A typed record of an earlier version, checked
-  against `bynk.schema.lock`, is tracked in
-  [#5157](https://github.com/bynk-lang/bynk/issues/5157), and seeding a D1 database in
-  [#3563](https://github.com/bynk-lang/bynk/issues/3563).
+- **The typed form: `seed <instance> at N { field: value, … }`.** It writes the record a
+  build at schema version `N` wrote, so a case can prove a `migrate from N` step without
+  knowing how the record is stored. The version is an integer literal naming a version
+  `bynk.schema.lock` holds a snapshot of (`bynk.test.seed_unknown_version`; a build with
+  no lock, a single file or an editor session, has none to check against:
+  `bynk.test.seed_needs_lock`). Each field is one that version stored
+  (`bynk.test.seed_unknown_field`), every field a seed can write is written
+  (`bynk.test.seed_missing_field`), and each value has the stored type. The runtime stamps
+  `__v: N` on the record and writes a `Map` as the object of its entries, the layout builds
+  wrote before per-entry storage; the instance's first load upgrades it, as it does an old record.
+
+  ```bynk,ignore
+  case "a version-1 cart migrates its owner" {
+    seed Cart("c1") at 1 {
+      owner: "ann",
+      total: 7,
+      qty: Map.empty()
+    }
+    let who <- Cart("c1").owner()
+    expect who == "ann"
+  }
+  ```
+
+  A typed seed writes `Cell` and `Map` fields whose values are a `String`, `Int`, `Float`
+  or `Bool` (a `Map` takes `String` keys). A `Set`, `Log` or `Cache` field starts empty and
+  is left out; writing one is `bynk.test.seed_unsupported_kind`. A stored type beyond those
+  is `bynk.test.seed_unsupported_type`, and a field of one starts from its default and is left
+  out too. A `Map` field written with a value that is not a map is
+  `bynk.test.seed_kind_mismatch`. A newer `__v`, a malformed marker or a record with no marker
+  is not a shape the lock describes: seed it with `raw`. Both forms work at every tier, in
+  `system` suites with the participant named, and are refused under `bynk test --against`.
+  Seeding a D1 database is a different statement, [`D1.seed`](#seed-a-database).
 
 ## `Val[T]` — value fabrication {#val}
 

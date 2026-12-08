@@ -1,0 +1,27 @@
+---
+#5157: a `system` case seeds a participant's agent at an earlier version, `seed shop.carts.Cart("c1") at 1 { … }`.
+The participant's own load chain then runs the `migrate from 1` step when its service first reads the instance.
+---
+context shop.carts
+
+type CartV1 = { owner: String }
+
+agent Cart {
+  key id: String
+
+  store ownerName: Cell[String] = "nobody"
+
+  migrate from 1 (old: CartV1) {
+    ownerName := old.owner
+  }
+
+  on call who() -> Effect[String] {
+    ownerName
+  }
+}
+
+service who {
+  on call(id: String) -> Effect[String] by Caller {
+    Cart(id).who()
+  }
+}

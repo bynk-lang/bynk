@@ -28,9 +28,7 @@ pub(super) fn lower_seed(body: &mut Body, s: &bynk_syntax::ast::SeedStmt, cx: &m
             unreachable!("the checker records `AgentSeed` on a qualified instance only");
         };
         let key = pre.lower_node(&args[0], cx);
-        let json = match &s.body {
-            bynk_syntax::ast::SeedBody::Raw { json, .. } => pre.lower_node(json, cx),
-        };
+        let json = lower_record(&s.body, &mut pre, cx);
         let ns = super::test_scaffold_ns(&participant);
         let namespace = member(member(ident("deps"), format!("env_{ns}")), &binding);
         body.extend(pre.items());
@@ -50,13 +48,40 @@ pub(super) fn lower_seed(body: &mut Body, s: &bynk_syntax::ast::SeedStmt, cx: &m
         return;
     }
     let instance = pre.lower_node(&s.instance, cx);
-    let json = match &s.body {
-        bynk_syntax::ast::SeedBody::Raw { json, .. } => pre.lower_node(json, cx),
-    };
+    let json = lower_record(&s.body, &mut pre, cx);
     body.extend(pre.items());
     cx.emitted_await = true;
     body.push(do_item(bynk_ts::TsExpr::Call {
         callee: Box::new(bynk_ts::TsExpr::Ident("__bynkSeedAgent".to_string())),
         args: vec![instance, json],
     }));
+}
+
+/// The stored record as JSON text: a `raw` seed's own string, or a typed seed's fields stamped with
+/// the version they were written at (`__bynkSeedRecord`, which writes a `Map` as the object a build
+/// stored).
+fn lower_record(
+    body: &bynk_syntax::ast::SeedBody,
+    pre: &mut Pre,
+    cx: &mut LowerCtx,
+) -> bynk_ts::TsExpr {
+    match body {
+        bynk_syntax::ast::SeedBody::Raw { json, .. } => pre.lower_node(json, cx),
+        bynk_syntax::ast::SeedBody::Typed {
+            version, fields, ..
+        } => {
+            let version = pre.lower_node(version, cx);
+            let entries = fields
+                .iter()
+                .filter_map(|f| {
+                    let value = f.value.as_ref()?;
+                    Some((f.name.name.clone(), pre.lower_node(value, cx)))
+                })
+                .collect();
+            bynk_ts::TsExpr::Call {
+                callee: Box::new(bynk_ts::TsExpr::Ident("__bynkSeedRecord".to_string())),
+                args: vec![version, bynk_ts::TsExpr::object(entries)],
+            }
+        }
+    }
 }

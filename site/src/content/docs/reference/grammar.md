@@ -2467,9 +2467,9 @@ forward. `advance` is contextual: it opens a statement only before
 
 {{#grammar seed_stmt}}
 
-`seed <instance> raw <json>` (#5157) writes an agent instance's stored record before the
-test case first touches it. `seed` and `raw` are contextual: `seed` opens a statement
-only before an identifier. See
+`seed <instance> raw <json>` and `seed <instance> at <N> { field: value, … }` (#5157) write an
+agent instance's stored record before the test case first touches it. `seed`, `raw` and `at` are
+contextual: `seed` opens a statement only before an identifier. See
 [Seeding an agent's stored record](/reference/testing/#seeding-agent-state).
 
 **Static semantics.**

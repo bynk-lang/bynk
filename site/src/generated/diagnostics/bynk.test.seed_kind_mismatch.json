@@ -1,0 +1,12 @@
+{
+  "blurb": "A typed `seed` writes a `Map` field with a value that is not a map: the lock says the field is a `store Map`, so the record holds the entries of one, and a `Map[K, V]` is what a case writes it with.",
+  "category": "Tests",
+  "categoryAnchor": "tests",
+  "code": "bynk.test.seed_kind_mismatch",
+  "constructs": [
+    "seed_stmt"
+  ],
+  "example": "seed Cart(\"a\") at 1 {\n  owner: \"ann\",\n  total: 1,\n  qty: 3    // ✗ `qty` is a `Map` field\n}\n\nseed Cart(\"a\") at 1 {\n  owner: \"ann\",\n  total: 1,\n  qty: Map.empty()    // ✓ a map for a map field\n}",
+  "severity": "error",
+  "summary": "A typed `seed` writes a `Map` field with a value that is not a map."
+}

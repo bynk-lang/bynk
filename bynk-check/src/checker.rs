@@ -96,6 +96,7 @@ mod refined_range;
 mod refinements;
 mod result_more;
 mod seed;
+mod seed_typed;
 mod session_calls;
 mod sql_decimal_param;
 mod sum_bad_principal;
@@ -4056,6 +4057,9 @@ pub struct CapabilityCtx {
     /// #3147: the participants' D1 capabilities a case may `D1.peek`. `Some`
     /// only while checking a `system` case (a suite the harness stands up).
     pub peek_env: Option<Arc<peek::PeekEnv>>,
+    /// #5157: the schema history the lock records for each agent of the unit under test, by class name,
+    /// for a typed `seed`. `None` outside a test body, and for a build with no lock.
+    pub agent_locks: Option<Arc<HashMap<String, bynk_project::schema_registry::AgentEntry>>>,
     /// #3147: the value of the `let` being checked, the one place a
     /// `D1.peek` may stand.
     pub peek_let_value: Option<ExprId>,

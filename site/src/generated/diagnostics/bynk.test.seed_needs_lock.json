@@ -1,0 +1,12 @@
+{
+  "blurb": "A typed `seed` is checked against the schema lock, the file that records the shape of every agent at every version. A build with no lock (a single file, or an editor session) has no snapshot to check a record against, so there is nothing to say what version 1 held. Seed the record as JSON with `raw`, or build the project so the lock is written.",
+  "category": "Tests",
+  "categoryAnchor": "tests",
+  "code": "bynk.test.seed_needs_lock",
+  "constructs": [
+    "seed_stmt"
+  ],
+  "example": "seed Cart(\"a\") at 1 { …    // ✗ no lock to check version 1 against\n\nseed Cart(\"a\") raw \"{\\\"owner\\\":\\\"ann\\\"}\"    // ✓ the record as JSON",
+  "severity": "error",
+  "summary": "A typed `seed` has no schema-lock history of its agent to be checked against."
+}

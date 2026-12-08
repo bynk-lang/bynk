@@ -7,8 +7,8 @@ import type { __DurableObjectState } from "../../__bynk_runtime/storage.js";
 import { __StoreMap, __fillMap, __wireEntries, __wireMap } from "../../__bynk_runtime/store.js";
 import { __readStored, __commitStored, __readsLazily } from "../../__bynk_runtime/entries.js";
 import { __attachLazy } from "../../__bynk_runtime/lazy.js";
-import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../../__bynk_runtime/boundary.js";
-import { type __DurableObjectNamespace, __StateRegistry, __makeAgent, type __AgentWire, __decodeAgentArgs, __encodeAgentResult } from "../../__bynk_runtime/agent.js";
+import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, __checkStoredSchemaVersion, type __JsonValue, type __BoundaryError } from "../../__bynk_runtime/boundary.js";
+import { type __DurableObjectNamespace, __StateRegistry, __makeAgent, type __AgentWire, __decodeAgentArgs, __encodeAgentResult, __wakeForMigration } from "../../__bynk_runtime/agent.js";
 
 import { R2Condition, R2Object } from "../../bynk/cloudflare.js";
 import * as bynk_cloudflare__binding from "../../bynk/cloudflare.binding.js";
@@ -99,6 +99,7 @@ export class Projection {
     const stored = await this.state.storage.get<ProjectionState>("state");
     if (stored === undefined) return __zeroOfProjectionState();
     __checkStoredLayout("Projection", stored);
+    __checkStoredSchemaVersion("Projection", stored, 1, 1);
     const __wholesale = await __readStored(this, this.state.storage, stored, []);
     const __zero = __zeroOfProjectionState();
     __reportUnknownStoredKeys("Projection", __wholesale, __zero);
@@ -113,7 +114,7 @@ export class Projection {
   }
 
   private async commitState(s: ProjectionState): globalThis.Promise<void> {
-    await __commitStored(this, this.state.storage, __encodeProjectionState(s), __entryFieldsOfProjection, s);
+    await __commitStored(this, this.state.storage, { ...__encodeProjectionState(s), __v: 1 }, __entryFieldsOfProjection, s);
   }
 
   async touch(deps: { Indexes: Indexes }): globalThis.Promise<Option<R2Object>> {
@@ -124,6 +125,7 @@ export class Projection {
 
   async fetch(request: globalThis.Request): globalThis.Promise<globalThis.Response> {
     const url = new globalThis.URL(request.url);
+    if (url.pathname === "/_bynk/migrate") return await __wakeForMigration(await this.state.storage.get("state"), 1, () => this.loadState(), (s) => this.commitState(s));
     if (url.pathname.startsWith("/_bynk/agent/")) {
       const methodName = url.pathname.slice("/_bynk/agent/".length);
       const { args, deps } = (await request.json()) as { args: unknown[]; deps: unknown };

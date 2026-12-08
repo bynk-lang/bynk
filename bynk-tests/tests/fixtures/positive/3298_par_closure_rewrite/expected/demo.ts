@@ -7,7 +7,7 @@ import type { __DurableObjectState } from "./__bynk_runtime/storage.js";
 import { __StoreMap, __fillMap, __wireEntries, __wireMap } from "./__bynk_runtime/store.js";
 import { __readStored, __commitStored, __bynkThen, __readsLazily } from "./__bynk_runtime/entries.js";
 import { __attachLazy } from "./__bynk_runtime/lazy.js";
-import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "./__bynk_runtime/boundary.js";
+import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, __checkStoredSchemaVersion, type __JsonValue, type __BoundaryError } from "./__bynk_runtime/boundary.js";
 import { type __DurableObjectNamespace, __StateRegistry, __makeAgent } from "./__bynk_runtime/agent.js";
 
 export interface HitsState {
@@ -41,6 +41,7 @@ export class Hits {
     const stored = await this.state.storage.get<HitsState>("state");
     if (stored === undefined) return __zeroOfHitsState();
     __checkStoredLayout("Hits", stored);
+    __checkStoredSchemaVersion("Hits", stored, 1, 1);
     const __wholesale = await __readStored(this, this.state.storage, stored);
     const __zero = __zeroOfHitsState();
     __reportUnknownStoredKeys("Hits", __wholesale, __zero);
@@ -50,7 +51,7 @@ export class Hits {
   }
 
   private async commitState(s: HitsState): globalThis.Promise<void> {
-    await __commitStored(this, this.state.storage, __encodeHitsState(s), __entryFieldsOfHits, s);
+    await __commitStored(this, this.state.storage, { ...__encodeHitsState(s), __v: 1 }, __entryFieldsOfHits, s);
   }
 
   async bump(amount: number, deps: {}): globalThis.Promise<void> {
@@ -127,6 +128,7 @@ export class Tally {
     const stored = await this.state.storage.get<TallyState>("state");
     if (stored === undefined) return __zeroOfTallyState();
     __checkStoredLayout("Tally", stored);
+    __checkStoredSchemaVersion("Tally", stored, 1, 1);
     const __wholesale = await __readStored(this, this.state.storage, stored, []);
     const __zero = __zeroOfTallyState();
     __reportUnknownStoredKeys("Tally", __wholesale, __zero);
@@ -141,7 +143,7 @@ export class Tally {
   }
 
   private async commitState(s: TallyState): globalThis.Promise<void> {
-    await __commitStored(this, this.state.storage, __encodeTallyState(s), __entryFieldsOfTally, s);
+    await __commitStored(this, this.state.storage, { ...__encodeTallyState(s), __v: 1 }, __entryFieldsOfTally, s);
   }
 
   async incrementSequentially(x: number, deps: {}): globalThis.Promise<void> {

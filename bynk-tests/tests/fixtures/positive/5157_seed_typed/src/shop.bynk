@@ -1,0 +1,32 @@
+---
+#5157: a typed `seed … at N { … }` writes the record a build at version N wrote, checked against the
+lock's snapshot of N. The first call then runs the real load chain, so a `migrate from 1` step
+carries the version-1 record forward.
+---
+context shop
+
+type CartV1 = { owner: String, total: Int, qty: Map[String, Int] }
+
+agent Cart {
+  key id: String
+
+  store ownerName: Cell[String] = "nobody"
+  store total: Cell[Int] = 0
+  store qty: Map[String, Int]
+
+  migrate from 1 (old: CartV1) {
+    ownerName := old.owner
+  }
+
+  on call who() -> Effect[String] {
+    ownerName
+  }
+
+  on call count() -> Effect[Int] {
+    total
+  }
+
+  on call units(sku: String) -> Effect[Option[Int]] {
+    qty.get(sku)
+  }
+}

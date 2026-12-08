@@ -1,0 +1,12 @@
+suite shop.orders as system {
+  case "a version-1 record is migrated when the participant first reads it" {
+    seed shop.carts.Cart("c1") at 1 { owner: "ann" }
+    let o <- shop.orders.whose("c1")
+    expect o == "ann"
+  }
+
+  case "an unseeded instance starts from its default" {
+    let o <- shop.orders.whose("c2")
+    expect o == "nobody"
+  }
+}

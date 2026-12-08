@@ -5458,9 +5458,15 @@ mod seed_5157 {
         else {
             panic!("a typed seed, got {:?}", seed.body)
         };
-        assert!(matches!(version.kind, ExprKind::IntLit { .. }), "{version:?}");
+        assert!(
+            matches!(version.kind, ExprKind::IntLit { .. }),
+            "{version:?}"
+        );
         assert_eq!(
-            fields.iter().map(|f| f.name.name.as_str()).collect::<Vec<_>>(),
+            fields
+                .iter()
+                .map(|f| f.name.name.as_str())
+                .collect::<Vec<_>>(),
             ["owner", "n"]
         );
     }

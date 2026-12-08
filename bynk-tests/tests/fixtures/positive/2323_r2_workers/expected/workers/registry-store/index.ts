@@ -5,7 +5,7 @@ import { Ok, Err } from "../../__bynk_runtime/result.js";
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __bynkBytesFromBase64 } from "../../__bynk_runtime/bytes.js";
 import { type __JsonValue, type __BoundaryError, __verifyCall, __faultResponse, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __serialiseAgentClass, __agentBusyResponse } from "../../__bynk_runtime/agent.js";
+import { __serialiseAgentClass, __agentBusyResponse, __sweepAgentInstances } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 import * as handlers from "./handlers.js";
 
@@ -119,6 +119,21 @@ export default {
               const result = await surface.touch(id);
               const body = handlers.__serialise_Option_R2Object(result);
               return new globalThis.Response(globalThis.JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+            }
+            default:
+              return new globalThis.Response("Not found", { status: 404 });
+          }
+        }
+
+        if (path.startsWith("/_bynk/migrate/")) {
+          if (typeof (env as unknown as globalThis.Record<string, unknown>)["BYNK_MIGRATE_KEY"] !== "string") return new globalThis.Response("Not found", { status: 404 });
+          if (method !== "POST") return new globalThis.Response(null, { status: 405, headers: { allow: "POST" } });
+          if (request.headers.get("X-Bynk-Caller") !== "bynk.migrate") return new globalThis.Response("Unauthorized", { status: 401 });
+          const __body = await __verifyCall(request, env, "registry.store", { "bynk.migrate": "BYNK_MIGRATE_KEY" });
+          if (typeof __body !== "string") return __body;
+          switch (path.slice("/_bynk/migrate/".length)) {
+            case "Projection": {
+              return await __sweepAgentInstances(env.PROJECTION, __body, 1);
             }
             default:
               return new globalThis.Response("Not found", { status: 404 });

@@ -187,7 +187,12 @@ pub(super) fn compile_fixture(
     fixture_root: &Path,
     target: bynk_driver::project::BuildTarget,
 ) -> Result<bynk_driver::project::ProjectOutput, bynk_driver::project::ProjectFailure> {
-    compile_fixture_with(fixture_root, target, None)
+    // #5157: a fixture that carries a `bynk.schema.lock` compiles against it, as `bynk build` does: a
+    // typed `seed` is checked against the history it records.
+    let schema = fixture_root.join("bynk.schema.lock").is_file().then(|| {
+        bynk_driver::schema_lock::read_only(fixture_root).unwrap_or_else(|e| panic!("{e}"))
+    });
+    compile_fixture_with(fixture_root, target, schema)
 }
 
 /// [`compile_fixture`] with a recorded schema history, as `bynk build` reads

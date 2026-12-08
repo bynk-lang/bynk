@@ -1,0 +1,32 @@
+suite shop
+
+case "a version-1 record is migrated on load" {
+  seed Cart("a") at 1 {
+    owner: "ann",
+    total: 7,
+    qty: Map.empty()
+  }
+  let who <- Cart("a").who()
+  let n <- Cart("a").count()
+  expect who == "ann"
+  expect n == 7
+}
+
+case "an instance nobody seeded starts empty" {
+  let who <- Cart("z").who()
+  expect who == "nobody"
+}
+
+case "a version-1 map is carried through the migration" {
+  seed Cart("m") at 1 {
+    owner: "meg",
+    total: 1,
+    qty: Map.of([MapEntry { key: "apple", value: 3 }, MapEntry { key: "pear", value: 5 }])
+  }
+  let apples <- Cart("m").units("apple")
+  let pears <- Cart("m").units("pear")
+  let none <- Cart("m").units("plum")
+  expect apples == Some(3)
+  expect pears == Some(5)
+  expect none == None
+}

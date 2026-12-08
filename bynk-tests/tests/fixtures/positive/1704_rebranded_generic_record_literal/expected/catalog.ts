@@ -4,7 +4,7 @@
 import { Ok, Err, None } from "./__bynk_runtime/result.js";
 import type { __DurableObjectState } from "./__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "./__bynk_runtime/entries.js";
-import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "./__bynk_runtime/boundary.js";
+import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, __checkStoredSchemaVersion, type __JsonValue, type __BoundaryError } from "./__bynk_runtime/boundary.js";
 import { type __DurableObjectNamespace, __StateRegistry, __makeAgent } from "./__bynk_runtime/agent.js";
 
 import { Item as __CommonsItem, Page as __CommonsPage } from "./pages.js";
@@ -43,6 +43,7 @@ export class Shelf {
     const stored = await this.state.storage.get<ShelfState>("state");
     if (stored === undefined) return __zeroOfShelfState();
     __checkStoredLayout("Shelf", stored);
+    __checkStoredSchemaVersion("Shelf", stored, 1, 1);
     const __wholesale = await __readStored(this, this.state.storage, stored);
     const __zero = __zeroOfShelfState();
     __reportUnknownStoredKeys("Shelf", __wholesale, __zero);
@@ -52,7 +53,7 @@ export class Shelf {
   }
 
   private async commitState(s: ShelfState): globalThis.Promise<void> {
-    await __commitStored(this, this.state.storage, __encodeShelfState(s), __entryFieldsOfShelf, s);
+    await __commitStored(this, this.state.storage, { ...__encodeShelfState(s), __v: 1 }, __entryFieldsOfShelf, s);
   }
 
   async count(p: Page<Item>, deps: {}): globalThis.Promise<number> {

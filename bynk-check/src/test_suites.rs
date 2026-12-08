@@ -1574,6 +1574,8 @@ fn peek_env(
             })
             .collect();
         env.participants.insert(p.clone(), caps);
+        env.types.insert(p.clone(), table.types.clone());
+        env.locks.insert(p.clone(), table.agent_locks.clone());
         env.agents.insert(
             p.clone(),
             table
@@ -4720,6 +4722,7 @@ fn typecheck_case_body_recording(
             given_used: HashSet::new(),
             given_entries: Vec::new(),
             given_anchor: None,
+            agent_locks: unit_tables.get(target_name).map(|t| t.agent_locks.clone()),
             ..Default::default()
         },
         target_test_services(
