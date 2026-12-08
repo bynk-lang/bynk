@@ -38,7 +38,7 @@ pub(crate) fn locate_split(
     let [(a, pa), (b, pb)] = newest.versions.as_slice() else {
         return Ok(None);
     };
-    let (stable, stable_at) = stable_before(deployments, (a, b))?;
+    let (stable, stable_at) = stable_before(deployments, (a, b), record.is_some())?;
     let (candidate, share) = if *a == stable { (b, *pb) } else { (a, *pa) };
     if let Some(record) = record {
         let pair = |x: &str, y: &str| {
@@ -47,13 +47,13 @@ pub(crate) fn locate_split(
         };
         if !pair(a, b) {
             return Err(format!(
-                "the account's split is `{a}` and `{b}`, but the ledger records `{}` and `{}`: nothing has changed; the account is the truth, so settle the ledger or pass `--to`",
+                "the account's split is `{a}` and `{b}`, but the ledger records `{}` and `{}`: nothing has changed. The ledger and the account disagree and no command settles it as it stands: check the account, and if the account is right remove this Worker's `splits` entry from `bynk.deploy.lock`, so that a revert reads the split from the account's history",
                 record.stable, record.candidate
             ));
         }
         if record.stable != stable {
             return Err(format!(
-                "the ledger records `{}` as the stable but the history shows `{stable}` (the version that served alone before the split): nothing has changed",
+                "the ledger records `{}` as the stable but the history shows `{stable}` (the version that served alone before the split): nothing has changed. The ledger and the account disagree: check the account, and if the history is right remove this Worker's `splits` entry from `bynk.deploy.lock`, so that a revert reads the split from the history",
                 record.stable
             ));
         }
@@ -88,7 +88,15 @@ pub(crate) fn locate_split(
 fn stable_before(
     deployments: &[Deployment],
     (a, b): (&String, &String),
+    recorded: bool,
 ) -> Result<(String, usize), String> {
+    // What can settle it: `--promote` finishes a recorded split without needing the stable; with
+    // no record there is no bynk command, so say so rather than name one that would not work.
+    let remedy = if recorded {
+        "`bynk deploy --promote` finishes this split instead"
+    } else {
+        "the ledger records no split to say, and no bynk command settles it: check the account and put the stable back with `wrangler versions deploy`"
+    };
     for (i, d) in deployments.iter().enumerate().skip(1) {
         if d.is_secret() {
             continue;
@@ -101,12 +109,12 @@ fn stable_before(
             Some(v) if v == a => Ok((a.clone(), i)),
             Some(v) if v == b => Ok((b.clone(), i)),
             _ => Err(format!(
-                "the deployment before the split of `{a}` and `{b}` does not hold either alone, so which is the stable cannot be told: name the version with `--to`"
+                "the deployment before the split of `{a}` and `{b}` does not hold either alone, so which is the stable cannot be told from the history: nothing has changed; {remedy}"
             )),
         };
     }
     Err(format!(
-        "the history before the split of `{a}` and `{b}` is out of the listed deployments, so which is the stable cannot be told: name the version with `--to`"
+        "the history before the split of `{a}` and `{b}` is out of the listed deployments, so which is the stable cannot be told: nothing has changed; {remedy}"
     ))
 }
 
@@ -206,12 +214,15 @@ mod tests {
         let err = locate_split(&split_history(), Some(&record("c", "s", 10))).unwrap_err();
         assert!(err.contains("`c` as the stable"), "{err}");
         assert!(err.contains("`s`"), "{err}");
+        assert!(err.contains("splits` entry"), "{err}");
+        assert!(!err.contains("--to"), "{err}");
     }
 
     #[test]
     fn a_ledger_split_of_other_versions_is_refused() {
         let err = locate_split(&split_history(), Some(&record("x", "y", 10))).unwrap_err();
         assert!(err.contains("`x` and `y`"), "{err}");
+        assert!(!err.contains("--to"), "{err}");
     }
 
     /// No history to place the stable: refused, naming `--to`, never guessed.
@@ -228,8 +239,14 @@ mod tests {
                 dep("d1", "deployment", &[("x", 50), ("y", 50)]),
             ],
         ] {
+            // No record: no bynk command settles it, and the message says so, never `--to`.
             let err = locate_split(&h, None).unwrap_err();
-            assert!(err.contains("--to"), "{err}");
+            assert!(err.contains("no bynk command settles it"), "{err}");
+            assert!(!err.contains("--to"), "{err}");
+            // A recorded split is finished by `--promote`.
+            let err = locate_split(&h, Some(&record("s", "c", 10))).unwrap_err();
+            assert!(err.contains("`bynk deploy --promote` finishes"), "{err}");
+            assert!(!err.contains("--to"), "{err}");
         }
     }
 

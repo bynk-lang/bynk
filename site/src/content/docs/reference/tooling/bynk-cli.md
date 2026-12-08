@@ -2221,7 +2221,7 @@ bynk revert [PATH] [--context NAME | --worker NAME | --all] [--env NAME] [--to V
 |---|---|---|
 | `--all` | off | Revert every recorded Worker even when a gradual deployment is open. Without it, a revert with a split open touches only the Workers that have one, and says which it skipped. A split Worker goes back to its stable (by `versions deploy` of the stable at 100%), the others to their previous deployment. Not with `--context`, `--worker` or `--to`. |
 | `--context NAME` | every recorded Worker (only the split ones while a gradual deployment is open) | Revert this context alone (dotted name or Worker directory). A member of a [`[deploy.workers.<key>]`](/reference/tooling/manifest/#worker-groups) group is refused, naming the Worker that holds it. |
-| `--worker NAME` | every recorded Worker | Revert this Worker alone, by its directory name: a group's key, or a context's worker-directory form. A group is one script, so every member goes back together, atomically. Not with `--context`. |
+| `--worker NAME` | every recorded Worker (only the split ones while a gradual deployment is open) | Revert this Worker alone, by its directory name: a group's key, or a context's worker-directory form. A group is one script, so every member goes back together, atomically. Not with `--context`. |
 | `--env NAME` | `default` | The environment to revert. |
 | `--to VERSION` | what was live before the live release | A Cloudflare Worker version id to go back to; needs `--context` or `--worker`, since a version id belongs to one Worker. A git tag is not accepted: it names source, which means a rebuild. |
 | `--dry-run`, `--plan` | off | Print each check's verdict and stop. Unlike `deploy --dry-run` it reads Cloudflare, so it needs credentials. |
