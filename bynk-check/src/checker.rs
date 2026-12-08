@@ -98,6 +98,7 @@ mod refinements;
 mod result_more;
 mod seed;
 mod seed_typed;
+mod seed_wire;
 mod session_calls;
 mod sql_decimal_param;
 mod sum_bad_principal;
@@ -1033,6 +1034,12 @@ pub enum Callee {
         binding: String,
         local: String,
     },
+    /// #5191: a sum variant written in a typed `seed`'s value (`Leaf` or `Leaf { n: 1 }`), recorded on
+    /// the variant's expression: the key the stored JSON tags it under (`None` is the default `kind`).
+    SeedVariant { discriminator: Option<String> },
+    /// #5191: the value of a typed `seed` field that is a `store Map` (not a `Cell` holding a `Map`):
+    /// stored as an object keyed by the key text, not as the array of entries.
+    SeedStoreMap,
     /// #5157: `seed <participant>.<Agent>(key) raw …` in a `system` case: the instance is seeded on
     /// the participant's own Durable Object namespace `binding`, in its `env`. Recorded under the
     /// instance expression's id.

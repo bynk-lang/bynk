@@ -1,0 +1,15 @@
+context shop
+
+type Status =
+  | Open
+  | Paid(amount: Int)
+
+agent Cart {
+  key id: String
+
+  store status: Cell[Status] = Open
+
+  on call ping() -> Effect[Int] {
+    1
+  }
+}

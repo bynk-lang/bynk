@@ -128,6 +128,7 @@ pub(crate) mod lower_call;
 pub(crate) mod lower_ctx;
 mod lower_list;
 mod lower_seed;
+mod lower_seed_wire;
 pub(crate) mod lower_stmt;
 pub(crate) mod runtime_header;
 pub(crate) mod runtime_use;

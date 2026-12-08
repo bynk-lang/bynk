@@ -4,19 +4,33 @@
 // they do in production. A test-only module: a deployable bundle never carries it.
 import { serialiseAgentKey } from "../agent.ts";
 
-// A typed `seed … at N { … }`: the record a build at version `N` wrote, as JSON text. The fields are
-// Bynk values; a `Map` is stored as the object of its entries, which is how a build wrote it before
-// per-entry storage (no `__layout` marker, so the instance's first load upgrades it).
+// A typed `seed … at N { … }`: the record a build at version `N` wrote, as JSON text. Each field is the JSON
+// value its stored type holds, already in stored shape (the compiler lowers a record to an object, an
+// `Option` to `{ kind: … }`, a `Cell`'s map to its `[key, value]` entries and a `store Map` to an object
+// keyed by the key text, with no `__layout` marker, so the instance's first load upgrades it).
 export function __bynkSeedRecord(version: number, fields: Record<string, unknown>): string {
   const record: Record<string, unknown> = { __v: version };
   for (const [name, value] of globalThis.Object.entries(fields)) {
-    // JSON writes a non-finite number as `null`, which would store a record no build wrote.
-    if (typeof value === "number" && !globalThis.Number.isFinite(value)) {
-      throw new globalThis.Error(`\`seed … at\` cannot write the non-finite number ${value} in the field \`${name}\``);
-    }
-    record[name] = value instanceof globalThis.Map ? globalThis.Object.fromEntries(value) : value;
+    assertWritable(value, name);
+    record[name] = value;
   }
   return globalThis.JSON.stringify(record);
+}
+
+// JSON writes a non-finite number as `null`, which would store a value no build wrote; a number nested
+// anywhere in the field is held to the same rule as a top-level one.
+function assertWritable(value: unknown, path: string): void {
+  if (typeof value === "number") {
+    if (!globalThis.Number.isFinite(value)) {
+      throw new globalThis.Error(`\`seed … at\` cannot write the non-finite number ${value} in the field \`${path}\``);
+    }
+  } else if (globalThis.Array.isArray(value)) {
+    value.forEach((item, i) => assertWritable(item, `${path}[${i}]`));
+  } else if (value !== null && typeof value === "object") {
+    for (const [key, item] of globalThis.Object.entries(value)) {
+      assertWritable(item, `${path}.${key}`);
+    }
+  }
 }
 
 function parseRecord(json: string): object {

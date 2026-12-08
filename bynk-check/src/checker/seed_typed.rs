@@ -23,6 +23,7 @@ use std::collections::HashMap;
 use bynk_project::schema_registry::{AgentShape, StoreShape};
 
 use super::seed::Target;
+use crate::struct_ty::StructTy;
 use super::*;
 
 /// Check a typed seed's version and fields against the lock's snapshot.
@@ -88,7 +89,7 @@ pub(super) fn check_typed_seed(
         if written.contains_key(stored.name.as_str()) {
             continue;
         }
-        if supported_kind(stored) && stored_type(stored, ctx).is_ok() {
+        if writable(stored) {
             ctx.errors.push(
                 CompileError::new(
                     "bynk.test.seed_missing_field",
@@ -242,43 +243,56 @@ fn supported_kind(stored: &StoreShape) -> bool {
     matches!(stored.kind.as_str(), "Cell" | "Map")
 }
 
-/// The base type a snapshot's structural rendering names, if it names one.
-fn base_of(rendering: &str) -> Option<BaseType> {
-    match rendering.trim() {
-        "String" => Some(BaseType::String),
-        "Int" => Some(BaseType::Int),
-        "Float" => Some(BaseType::Float),
-        "Bool" => Some(BaseType::Bool),
-        _ => None,
-    }
-}
-
-/// The type a stored field's value has in a case, or why the first increment cannot seed it.
-fn stored_type(stored: &StoreShape, ctx: &Ctx) -> Result<TyId, String> {
-    let tys = ctx.tys;
-    let args: Vec<&str> = stored.ty.split(", ").collect();
-    match (stored.kind.as_str(), args.as_slice()) {
-        ("Cell", [value]) => base_of(value)
-            .map(|b| tys.intern(Ty::Base(b)))
-            .ok_or_else(|| {
-                format!(
-                    "its type `{}` is not a `String`, `Int`, `Float` or `Bool`",
-                    stored.ty
-                )
-            }),
-        ("Map", [key, value]) => match (base_of(key), base_of(value)) {
-            (Some(BaseType::String), Some(v)) => {
-                let k = tys.intern(Ty::Base(BaseType::String));
-                let v = tys.intern(Ty::Base(v));
-                Ok(tys.intern(Ty::Map(k, v)))
+/// A stored field's type as the lock records it, read structurally: a `Cell`'s `ty` is one type, a
+/// `store Map`'s is `K, V`, whose keys are text.
+fn stored_struct(stored: &StoreShape) -> Result<StructTy, String> {
+    let unread = |e: crate::struct_ty::StructTyError| {
+        format!("the lock's type `{}` cannot be read: {e}", stored.ty)
+    };
+    match stored.kind.as_str() {
+        "Cell" => match crate::struct_ty::parse(&stored.ty).map_err(unread)? {
+            // A `Cell` holding a set keeps it as a native `Set`, which JSON cannot write; a set inside a
+            // record or a list is stored as an array, which can be.
+            StructTy::Set(_) => Err("a `Cell` holding a `Set` is stored as a native set, which a seed's JSON cannot write".to_string()),
+            ty => Ok(ty),
+        },
+        "Map" => match crate::struct_ty::parse_list(&stored.ty).map_err(unread)?.as_slice() {
+            [k @ StructTy::Base(BaseType::String), v] => {
+                Ok(StructTy::Map(Box::new(k.clone()), Box::new(v.clone())))
             }
             _ => Err(format!(
-                "its type `Map[{}]` has a key that is not a `String` or a value that is not a `String`, `Int`, `Float` or `Bool`",
+                "its type `Map[{}]` has a key that is not a `String`",
                 stored.ty
             )),
         },
         _ => Err(format!("its type is `{}`", stored.ty)),
     }
+}
+
+/// Whether a typed seed can write the field: a kind it writes, of a type every leaf of which has a
+/// literal.
+fn writable(stored: &StoreShape) -> bool {
+    supported_kind(stored)
+        && stored_struct(stored)
+            .is_ok_and(|t| super::seed_wire::unsupported_leaf(&t).is_none())
+}
+
+/// Whether the expression is a literal of some type other than a map.
+fn is_non_map_literal(value: &Expr) -> bool {
+    matches!(
+        value.kind,
+        ExprKind::StrLit(_)
+            | ExprKind::IntLit { .. }
+            | ExprKind::FloatLit { .. }
+            | ExprKind::BoolLit(_)
+            | ExprKind::ListLit(..)
+            | ExprKind::AnonRecord { .. }
+            | ExprKind::None
+            | ExprKind::Some(_)
+            | ExprKind::Ok(_)
+            | ExprKind::Err(_)
+            | ExprKind::UnitLit
+    )
 }
 
 /// Check one written field's value against the stored field.
@@ -295,48 +309,36 @@ fn check_field_value(stored: &StoreShape, value: &Expr, ctx: &mut Ctx) {
         );
         return;
     }
-    let expected = match stored_type(stored, ctx) {
+    let unsupported = |why: String, ctx: &mut Ctx| {
+        ctx.errors.push(
+            CompileError::new(
+                "bynk.test.seed_unsupported_type",
+                value.span,
+                format!("a typed `seed` cannot write `{name}`: {why}"),
+            )
+            .with_note("leave the field out and it starts from its default, or seed the whole record with `raw`"),
+        );
+    };
+    let ty = match stored_struct(stored) {
         Ok(t) => t,
-        Err(why) => {
+        Err(why) => return unsupported(why, ctx),
+    };
+    if let Some(leaf) = super::seed_wire::unsupported_leaf(&ty) {
+        return unsupported(format!("it holds {leaf}"), ctx);
+    }
+    if stored.kind == "Map" {
+        ctx.callees.insert(value.id, Callee::SeedStoreMap);
+        if is_non_map_literal(value) {
             ctx.errors.push(
                 CompileError::new(
-                    "bynk.test.seed_unsupported_type",
+                    "bynk.test.seed_kind_mismatch",
                     value.span,
-                    format!("a typed `seed` cannot write `{name}`: {why}"),
+                    format!("`{name}` is a `Map` field, but this value is not a map"),
                 )
-                .with_note("seed the whole record with `raw` instead"),
+                .with_note("write a `Map`, for example `Map.empty()` or `Map.of([{ key: \"a\", value: 1 }])`"),
             );
             return;
         }
-    };
-    let tys = ctx.tys;
-    let Some(actual) = type_of(value, Some(expected), ctx) else {
-        return;
-    };
-    if stored.kind == "Map" && !matches!(&*tys.get(actual), Ty::Map(..)) {
-        ctx.errors.push(
-            CompileError::new(
-                "bynk.test.seed_kind_mismatch",
-                value.span,
-                format!(
-                    "`{name}` is a `Map` field, but this value is a `{}`",
-                    actual.display(tys)
-                ),
-            )
-            .with_note(format!(
-                "write a `{}`, for example `Map.empty()`",
-                expected.display(tys)
-            )),
-        );
-    } else if !compatible(actual, expected, tys) {
-        ctx.errors.push(CompileError::new(
-            "bynk.types.type_mismatch",
-            value.span,
-            format!(
-                "the seeded field `{name}` has type `{}`, but `{}` is required",
-                actual.display(tys),
-                expected.display(tys)
-            ),
-        ));
     }
+    super::seed_wire::check_value(value, &ty, ctx);
 }

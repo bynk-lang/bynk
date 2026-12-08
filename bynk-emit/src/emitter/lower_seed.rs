@@ -75,7 +75,7 @@ fn lower_record(
                 .iter()
                 .filter_map(|f| {
                     let value = f.value.as_ref()?;
-                    Some((f.name.name.clone(), pre.lower_node(value, cx)))
+                    Some((f.name.name.clone(), super::lower_seed_wire::lower_wire(value, pre, cx)))
                 })
                 .collect();
             bynk_ts::TsExpr::Call {

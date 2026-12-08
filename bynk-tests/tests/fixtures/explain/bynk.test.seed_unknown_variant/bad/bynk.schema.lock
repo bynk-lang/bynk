@@ -1,0 +1,33 @@
+version = 2
+
+[events]
+
+[agents."shop.Cart"]
+version = 1
+floor = 1
+
+[[agents."shop.Cart".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.Cart".shapes.fields]]
+name = "status"
+kind = "Cell"
+type = "|Open|Paid(amount: Int)"
+refinement = "|Open|Paid(amount: Int)"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "status"
+type = "|"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "status|Open"
+type = "variant"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "status|Paid"
+type = "variant"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "status|Paid.amount"
+type = "Int"
