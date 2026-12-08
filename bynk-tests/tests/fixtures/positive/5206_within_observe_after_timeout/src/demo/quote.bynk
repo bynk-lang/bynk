@@ -1,0 +1,38 @@
+// #5206: a provider that calls a second capability, under a `within` the case times out.
+context demo.quote
+
+consumes bynk { Logger, TimedOut }
+
+capability Rates {
+	fn rate(id: String) -> Effect[Int]
+}
+
+provides Rates = FixedRates {
+	fn rate(id: String) -> Effect[Int] {
+		Effect.pure(1)
+	}
+}
+
+capability Pricing {
+	fn quote(id: String) -> Effect[Int]
+}
+
+provides Pricing = RatedPricing given Rates {
+	fn quote(id: String) -> Effect[Int] {
+		let r <- Rates.rate(id)
+		r * 2
+	}
+}
+
+service price {
+	on call(id: String) -> Effect[Result[Int, String]] by c: Caller given Pricing, Logger {
+		let r <- Pricing.quote(id).within(2.seconds)
+		match r {
+			Ok(q) => Ok(q),
+			Err(_) => {
+				let _ <- Logger.error("late")
+				Err("late")
+			},
+		}
+	}
+}
