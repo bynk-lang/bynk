@@ -78,13 +78,14 @@ function __bynkShowLeaf(x: any): unknown {
 // are the wrapper only with exactly the one key `value`, `Err` with exactly `error`. A record with
 // a field of its own named `tag` is indistinguishable from a variant and prints as one.
 // `shown` prints one payload value, given its key (the typed printer picks its shape by key).
+const WRAPPER_KEY: Record<string, string | undefined> = { Ok: "value", Some: "value", Err: "error" };
 function __bynkShowVariant(v: any, shown: (x: unknown, key: string) => string): string | null {
   if (typeof v.tag !== "string") return null;
   const payload = Object.keys(v).filter((k) => k !== "tag");
   if (payload.length === 0) return v.tag;
-  const only = payload.length === 1 ? payload[0] : "";
-  if ((v.tag === "Ok" || v.tag === "Some") && only === "value") return v.tag + "(" + shown(v.value, "value") + ")";
-  if (v.tag === "Err" && only === "error") return "Err(" + shown(v.error, "error") + ")";
+  // `Ok` and `Some` wrap `value`, `Err` wraps `error`: exactly that one key, else it is a plain variant.
+  const wrapped = Object.hasOwn(WRAPPER_KEY, v.tag) ? WRAPPER_KEY[v.tag] : undefined;
+  if (wrapped !== undefined && payload.length === 1 && payload[0] === wrapped) return v.tag + "(" + shown(v[wrapped], wrapped) + ")";
   return v.tag + "(" + payload.map((k) => k + ": " + shown(v[k], k)).join(", ") + ")";
 }
 function __bynkShow(v: unknown): string {

@@ -127,9 +127,9 @@ fn question_fails_the_case_on_any_err_or_none() {
         all.contains("the operand was Err: \"not a number: x\""),
         "{all}"
     );
-    // An `Err` of a sum type, reported as tagged JSON.
+    // An `Err` of a sum type, reported as Bynk writes it.
     assert!(
-        all.contains("the operand was Err: {\"tag\":\"OutOfStock\",\"sku\":\"w\",\"left\":0}"),
+        all.contains("the operand was Err: OutOfStock(sku: \"w\", left: 0)"),
         "{all}"
     );
     // A `None`.

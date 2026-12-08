@@ -64,29 +64,25 @@ fn a_failed_is_and_a_match_arm_report_the_value_tested() {
     });
     let message = |name: &str| case(&doc, name)["message"].as_str().unwrap().to_string();
 
-    // A sum: its tagged runtime form, and the whole value as `actual`.
+    // A sum: as Bynk writes it, and the whole value as `actual`.
     let sum = case(&doc, "a sum subject");
     assert!(
-        message("a sum subject")
-            .contains("expect r is Ok(_)\n  r was {\"tag\":\"Err\",\"error\":\"not a number: x\"}"),
+        message("a sum subject").contains("expect r is Ok(_)\n  r was Err(\"not a number: x\")"),
         "{sum}"
     );
-    assert_eq!(
-        sum["actual"],
-        "{\"tag\":\"Err\",\"error\":\"not a number: x\"}"
-    );
+    assert_eq!(sum["actual"], "Err(\"not a number: x\")");
 
     // `expect false` in a `match` arm: the arm and the scrutinee.
     assert!(
         message("a match arm")
-            .contains("expect false (in the `_` arm of `match g`)\n  g was {\"tag\":\"Missing\"}"),
+            .contains("expect false (in the `_` arm of `match g`)\n  g was Missing"),
         "{}",
         message("a match arm")
     );
 
-    // An `HttpResult`: its tagged value.
+    // An `HttpResult`: as Bynk writes it.
     assert!(
-        message("an http result").contains("r was {\"tag\":\"Ok\",\"value\":\"hi\"}"),
+        message("an http result").contains("r was Ok(\"hi\")"),
         "{}",
         message("an http result")
     );

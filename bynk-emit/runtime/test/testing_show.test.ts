@@ -28,6 +28,11 @@ test("Ok, Some and Err need exactly their one payload key, else they are a varia
   assert.equal(__bynkShow({ tag: "Err", value: 1n }), "Err(value: 1)");
 });
 
+test("a variant named like an Object property is a plain variant", () => {
+  assert.equal(__bynkShow({ tag: "constructor", n: 1n }), "constructor(n: 1)");
+  assert.equal(__bynkShow({ tag: "toString" }), "toString");
+});
+
 test("a record without a tag still prints as JSON fields, and a list of variants prints each", () => {
   assert.equal(__bynkShow({ a: 1n, b: "x" }), '{"a":1,"b":"x"}');
   assert.equal(__bynkShow([{ tag: "Ok", value: 1n }, { tag: "Declined" }]), "[Ok(1),Declined]");
