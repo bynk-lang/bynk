@@ -85,8 +85,9 @@ Ids, queues and tombstones are untouched.
 
 A Worker that is [split](/book/guides/projects-build-and-deployment/gradual-deployments/) goes back to its stable, and its `splits` entry is
 removed from the lock, since the split no longer exists. A split the account no longer
-has (it was promoted or put back outside Bynk) is reverted like any other Worker and
-its record removed, with a note. A split whose record the account contradicts, naming
+has (it was promoted or put back outside Bynk) is reverted like any other Worker, going back
+to its previous deployment, and its record is removed, with a note. To clear such a record without
+rolling back, use [`bynk lock forget-split`](/reference/tooling/bynk-cli/#bynk-lock-forget-split). A split whose record the account contradicts, naming
 another pair of versions, is refused, and
 [`bynk lock forget-split`](/reference/tooling/bynk-cli/#bynk-lock-forget-split) removes the record so
 that the next revert reads the split from the account's history. If that changes the file, the command says so;

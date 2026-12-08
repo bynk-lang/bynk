@@ -1066,7 +1066,7 @@ that is split or would be, and the key is absent when there is none:
 | `contexts` | The contexts the Worker hosts (several for a group); empty when the project no longer declares it. |
 | `state` | `open`, `would_start`, `would_adjust`, `would_promote` or `would_revert`: see below. |
 | `stable` | The Cloudflare version id serving `100 - percentage` of the traffic. |
-| `candidate` | The version id serving `percentage`; absent for `would_start`, which has not uploaded it yet. |
+| `candidate` | The version id serving `percentage`. Absent for a `would_start` that would upload the candidate; present for a `would_start` that resumes a candidate already uploaded (recorded at 0%). |
 | `percentage` | 0 to 99; 0 is "uploaded, not routed". For `would_start`, the share the run asks for. For `would_adjust`, the share now; the one asked for is `requested`. |
 | `source` | `ledger` (what `bynk.deploy.lock` records) or `account` (what the account was read to say). |
 | `requested` | `would_adjust` only: the percentage the run asks for. |
@@ -1097,7 +1097,7 @@ percentage = 10
 |---|---|
 | `stable` | The version id serving `100 - percentage` of the traffic. |
 | `candidate` | The version id serving `percentage` of the traffic. |
-| `percentage` | An integer from 0 to 99, which a lock naming another value does not read. 0 means **uploaded, not routed**: the candidate exists and no traffic reaches it, never a live 0% deployment. |
+| `percentage` | An integer from 0 to 99; a lock with any other value is refused when it is read. 0 means **uploaded, not routed**: the candidate exists and no traffic reaches it, never a live 0% deployment. |
 | `deployment` | The id of the deployment that made the split. |
 | `contracts`, `expects`, `foreign`, `contract_owners` | What the candidate provides, expects, allows foreign callers to call, and which context owns each contract: the candidate's counterparts of the Worker's own record, which a promotion moves into it, so the next push compares against what serves. |
 | `build`, `trace_sample` | The candidate's build identity and its trace sampling rate in parts per million. |
@@ -1105,7 +1105,8 @@ percentage = 10
 Every field after `percentage` is omitted when empty. Writing a split does not change the lock's `version`, and a lock with no split is written exactly as before. An older `bynk` still reads a lock with a split and may write it back without the record; the split then stays open in the account unrecorded, which a current `bynk` detects and refuses to act past. **The account is the truth, the ledger is the
 record**: a run reads the account before it acts and the two are reconciled, never trusted blindly. A split the
 ledger records and the account no longer has (it was promoted or put back outside bynk) is
-cleared by a `bynk revert` or by `bynk lock forget-split`; a split the account has and the ledger lost is read from the account's history
+cleared by [`bynk lock forget-split`](#bynk-lock-forget-split), which changes no code; a `bynk revert` also removes the record, but only as part of
+rolling the Worker back to its previous deployment. A split the account has and the ledger lost is read from the account's history
 by `bynk revert`.
 
 **Exit code** — `0` on a successful plan or deploy, and on a clean Ctrl-C stop.
@@ -2409,8 +2410,8 @@ Worker would be reverted is read from the account: in the JSON plan each is an e
 array (omitted when empty) of the same shape as the [deploy plan's](#gradual-deployments), with `state: "would_revert"`,
 `source: "account"` and `ledger_agrees`, whether `bynk.deploy.lock` records that very pair at that share. A revert
 whose own landing was not recorded finds the stable alone and removes the record. A record the account
-no longer has (promoted or put back outside bynk) is an ordinary revert with the record removed, and a note
-saying so.
+no longer has (promoted or put back outside bynk) is an ordinary revert, rolling the Worker back to its previous deployment, with the record removed and a note
+saying so; to clear such a record without rolling back, use `bynk lock forget-split`.
 
 **Missing credentials.** A revert reads the account, so it stops when `CLOUDFLARE_API_TOKEN` or
 `CLOUDFLARE_ACCOUNT_ID` is unset, once it has checked its own arguments and read `bynk.deploy.lock`.
