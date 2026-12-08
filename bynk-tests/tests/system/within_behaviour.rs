@@ -351,6 +351,23 @@ for (const waitMs of [3000, 1000]) {
   }
 }
 
+// #5206: the recorder over a stub overlay with no base (a stubbed consumed service, a stub with no
+// provider): its `get` answers EVERY unknown property with a throwing function, so the recorder
+// must find the capability itself without reading a marker property from it. Without virtual time
+// (nothing tracks the deps) and with it, a call is recorded and still reaches the stub.
+for (const tracked of [false, true]) {
+  __bynkResetVirtualTime();
+  const stub: any = { authorise: async (amount: number) => amount + 1 };
+  const deps: any = { Pay: __bynkOverlay(undefined, stub, "Pay") };
+  if (tracked) __bynkTrackDeps(deps);
+  const obs = { log: {} as Record<string, { args: any[]; order: number }[]>, n: 0 };
+  __bynkRecordDeps(deps, { Pay: ["authorise"] }, obs);
+  const got = await deps.Pay.authorise(41);
+  check(got === 42, `the recorded call still reaches the stub (tracked=${tracked})`);
+  check(obs.log["Pay.authorise"]?.length === 1, `the call over a base-less overlay was recorded (tracked=${tracked})`);
+  check(obs.log["Pay.authorise"]?.[0]?.args[0] === 41, "with its argument");
+}
+
 // #5206: a drive that cannot move fails the case with the state it is in, and does not wait for
 // ever. Here the nested call IS made through `deps` (so it is counted): two calls in flight, one
 // waiting on virtual time, so the clock does not advance.
@@ -463,6 +480,7 @@ fn the_virtual_time_runtime_advances_only_virtual_time() {
         "const __BYNK_STALL_MS = 250;",
     );
     let observation = include_str!("../../../bynk-emit/src/testgen/test_runtime/observation.ts");
+    let overlay = include_str!("../../../bynk-emit/src/testgen/test_runtime/stub_overlay.ts");
     // The real helper, reading the harness timers from `exec.timers`.
     fs::write(
         tmp.join("result.ts"),
@@ -483,7 +501,7 @@ fn the_virtual_time_runtime_advances_only_virtual_time() {
     fs::write(
         tmp.join("vt.mts"),
         format!(
-            "import {{ __bynkWithin }} from \"./settle.ts\";\n{runtime}\n{observation}\n{VIRTUAL_SCRIPT}"
+            "import {{ __bynkWithin }} from \"./settle.ts\";\n{runtime}\n{observation}\n{overlay}\n{VIRTUAL_SCRIPT}"
         ),
     )
     .unwrap();
