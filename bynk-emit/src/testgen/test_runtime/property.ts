@@ -440,44 +440,52 @@ async function __bynkFails(where: ((v: any[]) => boolean) | null, body: (v: any[
   try { await body(trial); return false; } catch (e) { return __bynkIsFailure(e); }
 }
 // #5226: shrinks `vals` toward a local minimum within `budget` body runs, and says whether the
-// budget ran out first. A whole-number binding takes the cheap move first (its floor), then a
-// binary search between the floor and its current value for the smallest value that still fails
-// (log2 of the range in body runs, where stepping one candidate at a time spent a pass per unit);
-// any other binding takes the first candidate that still fails.
+// budget cut the work short. A whole-number binding takes the cheap move first (its floor), then a
+// binary search between the floor and its current value, on either side of the floor, for the
+// value nearest the floor that still fails (log2 of the range in body runs, where stepping one
+// candidate at a time spent a pass per unit); any other binding takes the first candidate that
+// still fails.
 async function __bynkShrinkWithin(gens: any[], where: ((v: any[]) => boolean) | null, body: (v: any[]) => Promise<void>, vals: any[], budget: number = 400): Promise<{ values: any[], exhausted: boolean }> {
   let current = vals.slice();
   let improved = true;
+  // The budget ended work that was still wanted: a trial refused, or a pass cut off before it
+  // had visited every binding.
+  let cut = false;
   const tryAt = async (i: number, c: any): Promise<boolean> => {
-    if (budget <= 0) return false;
+    if (budget <= 0) { cut = true; return false; }
     budget--;
     const trial = current.slice();
     trial[i] = c;
     return __bynkFails(where, body, trial);
   };
-  while (improved && budget > 0) {
+  while (improved) {
+    if (budget <= 0) { cut = true; break; }
     improved = false;
-    for (let i = 0; i < gens.length && budget > 0; i++) {
+    for (let i = 0; i < gens.length; i++) {
+      if (budget <= 0) { cut = true; break; }
       const cands = gens[i].shrink(current[i]);
       const v = current[i];
-      if (typeof v === "bigint" && cands.length > 0 && typeof cands[0] === "bigint" && cands[0] < v) {
+      if (typeof v === "bigint" && cands.length > 0 && typeof cands[0] === "bigint" && cands[0] !== v) {
         const floor = cands[0] as bigint;
         if (await tryAt(i, floor)) { current[i] = floor; improved = true; continue; }
-        // `lo` is known not to fail (or is the floor, which just did not), `hi` fails.
+        // `lo` is known not to fail (the floor, which just did not), `hi` fails; `mid` stays
+        // strictly between them, as a bigint division truncates toward zero.
         let lo = floor, hi: bigint = v;
-        while (hi - lo > 1n && budget > 0) {
+        while ((hi > lo ? hi - lo : lo - hi) > 1n) {
           const mid = lo + (hi - lo) / 2n;
+          if (budget <= 0) { cut = true; break; }
           if (await tryAt(i, mid)) hi = mid; else lo = mid;
         }
-        if (hi < v) { current[i] = hi; improved = true; }
+        if (hi !== v) { current[i] = hi; improved = true; }
         continue;
       }
       for (const c of cands) {
-        if (budget <= 0) break;
+        if (budget <= 0) { cut = true; break; }
         if (await tryAt(i, c)) { current[i] = c; improved = true; break; }
       }
     }
   }
-  return { values: current, exhausted: budget <= 0 && improved };
+  return { values: current, exhausted: cut };
 }
 async function __bynkShrink(gens: any[], where: ((v: any[]) => boolean) | null, body: (v: any[]) => Promise<void>, vals: any[]): Promise<any[]> {
   return (await __bynkShrinkWithin(gens, where, body, vals)).values;

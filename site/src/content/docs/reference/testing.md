@@ -2410,6 +2410,13 @@ property "more discount, never a higher price" {
 `for all x: T` binds `x` to a *generated* inhabitant of `T` (comma-separated for
 multiple bindings). An optional `where <pred>` — a pure `Bool` — filters generated
 tuples before the body runs (a non-`Bool` filter is `bynk.property.where_not_bool`).
+A property asks for 100 cases and draws up to 25 times that many to find them. A `where`
+that no draw satisfies **fails** the property, with a message that names the property and says
+no draw satisfied the `where` in N attempts; one that lets some through but fewer than 100
+**passes**, and the rich output prints "passed after R of 100 cases; the `where` rejected N
+draws" under its `✓` line. A failing property's shrink has a budget of 400 body runs; a
+whole-number binding shrinks by binary search to a local minimum, and the report says
+"(shrinking stopped at its budget)" when the budget ended first.
 The body is one or more `expect`s: the **same predicate surface** as a `case`, an
 `invariant`, or an `ensures`.
 

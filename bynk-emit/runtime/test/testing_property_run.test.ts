@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ExpectationError } from "../src/testing/expectation.ts";
-import { __bynkRunProperty, __bynkShrinkInt } from "../src/testing/property.ts";
+import { __bynkRunProperty, __bynkShrinkInt, __bynkShrinkWithin } from "../src/testing/property.ts";
 
 const int = (name: string, lo: bigint, hi: bigint) => ({
   name,
@@ -72,4 +72,33 @@ test("two bindings shrink to a local minimum, or say the budget ran out (#5226)"
   assert.ok(minimal || atBudget, `q = ${q}, c = ${c} is neither a local minimum nor flagged: ${r.error!.message}`);
   // The issue's own run stopped at q = 18, not 17, and said nothing.
   assert.ok(q <= 17n || atBudget, `q = ${q}`);
+});
+
+test("a negative counterexample shrinks to the local minimum too (#5226)", async () => {
+  // A plain `Int` has floor 0 and a range of both signs; this one fails for every x <= -1000.
+  const gen = {
+    name: "x",
+    boundaries: [-9007199254740991n, 9007199254740991n],
+    gen: (rng: any) => rng.intWide(-9007199254740991n, 9007199254740991n),
+    shrink: (v: any) => __bynkShrinkInt(v, 0n),
+    show: (v: any) => String(v),
+  };
+  const r = await run({
+    gens: [gen],
+    where: null,
+    body: async (v: any[]) => { if (v[0] <= -1000n) throw fail("expect x > -1000"); },
+  });
+  assert.equal(r.pass, false);
+  assert.equal(r.counterexample, "x = -1000");
+});
+
+test("a run that stops at its budget says so, even when the last pass found nothing (#5226)", async () => {
+  const gens = [int("q", 1n, 1000n), int("c", 1n, 10000000n)];
+  const body = async (v: any[]) => { if (v[0] * v[1] > 10000000n) throw fail("expect q * c <= 10000000"); };
+  // A budget of 3 body runs cannot get there.
+  const tight = await __bynkShrinkWithin(gens, null, body, [1000n, 10000000n], 3);
+  assert.equal(tight.exhausted, true);
+  // A generous one reaches a local minimum and does not claim otherwise.
+  const roomy = await __bynkShrinkWithin(gens, null, body, [1000n, 10000000n], 400);
+  assert.equal(roomy.exhausted, false);
 });

@@ -64,6 +64,31 @@ byte-for-byte — the same generated inputs, the same shrink, every time. This i
 what the reproduce line pastes for you, so a flaky-looking property becomes a
 deterministic one you can debug.
 
+Shrinking has a budget of 400 body runs. A whole-number input is shrunk by binary search,
+so it reaches a local minimum (no single step down in any input still fails) well inside the
+budget. When the budget ends first, the report says so, `shrunk counterexample (shrinking
+stopped at its budget):`, and the inputs shown still fail but may not be the smallest.
+
+A `where` filter can leave a property with fewer cases than it asked for. If **no** draw
+satisfies it, the property has checked nothing, so it fails instead of passing:
+
+```text
+shop.money › impossible
+  property "impossible" ran no cases: no draw satisfied the `where` in 2,550 attempts (seed 0x5f3a)
+  widen the `where`, or pin a witness in a `case`
+```
+
+If some draws do, the property passes (a rare filter must not make a run flaky by seed),
+and the run says how many cases it got:
+
+```text
+  ✓ rare
+    passed after 5 of 100 cases; the `where` rejected 2,545 draws
+```
+
+A `where` that can no longer be met usually means a refinement changed after the property was
+written, so a short run is worth a look.
+
 In VS Code the Testing view shows the seed and the counterexample as part of a
 failed property, and offers **Re-run with this seed** on it. **Pin this seed**
 keeps the seed for that one test, so running the test again repeats the failure;
