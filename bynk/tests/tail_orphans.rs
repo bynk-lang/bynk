@@ -84,8 +84,10 @@ fn a_wrangler_tail_dies_with_a_bynk_tail_that_is_killed() {
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
+    // The pid file exists before the shell has written the pid: wait until it holds one.
     wait_for("the fake wrangler to start", || {
-        dir.join("child.pid").is_file()
+        std::fs::read_to_string(dir.join("child.pid"))
+            .is_ok_and(|s| s.trim().parse::<u32>().is_ok())
     });
     wait_for("the parent to be ready", || {
         dir.join("parent.ready").is_file()
