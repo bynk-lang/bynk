@@ -67,6 +67,7 @@ fn golden_document_normal() {
             name: "commerce.payment".to_string(),
             kind: "unit".to_string(),
             guard_only: Vec::new(),
+            unattributed_logs: Vec::new(),
             cases: vec![
                 Case {
                     name: "charges the card".to_string(),
@@ -86,6 +87,7 @@ fn golden_document_normal() {
                     actual: None,
                     cases: None,
                     ran: None,
+                    logs: None,
                     duration_ms: None,
                 },
                 Case {
@@ -112,6 +114,7 @@ fn golden_document_normal() {
                     actual: None,
                     cases: None,
                     ran: None,
+                    logs: None,
                     duration_ms: None,
                 },
             ],
@@ -154,6 +157,7 @@ fn golden_document_discovered() {
         actual: None,
         cases: None,
         ran: None,
+        logs: None,
         duration_ms: None,
     };
     let run = TestRun::discovered(vec![
@@ -161,12 +165,14 @@ fn golden_document_discovered() {
             name: "commerce.payment".to_string(),
             kind: "unit".to_string(),
             guard_only: Vec::new(),
+            unattributed_logs: Vec::new(),
             cases: vec![case("charges the card", 2), case("rejects expired card", 6)],
         },
         Suite {
             name: "checkout".to_string(),
             kind: "integration".to_string(),
             guard_only: Vec::new(),
+            unattributed_logs: Vec::new(),
             cases: vec![Case {
                 name: "places an order".to_string(),
                 outcome: "discovered".to_string(),
@@ -189,6 +195,7 @@ fn golden_document_discovered() {
                 actual: None,
                 cases: None,
                 ran: None,
+                logs: None,
                 duration_ms: None,
             }],
         },
@@ -538,6 +545,7 @@ fn golden_document_with_tiers() {
         name: "orders".to_string(),
         kind: "unit".to_string(),
         guard_only: Vec::new(),
+        unattributed_logs: Vec::new(),
         cases: vec![
             Case {
                 name: "totals".to_string(),
@@ -557,6 +565,7 @@ fn golden_document_with_tiers() {
                 actual: None,
                 cases: None,
                 ran: None,
+                logs: None,
                 duration_ms: None,
             },
             Case {
@@ -577,6 +586,7 @@ fn golden_document_with_tiers() {
                 actual: None,
                 cases: None,
                 ran: None,
+                logs: None,
                 duration_ms: None,
             },
             Case {
@@ -597,6 +607,7 @@ fn golden_document_with_tiers() {
                 actual: None,
                 cases: None,
                 ran: None,
+                logs: None,
                 duration_ms: None,
             },
         ],
@@ -628,6 +639,7 @@ fn golden_document_failed_property() {
         actual: None,
         cases: None,
         ran: None,
+        logs: None,
         duration_ms: None,
     };
     let run = TestRun {
@@ -638,6 +650,7 @@ fn golden_document_failed_property() {
             name: "m".to_string(),
             kind: "unit".to_string(),
             guard_only: Vec::new(),
+            unattributed_logs: Vec::new(),
             cases: vec![
                 property("never seventy three", "fail", Some("p = 73")),
                 property("throws", "fail", None),
@@ -676,6 +689,7 @@ fn golden_document_refusals() {
         actual: None,
         cases: None,
         ran: None,
+        logs: None,
         duration_ms: None,
     };
     let run = TestRun {
@@ -686,6 +700,7 @@ fn golden_document_refusals() {
             name: "demo.wallet".to_string(),
             kind: "unit".to_string(),
             guard_only: Vec::new(),
+            unattributed_logs: Vec::new(),
             cases: vec![
                 history(Some(vec![Refusal {
                     index: 0,

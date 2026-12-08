@@ -79,6 +79,14 @@ pub struct TestArgs {
     /// `--no-run`.
     #[arg(long, value_enum, default_value_t = TestFormat::Rich)]
     pub format: TestFormat,
+    /// Print every case's console output (the Worker's `Logger.*` and `console.*` lines) under its
+    /// result, passing cases included. In a local run that has a `system` suite, a case's lines are
+    /// kept until it finishes and printed, indented under a `logs:` label, only for a case that
+    /// fails; lines that arrive after their case reported are printed under `logs (unattributed):`
+    /// at the end of the suite. In that run the JSON document and the ndjson stream carry each case's
+    /// `logs`. A run with no `system` suite, and a remote run (`--against`), capture none.
+    #[arg(long)]
+    pub logs: bool,
     /// Compile a debug build and launch the test runner under Node's
     /// inspector (`node --inspect-brk`), printing the inspector URL for a
     /// JavaScript debugger to attach. The emitted `.ts` runs directly under
@@ -271,6 +279,7 @@ impl TestArgs {
             no_run: true,
             require_tests: false,
             format: TestFormat::Json,
+            logs: false,
             inspect: false,
             seed: None,
             case: Vec::new(),
@@ -365,6 +374,7 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
         no_run,
         require_tests,
         format,
+        logs,
         inspect,
         seed,
         case,
@@ -570,7 +580,9 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
     // v0.127 (editor-currency slice 6): the per-case run filter, #2273: now a set
     // of cases and suites. An empty value is dropped, so an empty `--case` is
     // still unset (run all) rather than "match the empty name".
-    let filter = crate::test_filter::TestFilter::new(&suite, &case).partial(partial_selection);
+    let filter = crate::test_filter::TestFilter::new(&suite, &case)
+        .partial(partial_selection)
+        .logs(logs);
     // v0.114: the root seed for generative `property` tests, threaded to the
     // runner via `BYNK_TEST_SEED` (bare hex). An unparseable value is dropped
     // with a warning so a run still proceeds with a fresh seed.
@@ -1365,10 +1377,12 @@ fn discovery_suites(out: &ProjectOutput) -> Vec<Suite> {
                     actual: None,
                     cases: None,
                     ran: None,
+                    logs: None,
                     duration_ms: None,
                 })
                 .collect(),
             guard_only: crate::test_json::guard_only_entries(&s.guard_only),
+            unattributed_logs: Vec::new(),
         })
         .collect()
 }
