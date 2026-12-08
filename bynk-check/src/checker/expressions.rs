@@ -2560,6 +2560,7 @@ pub(crate) fn check_if(
             ),
         ));
     }
+    super::option_discard::lint_if(cond, then_block, else_block, ctx);
     // `is` bindings in the condition flow into the then-branch. This runs
     // after `type_of(cond)` above so the memoised collector sees populated
     // `expr_types`; collecting before type-checking would cache empties.
@@ -4673,6 +4674,7 @@ pub(crate) fn check_match(
         ));
         return None;
     };
+    super::option_discard::lint_match(discriminant, arms, span, disc_ty, let_else, ctx);
     let mut arm_types: Vec<(TyId, Span)> = Vec::new();
     let mut saw_wildcard = false;
     // Unguarded, refutable patterns already seen — structural duplicate

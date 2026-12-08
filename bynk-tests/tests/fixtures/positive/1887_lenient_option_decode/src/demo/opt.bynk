@@ -25,38 +25,23 @@ type Wrapped =
 type Holder = { w: Option[Wrapped] }
 
 fn repo(s: String) -> Option[Repo] {
-  match Json.decode[Repo](s) {
-    Ok(r) => Some(r)
-    Err(_) => None
-  }
+  Json.decode[Repo](s).ok()
 }
 
 fn named(s: String) -> Option[Named] {
-  match Json.decode[Named](s) {
-    Ok(r) => Some(r)
-    Err(_) => None
-  }
+  Json.decode[Named](s).ok()
 }
 
 fn nested(s: String) -> Option[Nested] {
-  match Json.decode[Nested](s) {
-    Ok(r) => Some(r)
-    Err(_) => None
-  }
+  Json.decode[Nested](s).ok()
 }
 
 fn boxed(s: String) -> Option[Boxed] {
-  match Json.decode[Boxed](s) {
-    Ok(r) => Some(r)
-    Err(_) => None
-  }
+  Json.decode[Boxed](s).ok()
 }
 
 fn holder(s: String) -> Option[Holder] {
-  match Json.decode[Holder](s) {
-    Ok(r) => Some(r)
-    Err(_) => None
-  }
+  Json.decode[Holder](s).ok()
 }
 
 fn repoError(s: String) -> String {

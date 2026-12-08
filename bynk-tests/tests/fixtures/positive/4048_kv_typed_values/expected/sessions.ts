@@ -73,18 +73,7 @@ export const readBack = {
     switch (text.tag) {
       case "Some": {
         const t = text.value;
-        return ((__d) => {
-          switch (__d.tag) {
-            case "Ok": {
-              const s = __d.value;
-              return globalThis.Promise.resolve(Some(s));
-            }
-            case "Err": {
-              return globalThis.Promise.resolve(None);
-            }
-          }
-          throw new globalThis.Error("non-exhaustive match");
-        })(((__s: string): Result<Session, DecodeError> => {
+        return ((__r: Result<Session, DecodeError>) => __r.tag === "Ok" ? Some(__r.value) : None)(((__s: string): Result<Session, DecodeError> => {
           let __j: __JsonValue;
           try {
             __j = globalThis.JSON.parse(__s) as __JsonValue;

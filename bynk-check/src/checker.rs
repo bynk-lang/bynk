@@ -83,6 +83,7 @@ mod list_par;
 mod list_par_with;
 pub(crate) mod nested_effect;
 pub(crate) mod nested_wrapper;
+mod option_discard;
 mod page;
 mod par;
 mod partial_content;
