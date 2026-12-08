@@ -920,9 +920,10 @@ pub enum Command {
         #[command(subcommand)]
         command: MigrateCommand,
     },
-    /// Maintain the lock files by hand: `bynk.schema.lock` and `bynk.deploy.lock`.
+    /// Maintain the lock files by hand.
     ///
-    /// `accept-order` records a `derives Ord` type's new field or variant order
+    /// `bynk.schema.lock` and `bynk.deploy.lock` are both kept by bynk; these commands are the
+    /// deliberate edits a person makes to them. `accept-order` records a `derives Ord` type's new field or variant order
     /// after a reorder that `bynk.types.ord_order_changed` refused; `accept-analytics`
     /// records an `Analytics` instance's new column mapping after a change that
     /// `bynk.analytics.mapping_changed` refused; `forget-split` removes a Worker's
@@ -1210,8 +1211,9 @@ pub enum LockCommand {
         #[arg(long, value_name = "PATH", default_value = ".")]
         path: PathBuf,
     },
-    /// Forget a Worker's recorded gradual deployment: remove its `splits` entry from
-    /// `bynk.deploy.lock` (#5210).
+    /// Forget a Worker's recorded gradual deployment.
+    ///
+    /// Removes its `splits` entry from `bynk.deploy.lock` (#5210).
     ///
     /// `bynk revert` on a split Worker refuses when the ledger and the account disagree
     /// about the split: the account is split between other versions than the ledger
