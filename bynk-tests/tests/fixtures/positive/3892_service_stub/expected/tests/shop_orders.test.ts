@@ -91,6 +91,9 @@ class __Stub_shop_stock {
   }
 
   async reserve(sku: string): globalThis.Promise<Result<void, string>> {
+    const { PaymentError, Receipt } = __ns_shop_pay;
+    type PaymentError = __ns_shop_pay.PaymentError;
+    type Receipt = __ns_shop_pay.Receipt;
     const __arg_0 = sku;
     const __pv_0_0 = await (async () => {
       return "gone";

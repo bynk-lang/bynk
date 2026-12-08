@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "provides": {
+    "place": "674c869a9360be89"
+  },
+  "expects": {},
+  "provides_shapes": {
+    "place": "Svc(\"place\",P(\"id\",B(\"String\")),P(\"total\",B(\"Int\")),Ret(Rec(\"OrderPlaced\",F(\"id\",B(\"String\")),F(\"total\",B(\"Int\")))))"
+  }
+}

@@ -1,0 +1,13 @@
+context shop.orders
+
+exports transparent { OrderPlaced }
+
+// #5205: the type the ledger consumes, spelled by a suite helper.
+
+type OrderPlaced = { id: String, total: Int }
+
+service place {
+	on call(id: String, total: Int) -> Effect[OrderPlaced] by Caller {
+		OrderPlaced { id: id, total: total }
+	}
+}

@@ -1,0 +1,44 @@
+suite shop.ledger
+
+consumes bynk.cloudflare { SqlError, SqlRun }
+consumes shop.orders { OrderPlaced }
+
+fn placed(id: String) -> OrderPlaced {
+	OrderPlaced { id: id, total: 1 }
+}
+
+fn describe(o: OrderPlaced) -> String {
+	o.id
+}
+
+fn failure(o: OrderPlaced) -> Result[SqlRun, SqlError] {
+	Err(Failed("disk I/O error for \(describe(o))"))
+}
+
+case "an ordinary case uses the helpers" {
+	let _ <- Sales.run("CREATE TABLE sales (id TEXT)", [])
+	let made <- book.call(describe(placed("a")))
+	expect made is Ok(_)
+}
+
+case "a case-scoped stub inlines helpers over consumed types" {
+	stub Sales.run(_, _) returns failure(placed("b"))
+	let made <- book.call("b")
+	expect made == Err(Failed("disk I/O error for b"))
+}
+
+fn tally(o: OrderPlaced) -> Tally {
+	Tally { count: o.total }
+}
+
+case "a stub over a helper that returns a commons type" {
+	stub Sales.run(_, _) returns Ok(SqlRun { changes: tally(placed("c")).count, lastRowId: 0 })
+	let made <- book.call("c")
+	expect made == Ok(SqlRun { changes: 1, lastRowId: 0 })
+}
+
+case "a case-scoped stub at integration over the same helpers" as integration {
+	stub Sales.run(_, _) returns failure(placed("d"))
+	let made <- book.call("d")
+	expect made == Err(Failed("disk I/O error for d"))
+}
