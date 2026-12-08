@@ -140,7 +140,7 @@ export const api = {
   },
   async http_GET_canonical_Param_name(name: string, deps: { Renderer: Renderer }): globalThis.Promise<HttpResult<string>> {
     const req = { method: Method.Get, url: "http://renderer/render", contentType: { tag: "None" as const }, authorization: { tag: "None" as const }, headers: new globalThis.Map(), body: { tag: "None" as const } };
-    const __r0 = "shared";
+    const __r0: string = "shared";
     const res = await deps.Renderer.send(__r0, req);
     switch (res.tag) {
       case "Ok": {

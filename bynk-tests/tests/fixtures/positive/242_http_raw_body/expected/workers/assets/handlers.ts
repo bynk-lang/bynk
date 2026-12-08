@@ -6,7 +6,7 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 
 export const Assets = {
   async http_GET_sitemap_xml(deps: {}): globalThis.Promise<HttpResult<void>> {
-    const xml = "<?xml version=\"1.0\"?><urlset></urlset>";
+    const xml: string = "<?xml version=\"1.0\"?><urlset></urlset>";
     return HttpResult.Raw(new globalThis.TextEncoder().encode(xml), "application/xml");
   },
   async http_GET_pixel_png(deps: {}): globalThis.Promise<HttpResult<void>> {

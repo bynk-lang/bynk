@@ -78,7 +78,7 @@ export function format(u: Url): string {
  * `.`.
  */
 export function isScheme(s: string): boolean {
-  const letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const letters: string = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
   const rest = letters.concat("0123456789+-.");
   return s.length > 0 && letters.includes(s.slice(globalThis.Math.max(0, 0), globalThis.Math.max(0, 1))) && ([...s]).every((__x: string) => ((c: string) => rest.includes(c))(__x));
 }
@@ -98,7 +98,7 @@ export function isHost(s: string): boolean {
  * character must be percent-encoded.
  */
 export function isPath(s: string): boolean {
-  const allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~!$&'()*+,;=:@/%";
+  const allowed: string = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~!$&'()*+,;=:@/%";
   return (s.length === 0 || s.startsWith("/")) && ([...s]).every((__x: string) => ((c: string) => allowed.includes(c))(__x)) && (__bynkPercentDecode(s).tag === "Some");
 }
 

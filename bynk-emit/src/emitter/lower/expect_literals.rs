@@ -55,10 +55,22 @@ pub(in crate::emitter) fn widened_const(name: &str, value: &TsExpr) -> Option<Ts
     ))
 }
 
+/// A `Bool` literal as `true as boolean`: TypeScript narrows `const t: boolean = true` back to
+/// `true` even under an annotation (#5232). Any other value is returned as it is.
+pub(in crate::emitter) fn assert_boolean(value: TsExpr) -> TsExpr {
+    if literal_primitive(&value) == Some("boolean") {
+        TsExpr::As {
+            expr: Box::new(value),
+            ty: TsType::named("boolean"),
+        }
+    } else {
+        value
+    }
+}
+
 /// The left operand of `left op right` as the condition reads it: two literals compared with `==`
 /// or `!=` (`expect 1 == 2`) have no overlap as TypeScript types, so the left one is widened to
-/// its primitive type. Any other comparison reads `left` as it is. Only a top-level `expect`
-/// comparison goes through here.
+/// its primitive type. Any other comparison reads `left` as it is.
 pub(in crate::emitter) fn widen_equal_literals(op: BinOp, left: &TsExpr, right: &TsExpr) -> TsExpr {
     match (literal_primitive(left), literal_primitive(right)) {
         (Some(primitive), Some(_)) if matches!(op, BinOp::Eq | BinOp::NotEq) => {

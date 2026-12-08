@@ -972,14 +972,19 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
             // either collides with the first `const` of that name — TS2451 —
             // or, one block deeper, shadows it into a TDZ read).
             let bind_name = cx.bind_local_name(&l.name.name);
-            // #5215: a test `let` bound to a literal takes its primitive type (no TS2367).
-            let widened = (l.type_annot.is_none() && cx.in_test_case())
+            // #5215, #5232: a `let` bound to a literal takes its primitive type (no TS2367).
+            let annot = l.type_annot.as_ref();
+            let widened = annot
+                .is_none()
                 .then(|| super::lower::expect_literals::widened_const(&bind_name, &value))
                 .flatten();
-            body.push(match widened {
-                Some(stmt) => stmt_item(stmt),
-                None => const_item(&bind_name, l.type_annot.as_ref(), value, false),
-            });
+            body.push(widened.map_or_else(
+                || {
+                    let value = super::lower::expect_literals::assert_boolean(value);
+                    const_item(&bind_name, annot, value, false)
+                },
+                stmt_item,
+            ));
         }
         Statement::EffectLet(l) => {
             // `let x <- expr` → `const x = await expr;`
@@ -1067,9 +1072,7 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                 }
                 // Lowering the comparison widens a read an earlier one narrowed (#3775); this one
                 // is recorded only afterwards, so it does not widen itself.
-                // #5215: two literals are widened; #5216: `Duration`/`Instant` operands print typed.
-                let left = super::lower::expect_literals::widen_equal_literals(*op, &lv, &rv);
-                let cond = build_value_bin_op(*op, l, vec![left, rv.clone()], cx);
+                let cond = build_value_bin_op(*op, l, vec![lv.clone(), rv.clone()], cx);
                 if matches!(op, BinOp::Eq | BinOp::NotEq) {
                     super::lower::expect_narrowing::record_narrowing(
                         *op == BinOp::Eq,
