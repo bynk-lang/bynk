@@ -15,10 +15,7 @@ capability Thumbnailer {
 provides Thumbnailer = ImagesThumbnailer given Images {
 	fn thumb(image: Bytes) -> Effect[Option[Bytes]] {
 		let r <- Images.transform(image, TransformOptions { width: Some(64), height: Some(64) }, OutputOptions { format: ImageFormat.Webp })
-		match r {
-			Ok(img) => Effect.pure(Some(img.body)),
-			Err(_) => Effect.pure(None),
-		}
+		Effect.pure(r.ok().map((img) => img.body))
 	}
 }
 

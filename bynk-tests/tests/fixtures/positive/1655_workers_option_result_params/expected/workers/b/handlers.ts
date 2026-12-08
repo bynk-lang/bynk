@@ -19,16 +19,7 @@ export const lookup = {
 
 export const settle = {
   async call(r: Result<number, string>, deps: {}): globalThis.Promise<Option<number>> {
-    switch (r.tag) {
-      case "Ok": {
-        const n = r.value;
-        return Some(n);
-      }
-      case "Err": {
-        return None;
-      }
-    }
-    throw new globalThis.Error("non-exhaustive match");
+    return ((__r: Result<number, string>) => __r.tag === "Ok" ? Some(__r.value) : None)(r);
   },
 };
 

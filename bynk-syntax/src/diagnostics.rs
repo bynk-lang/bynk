@@ -3798,6 +3798,11 @@ agent Cart {
         example: "// tests/t.test.bynk\nexpect Logger.log called with msg           // ✗ a `String`, not a `Bool`\nexpect Logger.log called with msg == \"x\"   // ✓",
     },
     Explain {
+        code: "bynk.option.error_discarded",
+        blurb: "`Option` means \"legitimately absent\", so an arm that drops a `Result`'s error with `_` and answers a literal `None` turns a failure into an absence, and nothing says whether that was meant. The warning fires on `Err(_) => None` (also `{ None }`, and `Effect.pure(None)` in an `Effect` body), on `if r.isErr() { None } else { … }` and `if r.isOk() { … } else { None }`, and on `let Ok(p) = r else { None }`, when the subject is a `Result`. It does not fire on a named payload, which reads the error, on a guarded arm, or on `Ok(None)`, which keeps a `Result`. Keep the `Result` (propagate it with `?`, or map the error to what the caller should see), or write `.ok()` to make the discard deliberate; `.ok()` is silent. The two-arm `match r { Ok(v) => Some(v), Err(_) => None }` has a machine-applicable fix that rewrites it to `r.ok()`.",
+        example: "fn first(raw: String) -> Option[Int] {\n    match Int.parse(raw).okOr(\"nan\") {\n        Ok(v) => Some(v),\n        Err(_) => None,    // ✗ the failure becomes an absence\n    }\n}\n\nfn first(raw: String) -> Option[Int] {\n    Int.parse(raw).okOr(\"nan\").ok()    // ✓ the discard is deliberate\n}",
+    },
+    Explain {
         code: "bynk.package.alias_shadows_unit",
         blurb: "The key of a `[dependencies]` entry is the alias a unit reaches the package by, as in `lib.notify`. If one of the project's own units also starts with that word, `shop.cart` for an alias `shop`, then `shop.…` could mean the package or the unit, and the compiler will not choose. Rename the alias, which is the key, or rename the unit.",
         example: "[dependencies]\nshop = { package = \"acme/lib\", path = \"pkg/lib\" }   // ✗ the project has a unit `shop`\n\nlib = { package = \"acme/lib\", path = \"pkg/lib\" }    // ✓ an alias no unit starts with",
@@ -11033,6 +11038,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.observe.with_not_bool",
         "A `with` predicate does not have type `Bool`.",
     ),
+    warn(d(
+        "bynk.option.error_discarded",
+        "An arm, `if` or `let … else` drops a `Result`'s error and answers a literal `None`, turning a failure into an absence; keep the `Result` or write `.ok()` (warning; the two-arm `match` has an auto-fix to `.ok()`).",
+    )),
     d(
         "bynk.package.alias_shadows_unit",
         "A dependency alias in `[dependencies]` is also the first segment of one of the project's own units, so `<alias>.…` would be ambiguous.",

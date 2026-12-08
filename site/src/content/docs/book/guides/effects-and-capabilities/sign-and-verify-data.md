@@ -177,8 +177,8 @@ service protect {
 			None => Effect.pure(None),
 			Some(secret) => {
 				let imported <- Crypto.importCipherKeyFromSecret(secret)
-				match imported {
-					Ok(key) => {
+				match imported.ok() {
+					Some(key) => {
 						let sealed <- Crypto.seal(
 							key,
 							Bytes.fromUtf8(email),
@@ -186,7 +186,7 @@ service protect {
 						)
 						Effect.pure(Some(sealed.toBase64()))
 					},
-					Err(_) => Effect.pure(None),
+					None => Effect.pure(None),
 				}
 			},
 		}
@@ -214,15 +214,12 @@ service reveal {
 		given Crypto
 	{
 		let imported <- Crypto.importCipherKey(keyBytes)
-		match imported {
-			Ok(key) => {
+		match imported.ok() {
+			Some(key) => {
 				let opened <- Crypto.open(key, sealed, Bytes.fromUtf8(customerId))
-				match opened {
-					Ok(plain) => Effect.pure(plain.decodeUtf8()),
-					Err(_) => Effect.pure(None),
-				}
+				Effect.pure(opened.ok().andThen((plain) => plain.decodeUtf8()))
 			},
-			Err(_) => Effect.pure(None),
+			None => Effect.pure(None),
 		}
 	}
 }

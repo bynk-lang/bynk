@@ -94,18 +94,7 @@ export const lookup = {
     const row = await deps.Orders.first("SELECT id, total, paid, receipt FROM orders WHERE id = ?1", [SqlValue.Text(id)]);
     if (row.tag === "Ok" && row.value.tag === "Some") {
       const text = row.value.value;
-      return ((__d) => {
-        switch (__d.tag) {
-          case "Ok": {
-            const order = __d.value;
-            return Some(order);
-          }
-          case "Err": {
-            return None;
-          }
-        }
-        throw new globalThis.Error("non-exhaustive match");
-      })(((__s: string): Result<Order, DecodeError> => {
+      return ((__r: Result<Order, DecodeError>) => __r.tag === "Ok" ? Some(__r.value) : None)(((__s: string): Result<Order, DecodeError> => {
         let __j: __JsonValue;
         try {
           __j = globalThis.JSON.parse(__s) as __JsonValue;

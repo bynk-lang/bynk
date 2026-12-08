@@ -14,9 +14,6 @@ service lookup {
 
 service settle {
   on call(r: Result[Int, String]) -> Effect[Option[Int]] by Caller {
-    match r {
-      Ok(n) => Some(n)
-      Err(_) => None
-    }
+    r.ok()
   }
 }

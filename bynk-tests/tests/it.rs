@@ -537,6 +537,8 @@ mod system {
     mod oidc_auth;
     #[path = "oidc_refinement_auth.rs"]
     mod oidc_refinement_auth;
+    #[path = "option_error_discarded.rs"]
+    mod option_error_discarded;
     #[path = "ord_order_lock.rs"]
     mod ord_order_lock;
     #[path = "package_dependencies.rs"]

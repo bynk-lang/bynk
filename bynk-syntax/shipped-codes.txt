@@ -588,6 +588,7 @@ bynk.observe.not_a_seam
 bynk.observe.trace_outside_test
 bynk.observe.unknown_op
 bynk.observe.with_not_bool
+bynk.option.error_discarded
 bynk.package.alias_shadows_unit
 bynk.package.checksum_mismatch
 bynk.package.dependency_cycle
