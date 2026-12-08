@@ -98,7 +98,7 @@ included, and `--yes` clears none of them. An answer Bynk cannot get is a refusa
 | `bynk.split.unrecorded`, `bynk.split.ledger_stale` | the account has a split the ledger does not record, or the ledger records one the account does not have | `bynk revert` or `bynk deploy --promote` settles it from the account. |
 | `bynk.split.none` | `--promote` finds no routed split | Start one with `--percentage`. |
 | `bynk.split.unconfirmed` | after routing, the Worker's newest deployment is not the stable and the candidate at the asked shares | Run the same command again, or `bynk revert`. |
-| `bynk.split.credentials_missing`, `bynk.split.wrangler_old` | `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are not set, or wrangler is too old | Set them, or upgrade. |
+| `bynk.split.credentials_missing`, `bynk.split.wrangler_old` | `CLOUDFLARE_API_TOKEN` or `CLOUDFLARE_ACCOUNT_ID` is not set (a split reads the account even for `--dry-run`), or wrangler is too old | Set both, or upgrade. |
 
 Two warnings do not refuse: `bynk.split.cron_both_versions`, because a cron with an
 unchanged schedule runs on whichever version the percentages pick, so a job that must
