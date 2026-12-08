@@ -2201,6 +2201,11 @@ fn body_performs_effects(e: &Expr, ctx: &Ctx) -> bool {
                 .as_ref()
                 .is_some_and(|v| body_performs_effects(v, ctx))
         }),
+        ExprKind::AnonRecord { fields, .. } => fields.iter().any(|f| {
+            f.value
+                .as_ref()
+                .is_some_and(|v| body_performs_effects(v, ctx))
+        }),
         ExprKind::RecordSpread {
             base, overrides, ..
         } => {

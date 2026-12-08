@@ -3067,6 +3067,7 @@ impl<'a> Formatter<'a> {
         // short.
         let braced_record = match &e.kind {
             ExprKind::RecordConstruction { fields, .. } => fields.len() > 1,
+            ExprKind::AnonRecord { fields, .. } => fields.len() > 1,
             ExprKind::RecordSpread { overrides, .. } => !overrides.is_empty(),
             _ => false,
         };
@@ -3099,6 +3100,11 @@ impl<'a> Formatter<'a> {
                 trivia,
             } if !fields.is_empty() || trivia.is_some() => {
                 self.push(&format!("{} {{", type_name.name));
+                self.format_field_inits(fields.iter(), None, trivia.as_deref());
+            }
+            // #5191: `{ field: value, … }` — one field per line.
+            ExprKind::AnonRecord { fields, trivia } if !fields.is_empty() || trivia.is_some() => {
+                self.push("{");
                 self.format_field_inits(fields.iter(), None, trivia.as_deref());
             }
             // `T { ...base, field: value, … }` — the spread first, then the
@@ -3667,6 +3673,7 @@ fn is_block_like(e: &Expr) -> bool {
         ExprKind::Lambda(_)
             | ExprKind::Block(_)
             | ExprKind::RecordConstruction { .. }
+            | ExprKind::AnonRecord { .. }
             | ExprKind::RecordSpread { .. }
             | ExprKind::Match { .. }
             | ExprKind::If { .. }
@@ -3933,6 +3940,10 @@ fn holds_comments(e: &Expr) -> bool {
                 ..
             }
             | ExprKind::RecordConstruction {
+                trivia: Some(_),
+                ..
+            }
+            | ExprKind::AnonRecord {
                 trivia: Some(_),
                 ..
             }

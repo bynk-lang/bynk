@@ -743,6 +743,7 @@ fn locate<'a>(
         | ExprKind::None
         | ExprKind::UnitLit
         | ExprKind::RecordSpread { .. }
+        | ExprKind::AnonRecord { .. }
         | ExprKind::EffectPure(_)
         | ExprKind::Expect(_)
         | ExprKind::Val { .. }
@@ -1060,6 +1061,7 @@ fn find_stmt_run_in_expr(e: &Expr, target: Span) -> Option<StmtRun<'_>> {
         | ExprKind::None
         | ExprKind::UnitLit
         | ExprKind::RecordSpread { .. }
+        | ExprKind::AnonRecord { .. }
         | ExprKind::EffectPure(_)
         | ExprKind::Expect(_)
         | ExprKind::Val { .. }
@@ -1250,6 +1252,7 @@ fn expr_matches(e: &Expr, pred: &impl Fn(&Statement) -> bool) -> bool {
         | ExprKind::None
         | ExprKind::UnitLit
         | ExprKind::RecordSpread { .. }
+        | ExprKind::AnonRecord { .. }
         | ExprKind::EffectPure(_)
         | ExprKind::Expect(_)
         | ExprKind::Val { .. }

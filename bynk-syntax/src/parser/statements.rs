@@ -846,7 +846,10 @@ impl<'a> Parser<'a> {
                 }
                 let version = self.parse_primary()?;
                 self.expect(TokenKind::LBrace, "to open the seeded record")?;
-                let (_, fields, trivia) = self.parse_record_items(false)?;
+                let outer = std::mem::replace(&mut self.in_seed_value, true);
+                let items = self.parse_record_items(false);
+                self.in_seed_value = outer;
+                let (_, fields, trivia) = items?;
                 let close = self.expect(TokenKind::RBrace, "to close the seeded record")?;
                 if let Some(f) = fields.iter().find(|f| f.value.is_none()) {
                     return Err(CompileError::new(

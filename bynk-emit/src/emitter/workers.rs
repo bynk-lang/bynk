@@ -442,6 +442,7 @@ fn open_key_literal(e: &bynk_syntax::ast::Expr) -> TsExpr {
         | ExprKind::None
         | ExprKind::UnitLit
         | ExprKind::RecordSpread { .. }
+        | ExprKind::AnonRecord { .. }
         | ExprKind::EffectPure(_)
         | ExprKind::Expect(_)
         | ExprKind::Val { .. }

@@ -152,6 +152,7 @@ fn walk_expr(
         | ExprKind::None
         | ExprKind::UnitLit
         | ExprKind::RecordSpread { .. }
+        | ExprKind::AnonRecord { .. }
         | ExprKind::EffectPure(_)
         | ExprKind::Expect(_)
         | ExprKind::Val { .. }
@@ -233,6 +234,7 @@ fn call_parts<'e>(
         | ExprKind::None
         | ExprKind::UnitLit
         | ExprKind::RecordSpread { .. }
+        | ExprKind::AnonRecord { .. }
         | ExprKind::EffectPure(_)
         | ExprKind::Expect(_)
         | ExprKind::Val { .. }

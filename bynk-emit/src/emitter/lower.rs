@@ -470,6 +470,18 @@ pub(crate) fn lower_expr(e: &Expr, cx: &mut LowerCtx) -> Lowered {
                 }
             })
         }
+        // #5191: an anonymous record is a seed value; the seed's own lowering writes it by the lock's
+        // structural type. Reached here, it is the plain object of its fields.
+        ExprKind::AnonRecord { fields, .. } => {
+            let entries: Vec<(String, bynk_ts::TsExpr)> = fields
+                .iter()
+                .filter_map(|f| {
+                    let value = f.value.as_ref()?;
+                    Some((f.name.name.clone(), pre.lower_node(value, cx)))
+                })
+                .collect();
+            pre.finish(bynk_ts::TsExpr::object(entries))
+        }
         ExprKind::RecordSpread {
             type_name: _,
             base,

@@ -697,7 +697,7 @@
 /book/reference/diagnostics/bynk.par.sibling_name/
 /book/reference/diagnostics/bynk.par.single_binding/
 /book/reference/diagnostics/bynk.par.store_write_in_closure/
-/book/reference/diagnostics/bynk.parse.bare_expression_statement/
+/reference/diagnostics/bynk.parse.bare_expression_statement/
 /book/reference/diagnostics/bynk.parse.clause_after_statement/
 /book/reference/diagnostics/bynk.parse.const_missing_type/
 /book/reference/diagnostics/bynk.parse.consumes_after_decls/
