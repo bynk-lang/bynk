@@ -1,0 +1,24 @@
+suite lits as unit {
+  case "an int let compared with a literal" {
+    expect pick() == 20
+  }
+  case "a string let compared with a literal" {
+    expect pick_text() == "b"
+  }
+  case "a bool let compared with a literal" {
+    expect pick_flag() == 2
+    expect declared_flag() == 2
+  }
+  case "nested literal comparisons" {
+    expect nested(false) == false
+    expect nested(true) == true
+    expect unequal() == true
+  }
+  case "a let in a test, then another literal" {
+    let a = 1
+    let t = true
+    expect a != 2
+    expect t != false
+    expect 1 != 2
+  }
+}

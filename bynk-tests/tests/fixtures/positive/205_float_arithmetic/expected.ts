@@ -22,7 +22,7 @@ export function isHalf(x: number): boolean {
 export function demo(): boolean {
   const x = 5.0 / 2.0;
   const n = __bynkIntDiv(5, 2);
-  const e = 1.5e-3;
-  const big = 1e10;
+  const e: number = 1.5e-3;
+  const big: number = 1e10;
   return isHalf(x - 2.0) && n === 2 && e > 0.0 && big >= 1.0 && area(2.0, 3.5) !== 7.5;
 }
