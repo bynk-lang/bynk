@@ -1926,7 +1926,7 @@ module.exports = grammar({
           // `at <N> { field: value, … }`: the record a build at version N wrote, checked against the lock.
           seq(
             "at",
-            field("version", $._expression),
+            field("version", $.number_literal),
             "{",
             optional(sep1($.field_init, ",")),
             optional(","),

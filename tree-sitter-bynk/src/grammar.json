@@ -9189,7 +9189,7 @@
                   "name": "version",
                   "content": {
                     "type": "SYMBOL",
-                    "name": "_expression"
+                    "name": "number_literal"
                   }
                 },
                 {
