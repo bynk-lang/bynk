@@ -535,6 +535,7 @@ mod tests {
             id: "d".into(),
             created_on: "t".into(),
             trigger: None,
+            message: None,
             versions: versions.iter().map(|(v, p)| (v.to_string(), *p)).collect(),
         }
     }
