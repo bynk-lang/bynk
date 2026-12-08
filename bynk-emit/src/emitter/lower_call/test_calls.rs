@@ -434,6 +434,13 @@ pub(in crate::emitter) fn lower_system_ws_call(
             let mut all = vec![tc];
             all.extend(args[1..].iter().map(|a| pre.lower_node(a, cx)));
             all.push(cx.call_site_identity.clone().unwrap_or_else(|| str_lit("")));
+            // #2019, #2155: a refinement-guarded `open` takes the claims the acting actor presents, and an actor
+            // sum's the member the call acts as; the no-credential and bad-credential drivers sign nothing.
+            if !cx.call_site_no_credential && cx.call_site_bad_signature.is_none() {
+                let route = crate::emitter::ctx::SystemWsService::route(&svc.name);
+                all.extend(cx.system_http_claims_arg(&route));
+                all.extend(cx.system_http_sum_actor_arg(&route));
+            }
             call(driver(what), all)
         }
         WsAddress::Message { .. } => {

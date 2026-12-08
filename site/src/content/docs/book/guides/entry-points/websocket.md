@@ -272,9 +272,10 @@ suite chat as system {
 }
 ```
 
-An actor that signs in with a session cookie or an identity provider's token is presented the way a
-browser or the generated client presents it, so the same `open … by Staff("ann")` case runs at `unit`,
-`integration` and `system`. A `Bearer` or `Oidc` token rides in the subprotocol offer (`bynk.bearer, <token>` or
+Every actor a WebSocket admits is presented the way a browser or the generated client presents it, so the same
+`open … by Staff("ann")` case runs at `unit`, `integration` and `system`: an actor that signs in with a session cookie
+or an identity provider's token, a refinement (the case carries the claims its predicate reads), and an actor sum (the
+case presents the member it acts as). A `Bearer` or `Oidc` token rides in the subprotocol offer (`bynk.bearer, <token>` or
 `bynk.oidc, <token>`), and a `SignedCookie` session as the `Cookie` of the upgrade, with an `Origin` the service
 lists in `cors`. The failure principals (`by Nobody`, `by Forged`, `by Expired`, …) are refused at the upgrade
 with `Some(401)`.

@@ -533,6 +533,15 @@ pub struct SystemWsService {
     pub variants: Vec<&'static str>,
 }
 
+impl SystemWsService {
+    /// The key a WebSocket service's `open` has in [`SystemHttpClaims`]' route tables, beside the `(service, method,
+    /// path)` of an HTTP route (#5189): the claims a refinement presents and the member of an actor sum are looked
+    /// up under it.
+    pub fn route(service: &str) -> (String, String, String) {
+        (service.to_string(), "WS".to_string(), "open".to_string())
+    }
+}
+
 /// #2019: what a `system`-tier call needs to sign the claims a refinement
 /// actor's predicate checks (`actor Admin = User where claims.getBool("admin") == Some(true)`).
 /// A route guarded by a refinement has drivers that take a trailing claims

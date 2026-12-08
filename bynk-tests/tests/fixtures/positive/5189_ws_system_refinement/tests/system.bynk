@@ -1,0 +1,35 @@
+// #5189: the same cases at `unit`, `integration` and `system` (the three files), and, at `system` only, the
+// credentials the Worker's seam must refuse: a token without the claim its predicate needs is `403`, and a missing
+// or bad one is `401`.
+suite desk as system {
+  case "a manager is admitted and welcomed by name at system" {
+    let tc = TestConnection[Frame]()
+    let _ <- managers.open(tc) by Manager("ann")
+    expect tc.sent() == [Frame { text: "welcome manager ann" }]
+  }
+
+  case "a staff token without the manager claim is refused with 403" {
+    let tc = TestConnection[Frame]()
+    let _ <- managers.open(tc) by Staff("ann")
+    expect tc.refusedWith() == Some(403)
+    expect tc.sent() == []
+  }
+
+  case "a missing token is refused with 401" {
+    let tc = TestConnection[Frame]()
+    let _ <- managers.open(tc) by Nobody
+    expect tc.refusedWith() == Some(401)
+  }
+
+  case "a forged token is refused with 401" {
+    let tc = TestConnection[Frame]()
+    let _ <- managers.open(tc) by Forged
+    expect tc.refusedWith() == Some(401)
+  }
+
+  case "an expired token is refused with 401" {
+    let tc = TestConnection[Frame]()
+    let _ <- managers.open(tc) by Expired
+    expect tc.refusedWith() == Some(401)
+  }
+}

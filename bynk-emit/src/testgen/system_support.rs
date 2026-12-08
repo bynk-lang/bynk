@@ -244,7 +244,7 @@ pub(super) fn emit_system_http_support(
         runtime_use,
         &secret_read_of,
         (&mut secrets, &mut session_secrets, &mut routes),
-        &mut has_oidc,
+        (&mut has_oidc, &mut claims),
     );
     let mut svc_names: Vec<&String> = table.services.keys().collect();
     svc_names.sort();
@@ -1030,16 +1030,10 @@ pub(super) fn emit_system_http_support(
                 // #3225: `WrongAlgorithm` and `NoSubject` each present two
                 // tokens. Each token has a driver of its own, and the
                 // principal's driver (below) runs them in turn.
-                for name in [
-                    "forged",
-                    "expired",
-                    "wrongissuer",
-                    "wrongaudience",
-                    "algnone",
-                    "alghs256",
-                    "emptysub",
-                    "nosub",
-                ] {
+                for name in system_request::OIDC_BAD_PRINCIPALS
+                    .iter()
+                    .flat_map(|(_, kinds)| kinds.iter().copied())
+                {
                     // A valid `sub`, so only the one thing under test is wrong.
                     let sign_stmt = const_(
                         "__token",
@@ -1651,10 +1645,10 @@ fn query_string_args(
 /// refusal. Typed and raw, like the others.
 fn push_two_token_principals(routes: &mut Vec<TsStmt>, sname: &str, key: &str, has_params: bool) {
     let prefixes: &[bool] = if has_params { &[false, true] } else { &[false] };
-    for (principal, tokens) in [
-        ("wrongalgorithm", ["algnone", "alghs256"]),
-        ("nosubject", ["emptysub", "nosub"]),
-    ] {
+    for (principal, tokens) in system_request::OIDC_BAD_PRINCIPALS
+        .iter()
+        .filter(|(_, kinds)| kinds.len() == 2)
+    {
         for &raw in prefixes {
             let driver = |kind: &str| sysdrive_name(SysdriveKind { raw, kind }, sname, key);
             let first = driver(tokens[0]);
