@@ -891,6 +891,8 @@ fn an_actor_sum_upgrade_resolves_its_members_first_wins_on_workerd() {
     );
 
     drop(wranglers);
+}
+
 /// A public WebSocket service whose `on close` drops the held connection (`drops`) or leaves it held.
 fn close_source(drops: bool) -> String {
     let on_close = if drops {
