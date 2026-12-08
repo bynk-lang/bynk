@@ -244,7 +244,7 @@ pub(super) fn emit_system_http_support(
         runtime_use,
         &secret_read_of,
         (&mut secrets, &mut session_secrets, &mut routes),
-        &mut has_oidc,
+        (&mut has_oidc, &mut claims),
     );
     let mut svc_names: Vec<&String> = table.services.keys().collect();
     svc_names.sort();

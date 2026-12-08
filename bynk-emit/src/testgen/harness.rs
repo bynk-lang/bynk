@@ -725,6 +725,13 @@ pub(super) fn target_sum_handlers(table: Option<&UnitTable>) -> HashSet<(String,
                 {
                     crate::emitter::http_handler_method_name_ir(method, &path)
                 }
+                // #5189: a WebSocket `on open`'s sum, keyed `open` as the address names it: the connection remembers
+                // the principal for the lifecycle addresses that follow.
+                bynk_model::IrHandlerKind::Open
+                    if bynk_check::actors::sum_members_for(h, &t.actors).is_some() =>
+                {
+                    "open".to_string()
+                }
                 // #3899: a queue consumer's sum of `Foreign` senders, keyed by its handler method.
                 bynk_model::IrHandlerKind::Message
                     if bynk_check::actors::queue_admission_for(h, &decl.protocol, &t.actors)

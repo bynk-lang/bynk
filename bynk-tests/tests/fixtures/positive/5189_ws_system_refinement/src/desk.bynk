@@ -1,0 +1,36 @@
+context desk
+
+type StaffId = String where NonEmpty && MaxLength(64)
+type Frame = { text: String }
+
+// #5189: a refinement of a `Bearer` actor behind a WebSocket. A refinement admits only a token whose claims satisfy its
+// predicate, so a `system` case acting as one presents the claims the predicate needs, as the HTTP driver does, and
+// the Worker answers `403` for a token that lacks them.
+actor Staff { auth = Bearer(secret = "DESK_SECRET", issuer = "web", audience = "desk"), identity = StaffId }
+actor Manager = Staff where claims.getBool("manager") == Some(true)
+
+service managers from websocket(in: Frame, out: Frame) {
+  on open() -> Effect[()] by who: Manager {
+    let _ <- connection.send(Frame { text: "welcome manager \(who.identity)" })
+    let _ <- Desk("main").keep(who.identity, connection)
+  }
+
+  on close() -> Effect[()] by who: Manager {
+    let _ <- Desk("main").drop(who.identity)
+  }
+}
+
+agent Desk {
+  key id: String
+  store held: Map[StaffId, Connection[Frame]]
+
+  on call keep(s: StaffId, conn: Connection[Frame]) -> Effect[()] {
+    let _ <- held.put(s, conn)
+    ()
+  }
+
+  on call drop(s: StaffId) -> Effect[()] {
+    let _ <- held.remove(s)
+    ()
+  }
+}

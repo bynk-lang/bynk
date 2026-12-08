@@ -1,0 +1,44 @@
+context desk
+
+type StaffId = String where NonEmpty && MaxLength(64)
+type Frame = { text: String }
+
+// #5189: an actor sum behind a WebSocket, driven at `system` through a real upgrade. The case names the member it
+// acts as, and the upgrade presents that member's credential: the `Bearer` member's token, signed with its secret, or
+// none for the anonymous member. The Worker resolves the members first-wins, so an upgrade whose token does not
+// verify is admitted as `Visitor`.
+actor Staff { auth = Bearer(secret = "STAFF_SECRET", issuer = "web", audience = "desk"), identity = StaffId }
+
+service live from websocket(in: Frame, out: Frame) {
+  on open() -> Effect[()] by who: Staff | Visitor {
+    let name = match who {
+      Staff(s) => "staff \(s)",
+      Visitor => "a guest",
+    }
+    let _ <- connection.send(Frame { text: "welcome \(name)" })
+    let _ <- Desk("main").keep(name, connection)
+  }
+
+  on close() -> Effect[()] by who: Staff | Visitor {
+    let name = match who {
+      Staff(s) => "staff \(s)",
+      Visitor => "a guest",
+    }
+    let _ <- Desk("main").drop(name)
+  }
+}
+
+agent Desk {
+  key id: String
+  store held: Map[String, Connection[Frame]]
+
+  on call keep(n: String, conn: Connection[Frame]) -> Effect[()] {
+    let _ <- held.put(n, conn)
+    ()
+  }
+
+  on call drop(n: String) -> Effect[()] {
+    let _ <- held.remove(n)
+    ()
+  }
+}

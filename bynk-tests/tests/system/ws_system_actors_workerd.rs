@@ -13,6 +13,11 @@
 //!   `101` and the welcome frame, with `bynk.oidc` selected; no offer, a token signed by another key, and an
 //!   expired one are `401`, and an offer after another marker is `400`.
 //!
+//! * a refinement of a `Bearer` actor: a token carrying the claim its predicate reads is `101`; a valid token
+//!   without it is `403`, and no offer, another secret's token and an expired one are `401`.
+//! * an actor sum (`Staff | Visitor`): a `Staff` token is admitted as that member, and no offer, or a token the
+//!   `Staff` seam refuses, is admitted as the anonymous `Visitor`, the members resolving first-wins.
+//!
 //! Same toolchain-skip and `BYNK_REQUIRE_WORKERD` gate as the other workerd tests; teardown goes through
 //! [`wrangler::Wrangler`].
 
@@ -150,6 +155,96 @@ const token = (key, exp) => {
 };
 const jwk = { ...good.publicKey.export({ format: "jwk" }), kid, alg: "ES256", use: "sig" };
 console.log(JSON.stringify({ jwk, valid: token(good, 3600), other: token(other, 3600), expired: token(good, -3600) }));
+"#;
+
+const REFINEMENT_SOURCE: &str = r#"context shop.managers
+
+type StaffId = String where NonEmpty && MaxLength(64)
+
+type Frame = { text: String }
+
+actor Staff { auth = Bearer(secret = "DESK_SECRET"), identity = StaffId }
+actor Manager = Staff where claims.getBool("manager") == Some(true)
+
+service live from websocket(in: Frame, out: Frame) {
+  on open() -> Effect[()] by who: Manager {
+    let _ <- connection.send(Frame { text: "welcome manager \(who.identity)" })
+    let _ <- Desk("main").keep(who.identity, connection)
+  }
+
+  on close() -> Effect[()] by who: Manager {
+    let _ <- Desk("main").drop(who.identity)
+  }
+}
+
+agent Desk {
+  key id: String
+  store held: Map[StaffId, Connection[Frame]]
+
+  on call keep(s: StaffId, conn: Connection[Frame]) -> Effect[()] {
+    let _ <- held.put(s, conn)
+    ()
+  }
+
+  on call drop(s: StaffId) -> Effect[()] {
+    let _ <- held.remove(s)
+    ()
+  }
+}
+"#;
+
+const SUM_SOURCE: &str = r#"context shop.crew
+
+type StaffId = String where NonEmpty && MaxLength(64)
+
+type Frame = { text: String }
+
+actor Staff { auth = Bearer(secret = "STAFF_SECRET"), identity = StaffId }
+
+service live from websocket(in: Frame, out: Frame) {
+  on open() -> Effect[()] by who: Staff | Visitor {
+    let name = match who {
+      Staff(s) => "staff \(s)",
+      Visitor => "a guest",
+    }
+    let _ <- connection.send(Frame { text: "welcome \(name)" })
+    let _ <- Desk("main").keep(name, connection)
+  }
+
+  on close() -> Effect[()] by who: Staff | Visitor {
+    let name = match who {
+      Staff(s) => "staff \(s)",
+      Visitor => "a guest",
+    }
+    let _ <- Desk("main").drop(name)
+  }
+}
+
+agent Desk {
+  key id: String
+  store held: Map[String, Connection[Frame]]
+
+  on call keep(n: String, conn: Connection[Frame]) -> Effect[()] {
+    let _ <- held.put(n, conn)
+    ()
+  }
+
+  on call drop(n: String) -> Effect[()] {
+    let _ <- held.remove(n)
+    ()
+  }
+}
+"#;
+
+/// Prints, under Node, an HS256 token signed with the secret and carrying the claims (a JSON object) the two last
+/// arguments give.
+const HS256_JS: &str = r#"
+const { createHmac } = require("node:crypto");
+const [secret, claims] = process.argv.slice(-2);
+const b64 = (b) => Buffer.from(b).toString("base64url");
+const head = b64(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+const body = b64(claims);
+process.stdout.write(`${head}.${body}.${createHmac("sha256", secret).update(`${head}.${body}`).digest("base64url")}`);
 "#;
 
 /// What one HTTP request got back.
@@ -647,5 +742,150 @@ fn an_oidc_upgrade_offers_its_token_after_bynk_oidc_on_workerd() {
     }
 
     stop.store(true, Ordering::SeqCst);
+    drop(wranglers);
+}
+
+/// An HS256 token for `sub` signed with `secret`, carrying `extra` claims (a JSON object's members, or none) and
+/// expiring `ttl` seconds from now.
+fn hs256(secret: &str, sub: &str, extra: &str, ttl: i64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("the clock is after the epoch")
+        .as_secs() as i64;
+    let comma = if extra.is_empty() { "" } else { "," };
+    let claims = format!(r#"{{"sub":"{sub}","exp":{}{comma}{extra}}}"#, now + ttl);
+    let out = std::process::Command::new("node")
+        .args(["-e", HS256_JS, secret, &claims])
+        .output()
+        .expect("node runs the token signer");
+    assert!(
+        out.status.success(),
+        "signing a token: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).to_string()
+}
+
+/// A Worker serving `source` (a context `shop.<name>`) with `SECRET` set to `secret`; `None` after a loud skip.
+fn boot_bearer(
+    tmp: &Path,
+    (name, source): (&str, &str),
+    (var, secret): (&str, &str),
+) -> Option<(Wranglers, u16, std::path::PathBuf)> {
+    let dir = build(tmp, name, source);
+    boot(&dir, tmp, &[format!("{var}:{secret}")], &|p| {
+        request(p, "GET", "/", None).is_ok()
+    })
+}
+
+#[test]
+fn a_refinement_upgrade_needs_the_claim_its_predicate_reads_on_workerd() {
+    if !node_and_npx_present() {
+        return;
+    }
+    let tmp = std::env::temp_dir().join(format!("bynk-ws-refinement-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    let _scratch = Scratch(tmp.clone());
+    let secret = "refinement-test-secret";
+    let Some((wranglers, port, log_path)) = boot_bearer(
+        &tmp,
+        ("managers", REFINEMENT_SOURCE),
+        ("DESK_SECRET", secret),
+    ) else {
+        return;
+    };
+    let log = || {
+        std::thread::sleep(Duration::from_millis(1000));
+        read_log(&log_path)
+    };
+    let offer = |token: &str| format!("bynk.bearer, {token}");
+
+    // The token with the claim the predicate reads: admitted as `ann` and welcomed.
+    let manager = hs256(secret, "ann", r#""manager":true"#, 3600);
+    let up = upgrade(port, &[("Sec-WebSocket-Protocol", &offer(&manager))])
+        .unwrap_or_else(|e| panic!("upgrade: {e}\n{}", log()));
+    assert_eq!(up.status, 101, "a manager's token\n{}", log());
+    assert_eq!(
+        up.first_frame.as_deref(),
+        Some(r#"{"text":"welcome manager ann"}"#),
+        "{}",
+        log()
+    );
+
+    // A valid token that lacks the claim, or has it false, is refused as forbidden, not unauthenticated.
+    for (what, token) in [
+        ("a token without the claim", hs256(secret, "ann", "", 3600)),
+        (
+            "a token whose claim is false",
+            hs256(secret, "ann", r#""manager":false"#, 3600),
+        ),
+    ] {
+        let r = upgrade(port, &[("Sec-WebSocket-Protocol", &offer(&token))])
+            .unwrap_or_else(|e| panic!("upgrade ({what}): {e}\n{}", log()));
+        assert_eq!(r.status, 403, "{what} is forbidden\n{}", log());
+    }
+
+    // A token that does not verify is refused before the predicate is read.
+    for (what, token) in [
+        (
+            "a token signed with another secret",
+            hs256("another-secret", "ann", r#""manager":true"#, 3600),
+        ),
+        (
+            "an expired token",
+            hs256(secret, "ann", r#""manager":true"#, -3600),
+        ),
+    ] {
+        let r = upgrade(port, &[("Sec-WebSocket-Protocol", &offer(&token))])
+            .unwrap_or_else(|e| panic!("upgrade ({what}): {e}\n{}", log()));
+        assert_eq!(r.status, 401, "{what} is refused\n{}", log());
+    }
+    let anon = upgrade(port, &[]).unwrap_or_else(|e| panic!("upgrade (none): {e}\n{}", log()));
+    assert_eq!(anon.status, 401, "no offer\n{}", log());
+
+    drop(wranglers);
+}
+
+#[test]
+fn an_actor_sum_upgrade_resolves_its_members_first_wins_on_workerd() {
+    if !node_and_npx_present() {
+        return;
+    }
+    let tmp = std::env::temp_dir().join(format!("bynk-ws-sum-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    let _scratch = Scratch(tmp.clone());
+    let secret = "sum-test-secret";
+    let Some((wranglers, port, log_path)) =
+        boot_bearer(&tmp, ("crew", SUM_SOURCE), ("STAFF_SECRET", secret))
+    else {
+        return;
+    };
+    let log = || {
+        std::thread::sleep(Duration::from_millis(1000));
+        read_log(&log_path)
+    };
+    let welcomed = |extra: &[(&str, &str)], what: &str, frame: &str| {
+        let up =
+            upgrade(port, extra).unwrap_or_else(|e| panic!("upgrade ({what}): {e}\n{}", log()));
+        assert_eq!(up.status, 101, "{what}\n{}", log());
+        assert_eq!(up.first_frame.as_deref(), Some(frame), "{what}\n{}", log());
+    };
+
+    // The `Staff` member's token: admitted as `ann`.
+    let token = hs256(secret, "ann", "", 3600);
+    welcomed(
+        &[("Sec-WebSocket-Protocol", &format!("bynk.bearer, {token}"))],
+        "a staff token",
+        r#"{"text":"welcome staff ann"}"#,
+    );
+    // Nothing offered, or a token the `Staff` seam refuses, resolves as the anonymous member.
+    welcomed(&[], "no offer", r#"{"text":"welcome a guest"}"#);
+    let forged = hs256("another-secret", "ann", "", 3600);
+    welcomed(
+        &[("Sec-WebSocket-Protocol", &format!("bynk.bearer, {forged}"))],
+        "a forged token",
+        r#"{"text":"welcome a guest"}"#,
+    );
+
     drop(wranglers);
 }

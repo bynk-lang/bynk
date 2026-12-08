@@ -1,0 +1,8 @@
+// #5189: the same cases at `unit`, `integration` and `system` (the three files).
+suite desk as integration {
+  case "a lead is admitted and welcomed by name at integration" {
+    let tc = TestConnection[Frame]()
+    let _ <- leads.open(tc) by Lead("bo")
+    expect tc.sent() == [Frame { text: "welcome lead bo" }]
+  }
+}
