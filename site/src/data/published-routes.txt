@@ -2243,6 +2243,7 @@
 /reference/diagnostics/bynk.split.move_open/
 /reference/diagnostics/bynk.split.no_stable/
 /reference/diagnostics/bynk.split.none/
+/reference/diagnostics/bynk.split.not_yet/
 /reference/diagnostics/bynk.split.open/
 /reference/diagnostics/bynk.split.partial/
 /reference/diagnostics/bynk.split.resource_changed/
