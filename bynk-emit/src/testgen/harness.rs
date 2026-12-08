@@ -875,9 +875,32 @@ fn composite_param_reason(
         checker::Ty::Set(_) => "a set",
         checker::Ty::Option(_) => "an `Option`",
         checker::Ty::Result(..) => "a `Result`",
-        _ => "a composite",
+        checker::Ty::Error
+        | checker::Ty::Never
+        | checker::Ty::Base(_)
+        | checker::Ty::Effect(_)
+        | checker::Ty::HttpResult(..)
+        | checker::Ty::QueueResult
+        | checker::Ty::HttpOutcome(_)
+        | checker::Ty::BoundaryRejection
+        | checker::Ty::Asset
+        | checker::Ty::RequestHeaders
+        | checker::Ty::RequestQuery
+        | checker::Ty::RequestCookies
+        | checker::Ty::TokenClaims
+        | checker::Ty::Query(_)
+        | checker::Ty::Stream(_)
+        | checker::Ty::Connection(_)
+        | checker::Ty::TestConnection(_)
+        | checker::Ty::ValidationError
+        | checker::Ty::DecodeError
+        | checker::Ty::Unit
+        | checker::Ty::Actor(_)
+        | checker::Ty::ActorSum(_)
+        | checker::Ty::Fn { .. }
+        | checker::Ty::Var(_) => "a composite",
     };
-    format!("{kind} parameter")
+    [kind, " parameter"].concat()
 }
 
 pub(super) fn contract_attack(
@@ -926,7 +949,7 @@ pub(super) fn contract_attack(
                 tys,
             );
             return ContractAttack::GuardOnly(match why {
-                Some(why) => format!("a parameter the generator cannot inhabit ({why})"),
+                Some(why) => ["a parameter the generator cannot inhabit (", &why, ")"].concat(),
                 None => "a parameter the generator cannot inhabit".to_string(),
             });
         }
