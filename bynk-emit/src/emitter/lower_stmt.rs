@@ -954,42 +954,6 @@ fn par_node(parts: Vec<ParPart>, pattern: &[String], hoisted: bool) -> bynk_ts::
     }
 }
 
-/// #5215: `value` as a value of its primitive type: a `boolean` literal is asserted (`true as
-/// boolean`), since an annotation alone is narrowed away; the others need no help.
-fn widen_literal(value: bynk_ts::TsExpr, primitive: &str) -> bynk_ts::TsExpr {
-    if primitive == "boolean" {
-        bynk_ts::TsExpr::As {
-            expr: Box::new(value),
-            ty: bynk_ts::TsType::named("boolean"),
-        }
-    } else {
-        value
-    }
-}
-
-/// #5215: the primitive TypeScript type of a lowered literal (`1`, `-1`, `"x"`, `true`), whose
-/// `const` binding would otherwise have the literal's own type. `Instant.fromEpochMillis(0)` and a
-/// `Duration` literal lower to a number literal, so they are covered too.
-fn literal_primitive(value: &bynk_ts::TsExpr) -> Option<&'static str> {
-    use bynk_ts::{TsExpr, TsLit, TsUnaryOp};
-    if let TsExpr::Lit(lit) = value {
-        match lit {
-            TsLit::Num(_) => Some("number"),
-            TsLit::Str(_) => Some("string"),
-            TsLit::Bool(_) => Some("boolean"),
-            TsLit::BigInt(_) | TsLit::Null | TsLit::Raw(_) => None,
-        }
-    } else if let TsExpr::Unary {
-        op: TsUnaryOp::Neg,
-        expr,
-    } = value
-    {
-        matches!(**expr, TsExpr::Lit(TsLit::Num(_))).then_some("number")
-    } else {
-        None
-    }
-}
-
 fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
     // Slice 1 (ADR 0103 D2): every generated line this statement emits — including
     // the multi-line `?` expansion (temp / Err-guard / unwrap) — anchors to the
@@ -1007,26 +971,14 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
             // either collides with the first `const` of that name — TS2451 —
             // or, one block deeper, shadows it into a TDZ read).
             let bind_name = cx.bind_local_name(&l.name.name);
-            // #5215: `const a = 1` has TypeScript's literal type `1`, so a later `expect a == 2`
-            // is TS2367 ("no overlap"). In a test case an unannotated `let` bound to a literal
-            // takes the primitive type, so the comparison typechecks.
-            let widened = if l.type_annot.is_none() && cx.in_test_case() {
-                literal_primitive(&value)
-            } else {
-                None
-            };
-            match widened {
-                Some(primitive) => body.push(stmt_item(bynk_ts::TsStmt::const_stmt(
-                    bynk_ts::TsBindingName::Ident(bind_name),
-                    Some(bynk_ts::TsType::named(primitive)),
-                    // TypeScript narrows a `boolean` to the literal it is initialised with, so
-                    // `const t: boolean = true` still compares unequal to `false` as a type error;
-                    // asserting the initialiser keeps the declared type.
-                    widen_literal(value, primitive),
-                    None,
-                ))),
-                None => body.push(const_item(&bind_name, l.type_annot.as_ref(), value, false)),
-            }
+            // #5215: a test `let` bound to a literal takes its primitive type (no TS2367).
+            let widened = (l.type_annot.is_none() && cx.in_test_case())
+                .then(|| super::lower::expect_literals::widened_const(&bind_name, &value))
+                .flatten();
+            body.push(match widened {
+                Some(stmt) => stmt_item(stmt),
+                None => const_item(&bind_name, l.type_annot.as_ref(), value, false),
+            });
         }
         Statement::EffectLet(l) => {
             // `let x <- expr` → `const x = await expr;`
@@ -1114,18 +1066,9 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                 }
                 // Lowering the comparison widens a read an earlier one narrowed (#3775); this one
                 // is recorded only afterwards, so it does not widen itself.
-                // #5215: two literals of different values (`expect 1 == 2`) have no overlap as
-                // TypeScript types (TS2367); the left one is widened to its primitive type.
-                let cond_left = match (literal_primitive(&lv), literal_primitive(&rv)) {
-                    (Some(primitive), Some(_)) if matches!(op, BinOp::Eq | BinOp::NotEq) => {
-                        bynk_ts::TsExpr::Paren(Box::new(bynk_ts::TsExpr::As {
-                            expr: Box::new(lv.clone()),
-                            ty: bynk_ts::TsType::named(primitive),
-                        }))
-                    }
-                    _ => lv.clone(),
-                };
-                let cond = build_value_bin_op(*op, l, vec![cond_left, rv.clone()], cx);
+                // #5215: two literals are widened; #5216: `Duration`/`Instant` operands print typed.
+                let left = super::lower::expect_literals::widen_equal_literals(*op, &lv, &rv);
+                let cond = build_value_bin_op(*op, l, vec![left, rv.clone()], cx);
                 if matches!(op, BinOp::Eq | BinOp::NotEq) {
                     super::lower::expect_narrowing::record_narrowing(
                         *op == BinOp::Eq,
@@ -1147,17 +1090,8 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                 } else {
                     "__bynkShow"
                 };
-                // #5216: an operand with a `Duration` or `Instant` in its type prints as Bynk
-                // writes it, through the same typed printer a failed `is` uses (#4229).
-                let shape_of = |operand: &Expr, cx: &LowerCtx| {
-                    let ty = cx.commons().expr_types.get(&operand.id).map(|te| te.ty)?;
-                    crate::testgen::show_shape::show_shape(
-                        ty,
-                        &cx.commons().types,
-                        cx.commons().tys(),
-                    )
-                };
-                let shapes = (shape_of(l, cx), shape_of(r, cx));
+                use super::lower::expect_literals::operand_shape;
+                let shapes = (operand_shape(l, cx), operand_shape(r, cx));
                 (
                     cond,
                     ExpectDetail::Compare {
@@ -1319,8 +1253,7 @@ enum ExpectDetail {
     /// A top-level comparison: both operands, shown through `show`.
     Compare {
         show: &'static str,
-        /// The shape of the `Duration`s and `Instant`s in each operand's type, when it holds any:
-        /// that operand prints through `__bynkShowTyped` instead of `show` (#5216).
+        /// Each operand's `Duration`/`Instant` shape, when it holds any: it prints typed (#5216).
         shapes: Box<(Option<bynk_ts::TsExpr>, Option<bynk_ts::TsExpr>)>,
         sym: &'static str,
         /// The left and right operands (boxed: a lowered expression is large).
@@ -1339,7 +1272,7 @@ fn expect_item(
     src: &str,
     (start, end): (usize, usize),
 ) -> Item {
-    use bynk_ts::{TsBinaryOp, TsExpr};
+    use bynk_ts::TsBinaryOp;
     let compare_head = format!("expect {src}\n  expected: {src}\n  actual:   ");
     let detail = match detail {
         ExpectDetail::Compare {
@@ -1350,24 +1283,19 @@ fn expect_item(
         } => {
             let (lv, rv) = *operands;
             let (lshape, rshape) = *shapes;
-            let shown = |v: TsExpr, shape: Option<TsExpr>| match shape {
-                Some(shape) => TsExpr::Call {
-                    callee: Box::new(TsExpr::Ident("__bynkShowTyped".to_string())),
-                    args: vec![TsExpr::Paren(Box::new(v)), shape],
-                },
-                None => TsExpr::Call {
-                    callee: Box::new(TsExpr::Ident(show.to_string())),
-                    args: vec![TsExpr::Paren(Box::new(v))],
-                },
-            };
+            use super::lower::expect_literals::shown;
             binary(
                 TsBinaryOp::Add,
                 binary(
                     TsBinaryOp::Add,
-                    binary(TsBinaryOp::Add, str_lit(compare_head), shown(lv, lshape)),
+                    binary(
+                        TsBinaryOp::Add,
+                        str_lit(compare_head),
+                        shown(show, lv, lshape),
+                    ),
                     str_lit(format!(" {sym} ")),
                 ),
-                shown(rv, rshape),
+                shown(show, rv, rshape),
             )
         }
         ExpectDetail::Message(m) => str_lit(m),
