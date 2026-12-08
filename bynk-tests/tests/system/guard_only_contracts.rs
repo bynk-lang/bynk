@@ -63,17 +63,18 @@ fn can_run() -> bool {
     false
 }
 
-/// Every guard-only function the fixture declares, with the reason the line gives.
+/// Every guard-only function the fixture declares, with the reason the line gives: what the
+/// generator cannot draw, and a method. The record, sum, list and `Option` ones are attacked.
 const EXPECTED: &[(&str, &str)] = &[
     ("contract Qty.double", "a method"),
-    ("contract area", "a sum-type parameter"),
     (
         "contract nextRun",
         "a parameter the generator cannot inhabit (`Schedule`: a `Cron` refinement has no generator)",
     ),
-    ("contract orZero", "an `Option` parameter"),
-    ("contract sum", "a list parameter"),
-    ("contract total", "a record parameter"),
+    (
+        "contract viaResult",
+        "a parameter the generator cannot inhabit (`Result[Int, String]` has no generator)",
+    ),
 ];
 
 #[test]
@@ -95,14 +96,24 @@ fn discovery_lists_every_unattacked_contract_with_its_reason_and_not_as_a_case()
         .collect();
     assert_eq!(listed, EXPECTED, "the list, in name order");
 
-    // Not cases: the only contract case is the attacked `times`, beside the one written case.
+    // The listed ones are not cases; the attacked ones are, beside the one written case.
     let cases: Vec<&str> = suite["cases"]
         .as_array()
         .unwrap()
         .iter()
         .map(|c| c["name"].as_str().unwrap())
         .collect();
-    assert_eq!(cases, ["the contracted functions answer", "contract times"]);
+    assert_eq!(
+        cases,
+        [
+            "the contracted functions answer",
+            "contract area",
+            "contract orZero",
+            "contract sum",
+            "contract times",
+            "contract total"
+        ]
+    );
 }
 
 #[test]
@@ -161,8 +172,8 @@ fn the_run_prints_the_lines_after_the_cases_and_counts_none_of_them() {
             "missing the line for {name}:\n{stdout}"
         );
     }
-    // Two cases ran; the six guard-only lines are not among them.
-    assert!(stdout.contains("2 passed, 0 failed."), "{stdout}");
+    // Six cases ran; the three guard-only lines are not among them.
+    assert!(stdout.contains("6 passed, 0 failed."), "{stdout}");
 }
 
 #[test]
@@ -177,7 +188,7 @@ fn the_json_run_carries_the_list_and_the_counts_are_unchanged() {
     );
     assert!(ok, "the run passes:\n{stdout}{stderr}");
     let doc: serde_json::Value = serde_json::from_str(&stdout).expect("a JSON document");
-    assert_eq!(doc["passed"], 2);
+    assert_eq!(doc["passed"], 6);
     assert_eq!(doc["failed"], 0);
     let listed = doc["suites"][0]["guard_only"]
         .as_array()

@@ -391,6 +391,8 @@ mod system {
     mod compile_sources_stdin;
     #[path = "compile_strips_suites.rs"]
     mod compile_strips_suites;
+    #[path = "composite_contract_attack.rs"]
+    mod composite_contract_attack;
     #[path = "computed_csp.rs"]
     mod computed_csp;
     #[path = "computed_csp_browser.rs"]

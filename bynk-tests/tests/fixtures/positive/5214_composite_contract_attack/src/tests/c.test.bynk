@@ -1,0 +1,12 @@
+suite demo.c {
+  case "total multiplies" {
+    expect total(Line { qty: 2, cents: 3 }) == 6
+  }
+
+  // The same generator draws a sum with a refined-`Int` payload for a `for all` binding.
+  property "an area is never negative" {
+    for all s: Shape {
+      expect area(s) >= 0
+    }
+  }
+}
