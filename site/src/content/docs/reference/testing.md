@@ -2340,7 +2340,7 @@ case "a record from a newer build faults on load" {
 ## `Val[T]` — value fabrication {#val}
 
 `Val[T]` fabricates a valid inhabitant of `T` drawn from its refinement domain;
-`Val[T](pin)` pins a specific one, refinement-checked at compile time.
+`Val[T](pin)` pins a specific one, refinement-checked at compile time. A refined type and an opaque type over a refined base are both pinned and fabricated this way.
 
 | Kind | Bare `Val[T]` yields |
 |---|---|
@@ -2353,7 +2353,7 @@ case "a record from a newer build faults on load" {
 | `List[T]`, `Set[T]`, `Map[K, V]` | the empty collection (#4120) |
 | `Option[T]` | `None` (#4120) |
 | record | every field fabricated, an inline `where` on a field narrowing it as a refined type's does (`qty: Int where Positive` is `1`; a field `where Matches(…)` takes its `@example`, or must pin) |
-| opaque | `.unsafe(<base zero>)` |
+| opaque over a base | as its base would be, with the refinement honoured: the same rows as above (an `@example` first, then the predicates; `bynk.val.needs_pin` for a `Matches` or `IsoDate` refinement with no example), built with the type's `.unsafe` wrapper |
 
 The plain types are **not** `Val` types: `Val[Bool]`, `Val[Bytes]`, `Val[Decimal]`,
 `Val[Duration]`, `Val[Float]`, `Val[Instant]`, `Val[Int]` and `Val[String]` are each refused
