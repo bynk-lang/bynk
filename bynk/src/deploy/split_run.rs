@@ -18,7 +18,7 @@ use crate::deploy::facts::{self, Built};
 use crate::deploy::plan::{Entry, secrets_missing};
 use crate::deploy::secrets::Secrets;
 use crate::deploy::split_apply::{
-    Applied, Outcome, Recorded, Request, Stopped, WriterLedger, apply_promote, apply_start,
+    Applied, Outcome, Recorded, Request, Step, Stopped, WriterLedger, apply_promote, apply_start,
 };
 use crate::deploy::split_checks::code;
 use crate::deploy::{deployed_worker_name, parse_secret_list};
@@ -35,6 +35,9 @@ pub(super) struct Progress {
     pub(super) earlier: Vec<String>,
     /// The Worker the run stopped at, when it got as far as an upload that was not routed.
     pub(super) uploaded: Vec<String>,
+    /// The Worker the run stopped at after `versions deploy` returned: the account has moved, and
+    /// the record has not caught up.
+    pub(super) unrecorded: Vec<String>,
     /// Not reached.
     pub(super) untouched: Vec<String>,
 }
@@ -49,7 +52,10 @@ impl Progress {
     }
 
     fn is_partial(&self) -> bool {
-        !self.split.is_empty() || !self.uploaded.is_empty() || !self.earlier.is_empty()
+        !self.split.is_empty()
+            || !self.uploaded.is_empty()
+            || !self.earlier.is_empty()
+            || !self.unrecorded.is_empty()
     }
 
     /// The `bynk.split.partial` entry: what is split, what is uploaded and not routed, and what
@@ -74,10 +80,18 @@ impl Progress {
                 list(&self.earlier)
             )
         };
+        let landed = if self.unrecorded.is_empty() {
+            String::new()
+        } else {
+            format!(
+                " Already changed on the account, not yet recorded: {} (a re-run records it from the account).",
+                list(&self.unrecorded)
+            )
+        };
         Entry::new(
             code::PARTIAL,
             format!(
-                "the gradual deployment stopped part-way. {}: {}.{earlier} Uploaded, not routed: {}. Untouched: {}. Nothing is undone: run the same command again to carry on, or `bynk revert` to put each Worker back",
+                "the gradual deployment stopped part-way. {}: {}.{earlier}{landed} Uploaded, not routed: {}. Untouched: {}. Nothing is undone: run the same command again to carry on, or `bynk revert` to put each Worker back",
                 self.done,
                 list(&self.split),
                 list(&self.uploaded),
@@ -86,6 +100,7 @@ impl Progress {
         )
         .with("split", self.split.clone())
         .with("earlier", self.earlier.clone())
+        .with("unrecorded", self.unrecorded.clone())
         .with("uploaded", self.uploaded.clone())
         .with("untouched", self.untouched.clone())
     }
@@ -177,15 +192,20 @@ pub(super) fn halt(
     failed: &Failed,
 ) -> ExitCode {
     progress.untouched = untouched(apply, i + 1);
-    match writer
-        .lock()
-        .splits(&apply.opts.environment)
-        .get(worker.as_str())
-        .map(|r| r.percentage)
-    {
-        Some(0) => progress.uploaded.push(script.clone()),
-        Some(_) => progress.earlier.push(script.clone()),
-        None => {}
+    if failed.2 {
+        // `versions deploy` returned, so the account has moved whatever the record says.
+        progress.unrecorded.push(script.clone());
+    } else {
+        match writer
+            .lock()
+            .splits(&apply.opts.environment)
+            .get(worker.as_str())
+            .map(|r| r.percentage)
+        {
+            Some(0) => progress.uploaded.push(script.clone()),
+            Some(_) => progress.earlier.push(script.clone()),
+            None => {}
+        }
     }
     #[cfg(test)]
     ENTRIES.with(|e| {
@@ -282,14 +302,20 @@ fn said(script: &str, percentage: u8, applied: &Applied) -> String {
 }
 
 /// What stopped a Worker: a refusal or failure of the split itself, or of what comes before it.
-pub(super) struct Failed(Vec<Entry>, String);
+/// Its entries (when it was refused), its text (when it failed), and whether the account already
+/// moved: `versions deploy` returned, so what the record says is behind the account.
+pub(super) struct Failed(Vec<Entry>, String, bool);
 
 impl Failed {
     /// What a stopped Worker says: its refusals, or its failure's text.
     pub(super) fn of(stopped: Stopped) -> Self {
         match stopped {
-            Stopped::Refused(entries) => Failed(entries, String::new()),
-            Stopped::Unconfirmed(entry) => Failed(vec![entry], String::new()),
+            Stopped::Refused(entries) => Failed(entries, String::new(), false),
+            Stopped::Unconfirmed(entry) => Failed(vec![entry], String::new(), false),
+            Stopped::Failed {
+                step: Step::Confirm | Step::RecordRouted,
+                ..
+            } => Failed(Vec::new(), stopped.to_string(), true),
             other @ Stopped::Failed { .. } => Failed::message(other.to_string()),
         }
     }
@@ -306,7 +332,7 @@ impl Failed {
     }
 
     fn message(message: impl Into<String>) -> Self {
-        Failed(Vec::new(), message.into())
+        Failed(Vec::new(), message.into(), false)
     }
 }
 
@@ -379,6 +405,7 @@ fn one(
                     .with("phase", "apply"),
                 ],
                 String::new(),
+                false,
             ));
         }
         Err(_) => BTreeSet::new(),
@@ -404,6 +431,8 @@ fn one(
         build: prepared.facts.build.clone(),
         contracts: manifest.provides,
         expects: manifest.expects,
+        foreign: manifest.foreign,
+        contract_owners: manifest.provides_owners,
         trace_sample: prepared.facts.trace_sample,
     };
     let mut upload_args = vec![
@@ -450,6 +479,7 @@ fn secrets_refusal(script: &str, names: BTreeSet<String>) -> Failed {
             .with("phase", "apply"),
         ],
         String::new(),
+        false,
     )
 }
 
@@ -473,5 +503,37 @@ mod tests {
             "{line}"
         );
         assert!(line.contains("Untouched: `shop-web`"), "{line}");
+    }
+
+    /// A Worker stopped after `versions deploy` returned has moved on the account: the report
+    /// names it as not yet recorded. One stopped before, or whose deployment was something else,
+    /// has not.
+    #[test]
+    fn only_a_stop_after_the_deploy_returned_is_reported_as_landed() {
+        let stopped_at = |step| {
+            Failed::of(Stopped::Failed {
+                step,
+                message: "x".into(),
+                candidate: None,
+            })
+        };
+        assert!(stopped_at(Step::Confirm).2);
+        assert!(stopped_at(Step::RecordRouted).2);
+        for step in [Step::Read, Step::Upload, Step::RecordUploaded, Step::Route] {
+            assert!(!stopped_at(step).2, "{step:?}");
+        }
+        assert!(!Failed::of(Stopped::Refused(Vec::new())).2);
+        let unconfirmed = Entry::new(code::UNCONFIRMED, "x");
+        assert!(!Failed::of(Stopped::Unconfirmed(unconfirmed)).2);
+        let progress = Progress {
+            unrecorded: vec!["shop-web".to_string()],
+            ..Progress::of("Promoted")
+        };
+        let line = progress.entry().message;
+        assert!(
+            line.contains("Already changed on the account, not yet recorded: `shop-web`"),
+            "{line}"
+        );
+        assert!(!line.contains("Still split"), "{line}");
     }
 }

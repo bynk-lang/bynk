@@ -144,6 +144,8 @@ struct Mem {
     attempts: usize,
     /// The Workers whose split was promoted, in order.
     promoted: Vec<String>,
+    /// What each promoted Worker's record became: the candidate's.
+    live: BTreeMap<String, SplitRecord>,
 }
 
 impl SplitLedger for Mem {
@@ -156,7 +158,10 @@ impl SplitLedger for Mem {
         if self.fail_write == Some(self.attempts) {
             return Err("disk full".into());
         }
-        self.splits.remove(worker);
+        // The move: the candidate's record is the Worker's now, and the split is gone.
+        if let Some(split) = self.splits.remove(worker) {
+            self.live.insert(worker.to_string(), split);
+        }
         self.promoted.push(worker.to_string());
         Ok(())
     }
@@ -177,6 +182,11 @@ fn recorded() -> Recorded {
         build: Some("b-2".into()),
         contracts: BTreeMap::from([("Quote".into(), "ab12".into())]),
         expects: BTreeMap::new(),
+        foreign: BTreeMap::from([(
+            "partner".into(),
+            BTreeMap::from([("Quote".into(), "ab12".into())]),
+        )]),
+        contract_owners: BTreeMap::from([("Quote".into(), "shop.pricing".into())]),
         trace_sample: Some(1000),
     }
 }
@@ -668,6 +678,10 @@ fn a_promotion_makes_the_candidate_alone_and_moves_the_record() {
     );
     assert!(ledger.splits.is_empty());
     assert_eq!(ledger.promoted, [SCRIPT]);
+    // The Worker's record is now the candidate's, with everything the split carried.
+    let live = &ledger.live[SCRIPT];
+    assert_eq!(live.candidate, "v1");
+    assert_eq!(live.build.as_deref(), Some("b-2"));
     assert_eq!(uploads(&model), 0);
 }
 

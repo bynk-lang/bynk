@@ -135,6 +135,11 @@ case "$1" in
   deployments)
     script=''; prev=''
     for a in "$@"; do [ "$prev" = --name ] && script="$a"; prev="$a"; done
+    # The account stops answering after its first read of a Worker, once `fail-status-<script>` is set.
+    if [ -f "$state/fail-status-$script" ]; then
+      n=$(cat "$state/status-n-$script" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$state/status-n-$script"
+      if [ "$n" -ge 2 ]; then echo "the account is unreachable" >&2; exit 1; fi
+    fi
     read -r id spec < "$state/dep/$script"
     printf '{{"id":"%s","created_on":"2026-12-01T00:00:00Z","annotations":{{"workers/triggered_by":"upload"}},"versions":[' "$id"
     sep=''
@@ -609,10 +614,10 @@ fn a_promotion_makes_every_candidate_alone_and_moves_the_records() {
         })
         .collect();
     let split_lock = fx.lock();
-    let built: Vec<_> = split_lock
+    let carried: Vec<_> = split_lock
         .splits("default")
-        .values()
-        .map(|r| r.build.clone())
+        .iter()
+        .map(|(w, r)| (w.clone(), r.clone()))
         .collect();
     std::fs::write(fx.state.join("log"), "").unwrap();
     assert_eq!(fx.promote(), ExitCode::SUCCESS, "{:?}", fx.log());
@@ -640,7 +645,66 @@ fn a_promotion_makes_every_candidate_alone_and_moves_the_records() {
         "{:?}",
         lock.splits("default")
     );
-    let _ = built;
+    // Each Worker's record is the candidate's: its build, sampling rate, contracts and the rest.
+    assert_eq!(carried.len(), 2);
+    for (worker, split) in carried {
+        let built = lock.recorded_built("default", &worker).unwrap();
+        assert!(split.build.is_some());
+        assert_eq!(built.build, split.build, "{worker}");
+        assert_eq!(built.trace_sample, split.trace_sample, "{worker}");
+        let (contracts, expects) = lock.live_contract_record("default", &worker).unwrap();
+        assert_eq!(contracts, &split.contracts, "{worker}");
+        assert_eq!(expects, &split.expects, "{worker}");
+        assert_eq!(
+            lock.live_foreign("default", &worker),
+            Some(&split.foreign),
+            "{worker}"
+        );
+        assert_eq!(
+            lock.contract_owners_of("default", &worker),
+            split.contract_owners,
+            "{worker}"
+        );
+    }
+}
+
+/// The routing landed and the run could not read the account back: the account has moved, so the
+/// partial report says the Worker is promoted but not yet recorded (not "still split"), and the
+/// re-run records it from the account without deploying again.
+#[test]
+fn a_promotion_that_landed_but_was_not_confirmed_is_reported_as_unrecorded() {
+    let fx = Fixture::new("promote-unconfirmed");
+    assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+    fx.sources("n + 1", "r + 1");
+    assert_eq!(fx.split(10), ExitCode::SUCCESS, "{:?}", fx.log());
+    // The first read of `shop-web` in the promotion is the run's own; the next fails.
+    std::fs::write(fx.state.join("fail-status-shop-web"), "").unwrap();
+    forget();
+    assert_eq!(fx.promote(), ExitCode::FAILURE);
+    let said = printed();
+    assert!(
+        said.iter().any(|l| l.starts_with("bynk.split.partial:")
+            && l.contains("Promoted: `shop-orders`")
+            && l.contains("Already changed on the account, not yet recorded: `shop-web`")
+            && !l.contains("Still split")),
+        "{said:?}"
+    );
+    // The account has it; the ledger still records the split.
+    assert!(
+        fx.newest("shop-web").ends_with(":100"),
+        "{}",
+        fx.newest("shop-web")
+    );
+    assert_eq!(fx.lock().splits("default").len(), 1);
+    std::fs::remove_file(fx.state.join("fail-status-shop-web")).unwrap();
+    let deploys = fx.calls("versions deploy").len();
+    assert_eq!(fx.promote(), ExitCode::SUCCESS, "{:?}", fx.log());
+    assert_eq!(
+        fx.calls("versions deploy").len(),
+        deploys,
+        "the re-run only records it"
+    );
+    assert!(fx.lock().splits("default").is_empty());
 }
 
 /// A promotion with no split is refused (`bynk.split.none`) and deploys nothing.

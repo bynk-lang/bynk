@@ -100,6 +100,9 @@ impl SplitLedger for WriterLedger<'_, '_> {
 pub(crate) struct Recorded {
     pub(crate) build: Option<String>,
     pub(crate) contracts: BTreeMap<String, String>,
+    /// The foreign callers' contracts and the contract owners (#5132), moved by a promotion.
+    pub(crate) foreign: BTreeMap<String, BTreeMap<String, String>>,
+    pub(crate) contract_owners: BTreeMap<String, String>,
     pub(crate) expects: Expects,
     pub(crate) trace_sample: Option<u32>,
 }
@@ -289,6 +292,8 @@ fn routed(
         deployment: Some(deployment.id.clone()),
         contracts: req.candidate.contracts.clone(),
         expects: req.candidate.expects.clone(),
+        foreign: req.candidate.foreign.clone(),
+        contract_owners: req.candidate.contract_owners.clone(),
         build: req.candidate.build.clone(),
         trace_sample: req.candidate.trace_sample,
     }

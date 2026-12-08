@@ -197,13 +197,18 @@ to read the account for what the ledger already knew at upload:
 deployment = "d3f…"       # the deployment id that made the split, for the stale check (§7.3)
 contracts = { Quote = "ab12…" }              # the candidate's `provides` hashes, as WorkerRecord::contracts
 expects  = { "shop.pricing" = { Quote = "ab12…" } }   # its `expects`, as WorkerRecord::expects
+foreign = { partner = { Quote = "ab12…" } }  # the foreign callers' contracts, as WorkerRecord::foreign
+contract_owners = { Quote = "shop.pricing" }  # which member provides each service, as WorkerRecord::contract_owners
 build = "…"               # the candidate's build identity (#5049)
 trace_sample = 1000       # the candidate's sampling rate in ppm (#5052), absent when none
 ```
 
 `contracts` and `expects` are what other Workers' deploys check against while the split is open
 (§6.2); the stable's are the Worker's ordinary `WorkerRecord` entries, which a split leaves
-untouched. At promotion the candidate's move into `WorkerRecord` and the split entry is removed;
+untouched. At promotion the candidate's `contracts`, `expects`, `foreign`, `contract_owners`, `build`
+and `trace_sample` move into `WorkerRecord` and the split entry is removed, in one write; what a push
+also records (the queues it consumes, the class tombstones, the resource ids) cannot differ between
+the two versions, since a Worker with a queue consumer or a changed resource is not splittable;
 at revert the split entry is removed and `WorkerRecord` is as it was.
 
 ### 4.2 It extends the lock without a version bump
