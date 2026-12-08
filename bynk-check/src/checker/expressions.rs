@@ -3506,12 +3506,43 @@ pub(crate) fn check_none(span: Span, expected: Option<TyId>, ctx: &mut Ctx) -> O
     None
 }
 
-/// #2839 (Decision B): `headers.get("X")?` in an `HttpResult` handler lifts a
-/// missing header to `404 NotFound` (ADR 0177) where `400` is almost always
-/// meant. A warning with a machine-applicable `let … else` rewrite when the
-/// `?` is the whole value of an unannotated `let name = …`. Headers only:
-/// `?` on any other `Option` keeps its documented `404`.
-fn lint_header_question(inner: &Expr, span: Span, ctx: &mut Ctx) {
+/// The request-input reads whose `?` in an `HttpResult` handler lifts a missing value to `404`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InputQuestion {
+    /// `headers.get("X")?` (#2839, Decision B).
+    Header,
+    /// `query.get("k")?` (#5179).
+    Query,
+    /// `cookies.get("c")?` (#5179).
+    Cookie,
+    /// `result.ok()?` (#5179): an error answered as `404`.
+    ResultOk,
+}
+
+impl InputQuestion {
+    fn code(self) -> &'static str {
+        match self {
+            InputQuestion::Header => "bynk.http.header_question_not_found",
+            InputQuestion::Query => "bynk.http.query_question_not_found",
+            InputQuestion::Cookie => "bynk.http.cookie_question_not_found",
+            InputQuestion::ResultOk => "bynk.http.result_ok_question_not_found",
+        }
+    }
+
+    /// What is missing, as the message and the `BadRequest` text name it.
+    fn noun(self) -> &'static str {
+        match self {
+            InputQuestion::Header => "header",
+            InputQuestion::Query => "query parameter",
+            InputQuestion::Cookie => "cookie",
+            InputQuestion::ResultOk => "value",
+        }
+    }
+}
+
+/// Which request-input read `inner` (the operand of a `?`) is, if any: a `get` of a
+/// `RequestHeaders`, `RequestQuery` or `RequestCookies` value, or an `ok()` of a `Result`.
+fn input_question(inner: &Expr, ctx: &Ctx) -> Option<InputQuestion> {
     let ExprKind::MethodCall {
         receiver,
         method,
@@ -3519,44 +3550,92 @@ fn lint_header_question(inner: &Expr, span: Span, ctx: &mut Ctx) {
         ..
     } = &inner.kind
     else {
-        return;
+        return None;
     };
+    if method.name == "ok" && args.is_empty() {
+        // The receiver is any expression the check already typed.
+        return ctx
+            .expr_types
+            .get(&receiver.id)
+            .is_some_and(|t| matches!(&*ctx.tys.get(t.ty), Ty::Result(..)))
+            .then_some(InputQuestion::ResultOk);
+    }
     if method.name != "get" {
-        return;
+        return None;
     }
     let ExprKind::Ident(r) = &receiver.kind else {
+        return None;
+    };
+    match &*ctx.tys.get(ctx.lookup(&r.name)?) {
+        Ty::RequestHeaders => Some(InputQuestion::Header),
+        Ty::RequestQuery => Some(InputQuestion::Query),
+        Ty::RequestCookies => Some(InputQuestion::Cookie),
+        _ => None,
+    }
+}
+
+/// #2839 (Decision B), #5179: `headers.get("X")?` (or `query.get("k")?`, `cookies.get("c")?`) in
+/// an `HttpResult` handler lifts a missing input to `404 NotFound` (ADR 0177) where `400` is
+/// almost always meant; and `result.ok()?` lifts an error to the same `404`. A warning, with a
+/// machine-applicable `let … else` rewrite for the three `get`s when the `?` is the whole value
+/// of an unannotated `let name = …`. No other `Option` is flagged: `?` on any other keeps its
+/// documented `404`, and `bearer()` and `clientIp()` are not a client's input to answer `400`.
+fn lint_input_question(inner: &Expr, span: Span, ctx: &mut Ctx) {
+    let Some(kind) = input_question(inner, ctx) else {
         return;
     };
-    if !ctx
-        .lookup(&r.name)
-        .is_some_and(|t| matches!(&*ctx.tys.get(t), Ty::RequestHeaders))
-    {
+    let ExprKind::MethodCall { receiver, args, .. } = &inner.kind else {
         return;
-    }
-    let mut err = CompileError::new(
-        "bynk.http.header_question_not_found",
-        span,
-        "`?` on a missing header answers `404 NotFound`, which says the URL does not exist",
-    )
-    .with_label(span, "`None` here becomes `NotFound`")
-    .with_note(
-        "a missing or malformed request header is a `400`: write \
-         `let Some(x) = headers.get(\"X\") else { BadRequest(\"missing X\") }`; \
-         keep `?` for \"the thing you asked for is not there\"",
-    );
-    if let Some((binder_span, name)) = ctx.question_let_binders.get(&span).cloned()
+    };
+    let receiver_name = match &receiver.kind {
+        ExprKind::Ident(r) => r.name.clone(),
+        _ => String::new(),
+    };
+    let mut err = if kind == InputQuestion::ResultOk {
+        CompileError::new(
+            kind.code(),
+            span,
+            "`result.ok()?` turns an `Err` into `404 NotFound`, which says the URL does not exist",
+        )
+        .with_label(span, "`None` here becomes `NotFound`, dropping the error")
+        .with_note(
+            "an error is not \"not found\": match on the `Result` and answer the status the \
+             error deserves (`match r { Ok(x) => …, Err(e) => BadRequest(…) }`, or `500` for a \
+             fault); a bare `.ok()` that discards the error on purpose is not flagged",
+        )
+    } else {
+        let noun = kind.noun();
+        CompileError::new(
+            kind.code(),
+            span,
+            format!(
+                "`?` on a missing {noun} answers `404 NotFound`, which says the URL does not exist"
+            ),
+        )
+        .with_label(span, "`None` here becomes `NotFound`")
+        .with_note(format!(
+            "a missing or malformed request {noun} is a `400`: write \
+             `let Some(x) = {receiver_name}.get(\"X\") else {{ BadRequest(\"missing X\") }}`; \
+             keep `?` for \"the thing you asked for is not there\""
+        ))
+    };
+    if kind != InputQuestion::ResultOk
+        && let Some((binder_span, name)) = ctx.question_let_binders.get(&span).cloned()
         && let [arg] = args.as_slice()
-        && let ExprKind::StrLit(header) = &arg.kind
-        && !header.contains(['"', '\\'])
-        && !header.chars().any(char::is_control)
+        && let ExprKind::StrLit(input) = &arg.kind
+        && !input.contains(['"', '\\'])
+        && !input.chars().any(char::is_control)
     {
         err = err.with_suggestion(
-            "answer `400 BadRequest` when the header is missing",
+            format!(
+                "answer `400 BadRequest` when the {} is missing",
+                kind.noun()
+            ),
             vec![
                 (binder_span, format!("Some({name})")),
                 (
                     Span::new_in(span.file, inner.span.end, span.end),
-                    format!(" else {{ BadRequest(\"missing {header}\") }}"),
+                    format!(" else {{ BadRequest(\"missing {input}\") }}"),
                 ),
             ],
             Applicability::MachineApplicable,
@@ -3617,7 +3696,7 @@ pub(crate) fn check_question(inner: &Expr, span: Span, ctx: &mut Ctx) -> Option<
     // anywhere else an `Option` has nowhere to propagate to.
     if let Ty::Option(t) = &*tys.get(inner_ty) {
         if peel_to_http_result(ctx.return_ty, tys).is_some() {
-            lint_header_question(inner, span, ctx);
+            lint_input_question(inner, span, ctx);
             return Some(*t);
         }
         // #3966: in a body returning `Option[_]` (or `Effect[Option[_]]`) `None` returns
