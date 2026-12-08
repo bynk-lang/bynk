@@ -810,3 +810,101 @@ fn the_first_revert_after_a_promotion_goes_back_to_the_stable() {
         assert_ne!(located.live_version, stable[i]);
     }
 }
+
+impl Fixture {
+    /// `bynk deploy --yes --context NAME`, with the options `change` sets.
+    fn run_context(&self, name: &str, change: impl FnOnce(&mut super::DeployOptions)) -> ExitCode {
+        self.run(|opts| {
+            opts.context = Some(name.to_string());
+            change(opts);
+        })
+    }
+
+    /// Split `shop.orders` alone, 10%, after a first deploy and an edit of both sources.
+    fn with_orders_split(label: &str) -> Self {
+        let fx = Fixture::new(label);
+        assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+        fx.sources("n + 1", "r + 1");
+        assert_eq!(
+            fx.run_context("shop.orders", |o| o.percentage = Some(10)),
+            ExitCode::SUCCESS,
+            "{:?}",
+            fx.log()
+        );
+        std::fs::write(fx.state.join("log"), "").unwrap();
+        fx
+    }
+
+    /// The calls that push code: `deploy` and `versions upload`, which a refused run makes none of.
+    fn pushes(&self) -> Vec<String> {
+        self.log()
+            .into_iter()
+            .filter(|l| l.contains(": deploy ") || l.contains(": versions "))
+            .collect()
+    }
+}
+
+/// #5133 (§8.4, D5): a plain deploy while a Worker is split changes nothing and exits non-zero:
+/// no push, no new deployment, and the split stays as it was.
+#[test]
+fn a_plain_deploy_while_a_worker_is_split_changes_nothing_and_exits_non_zero() {
+    let fx = Fixture::with_orders_split("open-whole");
+    let before = (fx.newest("shop-orders"), fx.newest("shop-web"));
+    assert_eq!(fx.deploy(), ExitCode::FAILURE);
+    assert!(fx.pushes().is_empty(), "{:?}", fx.log());
+    assert_eq!((fx.newest("shop-orders"), fx.newest("shop-web")), before);
+    assert_eq!(fx.lock().splits("default").len(), 1);
+    // `--context` of the split Worker is refused alike.
+    assert_eq!(fx.run_context("shop.orders", |_| {}), ExitCode::FAILURE);
+    assert!(fx.pushes().is_empty(), "{:?}", fx.log());
+    assert_eq!(fx.newest("shop-orders"), before.0);
+}
+
+/// §8.4: `--context` for a Worker that merely binds to the split one deploys normally when the
+/// pair checks pass against both versions (here the candidate changes no contract).
+#[test]
+fn a_context_deploy_of_a_caller_of_a_split_worker_goes_ahead_when_the_pairs_pass() {
+    let fx = Fixture::with_orders_split("open-caller");
+    assert_eq!(
+        fx.run_context("shop.web", |_| {}),
+        ExitCode::SUCCESS,
+        "{:?}",
+        fx.log()
+    );
+    assert!(
+        fx.log().iter().any(|l| l.starts_with("shop-web: deploy ")),
+        "{:?}",
+        fx.log()
+    );
+    assert_eq!(
+        fx.lock().splits("default").len(),
+        1,
+        "the split is untouched"
+    );
+}
+
+/// §6.2 extended (§8.4): the same deploy is refused when the candidate of the split Worker provides
+/// a contract the caller was not compiled against, though the stable still does.
+#[test]
+fn a_context_deploy_of_a_caller_is_refused_against_the_candidates_contract() {
+    let fx = Fixture::with_orders_split("open-caller-skew");
+    // The candidate now provides `ping` under another hash than the caller expects.
+    let path = fx.proj.join("bynk.deploy.lock");
+    let mut lock = fx.lock();
+    let mut record = lock.splits("default")["shop-orders"].clone();
+    assert!(
+        !record.contracts.is_empty(),
+        "the split carries its contracts"
+    );
+    for hash in record.contracts.values_mut() {
+        *hash = "deadbeef00000000".to_string();
+    }
+    lock.record_split("default", "shop-orders", record);
+    super::ledger::write_lock(&path, &lock).unwrap();
+    assert_eq!(fx.run_context("shop.web", |_| {}), ExitCode::FAILURE);
+    assert!(
+        fx.log().iter().all(|l| !l.starts_with("shop-web: deploy ")),
+        "{:?}",
+        fx.log()
+    );
+}

@@ -116,6 +116,24 @@ impl DeployLock {
         true
     }
 
+    /// #5133 (§8.4): the ledger as it would stand if every open split in `environment` were
+    /// promoted: each split Worker's record is its candidate's. `None` when no split is open.
+    /// A `--context` deploy of another Worker is held to both versions of each split Worker (§6.2):
+    /// to the ledger as it is (the stable's records) and to this one (the candidate's).
+    pub(crate) fn as_if_promoted(&self, environment: &str) -> Option<DeployLock> {
+        let open: Vec<String> = self.splits(environment).keys().cloned().collect();
+        if open.is_empty() {
+            return None;
+        }
+        let mut promoted = toml::to_string(self)
+            .ok()
+            .and_then(|text| toml::from_str::<DeployLock>(&text).ok())?;
+        for worker in &open {
+            promoted.promote_split(environment, worker);
+        }
+        Some(promoted)
+    }
+
     /// Record `worker`'s split in `environment`, replacing any earlier record of it.
     pub(crate) fn record_split(&mut self, environment: &str, worker: &str, split: SplitRecord) {
         self.environments
@@ -337,5 +355,31 @@ mod tests {
             !lock.promote_split("elsewhere", "shop"),
             "no such environment"
         );
+    }
+
+    /// #5133: the ledger as if every split were promoted holds each candidate's record, leaves the
+    /// real ledger alone, and is `None` when no split is open.
+    #[test]
+    fn the_ledger_as_if_promoted_holds_the_candidates_and_leaves_the_real_one_alone() {
+        let mut lock: DeployLock = toml::from_str("version = 1\n").unwrap();
+        lock.record_deployed(
+            "default",
+            "shop",
+            Some(BTreeMap::from([("Quote".to_string(), "old".to_string())])),
+        );
+        assert!(lock.as_if_promoted("default").is_none());
+        lock.record_split("default", "shop", full_split());
+        let promoted = lock.as_if_promoted("default").unwrap();
+        assert_eq!(
+            promoted.live_contracts("default", "shop").unwrap()["Quote"],
+            "ab12"
+        );
+        assert!(promoted.splits("default").is_empty());
+        assert_eq!(
+            lock.live_contracts("default", "shop").unwrap()["Quote"],
+            "old"
+        );
+        assert_eq!(lock.splits("default").len(), 1);
+        assert!(lock.as_if_promoted("staging").is_none());
     }
 }

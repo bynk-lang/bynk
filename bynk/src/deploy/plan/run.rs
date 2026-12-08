@@ -700,6 +700,9 @@ fn with_gradual_deployment<'a>(
     (order, resources, lock): (&[String], &BTreeMap<String, Resources>, &DeployLock),
     (project_root, workers_dir): (&Path, &Path),
 ) -> Plan<'a> {
+    if !opts.promote && opts.percentage.is_none() {
+        return with_open_splits_refused(plan, opts, order, lock);
+    }
     let reads = split_plan::RestReads::from_env();
     let reads = reads.as_ref().map(|r| r as &dyn split_plan::SplitReads);
     let cx = split_plan::Cx {
@@ -716,12 +719,38 @@ fn with_gradual_deployment<'a>(
     };
     let report = if opts.promote {
         split_promote::plan_promote(&cx, reads)
-    } else if opts.percentage.is_some() {
-        split_plan::plan_start(&cx, reads)
     } else {
-        return plan;
+        split_plan::plan_start(&cx, reads)
     };
     plan.with_split_report(report)
+}
+
+/// #5133 (§8.4, D5): an ordinary `bynk deploy` of a Worker with an open split is refused, naming
+/// it, before anything is pushed (`--dry-run` included): it would replace the split with 100% of
+/// the new build, which is the sudden rollout a split exists to avoid, and end the split in the
+/// account without the user choosing to. The refusal is run-level, as every plan refusal is, so a
+/// whole-project deploy changes nothing; `--context` for another Worker is not refused.
+fn with_open_splits_refused<'a>(
+    mut plan: Plan<'a>,
+    opts: &DeployOptions,
+    order: &[String],
+    lock: &DeployLock,
+) -> Plan<'a> {
+    for worker in order {
+        if lock.splits(&opts.environment).contains_key(worker) {
+            let name = crate::deploy::config::deployed_worker_name(&opts.environment, worker);
+            plan = plan.with_refusal(
+                Entry::new(
+                    crate::deploy::split_checks::code::OPEN,
+                    format!(
+                        "a gradual deployment is open for `{name}`: a plain deploy would replace it with 100% of the new build. `--promote` it, `bynk revert` it, or `--percentage` again for the same build"
+                    ),
+                )
+                .with("worker", name.as_str()),
+            );
+        }
+    }
+    plan
 }
 
 /// #2055: a `--secrets-file` passed through after `--` clashes with the one a first deploy uploads.
@@ -760,9 +789,6 @@ fn supplied_secrets(opts: &DeployOptions) -> Vec<String> {
 /// included, as every `bynk.split.*` refusal is), printing each refusal on stderr when the plan
 /// was printed as text.
 fn gradual_deployment_refused(plan: &Plan<'_>, opts: &DeployOptions) -> Result<(), Stop> {
-    if opts.percentage.is_none() && !opts.promote {
-        return Ok(());
-    }
     let refused: Vec<&Entry> = plan
         .refusals()
         .iter()
@@ -1230,6 +1256,59 @@ mod tests {
 
     fn split_codes(plan: &Plan<'_>) -> Vec<String> {
         plan.refusals().iter().map(|e| e.code.clone()).collect()
+    }
+
+    /// #5133 (§8.4, D5): a plain deploy of a Worker with an open split is refused as
+    /// `bynk.split.open`, naming it, whatever the run is otherwise (`--dry-run` included); a plain
+    /// deploy of the others, or of a run that does not include it, is not.
+    #[test]
+    fn a_plain_deploy_of_a_split_worker_is_refused_open_and_the_others_are_not() {
+        let mut lock: DeployLock = toml::from_str("version = 1\n").unwrap();
+        lock.record_split(
+            "default",
+            "shop-orders",
+            crate::deploy::ledger::SplitRecord {
+                stable: "a".into(),
+                candidate: "b".into(),
+                percentage: 10,
+                ..Default::default()
+            },
+        );
+        let (root, workers) = (std::path::Path::new("."), std::path::Path::new("./workers"));
+        let resources = BTreeMap::new();
+        let plain = DeployOptions {
+            environment: "default".into(),
+            ..DeployOptions::default()
+        };
+        let run = |order: &[String], opts: &DeployOptions| {
+            super::with_gradual_deployment(
+                empty_plan(&lock, &resources),
+                opts,
+                (order, &resources, &lock),
+                (root, workers),
+            )
+        };
+        let both = ["shop-orders".to_string(), "shop-web".to_string()];
+        let plan = run(&both, &plain);
+        assert_eq!(split_codes(&plan), ["bynk.split.open"]);
+        assert!(plan.refusals()[0].message.contains("`shop-orders`"));
+        assert!(super::gradual_deployment_refused(&plan, &plain).is_err());
+        let dry = DeployOptions {
+            dry_run: true,
+            ..plain.clone()
+        };
+        assert!(super::gradual_deployment_refused(&run(&both, &dry), &dry).is_err());
+        // A run that is `--context` for another Worker (its order holds only that Worker) is not.
+        let web = ["shop-web".to_string()];
+        let plan = run(&web, &plain);
+        assert!(split_codes(&plan).is_empty());
+        assert!(super::gradual_deployment_refused(&plan, &plain).is_ok());
+        // Another environment's split is not this environment's.
+        let staging = DeployOptions {
+            environment: "staging".into(),
+            ..plain
+        };
+        assert!(split_codes(&run(&both, &staging)).is_empty());
     }
 
     /// #5131: a real run of `--percentage` is planned and then applied: unlike `--promote`, it

@@ -190,6 +190,26 @@ pub(crate) fn blocked_stranded_publishers(
         .collect()
 }
 
+/// #5133 (§8.4): the pushed `worker`'s `provides` against every live caller's recorded `expects` in
+/// `lock`, classified: the half of the callee gate [`context_gate`] runs again against the ledger
+/// as if each open split were promoted.
+fn callee_skews_against(
+    worker: &str,
+    manifest: &ContractsManifest,
+    lock: &DeployLock,
+    (groups, environment): (&GroupNames, &str),
+) -> Vec<CalleeSkew> {
+    let mut skews = callee_contract_skews(
+        worker,
+        &manifest.provides,
+        lock,
+        |context: &str| groups.dir(context),
+        environment,
+    );
+    classify_callee_skews(&mut skews, &manifest.provides_shapes, lock, environment);
+    skews
+}
+
 /// (D4) `--context` does not deploy a dependency closure. A binding to a
 /// Worker that has never been pushed fails at upload, so say which one
 /// rather than letting Cloudflare's own error carry it. Then the contract
@@ -312,6 +332,24 @@ pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Resul
             |context: &str| groups.dir(context),
             &opts.environment,
         );
+        // #5133 (§8.4): a Worker it calls may be split, and then both its versions can answer.
+        let promoted = lock.as_if_promoted(&opts.environment);
+        if let Some(promoted) = &promoted {
+            let mut more = contract_skews(
+                &manifest.expects,
+                promoted,
+                |context: &str| groups.dir(context),
+                &opts.environment,
+            );
+            classify_contract_skews(
+                &mut more,
+                &manifest.expects_shapes,
+                promoted,
+                |context: &str| groups.dir(context),
+                &opts.environment,
+            );
+            merge_skews(&mut skews, more);
+        }
         if !skews.is_empty() {
             let printed = contract_skew_refusal(&opts.environment, worker, &skews);
             colour::eprint(&printed);
@@ -339,6 +377,12 @@ pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Resul
             lock,
             &opts.environment,
         );
+        if let Some(promoted) = &promoted {
+            merge_skews(
+                &mut callee_skews,
+                callee_skews_against(worker, &manifest, promoted, (groups, &opts.environment)),
+            );
+        }
         // #2554: a callee ahead of its callers may answer the older contract
         // they were compiled against, when the change is compatible for them.
         // The older contracts are recorded in `bynk.contracts.lock` and the
@@ -388,6 +432,17 @@ pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Resul
                     lock,
                     &opts.environment,
                 );
+                if let Some(promoted) = &promoted {
+                    merge_skews(
+                        &mut callee_skews,
+                        callee_skews_against(
+                            worker,
+                            &manifest,
+                            promoted,
+                            (groups, &opts.environment),
+                        ),
+                    );
+                }
             }
         }
         let callee_skews = if opts.accept_compatible_skew {
