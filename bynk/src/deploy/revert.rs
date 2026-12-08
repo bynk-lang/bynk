@@ -108,6 +108,11 @@ const GRADUAL: &str = "a gradual deployment is in progress (traffic is split bet
 /// revert goes back past that upload rather than to the release just left.
 /// A secret change mints a version with the same code, so it never counts as
 /// the live code, but it can be a target (it is what was live).
+///
+/// Code that Bynk's own promotion made live has no upload (#5132): its
+/// activation is the promotion, a `versions deploy`, and the target is the
+/// stable of the split it promoted ([`promoted_from`]); `secret_changes` then
+/// counts from that split.
 pub(crate) fn locate(deployments: &[Deployment], to: Option<&str>) -> Result<Located, String> {
     let newest = deployments
         .first()
