@@ -29,7 +29,7 @@
     for (const m of active) {
       globalThis.console.log(`${m.name}:`);
       function report(r: Result) {
-        if (r.pass) { passed++; globalThis.console.log(`  \u2713 ${r.name}`); if (r.note) globalThis.console.log(`    ${r.note}`); } else { failed++; globalThis.console.log(`  \u2717 ${r.name}`); if (r.error) globalThis.console.log(`    ${r.error.message}`); }
+        if (r.pass) { passed++; globalThis.console.log(`  \u2713 ${r.name}`); if (r.note) globalThis.console.log(`    ${r.note}`); } else { failed++; globalThis.console.log(`  \u2717 ${r.name}`); if (r.error) globalThis.console.log(`    ${r.error.message.split("\n").join("\n  ")}`); }
       }
       await runLogged(m, report);
       globalThis.console.log("");

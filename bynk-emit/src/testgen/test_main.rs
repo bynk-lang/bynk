@@ -787,12 +787,11 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
                                         )),
                                         if_(
                                             member(ident("r"), "error"),
+                                            // #5216: every line of the failure hangs one level under its `✗`:
+                                            // the message's later lines are built at two spaces, so each moves in two more.
                                             console_log(TsExpr::template_lit(
                                                 vec!["    ".to_string(), String::new()],
-                                                vec![member(
-                                                    member(ident("r"), "error"),
-                                                    "message",
-                                                )],
+                                                vec![indented_message()],
                                             )),
                                         ),
                                     ],
@@ -897,6 +896,22 @@ fn module_entries(sorted: &[&RunnableTest], any_guard_only: bool) -> Vec<TsExpr>
             TsExpr::object(entries)
         })
         .collect()
+}
+
+/// #5216: `r.error.message` for the human print, with each line after the first indented two more,
+/// so the predicate, `expected:`/`actual:`, `<subject> was`, `at` and a property's lines all hang at one
+/// level under the `✗`, and a block nested in the message (`none held:` and its leaves) stays nested.
+/// The message itself is untouched, so the JSON document and the ndjson stream keep their text.
+fn indented_message() -> TsExpr {
+    method_call(
+        method_call(
+            member(member(ident("r"), "error"), "message"),
+            "split",
+            vec![str_lit("\n")],
+        ),
+        "join",
+        vec![str_lit("\n  ")],
+    )
 }
 
 /// #5214: the human runner's listing of a module's guard-only contracts, after its cases:
