@@ -152,6 +152,18 @@ const WARNING_ONLY: &[(&str, &str)] = &[
         "a warning; `positive/3386_signed_cookie_unprefixed` holds it with `expected_warnings.txt`",
     ),
     (
+        "bynk.http.cookie_question_not_found",
+        "a warning; `positive/5179_request_input_question_lints` holds it with `expected_warnings.txt`, and the `let … else` / `match` forms beside it are clean",
+    ),
+    (
+        "bynk.http.query_question_not_found",
+        "a warning; `positive/5179_request_input_question_lints` holds it with `expected_warnings.txt`, and the `let … else` / `match` forms beside it are clean",
+    ),
+    (
+        "bynk.http.result_ok_question_not_found",
+        "a warning; `positive/5179_request_input_question_lints` holds it with `expected_warnings.txt`, and the `let … else` / `match` forms beside it are clean",
+    ),
+    (
         "bynk.http.cookie_cross_site_without_credentials",
         "a warning; `positive/3329_cookie_cross_site_without_credentials` holds it with `expected_warnings.txt`, and `positive/3329_cookie_cross_site_credentials` holds the credentialed good case",
     ),

@@ -1,0 +1,10 @@
+{
+  "blurb": "`?` on `cookies.get(\"c\")` in an `HttpResult` handler lifts a missing cookie to `404 NotFound`, which says the URL does not exist, where a missing or malformed request input is a `400`. Write a `let … else` that answers `400 BadRequest`; the machine-applicable fix does it. Keep `?` for \"the thing you asked for is not there\".",
+  "category": "HTTP",
+  "categoryAnchor": "http",
+  "code": "bynk.http.cookie_question_not_found",
+  "constructs": [],
+  "example": "let theme = cookies.get(\"theme\")?   // ✗ a missing cookie answers `404 NotFound`\nlet Some(theme) = cookies.get(\"theme\") else { BadRequest(\"missing theme\") }   // ✓",
+  "severity": "warning",
+  "summary": "`?` on `RequestCookies.get(…)` in an `HttpResult` handler answers `404 NotFound` for a missing cookie, where `400` is meant (warning; auto-fixable to a `let … else` that answers `BadRequest`)."
+}
