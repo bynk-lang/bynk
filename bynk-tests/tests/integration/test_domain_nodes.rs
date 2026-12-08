@@ -176,6 +176,33 @@ fn val_of_an_opaque_refined_type_honours_its_refinement() {
     assert!(text.contains("const c = Plain.unsafe(\"mock\");"), "{text}");
 }
 
+/// #5227: a property's `where` and body count too, and the mined values stay deterministic and few.
+#[test]
+fn a_propertys_where_and_body_contribute_and_the_count_is_capped() {
+    let literals: Vec<String> = (1..=40).map(|i| format!("n != {}", i * 1000)).collect();
+    let body = literals.join(" && ");
+    let text = emit(
+        "demo/n.bynk",
+        "commons demo.n\n\ntype T = Int where Positive\n",
+        &format!(
+            "suite demo.n {{\n  property \"p\" {{\n    for all n: Int where n != 77 {{\n      expect {body}\n    }}\n  }}\n}}\n"
+        ),
+    );
+    // `77` from the `where` is mined, and so is a body literal.
+    assert!(text.contains("76n") && text.contains("78n"), "{text}");
+    // At most 16 mined values: well under the 40 body literals.
+    let line = text
+        .lines()
+        .find(|l| l.contains("name: \"n\", boundaries: ["))
+        .expect("the binding's descriptor");
+    let list = &line[line.find("boundaries: [").unwrap() + "boundaries: [".len()..];
+    let count = list[..list.find(']').unwrap()].split(',').count();
+    // The five every `Int` has, and the mined ones: the lowest eight and the highest eight.
+    assert_eq!(count, 5 + 16, "{list}");
+    assert!(list.contains("2000n") && !list.contains("20000n"), "{list}");
+    assert!(list.contains("40001n"), "{list}");
+}
+
 #[test]
 fn val_builds_nodes_for_every_shape() {
     let text = emit(

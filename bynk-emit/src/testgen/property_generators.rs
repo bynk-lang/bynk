@@ -301,18 +301,58 @@ pub(super) fn decimal_bounds(refinement: Option<&Refinement>) -> (i128, i128, u3
     (lo, hi, scale)
 }
 
+/// #5227: the mined values that lie inside `[lo, hi]` and are not already `have`, ascending: a
+/// value outside a binding's own range would break its refinement, so it is never a boundary of it.
+fn mined_boundaries(lo: i64, hi: i64, mined: &[i64], have: &[i64]) -> Vec<i64> {
+    mined
+        .iter()
+        .copied()
+        .filter(|v| (lo..=hi).contains(v) && !have.contains(v))
+        .collect()
+}
+
+/// The smallest magnitude worth a draw tier of its own: the runtime's own smallest tier is 10, so a
+/// literal below it (a `0` or `1` or `2` almost every clause names) adds nothing a tier would not.
+const SMALLEST_TIER: i64 = 10;
+
+/// #5227: the draw tiers a mined set gives a binding over `[lo, hi]`: each value's magnitude, once,
+/// ascending, and none a binding of that range could not reach.
+fn int_tiers(lo: i64, hi: i64, mined: &[i64]) -> Vec<i64> {
+    let reach = lo.unsigned_abs().max(hi.unsigned_abs());
+    let mut tiers: Vec<i64> = mined
+        .iter()
+        .map(|v| v.abs())
+        .filter(|m| *m >= SMALLEST_TIER && m.unsigned_abs() <= reach)
+        .collect();
+    tiers.sort_unstable();
+    tiers.dedup();
+    tiers
+}
+
 /// A TypeScript expression drawing a random inhabitant of `base` within
 /// `refinement`'s domain, unbranded — the draw [`refined_gen_ts`] brands, and
 /// the draw a record field with an inline `where` uses as is.
 pub(super) fn base_draw_ts(base: BaseType, refinement: Option<&Refinement>) -> TsExpr {
+    base_draw_ts_with(base, refinement, &[])
+}
+
+/// [`base_draw_ts`], with `tiers`: extra magnitudes an `Int` draw may pick (#5227).
+pub(super) fn base_draw_ts_with(
+    base: BaseType,
+    refinement: Option<&Refinement>,
+    tiers: &[i64],
+) -> TsExpr {
     match base {
         BaseType::Int => {
             let (lo, hi, _) = int_bounds(refinement);
-            method_call(
-                ident("rng"),
-                "intWide",
-                vec![TsExpr::bigint(lo), TsExpr::bigint(hi)],
-            )
+            let tiers = int_tiers(lo, hi, tiers);
+            let mut args = vec![TsExpr::bigint(lo), TsExpr::bigint(hi)];
+            if !tiers.is_empty() {
+                args.push(TsExpr::array(
+                    tiers.into_iter().map(TsExpr::bigint).collect(),
+                ));
+            }
+            method_call(ident("rng"), "intWide", args)
         }
         BaseType::Float => {
             let (lo, hi) = float_bounds(refinement);
@@ -1078,19 +1118,26 @@ pub(super) fn binding_gen(
     types: &HashMap<String, Arc<TypeDecl>>,
     tys: &Arc<Types>,
     site: FaultSite<'_>,
+    // #5227: the integer literals the attack's clauses name (see `int_literals`); a binding of a
+    // plain or refined `Int` attacks them too.
+    ints: &[i64],
 ) -> BindingGen {
-    let gen_ts = gen_ts_for_ty(ty, types, test_suites::PROP_GEN_DEPTH, tys, site);
+    let mut gen_ts = gen_ts_for_ty(ty, types, test_suites::PROP_GEN_DEPTH, tys, site);
     let (boundaries, shrink) = match &*tys.get(ty) {
         checker::Ty::Base(BaseType::Int) => {
             let (lo, hi, floor) = int_bounds(None);
+            let have = [floor, hi, lo, 1, -1];
+            let mut boundaries: Vec<TsExpr> = have.into_iter().map(TsExpr::bigint).collect();
+            boundaries.extend(
+                mined_boundaries(lo, hi, ints, &have)
+                    .into_iter()
+                    .map(TsExpr::bigint),
+            );
+            if !ints.is_empty() {
+                gen_ts = base_draw_ts_with(BaseType::Int, None, ints);
+            }
             (
-                vec![
-                    TsExpr::bigint(floor),
-                    TsExpr::bigint(hi),
-                    TsExpr::bigint(lo),
-                    TsExpr::bigint(1),
-                    TsExpr::bigint(-1),
-                ],
+                boundaries,
                 call(
                     ident("__bynkShrinkInt"),
                     vec![ident("v"), TsExpr::bigint(floor)],
@@ -1175,8 +1222,19 @@ pub(super) fn binding_gen(
                         let brand = |value: TsExpr| {
                             emitter::ts_types::unchecked_construct_test_node(name, value, is_opaque)
                         };
+                        let mut boundaries =
+                            vec![brand(TsExpr::bigint(lo)), brand(TsExpr::bigint(hi))];
+                        boundaries.extend(
+                            mined_boundaries(lo, hi, ints, &[lo, hi])
+                                .into_iter()
+                                .map(|v| brand(TsExpr::bigint(v))),
+                        );
+                        if !ints.is_empty() {
+                            gen_ts =
+                                brand(base_draw_ts_with(BaseType::Int, refinement.as_ref(), ints));
+                        }
                         (
-                            vec![brand(TsExpr::bigint(lo)), brand(TsExpr::bigint(hi))],
+                            boundaries,
                             method_call(
                                 call(
                                     ident("__bynkShrinkInt"),

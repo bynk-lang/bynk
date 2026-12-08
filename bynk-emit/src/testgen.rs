@@ -68,6 +68,7 @@ mod api_key_driver;
 mod case_body;
 mod collection_generators;
 mod harness;
+mod int_literals;
 mod integration_module;
 mod names;
 mod property_generators;

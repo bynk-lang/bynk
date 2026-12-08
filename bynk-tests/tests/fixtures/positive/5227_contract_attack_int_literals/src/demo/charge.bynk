@@ -1,0 +1,13 @@
+commons demo.charge
+
+type Quantity = Int where InRange(1, 1000)
+
+// #5227: the attack looks at each integer a clause names, one below and one above it, for every
+// `Int` binding whose range admits it. `Quantity` is `InRange(1, 1000)`, so 100000 is no boundary
+// of `qty`; `cents` takes 99999, 100000 and 100001.
+fn approve(cents: Int, qty: Quantity) -> Int
+  requires positive: cents > 0
+  ensures limit: cents <= 100000 implies result == 1
+{
+  if cents <= 100000 { 1 } else { 1 }
+}

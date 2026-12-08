@@ -654,3 +654,50 @@ fn a_type_recursing_through_a_collection_is_generated_and_its_generator_stays_sm
         module.len()
     );
 }
+
+/// #5227: a contract's clauses name integers, and the attack looks at each (one below, at, one
+/// above) for every `Int` binding whose range admits it, and takes its magnitude as a draw tier.
+/// `--no-run` writes the emitted runner without running it, so this needs no TypeScript runner.
+#[test]
+fn a_contract_attack_takes_the_integers_its_clauses_name() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/positive/5227_contract_attack_int_literals");
+    let out_root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("int-literals")
+        .join("out");
+    let _ = std::fs::remove_dir_all(&out_root);
+    let out = Command::new(env!("CARGO_BIN_EXE_bynk-under-test"))
+        .arg("test")
+        .arg(&dir)
+        .arg("--output")
+        .arg(&out_root)
+        .arg("--no-run")
+        .output()
+        .expect("run bynk test --no-run");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let ts =
+        std::fs::read_to_string(out_root.join("tests/demo_charge.test.ts")).expect("the runner");
+    let descriptor = |name: &str| -> String {
+        let start = ts
+            .find(&format!("name: \"{name}\", boundaries:"))
+            .unwrap_or_else(|| panic!("a `{name}` binding in:\n{ts}"));
+        ts[start..].lines().next().unwrap().to_string()
+    };
+    let cents = descriptor("cents");
+    for want in ["99999n", "100000n", "100001n"] {
+        assert!(cents.contains(want), "{want} in {cents}");
+    }
+    assert!(
+        cents.contains(
+            "rng.intWide(-9007199254740991n, 9007199254740991n, [99999n, 100000n, 100001n])"
+        ),
+        "{cents}"
+    );
+    // `Quantity` is `InRange(1, 1000)`: 100000 is outside it, so it is no boundary of `qty`.
+    let qty = descriptor("qty");
+    assert!(!qty.contains("100000"), "{qty}");
+}

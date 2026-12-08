@@ -96,7 +96,7 @@ async function __prop_test_a_different_limit() {
   const { charge, half } = __ns_demo_c;
   const __gens = [
     { name: "reference", boundaries: ["", " ", "A", "\n", "é", "😀"], gen: (rng: any) => rng.strWide(0, 64), shrink: (v: any) => __bynkShrinkString(v, 0), show: (v: any) => __bynkShow(v) },
-    { name: "cents", boundaries: [0n, 9007199254740991n, -9007199254740991n, 1n, -1n], gen: (rng: any) => rng.intWide(-9007199254740991n, 9007199254740991n), shrink: (v: any) => __bynkShrinkInt(v, 0n), show: (v: any) => __bynkShow(v) },
+    { name: "cents", boundaries: [0n, 9007199254740991n, -9007199254740991n, 1n, -1n, 4n, 5n, 6n], gen: (rng: any) => rng.intWide(-9007199254740991n, 9007199254740991n), shrink: (v: any) => __bynkShrinkInt(v, 0n), show: (v: any) => __bynkShow(v) },
   ];
   const __where = null;
   const __body = async (__vals: any[]) => {
