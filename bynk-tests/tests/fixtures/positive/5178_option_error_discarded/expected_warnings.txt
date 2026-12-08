@@ -1,5 +1,6 @@
-# #5178: one warning per warned shape in `src/demo/discard.bynk`; the deliberate and unrelated forms
-# in the same file add none (`bynk check` on the project reports exactly these six).
+# #5178: one line per warned shape in `src/demo/discard.bynk` (each is only checked to appear, not
+# counted). The deliberate and unrelated forms in the same file add none: `tests/system/
+# option_error_discarded.rs` pins the silent shapes one by one.
 bynk.option.error_discarded this arm turns a failure into an absence
 bynk.option.error_discarded this `if` turns a failure into an absence
 bynk.option.error_discarded this `let … else` turns a failure into an absence

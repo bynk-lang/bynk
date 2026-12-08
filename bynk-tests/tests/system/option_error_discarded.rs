@@ -177,3 +177,45 @@ fn a_match_that_is_not_exactly_the_two_arm_shape_is_flagged_without_a_fix() {
     let src = std::fs::read_to_string(dir.join("src/demo.bynk")).unwrap();
     assert!(src.contains("Err(_) => None"), "left untouched: {src}");
 }
+
+/// `--fix` on `body` must leave the file as it was, and the warning must remain.
+fn left_untouched(tag: &str, body: &str) {
+    let source = source(body);
+    let dir = project(tag, &source);
+    let (ok, out) = check(&dir, true);
+    assert!(ok, "{out}");
+    assert!(out.contains(CODE), "still reported after --fix:\n{out}");
+    let after = std::fs::read_to_string(dir.join("src/demo.bynk")).unwrap();
+    assert_eq!(after, source, "the file is left untouched");
+}
+
+#[test]
+fn the_fix_is_withheld_when_the_shape_is_exact_but_the_scrutinee_or_the_keyword_gap_would_break_it()
+{
+    // A parenthesised scrutinee is not one of the forms that takes `.ok()` unparenthesised.
+    left_untouched(
+        "paren",
+        "  fn first(raw: String) -> Option[Int] {\n    match (parse(raw)) {\n      Ok(v) => Some(v),\n      Err(_) => None,\n    }\n  }",
+    );
+    // More than one space after `match` is not the exact `match ` the edit removes.
+    left_untouched(
+        "gap",
+        "  fn first(raw: String) -> Option[Int] {\n    match   parse(raw) {\n      Ok(v) => Some(v),\n      Err(_) => None,\n    }\n  }",
+    );
+}
+
+#[test]
+fn the_fix_is_withheld_when_the_arms_are_reversed() {
+    left_untouched(
+        "reversed",
+        "  fn first(raw: String) -> Option[Int] {\n    match parse(raw) {\n      Err(_) => None,\n      Ok(v) => Some(v),\n    }\n  }",
+    );
+}
+
+#[test]
+fn a_comment_inside_the_match_is_never_deleted_by_fix() {
+    left_untouched(
+        "comment",
+        "  fn first(raw: String) -> Option[Int] {\n    match parse(raw) {\n      Ok(v) => Some(v), // keep stale entries out\n      Err(_) => None,\n    }\n  }",
+    );
+}
