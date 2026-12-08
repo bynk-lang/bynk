@@ -460,6 +460,25 @@ fn reconcile_lock(
     }
 }
 
+/// Stamp what is known only once every unit is checked onto each unit's table: the needs-context set
+/// (#2719) and, from the lock, each agent class's recorded schema history (#5157).
+fn stamp_unit_tables(
+    unit_tables: HashMap<String, UnitTable>,
+    exec_plan: bynk_check::exec_plan::ExecPlan,
+    lock: Option<&schema_registry::SchemaRegistry>,
+) -> HashMap<String, UnitTable> {
+    let plan = Arc::new(exec_plan);
+    let mut locks = agent_locks_by_unit(lock);
+    unit_tables
+        .into_iter()
+        .map(|(k, mut t)| {
+            t.exec_plan = Arc::clone(&plan);
+            t.agent_locks = Arc::new(locks.remove(&k).unwrap_or_default());
+            (k, t)
+        })
+        .collect()
+}
+
 /// #5157: the lock's agent histories, grouped by the unit that declares the class. A lock key is
 /// `<unit>.<Agent>`, and a unit's name has dots of its own, so the class is the last segment.
 fn agent_locks_by_unit(
@@ -1210,19 +1229,11 @@ pub(super) fn run_checks(
     // handlers (the Worker entry, `compose`, the Bundle surface, the test
     // harness) already hold.
     // #5157: and each agent class's recorded schema history, which a typed `seed` is checked against.
-    let unit_tables: HashMap<String, UnitTable> = {
-        let plan = Arc::new(exec_plan);
-        let mut locks =
-            agent_locks_by_unit(schema_registry_doc.as_ref().or(existing_registry.as_ref()));
-        unit_tables
-            .into_iter()
-            .map(|(k, mut t)| {
-                t.exec_plan = Arc::clone(&plan);
-                t.agent_locks = Arc::new(locks.remove(&k).unwrap_or_default());
-                (k, t)
-            })
-            .collect()
-    };
+    let unit_tables = stamp_unit_tables(
+        unit_tables,
+        exec_plan,
+        schema_registry_doc.as_ref().or(existing_registry.as_ref()),
+    );
 
     // v0.7: process test declarations. Each `test commerce.X` group resolves
     // its target, validates mocks against the target's capability/consumed-
