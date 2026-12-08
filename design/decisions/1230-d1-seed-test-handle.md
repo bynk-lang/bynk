@@ -1,12 +1,6 @@
----
-level: minor
-probes: emit_diagnostics, diagnostic_coverage, explained_codes
-changelog: A `system` case seeds a participant's test D1 database with `D1.seed(<participant>.<Capability>)`, a write handle offering `run` and `batch` over literal SQL checked against the migrations (data only, never the schema), per case and refused under `--against`
----
+# 1230 — A case seeds a participant's test D1 database through a `D1.seed` write handle
 
-## ADR: d1-seed-test-handle
-title: A case seeds a participant's test D1 database through a `D1.seed` write handle
-summary: The write counterpart of `D1.peek`: literal data SQL checked against the migrations, per case, local only
+- **Status:** Accepted (v0.913)
 
 **Context.** ADR 0852 gave a `system` case a read-only `D1.peek` handle on a participant's test D1 database and left seeding out ("tracked in #3563"): a case could see what the app stored, but could not start from known rows other than by driving the app, which is awkward, couples the case to unrelated routes, and is impossible when the app exposes no route that stores the row. A `system` case cannot name a capability, so the helper-`fn` route that seeds a `unit` case (a helper that `given`s the capability) does not exist there. The harness builds one in-memory database per participant binding per case (`__makeHarness()`, `makeIntegrationD1(migrations)`), and the app and `D1.peek` already share that object, so the case only lacked a way to write it. Accepted in #3563.
 

@@ -1,11 +1,6 @@
----
-level: minor
-changelog: The type a call is declared to produce reaches the body of a lambda passed to a built-in collection method, so `None`, `[]`, `Ok`/`Err` and refined literals inside it are typed from that context instead of needing a `let` annotation
----
+# 1228 — The call's declared type reaches a lambda body, as a rescue and never up front
 
-## ADR: expected-type-into-lambda-bodies
-title: The call's declared type reaches a lambda body, as a rescue and never up front
-summary: Which calls propagate, in what order, and why nothing that checks today changes
+- **Status:** Accepted (v0.911)
 
 **Context.** `xs.map((x) => None)` under a declared `List[Option[Int]]` was refused (`cannot_infer_option_type_param`), because a lambda passed to a built-in collection method was typed with no expected return. A user-defined generic function already grounds its type parameters from the call's expected type first (`ground_from_expected`). #4991 asked for the same for the built-in methods, on the ground that it removes an annotation the context already implies and makes nothing looser: every value stays typed.
 

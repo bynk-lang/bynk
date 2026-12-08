@@ -1,11 +1,6 @@
----
-level: minor
-changelog: `List.range(start, end)` builds the integers from `start` up to but not including `end` as a `List[Int]`, for N fixtures, rows or polls; a range of more than a million elements is a runtime fault
----
+# 1229 — List.range: an integer range as a kernel static, half open and capped
 
-## ADR: list-range
-title: List.range: an integer range as a kernel static, half open and capped
-summary: The shape, placement, element type and size limit of the one way to build a range of integers
+- **Status:** Accepted (v0.912)
 
 **Context.** Bynk had no way to produce a range of integers or to repeat something N times; `List.range(a, b)` was `bynk.resolve.unknown_static_member`. Code that needs N items (tests building fixtures, polling several times) fell back to `"x".repeat(99).chars()` or a hand-written recursive builder. Proposed in #5158 (found in the S0 onboarding baseline, #4994).
 
