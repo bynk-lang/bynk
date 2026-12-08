@@ -33,7 +33,10 @@ twice goes back past that upload, never to the release you just left. Contexts
 revert callers first.
 
 A plain `bynk revert` reverts **every** Worker the lock records for the environment,
-each to its own previous deployment, whatever the last release touched. If the last
+each to its own previous deployment, whatever the last release touched. While a Worker is [split](/book/guides/projects-build-and-deployment/gradual-deployments/),
+a plain `bynk revert` reverts only the split Workers (each to its stable) and says which
+others it left alone; `--all` reverts every Worker, the split ones to their stable and the
+rest to their previous deployment. `--all` does not go with `--context`, `--worker` or `--to`. If the last
 release changed one context, revert just that one with `--context`; the plan says
 so when it applies. `--to <version>` names one Worker's version and needs `--context` (or `--worker`).
 
@@ -78,7 +81,15 @@ Each refusal names its reason and carries a registered diagnostic code, so `bynk
 ## What it does to `bynk.deploy.lock`
 
 A revert replaces each reverted Worker's recorded contracts with the target's.
-Ids, queues and tombstones are untouched. If that changes the file, the command says so;
+Ids, queues and tombstones are untouched.
+
+A Worker that is [split](/book/guides/projects-build-and-deployment/gradual-deployments/) goes back to its stable, and its `splits` entry is
+removed from the lock, since the split no longer exists. A split the account no longer
+has (it was promoted or put back outside Bynk) is reverted like any other Worker and
+its record removed, with a note. A split whose record the account contradicts, naming
+another pair of versions, is refused, and
+[`bynk lock forget-split`](/reference/tooling/bynk-cli/#bynk-lock-forget-split) removes the record so
+that the next revert reads the split from the account's history. If that changes the file, the command says so;
 commit it. Assets need nothing: they belong to the Worker version.
 
 ## After a revert
