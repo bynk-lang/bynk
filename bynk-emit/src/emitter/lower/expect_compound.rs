@@ -62,26 +62,27 @@ fn peel(mut e: &Expr) -> &Expr {
 
 fn connective(e: &Expr) -> Option<Conn<'_>> {
     fn flatten<'e>(e: &'e Expr, op: BinOp, out: &mut Vec<&'e Expr>) {
-        match &peel(e).kind {
-            ExprKind::BinOp(o, l, r) if *o == op => {
-                flatten(l, op, out);
-                out.push(r);
-            }
-            _ => out.push(e),
+        if let ExprKind::BinOp(o, l, r) = &peel(e).kind
+            && *o == op
+        {
+            flatten(l, op, out);
+            out.push(r);
+        } else {
+            out.push(e);
         }
     }
-    match &peel(e).kind {
-        ExprKind::BinOp(op @ (BinOp::And | BinOp::Or), ..) => {
-            let mut parts = Vec::new();
-            flatten(e, *op, &mut parts);
-            Some(if *op == BinOp::And {
-                Conn::And(parts)
-            } else {
-                Conn::Or(parts)
-            })
-        }
-        ExprKind::BinOp(BinOp::Implies, l, r) => Some(Conn::Implies(l, r)),
-        _ => None,
+    if let ExprKind::BinOp(op @ (BinOp::And | BinOp::Or), ..) = &peel(e).kind {
+        let mut parts = Vec::new();
+        flatten(e, *op, &mut parts);
+        Some(if *op == BinOp::And {
+            Conn::And(parts)
+        } else {
+            Conn::Or(parts)
+        })
+    } else if let ExprKind::BinOp(BinOp::Implies, l, r) = &peel(e).kind {
+        Some(Conn::Implies(l, r))
+    } else {
+        None
     }
 }
 
@@ -97,39 +98,47 @@ fn is_place(e: &Expr) -> bool {
 /// An expression that is safe to evaluate again: literals, places, and arithmetic and comparison
 /// over them. A call is never one.
 fn re_evaluable(e: &Expr) -> bool {
-    match &e.kind {
+    if matches!(
+        &e.kind,
         ExprKind::IntLit { .. }
-        | ExprKind::FloatLit { .. }
-        | ExprKind::DecimalLit { .. }
-        | ExprKind::DurationLit { .. }
-        | ExprKind::StrLit(_)
-        | ExprKind::BoolLit(_) => true,
-        ExprKind::Paren(inner) | ExprKind::UnaryOp(UnaryOp::Neg | UnaryOp::Not, inner) => {
-            re_evaluable(inner)
-        }
-        ExprKind::BinOp(op, l, r) => {
-            !matches!(op, BinOp::Div) && re_evaluable(l) && re_evaluable(r)
-        }
-        _ => is_place(e),
+            | ExprKind::FloatLit { .. }
+            | ExprKind::DecimalLit { .. }
+            | ExprKind::DurationLit { .. }
+            | ExprKind::StrLit(_)
+            | ExprKind::BoolLit(_)
+    ) {
+        return true;
     }
+    if let ExprKind::Paren(inner) | ExprKind::UnaryOp(UnaryOp::Neg | UnaryOp::Not, inner) = &e.kind
+    {
+        return re_evaluable(inner);
+    }
+    if let ExprKind::BinOp(op, l, r) = &e.kind {
+        return !matches!(op, BinOp::Div) && re_evaluable(l) && re_evaluable(r);
+    }
+    is_place(e)
 }
 
 fn leaf<'e>(e: &'e Expr, cx: &LowerCtx) -> Leaf<'e> {
     let e = peel(e);
-    match &e.kind {
-        ExprKind::BinOp(op, l, r)
-            if comparison_op_symbol(*op).is_some() && re_evaluable(l) && re_evaluable(r) =>
-        {
-            Leaf::Compare(*op, l, r)
-        }
-        ExprKind::Is { value, pattern }
-            if is_place(value) && pattern.bound_names().is_empty() && !cx.roots_at_const(value) =>
-        {
-            Leaf::Is(value)
-        }
-        _ if is_place(e) && !cx.roots_at_const(e) && is_bool(e, cx) => Leaf::Place(e),
-        _ => Leaf::Plain,
+    if let ExprKind::BinOp(op, l, r) = &e.kind
+        && comparison_op_symbol(*op).is_some()
+        && re_evaluable(l)
+        && re_evaluable(r)
+    {
+        return Leaf::Compare(*op, l, r);
     }
+    if let ExprKind::Is { value, pattern } = &e.kind
+        && is_place(value)
+        && pattern.bound_names().is_empty()
+        && !cx.roots_at_const(value)
+    {
+        return Leaf::Is(value);
+    }
+    if is_place(e) && !cx.roots_at_const(e) && is_bool(e, cx) {
+        return Leaf::Place(e);
+    }
+    Leaf::Plain
 }
 
 fn is_bool(e: &Expr, cx: &LowerCtx) -> bool {
@@ -167,13 +176,11 @@ fn places_inside<'e>(e: &'e Expr, out: &mut Vec<&'e Expr>) {
     if is_place(e) {
         return;
     }
-    match &e.kind {
-        ExprKind::Paren(inner) | ExprKind::UnaryOp(_, inner) => places_inside_or_self(inner, out),
-        ExprKind::BinOp(_, l, r) => {
-            places_inside_or_self(l, out);
-            places_inside_or_self(r, out);
-        }
-        _ => {}
+    if let ExprKind::Paren(inner) | ExprKind::UnaryOp(_, inner) = &e.kind {
+        places_inside_or_self(inner, out);
+    } else if let ExprKind::BinOp(_, l, r) = &e.kind {
+        places_inside_or_self(l, out);
+        places_inside_or_self(r, out);
     }
 }
 
