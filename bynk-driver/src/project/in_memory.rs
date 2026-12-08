@@ -296,13 +296,12 @@ pub struct InMemoryProjectAnalysis {
 /// project has one) and every `.bynk` file, at the paths they have on disk
 /// (`src/app/web.bynk`), plus `bynk.schema.lock` when the project has one: present, the analysis
 /// reconciles against it and checks a typed `seed` against it, as the language server's does (#5202);
-/// absent, none is consulted. Any other non-`.bynk` entry is ignored, so an older caller's map keeps its
-/// shape. The project root is the empty path, so every path
+/// absent, none is consulted, so an older caller's map keeps its shape. The project root is the empty path, so every path
 /// stays relative, in the diagnostics too. `[paths] include`/`exclude` come
 /// from the in-memory `bynk.toml`. With no `include`, the conventional layout
 /// is decided from the files themselves (`src`, `tests`, else the root) rather
 /// than [`ProjectPaths::conventional`](bynk_project::ProjectPaths::conventional)'s disk probe. Non-`.bynk` entries other
-/// than `bynk.toml` are ignored. Pure: no filesystem.
+/// than `bynk.toml` and `bynk.schema.lock` are ignored. Pure: no filesystem.
 pub fn analyse_in_memory_project(
     files: &HashMap<PathBuf, String>,
     target: BuildTarget,

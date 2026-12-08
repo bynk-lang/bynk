@@ -143,38 +143,62 @@ fn lock_diagnostics(files: &HashMap<PathBuf, String>, web: bool) -> Vec<String> 
     };
     let mut kept: Vec<String> = all
         .into_iter()
-        .filter(|c| c.starts_with("bynk.test.seed_") || c.starts_with("bynk.agent."))
+        .filter(|c| {
+            c.starts_with("bynk.test.seed_")
+                || c.starts_with("bynk.agent.")
+                || c == "bynk.project.schema_registry_corrupt"
+        })
         .collect();
     kept.sort();
     kept
 }
 
-/// The web extension reports the typed-seed and agent-lock diagnostics the language server's analysis does,
-/// for the same project (#5202): with a lock, with a lock the source has drifted from, and without one.
+/// The web extension reports the typed-seed and lock diagnostics the language server's analysis does,
+/// for the same project (#5202), and each scenario is pinned to the codes it must report, so the lock
+/// being read is shown and not merely agreed on: with a lock and a bad seed, with a lock the source has
+/// drifted from, with a lock that is corrupt, and with no lock.
 #[test]
 fn the_web_extension_and_the_editor_report_the_same_lock_diagnostics() {
     let drifted = {
         let mut files = project(true);
         let src = files.get_mut(Path::new("src/shop.bynk")).unwrap();
         // A stored field changes type, which the lock records as a non-additive change.
-        *src = src.replacen(
+        let changed = src.replacen(
             "store total: Cell[Int] = 0",
             "store total: Cell[String] = \"\"",
             1,
         );
+        assert_ne!(*src, changed, "the drift edit must apply");
+        *src = changed;
         files
     };
-    let scenarios = [
-        ("a lock and a bad seed", with_bogus_field(project(true))),
-        ("a lock and source that drifted from it", drifted),
-        ("no lock", with_bogus_field(project(false))),
+    let corrupt = {
+        let mut files = project(true);
+        files.insert(PathBuf::from("bynk.schema.lock"), "not a lock".to_string());
+        files
+    };
+    let scenarios: [(&str, HashMap<PathBuf, String>, &[&str]); 4] = [
+        (
+            "a lock and a bad seed",
+            with_bogus_field(project(true)),
+            &["bynk.test.seed_unknown_field"],
+        ),
+        (
+            "a lock and source that drifted from it",
+            drifted,
+            &["bynk.agent.migrate_incomplete"],
+        ),
+        (
+            "a corrupt lock",
+            corrupt,
+            &["bynk.project.schema_registry_corrupt"],
+        ),
+        ("no lock", with_bogus_field(project(false)), &[]),
     ];
-    for (name, files) in scenarios {
-        assert_eq!(
-            lock_diagnostics(&files, true),
-            lock_diagnostics(&files, false),
-            "{name}"
-        );
+    for (name, files, expected) in scenarios {
+        let web = lock_diagnostics(&files, true);
+        assert_eq!(web, lock_diagnostics(&files, false), "{name}");
+        assert_eq!(web, expected, "{name}: the codes it reports");
     }
 }
 
