@@ -16,9 +16,14 @@
 //! - a sum variant without a payload as its bare name (`Declined`), and with one in Bynk's own
 //!   syntax with named fields, `Circle(radius: 5)`, a nested value printed the same way.
 //!
+//! A sum variant is a plain object with a string `tag`. The same detection is the test runtime's
+//! (`bynk-emit/runtime/src/testing/expectation.ts`): `Ok` and `Some` are the wrapper only with exactly
+//! the one key `value`, `Err` with exactly `error`. A record with a field of its own named `tag` (the
+//! checker allows one) cannot be told from a variant, so it prints as one.
+//!
 //! Anything else (a `Secret`, a `Bytes`, a `Decimal` is a plain object and prints as its record) falls
 //! to `String(v)`, so a `Secret` keeps its `<secret>` marker. It is not the test runtime's `__bynkShow`,
-//! which prints a `Result` and a sum as their JSON.
+//! which prints the same format (#5228).
 //!
 //! ```ts
 //! function __bynkShow(v: unknown): string {
@@ -31,9 +36,9 @@
 //!     const o = v as Record<string, unknown>;
 //!     const keys = globalThis.Object.keys(o);
 //!     if (typeof o.tag === "string" && keys.length === 1) return o.tag;
-//!     if ((o.tag === "Ok" || o.tag === "Some") && keys.length === 2) return o.tag + "(" + __bynkShow(o.value) + ")";
-//!     if (o.tag === "Err" && keys.length === 2) return "Err(" + __bynkShow(o.error) + ")";
-//!     if (typeof o.tag === "string") return o.tag + "(" + keys.filter((k) => k !== "tag").map((k) => k + ": " + __bynkShow(o[k])).join(", ") + ")";
+//!     if ((o.tag === "Ok" || o.tag === "Some") && keys.length === 2 && keys.includes("value")) return o.tag + "(" + __bynkShow(o.value) + ")";
+//!     if (o.tag === "Err" && keys.length === 2 && keys.includes("error")) return "Err(" + __bynkShow(o.error) + ")";
+//!     if (typeof o.tag === "string") return o.tag + "(" + keys.filter((k) => k !== "tag").map((k) => (k === "$tag" ? "tag" : k) + ": " + __bynkShow(o[k])).join(", ") + ")";
 //!     return "{" + keys.map((k) => globalThis.JSON.stringify(k) + ":" + __bynkShow(o[k])).join(",") + "}";
 //!   }
 //!   return globalThis.String(v);
@@ -41,8 +46,8 @@
 //! ```
 
 use crate::ts_build::{
-    and_expr, as_expr, binary, block, block_arrow, call, const_, ident, if_, index, member,
-    method_call, or_expr, ret, spread, str_lit, strict_eq, strict_neq, typeof_expr,
+    and_expr, as_expr, binary, block, block_arrow, call, cond_expr, const_, ident, if_, index,
+    member, method_call, or_expr, ret, spread, str_lit, strict_eq, strict_neq, typeof_expr,
 };
 use bynk_ts::{TsBinaryOp, TsDecl, TsExpr, TsParam, TsStmt, TsType};
 
@@ -59,6 +64,11 @@ fn is_typeof(value: TsExpr, ty: &str) -> TsExpr {
 
 fn keys_len(n: usize) -> TsExpr {
     strict_eq(member(ident("keys"), "length"), crate::ts_build::num_lit(n))
+}
+
+/// `keys.includes("key")`: the wrapper's one payload key is there.
+fn has_key(key: &str) -> TsExpr {
+    method_call(ident("keys"), "includes", vec![str_lit(key)])
 }
 
 fn has_tag(tag: &str) -> TsExpr {
@@ -127,7 +137,15 @@ pub(crate) fn contract_show_helper() -> TsStmt {
         vec![TsParam::new("k".to_string(), Some(TsType::named("string")))],
         false,
         vec![ret(cat(
-            cat(ident("k"), str_lit(": ")),
+            cat(
+                // A payload field named `tag` lives under `$tag` in memory (#1653).
+                cond_expr(
+                    strict_eq(ident("k"), str_lit("$tag")),
+                    str_lit("tag"),
+                    ident("k"),
+                ),
+                str_lit(": "),
+            ),
             show(index(o(), ident("k"))),
         ))],
     );
@@ -156,11 +174,14 @@ pub(crate) fn contract_show_helper() -> TsStmt {
             member(o(), "tag"),
         ),
         if_return(
-            and_expr(or_expr(has_tag("Ok"), has_tag("Some")), keys_len(2)),
+            and_expr(
+                and_expr(or_expr(has_tag("Ok"), has_tag("Some")), keys_len(2)),
+                has_key("value"),
+            ),
             wrapped(cat(member(o(), "tag"), str_lit("(")), member(o(), "value")),
         ),
         if_return(
-            and_expr(has_tag("Err"), keys_len(2)),
+            and_expr(and_expr(has_tag("Err"), keys_len(2)), has_key("error")),
             wrapped(str_lit("Err("), member(o(), "error")),
         ),
         if_return(is_typeof(member(o(), "tag"), "string"), variant),
@@ -226,4 +247,39 @@ pub(crate) fn contract_show_helper() -> TsStmt {
         },
         None,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::contract_show_helper;
+
+    fn printed() -> String {
+        let mut program = bynk_ts::TsProgram::new();
+        program.push(contract_show_helper());
+        bynk_ts::print(&program, "t.bynk", "", "t.ts").text
+    }
+
+    /// #1653: a payload field named `tag` lives under `$tag` in memory and prints as `tag`.
+    #[test]
+    fn a_payload_field_named_tag_prints_under_its_bynk_name() {
+        let ts = printed();
+        assert!(ts.contains("k === \"$tag\" ? \"tag\" : k"), "{ts}");
+    }
+
+    /// #5228 (the #5233 review nit): the wrapper variants need exactly their one payload key, as the
+    /// test runtime's printer requires, so `Ok` with some other key prints as a variant with fields.
+    #[test]
+    fn ok_some_and_err_need_their_one_payload_key() {
+        let ts = printed();
+        assert!(
+            ts.contains(
+                "(o.tag === \"Ok\" || o.tag === \"Some\") && keys.length === 2 && keys.includes(\"value\")"
+            ),
+            "{ts}"
+        );
+        assert!(
+            ts.contains("o.tag === \"Err\" && keys.length === 2 && keys.includes(\"error\")"),
+            "{ts}"
+        );
+    }
 }
