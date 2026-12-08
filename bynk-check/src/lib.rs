@@ -133,6 +133,7 @@ pub mod shadow_uses;
 pub mod stability;
 pub mod store_ops;
 pub mod store_write;
+pub mod struct_ty;
 pub mod stub_agent;
 pub mod stub_outcome;
 pub mod suite_instances;
