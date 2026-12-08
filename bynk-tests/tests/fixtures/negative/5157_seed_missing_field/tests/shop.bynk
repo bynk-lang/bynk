@@ -1,0 +1,10 @@
+// #5157: a seed writes every field.
+suite shop
+
+case "a seed writes every field" {
+	seed Cart("a") at 1 {
+		owner: "ann",
+		qty: Map.empty(),
+	}
+	expect true
+}

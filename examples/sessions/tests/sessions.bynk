@@ -9,10 +9,7 @@ consumes bynk { Clock }
 // A cookie's value is text; the typed `cookies` record wants a `Token`.
 fn asToken(v: Option[String]) -> Option[Token] {
 	match v {
-		Some(text) => match Token.of(text) {
-			Ok(token) => Some(token),
-			Err(_) => None,
-		},
+		Some(text) => Token.of(text).ok(),
 		None => None,
 	}
 }

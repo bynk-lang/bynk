@@ -51,8 +51,5 @@ fn decodedCache(json: String) -> Cache[Int] {
 }
 
 fn decodedCacheOf[T: Codable](json: String) -> Option[Cache[T]] {
-  match Json.decode[Cache[T]](json) {
-    Ok(c) => Some(c)
-    Err(_) => None
-  }
+  Json.decode[Cache[T]](json).ok()
 }

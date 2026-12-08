@@ -5,11 +5,11 @@ then loads it through the real `loadState`: the `__v` check, the zero-merge, the
 context shop
 
 agent Cart {
-  key id: String
+	key id: String
 
-  store owner: Cell[String] = "nobody"
+	store owner: Cell[String] = "nobody"
 
-  on call owner() -> Effect[String] {
-    owner
-  }
+	on call owner() -> Effect[String] {
+		owner
+	}
 }

@@ -8012,6 +8012,7 @@ mod native_platform_closure_tests {
     fn empty_table() -> UnitTable {
         UnitTable {
             exec_plan: Default::default(),
+            agent_locks: Default::default(),
             kind: None,
             test_only: false,
             removed_agents: Vec::new(),

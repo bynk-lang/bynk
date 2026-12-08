@@ -1,0 +1,12 @@
+{
+  "blurb": "A typed `seed` writes `Cell` and `Map` fields in this increment. A `Set`, `Log` or `Cache` field cannot be written yet: leave it out and it starts empty, as an instance's field does before anything is stored in it, or seed the whole record with `raw`.",
+  "category": "Tests",
+  "categoryAnchor": "tests",
+  "code": "bynk.test.seed_unsupported_kind",
+  "constructs": [
+    "seed_stmt"
+  ],
+  "example": "seed Cart(\"a\") at 1 {\n  owner: \"ann\",\n  total: 1,\n  qty: Map.empty(),\n  tags: Set.empty()    // ✗ `tags` is a `Set` field\n}\n\nseed Cart(\"a\") at 1 {\n  owner: \"ann\",\n  total: 1,\n  qty: Map.empty()    // ✓ `tags` is left out, and starts empty\n}",
+  "severity": "error",
+  "summary": "A typed `seed` writes a `Set`, `Log` or `Cache` field."
+}

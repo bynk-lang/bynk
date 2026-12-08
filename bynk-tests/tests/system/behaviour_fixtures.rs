@@ -234,13 +234,22 @@ fn have_runner() -> bool {
     tool_exists("tsx") || (tool_exists("tsc") && tool_exists("node")) || tool_exists("npx")
 }
 
-/// Every positive fixture carrying the marker, sorted for a stable report.
+/// Every fixture carrying the marker, sorted for a stable report. Two roots: the positive corpus, and
+/// `locked_behaviour/` (#5157), for a fixture that carries a `bynk.schema.lock`. The positive corpus is
+/// compiled by gates that read no lock, so a project whose test needs one lives beside it.
 fn marked_fixtures() -> Vec<PathBuf> {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/positive");
-    let mut out: Vec<PathBuf> = fs::read_dir(&root)
-        .expect("read positive fixtures")
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.join(MARKER).is_file())
+    let mut out: Vec<PathBuf> = ["positive", "locked_behaviour"]
+        .iter()
+        .flat_map(|dir| {
+            let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures")
+                .join(dir);
+            fs::read_dir(&root)
+                .unwrap_or_else(|e| panic!("read {}: {e}", root.display()))
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.join(MARKER).is_file())
+                .collect::<Vec<_>>()
+        })
         .collect();
     out.sort();
     out

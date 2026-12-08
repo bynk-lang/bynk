@@ -229,11 +229,10 @@ impl Walker<'_> {
             Statement::Advance(a) => self.walk_expr(&a.amount, paths, false),
             Statement::Seed(s) => {
                 let paths = self.walk_expr(&s.instance, paths, false);
-                match &s.body {
-                    bynk_syntax::ast::SeedBody::Raw { json, .. } => {
-                        self.walk_expr(json, paths, false)
-                    }
-                }
+                s.body
+                    .exprs()
+                    .into_iter()
+                    .fold(paths, |paths, e| self.walk_expr(e, paths, false))
             }
             Statement::Assign(a) => {
                 let mut paths = self.walk_expr(&a.value, paths, false);

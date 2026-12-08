@@ -95,17 +95,7 @@ export function blob(s: string): Blob {
 }
 
 export function token(s: string): Option<Token> {
-  const __r0 = Token.of(new globalThis.TextEncoder().encode(s));
-  switch (__r0.tag) {
-    case "Ok": {
-      const t = __r0.value;
-      return Some(t);
-    }
-    case "Err": {
-      return None;
-    }
-  }
-  throw new globalThis.Error("non-exhaustive match");
+  return ((__r: Result<Token, ValidationError>) => __r.tag === "Ok" ? Some(__r.value) : None)(Token.of(new globalThis.TextEncoder().encode(s)));
 }
 
 export function sameToken(a: string, b: string): boolean {

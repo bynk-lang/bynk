@@ -150,7 +150,7 @@ call_site_actor ::= "by" identifier ("(" expression ("," expression)? ")")?
 do_stmt ::= "do" expression
 assign_stmt ::= (identifier | contextual_identifier) ":=" expression
 advance_stmt ::= "advance" identifier "by" expression
-seed_stmt ::= "seed" expression "raw" expression
+seed_stmt ::= "seed" expression ("raw" expression | "at" number_literal "{" (field_init ("," field_init)*)? ","? "}")
 par_stmt ::= "par" "{" par_statement* "}"
 par_statement ::= let_stmt | effect_let_stmt | do_stmt | assign_stmt | advance_stmt | seed_stmt | par_stmt | expect_expr
 binding_name ::= identifier | "_"

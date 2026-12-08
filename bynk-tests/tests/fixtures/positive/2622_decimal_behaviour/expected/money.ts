@@ -112,7 +112,7 @@ export function encodeReceipt(r: Receipt): string {
 }
 
 export function decodeReceipt(s: string): Option<Receipt> {
-  const __r0 = ((__s: string): Result<Receipt, DecodeError> => {
+  return ((__r: Result<Receipt, DecodeError>) => __r.tag === "Ok" ? Some(__r.value) : None)(((__s: string): Result<Receipt, DecodeError> => {
     let __j: __JsonValue;
     try {
       __j = globalThis.JSON.parse(__s) as __JsonValue;
@@ -123,17 +123,7 @@ export function decodeReceipt(s: string): Option<Receipt> {
     if (__r.tag === "Ok") return Ok(__r.value as Receipt);
     const __be = __r.error;
     return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
-  })(s);
-  switch (__r0.tag) {
-    case "Ok": {
-      const r = __r0.value;
-      return Some(r);
-    }
-    case "Err": {
-      return None;
-    }
-  }
-  throw new globalThis.Error("non-exhaustive match");
+  })(s));
 }
 
 export function amountText(r: Receipt): string {
@@ -162,7 +152,7 @@ export function refund(): { readonly coefficient: bigint; readonly scale: number
 }
 
 export function decodeCharge(json: string): Option<Charge> {
-  const __r0 = ((__s: string): Result<Charge, DecodeError> => {
+  return ((__r: Result<Charge, DecodeError>) => __r.tag === "Ok" ? Some(__r.value) : None)(((__s: string): Result<Charge, DecodeError> => {
     let __j: __JsonValue;
     try {
       __j = globalThis.JSON.parse(__s) as __JsonValue;
@@ -173,17 +163,7 @@ export function decodeCharge(json: string): Option<Charge> {
     if (__r.tag === "Ok") return Ok(__r.value as Charge);
     const __be = __r.error;
     return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
-  })(json);
-  switch (__r0.tag) {
-    case "Ok": {
-      const c = __r0.value;
-      return Some(c);
-    }
-    case "Err": {
-      return None;
-    }
-  }
-  throw new globalThis.Error("non-exhaustive match");
+  })(json));
 }
 
 export function feeOf(json: string): string {
@@ -227,7 +207,7 @@ export function parsed(s: string): { readonly coefficient: bigint; readonly scal
 }
 
 export function decodeLine(json: string): Option<Line> {
-  const __r0 = ((__s: string): Result<Line, DecodeError> => {
+  return ((__r: Result<Line, DecodeError>) => __r.tag === "Ok" ? Some(__r.value) : None)(((__s: string): Result<Line, DecodeError> => {
     let __j: __JsonValue;
     try {
       __j = globalThis.JSON.parse(__s) as __JsonValue;
@@ -238,17 +218,7 @@ export function decodeLine(json: string): Option<Line> {
     if (__r.tag === "Ok") return Ok(__r.value as Line);
     const __be = __r.error;
     return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
-  })(json);
-  switch (__r0.tag) {
-    case "Ok": {
-      const l = __r0.value;
-      return Some(l);
-    }
-    case "Err": {
-      return None;
-    }
-  }
-  throw new globalThis.Error("non-exhaustive match");
+  })(json));
 }
 
 export function total(prices: readonly { readonly coefficient: bigint; readonly scale: number }[]): { readonly coefficient: bigint; readonly scale: number } {

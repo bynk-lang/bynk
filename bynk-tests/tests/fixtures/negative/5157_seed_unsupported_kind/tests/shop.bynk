@@ -1,0 +1,12 @@
+// #5157: a set starts empty.
+suite shop
+
+case "a set starts empty" {
+	seed Cart("a") at 1 {
+		owner: "ann",
+		total: 1,
+		qty: Map.empty(),
+		tags: Set.empty(),
+	}
+	expect true
+}

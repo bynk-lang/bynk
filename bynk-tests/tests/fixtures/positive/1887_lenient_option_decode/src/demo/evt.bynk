@@ -10,10 +10,7 @@ event Placed = {
 }
 
 fn placed(s: String) -> Option[Placed] {
-  match Json.decode[Placed](s) {
-    Ok(p) => Some(p)
-    Err(_) => None
-  }
+  Json.decode[Placed](s).ok()
 }
 
 fn region(s: String) -> Option[String] {

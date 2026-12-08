@@ -1188,16 +1188,14 @@ pub fn describe_seed_at(source: &str, offset: usize) -> Option<String> {
     let on_line = |i: usize| tokens[i].span.start >= line_start;
     let doc_word = match word {
         "seed" if seed_at(idx) => "seed",
-        // The statement's own `raw` is the first one after its `seed`: a later `raw` on the line (a
-        // name inside the record expression) is an ordinary identifier.
-        "raw"
-            if (0..idx)
-                .rev()
-                .take_while(|&i| on_line(i))
-                .find(|&i| seed_at(i) || text(i) == Some("raw"))
-                .is_some_and(seed_at) =>
+        // The instance is a call, so the statement's word follows its closing `)` on the `seed` line: an
+        // argument named `at` follows a `(`, and a record field named `raw` a `{` or a `,`.
+        "raw" | "at"
+            if idx > 0
+                && text(idx - 1) == Some(")")
+                && (0..idx).rev().take_while(|&i| on_line(i)).any(seed_at) =>
         {
-            "raw"
+            word
         }
         _ => return None,
     };
@@ -1207,7 +1205,7 @@ pub fn describe_seed_at(source: &str, offset: usize) -> Option<String> {
         .map(|k| k.meaning)
         .unwrap_or_default();
     Some(format!(
-        "```bynk\nseed <Agent(key)> raw <json>\n```\n\n{doc}\n\nIt writes only the record: the instance's first call loads it through the real `loadState`, so the `__v` check, any `migrate` step, the zero-merge and the validation all run as they do in production."
+        "```bynk\nseed <Agent(key)> raw <json>\nseed <Agent(key)> at <N> {{ <field>: <value>, … }}\n```\n\n{doc}\n\nIt writes only the record: the instance's first call loads it through the real `loadState`, so the `__v` check, any `migrate` step, the zero-merge and the validation all run as they do in production."
     ))
 }
 
@@ -4551,6 +4549,22 @@ pub fn type_ref_str(t: &TypeRef) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// #5157: `at` and `raw` hover as the `seed` statement's words only where they follow the instance's
+    /// closing `)`; an argument or a record field of the same name is an ordinary name.
+    #[test]
+    fn seed_words_hover_only_in_their_own_position() {
+        let src = "suite s {\n  case \"c\" {\n    seed Cart(at) at 1 { raw: 2 }\n    seed Cart(raw) raw \"{}\"\n  }\n}\n";
+        let hover = |needle: &str, nth: usize| {
+            let offset = src.match_indices(needle).nth(nth).unwrap().0;
+            super::describe_seed_at(src, offset).is_some()
+        };
+        assert!(!hover("at", 0), "an argument named `at` is a name"); // `Cart(at)`
+        assert!(hover("at 1", 0), "the statement's `at` hovers");
+        assert!(!hover("raw: 2", 0), "a field named `raw` is a name");
+        assert!(!hover("raw)", 0), "an argument named `raw` is a name");
+        assert!(hover("raw \"{}\"", 0), "the statement's `raw` hovers");
+    }
+
     /// #4363 review: a suite's helper `fn` returning `Option` narrows a `?` too.
     #[test]
     fn a_question_in_a_suite_helper_is_decided_by_its_return_type() {

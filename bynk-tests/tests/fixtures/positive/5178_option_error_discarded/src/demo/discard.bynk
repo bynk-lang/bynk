@@ -1,0 +1,90 @@
+---
+#5178 (ruling (a) of #4992): `bynk.option.error_discarded` warns where a `Result`'s error is
+dropped into a literal `None`. The functions up to `viaLetElse` are the warned shapes; the rest
+are the deliberate and unrelated forms the warning must leave alone.
+---
+commons demo.discard
+
+fn parse(raw: String) -> Result[Int, String] {
+  Int.parse(raw).okOr("not a number")
+}
+
+fn viaArm(raw: String) -> Option[Int] {
+  match parse(raw) {
+    Ok(v) => Some(v + 1)
+    Err(_) => None
+  }
+}
+
+fn viaBracedArm(raw: String) -> Option[Int] {
+  match parse(raw) {
+    Ok(v) => Some(v + 1)
+    Err(_) => {
+      None
+    }
+  }
+}
+
+fn viaPureArm(raw: String) -> Effect[Option[Int]] {
+  match parse(raw) {
+    Ok(v) => Effect.pure(Some(v + 1))
+    Err(_) => Effect.pure(None)
+  }
+}
+
+fn viaIsErr(raw: String) -> Option[Int] {
+  let r = parse(raw)
+  if r.isErr() {
+    None
+  } else {
+    Some(1)
+  }
+}
+
+fn viaIsOk(raw: String) -> Option[Int] {
+  let r = parse(raw)
+  if r.isOk() {
+    Some(1)
+  } else {
+    None
+  }
+}
+
+fn viaLetElse(raw: String) -> Option[Int] {
+  let Ok(v) = parse(raw) else {
+    None
+  }
+  Some(v + 1)
+}
+
+fn deliberate(raw: String) -> Option[Int] {
+  parse(raw).ok()
+}
+
+fn namesTheError(raw: String) -> Option[Int] {
+  match parse(raw) {
+    Ok(v) => Some(v)
+    Err(e) => None
+  }
+}
+
+fn keepsAResult(raw: String) -> Result[Option[Int], String] {
+  match parse(raw) {
+    Ok(v) => Ok(Some(v))
+    Err(_) => Ok(None)
+  }
+}
+
+fn otherBody(raw: String) -> Option[Int] {
+  match parse(raw) {
+    Ok(v) => Some(v)
+    Err(_) => Some(0)
+  }
+}
+
+fn anOptionIsNotAResult(o: Option[Int]) -> Option[Int] {
+  match o {
+    Some(v) => Some(v)
+    None => None
+  }
+}

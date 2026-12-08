@@ -2705,6 +2705,7 @@ mod tests {
     fn table_with(events: Vec<(&str, EventDecl)>) -> UnitTable {
         UnitTable {
             exec_plan: Default::default(),
+            agent_locks: Default::default(),
             kind: None,
             test_only: false,
             removed_agents: Vec::new(),

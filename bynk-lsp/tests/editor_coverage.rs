@@ -70,14 +70,16 @@ fn every_contextual_keyword_has_a_hover_path() {
     }
     // #5157: `seed` and `raw` are keywords only in a test case's `seed <instance> raw <json>`.
     let seed = "suite Scaffold {\n  case \"t\" {\n    seed Cart(\"a\") raw \"{}\"\n  }\n}\n";
-    for word in ["seed", "raw"] {
+    let typed =
+        "suite Scaffold {\n  case \"t\" {\n    seed Cart(\"a\") at 1 { owner: \"ann\" }\n  }\n}\n";
+    for (word, source) in [("seed", seed), ("raw", seed), ("at", typed)] {
         assert!(
             CONTEXTUAL_KEYWORDS.iter().any(|k| k.word == word),
             "`{word}` is a contextual keyword"
         );
-        let offset = seed.find(word).expect("the word is in the fixture");
+        let offset = source.find(word).expect("the word is in the fixture");
         assert!(
-            symbols::describe_seed_at(seed, offset).is_some(),
+            symbols::describe_seed_at(source, offset).is_some(),
             "{word}: no hover path — describe_seed_at returned None"
         );
     }
@@ -172,6 +174,7 @@ fn every_contextual_keyword_has_a_hover_path() {
                 | "tests"
                 | "seed"
                 | "raw"
+                | "at"
         )
     }) {
         let offset = source

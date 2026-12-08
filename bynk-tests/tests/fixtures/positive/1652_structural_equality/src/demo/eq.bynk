@@ -33,10 +33,7 @@ fn blob(s: String) -> Blob {
 }
 
 fn token(s: String) -> Option[Token] {
-  match Token.of(Bytes.fromUtf8(s)) {
-    Ok(t) => Some(t)
-    Err(_) => None
-  }
+  Token.of(Bytes.fromUtf8(s)).ok()
 }
 
 fn sameToken(a: String, b: String) -> Bool {
