@@ -22,6 +22,9 @@ use crate::emitter::lower::expect_narrowing::narrowing_proof_cond;
 use crate::emitter::lower_ctx::LowerCtx;
 use crate::emitter::lower_stmt::{Body, Item};
 
+/// What builds a clause's message for a head: the template's parts, and the values shown between.
+pub(super) type Message<'a> = &'a dyn Fn(&str) -> (Vec<String>, Vec<bynk_ts::TsExpr>);
+
 fn peel(mut e: &Expr) -> &Expr {
     while let ExprKind::Paren(inner) = &e.kind {
         e = inner;
@@ -90,7 +93,7 @@ pub(super) fn clause_guards(
     clause: &Contract,
     head: &str,
     cx: &mut LowerCtx,
-    message: &dyn Fn(&str) -> (Vec<String>, Vec<bynk_ts::TsExpr>),
+    message: Message,
 ) {
     let parts = conjuncts(&clause.predicate);
     let compound = parts.len() > 1
