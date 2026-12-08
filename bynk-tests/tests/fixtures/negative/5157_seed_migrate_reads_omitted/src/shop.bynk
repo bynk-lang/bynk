@@ -1,0 +1,24 @@
+context shop
+
+type Status = enum { Open, Closed }
+
+type CartV1 = {
+	owner: String,
+	status: Status,
+}
+
+agent Cart {
+	key id: String
+
+	store ownerName: Cell[String] = "nobody"
+	store status: Cell[Status] = Open
+
+	migrate from 1 (old: CartV1) {
+		ownerName := old.owner
+		status := old.status
+	}
+
+	on call who() -> Effect[String] {
+		ownerName
+	}
+}

@@ -511,10 +511,7 @@ pub fn body_writes_state(body: &Block, program: &TypedCommons) -> bool {
             Statement::Do(d) => expr(&d.value, program),
             Statement::Advance(a) => expr(&a.amount, program),
             Statement::Seed(s) => {
-                expr(&s.instance, program)
-                    || match &s.body {
-                        bynk_syntax::ast::SeedBody::Raw { json, .. } => expr(json, program),
-                    }
+                expr(&s.instance, program) || s.body.exprs().into_iter().any(|e| expr(e, program))
             }
             Statement::Par(p) => p.statements.iter().any(|s| stmt(s, program)),
         }

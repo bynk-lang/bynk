@@ -6,7 +6,7 @@ import { __bynkBytesToBase64, __bynkBytesFromBase64 } from "../../__bynk_runtime
 import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary.js";
 import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 
-import { ImageFit, ImageFormat } from "../../bynk/cloudflare.js";
+import { ImageFit, ImageFormat, ImageResult, ImagesError } from "../../bynk/cloudflare.js";
 
 import * as bynk_cloudflare from "../../bynk/cloudflare.js";
 
@@ -24,16 +24,7 @@ export class ImagesThumbnailer implements Thumbnailer {
 
   async thumb(image: globalThis.Uint8Array): globalThis.Promise<Option<globalThis.Uint8Array>> {
     const r = await this.deps.Images.transform(image, { width: Some(64), height: Some(64), fit: { tag: "None" as const }, rotate: { tag: "None" as const }, blur: { tag: "None" as const }, overlays: [] }, { format: ImageFormat.Webp, quality: { tag: "None" as const } });
-    switch (r.tag) {
-      case "Ok": {
-        const img = r.value;
-        return Some(img.body);
-      }
-      case "Err": {
-        return None;
-      }
-    }
-    throw new globalThis.Error("non-exhaustive match");
+    return ((__o: Option<ImageResult>, __f: (x: ImageResult) => globalThis.Uint8Array) => __o.tag === "Some" ? Some(__f(__o.value)) : None)(((__r: Result<ImageResult, ImagesError>) => __r.tag === "Ok" ? Some(__r.value) : None)(r), (img: ImageResult) => img.body);
   }
 }
 

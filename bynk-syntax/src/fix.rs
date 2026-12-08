@@ -91,6 +91,14 @@ fn pick<'a>(
         if !s.edits.iter().all(|(span, _)| valid(text, *span)) {
             continue;
         }
+        // #5178 review: a batch never deletes a comment unseen. A suggestion that would replace a
+        // range holding a `//` comment with text that has none stays an individual quick fix.
+        if s.edits.iter().any(|(span, replacement)| {
+            text.get(span.start..span.end)
+                .is_some_and(|old| old.contains("//") && !replacement.contains("//"))
+        }) {
+            continue;
+        }
         let fresh: Vec<&(Span, String)> = s
             .edits
             .iter()

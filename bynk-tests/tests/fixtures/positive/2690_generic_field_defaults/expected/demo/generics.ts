@@ -122,7 +122,7 @@ export function decodedCache(json: string): Cache<number> {
 }
 
 export function decodedCacheOf<T>(json: string, __codec_T: { encode: (v: T) => __JsonValue; decode: (j: __JsonValue, path: string) => Result<T, __BoundaryError> }): Option<Cache<T>> {
-  const __r0 = ((__s: string): Result<Cache<T>, DecodeError> => {
+  return ((__r: Result<Cache<T>, DecodeError>) => __r.tag === "Ok" ? Some(__r.value) : None)(((__s: string): Result<Cache<T>, DecodeError> => {
     let __j: __JsonValue;
     try {
       __j = globalThis.JSON.parse(__s) as __JsonValue;
@@ -133,17 +133,7 @@ export function decodedCacheOf<T>(json: string, __codec_T: { encode: (v: T) => _
     if (__r.tag === "Ok") return Ok(__r.value as Cache<T>);
     const __be = __r.error;
     return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
-  })(json);
-  switch (__r0.tag) {
-    case "Ok": {
-      const c = __r0.value;
-      return Some(c);
-    }
-    case "Err": {
-      return None;
-    }
-  }
-  throw new globalThis.Error("non-exhaustive match");
+  })(json));
 }
 
 export function __serialise_Search(value: Search): __JsonValue {

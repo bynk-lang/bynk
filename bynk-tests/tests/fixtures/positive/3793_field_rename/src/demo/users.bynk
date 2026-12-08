@@ -23,10 +23,7 @@ type OldKeys = {
 }
 
 fn decoded(s: String) -> Option[User] {
-	match Json.decode[User](s) {
-		Ok(u) => Some(u),
-		Err(_) => None,
-	}
+	Json.decode[User](s).ok()
 }
 
 fn displayName(s: String) -> String {

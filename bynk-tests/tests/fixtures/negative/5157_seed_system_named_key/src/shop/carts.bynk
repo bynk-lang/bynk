@@ -1,0 +1,70 @@
+---
+#5157: a participant that owns an agent, which a `system` case seeds.
+---
+context shop.carts
+
+agent Cart {
+	key id: String
+
+	store owner: Cell[String] = "nobody"
+
+	on call owner() -> Effect[String] {
+		owner
+	}
+
+	on call rename(next: String) -> Effect[()] {
+		owner := next
+	}
+}
+
+service owner {
+	on call(id: String) -> Effect[String] by Caller {
+		Cart(id).owner()
+	}
+}
+
+service rename {
+	on call(id: String, next: String) -> Effect[()] by Caller {
+		Cart(id).rename(next)
+	}
+}
+
+// #5157: a jurisdiction-pinned agent lives in the restricted namespace (#3819); a seed reaches it there.
+@jurisdiction("eu")
+agent Vault {
+	key id: String
+
+	store owner: Cell[String] = "nobody"
+
+	on call owner() -> Effect[String] {
+		owner
+	}
+}
+
+service vaultOwner {
+	on call(id: String) -> Effect[String] by Caller {
+		Vault(id).owner()
+	}
+}
+
+// #5157: a key type the participant declares is resolved in the participant's own types.
+type AccountId = String where MinLength(1)
+
+agent Account {
+	key id: AccountId
+
+	store holder: Cell[String] = "nobody"
+
+	on call holder() -> Effect[String] {
+		holder
+	}
+}
+
+service accountHolder {
+	on call(id: String) -> Effect[String] by Caller {
+		match AccountId.of(id) {
+			Ok(account) => Account(account).holder(),
+			Err(_) => "invalid",
+		}
+	}
+}

@@ -1,0 +1,1 @@
+bynk.test.seed_unsupported_type a typed `seed` cannot write `status`, which the `migrate from 1` step reads

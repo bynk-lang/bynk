@@ -1,0 +1,4 @@
+# #5179: the three request-input `?` lints, each a warning (the fixed handlers beside them are clean).
+bynk.http.query_question_not_found `?` on a missing query parameter answers `404 NotFound`
+bynk.http.cookie_question_not_found `?` on a missing cookie answers `404 NotFound`
+bynk.http.result_ok_question_not_found `result.ok()?` turns an `Err` into `404 NotFound`

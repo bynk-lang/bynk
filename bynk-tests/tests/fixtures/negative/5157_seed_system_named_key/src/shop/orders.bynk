@@ -1,0 +1,21 @@
+context shop.orders
+
+consumes shop.carts
+
+service whose {
+	on call(id: String) -> Effect[String] by Caller {
+		shop.carts.owner(id)
+	}
+}
+
+service whoseVault {
+	on call(id: String) -> Effect[String] by Caller {
+		shop.carts.vaultOwner(id)
+	}
+}
+
+service whoHolds {
+	on call(id: String) -> Effect[String] by Caller {
+		shop.carts.accountHolder(id)
+	}
+}

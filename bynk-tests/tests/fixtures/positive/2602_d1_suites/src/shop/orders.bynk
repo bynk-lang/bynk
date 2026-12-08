@@ -47,10 +47,7 @@ service lookup {
 	on call(id: String) -> Effect[Option[Order]] by Caller given Orders {
 		let row <- Orders.first("SELECT id, total, paid, receipt FROM orders WHERE id = ?1", [Text(id)])
 		match row {
-			Ok(Some(text)) => match Json.decode[Order](text) {
-				Ok(order) => Some(order)
-				Err(_) => None
-			}
+			Ok(Some(text)) => Json.decode[Order](text).ok()
 			_ => None
 		}
 	}

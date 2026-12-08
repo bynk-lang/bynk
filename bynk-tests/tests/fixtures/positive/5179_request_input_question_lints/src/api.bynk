@@ -1,0 +1,45 @@
+context api
+
+fn load() -> Result[String, String] { Ok("v") }
+
+service api from http {
+    // Each `?` below lifts a missing input, or an error, to `404 NotFound`: a warning apiece.
+    on GET("/page") (query: RequestQuery) -> Effect[HttpResult[String]] by v: Visitor {
+        let page = query.get("page")?
+        Ok(page)
+    }
+
+    on GET("/theme") (cookies: RequestCookies) -> Effect[HttpResult[String]] by v: Visitor {
+        let theme = cookies.get("theme")?
+        Ok(theme)
+    }
+
+    on GET("/value") () -> Effect[HttpResult[String]] by v: Visitor {
+        let value = load().ok()?
+        Ok(value)
+    }
+
+    // The same reads answered as a `400` (or the error's own status): clean.
+    on GET("/page2") (query: RequestQuery) -> Effect[HttpResult[String]] by v: Visitor {
+        let Some(page) = query.get("page") else { BadRequest("missing page") }
+        Ok(page)
+    }
+
+    on GET("/theme2") (cookies: RequestCookies) -> Effect[HttpResult[String]] by v: Visitor {
+        let Some(theme) = cookies.get("theme") else { BadRequest("missing theme") }
+        Ok(theme)
+    }
+
+    on GET("/value2") () -> Effect[HttpResult[String]] by v: Visitor {
+        match load() { Ok(v) => Ok(v), Err(e) => BadRequest(e) }
+    }
+
+    // A bare `.ok()` is the deliberate discard of an error, and `bearer()` is not a request input
+    // a missing client answers `400` for (an absent token is an authentication matter): neither is
+    // flagged.
+    on GET("/discard") (headers: RequestHeaders) -> Effect[HttpResult[String]] by v: Visitor {
+        let o = load().ok()
+        let token = headers.bearer()?
+        Ok(token)
+    }
+}

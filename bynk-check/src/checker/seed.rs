@@ -37,9 +37,22 @@ fn check_seed(s: &SeedStmt, ctx: &mut Ctx) {
     // The instance is `Agent(key)`: an agent class applied to its key. Checked as the expression
     // it is, so the key is typed and an unknown agent reads as an unknown name. In a `system` case
     // the agent is a participant's, written `<participant>.Agent(key)`.
-    if !check_qualified_instance(&s.instance, ctx) {
-        let names_agent = matches!(&s.instance.kind, ExprKind::Call { name, .. }
-            if ctx.input.agents.contains_key(&name.name));
+    let target = if let Some(qualified) = check_qualified_instance(&s.instance, ctx) {
+        qualified
+    } else {
+        let local = match &s.instance.kind {
+            ExprKind::Call { name, .. } => ctx.input.agents.get(&name.name).cloned().map(|agent| {
+                let locks = ctx.caps.agent_locks.clone();
+                let types = ctx.input.types.clone();
+                Target {
+                    agent,
+                    types,
+                    locks,
+                }
+            }),
+            _ => None,
+        };
+        let names_agent = local.is_some();
         let instance = type_of(&s.instance, None, ctx);
         if !names_agent && instance.is_some() {
             ctx.errors.push(
@@ -51,21 +64,37 @@ fn check_seed(s: &SeedStmt, ctx: &mut Ctx) {
                 .with_note("name the agent class and the key of the instance to seed, as in `seed Cart(\"a\") raw \"{…}\"`"),
             );
         }
-    }
+        local
+    };
     match &s.body {
         SeedBody::Raw { json, .. } => {
             let string = tys.intern(Ty::Base(BaseType::String));
             check_arg(json, string, "the `seed … raw` record", ctx);
         }
+        SeedBody::Typed {
+            version, fields, ..
+        } => super::seed_typed::check_typed_seed(s, version, fields, target.as_ref(), ctx),
     }
 }
 
-/// `seed <participant>.<Agent>(key)` in a `system` case: `true` when the instance is written that way
-/// (checked here, whether or not it is valid), `false` to let the unqualified form be checked.
+/// The agent a seed writes into, and the schema history the lock records for the unit that declares it
+/// (`None` when the build has no lock).
+pub(super) struct Target {
+    pub(super) agent: Arc<AgentDecl>,
+    /// The types of the unit that declares the agent: its migrate step's old type, and the types of its
+    /// fields, are named there.
+    pub(super) types: HashMap<String, Arc<TypeDecl>>,
+    /// `None` when the build read no lock; `Some` holds what the lock records of the unit's agents.
+    pub(super) locks:
+        Option<Arc<std::collections::HashMap<String, bynk_project::schema_registry::AgentEntry>>>,
+}
+
+/// `seed <participant>.<Agent>(key)` in a `system` case: `None` when the instance is not written that
+/// way (to let the unqualified form be checked), else the target, or `Some(None)` when it names none.
 ///
 /// A `system` case stands up the participants' own Durable Object namespaces, so the instance is
 /// reached through the named participant, not by a bare agent name.
-fn check_qualified_instance(instance: &Expr, ctx: &mut Ctx) -> bool {
+fn check_qualified_instance(instance: &Expr, ctx: &mut Ctx) -> Option<Option<Target>> {
     let ExprKind::MethodCall {
         receiver,
         method,
@@ -73,17 +102,11 @@ fn check_qualified_instance(instance: &Expr, ctx: &mut Ctx) -> bool {
         ..
     } = &instance.kind
     else {
-        return false;
+        return None;
     };
-    let Some(env) = ctx.caps.peek_env.clone() else {
-        return false;
-    };
-    let Some(participant) = super::calls::flatten_ident_chain(receiver) else {
-        return false;
-    };
-    let Some(agents) = env.agents.get(&participant) else {
-        return false;
-    };
+    let env = ctx.caps.peek_env.clone()?;
+    let participant = super::calls::flatten_ident_chain(receiver)?;
+    let agents = env.agents.get(&participant)?;
     let tys = ctx.tys;
     let Some(agent) = agents.get(&method.name) else {
         let names: Vec<&str> = agents.keys().map(String::as_str).collect();
@@ -103,7 +126,7 @@ fn check_qualified_instance(instance: &Expr, ctx: &mut Ctx) -> bool {
         for a in args {
             let _ = type_of(a, None, ctx);
         }
-        return true;
+        return Some(None);
     };
     if args.len() != 1 {
         ctx.errors.push(
@@ -124,13 +147,13 @@ fn check_qualified_instance(instance: &Expr, ctx: &mut Ctx) -> bool {
         for a in args {
             let _ = type_of(a, None, ctx);
         }
-        return true;
+        return Some(None);
     }
-    // The key's type is the participant's to name: only a base type reads the same here, so a named key
-    // type is typed as written but not compared (this suite's own type of that name would be another).
-    let key_ty = match &agent.key_type {
-        TypeRef::Base(..) => resolve_type_ref(&agent.key_type, &ctx.input.types, tys),
-        _ => None,
+    // The key's type is the participant's to name: it is resolved in the participant's own type table,
+    // so a named key type means the participant's type, not a suite type of the same name.
+    let key_ty = match env.types.get(&participant) {
+        Some(types) => resolve_type_ref(&agent.key_type, types, tys),
+        None => None,
     };
     match key_ty {
         Some(k) => check_arg(&args[0], k, "the agent's key", ctx),
@@ -138,13 +161,19 @@ fn check_qualified_instance(instance: &Expr, ctx: &mut Ctx) -> bool {
             let _ = type_of(&args[0], None, ctx);
         }
     }
+    let jurisdiction = crate::agent_jurisdiction::jurisdiction_of(agent).map(str::to_string);
+    let target = Target {
+        agent: agent.clone(),
+        types: env.types.get(&participant).cloned().unwrap_or_default(),
+        locks: env.locks.get(&participant).cloned(),
+    };
     ctx.callees.insert(
         instance.id,
         Callee::AgentSeed {
             participant,
             binding: crate::worker_bindings::screaming_snake(&method.name),
-            jurisdiction: crate::agent_jurisdiction::jurisdiction_of(agent).map(str::to_string),
+            jurisdiction,
         },
     );
-    true
+    Some(Some(target))
 }

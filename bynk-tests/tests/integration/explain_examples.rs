@@ -108,6 +108,10 @@ use bynk_syntax::diagnostics::EXPLANATIONS;
 /// with an `expected_warnings.txt` instead (`fixtures/positive/`), named here.
 const WARNING_ONLY: &[(&str, &str)] = &[
     (
+        "bynk.option.error_discarded",
+        "a warning; `positive/5178_option_error_discarded` holds every warned shape and the forms it leaves alone, with `expected_warnings.txt`",
+    ),
+    (
         "bynk.locale.render_shadows_bundle",
         "a warning; `positive/911_message_codes_per_unit` holds it (`shop.mixed`) with `expected_warnings.txt`",
     ),
@@ -150,6 +154,18 @@ const WARNING_ONLY: &[(&str, &str)] = &[
     (
         "bynk.actor.signed_cookie_unprefixed",
         "a warning; `positive/3386_signed_cookie_unprefixed` holds it with `expected_warnings.txt`",
+    ),
+    (
+        "bynk.http.cookie_question_not_found",
+        "a warning; `positive/5179_request_input_question_lints` holds it with `expected_warnings.txt`, and the `let … else` / `match` forms beside it are clean",
+    ),
+    (
+        "bynk.http.query_question_not_found",
+        "a warning; `positive/5179_request_input_question_lints` holds it with `expected_warnings.txt`, and the `let … else` / `match` forms beside it are clean",
+    ),
+    (
+        "bynk.http.result_ok_question_not_found",
+        "a warning; `positive/5179_request_input_question_lints` holds it with `expected_warnings.txt`, and the `let … else` / `match` forms beside it are clean",
     ),
     (
         "bynk.http.cookie_cross_site_without_credentials",

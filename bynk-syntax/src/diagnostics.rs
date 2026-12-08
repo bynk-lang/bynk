@@ -2855,6 +2855,17 @@ agent Cart {
         example: "Created(\"ok\").withCookie(Cookie { name: \"sid\", value: \"a\", partitioned: true, secure: false })   // ✗\n\nCreated(\"ok\").withCookie(Cookie { name: \"sid\", value: \"a\", partitioned: true })                  // ✓",
     },
     Explain {
+        code: "bynk.http.cookie_question_not_found",
+        blurb: "`?` on `cookies.get(\"c\")` in an `HttpResult` handler lifts a \
+                missing cookie to `404 NotFound`, which says the URL does not \
+                exist, where a missing or malformed request input is a `400`. \
+                Write a `let … else` that answers `400 BadRequest`; the \
+                machine-applicable fix does it. Keep `?` for \"the thing you asked \
+                for is not there\".",
+        example: "let theme = cookies.get(\"theme\")?   // ✗ a missing cookie answers `404 NotFound`\n\
+                  let Some(theme) = cookies.get(\"theme\") else { BadRequest(\"missing theme\") }   // ✓",
+    },
+    Explain {
         code: "bynk.http.cookie_samesite_none_insecure",
         blurb: "`SameSite=None` lets a cookie travel on cross-site requests, and browsers accept it only with `Secure`, so it is sent over HTTPS alone. Without it the browser drops the cookie and the login or session quietly fails, so Bynk refuses the literal. Remove `secure: false`, since the default is `secure: true`, or choose `Lax` or `Strict` if the cookie need not cross sites.",
         example: "Created(\"ok\").withCookie(Cookie { name: \"sid\", value: \"a\", sameSite: SameSite.Unrestricted, secure: false })   // ✗\n\nCreated(\"ok\").withCookie(Cookie { name: \"sid\", value: \"a\", sameSite: SameSite.Unrestricted })                  // ✓",
@@ -3156,6 +3167,17 @@ agent Cart {
         example: "service ticker from cron {\n    on schedule(\"*/5 * * * *\") (query: RequestQuery) -> Effect[Result[(), String]] { … }   // ✗ no request\n}\n\nservice ticker from http {\n    on GET(\"/ticks\") (query: RequestQuery) -> Effect[HttpResult[String]] by v: Visitor { … }   // ✓\n}",
     },
     Explain {
+        code: "bynk.http.query_question_not_found",
+        blurb: "`?` on `query.get(\"k\")` in an `HttpResult` handler lifts a missing \
+                query parameter to `404 NotFound`, which says the URL does not \
+                exist, where a missing or malformed request input is a `400`. \
+                Write a `let … else` that answers `400 BadRequest`; the \
+                machine-applicable fix does it. Keep `?` for \"the thing you asked \
+                for is not there\".",
+        example: "let page = query.get(\"page\")?   // ✗ a missing parameter answers `404 NotFound`\n\
+                  let Some(page) = query.get(\"page\") else { BadRequest(\"missing page\") }   // ✓",
+    },
+    Explain {
         code: "bynk.http.query_wrong_type",
         blurb: "A handler's `query` parameter is the request's query string, and the router offers two ways to take it: a record type, which it decodes and validates, answering `400` when the string does not fit, or `RequestQuery`, the raw view. Any other type is refused. Declare the keys you expect as a record, or take `RequestQuery`. The record's fields are held to `bynk.http.query_field_not_stringy`.",
         example: "on GET(\"/items\") (query: String) -> Effect[HttpResult[String]] by v: Visitor { … }   // ✗ `query` is a record or `RequestQuery`\n\ntype Filter = { tag: Option[String] }\non GET(\"/items\") (query: Filter) -> Effect[HttpResult[String]] by v: Visitor { … }   // ✓",
@@ -3257,6 +3279,17 @@ agent Cart {
         code: "bynk.http.rest_unnamed",
         blurb: "A rest segment, a route's last segment written `*name`, matches the rest of a path and binds it to the handler parameter of that name, as a `:name` segment binds one segment. A bare `*` binds nothing, so it is refused. Name it and take the parameter. A `*` anywhere other than the start of the last segment is `bynk.http.reserved_route_syntax`.",
         example: "on GET(\"/files/*\") () -> Effect[HttpResult[String]] by v: Visitor { … }                // ✗\n\non GET(\"/files/*key\") (key: String) -> Effect[HttpResult[String]] by v: Visitor { … }   // ✓",
+    },
+    Explain {
+        code: "bynk.http.result_ok_question_not_found",
+        blurb: "`result.ok()?` in an `HttpResult` handler turns an `Err` into `None` \
+                and then `None` into `404 NotFound`, which says the URL does not \
+                exist, where an error deserves its own status (`400` for a bad \
+                input, `500` for a fault). Match on the `Result` and answer the \
+                status the error deserves. A bare `.ok()` that discards the error \
+                on purpose is not flagged.",
+        example: "let value = load().ok()?   // ✗ an `Err` answers `404 NotFound`\n\
+                  match load() { Ok(v) => Ok(v), Err(e) => BadRequest(e) }   // ✓",
     },
     Explain {
         code: "bynk.http.return_not_effect_http_result",
@@ -3763,6 +3796,11 @@ agent Cart {
         code: "bynk.observe.with_not_bool",
         blurb: "The `with` clause of `expect Cap.op called with …` filters the recorded calls, keeping those for which it is true, so it must be a `Bool`. A bare argument name is a value, not a condition. Compare it with something: `with msg == \"x\"`.",
         example: "// tests/t.test.bynk\nexpect Logger.log called with msg           // ✗ a `String`, not a `Bool`\nexpect Logger.log called with msg == \"x\"   // ✓",
+    },
+    Explain {
+        code: "bynk.option.error_discarded",
+        blurb: "`Option` means \"legitimately absent\", so an arm that drops a `Result`'s error with `_` and answers a literal `None` turns a failure into an absence, and nothing says whether that was meant. The warning fires on `Err(_) => None` (also `{ None }`, and `Effect.pure(None)` in an `Effect` body), on `if r.isErr() { None } else { … }` and `if r.isOk() { … } else { None }`, and on `let Ok(p) = r else { None }`, when the subject is a `Result`. It does not fire on a named payload, which reads the error, on a guarded arm, or on `Ok(None)`, which keeps a `Result`. Keep the `Result` (propagate it with `?`, or map the error to what the caller should see), or write `.ok()` to make the discard deliberate; `.ok()` is silent. The two-arm `match r { Ok(v) => Some(v), Err(_) => None }` has a machine-applicable fix that rewrites it to `r.ok()`.",
+        example: "fn first(raw: String) -> Option[Int] {\n    match Int.parse(raw).okOr(\"nan\") {\n        Ok(v) => Some(v),\n        Err(_) => None,    // ✗ the failure becomes an absence\n    }\n}\n\nfn first(raw: String) -> Option[Int] {\n    Int.parse(raw).okOr(\"nan\").ok()    // ✓ the discard is deliberate\n}",
     },
     Explain {
         code: "bynk.package.alias_shadows_unit",
@@ -6509,6 +6547,35 @@ npm install --save-dev wrangler@latest",
                   }",
     },
     Explain {
+        code: "bynk.test.seed_kind_mismatch",
+        blurb: "A typed `seed` writes a `Map` field with a value that is not a map: the lock says the field is a `store Map`, so the record holds the entries of one, and a `Map[K, V]` is what a case writes it with.",
+        example: "seed Cart(\"a\") at 1 {\n\
+                  \x20\x20owner: \"ann\",\n\
+                  \x20\x20total: 1,\n\
+                  \x20\x20qty: 3    // ✗ `qty` is a `Map` field\n\
+                  }\n\
+                  \n\
+                  seed Cart(\"a\") at 1 {\n\
+                  \x20\x20owner: \"ann\",\n\
+                  \x20\x20total: 1,\n\
+                  \x20\x20qty: Map.empty()    // ✓ a map for a map field\n\
+                  }",
+    },
+    Explain {
+        code: "bynk.test.seed_missing_field",
+        blurb: "A typed `seed` writes the whole record a build at that version wrote, so it names every field the lock's snapshot of the version holds that a seed can write. A field left out is not zero or default here: the record would not be the one that build stored. Fields a typed seed cannot write (a `Set`, `Log` or `Cache`, or a type beyond the first increment's) start from their default and may be left out.",
+        example: "seed Cart(\"a\") at 1 {    // ✗ the record has no `total`\n\
+                  \x20\x20owner: \"ann\",\n\
+                  \x20\x20qty: Map.empty()\n\
+                  }\n\
+                  \n\
+                  seed Cart(\"a\") at 1 {\n\
+                  \x20\x20owner: \"ann\",\n\
+                  \x20\x20total: 1,    // ✓ every field of the version\n\
+                  \x20\x20qty: Map.empty()\n\
+                  }",
+    },
+    Explain {
         code: "bynk.test.seed_not_a_database",
         blurb: "`D1.seed` writes a D1 database, so it names a capability derived \
                 from `D1` (`capability Orders = D1`). A capability on another \
@@ -6625,6 +6692,61 @@ npm install --save-dev wrangler@latest",
                   \x20\x20\x20\x20let ok = D1.seed(shop.orders.Orders)    // ✓\n\
                   \x20\x20\x20\x20expect true\n\
                   \x20\x20}\n\
+                  }",
+    },
+    Explain {
+        code: "bynk.test.seed_unknown_field",
+        blurb: "A typed `seed` writes the fields the lock's snapshot of its version holds, and no others: version N of the agent stored what it stored, whatever the agent is now. A name the snapshot lacks is a field that build never wrote (a field added later, or a typo), and is refused.",
+        example: "seed Cart(\"a\") at 1 {\n\
+                  \x20\x20owner: \"ann\",\n\
+                  \x20\x20total: 1,\n\
+                  \x20\x20qty: Map.empty(),\n\
+                  \x20\x20bogus: 1    // ✗ version 1 stored no field `bogus`\n\
+                  }\n\
+                  \n\
+                  seed Cart(\"a\") at 1 {\n\
+                  \x20\x20owner: \"ann\",\n\
+                  \x20\x20total: 1,\n\
+                  \x20\x20qty: Map.empty()    // ✓ only the fields version 1 stored\n\
+                  }",
+    },
+    Explain {
+        code: "bynk.test.seed_unknown_version",
+        blurb: "A typed `seed` names the version of the record it writes, and the lock holds one snapshot of the agent for each version from its floor to its current one. A version below the floor has been dropped (no stored instance can be there), and one above the current has not been built.",
+        example: "seed Cart(\"a\") at 9 { …    // ✗ the lock holds no version 9\n\
+                  \n\
+                  seed Cart(\"a\") at 1 { …    // ✓ a recorded version",
+    },
+    Explain {
+        code: "bynk.test.seed_unsupported_kind",
+        blurb: "A typed `seed` writes `Cell` and `Map` fields in this increment. A `Set`, `Log` or `Cache` field cannot be written yet: leave it out and it starts empty, as an instance's field does before anything is stored in it, or seed the whole record with `raw`.",
+        example: "seed Cart(\"a\") at 1 {\n\
+                  \x20\x20owner: \"ann\",\n\
+                  \x20\x20total: 1,\n\
+                  \x20\x20qty: Map.empty(),\n\
+                  \x20\x20tags: Set.empty()    // ✗ `tags` is a `Set` field\n\
+                  }\n\
+                  \n\
+                  seed Cart(\"a\") at 1 {\n\
+                  \x20\x20owner: \"ann\",\n\
+                  \x20\x20total: 1,\n\
+                  \x20\x20qty: Map.empty()    // ✓ `tags` is left out, and starts empty\n\
+                  }",
+    },
+    Explain {
+        code: "bynk.test.seed_unsupported_type",
+        blurb: "A typed `seed` writes a field whose stored type is a `String`, `Int`, `Float` or `Bool` (a `Map` of those, with `String` keys) in this increment: the lock records a structural type no literal in a case can name yet. Leave the field out and it starts from its default, or seed the whole record with `raw`.",
+        example: "seed Cart(\"a\") at 1 {\n\
+                  \x20\x20owner: \"ann\",\n\
+                  \x20\x20total: 1,\n\
+                  \x20\x20qty: Map.empty(),\n\
+                  \x20\x20nick: None    // ✗ `nick` holds an `Option`\n\
+                  }\n\
+                  \n\
+                  seed Cart(\"a\") at 1 {\n\
+                  \x20\x20owner: \"ann\",\n\
+                  \x20\x20total: 1,\n\
+                  \x20\x20qty: Map.empty()    // ✓ `nick` is left out, and starts from its default\n\
                   }",
     },
     Explain {
@@ -10332,6 +10454,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A `partitioned` cookie literal is not `secure`.",
         &["http_handler"],
     ),
+    warn(d(
+        "bynk.http.cookie_question_not_found",
+        "`?` on `RequestCookies.get(…)` in an `HttpResult` handler answers `404 NotFound` for a missing cookie, where `400` is meant (warning; auto-fixable to a `let … else` that answers `BadRequest`).",
+    )),
     dg(
         "bynk.http.cookie_samesite_none_insecure",
         "A cookie literal with `sameSite: SameSite.Unrestricted` is not `secure`.",
@@ -10609,6 +10735,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A `RequestQuery` appears on a handler that is not an HTTP route.",
         &["http_handler"],
     ),
+    warn(d(
+        "bynk.http.query_question_not_found",
+        "`?` on `RequestQuery.get(…)` in an `HttpResult` handler answers `404 NotFound` for a missing query parameter, where `400` is meant (warning; auto-fixable to a `let … else` that answers `BadRequest`).",
+    )),
     dg(
         "bynk.http.query_wrong_type",
         "An HTTP handler's `query` parameter is neither a record type nor `RequestQuery`.",
@@ -10691,6 +10821,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A route's last segment is a bare `*`, a rest segment with no name to bind.",
         &["http_handler"],
     ),
+    warn(d(
+        "bynk.http.result_ok_question_not_found",
+        "`result.ok()?` in an `HttpResult` handler turns an `Err` into `404 NotFound`, where the error deserves its own status (warning; match on the `Result` instead).",
+    )),
     dg(
         "bynk.http.return_not_effect_http_result",
         "An HTTP handler does not return `Effect[HttpResult[T]]`.",
@@ -10988,6 +11122,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.observe.with_not_bool",
         "A `with` predicate does not have type `Bool`.",
     ),
+    warn(d(
+        "bynk.option.error_discarded",
+        "An arm, `if` or `let … else` drops a `Result`'s error and answers a literal `None`, turning a failure into an absence; keep the `Result` or write `.ok()` (warning; the two-arm `match` has an auto-fix to `.ok()`).",
+    )),
     d(
         "bynk.package.alias_shadows_unit",
         "A dependency alias in `[dependencies]` is also the first segment of one of the project's own units, so `<alias>.…` would be ambiguous.",
@@ -12667,6 +12805,21 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         &["case"],
     ),
     dg(
+        "bynk.test.seed_kind_mismatch",
+        "A typed `seed` writes a `Map` field with a value that is not a map.",
+        &["seed_stmt"],
+    ),
+    dg(
+        "bynk.test.seed_missing_field",
+        "A typed `seed` leaves out a field its version's snapshot holds.",
+        &["seed_stmt"],
+    ),
+    dg(
+        "bynk.test.seed_needs_lock",
+        "A typed `seed` has no schema-lock history of its agent to be checked against.",
+        &["seed_stmt"],
+    ),
+    dg(
         "bynk.test.seed_not_a_database",
         "`D1.seed` names a capability that is not derived from `D1`; only a D1 binding has a test database to seed.",
         &["case"],
@@ -12700,6 +12853,26 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.test.seed_unknown_capability",
         "`D1.seed` names a participant or a capability that the suite does not have.",
         &["case"],
+    ),
+    dg(
+        "bynk.test.seed_unknown_field",
+        "A typed `seed` writes a field its version's snapshot does not hold.",
+        &["seed_stmt"],
+    ),
+    dg(
+        "bynk.test.seed_unknown_version",
+        "A typed `seed` names a version the lock holds no snapshot of.",
+        &["seed_stmt"],
+    ),
+    dg(
+        "bynk.test.seed_unsupported_kind",
+        "A typed `seed` writes a `Set`, `Log` or `Cache` field.",
+        &["seed_stmt"],
+    ),
+    dg(
+        "bynk.test.seed_unsupported_type",
+        "A typed `seed` writes a field whose stored type is beyond the first increment's.",
+        &["seed_stmt"],
     ),
     dg(
         "bynk.test.service_bad_address",

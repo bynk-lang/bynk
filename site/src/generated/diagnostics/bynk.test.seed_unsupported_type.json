@@ -1,0 +1,12 @@
+{
+  "blurb": "A typed `seed` writes a field whose stored type is a `String`, `Int`, `Float` or `Bool` (a `Map` of those, with `String` keys) in this increment: the lock records a structural type no literal in a case can name yet. Leave the field out and it starts from its default, or seed the whole record with `raw`.",
+  "category": "Tests",
+  "categoryAnchor": "tests",
+  "code": "bynk.test.seed_unsupported_type",
+  "constructs": [
+    "seed_stmt"
+  ],
+  "example": "seed Cart(\"a\") at 1 {\n  owner: \"ann\",\n  total: 1,\n  qty: Map.empty(),\n  nick: None    // ✗ `nick` holds an `Option`\n}\n\nseed Cart(\"a\") at 1 {\n  owner: \"ann\",\n  total: 1,\n  qty: Map.empty()    // ✓ `nick` is left out, and starts from its default\n}",
+  "severity": "error",
+  "summary": "A typed `seed` writes a field whose stored type is beyond the first increment's."
+}

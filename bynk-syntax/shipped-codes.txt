@@ -432,6 +432,7 @@ bynk.http.cookie_field_not_cookie_record
 bynk.http.cookie_field_unknown
 bynk.http.cookie_host_prefix
 bynk.http.cookie_partitioned_insecure
+bynk.http.cookie_question_not_found
 bynk.http.cookie_samesite_none_insecure
 bynk.http.cookie_script_readable
 bynk.http.cookie_secure_prefix
@@ -496,6 +497,7 @@ bynk.http.pass_through_signature
 bynk.http.path_param_not_stringy
 bynk.http.query_field_not_stringy
 bynk.http.query_not_http
+bynk.http.query_question_not_found
 bynk.http.query_wrong_type
 bynk.http.rate_limit_bad_args
 bynk.http.rate_limit_duplicate
@@ -515,6 +517,7 @@ bynk.http.reserved_response_header
 bynk.http.reserved_route_syntax
 bynk.http.rest_param_type
 bynk.http.rest_unnamed
+bynk.http.result_ok_question_not_found
 bynk.http.return_not_effect_http_result
 bynk.http.security_invalid_field
 bynk.http.security_not_http
@@ -585,6 +588,7 @@ bynk.observe.not_a_seam
 bynk.observe.trace_outside_test
 bynk.observe.unknown_op
 bynk.observe.with_not_bool
+bynk.option.error_discarded
 bynk.package.alias_shadows_unit
 bynk.package.checksum_mismatch
 bynk.package.dependency_cycle

@@ -1,8 +1,8 @@
 // #5157: a `system` case seeds an agent its participant declares; `Basket` is not one.
 suite shop.orders as system {
-  case "a seed names an agent of the participant" {
-    seed shop.carts.Basket("c1") raw "{\"owner\":\"ann\"}"
-    let o <- shop.orders.whose("c1")
-    expect o == "ann"
-  }
+	case "a seed names an agent of the participant" {
+		seed shop.carts.Basket("c1") raw "{\"owner\":\"ann\"}"
+		let o <- shop.orders.whose("c1")
+		expect o == "ann"
+	}
 }

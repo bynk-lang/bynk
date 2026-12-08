@@ -1,0 +1,12 @@
+{
+  "blurb": "A typed `seed` writes the fields the lock's snapshot of its version holds, and no others: version N of the agent stored what it stored, whatever the agent is now. A name the snapshot lacks is a field that build never wrote (a field added later, or a typo), and is refused.",
+  "category": "Tests",
+  "categoryAnchor": "tests",
+  "code": "bynk.test.seed_unknown_field",
+  "constructs": [
+    "seed_stmt"
+  ],
+  "example": "seed Cart(\"a\") at 1 {\n  owner: \"ann\",\n  total: 1,\n  qty: Map.empty(),\n  bogus: 1    // ✗ version 1 stored no field `bogus`\n}\n\nseed Cart(\"a\") at 1 {\n  owner: \"ann\",\n  total: 1,\n  qty: Map.empty()    // ✓ only the fields version 1 stored\n}",
+  "severity": "error",
+  "summary": "A typed `seed` writes a field its version's snapshot does not hold."
+}

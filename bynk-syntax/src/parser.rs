@@ -5445,11 +5445,54 @@ mod seed_5157 {
     }
 
     #[test]
+    fn a_typed_seed_parses_with_its_version_and_fields() {
+        let stmts = case_statements(
+            "suite s {\n  case \"c\" {\n    seed Cart(\"a\") at 1 { owner: \"ann\", n: 2 }\n    expect true\n  }\n}\n",
+        );
+        let Statement::Seed(seed) = &stmts[0] else {
+            panic!("a seed statement, got {:?}", stmts[0])
+        };
+        let SeedBody::Typed {
+            version, fields, ..
+        } = &seed.body
+        else {
+            panic!("a typed seed, got {:?}", seed.body)
+        };
+        assert!(
+            matches!(version.kind, ExprKind::IntLit { .. }),
+            "{version:?}"
+        );
+        assert_eq!(
+            fields
+                .iter()
+                .map(|f| f.name.name.as_str())
+                .collect::<Vec<_>>(),
+            ["owner", "n"]
+        );
+    }
+
+    #[test]
+    fn the_version_of_a_typed_seed_is_an_integer_literal() {
+        let src = "suite s {\n  case \"c\" {\n    seed Cart(\"a\") at v { owner: \"ann\" }\n    expect true\n  }\n}\n";
+        let toks = tokenize(src).unwrap();
+        let errs = parse_unit(&toks, src).expect_err("a name is not a version");
+        assert!(errs[0].message.contains("integer literal"), "{errs:?}");
+    }
+
+    #[test]
+    fn a_seeded_field_must_name_its_value() {
+        let src = "suite s {\n  case \"c\" {\n    seed Cart(\"a\") at 1 { owner }\n    expect true\n  }\n}\n";
+        let toks = tokenize(src).unwrap();
+        let errs = parse_unit(&toks, src).expect_err("a shorthand field names no value");
+        assert!(errs[0].message.contains("names its value"), "{errs:?}");
+    }
+
+    #[test]
     fn a_seed_without_raw_is_a_parse_error() {
         let src =
             "suite s {\n  case \"c\" {\n    seed Cart(\"a\") \"{}\"\n    expect true\n  }\n}\n";
         let toks = tokenize(src).unwrap();
         let errs = parse_unit(&toks, src).expect_err("`raw` is required");
-        assert!(errs[0].message.contains("`raw`"), "{errs:?}");
+        assert!(errs[0].message.contains("`raw` or `at`"), "{errs:?}");
     }
 }

@@ -2,6 +2,8 @@
 // context shop.carts
 
 import { Ok, Err, type Result } from "../../__bynk_runtime/result.js";
+import { __bynkCodePointLength } from "../../__bynk_runtime/text.js";
+import type { ValidationError } from "../../__bynk_runtime/errors.js";
 import type { __DurableObjectState } from "../../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../../__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../../__bynk_runtime/boundary.js";
@@ -10,6 +12,20 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent, type __Age
 /**
  * #5157: a participant that owns an agent, which a `system` case seeds.
  */
+
+export type AccountId = string & { readonly __brand: "shop.carts.AccountId" };
+
+export const AccountId = {
+  __bynkCheck(value: string): Result<AccountId, ValidationError> {
+    if (!(__bynkCodePointLength(value) >= 1)) {
+      return Err({ field: "AccountId", message: "length must be at least 1", rule: { tag: "MinLength", limit: 1 }, value });
+    }
+    return Ok(value as AccountId);
+  },
+  of(value: string): Result<AccountId, ValidationError> {
+    return AccountId.__bynkCheck(value);
+  },
+};
 
 export interface CartState {
   readonly owner: string;
@@ -91,13 +107,13 @@ export function __makeCart(key: string, env?: { CART?: __DurableObjectNamespace 
 }
 
 export const owner = {
-  async call(id: string, deps: { env: { CART: __DurableObjectNamespace; VAULT: __DurableObjectNamespace } }): globalThis.Promise<string> {
+  async call(id: string, deps: { env: { ACCOUNT: __DurableObjectNamespace; CART: __DurableObjectNamespace; VAULT: __DurableObjectNamespace } }): globalThis.Promise<string> {
     return __makeCart(id, deps.env).owner(deps);
   },
 };
 
 export const rename = {
-  async call(id: string, next: string, deps: { env: { CART: __DurableObjectNamespace; VAULT: __DurableObjectNamespace } }): globalThis.Promise<void> {
+  async call(id: string, next: string, deps: { env: { ACCOUNT: __DurableObjectNamespace; CART: __DurableObjectNamespace; VAULT: __DurableObjectNamespace } }): globalThis.Promise<void> {
     return __makeCart(id, deps.env).rename(next, deps);
   },
 };
@@ -171,12 +187,97 @@ export function __makeVault(key: string, env?: { VAULT?: __DurableObjectNamespac
 }
 
 export const vaultOwner = {
-  async call(id: string, deps: { env: { CART: __DurableObjectNamespace; VAULT: __DurableObjectNamespace } }): globalThis.Promise<string> {
+  async call(id: string, deps: { env: { ACCOUNT: __DurableObjectNamespace; CART: __DurableObjectNamespace; VAULT: __DurableObjectNamespace } }): globalThis.Promise<string> {
     return __makeVault(id, deps.env).owner(deps);
+  },
+};
+
+export interface AccountState {
+  readonly holder: string;
+}
+
+const __AccountRegistry = new __StateRegistry();
+function __zeroOfAccountState(): AccountState { return { holder: "nobody" }; }
+
+const __entryFieldsOfAccount = [] as const;
+
+function __rehydrateAccountState(s: AccountState, stored: AccountState): void {
+  if (globalThis.Object.prototype.hasOwnProperty.call(stored, "holder")) {
+    const __r = ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "holder", expected: "string", actual: typeof __v } as __BoundaryError))((s.holder as unknown as __JsonValue));
+    if (__r.tag === "Err") throw __rehydrationViolation("Account", __r.error);
+    (s as { -readonly [K in keyof typeof s]: (typeof s)[K] }).holder = __r.value as unknown as (typeof s)["holder"];
+  }
+}
+
+function __encodeAccountState(s: AccountState): globalThis.Record<string, unknown> {
+  return { ...s, holder: s.holder as __JsonValue };
+}
+
+export class Account {
+  state: __DurableObjectState;
+  constructor(state: __DurableObjectState) {
+    this.state = state;
+  }
+
+  private async loadState(): globalThis.Promise<AccountState> {
+    const stored = await this.state.storage.get<AccountState>("state");
+    if (stored === undefined) return __zeroOfAccountState();
+    __checkStoredLayout("Account", stored);
+    const __wholesale = await __readStored(this, this.state.storage, stored);
+    const __zero = __zeroOfAccountState();
+    __reportUnknownStoredKeys("Account", __wholesale, __zero);
+    const __merged = { ...__zero, ...__wholesale };
+    __rehydrateAccountState(__merged, __wholesale);
+    return __merged;
+  }
+
+  private async commitState(s: AccountState): globalThis.Promise<void> {
+    await __commitStored(this, this.state.storage, __encodeAccountState(s), __entryFieldsOfAccount, s);
+  }
+
+  async holder(deps: {}): globalThis.Promise<string> {
+    const __state = await this.loadState();
+    return __state.holder;
+  }
+
+  async fetch(request: globalThis.Request): globalThis.Promise<globalThis.Response> {
+    const url = new globalThis.URL(request.url);
+    if (url.pathname.startsWith("/_bynk/agent/")) {
+      const methodName = url.pathname.slice("/_bynk/agent/".length);
+      const { args, deps } = (await request.json()) as { args: unknown[]; deps: unknown };
+      const result = await (this as unknown as globalThis.Record<string, (...bynkArgs: unknown[]) => unknown>)[methodName](...__decodeAgentArgs(__AccountWire, methodName, args), deps);
+      return new globalThis.Response(globalThis.JSON.stringify(__encodeAgentResult(__AccountWire, methodName, result)), { headers: { "content-type": "application/json" } });
+    }
+    return new globalThis.Response("Not Found", { status: 404 });
+  }
+}
+
+const __AccountWire: __AgentWire = {
+  holder: { args: [], result: { enc: (__v: string) => __v as __JsonValue, dec: (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j) } },
+};
+
+export function __makeAccount(key: AccountId, env?: { ACCOUNT?: __DurableObjectNamespace }): Account {
+  return __makeAgent(__AccountRegistry, env?.ACCOUNT, key, (state) => new Account(state), __AccountWire);
+}
+
+export const accountHolder = {
+  async call(id: string, deps: { env: { ACCOUNT: __DurableObjectNamespace; CART: __DurableObjectNamespace; VAULT: __DurableObjectNamespace } }): globalThis.Promise<string> {
+    const __r0 = AccountId.of(id);
+    switch (__r0.tag) {
+      case "Ok": {
+        const account = __r0.value;
+        return __makeAccount(account, deps.env).holder(deps);
+      }
+      case "Err": {
+        return "invalid";
+      }
+    }
+    throw new globalThis.Error("non-exhaustive match");
   },
 };
 
 export function __resetAgents(): void {
   __CartRegistry.reset();
   __VaultRegistry.reset();
+  __AccountRegistry.reset();
 }

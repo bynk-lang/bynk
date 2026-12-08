@@ -136,18 +136,7 @@ export const lookup = {
     const row = await deps.Flags.first("SELECT id, active, seen FROM flags WHERE id = ?1", [SqlValue.Text(id)]);
     if (row.tag === "Ok" && row.value.tag === "Some") {
       const text = row.value.value;
-      return ((__d) => {
-        switch (__d.tag) {
-          case "Ok": {
-            const flag = __d.value;
-            return Some(flag);
-          }
-          case "Err": {
-            return None;
-          }
-        }
-        throw new globalThis.Error("non-exhaustive match");
-      })(((__s: string): Result<Flag, DecodeError> => {
+      return ((__r: Result<Flag, DecodeError>) => __r.tag === "Ok" ? Some(__r.value) : None)(((__s: string): Result<Flag, DecodeError> => {
         let __j: __JsonValue;
         try {
           __j = globalThis.JSON.parse(__s) as __JsonValue;

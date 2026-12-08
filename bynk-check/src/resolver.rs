@@ -4426,8 +4426,8 @@ fn check_statement_references(stmt: &Statement, cx: &mut RefCheckCtx) {
         }
         Statement::Seed(s) => {
             check_expr_references(&s.instance, cx);
-            match &s.body {
-                bynk_syntax::ast::SeedBody::Raw { json, .. } => check_expr_references(json, cx),
+            for e in s.body.exprs() {
+                check_expr_references(e, cx);
             }
         }
         // #2640: the bindings of a `par` block are checked against the scope
