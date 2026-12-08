@@ -1,0 +1,8 @@
+suite demo.c {
+  case "the contracted functions answer" {
+    expect times(2, 3) == 6
+    expect total(Line { qty: 2, cents: 3 }) == 6
+    expect area(Dot) == 0
+    expect plain(Line { qty: 2, cents: 3 }) == 2
+  }
+}

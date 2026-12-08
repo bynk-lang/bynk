@@ -1,0 +1,5 @@
+suite demo.c {
+  case "a direct call restating `smaller`" {
+    expect half(7) <= 7
+  }
+}

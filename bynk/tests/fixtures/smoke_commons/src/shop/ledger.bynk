@@ -1,0 +1,11 @@
+context shop.ledger
+
+uses shop.values
+
+actor Admin { auth = Bearer(secret = "AUTH_SECRET"), identity = StaffId }
+
+service api from http {
+  on GET("/sales/:sku") (sku: Sku) -> Effect[HttpResult[String]] by a: Admin {
+    Ok("sales")
+  }
+}

@@ -1366,6 +1366,7 @@ fn discovery_suites(out: &ProjectOutput) -> Vec<Suite> {
                     duration_ms: None,
                 })
                 .collect(),
+            guard_only: crate::test_json::guard_only_entries(&s.guard_only),
         })
         .collect()
 }

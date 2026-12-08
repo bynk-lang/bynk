@@ -1,0 +1,7 @@
+suite demo.c {
+  property "the fake declines only over the limit" {
+    for all reference: String, cents: Int {
+      expect charge(reference, cents) is Err(_) implies cents > 100000
+    }
+  }
+}

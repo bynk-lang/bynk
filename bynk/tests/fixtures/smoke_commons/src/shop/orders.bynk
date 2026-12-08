@@ -1,0 +1,23 @@
+context shop.orders
+
+uses shop.values
+
+// Every route takes a type from the commons.
+service orders from http {
+  on PUT("/orders/:id") (id: OrderId, body: Order) -> Effect[HttpResult[Order]] by v: Visitor {
+    Ok(body)
+  }
+  on GET("/orders/:id") (id: OrderId) -> Effect[HttpResult[String]] by v: Visitor {
+    Ok("order")
+  }
+  on GET("/stock/:sku") (sku: Sku) -> Effect[HttpResult[String]] by v: Visitor {
+    Ok("stock")
+  }
+  on GET("/slug/:s") (s: Slug) -> Effect[HttpResult[String]] by v: Visitor {
+    Ok(s)
+  }
+}
+
+---
+A documentation block with no declaration after it: a parse warning, not an error (#5204).
+---

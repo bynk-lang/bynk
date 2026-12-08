@@ -365,6 +365,20 @@ pub struct DiscoveredSuite {
     /// #2138: under `--against dev`, the distinct `env` maps this suite's
     /// cases run with (`RemoteTests::dev`). Empty for every other build.
     pub envs: Vec<BTreeMap<String, String>>,
+    /// #5214: the contracted functions the runner does not attack, with why — not cases
+    /// and not counted, listed so the limit is stated where it happens. Empty for a
+    /// suite whose contracts are all attacked (and for a build without the contract guard).
+    pub guard_only: Vec<GuardOnly>,
+}
+
+/// #5214: a contracted function whose `ensures` are checked only at the calls a test makes
+/// (the dev guard), because the runner has nothing it can generate for it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GuardOnly {
+    /// The function, as written (`total`; an associated function reads `Cents.of`).
+    pub function: String,
+    /// Why, in the words of the run's line: `a record parameter`, `an effectful return`, ….
+    pub reason: String,
 }
 
 /// One discovered `test "<name>"` case. `location` points at the case-name
