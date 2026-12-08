@@ -111,13 +111,17 @@ a run document exactly, so the Test Explorer reconciles discovery and run onto
 the same tree items. This retires the editor's run-to-discover workaround.
 
 **Update (#5219): a case's console lines.** A `Case` gains an optional `logs`
-(`[{ level, text }]`, after `actual`), and a `Suite` an optional `unattributed_logs`
-(last), both omitted when empty, so a document without logs keeps its layout. In a
-run with a `system` suite the runner runs each case under one console sink and
-reports a case's lines on a runner event, `logs`, ahead of the case's own event (as
-a `warning` is), and the suite's unclaimed lines on `suite-logs` before `suite-end`;
-the driver folds both into the document and the stream. The sink is lifted while the
-runner prints, so its own lines are never captured. A case that wrote logs waits for
-late ones (50 ms quiet, 500 ms cap); one that wrote none does not wait. `bynk test
---logs` prints every case's logs in the human report; by default only a failing
-case's are printed.
+(`[{ level, text, case? }]`, after `actual`, `cases` and `ran`), and a `Suite` an
+optional `unattributed_logs` (last), both omitted when empty, so a document without
+logs keeps its layout. In a run with a `system` suite the runner runs each case under
+one console sink, inside an `AsyncLocalStorage` store naming the case, which follows
+the Worker's own async work; a line is attributed to the case that caused it, whatever
+the timing. A case's lines reach the driver on a `logs` event ahead of its case event
+(as a `warning` does) and the suite's late lines, labelled with their case, on
+`suite-logs` before `suite-end`; the driver folds both into the document and the
+stream. A line that outlives its suite goes to standard error at the end of the run,
+never to standard output, so it cannot corrupt the protocol. The runner's own output
+has no case context and passes through the sink. A case that wrote logs waits for late
+ones (50 ms quiet, 500 ms cap); one that wrote none does not. `bynk test --logs`
+prints every case's logs in the human report; by default only a failing case's are
+printed.

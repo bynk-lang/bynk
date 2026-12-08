@@ -4,13 +4,14 @@ import assert from "node:assert/strict";
 // swaps `console.log` for a collector before it imports the module.
 const runnerLines: string[] = [];
 globalThis.console.log = (...args: unknown[]): void => void runnerLines.push(args.join(" "));
-const { runLogged, __bynkLogQuietMs } = await import("../src/testing/test_filter.ts");
+const { runLogged, __bynkLogQuietMs, __bynkLogStragglers } = await import("../src/testing/test_filter.ts");
 type Result = import("../src/testing/test_filter.ts").Result;
 
 // A fake module: each case runs its body, then reports itself as the real module's `run` does.
 type Body = () => void | Promise<void>;
-function module(cases: Record<string, Body>) {
+function module(cases: Record<string, Body>, name = "suite") {
   return {
+    name,
     names: Object.keys(cases),
     run: async (only?: string, onCase?: (r: Result) => void): Promise<Result[]> => {
       const results: Result[] = [];
@@ -128,4 +129,41 @@ test("a console patch that restores what it found keeps the sink", async () => {
     }),
   );
   assert.deepEqual(lines, ["    logs:", "      [error] after the verdict"]);
+});
+
+test("a case whose only output is a few turns after its body is still that case's", async () => {
+  const m = module({ a: () => void setImmediate(() => globalThis.console.log("from a turn later")) });
+  const { lines } = await captured(() => runLogged(m, (r) => void (r.pass = false)));
+  assert.deepEqual(lines, ["    logs:", "      [log] from a turn later"]);
+});
+
+test("a late line from one suite never lands in the next suite's report", async () => {
+  __bynkLogStragglers.length = 0;
+  const a = module({ a1: () => void setTimeout(() => globalThis.console.log("late from a1"), 20) }, "A");
+  const b = module({ b1: async () => void (await new Promise((r) => setTimeout(r, 200))) }, "B");
+  const first = await captured(() => runLogged(a, (r) => void (r.pass = false)));
+  const second = await captured(() => runLogged(b, (r) => void (r.pass = false)));
+  assert.equal(second.lines.filter((l) => l.includes("late from a1")).length, 0, "suite B's report is its own");
+  // It is reported once: in A (if it arrived before A closed) or as a straggler (after).
+  const inA = first.lines.filter((l) => l.includes("late from a1")).length;
+  const stray = __bynkLogStragglers.filter((s) => s.line.text === "late from a1" && s.suite === "A" && s.line.case === "a1").length;
+  assert.equal(inA + stray, 1);
+});
+
+test("a line after the last suite's report is a straggler, not raw output", async () => {
+  __bynkLogStragglers.length = 0;
+  const m = module({
+    c1: () => {
+      globalThis.console.log("once");
+      setTimeout(() => globalThis.console.log("again"), 300);
+    },
+  }, "C");
+  const { lines } = await captured(() => runLogged(m, () => {}));
+  assert.deepEqual(lines, []); // a passing case prints nothing, and nothing leaks
+  await new Promise((r) => setTimeout(r, 400));
+  assert.deepEqual(
+    __bynkLogStragglers.map((s) => [s.suite, s.line.case, s.line.text]),
+    [["C", "c1", "again"]],
+  );
+  assert.deepEqual(runnerLines.filter((l) => l.includes("again")), []);
 });

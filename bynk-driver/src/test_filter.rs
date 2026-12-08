@@ -31,6 +31,8 @@ pub struct TestFilter {
     /// (`--against … --skip-unsupported`). They are not in the build, so the
     /// runner is told they exist: a selected skipped case is not unmatched.
     pub skipped: Vec<(String, String)>,
+    /// `--logs`: the runner prints every case's console lines (#5219).
+    pub logs: bool,
 }
 
 fn normalised(values: &[String]) -> Vec<String> {
@@ -51,7 +53,14 @@ impl TestFilter {
             cases: normalised(cases),
             partial: false,
             skipped: Vec::new(),
+            logs: false,
         }
+    }
+
+    /// Ask the runner to print every case's console lines (`--logs`).
+    pub fn logs(mut self, logs: bool) -> Self {
+        self.logs = logs;
+        self
     }
 
     /// Mark this run as seeing only part of a selection.
@@ -131,6 +140,10 @@ impl TestFilter {
     /// `bynk`) is carried so a rich run, whose output the driver cannot read,
     /// names the same program in its error as a JSON run does.
     pub fn apply(&self, program: &str, cmd: &mut ProcCommand) {
+        // #5219: `--logs` rides with the filter, which every runner launch applies.
+        if self.logs {
+            cmd.env(bynk_project::env_protocol::TEST_LOGS, "1");
+        }
         if self.is_empty() {
             return;
         }

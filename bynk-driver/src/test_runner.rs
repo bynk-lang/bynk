@@ -80,11 +80,11 @@ pub struct TestArgs {
     #[arg(long, value_enum, default_value_t = TestFormat::Rich)]
     pub format: TestFormat,
     /// Print every case's console output (the Worker's `Logger.*` and `console.*` lines) under its
-    /// result, passing cases included. By default a case's lines are kept until it finishes and
-    /// printed, indented under a `logs:` label, only for a case that fails; lines no case can claim
-    /// are printed under `logs (unattributed):` at the end of the suite. The JSON document and the
-    /// ndjson stream always carry each case's `logs`. A local run only: a remote run (`--against`)
-    /// captures none.
+    /// result, passing cases included. In a local run that has a `system` suite, a case's lines are
+    /// kept until it finishes and printed, indented under a `logs:` label, only for a case that
+    /// fails; lines that arrive after their case reported are printed under `logs (unattributed):`
+    /// at the end of the suite. In that run the JSON document and the ndjson stream carry each case's
+    /// `logs`. A run with no `system` suite, and a remote run (`--against`), capture none.
     #[arg(long)]
     pub logs: bool,
     /// Compile a debug build and launch the test runner under Node's
@@ -580,7 +580,9 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
     // v0.127 (editor-currency slice 6): the per-case run filter, #2273: now a set
     // of cases and suites. An empty value is dropped, so an empty `--case` is
     // still unset (run all) rather than "match the empty name".
-    let filter = crate::test_filter::TestFilter::new(&suite, &case).partial(partial_selection);
+    let filter = crate::test_filter::TestFilter::new(&suite, &case)
+        .partial(partial_selection)
+        .logs(logs);
     // v0.114: the root seed for generative `property` tests, threaded to the
     // runner via `BYNK_TEST_SEED` (bare hex). An unparseable value is dropped
     // with a warning so a run still proceeds with a fresh seed.
@@ -1050,7 +1052,6 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
                 &doc_aliases,
                 snapshot_run.as_ref(),
                 run_timeout,
-                logs,
             ) {
                 Ok(code) => code,
                 Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
@@ -1113,7 +1114,6 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
             &doc_aliases,
             snapshot_run.as_ref(),
             run_timeout,
-            logs,
         ) {
             Ok(code) => return code,
             // A run that outlived its timeout is not a runner that failed to
@@ -1416,12 +1416,7 @@ fn finish_runner(
     snapshots: Option<&crate::snapshots::SnapshotRun>,
     // #3069: kill the process after this long (a mutant that never ends).
     timeout: Option<std::time::Duration>,
-    // #5219: `--logs`, every case's console lines under its result.
-    logs: bool,
 ) -> std::io::Result<ExitCode> {
-    if logs {
-        cmd.env(env_protocol::TEST_LOGS, "1");
-    }
     if let Some(hex) = seed_hex {
         cmd.env(env_protocol::TEST_SEED, hex);
     }

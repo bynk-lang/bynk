@@ -3009,17 +3009,25 @@ finishes, and a case that wrote logs waits for further ones until 50 ms pass wit
   line marked with its level (`[error] charged`).
 - `--logs` prints every case's logs that way, passing ones included.
 - `--format json` and `--format ndjson` always carry a case's `logs` (`[{ "level", "text" }]`,
-  after `actual`; omitted when empty).
-- A line that arrives after its case's window closed is printed under `logs (unattributed):` at the
+  after `actual`, `cases` and `ran`; omitted when empty).
+- A line that arrives after its case has reported is printed under `logs (unattributed):` at the
   **end of its suite**, never between results, and is the suite's `unattributed_logs` in the
   document. It is labelled with the case that caused it (`[case "name"] [log] …`; `case` in the
   document), because each case runs in its own async context, which follows the Worker's timers,
-  `waitUntil` work and promises whatever the timing. A line with no case context (written by code
-  the runner did not start from a case) is attributed by the window alone and carries no label.
+  `waitUntil` work and promises whatever the timing; long-lived work started in a case keeps that
+  case's context, so its later lines are labelled with it too. A suite waits one quiet window for
+  such lines if any of its cases wrote logs. A line with no case context is the running case's if a
+  case is open, and otherwise prints as it would without `bynk test` (the runner's own output).
+- A line that arrives after its **suite** has reported (a timer outliving its suite) is written to
+  standard error when the run ends, under `logs (unattributed, after their suite):`, labelled with
+  its suite and case. It is never written to standard output, so it cannot corrupt `--format json`
+  or `ndjson`, and is not in the document.
 
-So the report is the same on every run. A remote run (`--against`) captures none: its Workers log
-in their own process, and `bynk dev`'s output stays in `.bynk-dev-<n>.log`. A line written after the
-suite's last case has finished and its short drain has closed is not captured.
+Which lines land where is exact for lines that arrive in the windows above; where a late line
+arrives relative to a window depends on timing, though its label does not. An `Error` is written as
+`Name: message`, without its stack, which carries paths that differ between machines. A remote run
+(`--against`) captures none: its Workers log in their own process, and `bynk dev`'s output stays in
+`.bynk-dev-<n>.log`. Case names are unique across a target, so a case's logs are one case's.
 
 ### Machine-readable output (`--format json`)
 

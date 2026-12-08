@@ -280,7 +280,7 @@ pub struct Case {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ran: Option<u32>,
     /// #5219: what the case wrote to the console (the Worker's `Logger.*` and `console.*`), in
-    /// the order it wrote it. Appended after `actual`; absent when the case wrote nothing, so a
+    /// the order it wrote it. Appended after `actual`, `cases` and `ran`; absent when the case wrote nothing, so a
     /// document without logs keeps its layout. The human report shows them under a failure.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub logs: Option<Vec<LogLine>>,
