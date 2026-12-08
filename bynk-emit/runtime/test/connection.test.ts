@@ -147,6 +147,33 @@ test("the 101 carries the selected subprotocol, and none when none is selected",
 });
 
 // #3902: close(code?, reason?), and the close handshake the Durable Object completes.
+test("a close after the client went away releases the connection and is no server close (#5201)", async () => {
+  const tc = new TestConnection<string>();
+  await tc.send("welcome");
+  tc.clientClosing();
+  // An agent removing the held connection closes it; the client had already gone.
+  await tc.close(4001, "ignored");
+  assert.equal(tc.closed, false);
+  assert.equal(tc.closeCode, undefined);
+  assert.equal(tc.closeReason, undefined);
+  assert.deepEqual(tc.sent, ["welcome"]);
+  // It is released all the same: a send on it fails.
+  await assert.rejects(tc.send("later"), /closed/);
+});
+
+test("a server close before the client went away still sets closed, the code and the reason (#5201)", async () => {
+  const tc = new TestConnection<string>();
+  await tc.close(4001, "banned");
+  assert.equal(tc.closed, true);
+  assert.equal(tc.closeCode, 4001);
+  assert.equal(tc.closeReason, "banned");
+  // The client going away afterwards changes none of it.
+  tc.clientClosing();
+  await tc.close(1000, "again");
+  assert.equal(tc.closeCode, 4001);
+  assert.equal(tc.closeReason, "banned");
+});
+
 test("a TestConnection records the code and reason it was closed with", async () => {
   const tc = new TestConnection<string>();
   await tc.close(4001, "room archived");

@@ -13,6 +13,10 @@
 //!   `101` and the welcome frame, with `bynk.oidc` selected; no offer, a token signed by another key, and an
 //!   expired one are `401`, and an offer after another marker is `400`.
 //!
+//! * the close handshake (#5201): a client's close frame is answered with a close frame whether or not `on close`
+//!   drops the held connection, so a close after the client's is the handshake's completion, never the server
+//!   closing of its own accord.
+//!
 //! Same toolchain-skip and `BYNK_REQUIRE_WORKERD` gate as the other workerd tests; teardown goes through
 //! [`wrangler::Wrangler`].
 
@@ -648,4 +652,147 @@ fn an_oidc_upgrade_offers_its_token_after_bynk_oidc_on_workerd() {
 
     stop.store(true, Ordering::SeqCst);
     drop(wranglers);
+}
+
+/// A public WebSocket service whose `on close` drops the held connection (`drops`) or leaves it held.
+fn close_source(drops: bool) -> String {
+    let on_close = if drops {
+        "let _ <- Desk(\"main\").drop(\"c\")"
+    } else {
+        "()"
+    };
+    let ctx = if drops { "dropper" } else { "keeper" };
+    format!(
+        r#"context shop.{ctx}
+
+type Frame = {{ text: String }}
+
+service live from websocket(in: Frame, out: Frame) {{
+  on open() -> Effect[()] by who: Visitor {{
+    let _ <- connection.send(Frame {{ text: "welcome" }})
+    let _ <- Desk("main").keep("c", connection)
+  }}
+
+  on close() -> Effect[()] by who: Visitor {{
+    {on_close}
+  }}
+}}
+
+agent Desk {{
+  key id: String
+  store held: Map[String, Connection[Frame]]
+
+  on call keep(n: String, conn: Connection[Frame]) -> Effect[()] {{
+    let _ <- held.put(n, conn)
+    ()
+  }}
+
+  on call drop(n: String) -> Effect[()] {{
+    let _ <- held.remove(n)
+    ()
+  }}
+}}
+"#
+    )
+}
+
+/// Open the socket, send a masked close frame with code 1000, and report the code of the close frame the server
+/// answers with, or `None` when the connection ended without one.
+fn close_handshake(port: u16) -> Result<Option<u16>, String> {
+    let mut stream = connect(port)?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .map_err(|e| e.to_string())?;
+    let req = format!(
+        "GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    );
+    stream
+        .write_all(req.as_bytes())
+        .map_err(|e| e.to_string())?;
+    let mut raw = Vec::new();
+    let mut chunk = [0u8; 4096];
+    // The head and the welcome frame.
+    loop {
+        if let Ok(head) = parse_head(&raw) {
+            if head.status != 101 {
+                return Err(format!("the upgrade answered {}", head.status));
+            }
+            if frame_text(head.rest).is_some() {
+                break;
+            }
+        }
+        let n = stream.read(&mut chunk).map_err(|e| e.to_string())?;
+        if n == 0 {
+            return Err("the connection ended before the welcome frame".to_string());
+        }
+        raw.extend_from_slice(&chunk[..n]);
+    }
+    // A client frame is masked: `0x88` (close), `0x82` (masked, two bytes), the key, then the masked code.
+    let mask = [0x12u8, 0x34, 0x56, 0x78];
+    let code = 1000u16.to_be_bytes();
+    let close = [
+        0x88,
+        0x82,
+        mask[0],
+        mask[1],
+        mask[2],
+        mask[3],
+        code[0] ^ mask[0],
+        code[1] ^ mask[1],
+    ];
+    stream.write_all(&close).map_err(|e| e.to_string())?;
+    // What follows the welcome frame: a close frame (`0x88`) from the server, or the end of the connection.
+    let head = parse_head(&raw)?;
+    let mut frames = head.rest.to_vec();
+    let welcome_len = 2 + usize::from(frames.get(1).copied().unwrap_or(0));
+    frames.drain(..welcome_len.min(frames.len()));
+    loop {
+        if frames.first() == Some(&0x88) && frames.len() >= 4 {
+            return Ok(Some(u16::from_be_bytes([frames[2], frames[3]])));
+        }
+        match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => {
+                return Ok(match frames.first() {
+                    Some(0x88) if frames.len() >= 4 => {
+                        Some(u16::from_be_bytes([frames[2], frames[3]]))
+                    }
+                    _ => None,
+                });
+            }
+            Ok(n) => frames.extend_from_slice(&chunk[..n]),
+        }
+    }
+}
+
+#[test]
+fn a_client_close_is_answered_the_same_whether_or_not_on_close_drops_the_connection_on_workerd() {
+    if !node_and_npx_present() {
+        return;
+    }
+    let mut answers = Vec::new();
+    for drops in [true, false] {
+        let tmp = std::env::temp_dir().join(format!(
+            "bynk-ws-close-{}-{}",
+            if drops { "drops" } else { "keeps" },
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&tmp);
+        let _scratch = Scratch(tmp.clone());
+        let name = if drops { "dropper" } else { "keeper" };
+        let dir = build(&tmp, name, &close_source(drops));
+        let Some((wranglers, port, log_path)) =
+            boot(&dir, &tmp, &[], &|p| request(p, "GET", "/", None).is_ok())
+        else {
+            return;
+        };
+        let answer = close_handshake(port)
+            .unwrap_or_else(|e| panic!("close handshake ({name}): {e}\n{}", read_log(&log_path)));
+        answers.push((name, answer));
+        drop(wranglers);
+    }
+    eprintln!("CLOSE-HANDSHAKE EVIDENCE: {answers:?}");
+    assert_eq!(
+        answers[0].1, answers[1].1,
+        "the server's answer to a client close must not depend on `on close` dropping the connection: {answers:?}"
+    );
 }

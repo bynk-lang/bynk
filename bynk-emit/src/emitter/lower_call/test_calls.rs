@@ -879,6 +879,12 @@ fn websocket_lifecycle_call(
                     call(member(ident("__c"), "opened"), Vec::new()),
                 ),
                 const_("__a", Some(sig("close")), TsExpr::array(parts)),
+                // #5201: the client went away, so a close the handler causes (an agent removing the held
+                // connection) releases it and is not the server closing.
+                TsStmt::expr_stmt(
+                    call(member(ident("__c"), "clientClosing"), Vec::new()),
+                    None,
+                ),
                 spread_call("close"),
             ])
         }
