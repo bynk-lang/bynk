@@ -80,7 +80,9 @@ about one result belongs in `ensures` (checked everywhere, generated for free); 
 declared at the source is redundant and flagged
 (`bynk.contract.restated_by_test`) — but the check is **conservative**: it fires
 only when the test predicate is syntactically / α-equivalent to a declared clause
-over the same bound arguments. Under-flagging is acceptable; over-flagging is not
+over the same bound arguments (the result bound by a `let`, or the call written
+directly in the `expect`; in a `case`, or in a `property` over its `for all`
+binders; `is` patterns compared structurally). Under-flagging is acceptable; over-flagging is not
 (same posture as the refinement-restatement flag).
 
 ## Consequences

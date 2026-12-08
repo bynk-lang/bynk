@@ -2607,7 +2607,7 @@ checked everywhere and generated for free. A `property` earns its keep only when
 the claim is **relational or spans calls** (monotonicity, a round-trip) — which no
 per-call postcondition can express. A `case`/`property` that merely restates a
 contract already declared at the source is redundant and flagged
-`bynk.contract.restated_by_test` (a conservative, syntactic check).
+`bynk.contract.restated_by_test`. The check is conservative and syntactic: it fires in a `case` or in a `property`'s `for all` body, whether the result is bound first (`let r = f(x)`) or the `expect` calls `f(x)` directly, and it compares clauses that use `is` and `implies` structurally. A different argument, constant or pattern is not a restatement.
 
 See [`bynk.contract.*` errors](/reference/diagnostics/#contracts).
 
