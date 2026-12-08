@@ -128,7 +128,11 @@ pub(crate) fn apply_splits(
                 if progress.is_partial() {
                     emsg!("bynk: error: {}", progress.entry().line());
                 }
-                return Err(ExitCode::FAILURE);
+                // A Ctrl-C is an interruption, never a success: the shell's `128 + signal`.
+                return Err(match crate::stop::received() {
+                    Some(signal) => ExitCode::from(crate::stop::exit_byte(signal).max(1)),
+                    None => ExitCode::FAILURE,
+                });
             }
         }
     }

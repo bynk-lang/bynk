@@ -368,3 +368,6 @@ triage = true
 
 [files."bynk/src/workers.rs"]
 triage = true
+
+[files."bynk/src/deploy/split_run.rs"]
+exempt = "uses `ExitCode` only to report the run's result; every file, process and account call goes through the apply and `CloudflareApi` seams"
