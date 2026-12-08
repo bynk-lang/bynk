@@ -1,0 +1,63 @@
+commons demo.m
+
+// #5228: a contract failure prints each argument and `result` readably: strings quoted, a record's fields,
+// and a `Result` as `Err(Declined)`, not `[object Object]`.
+
+type PayError = | Declined | Down
+
+type Charge = { reference: String, cents: Int }
+
+fn charge(reference: String, cents: Int) -> Result[String, PayError]
+  ensures never_declines: result is Ok(_)
+{
+  if cents > 1000 { Err(Declined) } else { Ok(reference) }
+}
+
+fn chargeRecord(c: Charge) -> Result[String, PayError]
+  ensures never_declines: result is Ok(_)
+{
+  if c.cents > 1000 { Err(Declined) } else { Ok(c.reference) }
+}
+
+type Shape = | Dot | Circle(radius: Int)
+
+fn grow(s: Shape) -> Int
+  ensures small: result < 10
+{
+  match s {
+    Dot => 0
+    Circle(r) => r * r
+  }
+}
+
+// A list, an `Option`, an `Ok` and a `None`, each in a failing postcondition; a set and a map fail under the
+// contract attack, which draws them (no case writes one).
+fn firstOf(xs: List[Int]) -> Option[Int]
+  ensures never_some: result is None
+{
+  xs.first()
+}
+
+fn nothing(n: Int) -> Option[Int]
+  ensures always_some: result is Some(_)
+{
+  None
+}
+
+fn accepted(n: Int) -> Result[Int, PayError]
+  ensures always_declines: result is Err(_)
+{
+  Ok(n)
+}
+
+fn sizeOfSet(s: Set[Int]) -> Int
+  ensures never_positive: result < 0
+{
+  s.length()
+}
+
+fn sizeOfMap(m: Map[String, Int]) -> Int
+  ensures never_positive: result < 0
+{
+  m.length()
+}

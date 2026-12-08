@@ -14,10 +14,10 @@
       function report(r: Result) {
         if (r.pass) {
           passed++;
-          emit({ type: "case", suite, name: r.name, outcome: "pass", durationMs: r.durationMs });
+          emit({ type: "case", suite, name: r.name, outcome: "pass", cases: r.cases, ran: r.ran, durationMs: r.durationMs });
         } else {
           failed++;
-          emit({ type: "case", suite, name: r.name, outcome: "fail", message: r.error && r.error.message, location: r.error && r.error.location, violation: r.error && r.error.violation, refusals: r.error && r.error.refusals, actual: r.error && r.error.actual, failed: r.error && r.error.failed, operands: r.error && r.error.operands, kind: r.kind, seed: r.seed, counterexample: r.counterexample, durationMs: r.durationMs });
+          emit({ type: "case", suite, name: r.name, outcome: "fail", message: r.error && r.error.message, location: r.error && r.error.location, violation: r.error && r.error.violation, refusals: r.error && r.error.refusals, actual: r.error && r.error.actual, failed: r.error && r.error.failed, operands: r.error && r.error.operands, kind: r.kind, seed: r.seed, counterexample: r.counterexample, cases: r.cases, ran: r.ran, durationMs: r.durationMs });
         }
       }
       await runSelected(m.run, report);
@@ -29,7 +29,7 @@
     for (const m of active) {
       globalThis.console.log(`${m.name}:`);
       function report(r: Result) {
-        if (r.pass) { passed++; globalThis.console.log(`  \u2713 ${r.name}`); } else { failed++; globalThis.console.log(`  \u2717 ${r.name}`); if (r.error) globalThis.console.log(`    ${r.error.message}`); }
+        if (r.pass) { passed++; globalThis.console.log(`  \u2713 ${r.name}`); if (r.note) globalThis.console.log(`    ${r.note}`); } else { failed++; globalThis.console.log(`  \u2717 ${r.name}`); if (r.error) globalThis.console.log(`    ${r.error.message}`); }
       }
       await runSelected(m.run, report);
       globalThis.console.log("");

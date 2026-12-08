@@ -1365,9 +1365,12 @@ fn discovery_suites(out: &ProjectOutput) -> Vec<Suite> {
                     actual: None,
                     failed: None,
                     operands: None,
+                    cases: None,
+                    ran: None,
                     duration_ms: None,
                 })
                 .collect(),
+            guard_only: crate::test_json::guard_only_entries(&s.guard_only),
         })
         .collect()
 }

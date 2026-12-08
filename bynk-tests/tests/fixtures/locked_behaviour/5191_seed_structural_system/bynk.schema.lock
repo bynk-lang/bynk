@@ -1,0 +1,107 @@
+version = 2
+
+[events]
+
+[agents."shop.carts.Cart"]
+version = 1
+floor = 1
+
+[[agents."shop.carts.Cart".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.carts.Cart".shapes.fields]]
+name = "lines"
+kind = "Cell"
+type = "List[{qty: Int, sku: String}]"
+refinement = "List[{qty: Int, sku: String}]"
+
+[[agents."shop.carts.Cart".shapes.fields.paths]]
+path = "lines"
+type = "List"
+
+[[agents."shop.carts.Cart".shapes.fields.paths]]
+path = "lines[]"
+type = "{}"
+
+[[agents."shop.carts.Cart".shapes.fields.paths]]
+path = "lines[].qty"
+type = "Int"
+
+[[agents."shop.carts.Cart".shapes.fields.paths]]
+path = "lines[].sku"
+type = "String"
+
+[[agents."shop.carts.Cart".shapes.fields]]
+name = "status"
+kind = "Cell"
+type = "|Open|Paid(amount: Int, note: Option[String])"
+refinement = "|Open|Paid(amount: Int, note: Option[String])"
+
+[[agents."shop.carts.Cart".shapes.fields.paths]]
+path = "status"
+type = "|"
+
+[[agents."shop.carts.Cart".shapes.fields.paths]]
+path = "status|Open"
+type = "variant"
+
+[[agents."shop.carts.Cart".shapes.fields.paths]]
+path = "status|Paid"
+type = "variant"
+
+[[agents."shop.carts.Cart".shapes.fields.paths]]
+path = "status|Paid.amount"
+type = "Int"
+
+[[agents."shop.carts.Cart".shapes.fields.paths]]
+path = "status|Paid.note"
+type = "Option"
+
+[[agents."shop.carts.Cart".shapes.fields.paths]]
+path = "status|Paid.note?"
+type = "String"
+
+[agents."shop.carts.Vault"]
+version = 1
+floor = 1
+
+[[agents."shop.carts.Vault".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.carts.Vault".shapes.fields]]
+name = "note"
+kind = "Cell"
+type = "Option[String]"
+refinement = "Option[String]"
+
+[[agents."shop.carts.Vault".shapes.fields.paths]]
+path = "note"
+type = "Option"
+
+[[agents."shop.carts.Vault".shapes.fields.paths]]
+path = "note?"
+type = "String"
+
+[[agents."shop.carts.Vault".shapes.fields]]
+name = "stock"
+kind = "Map"
+type = "String, {qty: Int, sku: String}"
+refinement = "String, {qty: Int, sku: String}"
+
+[[agents."shop.carts.Vault".shapes.fields.paths]]
+path = "stock#0"
+type = "String"
+
+[[agents."shop.carts.Vault".shapes.fields.paths]]
+path = "stock#1"
+type = "{}"
+
+[[agents."shop.carts.Vault".shapes.fields.paths]]
+path = "stock#1.qty"
+type = "Int"
+
+[[agents."shop.carts.Vault".shapes.fields.paths]]
+path = "stock#1.sku"
+type = "String"

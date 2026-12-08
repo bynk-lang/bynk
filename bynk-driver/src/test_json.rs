@@ -148,6 +148,30 @@ pub struct Suite {
     pub name: String,
     pub kind: String,
     pub cases: Vec<Case>,
+    /// #5214: the contracted functions the runner does not attack, each with why — listed,
+    /// not cases and not counted. Absent when there are none, so every document that has
+    /// none keeps its layout. Attached from the compile's table, like a case's tier.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub guard_only: Vec<GuardOnlyEntry>,
+}
+
+/// #5214: the compile's guard-only functions, as a document lists them.
+pub(crate) fn guard_only_entries(list: &[crate::project::GuardOnly]) -> Vec<GuardOnlyEntry> {
+    list.iter()
+        .map(|g| GuardOnlyEntry {
+            name: format!("contract {}", g.function),
+            reason: g.reason.clone(),
+        })
+        .collect()
+}
+
+/// #5214: one contracted function the runner does not attack.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GuardOnlyEntry {
+    /// The line's name for it, as a case's would be: `contract total`.
+    pub name: String,
+    /// Why, as `a record parameter` or `an effectful return`.
+    pub reason: String,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -227,6 +251,13 @@ pub struct Case {
     /// them. Appended after `failed` and absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub operands: Option<Vec<Operand>>,
+    /// #5225: how many cases a generative property asked for, and how many ran (a `where`
+    /// that rejects draws can leave `ran` short of `cases`). Appended after `actual`; absent
+    /// for every case that is not a property.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cases: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ran: Option<u32>,
     /// How long the case ran, in milliseconds, as its module measured it (#2267
     /// stage 2). Never part of the JSON document, which stays deterministic; the
     /// `ndjson` stream's `case` event carries it, last.
@@ -488,6 +519,7 @@ impl TestRun {
             let Some(known) = discovered.iter().find(|d| d.name == suite.name) else {
                 continue;
             };
+            suite.guard_only = guard_only_entries(&known.guard_only);
             for case in &mut suite.cases {
                 let known_case = known.cases.iter().find(|c| c.name == case.name);
                 if let Some(tier) = known_case.and_then(|c| c.tier) {
@@ -546,6 +578,8 @@ impl TestRun {
                 actual: None,
                 failed: None,
                 operands: None,
+                cases: None,
+                ran: None,
                 duration_ms: None,
             };
             match suites.iter_mut().find(|s| &s.name == suite) {
@@ -554,6 +588,7 @@ impl TestRun {
                     name: suite.clone(),
                     kind: "integration".to_string(),
                     cases: vec![case],
+                    guard_only: Vec::new(),
                 }),
             }
         }
@@ -689,6 +724,7 @@ pub fn parse_ndjson(stdout: &str) -> ParsedRun {
                     name: str_field(&value, "name"),
                     kind: str_field(&value, "kind"),
                     cases: Vec::new(),
+                    guard_only: Vec::new(),
                 });
             }
             Some("warning") => pending.extend(Warning::from_event(&value)),
@@ -772,6 +808,8 @@ pub(crate) fn case_from_event(value: &serde_json::Value) -> Case {
         actual: str_opt(value, "actual"),
         failed: failed_from_json(value),
         operands: operands_from_json(value),
+        cases: u32_opt(value, "cases"),
+        ran: u32_opt(value, "ran"),
         duration_ms: value.get("durationMs").and_then(serde_json::Value::as_f64),
     }
 }
@@ -864,6 +902,13 @@ fn str_opt(value: &serde_json::Value, key: &str) -> Option<String> {
     value.get(key).and_then(|v| v.as_str()).map(str::to_string)
 }
 
+fn u32_opt(value: &serde_json::Value, key: &str) -> Option<u32> {
+    value
+        .get(key)
+        .and_then(serde_json::Value::as_u64)
+        .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
+}
+
 fn str_field(value: &serde_json::Value, key: &str) -> String {
     value
         .get(key)
@@ -944,6 +989,7 @@ mod tests {
                 })
                 .collect(),
             skipped: Vec::new(),
+            guard_only: Vec::new(),
             envs: Vec::new(),
         }
     }
@@ -1177,6 +1223,7 @@ mod tests {
                 },
             ],
             skipped: Vec::new(),
+            guard_only: Vec::new(),
             envs: Vec::new(),
         }];
         let ndjson = concat!(

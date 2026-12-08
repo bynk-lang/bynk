@@ -23,7 +23,7 @@ async function test_decodes_the_settings_file() {
     type Triage = __ns_settings.Triage;
     const { DecodeErrorKind } = __ns_bynk_decode;
     type DecodeErrorKind = __ns_bynk_decode.DecodeErrorKind;
-    const text = "# Which features the App runs here.\ntriage:\n  enabled: true\n  labels: [bug, enhancement]   # suggestions only\nnudges:\n  enabled: true\n  after_days: 7\n";
+    const text: string = "# Which features the App runs here.\ntriage:\n  enabled: true\n  labels: [bug, enhancement]   # suggestions only\nnudges:\n  enabled: true\n  after_days: 7\n";
     void (((__d) => {
       switch (__d.tag) {
         case "Ok": {
@@ -161,7 +161,7 @@ async function test_a_refinement_violation_names_its_path() {
     type Triage = __ns_settings.Triage;
     const { DecodeErrorKind } = __ns_bynk_decode;
     type DecodeErrorKind = __ns_bynk_decode.DecodeErrorKind;
-    const text = "triage:\n  enabled: true\n  labels: []\nnudges:\n  after_days: 31\n";
+    const text: string = "triage:\n  enabled: true\n  labels: []\nnudges:\n  after_days: 31\n";
     void (((__d) => {
       switch (__d.tag) {
         case "Ok": {
@@ -465,7 +465,7 @@ async function test_a_deeply_nested_document_is_refused__not_unwound() {
     type Triage = __ns_settings.Triage;
     const { DecodeErrorKind } = __ns_bynk_decode;
     type DecodeErrorKind = __ns_bynk_decode.DecodeErrorKind;
-    const deep = "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[";
+    const deep: string = "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[";
     void (((__d) => {
       switch (__d.tag) {
         case "Ok": {

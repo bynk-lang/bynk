@@ -1,0 +1,8 @@
+suite shop
+
+case "a record whose wire name the lock cannot spell" {
+  seed Cart("a") at 1 {
+    line: { sku: "x" }
+  }
+  expect true
+}

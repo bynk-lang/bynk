@@ -871,7 +871,7 @@ async function test_last_use_is_recorded_at_most_once_an_hour() {
       }
       return missing;
     })(still);
-    if (!(__bynkEq(t1, t0))) { throw __bynkExpectFailure("tests/api.bynk:98:10", 4068, 4076, "expect t1 == t0\n  expected: t1 == t0\n  actual:   " + __bynkShow((t1)) + " == " + __bynkShow((t0))); }
+    if (!(__bynkEq(t1, t0))) { throw __bynkExpectFailure("tests/api.bynk:98:10", 4068, 4076, "expect t1 == t0\n  expected: t1 == t0\n  actual:   " + __bynkShowTyped((t1), ["o", "I"]) + " == " + __bynkShowTyped((t0), ["o", "I"])); }
     __bynkAdvanceClock(1860000);
     const later = await __sysdrive_api_http_GET_me(undefined, ("acct-52" as any));
     if (!(((__c: boolean) => __c)(later.tag === "Ok" && later.value === "acct-52"))) { throw __bynkExpectFailure("tests/api.bynk:101:10", 4167, 4189, "expect later is Ok(\"acct-52\")", "later", () => __bynkShow(later)); }
@@ -883,7 +883,7 @@ async function test_last_use_is_recorded_at_most_once_an_hour() {
       }
       return missing;
     })(moved);
-    if (!(!__bynkEq(t2, t0))) { throw __bynkExpectFailure("tests/api.bynk:107:10", 4338, 4346, "expect t2 != t0\n  expected: t2 != t0\n  actual:   " + __bynkShow((t2)) + " != " + __bynkShow((t0))); }
+    if (!(!__bynkEq(t2, t0))) { throw __bynkExpectFailure("tests/api.bynk:107:10", 4338, 4346, "expect t2 != t0\n  expected: t2 != t0\n  actual:   " + __bynkShowTyped((t2), ["o", "I"]) + " != " + __bynkShowTyped((t0), ["o", "I"])); }
     if (!(((__c: boolean) => __c)(t2.tag === "Some"))) { throw __bynkExpectFailure("tests/api.bynk:108:10", 4356, 4369, "expect t2 is Some(_)", "t2", () => __bynkShowTyped(t2, ["o", "I"])); }
     return { pass: true };
   } catch (e) {
@@ -1067,7 +1067,7 @@ async function test_a_minted_key_is_listed_by_its_id_and_label() {
             const k = listed.value[0];
             if (!(k.id === s.id)) { throw __bynkExpectFailure("tests/api.bynk:187:14", 7508, 7520, "expect k.id == s.id\n  expected: k.id == s.id\n  actual:   " + __bynkShow((k.id)) + " == " + __bynkShow((s.id))); }
             if (!(k.label === s.label)) { throw __bynkExpectFailure("tests/api.bynk:188:14", 7534, 7552, "expect k.label == s.label\n  expected: k.label == s.label\n  actual:   " + __bynkShow((k.label)) + " == " + __bynkShow((s.label))); }
-            if (!(k.created === s.created)) { throw __bynkExpectFailure("tests/api.bynk:189:14", 7566, 7588, "expect k.created == s.created\n  expected: k.created == s.created\n  actual:   " + __bynkShow((k.created)) + " == " + __bynkShow((s.created))); }
+            if (!(k.created === s.created)) { throw __bynkExpectFailure("tests/api.bynk:189:14", 7566, 7588, "expect k.created == s.created\n  expected: k.created == s.created\n  actual:   " + __bynkShowTyped((k.created), "I") + " == " + __bynkShowTyped((s.created), "I")); }
             return undefined;
           }
           return __bynkExpect((false), "tests/api.bynk:191:18", 7613, 7618, "expect false (in the `_` arm of `match listed`)", "listed", () => __bynkShow(listed));

@@ -11,8 +11,8 @@ use bynk_check::d1_migrations::{D1Migrations, d1_database_name};
 use bynk_check::test_suites::{self};
 use bynk_check::wire_format;
 use bynk_syntax::ast::{
-    BaseType, Block, Commons, CommonsForm, Expr, ExprKind, FnDecl, FnName, Ident, PropertyDecl,
-    QualifiedName, Trivia, TypeBody, TypeDecl, TypeRef,
+    Block, Commons, CommonsForm, Expr, ExprKind, FnDecl, FnName, Ident, PropertyDecl,
+    QualifiedName, Trivia, TypeRef,
 };
 use bynk_syntax::span::Span;
 use bynk_ts::{TsArrowBody, TsBindingName, TsDecl, TsExpr, TsStmt, TsType};
@@ -610,6 +610,9 @@ pub struct RunnableTest {
     /// `property` or attacks a contract), so its failed cases report `kind`,
     /// `seed` and `counterexample`.
     pub(super) generative: bool,
+    /// #5214: the contracted functions the runner does not attack, with why. They are
+    /// listed in the run, not counted as cases.
+    pub(super) guard_only: Vec<GuardOnly>,
     /// #3437: the module carries the execution-context double (`send.ts`), whose
     /// `report` records a detached effect's failures; the runner drains them
     /// after each case.
@@ -649,6 +652,7 @@ pub fn discovery_manifest(tests: &[RunnableTest]) -> Vec<DiscoveredSuite> {
             cases: t.cases.clone(),
             skipped: t.skipped.clone(),
             envs: t.envs.clone(),
+            guard_only: t.guard_only.clone(),
         })
         .collect()
 }
@@ -821,110 +825,82 @@ pub(super) fn prop_is_history(prop: &PropertyDecl) -> bool {
     prop_history_binding(prop).is_some()
 }
 
-/// Emit a single test module TypeScript file plus the [`RunnableTest`]
-/// pointer used by the top-level runner.
-#[allow(clippy::too_many_arguments)]
-/// v0.115 (testing track slice 3): can this contracted free function be attacked
-/// by the runner — *a contract is a property that is always on.* The runner
-/// generates arguments over the parameters' refinement domains, filters by the
-/// `requires` (inputs failing a precondition are discarded, exactly as a
-/// `for all … where` does), calls the function, and the dev/test call-site guard
-/// asserts each `ensures`, throwing a shrinkable `BynkContractError` on
-/// violation. Returns `false` when there is nothing to attack: no `ensures`, no
-/// (nameable) parameters, an effectful return (its inputs include the world —
-/// dev-guard only), a non-primitive parameter (its generated fields are `bigint`
-/// and could mix with `number` arithmetic — dev-guard only), or a parameter the
-/// generator cannot inhabit (an over-narrow / `Matches`-pinned refinement) —
-/// never a false error, mirroring an over-narrow `where`.
-pub(super) fn is_attackable_contract(
+/// #5214: a contracted function the runner does not attack, and why. Re-exported
+/// from the emit model, where a discovery document reads it.
+pub(super) use crate::emit_model::GuardOnly;
+
+/// Why a contracted function is not attacked, as it reads in a run's
+/// `contract <fn> (guard only: <reason>)` line (#5214). The function's `ensures`
+/// are still asserted at every call a test makes — the dev guard — but the runner
+/// generates no arguments for it.
+pub(super) const GUARD_ONLY_EFFECT: &str = "an effectful return";
+pub(super) const GUARD_ONLY_UNNAMED: &str = "an unnamed `_` parameter";
+pub(super) const GUARD_ONLY_UNRESOLVED: &str = "a parameter whose type does not resolve";
+pub(super) const GUARD_ONLY_METHOD: &str = "a method";
+
+/// v0.115 (testing track slice 3): the runner's verdict on one contracted
+/// function — *a contract is a property that is always on.* The runner generates
+/// arguments over the parameters' refinement domains, filters by the `requires`
+/// (inputs failing a precondition are discarded, exactly as a `for all … where`
+/// does), calls the function, and the dev/test call-site guard asserts each
+/// `ensures`, throwing a shrinkable `BynkContractError` on violation.
+pub(super) enum ContractAttack {
+    /// Nothing to report: no `ensures`, or no parameter to generate.
+    NotContracted,
+    /// Attacked.
+    Attacked,
+    /// Contracted but not attacked, with why (#5214): an effectful return (its
+    /// inputs include the world), a method, or a parameter the generator cannot
+    /// inhabit (an over-narrow / `Matches`-pinned refinement, a `Cron`, a `Result`)
+    /// — never a false error, mirroring an over-narrow `where`.
+    GuardOnly(String),
+}
+
+pub(super) fn contract_attack(
     f: &FnDecl,
     resolved: &ResolvedCommons,
     tys: &Arc<Types>,
-) -> bool {
-    if !matches!(&f.name, FnName::Free(_)) {
-        return false;
+) -> ContractAttack {
+    if f.ensures.is_empty() {
+        return ContractAttack::NotContracted;
     }
-    if f.ensures.is_empty() || f.params.is_empty() {
-        return false;
+    if f.params.is_empty() {
+        return ContractAttack::NotContracted;
+    }
+    if !matches!(&f.name, FnName::Free(_)) {
+        return ContractAttack::GuardOnly(GUARD_ONLY_METHOD.to_string());
     }
     if matches!(&f.return_type, TypeRef::Effect(_, _)) {
-        return false;
+        return ContractAttack::GuardOnly(GUARD_ONLY_EFFECT.to_string());
     }
     if f.params.iter().any(|p| p.name.name == "_") {
-        return false;
+        return ContractAttack::GuardOnly(GUARD_ONLY_UNNAMED.to_string());
     }
     for p in &f.params {
         let Some(ty) = checker::resolve_type_ref(&p.type_ref, &resolved.types, tys) else {
-            return false;
+            return ContractAttack::GuardOnly(GUARD_ONLY_UNRESOLVED.to_string());
         };
-        // Restrict to primitive (or refined-over-primitive) parameters: a
-        // generated composite carries `bigint` fields that would mix with the
-        // function's `number` arithmetic. Composite-param contracts are covered
-        // by the dev guard.
-        if numeric_or_scalar_base(ty, &resolved.types, tys).is_none() {
-            return false;
-        }
         if !test_suites::prop_binding_generable(
             ty,
             &resolved.types,
             test_suites::PROP_GEN_DEPTH,
             tys,
         ) {
-            return false;
+            // What the generator cannot draw is named when it can say (`a \`Cron\` refinement has no
+            // generator`), so the line is as specific as the `for all` diagnostic for the same type.
+            let why = test_suites::prop_binding_pin_reason(
+                ty,
+                &resolved.types,
+                test_suites::PROP_GEN_DEPTH,
+                tys,
+            );
+            return ContractAttack::GuardOnly(match why {
+                Some(why) => ["a parameter the generator cannot inhabit (", &why, ")"].concat(),
+                None => "a parameter the generator cannot inhabit".to_string(),
+            });
         }
     }
-    true
-}
-
-/// The primitive base type a parameter erases to — `Some(base)` for a base type
-/// or a refinement/opaque over one, `None` for a composite (record/sum/list/map/
-/// option/result/etc.). Used to gate a contract as attackable — every param
-/// must erase to a primitive `binding_gen`/`destructure_vals` can actually
-/// generate/coerce. (Previously also used to conditionally `Number(…)`-wrap a
-/// call argument at the attacked function's own call site — v0.114's
-/// generator/erasure split; #1426 made that redundant: `destructure_vals`
-/// coerces every `Int`-drawing local at the bind site now, so every argument
-/// reaching the call is already a real `number`.)
-pub(super) fn numeric_or_scalar_base(
-    ty: checker::TyId,
-    types: &HashMap<String, Arc<TypeDecl>>,
-    tys: &Arc<Types>,
-) -> Option<BaseType> {
-    match &*tys.get(ty) {
-        checker::Ty::Base(b) => Some(*b),
-        checker::Ty::Named { name, .. } => match &types.get(name)?.body {
-            TypeBody::Refined { base, .. } | TypeBody::Opaque { base, .. } => Some(*base),
-            TypeBody::Record(_) | TypeBody::Sum(_) | TypeBody::RefinedCollection { .. } => None,
-        },
-        checker::Ty::Error
-        | checker::Ty::Never
-        | checker::Ty::Result(..)
-        | checker::Ty::Option(_)
-        | checker::Ty::Effect(_)
-        | checker::Ty::HttpResult(_, _)
-        | checker::Ty::QueueResult
-        | checker::Ty::HttpOutcome(_)
-        | checker::Ty::BoundaryRejection
-        | checker::Ty::Asset
-        | checker::Ty::RequestHeaders
-        | checker::Ty::RequestQuery
-        | checker::Ty::RequestCookies
-        | checker::Ty::TokenClaims
-        | checker::Ty::List(_)
-        | checker::Ty::Map(..)
-        | checker::Ty::Set(_)
-        | checker::Ty::Query(_)
-        | checker::Ty::Stream(_)
-        | checker::Ty::Connection(_)
-        | checker::Ty::TestConnection(_)
-        | checker::Ty::ValidationError
-        | checker::Ty::DecodeError
-        | checker::Ty::Unit
-        | checker::Ty::Actor(_)
-        | checker::Ty::ActorSum(_)
-        | checker::Ty::Fn { .. }
-        | checker::Ty::Var(_) => None,
-    }
+    ContractAttack::Attacked
 }
 
 /// v0.115: the target unit's contracted free functions the runner can attack, in
@@ -936,7 +912,7 @@ pub(super) fn attackable_contracts(
     unit_consumes: &HashMap<String, Vec<String>>,
     unit_consumes_aliases: &HashMap<String, HashMap<String, String>>,
     tys: &Arc<Types>,
-) -> Option<(ResolvedCommons, Vec<FnDecl>)> {
+) -> Option<(ResolvedCommons, Vec<FnDecl>, Vec<GuardOnly>)> {
     let (resolved, _) = test_suites::build_privileged_resolved(
         target_name,
         unit_tables,
@@ -945,15 +921,30 @@ pub(super) fn attackable_contracts(
         unit_consumes_aliases,
     )?;
     let table = unit_tables.get(target_name)?;
-    let mut fns: Vec<FnDecl> = table
+    let mut fns: Vec<FnDecl> = Vec::new();
+    let mut guard_only: Vec<GuardOnly> = Vec::new();
+    let methods = table
+        .methods
+        .values()
+        .flat_map(|m| m.instance.values().chain(m.statics.values()));
+    for f in table
         .fns
         .values()
+        .chain(methods)
         .map(std::sync::Arc::as_ref)
-        .filter(|f| is_attackable_contract(f, &resolved, tys))
-        .cloned()
-        .collect();
+    {
+        match contract_attack(f, &resolved, tys) {
+            ContractAttack::Attacked => fns.push(f.clone()),
+            ContractAttack::GuardOnly(reason) => guard_only.push(GuardOnly {
+                function: f.name.display(),
+                reason,
+            }),
+            ContractAttack::NotContracted => {}
+        }
+    }
     fns.sort_by_key(|a| a.name.display());
-    Some((resolved, fns))
+    guard_only.sort_by(|a, b| a.function.cmp(&b.function));
+    Some((resolved, fns, guard_only))
 }
 
 /// #917: the type-only namespace qualifier every named type reachable from

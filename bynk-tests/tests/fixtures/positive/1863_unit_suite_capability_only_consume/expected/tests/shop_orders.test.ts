@@ -571,7 +571,7 @@ async function test_a_stub_reaches_every_provider_built_over_it() {
     const Rates = (deps as any).surface?.Rates;
     const f = await charge.call(deps);
     const r = await rate.call(deps);
-    if (!(f === 20 && r === 2)) { throw __bynkExpectCompound("tests/orders.bynk:38:12", 931, 948, "expect f == 20 && r == 2", () => __bynkRFirstFalse([{ held: () => f === 20, report: () => __bynkRCompare("f == 20", "==", false, () => __bynkShow(f), () => __bynkShow(20)) }, { report: () => __bynkRCompare("r == 2", "==", false, () => __bynkShow(r), () => __bynkShow(2)) }])); }
+    if (!(f === 20 && r === 2)) { throw __bynkExpectCompound("tests/orders.bynk:38:12", 931, 948, "expect f == 20 && r == 2", () => __bynkRFirstFalse([{ held: () => f === 20, report: () => __bynkRCompare("f == 20", "==", false, () => __bynkShow((f)), () => __bynkShow((20))) }, { report: () => __bynkRCompare("r == 2", "==", false, () => __bynkShow((r)), () => __bynkShow((2))) }])); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

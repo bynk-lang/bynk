@@ -25,7 +25,7 @@ async function test_scalar_constants_hold_their_literals() {
     if (!(Ratio() === 0.5)) { throw __bynkExpectFailure("tests/lim/limits.bynk:9:10", 185, 197, "expect Ratio == 0.5\n  expected: Ratio == 0.5\n  actual:   " + __bynkShow((Ratio())) + " == " + __bynkShow((0.5))); }
     if (!(Enabled())) { throw __bynkExpectFailure("tests/lim/limits.bynk:10:10", 207, 214, "expect Enabled"); }
     if (!(Floor() === -10)) { throw __bynkExpectFailure("tests/lim/limits.bynk:11:10", 224, 236, "expect Floor == -10\n  expected: Floor == -10\n  actual:   " + __bynkShow((Floor())) + " == " + __bynkShow((-10))); }
-    if (!(Timeout() === 30000)) { throw __bynkExpectFailure("tests/lim/limits.bynk:12:10", 246, 267, "expect Timeout == 30.seconds\n  expected: Timeout == 30.seconds\n  actual:   " + __bynkShow((Timeout())) + " == " + __bynkShow((30000))); }
+    if (!(Timeout() === 30000)) { throw __bynkExpectFailure("tests/lim/limits.bynk:12:10", 246, 267, "expect Timeout == 30.seconds\n  expected: Timeout == 30.seconds\n  actual:   " + __bynkShowTyped((Timeout()), "D") + " == " + __bynkShowTyped((30000), "D")); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

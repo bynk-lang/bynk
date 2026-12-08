@@ -100,7 +100,7 @@ async function test_a_hash_made_at_a_lower_count_verifies_but_needs_a_new_hash()
     type Signature = __ns_bynk_crypto.Signature;
     type SigningKey = __ns_bynk_crypto.SigningKey;
     type VerifyKey = __ns_bynk_crypto.VerifyKey;
-    const old = "pbkdf2-sha256$4096$c2FsdFNBTFRzYWx0U0FMVHNhbHRTQUxUc2FsdFNBTFRzYWx0$NIyJ28vTKy8y2BS4EW6EzysXNH68GAAYHE4qH7jdU+HGNVGMfaxH6Q";
+    const old: string = "pbkdf2-sha256$4096$c2FsdFNBTFRzYWx0U0FMVHNhbHRTQUxUc2FsdFNBTFRzYWx0$NIyJ28vTKy8y2BS4EW6EzysXNH68GAAYHE4qH7jdU+HGNVGMfaxH6Q";
     const ok = await checker.call("passwordPASSWORDpassword", old, deps);
     const stale = await staleness.call(old, deps);
     if (!(ok === true)) { throw __bynkExpectFailure("tests/reg/accounts.bynk:37:9", 1373, 1383, "expect ok == true\n  expected: ok == true\n  actual:   " + __bynkShow((ok)) + " == " + __bynkShow((true))); }

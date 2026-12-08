@@ -185,6 +185,8 @@ mod integration {
     mod reserved_route_syntax;
     #[path = "runtime_import_pipeline.rs"]
     mod runtime_import_pipeline;
+    #[path = "seed_structural_no_lock.rs"]
+    mod seed_structural_no_lock;
     #[path = "seed_typed_lock.rs"]
     mod seed_typed_lock;
     #[path = "semantic_tokens_index.rs"]
@@ -391,6 +393,8 @@ mod system {
     mod compile_sources_stdin;
     #[path = "compile_strips_suites.rs"]
     mod compile_strips_suites;
+    #[path = "composite_contract_attack.rs"]
+    mod composite_contract_attack;
     #[path = "computed_csp.rs"]
     mod computed_csp;
     #[path = "computed_csp_browser.rs"]
@@ -401,6 +405,8 @@ mod system {
     mod container_workerd;
     #[path = "contract_behaviour.rs"]
     mod contract_behaviour;
+    #[path = "contract_message_readable.rs"]
+    mod contract_message_readable;
     #[path = "coverage_behaviour.rs"]
     mod coverage_behaviour;
     #[path = "cron_failed_workerd.rs"]
@@ -473,6 +479,8 @@ mod system {
     mod float_codec_behaviour;
     #[path = "generic_call_type_args_behaviour.rs"]
     mod generic_call_type_args_behaviour;
+    #[path = "guard_only_contracts.rs"]
+    mod guard_only_contracts;
     #[path = "header_question_lint.rs"]
     mod header_question_lint;
     #[path = "history_behaviour.rs"]
@@ -589,6 +597,8 @@ mod system {
     mod render_long_lines;
     #[path = "requires_range_fold_behaviour.rs"]
     mod requires_range_fold_behaviour;
+    #[path = "restated_by_test.rs"]
+    mod restated_by_test;
     #[path = "runtime_helpers.rs"]
     mod runtime_helpers;
     #[path = "schema_lock_check_and_test_cli.rs"]
@@ -625,6 +635,8 @@ mod system {
     mod template_workerd;
     #[path = "test_json.rs"]
     mod test_json;
+    #[path = "test_let_literals_and_printers_behaviour.rs"]
+    mod test_let_literals_and_printers_behaviour;
     #[path = "test_runner_resolution.rs"]
     mod test_runner_resolution;
     #[path = "trace_propagation_workerd.rs"]

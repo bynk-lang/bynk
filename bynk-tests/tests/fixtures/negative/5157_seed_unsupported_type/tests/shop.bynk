@@ -1,12 +1,12 @@
-// #5157: an option starts at its default.
+// #5157: a duration starts at its default.
 suite shop
 
-case "an option starts at its default" {
+case "a duration starts at its default" {
 	seed Cart("a") at 1 {
 		owner: "ann",
 		total: 1,
 		qty: Map.empty(),
-		nick: None,
+		ttl: 5.minutes,
 	}
 	expect true
 }

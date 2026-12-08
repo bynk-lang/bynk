@@ -452,20 +452,10 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
     // selected case name and concatenates the results, so a module is still one
     // suite record. Unset runs the whole project unchanged.
     let mut main_body: Vec<TsStmt> = Vec::new();
-    let modules_items: Vec<TsExpr> = sorted
-        .iter()
-        .enumerate()
-        .map(|(i, t)| {
-            TsExpr::object(vec![
-                ("name".to_string(), str_lit(t.target_name.clone())),
-                (
-                    "names".to_string(),
-                    member(ident(case_alias(i)), "__bynkCases"),
-                ),
-                ("run".to_string(), member(ident(case_alias(i)), "run")),
-            ])
-        })
-        .collect();
+    // #5214: a run lists the contracted functions it does not attack; only a build that has one
+    // carries the list on its module entries, so every other runner is unchanged.
+    let any_guard_only = tests.iter().any(|t| !t.guard_only.is_empty());
+    let modules_items = module_entries(&sorted, any_guard_only);
     main_body.push(const_("modules", TsExpr::multiline_array(modules_items)));
     let shared = runner_shared_comments(tests, pg);
     main_body.extend(
@@ -542,18 +532,16 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
     let detach = DetachReports {
         enabled: tests.iter().any(|t| t.detach_reports),
     };
-    let generative_entries = || -> Vec<TsObjectEntry> {
-        if !generative {
-            return Vec::new();
-        }
-        // Every module's results are typed as the entry's `Result`, whose fields
-        // these are optional, so a build mixing generative and plain modules
-        // type-checks.
-        ["kind", "seed", "counterexample"]
-            .into_iter()
-            .map(|k| TsObjectEntry::prop(k.to_string(), member(ident("r"), k)))
-            .collect()
+    let generative_entries = || {
+        result_entries(
+            generative,
+            &["kind", "seed", "counterexample", "cases", "ran"],
+        )
     };
+
+    // #5225: a passing property reports how many cases it asked for and how many ran, so a
+    // `where` that rejected most draws is visible; absent for a case that is not a property.
+    let ran_entries = || result_entries(generative, &["cases", "ran"]);
 
     // #2267 stage 2: how long the case ran, in milliseconds, measured by its module's
     // own `run`. Only the stream carries it; `--format json` keeps its document
@@ -656,6 +644,7 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
                                     .into_iter()
                                     .chain(retries_entry())
                                     .chain(detach.entries())
+                                    .chain(ran_entries())
                                     .chain(std::iter::once(duration_entry()))
                                     .collect(),
                                 ),
@@ -754,59 +743,71 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
         TsStmt::for_of(
             "m",
             ident("active"),
-            block(vec![
-                console_log(TsExpr::template_lit(
-                    vec![String::new(), ":".to_string()],
-                    vec![member(ident("m"), "name")],
-                )),
-                TsStmt::decl(
-                    TsDecl::Function {
-                        name: "report".to_string(),
-                        generics: Vec::new(),
-                        params: vec![TsParam::new("r".to_string(), Some(TsType::named("Result")))],
-                        return_type: None,
-                        body: detach.wrap_human(vec![TsStmt::if_else_same_line_stmt(
-                            member(ident("r"), "pass"),
-                            TsStmt::inline_block(
-                                vec![
-                                    TsStmt::increment(ident("passed"), None),
-                                    console_log(TsExpr::template_lit(
-                                        vec!["  \\u2713 ".to_string(), String::new()],
-                                        vec![member(ident("r"), "name")],
-                                    )),
-                                ],
-                                None,
-                            ),
-                            TsStmt::inline_block(
-                                vec![
-                                    TsStmt::increment(ident("failed"), None),
-                                    console_log(TsExpr::template_lit(
-                                        vec!["  \\u2717 ".to_string(), String::new()],
-                                        vec![member(ident("r"), "name")],
-                                    )),
-                                    if_(
-                                        member(ident("r"), "error"),
+            block(
+                vec![
+                    console_log(TsExpr::template_lit(
+                        vec![String::new(), ":".to_string()],
+                        vec![member(ident("m"), "name")],
+                    )),
+                    TsStmt::decl(
+                        TsDecl::Function {
+                            name: "report".to_string(),
+                            generics: Vec::new(),
+                            params: vec![TsParam::new(
+                                "r".to_string(),
+                                Some(TsType::named("Result")),
+                            )],
+                            return_type: None,
+                            body: detach.wrap_human(vec![TsStmt::if_else_same_line_stmt(
+                                member(ident("r"), "pass"),
+                                TsStmt::inline_block(
+                                    vec![
+                                        TsStmt::increment(ident("passed"), None),
                                         console_log(TsExpr::template_lit(
-                                            vec!["    ".to_string(), String::new()],
-                                            vec![member(member(ident("r"), "error"), "message")],
+                                            vec!["  \\u2713 ".to_string(), String::new()],
+                                            vec![member(ident("r"), "name")],
                                         )),
-                                    ),
-                                ],
+                                        short_run_note(),
+                                    ],
+                                    None,
+                                ),
+                                TsStmt::inline_block(
+                                    vec![
+                                        TsStmt::increment(ident("failed"), None),
+                                        console_log(TsExpr::template_lit(
+                                            vec!["  \\u2717 ".to_string(), String::new()],
+                                            vec![member(ident("r"), "name")],
+                                        )),
+                                        if_(
+                                            member(ident("r"), "error"),
+                                            console_log(TsExpr::template_lit(
+                                                vec!["    ".to_string(), String::new()],
+                                                vec![member(
+                                                    member(ident("r"), "error"),
+                                                    "message",
+                                                )],
+                                            )),
+                                        ),
+                                    ],
+                                    None,
+                                ),
                                 None,
-                            ),
-                            None,
-                        )]),
-                        is_async: false,
-                        inline: false,
-                    },
-                    None,
-                ),
-                expr_stmt(await_expr(call(
-                    ident("runSelected"),
-                    vec![member(ident("m"), "run"), ident("report")],
-                ))),
-                console_log(str_lit("")),
-            ]),
+                            )]),
+                            is_async: false,
+                            inline: false,
+                        },
+                        None,
+                    ),
+                    expr_stmt(await_expr(call(
+                        ident("runSelected"),
+                        vec![member(ident("m"), "run"), ident("report")],
+                    ))),
+                ]
+                .into_iter()
+                .chain(any_guard_only.then(guard_only_listing))
+                .chain([console_log(str_lit(""))])
+                .collect(),
+            ),
             None,
         ),
         console_log(TsExpr::template_lit(
@@ -862,6 +863,63 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
     ));
     program.push(expr_stmt(call(ident("main"), vec![])));
     program
+}
+
+/// The runner's `modules` array: each module's name, case names and `run`, and (#5214) when any
+/// module has contracted functions the runner does not attack, the `[function, reason]` pairs of each.
+fn module_entries(sorted: &[&RunnableTest], any_guard_only: bool) -> Vec<TsExpr> {
+    sorted
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let mut entries = vec![
+                ("name".to_string(), str_lit(t.target_name.clone())),
+                (
+                    "names".to_string(),
+                    member(ident(case_alias(i)), "__bynkCases"),
+                ),
+                ("run".to_string(), member(ident(case_alias(i)), "run")),
+            ];
+            if any_guard_only {
+                let pairs = t
+                    .guard_only
+                    .iter()
+                    .map(|g| {
+                        TsExpr::array(vec![str_lit(g.function.clone()), str_lit(g.reason.clone())])
+                    })
+                    .collect();
+                entries.push(("guardOnly".to_string(), TsExpr::array(pairs)));
+            }
+            TsExpr::object(entries)
+        })
+        .collect()
+}
+
+/// #5214: the human runner's listing of a module's guard-only contracts, after its cases:
+/// `  · contract total (guard only: a record parameter)`. Not cases, so not run and not counted,
+/// and not listed when `--case` narrowed the run to named cases.
+fn guard_only_listing() -> TsStmt {
+    if_(
+        or_expr(
+            strict_eq(ident("filter"), ident("undefined")),
+            strict_eq(member(ident("filter"), "cases"), ident("undefined")),
+        ),
+        crate::ts_build::for_of(
+            "g",
+            member(ident("m"), "guardOnly"),
+            console_log(TsExpr::template_lit(
+                vec![
+                    "  \\u00b7 contract ".to_string(),
+                    " (guard only: ".to_string(),
+                    ")".to_string(),
+                ],
+                vec![
+                    crate::ts_build::index(ident("g"), num_lit("0")),
+                    crate::ts_build::index(ident("g"), num_lit("1")),
+                ],
+            )),
+        ),
+    )
 }
 
 /// #4268: the begin and end comments around the fixed part of `main()`, so the snapshot harness
@@ -1022,6 +1080,31 @@ fn detached_or_undefined(when_some: TsExpr) -> TsExpr {
     ))
 }
 
+/// The fields of a generative case's `Result` the runner copies onto its event, in `keys`' order.
+/// Every module's results are typed as the entry's `Result`, whose fields these are optional, so a
+/// build mixing generative and plain modules type-checks; none for a build with no generative
+/// module, so every other runner is unchanged, and `JSON.stringify` drops one a case leaves
+/// undefined.
+fn result_entries(generative: bool, keys: &[&str]) -> Vec<TsObjectEntry> {
+    if !generative {
+        return Vec::new();
+    }
+    keys.iter()
+        .map(|k| TsObjectEntry::prop((*k).to_string(), member(ident("r"), *k)))
+        .collect()
+}
+
+/// #5225: a property that ran fewer cases than it asked for says so under its `\u2713` line.
+fn short_run_note() -> TsStmt {
+    if_(
+        member(ident("r"), "note"),
+        console_log(TsExpr::template_lit(
+            vec!["    ".to_string(), String::new()],
+            vec![member(ident("r"), "note")],
+        )),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1096,6 +1179,7 @@ mod tests {
                 doc: false,
             }],
             skipped: Vec::new(),
+            guard_only: Vec::new(),
             envs: Vec::new(),
             remote: false,
             generative: false,
@@ -1162,6 +1246,7 @@ mod tests {
                 doc: false,
             }],
             skipped: Vec::new(),
+            guard_only: Vec::new(),
             envs: Vec::new(),
             remote: false,
             generative: false,

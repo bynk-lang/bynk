@@ -553,6 +553,7 @@ fn lower_tail_expr(e: &Expr, cx: &mut LowerCtx, async_tail: bool) -> Lowered {
         | ExprKind::None
         | ExprKind::UnitLit
         | ExprKind::RecordSpread { .. }
+        | ExprKind::AnonRecord { .. }
         | ExprKind::Expect(..)
         | ExprKind::Val { .. }
         | ExprKind::Wire(..)
@@ -954,6 +955,22 @@ fn par_node(parts: Vec<ParPart>, pattern: &[String], hoisted: bool) -> bynk_ts::
     }
 }
 
+/// The printer an `expect` failure report shows `operand` with. #2622: an operand that holds a
+/// `Decimal` prints through the decimal-aware show, since `JSON.stringify` throws on a `bigint`.
+fn operand_show(operand: &Expr, cx: &mut LowerCtx) -> &'static str {
+    let decimal = cx
+        .commons()
+        .expr_types
+        .get(&operand.id)
+        .is_some_and(|te| mentions_decimal(te.ty, cx));
+    if decimal {
+        cx.note_decimal("__bynkDecimalShow");
+        "__bynkDecimalShow"
+    } else {
+        "__bynkShow"
+    }
+}
+
 fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
     // Slice 1 (ADR 0103 D2): every generated line this statement emits — including
     // the multi-line `?` expansion (temp / Err-guard / unwrap) — anchors to the
@@ -971,7 +988,14 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
             // either collides with the first `const` of that name — TS2451 —
             // or, one block deeper, shadows it into a TDZ read).
             let bind_name = cx.bind_local_name(&l.name.name);
-            body.push(const_item(&bind_name, l.type_annot.as_ref(), value, false));
+            // #5215: a test `let` bound to a literal takes its primitive type (no TS2367).
+            let widened = (l.type_annot.is_none() && cx.in_test_case())
+                .then(|| super::lower::expect_literals::widened_const(&bind_name, &value))
+                .flatten();
+            body.push(match widened {
+                Some(stmt) => stmt_item(stmt),
+                None => const_item(&bind_name, l.type_annot.as_ref(), value, false),
+            });
         }
         Statement::EffectLet(l) => {
             // `let x <- expr` → `const x = await expr;`
@@ -1060,7 +1084,9 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                 }
                 // Lowering the comparison widens a read an earlier one narrowed (#3775); this one
                 // is recorded only afterwards, so it does not widen itself.
-                let cond = build_value_bin_op(*op, l, vec![lv.clone(), rv.clone()], cx);
+                // #5215: two literals are widened; #5216: `Duration`/`Instant` operands print typed.
+                let left = super::lower::expect_literals::widen_equal_literals(*op, &lv, &rv);
+                let cond = build_value_bin_op(*op, l, vec![left, rv.clone()], cx);
                 if matches!(op, BinOp::Eq | BinOp::NotEq) {
                     super::lower::expect_narrowing::record_narrowing(
                         *op == BinOp::Eq,
@@ -1069,23 +1095,14 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                         cx,
                     );
                 }
-                // #2622: an operand that holds a `Decimal` prints through the
-                // decimal-aware show, since `JSON.stringify` throws on a `bigint`.
-                let decimal = cx
-                    .commons()
-                    .expr_types
-                    .get(&l.id)
-                    .is_some_and(|te| mentions_decimal(te.ty, cx));
-                let show = if decimal {
-                    cx.note_decimal("__bynkDecimalShow");
-                    "__bynkDecimalShow"
-                } else {
-                    "__bynkShow"
-                };
+                let show = operand_show(l, cx);
+                use super::lower::expect_literals::operand_shape;
+                let shapes = (operand_shape(l, cx), operand_shape(r, cx));
                 (
                     cond,
                     ExpectDetail::Compare {
                         show,
+                        shapes: Box::new(shapes),
                         sym,
                         operands: Box::new((lv, rv)),
                     },
@@ -1106,19 +1123,11 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                 was = Some((r, head));
                 (c, ExpectDetail::Message(text))
             } else if let Some(build) =
-                super::lower::expect_compound::compound_report(&a.value, cx, &|l, cx| {
-                    // The printer a top-level comparison uses for its operands (#2622).
-                    let decimal = cx
-                        .commons()
-                        .expr_types
-                        .get(&l.id)
-                        .is_some_and(|te| mentions_decimal(te.ty, cx));
-                    if decimal {
-                        cx.note_decimal("__bynkDecimalShow");
-                        "__bynkDecimalShow"
-                    } else {
-                        "__bynkShow"
-                    }
+                super::lower::expect_compound::compound_report(&a.value, cx, &|e, cx| {
+                    (
+                        operand_show(e, cx),
+                        super::lower::expect_literals::operand_shape(e, cx),
+                    )
                 })
             {
                 // #5217: a failed `&&`, `||` or `implies` names the conjunct that failed and its
@@ -1279,6 +1288,8 @@ enum ExpectDetail {
     /// A top-level comparison: both operands, shown through `show`.
     Compare {
         show: &'static str,
+        /// Each operand's `Duration`/`Instant` shape, when it holds any: it prints typed (#5216).
+        shapes: Box<(Option<bynk_ts::TsExpr>, Option<bynk_ts::TsExpr>)>,
         sym: &'static str,
         /// The left and right operands (boxed: a lowered expression is large).
         operands: Box<(bynk_ts::TsExpr, bynk_ts::TsExpr)>,
@@ -1296,27 +1307,30 @@ fn expect_item(
     src: &str,
     (start, end): (usize, usize),
 ) -> Item {
-    use bynk_ts::{TsBinaryOp, TsExpr};
+    use bynk_ts::TsBinaryOp;
     let compare_head = format!("expect {src}\n  expected: {src}\n  actual:   ");
     let detail = match detail {
         ExpectDetail::Compare {
             show,
+            shapes,
             sym,
             operands,
         } => {
             let (lv, rv) = *operands;
-            let shown = |v: TsExpr| TsExpr::Call {
-                callee: Box::new(TsExpr::Ident(show.to_string())),
-                args: vec![TsExpr::Paren(Box::new(v))],
-            };
+            let (lshape, rshape) = *shapes;
+            use super::lower::expect_literals::shown;
             binary(
                 TsBinaryOp::Add,
                 binary(
                     TsBinaryOp::Add,
-                    binary(TsBinaryOp::Add, str_lit(compare_head), shown(lv)),
+                    binary(
+                        TsBinaryOp::Add,
+                        str_lit(compare_head),
+                        shown(show, lv, lshape),
+                    ),
                     str_lit(format!(" {sym} ")),
                 ),
-                shown(rv),
+                shown(show, rv, rshape),
             )
         }
         ExpectDetail::Message(m) => str_lit(m),
@@ -2871,6 +2885,7 @@ mod expect_item_tests {
     fn compare(lv: bynk_ts::TsExpr, rv: bynk_ts::TsExpr) -> ExpectDetail {
         ExpectDetail::Compare {
             show: "__bynkShow",
+            shapes: Box::new((None, None)),
             sym: "==",
             operands: Box::new((lv, rv)),
         }

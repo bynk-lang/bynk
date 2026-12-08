@@ -7,6 +7,9 @@ type CaseResult = {
   kind?: string;
   seed?: string;
   counterexample?: string;
+  cases?: number;
+  ran?: number;
+  note?: string;
 };
 const __bynkCasePerformance = (globalThis as unknown as { performance?: { now(): number } }).performance;
 const __bynkCaseNow = (): number => (__bynkCasePerformance ? __bynkCasePerformance.now() : Date.now());

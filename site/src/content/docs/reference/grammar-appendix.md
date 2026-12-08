@@ -186,7 +186,7 @@ named_binding ::= identifier ":" pattern
 is_expr ::= expression "is" is_pattern
 binary_expr ::= expression "implies" expression | expression "||" expression | expression "&&" expression | expression ("==" | "!=") expression | expression ("<" | "<=" | ">" | ">=") expression | expression ("+" | "-") expression | expression ("*" | "/") expression
 unary_expr ::= ("!" | "-") expression
-primary ::= lambda_expr | paren_expr | method_call | field_access | call | record_construction | record_spread | question_expr | ok_expr | err_expr | some_expr | none_expr | effect_pure_expr | val_expr | wire_expr | trace_expr | list_literal | block | number_literal | float_literal | decimal_literal | string_literal | html_string | boolean_literal | unit_literal | self_expr | identifier | contextual_identifier
+primary ::= lambda_expr | paren_expr | method_call | field_access | call | record_construction | anon_record | record_spread | question_expr | ok_expr | err_expr | some_expr | none_expr | effect_pure_expr | val_expr | wire_expr | trace_expr | list_literal | block | number_literal | float_literal | decimal_literal | string_literal | html_string | boolean_literal | unit_literal | self_expr | identifier | contextual_identifier
 contextual_identifier ::= "trace" | "advance" | "seed" | "raw" | "par" | "by"
 lambda_expr ::= "(" (lambda_param ("," lambda_param)*)? ")" "=>" (expression | block)
 lambda_param ::= (identifier | contextual_identifier | "_") (":" type_ref)? | lambda_record_pattern | lambda_as_pattern
@@ -199,6 +199,8 @@ field_access ::= primary "." identifier
 call ::= (identifier | contextual_identifier) "(" call_arguments? ")" | (identifier | contextual_identifier) type_app_open type_ref ("," type_ref)* "]" "(" call_arguments? ")"
 call_arguments ::= expression ("," expression)* ("," | "," capability_bindings)? | capability_bindings
 list_literal ::= "[" (expression ("," expression)* ","?)? "]"
+anon_record ::= "{" anon_field ("," anon_field)* ","? "}"
+anon_field ::= identifier ":" expression
 record_construction ::= (identifier | qualified_type_ref) "{" (field_init ("," field_init)*)? ","? "}"
 field_init ::= identifier ":" expression | identifier
 record_spread ::= (identifier | qualified_type_ref) "{" "..." expression ("," field_init)* ","? "}" | "{" "..." expression ("," field_init)* ","? "}"

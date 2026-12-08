@@ -96,7 +96,7 @@ async function test_the_router_sends_the_cookie_with_the_safe_defaults() {
           if (!(c.httpOnly)) { throw __bynkExpectFailure("tests/api.bynk:22:12", 600, 610, "expect c.httpOnly"); }
           if (!(c.secure)) { throw __bynkExpectFailure("tests/api.bynk:23:12", 622, 630, "expect c.secure"); }
           if (!(c.path === "/")) { throw __bynkExpectFailure("tests/api.bynk:24:12", 642, 655, "expect c.path == \"/\"\n  expected: c.path == \"/\"\n  actual:   " + __bynkShow((c.path)) + " == " + __bynkShow(("/"))); }
-          if (!(__bynkEq(c.maxAge, Some(1800000)))) { throw __bynkExpectFailure("tests/api.bynk:25:12", 667, 695, "expect c.maxAge == Some(30.minutes)\n  expected: c.maxAge == Some(30.minutes)\n  actual:   " + __bynkShow((c.maxAge)) + " == " + __bynkShow((Some(1800000)))); }
+          if (!(__bynkEq(c.maxAge, Some(1800000)))) { throw __bynkExpectFailure("tests/api.bynk:25:12", 667, 695, "expect c.maxAge == Some(30.minutes)\n  expected: c.maxAge == Some(30.minutes)\n  actual:   " + __bynkShowTyped((c.maxAge), ["o", "D"]) + " == " + __bynkShowTyped((Some(1800000)), ["o", "D"])); }
           return undefined;
         }
         case "None": {
@@ -179,7 +179,7 @@ async function test_a_cleared_cookie_is_sent_empty_and_expired() {
           const c = __d.value;
           if (!(c.name === "__Host-sid")) { throw __bynkExpectFailure("tests/api.bynk:57:12", 1289, 1311, "expect c.name == \"__Host-sid\"\n  expected: c.name == \"__Host-sid\"\n  actual:   " + __bynkShow((c.name)) + " == " + __bynkShow(("__Host-sid"))); }
           if (!(c.value === "")) { throw __bynkExpectFailure("tests/api.bynk:58:12", 1323, 1336, "expect c.value == \"\"\n  expected: c.value == \"\"\n  actual:   " + __bynkShow((c.value)) + " == " + __bynkShow((""))); }
-          if (!(__bynkEq(c.maxAge, Some(0)))) { throw __bynkExpectFailure("tests/api.bynk:59:12", 1348, 1375, "expect c.maxAge == Some(0.seconds)\n  expected: c.maxAge == Some(0.seconds)\n  actual:   " + __bynkShow((c.maxAge)) + " == " + __bynkShow((Some(0)))); }
+          if (!(__bynkEq(c.maxAge, Some(0)))) { throw __bynkExpectFailure("tests/api.bynk:59:12", 1348, 1375, "expect c.maxAge == Some(0.seconds)\n  expected: c.maxAge == Some(0.seconds)\n  actual:   " + __bynkShowTyped((c.maxAge), ["o", "D"]) + " == " + __bynkShowTyped((Some(0)), ["o", "D"])); }
           return undefined;
         }
         case "None": {

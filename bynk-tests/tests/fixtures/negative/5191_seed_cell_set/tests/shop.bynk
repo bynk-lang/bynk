@@ -1,0 +1,8 @@
+suite shop
+
+case "a cell holding a set" {
+  seed Cart("a") at 1 {
+    tags: Set.of(["red"])
+  }
+  expect true
+}

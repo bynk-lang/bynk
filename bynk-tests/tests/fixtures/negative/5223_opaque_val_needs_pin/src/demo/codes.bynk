@@ -1,0 +1,5 @@
+commons demo.codes
+
+type Code = opaque String where Matches("[A-Z]{3}-[0-9]{4}")
+
+fn codeText(c: Code) -> String { c.raw }

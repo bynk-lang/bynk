@@ -137,6 +137,10 @@ fn a_failed_compound_expect_names_the_failed_leaves_and_their_values() {
     );
     assert!(bound.get("failed").is_none(), "{bound}");
 
+    // A `Duration` prints as Bynk writes it (#5216), not as its millisecond count.
+    let duration = message("a duration leaf prints as Bynk does");
+    assert!(duration.contains("actual:   3.seconds == 5.seconds"), "{duration}");
+
     // A pass carries neither.
     let pass = case(&doc, "a passing compound passes");
     assert_eq!(pass["outcome"], "pass");

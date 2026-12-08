@@ -151,6 +151,31 @@ fn expect_is_a_one_line_if_over_a_not_of_the_parenthesised_condition() {
     );
 }
 
+/// #5204: `Val` of an opaque refined type honours the refinement, as it does a refined type's,
+/// so the value passes the boundary it is sent through. This reads the emitted value, so it
+/// needs no runtime.
+#[test]
+fn val_of_an_opaque_refined_type_honours_its_refinement() {
+    const CODES: &str = "commons demo.codes\n\n\
+        type Sku = opaque String where Matches(\"[A-Z]{3}-[0-9]{4}\") @example(\"WDG-0001\")\n\
+        type Code = opaque String where MinLength(8)\n\
+        type Plain = opaque String\n";
+    let text = emit(
+        "demo/codes.bynk",
+        CODES,
+        "suite demo.codes {\n  case \"c\" {\n    let a = Val[Sku]\n    let b = Val[Code]\n    let c = Val[Plain]\n    expect true\n  }\n}\n",
+    );
+    assert!(
+        text.contains("const a = Sku.unsafe(\"WDG-0001\");"),
+        "{text}"
+    );
+    assert!(
+        text.contains("const b = Code.unsafe(\"xxxxxxxx\");"),
+        "{text}"
+    );
+    assert!(text.contains("const c = Plain.unsafe(\"mock\");"), "{text}");
+}
+
 #[test]
 fn val_builds_nodes_for_every_shape() {
     let text = emit(

@@ -1,0 +1,85 @@
+commons demo.c
+
+// #5214: a contracted function is attacked (a `contract <fn>` case) wherever the generator can draw
+// every parameter: `times` and, since slice 2, the record, sum, list and `Option` ones. What stays
+// `guard only`, listed with the reason and not a case, is a method, a parameter the generator cannot
+// draw (`Schedule`, a `Cron`; a `Result`), and an effectful return.
+
+type Qty = Int where InRange(1, 1000)
+
+type Price = Int where InRange(1, 10000)
+
+type Line = { qty: Qty, cents: Price }
+
+type Shape = | Dot | Circle(radius: Qty)
+
+type Schedule = String where Cron
+
+fn times(qty: Qty, cents: Price) -> Int
+  ensures small: result <= 10000000
+{
+  qty * cents
+}
+
+fn total(l: Line) -> Int
+  ensures small: result <= 10000000
+{
+  l.qty * l.cents
+}
+
+fn area(s: Shape) -> Int
+  ensures small: result <= 10000000
+{
+  match s {
+    Dot => 0
+    Circle(r) => r * r
+  }
+}
+
+fn sum(xs: List[Qty]) -> Int
+  ensures small: result <= 10000000
+{
+  xs.fold(0, (acc, x) => acc + x)
+}
+
+fn orZero(q: Option[Qty]) -> Int
+  ensures small: result <= 10000000
+{
+  match q {
+    Some(n) => n
+    None => 0
+  }
+}
+
+fn viaResult(r: Result[Int, String]) -> Int
+  ensures small: result <= 10000000
+{
+  match r {
+    Ok(n) => 1
+    Err(e) => 0
+  }
+}
+
+fn nextRun(s: Schedule) -> Int
+  ensures small: result <= 10000000
+{
+  1
+}
+
+fn Qty.double(q: Qty) -> Int
+  ensures small: result <= 10000000
+{
+  q * 2
+}
+
+// No parameter to generate, so no line (a method with none included).
+fn Qty.zero() -> Int
+  ensures small: result <= 10000000
+{
+  0
+}
+
+// No `ensures`, so no contract and no line.
+fn plain(l: Line) -> Int {
+  l.qty
+}

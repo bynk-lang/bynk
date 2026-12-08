@@ -1,0 +1,4 @@
+commons shop.money
+
+type Quantity = Int where InRange(1, 1000)
+type Cents = Int where InRange(1, 10000000)

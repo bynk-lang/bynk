@@ -1,0 +1,12 @@
+{
+  "blurb": "A typed `seed` writes the value the field's stored type holds, written out as a literal: a string, number or boolean, `None`, `Some(v)`, `Ok(v)`, `Err(e)`, a list, `Set.of([…])`, `Map.of([…])`, a record `{ field: value }`, or a variant. The lock records only the shape of the stored type, so the value is read at compile time and nothing is computed: a name, a call, an operator or an interpolation is refused. Write the result out.",
+  "category": "Tests",
+  "categoryAnchor": "tests",
+  "code": "bynk.test.seed_not_a_literal",
+  "constructs": [
+    "seed_stmt"
+  ],
+  "example": "seed Cart(\"a\") at 1 {\n  total: 1 + 2    // ✗ an operation is computed\n}\n\nseed Cart(\"a\") at 1 {\n  total: 3    // ✓ the literal\n}",
+  "severity": "error",
+  "summary": "A typed `seed` writes a value that is computed (a name, a call, an operator), not written out as a literal of the stored type."
+}

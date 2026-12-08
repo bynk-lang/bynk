@@ -434,7 +434,7 @@ pub(super) fn emit_test_module(
     // (each `ensures` is a generative check that is always on). Emitted only when
     // the contract guard is (the attack relies on the guard to assert `ensures`);
     // `bynk test` sets both, `bynk compile` neither.
-    let (attack_resolved, attack_fns) = if contracts {
+    let (attack_resolved, attack_fns, guard_only) = if contracts {
         attackable_contracts(
             target_name,
             unit_tables,
@@ -443,10 +443,10 @@ pub(super) fn emit_test_module(
             unit_consumes_aliases,
             tys,
         )
-        .map(|(r, fns)| (Some(r), fns))
-        .unwrap_or((None, Vec::new()))
+        .map(|(r, fns, g)| (Some(r), fns, g))
+        .unwrap_or((None, Vec::new(), Vec::new()))
     } else {
-        (None, Vec::new())
+        (None, Vec::new(), Vec::new())
     };
 
     // v0.114: the generative-property runtime — emitted only when this module
@@ -994,6 +994,7 @@ pub(super) fn emit_test_module(
             suite_name: target_name.to_string(),
             cases: discovered,
             skipped: Vec::new(),
+            guard_only,
             envs: Vec::new(),
             remote: false,
             generative: has_properties,
@@ -1370,7 +1371,7 @@ fn block_holds_statement(b: &Block, wanted: &dyn Fn(&bynk_syntax::ast::Statement
                 ExprKind::Match { arms, .. } => arms.iter().any(|a| {
                     matches!(&a.body, bynk_syntax::ast::MatchBody::Block(b) if block_holds_statement(b, wanted))
                 }),
-                ExprKind::IntLit { .. } | ExprKind::FloatLit { .. } | ExprKind::DecimalLit { .. } | ExprKind::DurationLit { .. } | ExprKind::StrLit(..) | ExprKind::InterpStr(..) | ExprKind::HtmlLit(..) | ExprKind::BoolLit(..) | ExprKind::Ident(..) | ExprKind::Call { .. } | ExprKind::Lambda(..) | ExprKind::BinOp(..) | ExprKind::UnaryOp(..) | ExprKind::Paren(..) | ExprKind::Ok(..) | ExprKind::Err(..) | ExprKind::Question(..) | ExprKind::RecordConstruction { .. } | ExprKind::FieldAccess { .. } | ExprKind::MethodCall { .. } | ExprKind::Is { .. } | ExprKind::Some(..) | ExprKind::None | ExprKind::UnitLit | ExprKind::RecordSpread { .. } | ExprKind::EffectPure(..) | ExprKind::Expect(..) | ExprKind::Val { .. } | ExprKind::Wire(..) | ExprKind::ListLit(..) | ExprKind::Observation(..) | ExprKind::Faults(..) | ExprKind::Trace { .. } => false,
+                ExprKind::IntLit { .. } | ExprKind::FloatLit { .. } | ExprKind::DecimalLit { .. } | ExprKind::DurationLit { .. } | ExprKind::StrLit(..) | ExprKind::InterpStr(..) | ExprKind::HtmlLit(..) | ExprKind::BoolLit(..) | ExprKind::Ident(..) | ExprKind::Call { .. } | ExprKind::Lambda(..) | ExprKind::BinOp(..) | ExprKind::UnaryOp(..) | ExprKind::Paren(..) | ExprKind::Ok(..) | ExprKind::Err(..) | ExprKind::Question(..) | ExprKind::RecordConstruction { .. } | ExprKind::FieldAccess { .. } | ExprKind::MethodCall { .. } | ExprKind::Is { .. } | ExprKind::Some(..) | ExprKind::None | ExprKind::UnitLit | ExprKind::RecordSpread { .. } | ExprKind::AnonRecord { .. } | ExprKind::EffectPure(..) | ExprKind::Expect(..) | ExprKind::Val { .. } | ExprKind::Wire(..) | ExprKind::ListLit(..) | ExprKind::Observation(..) | ExprKind::Faults(..) | ExprKind::Trace { .. } => false,
             };
         });
     }

@@ -23,6 +23,7 @@ use super::super::expect_op::comparison_op_symbol;
 use super::super::lower_ctx::LowerCtx;
 use super::Pre;
 use super::expect::expect_source_text_raw;
+use super::expect_literals::shown;
 use crate::ts_build::{arrow, bool_lit, call, ident, num_lit, str_lit};
 
 /// How deep a nested connective is reported: below it, a subtree is its source alone.
@@ -30,7 +31,8 @@ const MAX_DEPTH: usize = 6;
 
 /// The printer a comparison's values go through, by name: the one a top-level `expect a == b`
 /// uses for its left operand, so a leaf shows its values exactly as that does.
-pub(in crate::emitter) type Shower<'a> = &'a dyn Fn(&Expr, &mut LowerCtx) -> &'static str;
+pub(in crate::emitter) type Shower<'a> =
+    &'a dyn Fn(&Expr, &mut LowerCtx) -> (&'static str, Option<TsExpr>);
 
 /// A connective, flattened: `a && b && c` is one list.
 enum Conn<'e> {
@@ -270,14 +272,14 @@ impl Gen<'_, '_, '_> {
             Leaf::Compare(op, l, r) => {
                 let sym = comparison_op_symbol(op)?;
                 let (lv, rv) = (self.low(l)?, self.low(r)?);
-                let show = (self.shower)(l, self.cx);
-                let shown = |v: TsExpr| Self::thunk(call(ident(show), vec![v]));
+                let (show, lshape) = (self.shower)(l, self.cx);
+                let (rshow, rshape) = (self.shower)(r, self.cx);
                 let mut args = vec![
                     str_lit(src),
                     str_lit(sym),
                     bool_lit(held),
-                    shown(lv),
-                    shown(rv),
+                    Self::thunk(shown(show, lv, lshape)),
+                    Self::thunk(shown(rshow, rv, rshape)),
                 ];
                 if !held {
                     // The names inside an operand that is a computation, each once.
@@ -293,7 +295,11 @@ impl Gen<'_, '_, '_> {
                         }
                         seen.push(text.clone());
                         let value = self.low(place)?;
-                        names.push(TsExpr::array(vec![str_lit(text), shown(value)]));
+                        let (pshow, pshape) = (self.shower)(place, self.cx);
+                        names.push(TsExpr::array(vec![
+                            str_lit(text),
+                            Self::thunk(shown(pshow, value, pshape)),
+                        ]));
                     }
                     if !names.is_empty() {
                         args.push(TsExpr::array(names));

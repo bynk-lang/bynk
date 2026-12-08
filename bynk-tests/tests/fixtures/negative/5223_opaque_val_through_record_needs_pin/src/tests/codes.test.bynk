@@ -1,0 +1,7 @@
+suite demo.codes {
+  // The record's `code` field is an opaque `Matches` type with no `@example`, so the record
+  // cannot be fabricated either.
+  case "bare Val of a record holding an unexampled opaque type is refused" {
+    expect lineQty(Val[Line]) == 0
+  }
+}

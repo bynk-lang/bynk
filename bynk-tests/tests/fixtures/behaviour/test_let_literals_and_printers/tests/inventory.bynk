@@ -1,0 +1,56 @@
+// #5215, #5216: a test `let` bound to a literal, then compared with another literal, builds (it
+// was TS2367), and a failed comparison prints `Instant` and `Duration` as Bynk writes them, as a
+// failed `is` does.
+
+suite inventory as unit {
+  case "an int literal then another" {
+    let a = 1
+    expect a == 2
+  }
+
+  case "an instant literal then another" {
+    let at = Instant.fromEpochMillis(0)
+    expect at == Instant.fromEpochMillis(5)
+  }
+
+  case "two literals" {
+    expect 1 == 2
+  }
+
+  case "text, flag and negative literals" {
+    let s = "x"
+    let t = true
+    let n = -3
+    expect s == "y"
+    expect t == false
+    expect n == 4
+  }
+
+  case "a duration" {
+    let d = 3.seconds
+    expect d == 4.seconds
+  }
+
+  case "an instant in a record" {
+    let h = Hold { order: "o1", qty: 3, at: Instant.fromEpochMillis(0), ttl: 1.minute }
+    expect h == Hold { order: "o1", qty: 3, at: Instant.fromEpochMillis(5), ttl: 1.minute }
+  }
+
+  case "a duration in an option" {
+    let a = Some(3.seconds)
+    expect a == Some(4.seconds)
+  }
+
+  case "the same instant in a record, with is" {
+    let h = Some(Hold { order: "o1", qty: 3, at: Instant.fromEpochMillis(0), ttl: 1.minute })
+    expect h is None
+  }
+
+  case "equal literals pass" {
+    let a = 1
+    let at = Instant.fromEpochMillis(7)
+    expect a == 1
+    expect at == Instant.fromEpochMillis(7)
+    expect 2 == 2
+  }
+}

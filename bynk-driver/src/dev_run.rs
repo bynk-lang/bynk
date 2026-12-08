@@ -393,6 +393,8 @@ fn merge(docs: &[serde_json::Value]) -> TestRun {
                 actual: c["actual"].as_str().map(str::to_string),
                 failed: crate::test_json::failed_from_json(c),
                 operands: crate::test_json::operands_from_json(c),
+                cases: c["cases"].as_u64().map(|n| n as u32),
+                ran: c["ran"].as_u64().map(|n| n as u32),
                 // The groups run as `json`, whose document holds no durations.
                 duration_ms: None,
             });
@@ -417,6 +419,7 @@ fn merge(docs: &[serde_json::Value]) -> TestRun {
                     name,
                     kind: s["kind"].as_str().unwrap_or("integration").to_string(),
                     cases: cases.collect(),
+                    guard_only: Vec::new(),
                 }),
             }
         }

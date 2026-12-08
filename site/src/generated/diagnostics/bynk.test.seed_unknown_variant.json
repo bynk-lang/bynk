@@ -1,0 +1,12 @@
+{
+  "blurb": "A typed `seed` writes a sum as one of the variants the lock's snapshot of the field recorded, spelled as the lock spells it: `Variant` when it has no payload, `Variant { field: value }` when it has one. A bare variant name is read against the field's stored sum and never against the names in scope, so it is refused when the sum has no such variant, whatever else is called that.",
+  "category": "Tests",
+  "categoryAnchor": "tests",
+  "code": "bynk.test.seed_unknown_variant",
+  "constructs": [
+    "seed_stmt"
+  ],
+  "example": "seed Cart(\"a\") at 1 {\n  status: Closed    // ✗ the stored status has no variant `Closed`\n}\n\nseed Cart(\"a\") at 1 {\n  status: Open    // ✓ a recorded variant\n}",
+  "severity": "error",
+  "summary": "A typed `seed` writes a sum variant its field's stored type does not have."
+}

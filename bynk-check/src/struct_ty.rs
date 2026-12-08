@@ -244,8 +244,11 @@ impl Parser<'_> {
                 let digits = self.word();
                 // Digits only: `parse` alone would admit `+1`.
                 match digits.parse::<usize>() {
-                    Ok(n) if digits.bytes().all(|b| b.is_ascii_digit()) => StructTy::Back(n),
-                    _ => return self.err("`@` takes a number"),
+                    // `@N` counts enclosing types from 1: `@0` names none.
+                    Ok(n) if n > 0 && digits.bytes().all(|b| b.is_ascii_digit()) => {
+                        StructTy::Back(n)
+                    }
+                    _ => return self.err("`@` takes a number from 1"),
                 }
             }
             Some('(') => {
@@ -563,7 +566,7 @@ mod tests {
     #[test]
     fn a_back_reference_takes_ascii_digits_only() {
         assert_eq!(round("{next: Option[@1]}"), round("{next: Option[@1]}"));
-        for bad in ["@+1", "@-1", "@", "@x"] {
+        for bad in ["@+1", "@-1", "@", "@x", "@0"] {
             assert!(parse(bad).is_err(), "`{bad}` is not a back-reference");
         }
     }

@@ -1,0 +1,42 @@
+version = 2
+
+[events]
+
+[agents."shop.Cart"]
+version = 1
+floor = 1
+
+[[agents."shop.Cart".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.Cart".shapes.fields]]
+name = "doc"
+kind = "Cell"
+type = "Option[{root: {kids: List[@2], v: Int}}]"
+refinement = "Option[{root: {kids: List[@2] where MaxLength(10), v: Int}}]"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "doc"
+type = "Option"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "doc?"
+type = "{}"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "doc?.root"
+type = "{}"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "doc?.root.kids"
+type = "List"
+refinement = "List where MaxLength(10)"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "doc?.root.kids[]"
+type = "@1"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "doc?.root.v"
+type = "Int"

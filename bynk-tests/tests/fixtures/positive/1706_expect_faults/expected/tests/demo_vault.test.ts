@@ -146,7 +146,7 @@ async function test_faults_is_an_ordinary_name_elsewhere() {
   try {
     const deps = __makeTestDeps();
     const { box } = __ns_demo_vault;
-    const faults = 2;
+    const faults: number = 2;
     if (!(faults === 2)) { throw __bynkExpectFailure("tests/vault.test.bynk:30:12", 765, 776, "expect faults == 2\n  expected: faults == 2\n  actual:   " + __bynkShow((faults)) + " == " + __bynkShow((2))); }
     return { pass: true };
   } catch (e) {

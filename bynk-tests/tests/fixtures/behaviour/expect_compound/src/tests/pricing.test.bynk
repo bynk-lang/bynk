@@ -43,4 +43,9 @@ suite demo.pricing {
     let n = double(1) + 1
     expect n == 3 && double(n) == 6
   }
+
+  case "a duration leaf prints as Bynk does" {
+    let d = 3.seconds
+    expect d == 5.seconds && d > 1.second
+  }
 }

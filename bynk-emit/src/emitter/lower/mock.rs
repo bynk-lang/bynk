@@ -353,8 +353,19 @@ fn mock_value_of(
                     let d = refined_default(decl).unwrap_or_else(|| num_lit("0".to_string()));
                     unchecked_construct_test_node(name, d, false)
                 }
-                TypeBody::Opaque { base, .. } => {
-                    unchecked_construct_test_node(name, base_default_ts(*base), true)
+                TypeBody::Opaque {
+                    base, refinement, ..
+                } => {
+                    // #5204: an opaque type's refinement is the type's own, so `Val` honours it as
+                    // it does a refined type's (`refinement_default`: an `@example` first, then
+                    // the predicates), and the boundary accepts what `Val[Sku]` builds. A bare
+                    // opaque type, or a refinement `Val` cannot satisfy (a `Matches` with no
+                    // example, which the checker refuses), keeps the base default.
+                    let d = refinement
+                        .as_ref()
+                        .and_then(|r| refinement_default(*base, Some(r)))
+                        .unwrap_or_else(|| base_default_ts(*base));
+                    unchecked_construct_test_node(name, d, true)
                 }
                 TypeBody::Sum(s) => match s.variants.first()? {
                     v if v.payload.is_empty() => type_member_node(name, &v.name.name),
@@ -447,13 +458,13 @@ pub(super) fn lower_val(type_ref: &TypeRef, args: &[Expr], cx: &mut LowerCtx) ->
     // Refined literal pin. This `Val[T](lit)` path is test-only scaffolding, where
     // the branded type is an `any` value binding, not a type (ADR 0182) — so brand
     // via `unchecked_construct_test_node` (refined → `(lit as any)`), not a `(lit as T)`
-    // that would fail to resolve `T`. Opaque never reaches here (`NamedKind::Refined`).
+    // that would fail to resolve `T`. An opaque type (#5223) takes its own wrapper.
     let ty_node = tys.get(ty);
     if let (
         Some(arg),
         Ty::Named {
             name,
-            kind: NamedKind::Refined(_),
+            kind: kind @ (NamedKind::Refined(_) | NamedKind::Opaque(_)),
             ..
         },
     ) = (args.first(), &*ty_node)
@@ -464,7 +475,7 @@ pub(super) fn lower_val(type_ref: &TypeRef, args: &[Expr], cx: &mut LowerCtx) ->
         };
         let built = {
             let c = vec![value];
-            unchecked_construct_test_node(name, one(c), false)
+            unchecked_construct_test_node(name, one(c), matches!(kind, NamedKind::Opaque(_)))
         };
         return pre.finish(built);
     }

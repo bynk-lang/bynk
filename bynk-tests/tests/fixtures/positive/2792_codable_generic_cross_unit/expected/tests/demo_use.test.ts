@@ -59,8 +59,8 @@ async function test_decoding_agrees_across_units__a_refinement_violation_include
     type Code = __ns_demo_shapes.Code;
     type Envelope<T> = __ns_demo_shapes.Envelope<T>;
     const { decode, encode, forward } = __ns_demo_algo;
-    const good = "{\"payload\":{\"name\":\"a\",\"rank\":1},\"code\":\"abc\"}";
-    const bad = "{\"payload\":{\"name\":\"a\",\"rank\":1},\"code\":\"ab\"}";
+    const good: string = "{\"payload\":{\"name\":\"a\",\"rank\":1},\"code\":\"abc\"}";
+    const bad: string = "{\"payload\":{\"name\":\"a\",\"rank\":1},\"code\":\"ab\"}";
     if (!(__bynkEq(read(good), ((__s: string): Result<__ns_demo_shapes.Envelope<__ns_demo_shapes.Card>, DecodeError> => {
       let __j: __JsonValue;
       try {
