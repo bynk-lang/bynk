@@ -24,13 +24,20 @@ fn binding_gen_entries(
     tys: &Arc<Types>,
     site: FaultSite<'_>,
 ) -> Vec<TsExpr> {
+    // #5227: the integers the property's `where` and body name are where its edges are.
+    let ints = int_literals::mine(
+        prop.forall
+            .where_pred
+            .iter()
+            .chain(int_literals::block_exprs(&prop.forall.body)),
+    );
     prop.forall
         .bindings
         .iter()
         .map(|b| {
             let bg = resolved
                 .and_then(|r| checker::resolve_type_ref(&b.type_ref, &r.types, tys).map(|t| (t, r)))
-                .map(|(t, r)| binding_gen(t, &r.types, tys, site))
+                .map(|(t, r)| binding_gen(t, &r.types, tys, site, &ints))
                 .unwrap_or_else(|| BindingGen {
                     boundaries: Vec::new(),
                     gen_ts: missing_fact_named(
@@ -583,7 +590,15 @@ pub(super) fn emit_test_history_property_function(
                     .iter()
                     .map(|p| {
                         let bg = checker::resolve_type_ref(&p.type_ref, &resolved.types, tys)
-                            .map(|t| binding_gen(t, &resolved.types, tys, site))
+                            .map(|t| {
+                                binding_gen(
+                                    t,
+                                    &resolved.types,
+                                    tys,
+                                    site,
+                                    &int_literals::Mined::default(),
+                                )
+                            })
                             .unwrap_or_else(|| BindingGen {
                                 boundaries: Vec::new(),
                                 gen_ts: missing_fact_named(
@@ -778,12 +793,14 @@ pub(super) fn emit_contract_attack_function(
         sink: runtime_use,
         span: f.span,
     };
+    // #5227: the integers its clauses name are where the attack looks first.
+    let ints = int_literals::mine(f.requires.iter().chain(&f.ensures).map(|c| &c.predicate));
     let gens: Vec<TsExpr> = f
         .params
         .iter()
         .map(|p| {
             let bg = checker::resolve_type_ref(&p.type_ref, &resolved.types, tys)
-                .map(|t| binding_gen(t, &resolved.types, tys, site))
+                .map(|t| binding_gen(t, &resolved.types, tys, site, &ints))
                 .unwrap_or_else(|| BindingGen {
                     boundaries: Vec::new(),
                     gen_ts: missing_fact_named(

@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ExpectationError } from "../src/testing/expectation.ts";
-import { __bynkRunProperty, __bynkShrinkInt, __bynkShrinkWithin } from "../src/testing/property.ts";
+import { __bynkRng, __bynkRunProperty, __bynkShrinkInt, __bynkShrinkWithin } from "../src/testing/property.ts";
 
 const int = (name: string, lo: bigint, hi: bigint) => ({
   name,
@@ -101,4 +101,42 @@ test("a run that stops at its budget says so, even when the last pass found noth
   // A generous one reaches a local minimum and does not claim otherwise.
   const roomy = await __bynkShrinkWithin(gens, null, body, [1000n, 10000000n], 400);
   assert.equal(roomy.exhausted, false);
+});
+
+test("a plain Int is drawn across the magnitudes between 1,000 and 10^9 (#5227)", () => {
+  let mid = 0, total = 0;
+  const decades = new Set<number>();
+  for (let seed = 1; seed <= 200; seed++) {
+    const rng = __bynkRng(seed);
+    for (let i = 0; i < 50; i++) {
+      const v = rng.intWide(-9007199254740991n, 9007199254740991n);
+      const m = v < 0n ? -v : v;
+      total++;
+      if (m > 1000n && m <= 100000n) mid++;
+      decades.add(String(m).length);
+    }
+  }
+  // Before: about 2 in 100,000 draws fell in (1,000, 100,000].
+  assert.ok(mid / total > 0.05, `${mid} of ${total} draws were between 1,000 and 100,000`);
+  for (const d of [2, 3, 4, 5, 6, 7, 8, 9, 10]) assert.ok(decades.has(d), `no draw with ${d} digits: ${[...decades].sort()}`);
+});
+
+test("a mid-range Int counterexample is found on every default-sized run (#5227)", async () => {
+  const gen = {
+    name: "n",
+    boundaries: [0n, 9007199254740991n, -9007199254740991n, 1n, -1n],
+    gen: (rng: any) => rng.intWide(-9007199254740991n, 9007199254740991n),
+    shrink: (v: any) => __bynkShrinkInt(v, 0n),
+    show: (v: any) => String(v),
+  };
+  for (let seed = 1; seed <= 6; seed++) {
+    const r = await run({
+      seed,
+      gens: [gen],
+      where: null,
+      body: async (v: any[]) => { if (v[0] > 1000n && v[0] <= 100000n) throw fail("expect !(n > 1000 && n <= 100000)"); },
+    });
+    assert.equal(r.pass, false, `seed ${seed} missed the mid-range`);
+    assert.equal(r.counterexample, "n = 1001", `seed ${seed}`);
+  }
 });

@@ -1,0 +1,5 @@
+suite demo.charge {
+  case "approves a small charge" {
+    expect approve(1, 1) == 1
+  }
+}

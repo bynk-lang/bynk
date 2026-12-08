@@ -186,8 +186,8 @@ fn a_failed_property_reports_its_seed_and_counterexample_as_data() {
         failed["message"]
             .as_str()
             .unwrap()
-            // #4199: a widened draw changes which case first hits the counterexample.
-            .contains("property failed after 38 cases (seed 0x5f3a)"),
+            // #4199, #5227: a widened draw changes which case first hits the counterexample.
+            .contains("property failed after 4 cases (seed 0x5f3a)"),
         "the message text is the pinned one: {failed}"
     );
     let passed = case_named(&whole, "stays at least zero");
@@ -655,6 +655,51 @@ fn a_type_recursing_through_a_collection_is_generated_and_its_generator_stays_sm
     );
 }
 
+/// #5227: a contract's clauses name integers, and the attack looks at each (one below, at, one
+/// above) for every `Int` binding whose range admits it, and takes its magnitude as a draw tier.
+/// `--no-run` writes the emitted runner without running it, so this needs no TypeScript runner.
+#[test]
+fn a_contract_attack_takes_the_integers_its_clauses_name() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/positive/5227_contract_attack_int_literals");
+    let out_root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("int-literals")
+        .join("out");
+    let _ = std::fs::remove_dir_all(&out_root);
+    let out = Command::new(env!("CARGO_BIN_EXE_bynk-under-test"))
+        .arg("test")
+        .arg(&dir)
+        .arg("--output")
+        .arg(&out_root)
+        .arg("--no-run")
+        .output()
+        .expect("run bynk test --no-run");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let ts =
+        std::fs::read_to_string(out_root.join("tests/demo_charge.test.ts")).expect("the runner");
+    let descriptor = |name: &str| -> String {
+        let start = ts
+            .find(&format!("name: \"{name}\", boundaries:"))
+            .unwrap_or_else(|| panic!("a `{name}` binding in:\n{ts}"));
+        ts[start..].lines().next().unwrap().to_string()
+    };
+    let cents = descriptor("cents");
+    for want in ["99999n", "100000n", "100001n"] {
+        assert!(cents.contains(want), "{want} in {cents}");
+    }
+    assert!(
+        cents.contains("rng.intWide(-9007199254740991n, 9007199254740991n, [100000n])"),
+        "{cents}"
+    );
+    // `Quantity` is `InRange(1, 1000)`: 100000 is outside it, so it is no boundary of `qty`.
+    let qty = descriptor("qty");
+    assert!(!qty.contains("100000"), "{qty}");
+}
+
 /// #5225 and #5226: a property that ran no case fails, a short run passes and says so, both
 /// report `cases` and `ran` as data, and two bindings shrink to a local minimum.
 #[test]
@@ -739,4 +784,48 @@ fn a_property_that_ran_no_case_fails_and_a_short_run_says_so() {
         text.contains("of 100 cases; the `where` rejected "),
         "{text}"
     );
+}
+
+/// #5227: a plain `Int` is drawn across the magnitudes between 1,000 and 10^9, so a limit typed
+/// wrong in that range is found on every seed (it was missed on `0x1` to `0x6`). The limits are
+/// named constants, which the clause-literal mining cannot see, so this pins the draw itself.
+#[test]
+fn a_mid_range_int_is_found_by_a_property_and_a_contract_on_every_seed() {
+    if cfg!(windows) || !have_runner() {
+        if std::env::var(REQUIRE_ENV).is_ok() && !cfg!(windows) {
+            panic!("no TypeScript runner on PATH, but {REQUIRE_ENV} is set");
+        }
+        eprintln!("skipping: needs a TypeScript runner on a Unix host");
+        return;
+    }
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/behaviour/property_midrange");
+    for seed in ["0x1", "0x2", "0x3", "0x4", "0x5", "0x6"] {
+        let out_root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("midrange-{seed}"))
+            .join("out");
+        let out = Command::new(env!("CARGO_BIN_EXE_bynk-under-test"))
+            .arg("test")
+            .arg(&dir)
+            .arg("--output")
+            .arg(&out_root)
+            .args(["--format", "json", "--seed", seed])
+            .output()
+            .expect("run bynk test");
+        let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
+            panic!(
+                "a JSON document: {e}\n{}",
+                String::from_utf8_lossy(&out.stderr)
+            )
+        });
+        for name in ["no mid-range int", "contract fakeCharge"] {
+            let case = case_named(&doc, name);
+            assert_eq!(case["outcome"], "fail", "seed {seed}, {name}: {case}");
+        }
+        assert_eq!(
+            case_named(&doc, "no mid-range int")["counterexample"],
+            "n = 1001",
+            "seed {seed}"
+        );
+    }
 }

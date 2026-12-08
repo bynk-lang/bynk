@@ -43,12 +43,14 @@ function __bynkRng(seed: number) {
       for (let i = 0; i < len; i++) out += alpha[Math.floor(next() * alpha.length)];
       return out;
     },
-    // #4199: draws across a plain type's realistic domain. `intWide` picks a magnitude tier
-    // (small, 32-bit, safe-integer) so small values stay common and the extremes still appear,
+    // #4199: draws across a plain type's realistic domain. `intWide` picks a magnitude tier, one for
+    // each power of ten from 10 to 10^9 and the 32-bit limit, so a value of every size is as likely
+    // as any other and the extremes still appear (#5227: the tiers once skipped from 1,000 to 2^31,
+    // which left an amount in cents almost never drawn). `extra` adds tiers of the caller's own,
     // always inside `[lo, hi]`.
     intWide(lo: bigint, hi: bigint, extra: bigint[] = []): bigint {
       if (hi <= lo) return lo;
-      const tiers = [10n, 1000n, 2147483647n, ...extra];
+      const tiers = [10n, 100n, 1000n, 10000n, 100000n, 1000000n, 10000000n, 100000000n, 1000000000n, 2147483647n, ...extra];
       const span = tiers[Math.floor(next() * tiers.length)];
       let a = lo > -span ? lo : -span;
       let b = hi < span ? hi : span;

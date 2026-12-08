@@ -7,7 +7,7 @@ suite shop.money {
   }
   // #5225: a rare filter runs some cases, fewer than asked for: a pass that says so.
   property "rare" {
-    for all a: Cents, b: Cents where a == b * 2 + 7 {
+    for all a: Cents where a.mod(40) == 0 {
       expect a > 0
     }
   }
