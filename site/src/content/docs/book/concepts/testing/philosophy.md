@@ -72,10 +72,11 @@ generates arguments — filtered by the function's `requires` — and attacks th
 `ensures` exactly as a `property` attacks its body. A contract is a property that
 is always on.
 
-"Always on" has one limit worth knowing. The runner generates arguments for a function
-whose parameters are primitives; a function that takes a record, a sum type, a list or an
-`Option`, returns an effect, or is a method keeps the guard at every call a test makes, but
-is not attacked. A run lists each such function as `guard only`, with the reason, so the
+"Always on" has a limit worth knowing. The runner generates arguments wherever it can
+draw every parameter: primitives, records, sum types, lists, `Option`s and nestings of
+them. A function that returns an effect, is a method, or takes a parameter the generator
+cannot draw (a `Cron` refinement, a `Result`) keeps the guard at every call a test makes,
+but is not attacked. A run lists each such function as `guard only`, with the reason, so the
 gap is stated where it happens and not discovered later
 ([the reference](/reference/testing/#contracts) has the list).
 

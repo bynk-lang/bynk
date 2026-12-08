@@ -160,9 +160,9 @@ async function test_a_key_rebound_after_a_call_names_another_instance() {
     __ns_shop.__resetAgents();
     const deps = __makeTestDeps();
     const { Cart, __makeCart } = __ns_shop;
-    const k = "e";
+    const k: string = "e";
     const before = await __makeCart(k).owner(deps);
-    const __r0 = "f";
+    const __r0: string = "f";
     await __bynkSeedAgent(__makeCart(__r0), "{\"owner\":\"fay\"}");
     const o = await __makeCart(__r0).owner(deps);
     if (!(before === "nobody")) { throw __bynkExpectFailure("tests/shop.bynk:48:10", 1225, 1243, "expect before == \"nobody\"\n  expected: before == \"nobody\"\n  actual:   " + __bynkShow((before)) + " == " + __bynkShow(("nobody"))); }

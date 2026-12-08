@@ -1,0 +1,16 @@
+commons demo.v
+
+// #5214: a deliberately false contract over a record parameter. The runner attacks `total` now, draws a
+// `Line`, and the guard's `ensures` fails at `qty = 500, cents = 10000`.
+
+type Qty = Int where InRange(1, 1000)
+
+type Price = Int where InRange(1, 10000)
+
+type Line = { qty: Qty, cents: Price }
+
+fn total(l: Line) -> Int
+  ensures small: result < 5000000
+{
+  l.qty * l.cents
+}

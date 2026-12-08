@@ -87,7 +87,7 @@ async function test_a_local_named_like_an_agent() {
     const { Counter, __makeCounter, api, level, style } = __ns_r_counter;
     const { badge } = __ns_r_other;
     const other = (deps as any).surface?.other;
-    const __r0 = 5;
+    const __r0: number = 5;
     if (!(__r0 === 5)) { throw __bynkExpectFailure("tests/r/counter.bynk:26:10", 586, 598, "expect Counter == 5\n  expected: Counter == 5\n  actual:   " + __bynkShow((__r0)) + " == " + __bynkShow((5))); }
     return { pass: true };
   } catch (e) {
@@ -107,7 +107,7 @@ async function test_a_local_named_like_an_asset() {
     const { badge } = __ns_r_other;
     const other = (deps as any).surface?.other;
     const r = await __bynkAssetGet(style.url);
-    const __r0 = "shadowed";
+    const __r0: string = "shadowed";
     if (!(__r0 === "shadowed")) { throw __bynkExpectFailure("tests/r/counter.bynk:32:10", 699, 718, "expect style == \"shadowed\"\n  expected: style == \"shadowed\"\n  actual:   " + __bynkShow((__r0)) + " == " + __bynkShow(("shadowed"))); }
     if (!(((__c: boolean) => __c)(r.tag === "Raw"))) { throw __bynkExpectFailure("tests/r/counter.bynk:33:10", 728, 742, "expect r is Raw(_, _)", "r", () => __bynkShow(r)); }
     return { pass: true };
@@ -127,7 +127,7 @@ async function test_a_local_named_like_the_deps_record() {
     const { Counter, __makeCounter, api, level, style } = __ns_r_counter;
     const { badge } = __ns_r_other;
     const other = (deps as any).surface?.other;
-    const __id_deps = 3;
+    const __id_deps: number = 3;
     if (!(__id_deps === 3)) { throw __bynkExpectFailure("tests/r/counter.bynk:38:10", 814, 823, "expect deps == 3\n  expected: deps == 3\n  actual:   " + __bynkShow((__id_deps)) + " == " + __bynkShow((3))); }
     return { pass: true };
   } catch (e) {
@@ -146,8 +146,8 @@ async function test_locals_named_like_a_consumed_context_and_its_asset() {
     const { Counter, __makeCounter, api, level, style } = __ns_r_counter;
     const { badge } = __ns_r_other;
     const other = (deps as any).surface?.other;
-    const __r0 = 2;
-    const __r1 = 3;
+    const __r0: number = 2;
+    const __r1: number = 3;
     if (!(__r0 + __r1 === 5)) { throw __bynkExpectFailure("tests/r/counter.bynk:44:10", 928, 946, "expect other + badge == 5\n  expected: other + badge == 5\n  actual:   " + __bynkShow((__r0 + __r1)) + " == " + __bynkShow((5))); }
     return { pass: true };
   } catch (e) {

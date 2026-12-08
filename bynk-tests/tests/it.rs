@@ -393,6 +393,8 @@ mod system {
     mod compile_sources_stdin;
     #[path = "compile_strips_suites.rs"]
     mod compile_strips_suites;
+    #[path = "composite_contract_attack.rs"]
+    mod composite_contract_attack;
     #[path = "computed_csp.rs"]
     mod computed_csp;
     #[path = "computed_csp_browser.rs"]
@@ -403,6 +405,8 @@ mod system {
     mod container_workerd;
     #[path = "contract_behaviour.rs"]
     mod contract_behaviour;
+    #[path = "contract_message_readable.rs"]
+    mod contract_message_readable;
     #[path = "coverage_behaviour.rs"]
     mod coverage_behaviour;
     #[path = "cron_failed_workerd.rs"]
@@ -629,6 +633,8 @@ mod system {
     mod template_workerd;
     #[path = "test_json.rs"]
     mod test_json;
+    #[path = "test_let_literals_and_printers_behaviour.rs"]
+    mod test_let_literals_and_printers_behaviour;
     #[path = "test_runner_resolution.rs"]
     mod test_runner_resolution;
     #[path = "trace_propagation_workerd.rs"]

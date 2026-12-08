@@ -804,7 +804,9 @@ pub(super) fn gen_ts_for_ty(
                                     .map(|f| {
                                         checker::resolve_type_ref(&f.type_ref, types, tys)
                                             .map(|t| {
-                                                coerce_int_field(
+                                                // #5214: a variant's constructor takes the branded
+                                                // `Qty`, so a refined-`Int` payload keeps the brand escape.
+                                                coerce_top_level_int_binding(
                                                     t,
                                                     types,
                                                     tys,
@@ -991,7 +993,7 @@ pub(super) fn canon_ts_for_ty(
                             .map(|f| {
                                 checker::resolve_type_ref(&f.type_ref, types, tys)
                                     .map(|t| {
-                                        coerce_int_field(
+                                        coerce_top_level_int_binding(
                                             t,
                                             types,
                                             tys,

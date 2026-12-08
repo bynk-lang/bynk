@@ -2655,30 +2655,32 @@ fn discount(p: Int, pct: Int) -> Int
    the case count, the seed, and a shrunk counterexample with the same reproduce
    line a `property` gives. A contract is a property that is always on.
 
-   The runner attacks a function whose parameters are all primitives or refined
-   primitives. A contracted function it does not attack is **guard only**: point 1
-   still holds, so its `ensures` are checked at every call a test makes, but nothing
-   generates arguments for it. That is the case for a function with a **record, sum-type,
-   list, map, set, `Option`, `Result` or refined-collection parameter**, an **effectful return**, a **method**, and a
-   parameter the generator **cannot inhabit** (a `Cron` or an unsupported `Matches`
-   refinement). The run says so, after the suite's cases, one line per function:
+   The runner attacks a function wherever the generator can draw every parameter: a
+   primitive or refined primitive, and a **record, sum type, list, set, map or `Option`**
+   (refined collections too) and any nesting of them, drawn by the same engine `for all`
+   uses. A contracted function it does not attack is **guard only**: point 1 still holds,
+   so its `ensures` are checked at every call a test makes, but nothing generates arguments
+   for it. That is the case for an **effectful return**, a **method**, and a parameter
+   the generator **cannot inhabit**: a `Cron` or an unsupported `Matches` refinement,
+   a `Result`, or a type that does not bottom out within the generator's depth. The run
+   says so, after the suite's cases, one line per function:
 
    ```text
    demo.c:
      ✓ the contracted functions answer
      ✓ contract times
-     · contract total (guard only: a record parameter)
-     · contract orZero (guard only: an `Option` parameter)
+     · contract Qty.double (guard only: a method)
+     · contract viaResult (guard only: a parameter the generator cannot inhabit (`Result[Int, String]` has no generator))
    ```
 
    The line is not a case: it is not run, not counted in the totals, and does not fail
    the run, and `--case` leaves the printed line out (the JSON document still carries the
    list, as it does for any suite it reports). `bynk test --format json` carries the same list as
-   the suite's `guard_only` (`[{"name": "contract total", "reason": "a record parameter"}]`),
+   the suite's `guard_only` (`[{"name": "contract Qty.double", "reason": "a method"}]`),
    a key a suite with none omits, and `--no-run --format json` lists it before any run.
-   A function with no `ensures`, or with no parameters (nothing to generate), has no line. To have a claim about such
-   a function attacked, state it as a `property` over the same arguments
-   (`for all l: Line`), which generates records.
+   A function with no `ensures`, or with no parameters (nothing to generate), has no line.
+   A claim about a guard-only function can still be generated: state it as a `property`
+   over the same arguments (`for all`).
 
 **`ensures` vs `property`.** A claim about *one* result belongs in `ensures` —
 checked everywhere and generated for free. A `property` earns its keep only when

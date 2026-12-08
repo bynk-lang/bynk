@@ -15,7 +15,7 @@ async function test_an_instant_and_a_duration_interpolate_as_their_toString() {
     const deps = {};
     const { Backoff, message, refined } = __ns_demo_stamps;
     type Backoff = __ns_demo_stamps.Backoff;
-    const expiry = 1767225600000;
+    const expiry: number = 1767225600000;
     if (!(message("s-1", expiry, 90000) === "session s-1 expires at 2026-01-01T00:00:00.000Z, retry in 1m30s")) { throw __bynkExpectFailure("tests/demo/stamps.bynk:5:9", 149, 252, "expect message(\"s-1\", expiry, 90.seconds) == \"session s-1 expires at 2026-01-01T00:00:00.000Z, retry in 1m30s\"\n  expected: message(\"s-1\", expiry, 90.seconds) == \"session s-1 expires at 2026-01-01T00:00:00.000Z, retry in 1m30s\"\n  actual:   " + __bynkShow((message("s-1", expiry, 90000))) + " == " + __bynkShow(("session s-1 expires at 2026-01-01T00:00:00.000Z, retry in 1m30s"))); }
     return { pass: true };
   } catch (e) {

@@ -1133,6 +1133,16 @@ fn a_recorded_split_is_a_line_in_the_short_plan() {
         ),
         "{text}"
     );
+    // #5133: the view says a real run of this plain deploy would be refused.
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        said.contains("bynk.split.open") && said.contains("a plain deploy would be refused"),
+        "{said}"
+    );
 }
 
 #[test]
@@ -1203,4 +1213,19 @@ fn flags_that_do_not_apply_leave_a_plain_plan_alone() {
     assert!(out.status.success());
     let doc = stdout_json(&out);
     assert_eq!(doc["refusals"], serde_json::json!([]), "{doc}");
+    // #5133: nothing is refused, but the plan predicts the refusal a real run would meet.
+    let warned: Vec<(&str, &str)> = doc["warnings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|w| w["code"] == "bynk.split.open")
+        .map(|w| (w["code"].as_str().unwrap(), w["worker"].as_str().unwrap()))
+        .collect();
+    assert_eq!(warned, [("bynk.split.open", "shop-orders")], "{doc}");
+    assert!(
+        doc["warnings"][0]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("would be refused")),
+        "{doc}"
+    );
 }

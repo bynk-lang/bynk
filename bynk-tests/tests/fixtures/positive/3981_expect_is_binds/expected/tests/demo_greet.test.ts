@@ -165,7 +165,7 @@ async function test_a_name_that_shadows_an_earlier_let_reads_as_the_new_binding(
     const { Positive, Shape, double, find, parse, shape } = __ns_demo_greet;
     type Positive = __ns_demo_greet.Positive;
     type Shape = __ns_demo_greet.Shape;
-    const y = 1;
+    const y: number = 1;
     const r = parse(5);
     if (!(((__c: boolean) => __c)(r.tag === "Ok"))) { throw __bynkExpectFailure("src/tests/greet.test.bynk:52:12", 1172, 1182, "expect r is Ok(y)", "r", () => __bynkShow(r)); }
     const __r0 = (r as Extract<typeof r, { tag: "Ok" }>).value;
@@ -186,7 +186,7 @@ async function test_a_refined_subject_is_re_bound_under_its_refined_type() {
     const { Positive, Shape, double, find, parse, shape } = __ns_demo_greet;
     type Positive = __ns_demo_greet.Positive;
     type Shape = __ns_demo_greet.Shape;
-    const v = 5;
+    const v: number = 5;
     const __r0 = v;
     if (!((globalThis.Number.isSafeInteger(__r0) && (__r0 >= 1 && __r0 <= 100)))) { throw __bynkExpectFailure("src/tests/greet.test.bynk:58:12", 1295, 1308, "expect v is Positive", "v", () => __bynkShow(v)); }
     const __r1 = __r0 as Positive;
@@ -233,7 +233,7 @@ async function __prop_test_an_is_binding_in_a_property_does_not_shadow_across_cl
   const __where = null;
   const __body = async (__vals: any[]) => {
     const n = globalThis.Number(__vals[0]);
-    const y = 1;
+    const y: number = 1;
     const __r0 = find(7);
     if (!(((__c: boolean) => __c)(__r0.tag === "Some"))) { throw __bynkExpectFailure("src/tests/greet.test.bynk:71:14", 1610, 1628, "expect find(7) is Some(_)"); }
     if (!(y === 1)) { throw __bynkExpectFailure("src/tests/greet.test.bynk:72:14", 1642, 1648, "expect y == 1\n  expected: y == 1\n  actual:   " + __bynkShow((y)) + " == " + __bynkShow((1))); }
