@@ -37,6 +37,12 @@ suite demo.d {
     }
   }
 
+  property "range both ends in parentheses" {
+    for all q: Quantity {
+      expect (q >= 1) && (q <= 1000)
+    }
+  }
+
   property "range with negative bounds" {
     for all o: Offset {
       expect o >= -5 && o < 6

@@ -5,6 +5,7 @@ bynk.property.restates_refinement property `range lower end as a strict bound` m
 bynk.property.restates_refinement property `range upper end as a strict bound` merely
 bynk.property.restates_refinement property `range both ends` merely
 bynk.property.restates_refinement property `range both ends reversed` merely
+bynk.property.restates_refinement property `range both ends in parentheses` merely
 bynk.property.restates_refinement property `range with negative bounds` merely
 bynk.property.restates_refinement property `at least` merely
 bynk.property.restates_refinement property `at least as a strict bound` merely

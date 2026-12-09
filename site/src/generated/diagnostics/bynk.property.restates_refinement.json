@@ -6,7 +6,7 @@
   "constructs": [
     "for_all"
   ],
-  "example": "// demo.bynk\ntype Quantity = Int where InRange(1, 1000)\n\n// tests/demo.test.bynk\nfor all q: Quantity { expect q >= 1 && q <= 1000 }   // ✗ the type already says this\nfor all q: Quantity { expect double(q) > q }         // ✓ a claim about `double`",
+  "example": "// demo.bynk\ntype Quantity = Int where Positive\n\n// tests/demo.test.bynk\nfor all q: Quantity { expect q > 0 }            // ✗ the type already says this\nfor all q: Quantity { expect double(q) > q }    // ✓ a claim about `double`",
   "severity": "error",
   "summary": "A `property` merely re-checks a refinement its type already guarantees."
 }
