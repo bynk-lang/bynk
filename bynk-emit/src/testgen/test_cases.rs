@@ -108,9 +108,9 @@ pub(super) fn emit_test_scope_setup(
         );
         out.push(stmt);
     }
-    // v0.117: the per-case recorded-call trace, and — for a context target with
-    // capabilities — a `deps` wrapped so each capability operation records its
-    // calls into `__obs`. Observations and `trace(Cap.op)` in the body read it.
+    // v0.117: the per-case recorded-call trace, and — for a target that records
+    // calls ([`records_calls`]) with capabilities — a `deps` wrapped so each capability
+    // operation records its calls into `__obs`. Observations and `trace(Cap.op)` in the body read it.
     let obs_spec: Option<TsExpr> = if record_calls && records_calls(target_kind) {
         unit_tables.get(target_name).and_then(|table| {
             // #291: the seams are the target's own capabilities and the platform
