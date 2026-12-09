@@ -1379,6 +1379,7 @@ fn discovery_suites(out: &ProjectOutput) -> Vec<Suite> {
                     operands: None,
                     cases: None,
                     ran: None,
+                    reached: None,
                     logs: None,
                     duration_ms: None,
                 })

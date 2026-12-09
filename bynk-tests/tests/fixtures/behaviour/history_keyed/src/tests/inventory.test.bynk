@@ -1,0 +1,17 @@
+suite shop.inventory {
+  // The issue's own example (#5262): it claims a release never puts stock back, which is false,
+  // but only a sequence that releases an order that holds stock shows it. Generated arguments
+  // that refer to earlier ones make that sequence common, so this property fails.
+  property "a release never finds a hold" {
+    for all run: History[Inventory] {
+      expect run.all((s) => !(s.call is Release(_) && s.new.available > s.old.available))
+    }
+  }
+
+  // True of the agent as written, and caught by the invariant if `commit` forgot to remove its hold.
+  property "every call is accepted" {
+    for all run: History[Inventory] {
+      expect run.all((s) => s.accepted)
+    }
+  }
+}

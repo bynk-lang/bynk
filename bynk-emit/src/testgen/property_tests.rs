@@ -11,7 +11,7 @@ use bynk_check::test_suites::{self};
 use bynk_syntax::ast::{
     BaseType, BinOp, Block, Expr, ExprKind, FnDecl, FnName, Ident, PropertyDecl, TypeRef,
 };
-use bynk_ts::{TsArrowBody, TsBindingName, TsDecl, TsExpr, TsLit, TsParam, TsStmt, TsType};
+use bynk_ts::{TsArrowBody, TsBindingName, TsDecl, TsExpr, TsLit, TsObjectEntry, TsParam, TsStmt, TsType};
 use std::sync::Arc;
 
 use crate::emitter::internal_fault::FaultSite;
@@ -374,6 +374,29 @@ pub(super) fn emit_test_property_function(
     async_runner_fn(runner_name, out)
 }
 
+/// #5262: a history handler parameter's generator, with the parameter's nominal type as `key`
+/// (absent when the type did not resolve, which makes the parameter's draws never reused).
+fn with_type_key(descriptor: TsExpr, key: Option<String>) -> TsExpr {
+    match (descriptor, key) {
+        (
+            TsExpr::Object {
+                mut entries,
+                multiline,
+                end_span,
+            },
+            Some(key),
+        ) => {
+            entries.insert(0, TsObjectEntry::prop("key".to_string(), str_lit(key)));
+            TsExpr::Object {
+                entries,
+                multiline,
+                end_span,
+            }
+        }
+        (descriptor, _) => descriptor,
+    }
+}
+
 /// The end of a history property's runner: the `__drive` closure, which runs a generated sequence
 /// through the real handlers via the agent module's exported test driver (threading the test
 /// `deps`), and the `__bynkRunHistory` call that hands it the handlers, the driver and the body.
@@ -592,7 +615,13 @@ pub(super) fn emit_test_history_property_function(
                     .params
                     .iter()
                     .map(|p| {
-                        let bg = checker::resolve_type_ref(&p.type_ref, &resolved.types, tys)
+                        let resolved_ty =
+                            checker::resolve_type_ref(&p.type_ref, &resolved.types, tys);
+                        // #5262: the parameter's nominal type, as the checker names it, so the
+                        // sequence generator can reuse a value drawn earlier for the same type
+                        // (an opaque or an alias the checker keeps distinct stays distinct).
+                        let type_key = resolved_ty.map(|t| tys.display(t));
+                        let bg = resolved_ty
                             .map(|t| {
                                 binding_gen(
                                     t,
@@ -612,13 +641,17 @@ pub(super) fn emit_test_history_property_function(
                                 shrink: TsExpr::array(vec![]),
                                 show_shape: None,
                             });
-                        gen_descriptor_entry(None, &bg)
+                        with_type_key(gen_descriptor_entry(None, &bg), type_key)
                     })
                     .collect();
-                handler_descs.push(TsExpr::object(vec![
-                    ("tag".to_string(), str_lit(tag)),
-                    ("gens".to_string(), TsExpr::array(gens)),
-                ]));
+                // #5262: a handler that cannot write state (a query) is never reported as one the
+                // run failed to reach.
+                let mut desc = vec![("tag".to_string(), str_lit(tag))];
+                if !bynk_check::agent_state::handler_commits(agent, h) {
+                    desc.push(("readOnly".to_string(), TsExpr::Lit(TsLit::Bool(true))));
+                }
+                desc.push(("gens".to_string(), TsExpr::array(gens)));
+                handler_descs.push(TsExpr::object(desc));
             }
         }
 

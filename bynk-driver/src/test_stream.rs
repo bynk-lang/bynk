@@ -460,6 +460,7 @@ impl<'a> Stream<'a> {
                             operands: None,
                             cases: None,
                             ran: None,
+                            reached: None,
                             logs: None,
                             duration_ms: None,
                         },
@@ -604,6 +605,7 @@ mod tests {
             operands: None,
             cases: None,
             ran: None,
+            reached: None,
             logs: None,
             duration_ms: None,
         }

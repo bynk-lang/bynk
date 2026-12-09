@@ -14,7 +14,7 @@
       function report(r: Result) {
         if (r.pass) {
           passed++;
-          emit({ type: "case", suite, name: r.name, outcome: "pass", cases: r.cases, ran: r.ran, durationMs: r.durationMs });
+          emit({ type: "case", suite, name: r.name, outcome: "pass", cases: r.cases, ran: r.ran, reached: r.reached, durationMs: r.durationMs });
         } else {
           failed++;
           emit({ type: "case", suite, name: r.name, outcome: "fail", message: r.error && r.error.message, location: r.error && r.error.location, violation: r.error && r.error.violation, refusals: r.error && r.error.refusals, actual: r.error && r.error.actual, failed: r.error && r.error.failed, operands: r.error && r.error.operands, kind: r.kind, seed: r.seed, counterexample: r.counterexample, cases: r.cases, ran: r.ran, durationMs: r.durationMs });

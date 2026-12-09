@@ -1,0 +1,52 @@
+context shop.inventory
+
+type OrderId = opaque String where NonEmpty
+type Qty = Int where Positive
+
+// The mutant of `history_keyed` (#5262): `commit` forgets to remove its hold, so a committed
+// order can be released again and put stock back that was already sold.
+// A stock count with holds keyed by the order that made them: a hold is reserved, then either
+// committed (sold) or released (put back). `available + sold + held == received` always.
+agent Inventory {
+  key sku: String
+
+  store available: Cell[Int] = 0
+  store sold: Cell[Int] = 0
+  store received: Cell[Int] = 0
+  store holds: Map[OrderId, Int]
+
+  invariant conserved: available + sold <= received
+
+  on call restock(qty: Qty) -> Effect[()] {
+    do received.update((r) => r + qty)
+    available.update((a) => a + qty)
+  }
+
+  on call reserve(order: OrderId, qty: Qty) -> Effect[()] {
+    do holds.put(order, qty)
+    available.update((a) => a - qty)
+  }
+
+  on call commit(order: OrderId) -> Effect[Result[(), String]] {
+    let held <- holds.get(order)
+    match held {
+      Some(qty) => {
+        do sold.update((s) => s + qty)
+        Ok(())
+      }
+      None => Err("no hold")
+    }
+  }
+
+  on call release(order: OrderId) -> Effect[Result[(), String]] {
+    let held <- holds.get(order)
+    match held {
+      Some(qty) => {
+        do holds.remove(order)
+        do available.update((a) => a + qty)
+        Ok(())
+      }
+      None => Err("no hold")
+    }
+  }
+}

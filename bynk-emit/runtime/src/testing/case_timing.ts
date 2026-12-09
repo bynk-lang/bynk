@@ -9,6 +9,7 @@ export type CaseResult = {
   counterexample?: string;
   cases?: number;
   ran?: number;
+  reached?: { handler: string; steps: number; changed: number }[];
   note?: string;
 };
 export const __bynkCasePerformance = (globalThis as unknown as { performance?: { now(): number } }).performance;

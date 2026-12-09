@@ -554,7 +554,9 @@ pub fn emit_test_main(tests: &[RunnableTest], import_ext: ImportExt, pg: bool) -
 
     // #5225: a passing property reports how many cases it asked for and how many ran, so a
     // `where` that rejected most draws is visible; absent for a case that is not a property.
-    let ran_entries = || result_entries(generative, &["cases", "ran"]);
+    // #5262: a passing history property also reports, per handler, the steps it generated and
+    // how many changed the agent's state.
+    let ran_entries = || result_entries(generative, &["cases", "ran", "reached"]);
 
     // #2267 stage 2: how long the case ran, in milliseconds, measured by its module's
     // own `run`. Only the stream carries it; `--format json` keeps its document

@@ -1,0 +1,26 @@
+context demo.gate
+
+// #5262: what a history property's generated steps reached. `rewind` writes only when the count is
+// below zero, which it never is, so no run changes the state through it; `bump` always does; `peek`
+// cannot write.
+agent Gate {
+  key id: String
+
+  store hits: Cell[Int] = 0
+
+  on call bump() -> Effect[()] {
+    hits.update((h) => h + 1)
+  }
+
+  on call rewind() -> Effect[()] {
+    if hits < 0 {
+      hits.update((h) => h - 1)
+    } else {
+      Effect.pure(())
+    }
+  }
+
+  on call peek() -> Effect[Int] {
+    Effect.pure(hits)
+  }
+}

@@ -1,0 +1,9 @@
+suite shop.inventory {
+  // Fails only when a sequence commits an order and then releases it: the invariant refuses the
+  // release (stock from nothing), which the unaccepted step shows.
+  property "every call is accepted" {
+    for all run: History[Inventory] {
+      expect run.all((s) => s.accepted)
+    }
+  }
+}

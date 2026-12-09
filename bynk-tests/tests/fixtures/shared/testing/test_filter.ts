@@ -10,6 +10,7 @@ type Result = {
   counterexample?: string;
   cases?: number;
   ran?: number;
+  reached?: { handler: string; steps: number; changed: number }[];
   note?: string;
 };
 type Filter = {

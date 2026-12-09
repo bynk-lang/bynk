@@ -494,7 +494,7 @@ export async function __bynkShrinkWithin(gens: any[], where: ((v: any[]) => bool
 export async function __bynkShrink(gens: any[], where: ((v: any[]) => boolean) | null, body: (v: any[]) => Promise<void>, vals: any[]): Promise<any[]> {
   return (await __bynkShrinkWithin(gens, where, body, vals)).values;
 }
-const __bynkGrouped = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+export const __bynkGrouped = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 export async function __bynkRunProperty(spec: { seed: number, cases: number, gens: any[], where: ((v: any[]) => boolean) | null, body: (v: any[]) => Promise<void>, name: string, location: string, file: string }): Promise<{ pass: boolean, error?: { message: string, location: string, violation?: { kind: string, agent: string, name: string, location: string }, actual?: string, failed?: string[], operands?: Array<{ expr: string; value: string }> }, kind?: string, seed?: string, counterexample?: string, cases?: number, ran?: number, note?: string }> {
   const rng = __bynkRng(spec.seed);
   const maxAttempts = spec.cases * 25 + 50;

@@ -1,11 +1,23 @@
-type __BynkHistoryHandler = { tag: string, gens: Array<{ boundaries: any[], gen: (rng: any) => any, shrink: (v: any) => any[], show: (v: any) => string }> };
+type __BynkHistoryHandler = { tag: string, readOnly?: boolean, gens: Array<{ key?: string, boundaries: any[], gen: (rng: any) => any, shrink: (v: any) => any[], show: (v: any) => string }> };
 type __BynkHistorySpec = { seed: number, cases: number, maxLen: number, handlers: __BynkHistoryHandler[], drive: (seq: any[]) => Promise<any[]>, body: (run: any[]) => Promise<void>, name: string, location: string, file: string };
 function __bynkGenHistory(rng: any, spec: __BynkHistorySpec): Array<{ h: number, args: any[] }> {
   const len = Math.floor(rng.next() * (spec.maxLen + 1));
   const seq: Array<{ h: number, args: any[] }> = [];
+  // #5262: the values drawn so far in this sequence, by the parameter's nominal type. A step's
+  // argument reuses one of them with probability 1/2 when the pool for its type is not empty, so a
+  // handler keyed by an id an earlier step introduced is exercised on that id. The coin is
+  // flipped only when there is something to reuse, and a type with no key is never reused.
+  const pool = new Map<string, any[]>();
   for (let i = 0; i < len; i++) {
     const h = spec.handlers.length > 0 ? Math.floor(rng.next() * spec.handlers.length) : 0;
-    const args = spec.handlers[h] ? spec.handlers[h].gens.map((g) => g.gen(rng)) : [];
+    const args = spec.handlers[h] ? spec.handlers[h].gens.map((g) => {
+      const earlier = g.key === undefined ? undefined : pool.get(g.key);
+      const v = earlier !== undefined && earlier.length > 0 && rng.next() < 0.5
+        ? earlier[Math.floor(rng.next() * earlier.length)]
+        : g.gen(rng);
+      if (g.key !== undefined) { const seen = pool.get(g.key); if (seen === undefined) pool.set(g.key, [v]); else seen.push(v); }
+      return v;
+    }) : [];
     seq.push({ h, args });
   }
   return seq;
@@ -38,8 +50,27 @@ async function __bynkShrinkHistory(spec: __BynkHistorySpec, seq: Array<{ h: numb
       const gens = spec.handlers[step.h] ? spec.handlers[step.h].gens : [];
       for (let j = 0; j < gens.length; j++) {
         const cands = gens[j].shrink(step.args[j]);
+        const key = gens[j].key;
+        const shown = key === undefined ? undefined : gens[j].show(step.args[j]);
         for (const c of cands) {
           if (--budget <= 0) break;
+          // #5262: a value a later step reused is one id, not several, so try shrinking it
+          // everywhere it appears (the same type and the same shown value) before this step alone.
+          if (shown !== undefined) {
+            const linked = cur.map((st) => {
+              const sg = spec.handlers[st.h] ? spec.handlers[st.h].gens : [];
+              let hit = false;
+              const a = st.args.map((v: any, k: number) => {
+                if (sg[k] !== undefined && sg[k].key === key && sg[k].show(v) === shown) { hit = true; return c; }
+                return v;
+              });
+              return hit ? { h: st.h, args: a } : st;
+            });
+            if (linked.some((st, k) => st !== cur[k] && k !== i) ) {
+              if (--budget <= 0) break;
+              if (await __bynkHistoryStillFails(spec, linked)) { cur = linked; improved = true; break; }
+            }
+          }
           const nargs = step.args.slice(); nargs[j] = c;
           const trial = cur.slice(); trial[i] = { h: step.h, args: nargs };
           if (await __bynkHistoryStillFails(spec, trial)) { cur = trial; improved = true; break; }
@@ -71,14 +102,43 @@ function __bynkRefusalsOf(spec: __BynkHistorySpec, seq: Array<{ h: number, args:
   });
   return out.length > 0 ? out : undefined;
 }
-async function __bynkRunHistory(spec: __BynkHistorySpec): Promise<{ pass: boolean, error?: { message: string, location: string, violation?: { kind: string, agent: string, name: string, location: string }, refusals?: Array<{ index: number, call: string, kind: string, agent: string, name: string, location: string }> }, kind?: string, seed?: string, counterexample?: string }> {
+// #5262: what a run's generated steps reached, per handler: how many steps of it were generated and
+// how many changed the agent's state (`old != new`). A handler none of whose steps changed
+// anything, across every run, is a handler the property said nothing about.
+type __BynkHistoryReach = { handler: string, steps: number, changed: number };
+// A state as the program sees it: the first commit of a fresh instance stamps its storage layout
+// version (`__v`) on the stored record, which is not a change of any field the program wrote.
+function withoutLayout(state: any): any {
+  if (state === null || typeof state !== "object" || !("__v" in state)) return state;
+  const { __v, ...fields } = state;
+  return fields;
+}
+function __bynkHistoryReached(spec: __BynkHistorySpec, seq: Array<{ h: number, args: any[] }>, run: any[], into: __BynkHistoryReach[]): void {
+  run.forEach((step: any, index: number) => {
+    const h = seq[index]?.h;
+    if (h === undefined || into[h] === undefined) return;
+    into[h].steps++;
+    if (step && __bynkShow(withoutLayout(step.old)) !== __bynkShow(withoutLayout(step.new))) into[h].changed++;
+  });
+}
+// The note under a passing property when a handler that can write state was generated but never
+// changed it, in the style of #5225's short-run note.
+function __bynkHistoryNote(spec: __BynkHistorySpec, reach: __BynkHistoryReach[]): string | undefined {
+  const idle = reach.filter((r, i) => r.steps > 0 && r.changed === 0 && !spec.handlers[i]?.readOnly).map((r) => "`" + r.handler + "`");
+  if (idle.length === 0) return undefined;
+  const which = idle.length === 1 ? `no generated ${idle[0]} step` : `no generated ${idle.slice(0, -1).join(", ")} or ${idle[idle.length - 1]} step`;
+  return `passed after ${__bynkGrouped(spec.cases)} runs; ${which} changed the agent's state`;
+}
+async function __bynkRunHistory(spec: __BynkHistorySpec): Promise<{ pass: boolean, note?: string, reached?: __BynkHistoryReach[], error?: { message: string, location: string, violation?: { kind: string, agent: string, name: string, location: string }, refusals?: Array<{ index: number, call: string, kind: string, agent: string, name: string, location: string }> }, kind?: string, seed?: string, counterexample?: string }> {
   const rng = __bynkRng(spec.seed);
+  const reach: __BynkHistoryReach[] = spec.handlers.map((h) => ({ handler: h.tag, steps: 0, changed: 0 }));
   for (let c = 0; c < spec.cases; c++) {
     const seq = __bynkGenHistory(rng, spec);
     let run: any[];
     try { run = await spec.drive(seq); } catch (e) {
       return { pass: false, error: { message: String(e), location: spec.location }, kind: "history", seed: "0x" + (__bynkSeed >>> 0).toString(16) };
     }
+    __bynkHistoryReached(spec, seq, run, reach);
     try {
       await spec.body(run);
     } catch (e) {
@@ -98,5 +158,5 @@ async function __bynkRunHistory(spec: __BynkHistorySpec): Promise<{ pass: boolea
       return { pass: false, error: { message, location: at, violation, refusals: __bynkRefusalsOf(spec, shrunk, finalRun) }, kind: "history", seed: seedHex, counterexample: shown };
     }
   }
-  return { pass: true };
+  return { pass: true, note: __bynkHistoryNote(spec, reach), reached: reach };
 }
