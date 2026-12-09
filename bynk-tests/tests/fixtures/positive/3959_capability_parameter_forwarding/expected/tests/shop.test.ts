@@ -468,7 +468,7 @@ async function test_a_three_deep_chain_forwards_the_parameter_to_the_bound_insta
     type WorkerVersion = __ns_bynk_cloudflare.WorkerVersion;
     const n = await api.call("k", deps);
     if (!(n === 3)) { throw __bynkExpectFailure("tests/shop.bynk:4:10", 121, 127, "expect n == 3\n  expected: n == 3\n  actual:   " + __bynkShow((n)) + " == " + __bynkShow((3))); }
-    if (!(((__obs.log["Sessions.put"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/shop.bynk:5:10", 137, 161, "expect Sessions.put called once"); }
+    if (!(((__obs.log["Sessions.put"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/shop.bynk:5:10", 137, 161, "expect Sessions.put called once", () => __bynkRObserved([{ op: "Sessions.put", calls: (__obs.log["Sessions.put"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }, { name: "value", index: 1, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -701,7 +701,7 @@ async function test_a_lambda_that_binds_stands_in_for_the_function_as_a_value() 
     type VectorReadOf<M> = __ns_bynk_cloudflare.VectorReadOf<M>;
     type WorkerVersion = __ns_bynk_cloudflare.WorkerVersion;
     const __r0 = await cleaner.call(["a", "b"], deps);
-    if (!(((__obs.log["Sessions.delete"] ?? []).length === (2)))) { throw __bynkExpectFailure("tests/shop.bynk:19:10", 515, 545, "expect Sessions.delete called 2 times"); }
+    if (!(((__obs.log["Sessions.delete"] ?? []).length === (2)))) { throw __bynkExpectCompound("tests/shop.bynk:19:10", 515, 545, "expect Sessions.delete called 2 times", () => __bynkRObserved([{ op: "Sessions.delete", calls: (__obs.log["Sessions.delete"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

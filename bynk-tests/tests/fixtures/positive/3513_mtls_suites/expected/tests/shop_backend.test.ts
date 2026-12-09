@@ -806,7 +806,7 @@ async function test_a_stubbed_response_is_returned() {
     type WorkerVersion = __ns_bynk_cloudflare.WorkerVersion;
     const r = await api.http_GET_orders(deps);
     if (!(((__c: boolean) => __c)(r.tag === "Ok" && r.value === "status 200"))) { throw __bynkExpectFailure("tests/shop/backend.bynk:15:9", 458, 479, "expect r is Ok(\"status 200\")", "r", () => __bynkShow(r)); }
-    if (!(((__obs.log["Backend.send"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/shop/backend.bynk:16:9", 488, 512, "expect Backend.send called once"); }
+    if (!(((__obs.log["Backend.send"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/shop/backend.bynk:16:9", 488, 512, "expect Backend.send called once", () => __bynkRObserved([{ op: "Backend.send", calls: (__obs.log["Backend.send"] ?? []), params: [{ name: "req", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

@@ -519,7 +519,7 @@ async function test_a_stubbed_send_returns_its_response() {
     type WorkerVersion = __ns_bynk_cloudflare.WorkerVersion;
     const r = await api.http_GET_render_Param_name("a", deps);
     if (!(((__c: boolean) => __c)(r.tag === "Ok" && r.value === "<svg/>"))) { throw __bynkExpectFailure("tests/shop/render.bynk:16:9", 505, 522, "expect r is Ok(\"<svg/>\")", "r", () => __bynkShow(r)); }
-    if (!(((__obs.log["Renderer.send"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/shop/render.bynk:17:9", 531, 556, "expect Renderer.send called once"); }
+    if (!(((__obs.log["Renderer.send"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/shop/render.bynk:17:9", 531, 556, "expect Renderer.send called once", () => __bynkRObserved([{ op: "Renderer.send", calls: (__obs.log["Renderer.send"] ?? []), params: [{ name: "instance", index: 0, show: (v) => __bynkShow((v)) }, { name: "req", index: 1, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

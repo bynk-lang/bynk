@@ -1547,8 +1547,8 @@ async function test_the_logger_records_without_printing() {
     if (!((((__obs.log["Logger.info"] ?? []).filter((__c: { args: unknown[] }) => {
       const { msg } = { msg: __c.args[0] } as __Logger_info_Call;
       return (msg === "hello ann");
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo/plat.bynk:36:10", 808, 855, "expect Logger.info called once with msg == \"hello ann\""); }
-    if (!(((__obs.log["Logger.error"] ?? []).length === 0))) { throw __bynkExpectFailure("tests/demo/plat.bynk:37:10", 865, 890, "expect Logger.error never called"); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/demo/plat.bynk:36:10", 808, 855, "expect Logger.info called once with msg == \"hello ann\"", () => __bynkRObserved([{ op: "Logger.info", calls: (__obs.log["Logger.info"] ?? []), params: [{ name: "msg", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
+    if (!(((__obs.log["Logger.error"] ?? []).length === 0))) { throw __bynkExpectCompound("tests/demo/plat.bynk:37:10", 865, 890, "expect Logger.error never called", () => __bynkRObserved([{ op: "Logger.error", calls: (__obs.log["Logger.error"] ?? []), params: [{ name: "msg", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -2026,7 +2026,7 @@ async function test_kv_is_in_memory() {
     if (!((((__obs.log["Kv.put"] ?? []).filter((__c: { args: unknown[] }) => {
       const { key, value } = { key: __c.args[0], value: __c.args[1] } as __Kv_put_Call;
       return (key === "a");
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo/plat.bynk:55:10", 1236, 1270, "expect Kv.put called once with key == \"a\""); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/demo/plat.bynk:55:10", 1236, 1270, "expect Kv.put called once with key == \"a\"", () => __bynkRObserved([{ op: "Kv.put", calls: (__obs.log["Kv.put"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }, { name: "value", index: 1, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -2342,7 +2342,7 @@ async function test_a_stubbed_operation_answers__the_rest_reach_the_double() {
     type WorkerVersion = __ns_bynk_cloudflare.WorkerVersion;
     const r = await store.call("a", "1", deps);
     if (!(__bynkEq(r, Some("stubbed")))) { throw __bynkExpectFailure("tests/demo/plat.bynk:68:10", 1646, 1666, "expect r == Some(\"stubbed\")\n  expected: r == Some(\"stubbed\")\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow((Some("stubbed")))); }
-    if (!(((__obs.log["Kv.put"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/demo/plat.bynk:69:10", 1676, 1694, "expect Kv.put called once"); }
+    if (!(((__obs.log["Kv.put"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/demo/plat.bynk:69:10", 1676, 1694, "expect Kv.put called once", () => __bynkRObserved([{ op: "Kv.put", calls: (__obs.log["Kv.put"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }, { name: "value", index: 1, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -2504,7 +2504,7 @@ async function test_a_stubbed_fetch_answers_for_the_network() {
     if (!((((__obs.log["Fetch.send"] ?? []).filter((__c: { args: unknown[] }) => {
       const { req } = { req: __c.args[0] } as __Fetch_send_Call;
       return (req.url === "https://example.test");
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo/plat.bynk:76:10", 1910, 1971, "expect Fetch.send called once with req.url == \"https://example.test\""); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/demo/plat.bynk:76:10", 1910, 1971, "expect Fetch.send called once with req.url == \"https://example.test\"", () => __bynkRObserved([{ op: "Fetch.send", calls: (__obs.log["Fetch.send"] ?? []), params: [{ name: "req", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -2666,7 +2666,7 @@ async function test_a_fetch_double_sees_the_request_s_headers() {
     if (!((((__obs.log["Fetch.send"] ?? []).filter((__c: { args: unknown[] }) => {
       const { req } = { req: __c.args[0] } as __Fetch_send_Call;
       return (__bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(req.headers, "user-agent"), Some("bynk-demo/1.0")));
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo/plat.bynk:84:10", 2269, 2351, "expect Fetch.send called once with req.headers.get(\"user-agent\") == Some(\"bynk-demo/1.0\")"); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/demo/plat.bynk:84:10", 2269, 2351, "expect Fetch.send called once with req.headers.get(\"user-agent\") == Some(\"bynk-demo/1.0\")", () => __bynkRObserved([{ op: "Fetch.send", calls: (__obs.log["Fetch.send"] ?? []), params: [{ name: "req", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

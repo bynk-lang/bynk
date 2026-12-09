@@ -26,7 +26,7 @@ async function test_a_handler_inheriting_the_service_s_given_calls_a_given_fn__a
     type UserId = __ns_shop.UserId;
     const r = await api.call("x", deps);
     if (!(r === 1)) { throw __bynkExpectFailure("tests/shop.bynk:4:10", 148, 154, "expect r == 1\n  expected: r == 1\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow((1))); }
-    if (!(((__obs.log["Logger.error"] ?? []).length === (2)))) { throw __bynkExpectFailure("tests/shop.bynk:5:10", 164, 191, "expect Logger.error called 2 times"); }
+    if (!(((__obs.log["Logger.error"] ?? []).length === (2)))) { throw __bynkExpectCompound("tests/shop.bynk:5:10", 164, 191, "expect Logger.error called 2 times", () => __bynkRObserved([{ op: "Logger.error", calls: (__obs.log["Logger.error"] ?? []), params: [{ name: "message", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

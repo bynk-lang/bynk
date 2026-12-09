@@ -429,6 +429,10 @@ pub(in crate::emitter) fn guard(
 
 /// [`compound_report`] with the printers a top-level comparison's operands use (#2622, #5216).
 pub(in crate::emitter) fn report(predicate: &Expr, cx: &mut LowerCtx) -> Option<TsExpr> {
+    // #5255: a failed observation lists the calls that were recorded.
+    if let Some(observed) = super::expect_observed::report(predicate, cx) {
+        return Some(observed);
+    }
     compound_report(predicate, cx, &|e, cx| {
         (
             super::expect_literals::operand_show(e, cx),

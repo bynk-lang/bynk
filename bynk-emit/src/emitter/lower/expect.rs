@@ -236,7 +236,7 @@ pub(super) fn lower_faults(
 
 /// `(<obs>.log["Cap.op"] ?? [])`: the calls recorded for one capability
 /// operation (v0.117). `obs` is the per-case trace object, always `__obs`.
-fn recorded_calls(cx: &LowerCtx, cap: &str, op: &str) -> bynk_ts::TsExpr {
+pub(super) fn recorded_calls(cx: &LowerCtx, cap: &str, op: &str) -> bynk_ts::TsExpr {
     use bynk_ts::{TsBinaryOp, TsExpr};
     let obs = cx.observation_trace().unwrap_or("__obs");
     TsExpr::Paren(Box::new(TsExpr::Binary {

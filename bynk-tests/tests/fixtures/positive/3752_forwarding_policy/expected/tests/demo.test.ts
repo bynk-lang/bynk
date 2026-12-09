@@ -322,7 +322,7 @@ async function test__8_poisoning_through_forwarding_headers__a_client_s_x_forwar
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
       return (__bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-forwarded-for"), Some("203.0.113.7")));
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:10:12", 737, 827, "expect Pages.exchange called once with sent.headers.get(\"x-forwarded-for\") == Some(\"203.0.113.7\")"); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/demo.bynk:10:12", 737, 827, "expect Pages.exchange called once with sent.headers.get(\"x-forwarded-for\") == Some(\"203.0.113.7\")", () => __bynkRObserved([{ op: "Pages.exchange", calls: (__obs.log["Pages.exchange"] ?? []), params: [{ name: "sent", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -382,7 +382,7 @@ async function test__8_poisoning_through_forwarding_headers__x_forwarded_host_an
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
       return (__bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-forwarded-host"), Some("test.invalid")) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-forwarded-proto"), Some("https")) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "forwarded"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-real-ip"), None));
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:16:12", 1271, 1503, "expect Pages.exchange called once with sent.headers.get(\"x-forwarded-host\") == Some(\"test.invalid\") && sent.headers.get(\"x-forwarded-proto\") == Some(\"https\") && sent.headers.get(\"forwarded\") == None && sent.headers.get(\"x-real-ip\") == None"); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/demo.bynk:16:12", 1271, 1503, "expect Pages.exchange called once with sent.headers.get(\"x-forwarded-host\") == Some(\"test.invalid\") && sent.headers.get(\"x-forwarded-proto\") == Some(\"https\") && sent.headers.get(\"forwarded\") == None && sent.headers.get(\"x-real-ip\") == None", () => __bynkRObserved([{ op: "Pages.exchange", calls: (__obs.log["Pages.exchange"] ?? []), params: [{ name: "sent", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -442,7 +442,7 @@ async function test__8_poisoning_through_forwarding_headers__the_other_client_ad
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
       return (__bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "true-client-ip"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-client-ip"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-cluster-client-ip"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "client-ip"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "fastly-client-ip"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-originating-ip"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-remote-ip"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-remote-addr"), None));
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:22:12", 2026, 2419, "expect Pages.exchange called once with sent.headers.get(\"true-client-ip\") == None && sent.headers.get(\"x-client-ip\") == None && sent.headers.get(\"x-cluster-client-ip\") == None && sent.headers.get(\"client-ip\") == None && sent.headers.get(\"fastly-client-ip\") == None && sent.headers.get(\"x-originating-ip\") == None && sent.headers.get(\"x-remote-ip\") == None && sent.headers.get(\"x-remote-addr\") == None"); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/demo.bynk:22:12", 2026, 2419, "expect Pages.exchange called once with sent.headers.get(\"true-client-ip\") == None && sent.headers.get(\"x-client-ip\") == None && sent.headers.get(\"x-cluster-client-ip\") == None && sent.headers.get(\"client-ip\") == None && sent.headers.get(\"fastly-client-ip\") == None && sent.headers.get(\"x-originating-ip\") == None && sent.headers.get(\"x-remote-ip\") == None && sent.headers.get(\"x-remote-addr\") == None", () => __bynkRObserved([{ op: "Pages.exchange", calls: (__obs.log["Pages.exchange"] ?? []), params: [{ name: "sent", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -502,7 +502,7 @@ async function test__8_visitor_IP_leaked_to_a_third_party___forwardedFor_false__
     if (!((((__obs.log["Third.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Third_exchange_Call;
       return (__bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-forwarded-for"), None));
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:28:12", 2767, 2842, "expect Third.exchange called once with sent.headers.get(\"x-forwarded-for\") == None"); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/demo.bynk:28:12", 2767, 2842, "expect Third.exchange called once with sent.headers.get(\"x-forwarded-for\") == None", () => __bynkRObserved([{ op: "Third.exchange", calls: (__obs.log["Third.exchange"] ?? []), params: [{ name: "sent", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -562,7 +562,7 @@ async function test__8_credential_leakage_to_the_upstream__authorization__cookie
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
       return (__bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "authorization"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "cookie"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "proxy-authorization"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "cf-access-jwt-assertion"), None));
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:34:12", 3278, 3495, "expect Pages.exchange called once with sent.headers.get(\"authorization\") == None && sent.headers.get(\"cookie\") == None && sent.headers.get(\"proxy-authorization\") == None && sent.headers.get(\"cf-access-jwt-assertion\") == None"); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/demo.bynk:34:12", 3278, 3495, "expect Pages.exchange called once with sent.headers.get(\"authorization\") == None && sent.headers.get(\"cookie\") == None && sent.headers.get(\"proxy-authorization\") == None && sent.headers.get(\"cf-access-jwt-assertion\") == None", () => __bynkRObserved([{ op: "Pages.exchange", calls: (__obs.log["Pages.exchange"] ?? []), params: [{ name: "sent", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -622,7 +622,7 @@ async function test_D14___forwardHeaders___cookie____forwards_the_cookie__and_st
     if (!((((__obs.log["Own.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Own_exchange_Call;
       return (__bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "cookie"), Some("session=s1")) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "authorization"), None));
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:40:12", 3825, 3948, "expect Own.exchange called once with sent.headers.get(\"cookie\") == Some(\"session=s1\") && sent.headers.get(\"authorization\") == None"); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/demo.bynk:40:12", 3825, 3948, "expect Own.exchange called once with sent.headers.get(\"cookie\") == Some(\"session=s1\") && sent.headers.get(\"authorization\") == None", () => __bynkRObserved([{ op: "Own.exchange", calls: (__obs.log["Own.exchange"] ?? []), params: [{ name: "sent", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -682,7 +682,7 @@ async function test__8_request_smuggling__hop_by_hop_and_Connection_listed_names
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
       return (__bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-hop"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-other"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "keep-alive"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "expect"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-kept"), Some("3")) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "accept"), Some("text/html")));
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:46:12", 4384, 4662, "expect Pages.exchange called once with sent.headers.get(\"x-hop\") == None && sent.headers.get(\"x-other\") == None && sent.headers.get(\"keep-alive\") == None && sent.headers.get(\"expect\") == None && sent.headers.get(\"x-kept\") == Some(\"3\") && sent.headers.get(\"accept\") == Some(\"text/html\")"); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/demo.bynk:46:12", 4384, 4662, "expect Pages.exchange called once with sent.headers.get(\"x-hop\") == None && sent.headers.get(\"x-other\") == None && sent.headers.get(\"keep-alive\") == None && sent.headers.get(\"expect\") == None && sent.headers.get(\"x-kept\") == Some(\"3\") && sent.headers.get(\"accept\") == Some(\"text/html\")", () => __bynkRObserved([{ op: "Pages.exchange", calls: (__obs.log["Pages.exchange"] ?? []), params: [{ name: "sent", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -742,7 +742,7 @@ async function test_D18__a_client_s_traceparent_is_never_forwarded() {
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
       return (!__bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "traceparent"), Some("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01")) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "tracestate"), None));
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:52:12", 5000, 5172, "expect Pages.exchange called once with sent.headers.get(\"traceparent\") != Some(\"00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01\") && sent.headers.get(\"tracestate\") == None"); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/demo.bynk:52:12", 5000, 5172, "expect Pages.exchange called once with sent.headers.get(\"traceparent\") != Some(\"00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01\") && sent.headers.get(\"tracestate\") == None", () => __bynkRObserved([{ op: "Pages.exchange", calls: (__obs.log["Pages.exchange"] ?? []), params: [{ name: "sent", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -806,7 +806,7 @@ async function test_D13__D15__the_query_and_the_streamed_body_reach_the_upstream
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
       return (sent.url === "https://upstream.example/comments?page=2" && sent.hasBody && sent.method === "POST");
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:58:12", 5487, 5614, "expect Pages.exchange called once with sent.url == \"https://upstream.example/comments?page=2\" && sent.hasBody && sent.method == \"POST\""); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/demo.bynk:58:12", 5487, 5614, "expect Pages.exchange called once with sent.url == \"https://upstream.example/comments?page=2\" && sent.hasBody && sent.method == \"POST\"", () => __bynkRObserved([{ op: "Pages.exchange", calls: (__obs.log["Pages.exchange"] ?? []), params: [{ name: "sent", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

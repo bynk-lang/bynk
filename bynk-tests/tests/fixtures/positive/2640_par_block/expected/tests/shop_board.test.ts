@@ -187,11 +187,11 @@ async function test_the_effects_are_issued_in_source_order() {
     const { board, branch, hoist, hoisted, positive, rebind, shadow, unwrap } = __ns_shop_board;
     const r = await board.call(1, deps);
     if (!(r === "ada:3")) { throw __bynkExpectFailure("tests/board.bynk:17:12", 495, 507, "expect r == \"ada:3\"\n  expected: r == \"ada:3\"\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow(("ada:3"))); }
-    if (!(((__obs.log["Users.get"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/board.bynk:18:12", 519, 540, "expect Users.get called once"); }
-    if (!(((__obs.log["Orders.forUser"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/board.bynk:19:12", 552, 578, "expect Orders.forUser called once"); }
-    if (!(((__obs.log["Audit.touch"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/board.bynk:20:12", 590, 613, "expect Audit.touch called once"); }
-    if (!(((__obs.log["Users.get"] ?? []).length > 0 && (__obs.log["Orders.forUser"] ?? []).length > 0 && (__obs.log["Users.get"] ?? [])[0].order < (__obs.log["Orders.forUser"] ?? [])[0].order))) { throw __bynkExpectFailure("tests/board.bynk:21:12", 625, 656, "expect Users.get before Orders.forUser"); }
-    if (!(((__obs.log["Orders.forUser"] ?? []).length > 0 && (__obs.log["Audit.touch"] ?? []).length > 0 && (__obs.log["Orders.forUser"] ?? [])[0].order < (__obs.log["Audit.touch"] ?? [])[0].order))) { throw __bynkExpectFailure("tests/board.bynk:22:12", 668, 701, "expect Orders.forUser before Audit.touch"); }
+    if (!(((__obs.log["Users.get"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/board.bynk:18:12", 519, 540, "expect Users.get called once", () => __bynkRObserved([{ op: "Users.get", calls: (__obs.log["Users.get"] ?? []), params: [{ name: "id", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
+    if (!(((__obs.log["Orders.forUser"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/board.bynk:19:12", 552, 578, "expect Orders.forUser called once", () => __bynkRObserved([{ op: "Orders.forUser", calls: (__obs.log["Orders.forUser"] ?? []), params: [{ name: "id", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
+    if (!(((__obs.log["Audit.touch"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/board.bynk:20:12", 590, 613, "expect Audit.touch called once", () => __bynkRObserved([{ op: "Audit.touch", calls: (__obs.log["Audit.touch"] ?? []), params: [{ name: "id", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
+    if (!(((__obs.log["Users.get"] ?? []).length > 0 && (__obs.log["Orders.forUser"] ?? []).length > 0 && (__obs.log["Users.get"] ?? [])[0].order < (__obs.log["Orders.forUser"] ?? [])[0].order))) { throw __bynkExpectCompound("tests/board.bynk:21:12", 625, 656, "expect Users.get before Orders.forUser", () => __bynkRObserved([{ op: "Users.get", calls: (__obs.log["Users.get"] ?? []), params: [{ name: "id", index: 0, show: (v) => __bynkShow((v)) }] }, { op: "Orders.forUser", calls: (__obs.log["Orders.forUser"] ?? []), params: [{ name: "id", index: 0, show: (v) => __bynkShow((v)) }] }], true)); }
+    if (!(((__obs.log["Orders.forUser"] ?? []).length > 0 && (__obs.log["Audit.touch"] ?? []).length > 0 && (__obs.log["Orders.forUser"] ?? [])[0].order < (__obs.log["Audit.touch"] ?? [])[0].order))) { throw __bynkExpectCompound("tests/board.bynk:22:12", 668, 701, "expect Orders.forUser before Audit.touch", () => __bynkRObserved([{ op: "Orders.forUser", calls: (__obs.log["Orders.forUser"] ?? []), params: [{ name: "id", index: 0, show: (v) => __bynkShow((v)) }] }, { op: "Audit.touch", calls: (__obs.log["Audit.touch"] ?? []), params: [{ name: "id", index: 0, show: (v) => __bynkShow((v)) }] }], true)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -209,7 +209,7 @@ async function test_a_re_binding_reads_the_value_from_before_the_block() {
     const { board, branch, hoist, hoisted, positive, rebind, shadow, unwrap } = __ns_shop_board;
     const r = await rebind.call(0, deps);
     if (!(r === 5)) { throw __bynkExpectFailure("tests/board.bynk:28:12", 858, 864, "expect r == 5\n  expected: r == 5\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow((5))); }
-    if (!(((__obs.log["Orders.forUser"] ?? []).length === (3)))) { throw __bynkExpectFailure("tests/board.bynk:29:12", 876, 905, "expect Orders.forUser called 3 times"); }
+    if (!(((__obs.log["Orders.forUser"] ?? []).length === (3)))) { throw __bynkExpectCompound("tests/board.bynk:29:12", 876, 905, "expect Orders.forUser called 3 times", () => __bynkRObserved([{ op: "Orders.forUser", calls: (__obs.log["Orders.forUser"] ?? []), params: [{ name: "id", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -246,7 +246,7 @@ async function test_a_block_in_a_case_drives_addressed_services_together() {
     const [first, second] = await __bynkSettleAll([() => board.call(1, deps), () => rebind.call(0, deps)]);
     if (!(first === "ada:3")) { throw __bynkExpectFailure("tests/board.bynk:46:12", 1325, 1341, "expect first == \"ada:3\"\n  expected: first == \"ada:3\"\n  actual:   " + __bynkShow((first)) + " == " + __bynkShow(("ada:3"))); }
     if (!(second === 8)) { throw __bynkExpectFailure("tests/board.bynk:47:12", 1353, 1364, "expect second == 8\n  expected: second == 8\n  actual:   " + __bynkShow((second)) + " == " + __bynkShow((8))); }
-    if (!(((__obs.log["Users.get"] ?? []).length > 0 && (__obs.log["Orders.forUser"] ?? []).length > 0 && (__obs.log["Users.get"] ?? [])[0].order < (__obs.log["Orders.forUser"] ?? [])[0].order))) { throw __bynkExpectFailure("tests/board.bynk:48:12", 1376, 1407, "expect Users.get before Orders.forUser"); }
+    if (!(((__obs.log["Users.get"] ?? []).length > 0 && (__obs.log["Orders.forUser"] ?? []).length > 0 && (__obs.log["Users.get"] ?? [])[0].order < (__obs.log["Orders.forUser"] ?? [])[0].order))) { throw __bynkExpectCompound("tests/board.bynk:48:12", 1376, 1407, "expect Users.get before Orders.forUser", () => __bynkRObserved([{ op: "Users.get", calls: (__obs.log["Users.get"] ?? []), params: [{ name: "id", index: 0, show: (v) => __bynkShow((v)) }] }, { op: "Orders.forUser", calls: (__obs.log["Orders.forUser"] ?? []), params: [{ name: "id", index: 0, show: (v) => __bynkShow((v)) }] }], true)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -312,7 +312,7 @@ async function test_after_the_block__the_first_Err_in_source_order_propagates() 
     const { board, branch, hoist, hoisted, positive, rebind, shadow, unwrap } = __ns_shop_board;
     const r = await unwrap.call(1, deps);
     if (!(__bynkEq(r, Err("first")))) { throw __bynkExpectFailure("tests/board.bynk:72:12", 2078, 2095, "expect r == Err(\"first\")\n  expected: r == Err(\"first\")\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow((Err("first")))); }
-    if (!(((__obs.log["Lookup.find"] ?? []).length === (2)))) { throw __bynkExpectFailure("tests/board.bynk:73:12", 2107, 2133, "expect Lookup.find called 2 times"); }
+    if (!(((__obs.log["Lookup.find"] ?? []).length === (2)))) { throw __bynkExpectCompound("tests/board.bynk:73:12", 2107, 2133, "expect Lookup.find called 2 times", () => __bynkRObserved([{ op: "Lookup.find", calls: (__obs.log["Lookup.find"] ?? []), params: [{ name: "id", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -348,7 +348,7 @@ async function test_a___on_an_argument_is_hoisted_above_the_block() {
     if (!(__bynkEq(r, Ok(8)))) { throw __bynkExpectFailure("tests/board.bynk:85:12", 2467, 2477, "expect r == Ok(8)\n  expected: r == Ok(8)\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow((Ok(8)))); }
     const bad = await hoisted.call(0, deps);
     if (!(__bynkEq(bad, Err("not positive")))) { throw __bynkExpectFailure("tests/board.bynk:87:12", 2520, 2546, "expect bad == Err(\"not positive\")\n  expected: bad == Err(\"not positive\")\n  actual:   " + __bynkShow((bad)) + " == " + __bynkShow((Err("not positive")))); }
-    if (!(((__obs.log["Orders.forUser"] ?? []).length === (2)))) { throw __bynkExpectFailure("tests/board.bynk:88:12", 2558, 2587, "expect Orders.forUser called 2 times"); }
+    if (!(((__obs.log["Orders.forUser"] ?? []).length === (2)))) { throw __bynkExpectCompound("tests/board.bynk:88:12", 2558, 2587, "expect Orders.forUser called 2 times", () => __bynkRObserved([{ op: "Orders.forUser", calls: (__obs.log["Orders.forUser"] ?? []), params: [{ name: "id", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

@@ -503,8 +503,8 @@ async function test_a_stubbed_instance_answers() {
     type WorkerVersion = __ns_bynk_cloudflare.WorkerVersion;
     const r = await charge.call("a", deps);
     if (!(r === 201)) { throw __bynkExpectFailure("tests/shop/billing.bynk:11:9", 405, 413, "expect r == 201\n  expected: r == 201\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow((201))); }
-    if (!(((__obs.log["Billing.send"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/shop/billing.bynk:12:9", 422, 446, "expect Billing.send called once"); }
-    if (!(((__obs.log["Ledger.send"] ?? []).length === 0))) { throw __bynkExpectFailure("tests/shop/billing.bynk:13:9", 455, 479, "expect Ledger.send never called"); }
+    if (!(((__obs.log["Billing.send"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/shop/billing.bynk:12:9", 422, 446, "expect Billing.send called once", () => __bynkRObserved([{ op: "Billing.send", calls: (__obs.log["Billing.send"] ?? []), params: [{ name: "req", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
+    if (!(((__obs.log["Ledger.send"] ?? []).length === 0))) { throw __bynkExpectCompound("tests/shop/billing.bynk:13:9", 455, 479, "expect Ledger.send never called", () => __bynkRObserved([{ op: "Ledger.send", calls: (__obs.log["Ledger.send"] ?? []), params: [{ name: "req", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -812,7 +812,7 @@ async function test_an_instance_is_stubbed_under_its_own_name_at_integration() {
     type WorkerVersion = __ns_bynk_cloudflare.WorkerVersion;
     const r = await audit.call(deps);
     if (!(r === "e1")) { throw __bynkExpectFailure("tests/shop/billing.bynk:25:9", 823, 832, "expect r == \"e1\"\n  expected: r == \"e1\"\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow(("e1"))); }
-    if (!(((__obs.log["Billing.send"] ?? []).length === 0))) { throw __bynkExpectFailure("tests/shop/billing.bynk:26:9", 841, 866, "expect Billing.send never called"); }
+    if (!(((__obs.log["Billing.send"] ?? []).length === 0))) { throw __bynkExpectCompound("tests/shop/billing.bynk:26:9", 841, 866, "expect Billing.send never called", () => __bynkRObserved([{ op: "Billing.send", calls: (__obs.log["Billing.send"] ?? []), params: [{ name: "req", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

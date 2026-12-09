@@ -237,7 +237,7 @@ async function test_D20__the_method__the_URL_and_no_body_reach_the_exchange() {
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
       return (sent.method === "GET" && sent.url === "https://upstream.example/posts/x" && !sent.hasBody);
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:12:12", 707, 826, "expect Pages.exchange called once with sent.method == \"GET\" && sent.url == \"https://upstream.example/posts/x\" && !sent.hasBody"); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/demo.bynk:12:12", 707, 826, "expect Pages.exchange called once with sent.method == \"GET\" && sent.url == \"https://upstream.example/posts/x\" && !sent.hasBody", () => __bynkRObserved([{ op: "Pages.exchange", calls: (__obs.log["Pages.exchange"] ?? []), params: [{ name: "sent", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -298,7 +298,7 @@ async function test__8_credential_leakage_to_the_upstream__no_inbound_cookie_or_
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
       return (sent.method === "POST" && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "cookie"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "authorization"), None));
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:19:12", 1193, 1329, "expect Pages.exchange called once with sent.method == \"POST\" && sent.headers.get(\"cookie\") == None && sent.headers.get(\"authorization\") == None"); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/demo.bynk:19:12", 1193, 1329, "expect Pages.exchange called once with sent.method == \"POST\" && sent.headers.get(\"cookie\") == None && sent.headers.get(\"authorization\") == None", () => __bynkRObserved([{ op: "Pages.exchange", calls: (__obs.log["Pages.exchange"] ?? []), params: [{ name: "sent", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -424,7 +424,7 @@ async function test__8_SSRF_into_the_upstream_s_own_private_paths_via_____a_doub
     type Uuid = __ns_bynk.Uuid;
     const r = await proxy.http_ANY_blog_Rest_path("/a/%252e%252e%252fadmin", __testInboundRequest("GET", undefined, undefined, undefined, "/blog/*path", { path: "/a/%252e%252e%252fadmin" }), deps);
     if (!(((__c: boolean) => __c)(r.tag === "Respond" && r.result.tag === "BadRequest"))) { throw __bynkExpectFailure("tests/demo.bynk:35:12", 2413, 2440, "expect r is Respond(BadRequest(_))", "r", () => __bynkShow(r)); }
-    if (!(((__obs.log["Pages.exchange"] ?? []).length === (0)))) { throw __bynkExpectFailure("tests/demo.bynk:36:12", 2452, 2481, "expect Pages.exchange called 0 times"); }
+    if (!(((__obs.log["Pages.exchange"] ?? []).length === (0)))) { throw __bynkExpectCompound("tests/demo.bynk:36:12", 2452, 2481, "expect Pages.exchange called 0 times", () => __bynkRObserved([{ op: "Pages.exchange", calls: (__obs.log["Pages.exchange"] ?? []), params: [{ name: "sent", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -482,7 +482,7 @@ async function test__8_SSRF_into_the_upstream_s_own_private_paths__a_decoded_CR_
     type Uuid = __ns_bynk.Uuid;
     const r = await proxy.http_ANY_blog_Rest_path("/a%0d%0aX-Injected:%201", __testInboundRequest("GET", undefined, undefined, undefined, "/blog/*path", { path: "/a%0d%0aX-Injected:%201" }), deps);
     if (!(((__c: boolean) => __c)(r.tag === "Respond" && r.result.tag === "BadRequest"))) { throw __bynkExpectFailure("tests/demo.bynk:42:12", 2803, 2830, "expect r is Respond(BadRequest(_))", "r", () => __bynkShow(r)); }
-    if (!(((__obs.log["Pages.exchange"] ?? []).length === (0)))) { throw __bynkExpectFailure("tests/demo.bynk:43:12", 2842, 2871, "expect Pages.exchange called 0 times"); }
+    if (!(((__obs.log["Pages.exchange"] ?? []).length === (0)))) { throw __bynkExpectCompound("tests/demo.bynk:43:12", 2842, 2871, "expect Pages.exchange called 0 times", () => __bynkRObserved([{ op: "Pages.exchange", calls: (__obs.log["Pages.exchange"] ?? []), params: [{ name: "sent", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -543,7 +543,7 @@ async function test__8_SSRF__protocol_relative___a_path_never_changes_the_host()
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
       return (sent.url === "https://upstream.example//other.example/x");
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:50:12", 3151, 3238, "expect Pages.exchange called once with sent.url == \"https://upstream.example//other.example/x\""); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/demo.bynk:50:12", 3151, 3238, "expect Pages.exchange called once with sent.url == \"https://upstream.example//other.example/x\"", () => __bynkRObserved([{ op: "Pages.exchange", calls: (__obs.log["Pages.exchange"] ?? []), params: [{ name: "sent", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -604,11 +604,11 @@ async function test_D20__HEAD_and_OPTIONS_are_addressed_on_an_ANY_route_and_forw
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
       return (sent.method === "HEAD");
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:57:12", 3550, 3603, "expect Pages.exchange called once with sent.method == \"HEAD\""); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/demo.bynk:57:12", 3550, 3603, "expect Pages.exchange called once with sent.method == \"HEAD\"", () => __bynkRObserved([{ op: "Pages.exchange", calls: (__obs.log["Pages.exchange"] ?? []), params: [{ name: "sent", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
       return (sent.method === "OPTIONS");
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:58:12", 3615, 3671, "expect Pages.exchange called once with sent.method == \"OPTIONS\""); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/demo.bynk:58:12", 3615, 3671, "expect Pages.exchange called once with sent.method == \"OPTIONS\"", () => __bynkRObserved([{ op: "Pages.exchange", calls: (__obs.log["Pages.exchange"] ?? []), params: [{ name: "sent", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -722,7 +722,7 @@ async function test_D20__stubbing_forward_replaces_the_policy__and_nothing_is_ex
     type Uuid = __ns_bynk.Uuid;
     const r = await proxy.http_ANY_blog_Rest_path("/x", __testInboundRequest("GET", undefined, undefined, undefined, "/blog/*path", { path: "/x" }), deps);
     if (!(((__c: boolean) => __c)(r.tag === "Respond" && r.result.tag === "BadGateway"))) { throw __bynkExpectFailure("tests/demo.bynk:70:12", 4085, 4112, "expect r is Respond(BadGateway(_))", "r", () => __bynkShow(r)); }
-    if (!(((__obs.log["Pages.exchange"] ?? []).length === (0)))) { throw __bynkExpectFailure("tests/demo.bynk:71:12", 4124, 4153, "expect Pages.exchange called 0 times"); }
+    if (!(((__obs.log["Pages.exchange"] ?? []).length === (0)))) { throw __bynkExpectCompound("tests/demo.bynk:71:12", 4124, 4153, "expect Pages.exchange called 0 times", () => __bynkRObserved([{ op: "Pages.exchange", calls: (__obs.log["Pages.exchange"] ?? []), params: [{ name: "sent", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
