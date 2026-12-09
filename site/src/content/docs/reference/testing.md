@@ -1442,6 +1442,9 @@ A `suite` may target an **adapter**. The binding is the unit under test, so it r
 at every tier. A case calls the adapter's capabilities directly
 (`let s <- Greeter.hello("ann")`), and the binding's `given` capabilities take their
 doubles and stubs as above.
+An [observation](#observation) works there as it does on a context: `expect Secrets.get called once
+with name == "GREETING"` checks the call the binding made to a platform capability it consumes, and
+`Greeter.hello called once` the adapter's own.
 
 `unit` is the default and is **never written**. `as` also sits on the **`suite`**
 header, setting a default every `case` inherits and may override (case wins):

@@ -1,0 +1,36 @@
+suite greet
+
+consumes bynk { Secret, Secrets }
+
+// #5254: an adapter's suite observes a capability call as a context's does. The recorder (`__obs`)
+// used to be declared only for a context or commons target, so every observation here was TS2304.
+
+case "an observed platform call passes" {
+	stub Secrets.get(_) returns Some(Secret.of("hi"))
+	let s <- Greeter.hello("ann")
+	expect s == "hi, ann at 0"
+	expect Secrets.get called once
+}
+
+case "an observation with a predicate on the argument passes" {
+	stub Secrets.get(_) returns Some(Secret.of("hi"))
+	let s <- Greeter.hello("ann")
+	expect Secrets.get called once with name == "GREETING"
+}
+
+case "the adapter's own capability is observed too" {
+	let s <- Greeter.hello("ann")
+	expect Greeter.hello called once with name == "ann"
+}
+
+case "an observation that does not hold fails the case" {
+	stub Secrets.get(_) returns Some(Secret.of("hi"))
+	let s <- Greeter.hello("ann")
+	expect Secrets.get called 0 times
+}
+
+case "a predicate that does not hold fails the case" {
+	stub Secrets.get(_) returns Some(Secret.of("hi"))
+	let s <- Greeter.hello("ann")
+	expect Secrets.get called once with name == "OTHER"
+}

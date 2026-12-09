@@ -329,6 +329,8 @@ mod system {
     mod accepted_contracts_behaviour;
     #[path = "adapter_flattened_capability_stub_behaviour.rs"]
     mod adapter_flattened_capability_stub_behaviour;
+    #[path = "adapter_observation_behaviour.rs"]
+    mod adapter_observation_behaviour;
     #[path = "admission_predicate_auth.rs"]
     mod admission_predicate_auth;
     #[path = "agent_move_forward_workerd.rs"]
