@@ -1,11 +1,6 @@
----
-level: minor
-changelog: At unit a stub of a capability the context neither declares nor names in a consumes list (one only an adapter's provider is given, or a platform capability the context consumes without naming) is refused as bynk.stub.not_a_seam, the same seams expect … called accepts; at integration such a stub reaches the adapter's binding; an unprovided, unstubbed capability fails with the named "not stubbed" error instead of a TypeError
----
+# 1233 — A stub accepts the seams observation accepts at unit, and reaches an adapter's binding at integration
 
-## ADR: stub-seams-follow-the-tier
-title: A stub accepts the seams observation accepts at unit, and reaches an adapter's binding at integration
-summary: One seam set for stub and observe, and what a stub of an adapter's own dependency means at each tier
+- **Status:** Accepted (v0.922)
 
 **Context.** A `stub` of a capability reached through a consumed adapter (`Fetch` behind a gateway
 adapter, or `Random` under a plain `consumes bynk`) was accepted at every tier and silently ignored, while
