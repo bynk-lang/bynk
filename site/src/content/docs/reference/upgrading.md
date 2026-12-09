@@ -19,11 +19,31 @@ here broke nothing, or its author did not say so: please
 
 ## v0.923.0
 
-**A property that restates a refinement.** `bynk.property.restates_refinement` now recognises the bounds of `InRange`, `AtLeast`, `AtMost`, `MinLength`, `MaxLength`, `Length` and `NonEmpty`, not only `Positive` and `NonNegative`. A property whose whole claim is one end of such a bound, or the `&&` of its two ends (`for all q: Quantity { expect q >= 1 && q <= 1000 }` over `Quantity = Int where InRange(1, 1000)`), no longer builds. Such a property proves only what the type already guarantees. Delete it, or claim something the type does not. If the property is checking that the generator stays inside the bound, bind the bound's test first and assert on the binding (`let inRange = q >= 1 && q <= 1000` then `expect inRange`).
+**A property that restates a refinement.** `bynk.property.restates_refinement` now recognises the bounds of `InRange`, `AtLeast`, `AtMost`, `MinLength`, `MaxLength`, `Length` and `NonEmpty`, not only `Positive` and `NonNegative`. A property whose whole claim is one end of such a bound, or the `&&` of its two ends (`for all q: Quantity { expect q >= 1 && q <= 1000 }` over `Quantity = Int where InRange(1, 1000)`), no longer builds. Such a property proves only what the type already guarantees. Delete it, or claim something about what your code does with the value.
 
 ## v0.922.0
 
 **`stub` accepts the seams `expect … called` observes.** At `unit`, a `stub` of a capability the context neither declares nor names in a `consumes` list is refused with `bynk.stub.not_a_seam`. Before, it was accepted and silently had no effect. This covers a platform capability consumed without naming it (`consumes bynk`): name it (`consumes bynk { Random }`). It also covers a capability only a consumed adapter's own provider is `given` (a `Fetch` behind a gateway adapter): stub the adapter's own capability instead, or test the adapter in its own suite. At `integration` such a stub is accepted and now reaches the adapter's binding.
+
+## v0.921.1
+
+**`bynk test` prints values in Bynk syntax.** A failed `expect` or a property counterexample shows a `Result` as `Ok(x)` / `Err(x)`, a variant without a payload as its bare name (`Declined`) and a variant with one as `Circle(radius: 5)`, not the value's JSON. The `actual` field of `bynk test --format json` changes the same way. A tool that parses `actual` as JSON needs to read the new form.
+
+## v0.920.3
+
+**Wider `Int` draws can fail a run that passed.** A plain `Int` in a property or contract attack is now drawn across every power of ten from 10 to 10⁹, and both also try the integer literals their clauses name (one below, at and one above each). A `bynk test` run can find an edge violation it missed before and fail where it passed. Fix the code, or the clause, that the counterexample exposes.
+
+## v0.920.1
+
+**`bynk deploy` waits for an open gradual deployment.** While a gradual deployment is open for a Worker it would deploy, a plain `bynk deploy` is refused with `bynk.split.open` and changes nothing. Finish or abandon the gradual deployment first.
+
+## v0.920.0
+
+**Contracts over records are attacked.** `bynk test` now attacks a contracted function whenever the generator can draw every parameter, records, sum types, lists, sets, maps and `Option` included, not only primitives. A function whose `ensures` was false but never attacked can start to fail. Fix the function or its contract.
+
+## v0.919.1
+
+**A property whose `where` rejects every draw fails.** It used to pass having checked nothing. Loosen the `where`, or narrow the bindings' types so the generator draws values it accepts.
 
 ## v0.907.0
 
