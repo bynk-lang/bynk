@@ -1,0 +1,21 @@
+# exact
+bynk.property.restates_refinement property `range lower end` merely
+bynk.property.restates_refinement property `range upper end` merely
+bynk.property.restates_refinement property `range lower end as a strict bound` merely
+bynk.property.restates_refinement property `range upper end as a strict bound` merely
+bynk.property.restates_refinement property `range both ends` merely
+bynk.property.restates_refinement property `range both ends reversed` merely
+bynk.property.restates_refinement property `range both ends in parentheses` merely
+bynk.property.restates_refinement property `range with negative bounds` merely
+bynk.property.restates_refinement property `at least` merely
+bynk.property.restates_refinement property `at least as a strict bound` merely
+bynk.property.restates_refinement property `at most` merely
+bynk.property.restates_refinement property `at most as a strict bound` merely
+bynk.property.restates_refinement property `min length` merely
+bynk.property.restates_refinement property `min length as a strict bound` merely
+bynk.property.restates_refinement property `max length` merely
+bynk.property.restates_refinement property `max length as a strict bound` merely
+bynk.property.restates_refinement property `exact length` merely
+bynk.property.restates_refinement property `non-empty by length` merely
+bynk.property.restates_refinement property `non-empty by comparison` merely
+bynk.property.restates_refinement property `non-negative as a strict bound` merely

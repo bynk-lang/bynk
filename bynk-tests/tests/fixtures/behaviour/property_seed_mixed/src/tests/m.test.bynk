@@ -1,13 +1,15 @@
 suite demo.m {
   property "stays at least zero" {
     for all p: Percent {
-      expect p >= 0
+      let atLeastZero = p >= 0
+      expect atLeastZero
     }
   }
 
   property "stays at most a hundred" {
     for all p: Percent {
-      expect p <= 100
+      let atMostAHundred = p <= 100
+      expect atMostAHundred
     }
   }
 

@@ -4753,7 +4753,7 @@ agent Cart {
     },
     Explain {
         code: "bynk.property.restates_refinement",
-        blurb: "A `for all q: Quantity` property draws only valid values of `Quantity`, so a body that just asserts the type's refinement, `expect q > 0` over `Int where Positive`, cannot fail and proves nothing about your code. The compiler flags it. The check is narrow: it fires only when the body is that one `expect`, restating `Positive` or `NonNegative` over the bound value, so a near-copy may pass. Assert something about what your code does with the value, or delete the property.",
+        blurb: "A `for all q: Quantity` property draws only valid values of `Quantity`, so a body that just asserts the type's refinement, `expect q > 0` over `Int where Positive`, cannot fail and proves nothing about your code. The compiler flags it. The check is narrow: it fires only when the body is that one `expect`, and the predicate is exactly an end of the refinement over the bound value (or the `&&` of its ends): `Positive`, `NonNegative`, `InRange`, `AtLeast`, `AtMost`, and `MinLength`, `MaxLength`, `Length` and `NonEmpty` over `v.length()`. A weaker or stronger bound, an off-by-one, an `||` or a mirrored comparison may pass. Assert something about what your code does with the value, or delete the property.",
         example: "// demo.bynk\ntype Quantity = Int where Positive\n\n// tests/demo.test.bynk\nfor all q: Quantity { expect q > 0 }            // ✗ the type already says this\nfor all q: Quantity { expect double(q) > q }    // ✓ a claim about `double`",
     },
     Explain {

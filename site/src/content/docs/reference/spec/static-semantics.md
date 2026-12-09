@@ -3556,8 +3556,10 @@ generation, deferred to the history rung.
 **Restating a refinement is redundant.** A property whose predicate merely
 re-checks a refinement the bound variable's type already guarantees is flagged
 (`bynk.property.restates_refinement`). The check is **conservative** — it fires
-only when the predicate is syntactically the refinement over the bound variable
-(under-flagging is acceptable; over-flagging is not).
+only when the predicate is syntactically an end of the refinement over the bound
+variable, or the `&&` of such ends: the `Int` bounds `Positive`, `NonNegative`,
+`InRange`, `AtLeast` and `AtMost`, and `MinLength`, `MaxLength`, `Length` and
+`NonEmpty` over `v.length()` (under-flagging is acceptable; over-flagging is not).
 
 {{#grammar-semantics property_decl}}
 
