@@ -28,7 +28,8 @@ suite demo.m {
 
   property "a refined int stays inside its range" {
     for all p: Percent {
-      expect p >= 0 && p <= 100
+      let inRange = p >= 0 && p <= 100
+      expect inRange
     }
   }
 
