@@ -25,7 +25,7 @@
 //! **Rule clauses (#5269).** A site inside an `ensures`, `invariant` or `transition` is not mutated in the
 //! direction that WEAKENS the clause: a weaker rule holds wherever the original did, so no case can fail it
 //! and the mutant could only survive. Which direction is which comes from the operator's polarity on the
-//! predicate's boolean spine ([`polarity_at`]); a site of unknown polarity is kept, and so is every mutant
+//! predicate's boolean spine (`polarity_at`); a site of unknown polarity is kept, and so is every mutant
 //! of a `requires`. `[test.mutate] exclude` can name a clause (`unit.decl.clause` or `unit.decl.ensures`).
 
 use crate::emsg;
