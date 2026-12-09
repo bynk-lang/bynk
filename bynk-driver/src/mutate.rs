@@ -1230,13 +1230,21 @@ pub fn run(program: &str, args: MutateArgs) -> ExitCode {
     }
     model.sites.retain(|s| !exclude.iter().any(|e| names(e, s)));
     if let Some(only) = &only {
+        // A clause reference that names no clause gets the same message `exclude` does (#5269).
+        if let Err(e) = check_clause_entries(&model, std::slice::from_ref(only)) {
+            return fail(
+                program,
+                json,
+                e.replace("`[test.mutate] exclude` entry", "`--only`"),
+            );
+        }
         model.sites.retain(|s| names(only, s));
         if model.sites.is_empty() {
             return fail(
                 program,
                 json,
                 format!(
-                    "`--only {only}` names no declaration with anything to mutate (use `unit` or `unit.decl`)"
+                    "`--only {only}` names no declaration with anything to mutate (use `unit`, `unit.decl` or `unit.decl.clause`)"
                 ),
             );
         }
@@ -1634,13 +1642,19 @@ mod tests {
         assert!(!kept(neg_ge, ">=", ">"));
         // `p implies c`: `c` positive (`>` to `>=` weakens, dropped), `p` negative (it is kept).
         let imp = "commons c\n\nfn f(a: Int) -> Int\n  ensures e: a > 1 implies a > 0\n{\n  a\n}\n";
-        let sites = clause_sites(imp);
-        let at = |col_hint: usize| {
-            sites.iter().filter(|s| s.1 == ">" && s.2 == ">=").count() == col_hint
-        };
+        let model = build_model(Path::new("/proj"), &sources(&[("src/c.bynk", imp)]), &[]);
+        let survivors: Vec<usize> = model
+            .sites
+            .iter()
+            .filter(|s| s.from == ">" && s.to == ">=" && s.clause.is_some())
+            .map(|s| s.start)
+            .collect();
+        // Exactly one survives, and it is the antecedent's (before `implies`), not the consequent's.
+        let implies_at = imp.find("implies").unwrap();
+        assert_eq!(survivors.len(), 1, "{survivors:?}");
         assert!(
-            at(1),
-            "only the antecedent's `>` to `>=` survives: {sites:?}"
+            survivors[0] < implies_at,
+            "the antecedent's `>` survives: {survivors:?}"
         );
     }
 

@@ -210,6 +210,29 @@ fn an_unknown_clause_in_exclude_is_an_error() {
             "and lists the clauses the declaration has:\n{said}"
         );
     }
+    // `--only` takes the same clause names and refuses an unknown one the same way.
+    let out = Command::new(env!("CARGO_BIN_EXE_bynk-under-test"))
+        .arg("test")
+        .arg(project("mutate-clauses-only", None))
+        .args([
+            "--mutate",
+            "--format",
+            "json",
+            "--only",
+            "demo.rules.charge.ensuers",
+        ])
+        .output()
+        .expect("run bynk test --mutate --only");
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!out.status.success(), "{said}");
+    assert!(
+        said.contains("names no clause") && said.contains("bounded"),
+        "{said}"
+    );
     // A name that matches nothing at all is still accepted silently, as before.
     let r = mutate(&project(
         "mutate-clauses-stale",
