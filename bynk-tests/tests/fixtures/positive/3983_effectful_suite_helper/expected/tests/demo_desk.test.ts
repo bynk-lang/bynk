@@ -93,7 +93,7 @@ async function test_a_helper_s_calls_are_observed() {
       return a + b;
     }
     await warm(deps);
-    if (!(((__obs.log["Meter.read"] ?? []).length === (2)))) { throw __bynkExpectFailure("src/tests/desk.test.bynk:23:12", 468, 493, "expect Meter.read called 2 times"); }
+    if (!(((__obs.log["Meter.read"] ?? []).length === (2)))) { throw __bynkExpectCompound("src/tests/desk.test.bynk:23:12", 468, 493, "expect Meter.read called 2 times", () => __bynkRObserved([{ op: "Meter.read", calls: (__obs.log["Meter.read"] ?? []), params: [] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -122,7 +122,7 @@ async function test_a_helper_may_call_another() {
     }
     const total = await warmTwice(deps);
     if (!(total === 40)) { throw __bynkExpectFailure("src/tests/desk.test.bynk:28:12", 576, 587, "expect total == 40\n  expected: total == 40\n  actual:   " + __bynkShow((total)) + " == " + __bynkShow((40))); }
-    if (!(((__obs.log["Meter.read"] ?? []).length === (4)))) { throw __bynkExpectFailure("src/tests/desk.test.bynk:29:12", 599, 624, "expect Meter.read called 4 times"); }
+    if (!(((__obs.log["Meter.read"] ?? []).length === (4)))) { throw __bynkExpectCompound("src/tests/desk.test.bynk:29:12", 599, 624, "expect Meter.read called 4 times", () => __bynkRObserved([{ op: "Meter.read", calls: (__obs.log["Meter.read"] ?? []), params: [] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

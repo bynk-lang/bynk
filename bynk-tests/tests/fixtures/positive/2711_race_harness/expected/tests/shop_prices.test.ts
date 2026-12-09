@@ -919,11 +919,11 @@ async function test_the_loser_is_still_recorded() {
     type Uuid = __ns_bynk.Uuid;
     const p = await __bynkSettleVirtual(deps, prices.call(7, deps));
     if (!(p === 2)) { throw __bynkExpectFailure("tests/prices.bynk:65:12", 2051, 2057, "expect p == 2\n  expected: p == 2\n  actual:   " + __bynkShow((p)) + " == " + __bynkShow((2))); }
-    if (!(((__obs.log["Prices.get"] ?? []).length === (2)))) { throw __bynkExpectFailure("tests/prices.bynk:66:12", 2069, 2094, "expect Prices.get called 2 times"); }
+    if (!(((__obs.log["Prices.get"] ?? []).length === (2)))) { throw __bynkExpectCompound("tests/prices.bynk:66:12", 2069, 2094, "expect Prices.get called 2 times", () => __bynkRObserved([{ op: "Prices.get", calls: (__obs.log["Prices.get"] ?? []), params: [{ name: "region", index: 0, show: (v) => __bynkShow((v)) }, { name: "sku", index: 1, show: (v) => __bynkShow((v)) }] }], false)); }
     if (!((((__obs.log["Prices.get"] ?? []).filter((__c: { args: unknown[] }) => {
       const { region, sku } = { region: __c.args[0], sku: __c.args[1] } as __Prices_get_Call;
       return (region === "east");
-    }).length) >= 1))) { throw __bynkExpectFailure("tests/prices.bynk:67:12", 2106, 2145, "expect Prices.get called with region == \"east\""); }
+    }).length) >= 1))) { throw __bynkExpectCompound("tests/prices.bynk:67:12", 2106, 2145, "expect Prices.get called with region == \"east\"", () => __bynkRObserved([{ op: "Prices.get", calls: (__obs.log["Prices.get"] ?? []), params: [{ name: "region", index: 0, show: (v) => __bynkShow((v)) }, { name: "sku", index: 1, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -981,7 +981,7 @@ async function test_both_writes_of_a_raced_pair_happen() {
     type Uuid = __ns_bynk.Uuid;
     const ok = await __bynkSettleVirtual(deps, audited.call(1, deps));
     if (!(ok === true)) { throw __bynkExpectFailure("tests/prices.bynk:73:12", 2287, 2297, "expect ok == true\n  expected: ok == true\n  actual:   " + __bynkShow((ok)) + " == " + __bynkShow((true))); }
-    if (!(((__obs.log["Audit.note"] ?? []).length === (2)))) { throw __bynkExpectFailure("tests/prices.bynk:74:12", 2309, 2334, "expect Audit.note called 2 times"); }
+    if (!(((__obs.log["Audit.note"] ?? []).length === (2)))) { throw __bynkExpectCompound("tests/prices.bynk:74:12", 2309, 2334, "expect Audit.note called 2 times", () => __bynkRObserved([{ op: "Audit.note", calls: (__obs.log["Audit.note"] ?? []), params: [{ name: "sku", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -1151,7 +1151,7 @@ async function test_a_lambda_in_the_handler_races_each_element_alone() {
     type Uuid = __ns_bynk.Uuid;
     const n = await __bynkSettleVirtual(deps, many.call([1, 2], deps));
     if (!(n === 2)) { throw __bynkExpectFailure("tests/prices.bynk:96:12", 3080, 3086, "expect n == 2\n  expected: n == 2\n  actual:   " + __bynkShow((n)) + " == " + __bynkShow((2))); }
-    if (!(((__obs.log["Prices.get"] ?? []).length === (4)))) { throw __bynkExpectFailure("tests/prices.bynk:97:12", 3098, 3123, "expect Prices.get called 4 times"); }
+    if (!(((__obs.log["Prices.get"] ?? []).length === (4)))) { throw __bynkExpectCompound("tests/prices.bynk:97:12", 3098, 3123, "expect Prices.get called 4 times", () => __bynkRObserved([{ op: "Prices.get", calls: (__obs.log["Prices.get"] ?? []), params: [{ name: "region", index: 0, show: (v) => __bynkShow((v)) }, { name: "sku", index: 1, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

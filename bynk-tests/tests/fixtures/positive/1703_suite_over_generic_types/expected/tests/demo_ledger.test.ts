@@ -34,7 +34,7 @@ async function test_a_stub_over_a_capability_taking_a_generic_type() {
     type Entry<T> = __ns_demo_ledger.Entry<T>;
     const n = await post.call(3, deps);
     if (!(n === 3)) { throw __bynkExpectFailure("tests/demo/ledger.bynk:10:12", 278, 284, "expect n == 3\n  expected: n == 3\n  actual:   " + __bynkShow((n)) + " == " + __bynkShow((3))); }
-    if (!(((__obs.log["Audit.note"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/demo/ledger.bynk:11:12", 296, 318, "expect Audit.note called once"); }
+    if (!(((__obs.log["Audit.note"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/demo/ledger.bynk:11:12", 296, 318, "expect Audit.note called once", () => __bynkRObserved([{ op: "Audit.note", calls: (__obs.log["Audit.note"] ?? []), params: [{ name: "e", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

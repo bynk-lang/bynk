@@ -701,7 +701,7 @@ async function test_a_stubbed_digest_is_observed() {
     type VerifyKey = __ns_bynk_crypto.VerifyKey;
     const h = await hashing.call("abc", deps);
     if (!(h === "73747562626564")) { throw __bynkExpectFailure("tests/reg/tokens.bynk:60:10", 2359, 2380, "expect h == \"73747562626564\"\n  expected: h == \"73747562626564\"\n  actual:   " + __bynkShow((h)) + " == " + __bynkShow(("73747562626564"))); }
-    if (!(((__obs.log["Crypto.digest"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/reg/tokens.bynk:61:10", 2390, 2415, "expect Crypto.digest called once"); }
+    if (!(((__obs.log["Crypto.digest"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/reg/tokens.bynk:61:10", 2390, 2415, "expect Crypto.digest called once", () => __bynkRObserved([{ op: "Crypto.digest", calls: (__obs.log["Crypto.digest"] ?? []), params: [{ name: "algorithm", index: 0, show: (v) => __bynkShow((v)) }, { name: "data", index: 1, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

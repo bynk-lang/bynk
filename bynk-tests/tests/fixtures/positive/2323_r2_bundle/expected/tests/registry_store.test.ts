@@ -1473,7 +1473,7 @@ async function test_a_stubbed_instance_answers() {
     type WorkerVersion = __ns_bynk_cloudflare.WorkerVersion;
     const body = await fetch.call("anything", deps);
     if (!(__bynkEq(body, Some(new globalThis.TextEncoder().encode("stubbed"))))) { throw __bynkExpectFailure("tests/registry/store.bynk:51:9", 1503, 1542, "expect body == Some(Bytes.fromUtf8(\"stubbed\"))\n  expected: body == Some(Bytes.fromUtf8(\"stubbed\"))\n  actual:   " + __bynkShow((body)) + " == " + __bynkShow((Some(new globalThis.TextEncoder().encode("stubbed"))))); }
-    if (!(((__obs.log["Archives.get"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/registry/store.bynk:52:9", 1551, 1575, "expect Archives.get called once"); }
+    if (!(((__obs.log["Archives.get"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/registry/store.bynk:52:9", 1551, 1575, "expect Archives.get called once", () => __bynkRObserved([{ op: "Archives.get", calls: (__obs.log["Archives.get"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

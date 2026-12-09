@@ -107,7 +107,7 @@ async function test_a_closed_poll_is_reported_through_the_stubbed_service() {
     const polls = (deps as any).surface?.polls;
     const r = await tryVote.call(("p1" as any), deps);
     if (!(((__c: boolean) => __c)(r.tag === "Err"))) { throw __bynkExpectFailure("src/tests/closures.test.bynk:10:9", 327, 338, "expect r is Err(_)", "r", () => __bynkShow(r)); }
-    if (!(((__obs.log["polls.castVote"] ?? []).length === (1)))) { throw __bynkExpectFailure("src/tests/closures.test.bynk:11:9", 347, 373, "expect polls.castVote called once"); }
+    if (!(((__obs.log["polls.castVote"] ?? []).length === (1)))) { throw __bynkExpectCompound("src/tests/closures.test.bynk:11:9", 347, 373, "expect polls.castVote called once", () => __bynkRObserved([{ op: "polls.castVote", calls: (__obs.log["polls.castVote"] ?? []), params: [{ name: "poll", index: 0, show: (v) => __bynkShow((v)) }, { name: "option", index: 1, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

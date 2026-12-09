@@ -701,7 +701,7 @@ async function test_a_stub_names_the_type_no_argument_determines_and_leaves_the_
     type Uuid = __ns_bynk.Uuid;
     const n = await sums.call(true, 1, deps);
     if (!(n === 0)) { throw __bynkExpectFailure("src/tests/shop_unit.test.bynk:7:12", 226, 232, "expect n == 0\n  expected: n == 0\n  actual:   " + __bynkShow((n)) + " == " + __bynkShow((0))); }
-    if (!((((__obs.log["Idempotency.dedup"] ?? []).filter((__c) => (__c as { typeKey?: string }).typeKey === "[Quote]" || globalThis.String((__c as { typeKey?: string }).typeKey).startsWith("[Quote, "))).length === (1)))) { throw __bynkExpectFailure("src/tests/shop_unit.test.bynk:8:12", 244, 280, "expect Idempotency.dedup[Quote] called once"); }
+    if (!((((__obs.log["Idempotency.dedup"] ?? []).filter((__c) => (__c as { typeKey?: string }).typeKey === "[Quote]" || globalThis.String((__c as { typeKey?: string }).typeKey).startsWith("[Quote, "))).length === (1)))) { throw __bynkExpectCompound("src/tests/shop_unit.test.bynk:8:12", 244, 280, "expect Idempotency.dedup[Quote] called once", () => __bynkRObserved([{ op: "Idempotency.dedup", calls: (__obs.log["Idempotency.dedup"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -825,7 +825,7 @@ async function test_a_stub_and_an_observation_naming_the_type_match_a_call_that_
     type Uuid = __ns_bynk.Uuid;
     const n = await sums.call(false, 3, deps);
     if (!(n === 7)) { throw __bynkExpectFailure("src/tests/shop_unit.test.bynk:23:12", 908, 914, "expect n == 7\n  expected: n == 7\n  actual:   " + __bynkShow((n)) + " == " + __bynkShow((7))); }
-    if (!((((__obs.log["Idempotency.remember"] ?? []).filter((__c) => (__c as { typeKey?: string }).typeKey === "[Quote]" || globalThis.String((__c as { typeKey?: string }).typeKey).startsWith("[Quote, "))).length === (1)))) { throw __bynkExpectFailure("src/tests/shop_unit.test.bynk:24:12", 926, 965, "expect Idempotency.remember[Quote] called once"); }
+    if (!((((__obs.log["Idempotency.remember"] ?? []).filter((__c) => (__c as { typeKey?: string }).typeKey === "[Quote]" || globalThis.String((__c as { typeKey?: string }).typeKey).startsWith("[Quote, "))).length === (1)))) { throw __bynkExpectCompound("src/tests/shop_unit.test.bynk:24:12", 926, 965, "expect Idempotency.remember[Quote] called once", () => __bynkRObserved([{ op: "Idempotency.remember", calls: (__obs.log["Idempotency.remember"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }, { name: "value", index: 1, show: (v) => __bynkShow((v)) }, { name: "expiresAfter", index: 2, show: (v) => __bynkShowTyped((v), "D") }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -952,7 +952,7 @@ async function test_an_observation_reads_the_stored_key_as_a_String() {
     if (!((((__obs.log["Idempotency.remember"] ?? []).filter((__c: { args: unknown[] }) => {
       const { key, value, expiresAfter } = { key: __c.args[0], value: __c.args[1], expiresAfter: __c.args[2] } as __Idempotency_remember_Call;
       return (key === "shop.sums.call::k:{\"tag\":\"Email\"}");
-    }).length) === (1)))) { throw __bynkExpectFailure("src/tests/shop_unit.test.bynk:40:12", 1546, 1630, "expect Idempotency.remember called once with key == \"shop.sums.call::k:{\\\"tag\\\":\\\"Email\\\"}\""); }
+    }).length) === (1)))) { throw __bynkExpectCompound("src/tests/shop_unit.test.bynk:40:12", 1546, 1630, "expect Idempotency.remember called once with key == \"shop.sums.call::k:{\\\"tag\\\":\\\"Email\\\"}\"", () => __bynkRObserved([{ op: "Idempotency.remember", calls: (__obs.log["Idempotency.remember"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }, { name: "value", index: 1, show: (v) => __bynkShow((v)) }, { name: "expiresAfter", index: 2, show: (v) => __bynkShowTyped((v), "D") }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -1015,7 +1015,7 @@ async function test_claim_is_stubbed_without_a_type_argument() {
     type Uuid = __ns_bynk.Uuid;
     const first = await claims.call("r", "d1", deps);
     if (!(first)) { throw __bynkExpectFailure("src/tests/shop_unit.test.bynk:46:12", 1788, 1793, "expect first"); }
-    if (!(((__obs.log["Idempotency.claim"] ?? []).length === (1)))) { throw __bynkExpectFailure("src/tests/shop_unit.test.bynk:47:12", 1805, 1834, "expect Idempotency.claim called once"); }
+    if (!(((__obs.log["Idempotency.claim"] ?? []).length === (1)))) { throw __bynkExpectCompound("src/tests/shop_unit.test.bynk:47:12", 1805, 1834, "expect Idempotency.claim called once", () => __bynkRObserved([{ op: "Idempotency.claim", calls: (__obs.log["Idempotency.claim"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }, { name: "expiresAfter", index: 1, show: (v) => __bynkShowTyped((v), "D") }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

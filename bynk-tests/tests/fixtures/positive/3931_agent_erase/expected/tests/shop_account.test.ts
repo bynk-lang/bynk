@@ -443,7 +443,7 @@ async function test_an_event_emitted_alongside_the_erase_is_released() {
     type Uuid = __ns_bynk.Uuid;
     const __r0 = await __makeAccount("a").open("a@b.c", deps);
     const __r1 = await __makeAccount("a").close(deps);
-    if (!(((__obs.log["Events.emit"] ?? []).length === (1)))) { throw __bynkExpectFailure("src/tests/account.test.bynk:53:10", 1546, 1569, "expect Events.emit called once"); }
+    if (!(((__obs.log["Events.emit"] ?? []).length === (1)))) { throw __bynkExpectCompound("src/tests/account.test.bynk:53:10", 1546, 1569, "expect Events.emit called once", () => __bynkRObserved([{ op: "Events.emit", calls: (__obs.log["Events.emit"] ?? []), params: [{ name: "event", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

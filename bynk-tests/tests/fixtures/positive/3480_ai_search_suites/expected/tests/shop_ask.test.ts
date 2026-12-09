@@ -815,7 +815,7 @@ async function test_a_stubbed_search_is_returned() {
     type WorkerVersion = __ns_bynk_cloudflare.WorkerVersion;
     const r = await api.http_POST_search("refunds", deps);
     if (!(((__c: boolean) => __c)(r.tag === "Ok" && r.value === "[]"))) { throw __bynkExpectFailure("tests/shop/ask.bynk:19:9", 512, 525, "expect r is Ok(\"[]\")", "r", () => __bynkShow(r)); }
-    if (!(((__obs.log["Kb.search"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/shop/ask.bynk:20:9", 534, 555, "expect Kb.search called once"); }
+    if (!(((__obs.log["Kb.search"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/shop/ask.bynk:20:9", 534, 555, "expect Kb.search called once", () => __bynkRObserved([{ op: "Kb.search", calls: (__obs.log["Kb.search"] ?? []), params: [{ name: "query", index: 0, show: (v) => __bynkShow((v)) }, { name: "options", index: 1, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

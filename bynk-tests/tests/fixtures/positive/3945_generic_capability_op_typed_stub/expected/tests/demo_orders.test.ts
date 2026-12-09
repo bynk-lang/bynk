@@ -94,9 +94,9 @@ async function test_observations_count_calls_per_type_argument() {
     type Slot = __ns_demo_slots.Slot;
     const slots = (deps as any).surface?.slots;
     const result = await reserve.call(deps);
-    if (!((((__obs.log["Idempotency.dedup"] ?? []).filter((__c) => (__c as { typeKey?: string }).typeKey === "[Int]" || globalThis.String((__c as { typeKey?: string }).typeKey).startsWith("[Int, "))).length === (1)))) { throw __bynkExpectFailure("src/tests/orders.test.bynk:14:12", 397, 431, "expect Idempotency.dedup[Int] called once"); }
-    if (!((((__obs.log["Idempotency.dedup"] ?? []).filter((__c) => (__c as { typeKey?: string }).typeKey === "[String]" || globalThis.String((__c as { typeKey?: string }).typeKey).startsWith("[String, "))).length === (1)))) { throw __bynkExpectFailure("src/tests/orders.test.bynk:15:12", 443, 480, "expect Idempotency.dedup[String] called once"); }
-    if (!(((__obs.log["Idempotency.dedup"] ?? []).length === (2)))) { throw __bynkExpectFailure("src/tests/orders.test.bynk:16:12", 492, 524, "expect Idempotency.dedup called 2 times"); }
+    if (!((((__obs.log["Idempotency.dedup"] ?? []).filter((__c) => (__c as { typeKey?: string }).typeKey === "[Int]" || globalThis.String((__c as { typeKey?: string }).typeKey).startsWith("[Int, "))).length === (1)))) { throw __bynkExpectCompound("src/tests/orders.test.bynk:14:12", 397, 431, "expect Idempotency.dedup[Int] called once", () => __bynkRObserved([{ op: "Idempotency.dedup", calls: (__obs.log["Idempotency.dedup"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
+    if (!((((__obs.log["Idempotency.dedup"] ?? []).filter((__c) => (__c as { typeKey?: string }).typeKey === "[String]" || globalThis.String((__c as { typeKey?: string }).typeKey).startsWith("[String, "))).length === (1)))) { throw __bynkExpectCompound("src/tests/orders.test.bynk:15:12", 443, 480, "expect Idempotency.dedup[String] called once", () => __bynkRObserved([{ op: "Idempotency.dedup", calls: (__obs.log["Idempotency.dedup"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
+    if (!(((__obs.log["Idempotency.dedup"] ?? []).length === (2)))) { throw __bynkExpectCompound("src/tests/orders.test.bynk:16:12", 492, 524, "expect Idempotency.dedup called 2 times", () => __bynkRObserved([{ op: "Idempotency.dedup", calls: (__obs.log["Idempotency.dedup"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -117,7 +117,7 @@ async function test_a_type_argument_that_was_not_called_is_never_called() {
     type Slot = __ns_demo_slots.Slot;
     const slots = (deps as any).surface?.slots;
     const result = await reserve.call(deps);
-    if (!((((__obs.log["Idempotency.dedup"] ?? []).filter((__c) => (__c as { typeKey?: string }).typeKey === "[Bool]" || globalThis.String((__c as { typeKey?: string }).typeKey).startsWith("[Bool, "))).length === 0))) { throw __bynkExpectFailure("src/tests/orders.test.bynk:21:12", 637, 673, "expect Idempotency.dedup[Bool] never called"); }
+    if (!((((__obs.log["Idempotency.dedup"] ?? []).filter((__c) => (__c as { typeKey?: string }).typeKey === "[Bool]" || globalThis.String((__c as { typeKey?: string }).typeKey).startsWith("[Bool, "))).length === 0))) { throw __bynkExpectCompound("src/tests/orders.test.bynk:21:12", 637, 673, "expect Idempotency.dedup[Bool] never called", () => __bynkRObserved([{ op: "Idempotency.dedup", calls: (__obs.log["Idempotency.dedup"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -139,7 +139,7 @@ async function test_a_stub_and_a_call_spell_the_type_differently() {
     const slots = (deps as any).surface?.slots;
     const result = await slot.call(deps);
     if (!(result === 9)) { throw __bynkExpectFailure("src/tests/orders.test.bynk:27:12", 841, 852, "expect result == 9\n  expected: result == 9\n  actual:   " + __bynkShow((result)) + " == " + __bynkShow((9))); }
-    if (!((((__obs.log["Idempotency.dedup"] ?? []).filter((__c) => (__c as { typeKey?: string }).typeKey === "[Slot]" || globalThis.String((__c as { typeKey?: string }).typeKey).startsWith("[Slot, "))).length === (1)))) { throw __bynkExpectFailure("src/tests/orders.test.bynk:28:12", 864, 899, "expect Idempotency.dedup[Slot] called once"); }
+    if (!((((__obs.log["Idempotency.dedup"] ?? []).filter((__c) => (__c as { typeKey?: string }).typeKey === "[Slot]" || globalThis.String((__c as { typeKey?: string }).typeKey).startsWith("[Slot, "))).length === (1)))) { throw __bynkExpectCompound("src/tests/orders.test.bynk:28:12", 864, 899, "expect Idempotency.dedup[Slot] called once", () => __bynkRObserved([{ op: "Idempotency.dedup", calls: (__obs.log["Idempotency.dedup"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -161,7 +161,7 @@ async function test_a_stub_and_an_observation_naming_the_type_match_an_inferred_
     const slots = (deps as any).surface?.slots;
     const result = await stamped.call(deps);
     if (!(result === 77)) { throw __bynkExpectFailure("src/tests/orders.test.bynk:35:12", 1166, 1178, "expect result == 77\n  expected: result == 77\n  actual:   " + __bynkShow((result)) + " == " + __bynkShow((77))); }
-    if (!((((__obs.log["Idempotency.stamp"] ?? []).filter((__c) => (__c as { typeKey?: string }).typeKey === "[Int]" || globalThis.String((__c as { typeKey?: string }).typeKey).startsWith("[Int, "))).length === (1)))) { throw __bynkExpectFailure("src/tests/orders.test.bynk:36:12", 1190, 1224, "expect Idempotency.stamp[Int] called once"); }
+    if (!((((__obs.log["Idempotency.stamp"] ?? []).filter((__c) => (__c as { typeKey?: string }).typeKey === "[Int]" || globalThis.String((__c as { typeKey?: string }).typeKey).startsWith("[Int, "))).length === (1)))) { throw __bynkExpectCompound("src/tests/orders.test.bynk:36:12", 1190, 1224, "expect Idempotency.stamp[Int] called once", () => __bynkRObserved([{ op: "Idempotency.stamp", calls: (__obs.log["Idempotency.stamp"] ?? []), params: [{ name: "value", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
