@@ -1251,6 +1251,18 @@ fn session_keys_entry(
     Some(("__session".to_string(), TsExpr::object(keys)))
 }
 
+/// #5253: the placeholder of a capability nothing provides and no `stub` answers: the overlay over an
+/// empty stub, whose every operation throws the "not stubbed" error that names the capability.
+fn unstubbed_capability(cap: &str, ty: &str) -> TsExpr {
+    TsExpr::As {
+        expr: Box::new(call(
+            ident("__bynkOverlay"),
+            vec![absent(), TsExpr::object(Vec::new()), str_lit(cap)],
+        )),
+        ty: TsType::named(ty),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1279,16 +1291,4 @@ mod tests {
     }
 
     // -- coerce_int_field (#1398, review of #1428) ---------------------------
-}
-
-/// #5253: the placeholder of a capability nothing provides and no `stub` answers: the overlay over an
-/// empty stub, whose every operation throws the "not stubbed" error that names the capability.
-fn unstubbed_capability(cap: &str, ty: &str) -> TsExpr {
-    TsExpr::As {
-        expr: Box::new(call(
-            ident("__bynkOverlay"),
-            vec![absent(), TsExpr::object(Vec::new()), str_lit(cap)],
-        )),
-        ty: TsType::named(ty),
-    }
 }
