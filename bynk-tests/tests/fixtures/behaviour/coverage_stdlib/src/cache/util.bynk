@@ -1,0 +1,10 @@
+commons cache.util
+
+fn double(n: Int) -> Int {
+  n * 2
+}
+
+fn triple(n: Int) -> Int {
+  let a = n * 2
+  a + n
+}

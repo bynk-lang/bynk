@@ -238,6 +238,9 @@ pub fn collect_coverage(
                     let Some(bynk_abs) = ts_map.sources.get(bynk_src) else {
                         continue;
                     };
+                    if !is_project_source(bynk_abs) {
+                        continue;
+                    }
                     let disp = relativise(bynk_abs, source_root, canonical_root.as_deref());
                     // DECISION D is enforced once, authoritatively, on the emitted
                     // tree by `is_measurable_emitted` (the `tests/` and `workers/`
@@ -415,6 +418,17 @@ fn line_representatives(text: &str) -> Vec<Option<usize>> {
         u16_off += line.chars().map(char::len_utf16).sum::<usize>();
     }
     out
+}
+
+/// #5268: whether a source-map source is one of the project's own files, the only ones measured.
+///
+/// The emitter records a project file by its absolute path on disk. The standard library's units
+/// run under a project that consumes them too, but they are embedded in the compiler, so their
+/// maps name them by an embedded path (`bynk.bynk`, `bynk/cloudflare.bynk`): not a file on disk,
+/// and so not absolute. Those are lines a project can neither cover nor act on, so they are
+/// neither listed nor counted in the total.
+fn is_project_source(map_source: &str) -> bool {
+    Path::new(map_source).is_absolute()
 }
 
 /// Whether an emitted `out-js`-relative path is a file we measure: not the
@@ -797,6 +811,26 @@ mod tests {
             relativise(abs, Path::new("."), Some(Path::new("/elsewhere"))),
             "window.bynk"
         );
+    }
+
+    #[test]
+    fn only_an_absolute_map_source_is_a_project_file() {
+        // #5268: a project file is named by its absolute path; the library's embedded units by
+        // a path that is not one.
+        // Built from a platform-absolute base: a path with no drive letter is not absolute on Windows.
+        let base = std::env::temp_dir().join("shop");
+        for project in ["src/window.bynk", "src/bynk/cloudflare.bynk"] {
+            let abs = base.join(project);
+            assert!(is_project_source(&abs.to_string_lossy()), "{abs:?}");
+        }
+        for library in [
+            "bynk.bynk",
+            "bynk/cloudflare.bynk",
+            "bynk/locale/types.bynk",
+            "types.bynk",
+        ] {
+            assert!(!is_project_source(library), "{library}");
+        }
     }
 
     #[test]

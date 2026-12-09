@@ -1,0 +1,12 @@
+suite cache.store
+
+consumes bynk.cloudflare { Kv }
+
+// The case runs the unit's `Kv` calls against the library's in-memory double, so the library's own
+// code (`bynk.cloudflare`) executes under this run.
+case "a put reaches the library's Kv" {
+  stub Kv.get(_) returns None
+  let before <- cache.call("k", "v")
+  expect before == None
+  expect Kv.put called once
+}
