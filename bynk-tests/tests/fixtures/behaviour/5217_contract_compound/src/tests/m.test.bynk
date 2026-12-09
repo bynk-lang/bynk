@@ -23,4 +23,9 @@ suite demo.m {
     let r = plain(0)
     expect 1 == 1
   }
+
+  case "an is that binds a name in an earlier conjunct" {
+    let r = present(Some(0))
+    expect 1 == 1
+  }
 }

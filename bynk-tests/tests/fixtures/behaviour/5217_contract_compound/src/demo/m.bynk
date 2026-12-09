@@ -29,3 +29,9 @@ fn plain(n: Int) -> Int
 {
   n
 }
+
+fn present(o: Option[Int]) -> Int
+  requires present: o is Some(v) && v > 0
+{
+  1
+}

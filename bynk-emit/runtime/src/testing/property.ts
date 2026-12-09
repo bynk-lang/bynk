@@ -535,7 +535,7 @@ export async function __bynkRunProperty(spec: { seed: number, cases: number, gen
       // A contract's guard (#5217) names the part of a compound clause that failed the same way.
       const reports = report.failed !== undefined || (reported && reported.name === "BynkContractError");
       const body = !reports ? [] : lines.slice(1).filter((l, i, all) => !(i === all.length - 1 && /^  at /.test(l)));
-      const kept = body.length > 12 ? [...body.slice(0, 12), `  … (${body.length - 12} more lines; \`--format json\` has \`failed\`)`] : body;
+      const kept = body.length > 12 ? [...body.slice(0, 12), `  … (${body.length - 12} more lines)`] : body;
       const message = `property failed after ${ran} cases (seed ${seedHex})\n  shrunk counterexample${exhausted ? " (shrinking stopped at its budget)" : ""}:  ${shown}\n  ${lines[0]}${kept.map((l) => `\n${l}`).join("")}\n  reproduce: bynk test ${spec.file} --seed ${seedHex}`;
       return { pass: false, error: { message, location: at, violation, ...report }, kind: "property", seed: seedHex, counterexample: shown, cases: spec.cases, ran };
     }

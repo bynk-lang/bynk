@@ -102,6 +102,14 @@ fn a_failed_compound_clause_names_the_part_that_failed() {
         "{plain}"
     );
 
+    // An `is` that binds a name in an earlier conjunct keeps its one guard and plain message: the
+    // name is in scope only inside the clause's own lowering, so it is not split.
+    let bound = case(&doc, "an is that binds a name in an earlier conjunct");
+    assert!(
+        bound.ends_with("precondition `present` of present (o=Some(0))"),
+        "{bound}"
+    );
+
     // The attack on a contract shows the part too, under its counterexample.
     let attack = case(&doc, "contract after");
     assert!(

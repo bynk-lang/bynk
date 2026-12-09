@@ -54,6 +54,18 @@ fn disjuncts(e: &Expr) -> Vec<&Expr> {
     }
 }
 
+/// Whether an `is` that binds names sits in the connectives of `e`: a later part may read them, and
+/// they are in scope only inside the one lowering of the clause, so such a clause is not split.
+fn binds_names(e: &Expr) -> bool {
+    match &peel(e).kind {
+        ExprKind::BinOp(BinOp::And | BinOp::Or | BinOp::Implies, l, r) => {
+            binds_names(l) || binds_names(r)
+        }
+        ExprKind::Is { pattern, .. } => !pattern.bound_names().is_empty(),
+        _ => false,
+    }
+}
+
 /// Text for a template literal: the backslash, the backtick and `${` kept as written.
 fn template_text(text: &str) -> String {
     text.replace('\\', "\\\\")
@@ -99,12 +111,18 @@ pub(super) fn clause_guards(
     cx: &mut LowerCtx,
     message: Message,
 ) {
-    let parts = conjuncts(&clause.predicate);
-    let compound = parts.len() > 1
-        || matches!(
-            &peel(&clause.predicate).kind,
-            ExprKind::BinOp(BinOp::Or | BinOp::Implies, ..)
-        );
+    // A clause whose `is` binds names is one guard with its plain message, as it always was.
+    let parts = if binds_names(&clause.predicate) {
+        vec![&clause.predicate]
+    } else {
+        conjuncts(&clause.predicate)
+    };
+    let compound = !binds_names(&clause.predicate)
+        && (parts.len() > 1
+            || matches!(
+                &peel(&clause.predicate).kind,
+                ExprKind::BinOp(BinOp::Or | BinOp::Implies, ..)
+            ));
     for part in parts {
         let mut pre = Pre::new();
         let pred = pre.lower_node(part, cx);
