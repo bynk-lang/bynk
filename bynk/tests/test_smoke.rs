@@ -345,6 +345,64 @@ fn a_commons_project_runs_every_route_it_does_not_skip() {
     );
 }
 
+/// #5272: a route's `headers` is the type it declares. The raw view is built empty; a record the
+/// router decodes is fabricated by `Val`, field by field; a streamed upload's body is a stream of one
+/// chunk. A header record `Val` cannot fabricate (a `Matches` field) skips its route, named.
+#[test]
+fn print_builds_the_headers_and_body_a_streamed_upload_declares() {
+    let p = Project::of("smoke_upload", "upload-print");
+    let o = p.test(&["--smoke", "--print"]);
+    let stdout = String::from_utf8_lossy(&o.stdout);
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    assert!(o.status.success(), "{stdout}\n{stderr}");
+    for call in [
+        r#"upload.PUT("/photos/:name", "a", Val[PhotoHeaders], Stream.of([Bytes.fromUtf8("a")])) by Visitor"#,
+        r#"upload.GET("/raw/:name", "a", RequestHeaders.of([])) by Visitor"#,
+    ] {
+        assert!(stdout.contains(call), "{call}\n{stdout}");
+    }
+    assert!(
+        stdout.contains(
+            r#"// skipped `shop.upload` case "smoke: GET /signed answers" [bynk.val.needs_pin]"#
+        ),
+        "{stdout}"
+    );
+    assert!(
+        !stdout.contains("RequestHeaders.of([]), Stream.of"),
+        "a record-typed `headers` must not get the raw view\n{stdout}"
+    );
+}
+
+/// #5272: the synthesised suite checks and runs in process: the streamed upload and the raw route
+/// pass, and the route whose header record `Val` cannot fabricate is skipped and reported.
+#[test]
+fn a_streamed_upload_with_typed_headers_checks_and_runs() {
+    if !have("node") {
+        eprintln!("skipping: `node` is not available");
+        return;
+    }
+    let p = Project::of("smoke_upload", "upload-run");
+    let o = p.test(&["--smoke", "--format", "json"]);
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    let doc = document(&o);
+    assert!(o.status.success(), "{doc:#}\n{stderr}");
+    assert!(
+        stderr.contains("smoke: 2 cases from 3 routes, 1 skipped"),
+        "{stderr}"
+    );
+    let all = outcomes(&doc);
+    for (case, outcome) in [
+        ("smoke: PUT /photos/:name answers", "pass"),
+        ("smoke: GET /raw/:name answers", "pass"),
+        ("smoke: GET /signed answers", "skipped"),
+    ] {
+        assert!(
+            all.contains(&(case.to_string(), outcome.to_string())),
+            "{case} should be {outcome}\n{doc:#}"
+        );
+    }
+}
+
 #[test]
 fn a_smoke_run_in_process_calls_every_route_and_leaves_the_projects_suites_out() {
     if !have("node") {
