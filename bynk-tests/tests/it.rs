@@ -51,6 +51,8 @@ mod integration {
     mod by_on_agent;
     #[path = "call_hierarchy_index.rs"]
     mod call_hierarchy_index;
+    #[path = "call_record_alias_secret.rs"]
+    mod call_record_alias_secret;
     #[path = "capability_binding_fix.rs"]
     mod capability_binding_fix;
     #[path = "capability_paths.rs"]

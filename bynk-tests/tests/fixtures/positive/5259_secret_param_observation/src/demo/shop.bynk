@@ -1,8 +1,32 @@
 context demo.shop
 
-consumes bynk { Secret }
+consumes bynk { Secret, Secrets }
 
 capability Vault {
 	fn open(token: Secret) -> Effect[()]
 	fn charge(amount: Int, token: Secret, note: String) -> Effect[()]
+}
+
+provides Vault = NoopVault {
+	fn open(token: Secret) -> Effect[()] {
+		Effect.pure(())
+	}
+
+	fn charge(amount: Int, token: Secret, note: String) -> Effect[()] {
+		Effect.pure(())
+	}
+}
+
+service place {
+	on call(amount: Int) -> Effect[Int] by Caller given Vault, Secrets {
+		let found <- Secrets.get("VAULT_TOKEN")
+		match found {
+			Some(token) => {
+				do Vault.open(token)
+				do Vault.charge(amount, token, "gift")
+				amount
+			},
+			None => 0,
+		}
+	}
 }

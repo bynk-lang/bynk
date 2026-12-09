@@ -1004,22 +1004,13 @@ fn lower_op_sig_ir_from_commons(op: &CapabilityOp, commons: &TypedCommons) -> Op
         .params
         .iter()
         .map(|p| {
-            // #5259: a `Secret` or `Authorization` the reading unit does not hold by name (it consumes no
-            // such `bynk` type) is read as `()`: the operation's call record leaves it out
-            // (`call_record_omits_param`), so the signature only needs the parameter's name and place.
-            let ty = cx.resolve_type_ref(&p.type_ref).unwrap_or_else(|| {
-                if bynk_check::test_suites::call_record_omits_param(&commons.types, &p.type_ref) {
-                    commons.ty_intern.intern(checker::Ty::Unit)
-                } else {
-                    cx.resolve_checked_type_ref(
-                        &p.type_ref,
-                        &format!(
-                            "capability op `{}`, parameter `{}`",
-                            op.name.name, p.name.name
-                        ),
-                    )
-                }
-            });
+            let ty = cx.resolve_checked_type_ref(
+                &p.type_ref,
+                &format!(
+                    "capability op `{}`, parameter `{}`",
+                    op.name.name, p.name.name
+                ),
+            );
             (p.name.name.clone(), ty)
         })
         .collect();

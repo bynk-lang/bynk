@@ -1,15 +1,34 @@
-suite demo.shop
+suite demo.shop {
+	env {
+		VAULT_TOKEN = "hunter2"
+	}
 
-case "a with predicate on an operation whose only parameter is a secret" {
-	expect Vault.open called 0 times with true
-}
+	case "a with predicate on an operation whose only parameter is a secret" {
+		expect Vault.open called 0 times with true
+	}
 
-case "a with predicate reads the arguments around a secret by their own positions" {
-	expect Vault.charge called 0 times with amount == 7 && note == "gift"
-}
+	case "a with predicate reads the arguments around a secret by their own positions" {
+		expect Vault.charge called 0 times with amount == 7 && note == "gift"
+	}
 
-case "a trace holds every argument but the secret" {
-	let calls = trace(Vault.charge)
-	expect calls.length() == 0
-	expect calls.all((c) => c.amount == 7 && c.note == "gift")
+	case "a trace holds every argument but the secret" {
+		let calls = trace(Vault.charge)
+		expect calls.length() == 0
+		expect calls.all((c) => c.amount == 7 && c.note == "gift")
+	}
+
+	case "a recorded call is read by the arguments' own positions, the secret skipped" {
+		stub Vault.open(_) returns ()
+		stub Vault.charge(_, _, _) returns ()
+		let r <- place.call(7)
+		expect r == 7
+		expect Vault.open called once
+		expect Vault.open called with true
+		expect Vault.charge called once with amount == 7 && note == "gift"
+		expect Vault.charge called 0 times with amount == 8
+		expect Vault.charge called 0 times with note == "other"
+		let calls = trace(Vault.charge)
+		expect calls.length() == 1
+		expect calls.all((c) => c.amount == 7 && c.note == "gift")
+	}
 }
