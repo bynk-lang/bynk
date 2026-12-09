@@ -21,6 +21,8 @@ This directory is **two things**:
   diffs the accept/reject decision against the hand-written
   [`bynk-syntax`](https://crates.io/crates/bynk-syntax) recursive-descent
   parser — the only guard tying the editor grammar to the compiler's own.
+  `tests/highlights.rs` compiles `queries/highlights.scm` against the grammar and checks the contextual
+  keywords (`seed`, `raw`, `at` of a `seed` statement) are coloured only where they are keywords.
 
 > **Not a published Rust crate.** The Rust binding is `publish = false` and
 > kept off the release workflows' crate list; only the grammar itself ships
