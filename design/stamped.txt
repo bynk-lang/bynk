@@ -2017,3 +2017,15 @@ claude-l41-5191-seed-structural 0c52c6ad2026a73e 0.919.0
 claude-l48-5225-5226-property-runs c3f31450363bcbfa 0.919.1
 claude-l46-5215-5216 2ae553d6c6f523c1 0.919.2
 claude-l45-5214-attack-composites 6b23234280ecaf74 0.920.0
+l47-5133-plain-deploy-while-split e17a649f323932f8 0.920.1
+l42-5205-case-stub-helper-aliases dbc37f4bc9239dbb 0.920.2
+claude-l48-5227-int-magnitudes 241d7348506aa6ba 0.920.3
+claude-l46-5232 bf2217b936e5fad4 0.920.4
+claude-l44-5219 1b4f84d8f70ecf0e 0.921.0
+claude-l46-bynkshow-align 842c0475d3da86d3 0.921.1
+claude-l43-5217-compound-expect-reports ee7bb9035f6e398d 0.921.2
+claude-l48-int-const-mining 1d15fe12fc947e9b 0.921.3
+claude-l41-treesitter-seed-highlights ed08a68d0af6d80a 0.921.4
+claude-l46-decimal-bytes-show 77460ad538c77a42 0.921.5
+claude-l45-5216-report-indent e2db958d653a2658 0.921.6
+claude-l43-5217-property-contract-reports 38156c2cfa69ab26 0.921.7
