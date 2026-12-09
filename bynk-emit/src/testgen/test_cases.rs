@@ -45,6 +45,15 @@ fn consumed_service_seams(
     out
 }
 
+/// Whether a suite on this kind of target records its capability calls for an observation. A context
+/// and commons do; so does an adapter (#5254: its own capabilities and the platform ones it consumes).
+fn records_calls(target_kind: UnitKind) -> bool {
+    matches!(
+        target_kind,
+        UnitKind::Context | UnitKind::Commons | UnitKind::Adapter
+    )
+}
+
 /// Emit the shared per-runner scope setup — agent reset, the `deps` factory, and
 /// the destructurings (see [`emit_ns_destructure`]) that bring the target's,
 /// `uses`', and consumed contexts' names into scope. Shared by `case` and
@@ -102,12 +111,7 @@ pub(super) fn emit_test_scope_setup(
     // v0.117: the per-case recorded-call trace, and — for a context target with
     // capabilities — a `deps` wrapped so each capability operation records its
     // calls into `__obs`. Observations and `trace(Cap.op)` in the body read it.
-    // #5254: an adapter target records too (its own capabilities and the platform ones it consumes).
-    let obs_spec: Option<TsExpr> = if record_calls
-        && matches!(
-            target_kind,
-            UnitKind::Context | UnitKind::Commons | UnitKind::Adapter
-        ) {
+    let obs_spec: Option<TsExpr> = if record_calls && records_calls(target_kind) {
         unit_tables.get(target_name).and_then(|table| {
             // #291: the seams are the target's own capabilities and the platform
             // capabilities it flattens in (`consumes bynk { Logger }`); its own
