@@ -570,7 +570,9 @@ pub(super) fn emit_test_module(
     // #291: the overlay `stub` layers over a seam's tier default, and the
     // deterministic test double of each platform capability the target
     // consumes.
-    if !stubs.is_empty() {
+    // #5253: an unprovided, unstubbed capability is built over it too.
+    if !stubs.is_empty() || deps.unstubbed || integration_deps.as_ref().is_some_and(|d| d.unstubbed)
+    {
         stmts.push(TestRuntimeModule::StubOverlay.splice());
     }
     // #4190: and the round trip a stubbed consumed service makes at `integration`.

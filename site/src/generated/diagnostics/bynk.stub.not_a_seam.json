@@ -1,10 +1,10 @@
 {
-  "blurb": "A `stub` substitutes one of the capabilities the unit under test depends on: one the context declares, or reaches through a `consumes`. Any other name, including a misspelt one, leaves nothing to substitute. A commons suite's seams are the doubles of the capabilities its commons selects, and its suite-local instances. A capability parameter is never a seam: stub what a call binds it to, the instance in a context's suite or the kind's double in a commons suite. Name a capability of the target, or add the `consumes` it needs. See `bynk.stub.unknown_op` for a wrong operation.",
+  "blurb": "A `stub` substitutes one of the capabilities the unit under test depends on: one the context declares, or one it names in a `consumes` list, the same seams `expect … called` observes. Any other name, including a misspelt one, leaves nothing to substitute. That includes a capability only a consumed adapter's own provider is given (a `Fetch` behind a gateway adapter) and a platform capability the context consumes without naming (`consumes bynk` and `Random`): at `unit` they are not seams, so stub the adapter's own capability, or test the adapter in its own suite. At `integration` the adapter's binding runs, and a `stub` of a capability its provider is given reaches it. A commons suite's seams are the doubles of the capabilities its commons selects, and its suite-local instances. A capability parameter is never a seam: stub what a call binds it to, the instance in a context's suite or the kind's double in a commons suite. Name a capability of the target, or add the `consumes` it needs. See `bynk.stub.unknown_op` for a wrong operation.",
   "category": "Stubs",
   "categoryAnchor": "stubs",
   "code": "bynk.stub.not_a_seam",
   "constructs": [],
   "example": "// demo/meter.bynk\ncapability Meter { … }\n\n// tests/meter.test.bynk\nstub Gauge.read() returns 7   // ✗ the context has no `Gauge`\nstub Meter.read() returns 7   // ✓",
   "severity": "error",
-  "summary": "A test `stub` overrides a capability the unit under test does not consume."
+  "summary": "A test `stub` overrides a capability that is not a seam of the unit under test: one it neither declares nor names in a `consumes` list."
 }

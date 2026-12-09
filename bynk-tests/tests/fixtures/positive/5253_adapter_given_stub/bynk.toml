@@ -1,0 +1,6 @@
+[project]
+name = "5253-adapter-given-stub"
+version = "0.1.0"
+
+[paths]
+include = ["src", "tests"]

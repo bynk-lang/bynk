@@ -1,0 +1,16 @@
+suite app
+
+consumes greet { Greeter }
+
+// #5253: an adapter's capability no case stubs at `unit` fails with the named "not stubbed" error,
+// whether or not another case in the suite stubs it (`stub_seams_behaviour.rs` pins the message).
+case "a call that reaches the adapter's capability with nothing stubbed" {
+	let s <- welcome.call("ann")
+	expect s == "never reached"
+}
+
+case "a call that reaches it with a stub" {
+	stub Greeter.hello(_) returns "stubbed"
+	let s <- welcome.call("ann")
+	expect s == "stubbed"
+}

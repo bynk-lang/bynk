@@ -45,6 +45,36 @@ fn consumed_service_seams(
     out
 }
 
+/// #291: the capabilities whose calls a case records: the target's own, the platform capabilities
+/// it flattens in (`consumes bynk { Logger }`), and (#5253) the capabilities of the contexts it
+/// consumes, which a case stubs and observes by their own name. The target's own wins on a name
+/// clash.
+fn recorded_seams(
+    target_name: &str,
+    table: &UnitTable,
+    unit_tables: &HashMap<String, UnitTable>,
+    unit_consumes: &HashMap<String, Vec<String>>,
+) -> std::collections::BTreeMap<String, bynk_syntax::ast::CapabilityDecl> {
+    let mut seams: std::collections::BTreeMap<String, bynk_syntax::ast::CapabilityDecl> =
+        platform_seams(target_name, unit_tables)
+            .into_iter()
+            .map(|(cap, decl, _)| (cap.clone(), decl.clone()))
+            .collect();
+    seams.extend(bynk_check::test_suites::consumed_context_capabilities(
+        unit_tables,
+        unit_consumes
+            .get(target_name)
+            .map_or(&[][..], |c| c.as_slice()),
+    ));
+    seams.extend(
+        table
+            .capabilities
+            .iter()
+            .map(|(c, d)| (c.clone(), d.clone())),
+    );
+    seams
+}
+
 /// Whether a suite on this kind of target records its capability calls for an observation. A context
 /// and commons do; so does an adapter (#5254: its own capabilities and the platform ones it consumes).
 fn records_calls(target_kind: UnitKind) -> bool {
@@ -113,15 +143,7 @@ pub(super) fn emit_test_scope_setup(
     // operation records its calls into `__obs`. Observations and `trace(Cap.op)` in the body read it.
     let obs_spec: Option<TsExpr> = if record_calls && records_calls(target_kind) {
         unit_tables.get(target_name).and_then(|table| {
-            // #291: the seams are the target's own capabilities and the platform
-            // capabilities it flattens in (`consumes bynk { Logger }`); its own
-            // wins on a name clash.
-            let mut seams: std::collections::BTreeMap<&String, &bynk_syntax::ast::CapabilityDecl> =
-                platform_seams(target_name, unit_tables)
-                    .into_iter()
-                    .map(|(cap, decl, _)| (cap, decl))
-                    .collect();
-            seams.extend(table.capabilities.iter());
+            let seams = recorded_seams(target_name, table, unit_tables, unit_consumes);
             // #3892: a consumed context's services are seams too, by the name
             // the target reaches the context under.
             let service_seams = consumed_service_seams(

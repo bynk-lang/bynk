@@ -637,6 +637,8 @@ mod system {
     mod stream_request_body_workerd;
     #[path = "stub_rhs_message.rs"]
     mod stub_rhs_message;
+    #[path = "stub_seams_behaviour.rs"]
+    mod stub_seams_behaviour;
     #[path = "suite_filter.rs"]
     mod suite_filter;
     #[path = "system_expect_is_binding_behaviour.rs"]
