@@ -4251,6 +4251,24 @@ fn call_record_field_type(
     declared.clone()
 }
 
+/// #4111, #5259: whether a capability operation's parameter of this type is left out of the operation's
+/// call record (`__Cap_op_Call`): a `Secret` or `Authorization` is not recorded, so a case that traces a
+/// call sees every other argument and never the secret. `types` is the table of the unit reading the
+/// operation. A unit that consumes no `bynk` type by name does not have the two in its table, and
+/// `bynk`'s own spelling of them is all that is left to go by.
+pub fn call_record_omits_param(
+    types: &HashMap<String, Arc<bynk_syntax::ast::TypeDecl>>,
+    t: &TypeRef,
+) -> bool {
+    match t {
+        TypeRef::Named(id) => match types.get(&id.name) {
+            Some(d) => crate::context_checks::is_secret_carrier(d),
+            None => matches!(id.name.as_str(), "Secret" | "Authorization"),
+        },
+        _ => false,
+    }
+}
+
 /// Register a synthetic call-record type per capability operation of the target
 /// context (v0.117, testing track slice 5), so `trace(Cap.op)` — typed
 /// `List[<CallRecord>]` — supports field access on its records. The record's
@@ -4296,15 +4314,7 @@ pub fn register_call_record_types(
                 .iter()
                 // #4111: a `Secret` an operation takes is not recorded: a case that traces the
                 // call sees every other argument, and never the secret.
-                .filter(|p| match &p.type_ref {
-                    TypeRef::Named(id) => match resolved.types.get(&id.name) {
-                        Some(d) => !crate::context_checks::is_secret_carrier(d),
-                        // A caller that consumes no `bynk` type by name does not have it in its
-                        // table, and `bynk`'s own spelling of the two is all that is left to go by.
-                        None => !matches!(id.name.as_str(), "Secret" | "Authorization"),
-                    },
-                    _ => true,
-                })
+                .filter(|p| !call_record_omits_param(&resolved.types, &p.type_ref))
                 .map(|p| RecordField {
                     annotations: Vec::new(),
                     replaces: None,
@@ -7242,6 +7252,27 @@ fn new_suite_consumes_position(suite: &SuiteDecl, source: &str) -> Option<(usize
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn named(name: &str) -> TypeRef {
+        TypeRef::Named(Ident {
+            name: name.to_string(),
+            span: Default::default(),
+        })
+    }
+
+    /// #5259: a unit that holds no `Secret` by name still leaves the secret out of a call record,
+    /// by `bynk`'s own spelling; a user type that merely shares the name, or any other type, is kept.
+    #[test]
+    fn a_call_record_omits_a_secret_the_unit_does_not_hold_by_name() {
+        let none = HashMap::new();
+        assert!(call_record_omits_param(&none, &named("Secret")));
+        assert!(call_record_omits_param(&none, &named("Authorization")));
+        assert!(!call_record_omits_param(&none, &named("String")));
+        assert!(!call_record_omits_param(
+            &none,
+            &TypeRef::Base(BaseType::Int, Default::default())
+        ));
+    }
 
     /// The body of `service svc`'s single handler in a parsed context.
     fn handler_body(src: &str) -> Block {

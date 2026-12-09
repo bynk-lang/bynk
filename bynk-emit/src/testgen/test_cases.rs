@@ -985,6 +985,17 @@ pub(super) fn observation_call_record_types(
     for (cap, decl) in &service_seams {
         caps.entry(cap).or_insert(decl);
     }
+    // The table the checker's call record reads (`register_call_record_types`), so a secret is told
+    // from a type that merely shares its name the same way here.
+    let secret_types = bynk_check::test_suites::build_privileged_resolved(
+        target_name,
+        unit_tables,
+        unit_uses,
+        unit_consumes,
+        unit_consumes_aliases,
+    )
+    .map(|(resolved, _)| resolved.types)
+    .unwrap_or_default();
     let mut stmts = Vec::new();
     for (cap, decl) in caps {
         for op in &decl.ops {
@@ -992,12 +1003,10 @@ pub(super) fn observation_call_record_types(
             let fields: Vec<TsTypeMember> = op
                 .params
                 .iter()
-                // #4111: a `Secret` an operation takes is not recorded (see the checker's call
-                // record), and a caller that consumes no `bynk` type by name has no name for it.
+                // #4111, #5259: a `Secret` an operation takes is not recorded: the alias leaves it out
+                // exactly as the checker's call record does (one predicate, over the same table).
                 .filter(|p| {
-                    !matches!(&p.type_ref, bynk_syntax::ast::TypeRef::Named(id)
-                        if matches!(id.name.as_str(), "Secret" | "Authorization")
-                            && !type_ns.contains_key(&id.name))
+                    !bynk_check::test_suites::call_record_omits_param(&secret_types, &p.type_ref)
                 })
                 .map(|p| TsTypeMember::Prop {
                     name: p.name.name.clone(),

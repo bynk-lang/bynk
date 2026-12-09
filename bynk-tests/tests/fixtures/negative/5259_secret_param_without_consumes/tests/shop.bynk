@@ -1,0 +1,5 @@
+suite demo.shop {
+	case "a with predicate on an operation whose secret parameter has no type here" {
+		expect Vault.open called with channel == "mobile"
+	}
+}
