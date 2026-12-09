@@ -102,9 +102,12 @@ pub(super) fn emit_test_scope_setup(
     // v0.117: the per-case recorded-call trace, and — for a context target with
     // capabilities — a `deps` wrapped so each capability operation records its
     // calls into `__obs`. Observations and `trace(Cap.op)` in the body read it.
+    // #5254: an adapter target records too (its own capabilities and the platform ones it consumes).
     let obs_spec: Option<TsExpr> = if record_calls
-        && matches!(target_kind, UnitKind::Context | UnitKind::Commons)
-    {
+        && matches!(
+            target_kind,
+            UnitKind::Context | UnitKind::Commons | UnitKind::Adapter
+        ) {
         unit_tables.get(target_name).and_then(|table| {
             // #291: the seams are the target's own capabilities and the platform
             // capabilities it flattens in (`consumes bynk { Logger }`); its own
