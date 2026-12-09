@@ -817,8 +817,12 @@ mod tests {
     fn only_an_absolute_map_source_is_a_project_file() {
         // #5268: a project file is named by its absolute path; the library's embedded units by
         // a path that is not one.
-        assert!(is_project_source("/work/shop/src/window.bynk"));
-        assert!(is_project_source("/work/shop/src/bynk/cloudflare.bynk"));
+        // Built from a platform-absolute base: a path with no drive letter is not absolute on Windows.
+        let base = std::env::temp_dir().join("shop");
+        for project in ["src/window.bynk", "src/bynk/cloudflare.bynk"] {
+            let abs = base.join(project);
+            assert!(is_project_source(&abs.to_string_lossy()), "{abs:?}");
+        }
         for library in [
             "bynk.bynk",
             "bynk/cloudflare.bynk",
