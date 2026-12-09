@@ -373,6 +373,27 @@ fn the_standard_librarys_sources_are_left_out_of_coverage() {
     let own = ["src/cache/store.bynk", "src/cache/util.bynk"];
 
     let rich = run_coverage("coverage_stdlib", "cov-stdlib-rich", false);
+    // The premise: the library's unit was emitted and its map names a source that is not a file
+    // on disk. Without it the exclusion below would hold for the wrong reason (a library that
+    // stopped loading), so the test fails here instead.
+    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("cov-stdlib-rich")
+        .join("out");
+    let map = std::fs::read_to_string(out.join("bynk/cloudflare.ts.map"))
+        .expect("the library's `bynk.cloudflare` was emitted with a source map");
+    let map: serde_json::Value = serde_json::from_str(&map).expect("a source map");
+    let sources: Vec<&str> = map["sources"]
+        .as_array()
+        .expect("sources")
+        .iter()
+        .map(|s| s.as_str().unwrap())
+        .collect();
+    assert!(
+        sources
+            .iter()
+            .any(|s| !std::path::Path::new(s).is_absolute()),
+        "the library's map names an embedded, non-absolute source: {sources:?}"
+    );
     for path in own {
         assert!(rich.contains(path), "{path} is listed:\n{rich}");
     }
@@ -394,6 +415,15 @@ fn the_standard_librarys_sources_are_left_out_of_coverage() {
     let paths: Vec<&str> = files.iter().map(|f| f["path"].as_str().unwrap()).collect();
     assert_eq!(paths, own, "only the project's own files: {json}");
     // The total is the sum of those files, nothing from the library.
+    // The `store` suite's case calls the library's `Kv`, so the unit that consumes it ran.
+    let store = files
+        .iter()
+        .find(|f| f["path"] == "src/cache/store.bynk")
+        .expect("store.bynk is listed");
+    assert!(
+        store["covered"].as_u64().unwrap() > 0,
+        "the case's `Kv` call ran through the unit: {json}"
+    );
     let sum = |key: &str| -> u64 { files.iter().map(|f| f[key].as_u64().unwrap()).sum() };
     let total = &doc["coverage"];
     assert_eq!(total["covered"].as_u64(), Some(sum("covered")), "{json}");
