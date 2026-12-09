@@ -57,12 +57,12 @@ fn disjuncts(e: &Expr) -> Vec<&Expr> {
 /// Whether an `is` that binds names sits in the connectives of `e`: a later part may read them, and
 /// they are in scope only inside the one lowering of the clause, so such a clause is not split.
 fn binds_names(e: &Expr) -> bool {
-    match &peel(e).kind {
-        ExprKind::BinOp(BinOp::And | BinOp::Or | BinOp::Implies, l, r) => {
-            binds_names(l) || binds_names(r)
-        }
-        ExprKind::Is { pattern, .. } => !pattern.bound_names().is_empty(),
-        _ => false,
+    if let ExprKind::BinOp(BinOp::And | BinOp::Or | BinOp::Implies, l, r) = &peel(e).kind {
+        binds_names(l) || binds_names(r)
+    } else if let ExprKind::Is { pattern, .. } = &peel(e).kind {
+        !pattern.bound_names().is_empty()
+    } else {
+        false
     }
 }
 
