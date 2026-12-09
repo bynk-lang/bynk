@@ -69,26 +69,55 @@ test("the same seed draws the same sequences", () => {
   assert.deepEqual(draws(spec()), draws(spec()));
 });
 
-test("a reused value shrinks everywhere it appears, so the link survives shrinking", async () => {
-  // Fails when a Release names the order an earlier Reserve made. Shrinking one of the two names
-  // alone would break the match and be rejected; shrunk together they reach the shortest name.
-  const s = spec({
-    drive: async (seq: any[]) => seq,
-    body: async (run: any[]) => {
-      const reserved = new Set<string>();
-      for (const st of run) {
-        if (st.h === 0) reserved.add(st.args[0]);
-        else if (reserved.has(st.args[0])) throw new ExpectationError("t.bynk:1:1", 0, 1, "released a reserved order");
-      }
-    },
-  });
-  const shrunk = await __bynkShrinkHistory(s, [
-    { h: 0, args: ["wabcdef", 5n] },
-    { h: 1, args: ["wabcdef"] },
+const reservedThenReleased = (extra: any = {}) => spec({
+  drive: async (seq: any[]) => seq,
+  body: async (run: any[]) => {
+    const reserved = new Set<string>();
+    for (const st of run) {
+      if (st.h === 0) reserved.add(st.args[0]);
+      else if (reserved.has(st.args[0])) throw new ExpectationError("t.bynk:1:1", 0, 1, "released a reserved order");
+    }
+  },
+  ...extra,
+});
+
+test("a reused value shrinks everywhere it was reused, so the link survives shrinking", async () => {
+  // Shrinking one of the two names alone would break the match and be rejected; shrunk together they
+  // reach the shortest name, and the reserve's quantity then shrinks without undoing that.
+  const shrunk = await __bynkShrinkHistory(reservedThenReleased(), [
+    { h: 0, args: ["wabcdef", 50n], reused: [false, false] },
+    { h: 1, args: ["wabcdef"], reused: [true] },
   ]);
   assert.equal(shrunk.length, 2);
-  assert.equal(shrunk[0].args[0], shrunk[1].args[0]);
-  assert.equal(shrunk[0].args[0].length, 2);
+  assert.equal(shrunk[0].args[0], "wa");
+  assert.equal(shrunk[1].args[0], "wa");
+  assert.equal(shrunk[0].args[1], 1n);
+});
+
+test("an argument shrunk after another keeps the other's shrink (the step is re-read)", async () => {
+  // Always fails, so every candidate is accepted: the first argument shrinks, and the second's trial
+  // must be built on the shrunk step, not on the step as the loop found it.
+  const driven: any[][] = [];
+  const s = spec({ drive: async (seq: any[]) => { driven.push(seq[0].args); return seq; }, body: async (run: any[]) => { if (run.length > 0) throw new ExpectationError("t.bynk:1:1", 0, 1, "always"); } });
+  const shrunk = await __bynkShrinkHistory(s, [{ h: 0, args: ["wabcdef", 50n], reused: [false, false] }]);
+  assert.deepEqual(shrunk[0].args, ["wa", 1n]);
+  // Once "wa" was accepted, no later trial goes back to the longer name.
+  const accepted = driven.findIndex((a) => a[0] === "wa");
+  assert.ok(accepted >= 0);
+  assert.deepEqual(driven.slice(accepted).filter((a) => a[0] !== "wa"), []);
+});
+
+test("two draws that are equal by chance are not linked", async () => {
+  // No `reused` flag: the second name is its own draw. The first trial that shrinks the first name
+  // leaves the second alone; a linked trial would have changed both at once.
+  const seen: any[][] = [];
+  const s = reservedThenReleased({ drive: async (seq: any[]) => { seen.push(seq.map((st: any) => st.args[0])); return seq; } });
+  await __bynkShrinkHistory(s, [
+    { h: 0, args: ["wabcdef", 50n], reused: [false, false] },
+    { h: 1, args: ["wabcdef"], reused: [false] },
+  ]);
+  const first = seen.find((names) => names[0] !== "wabcdef");
+  assert.deepEqual(first?.[1], "wabcdef");
 });
 
 test("a passing run reports, per handler, the steps it generated and how many changed the state", async () => {

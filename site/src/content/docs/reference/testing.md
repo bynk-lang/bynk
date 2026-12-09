@@ -2663,9 +2663,10 @@ puts stock back, and it fails with a shrunk sequence such as `[Reserve("n", 1), 
 Before arguments were reused it passed, because no generated release ever named an order that
 held stock.
 
-Generation stays deterministic for a seed. A value that several calls share shrinks in all of
-them together (so the link between the calls survives shrinking), and when that no longer
-reproduces the failure each call's argument shrinks on its own as before. A sequence changes
+Generation stays deterministic for a seed. A value that a call reused shrinks in the call that drew
+it and in every call that reused it, together (so the link between the calls survives shrinking);
+two draws that happen to be equal are not linked. When the linked shrink no longer reproduces the
+failure, each call's argument shrinks on its own as before. A sequence changes
 for any agent whose handler parameters repeat a type, which includes one handler called twice,
 so a seed that found a failure before may find another sequence now.
 
@@ -2677,8 +2678,8 @@ agent's state (`old` and `new` differ) in any run, the report says so under the 
 style of the note a [`property`](#properties) gives when its `where` rejected draws:
 
 ```text
-  ✓ a release never finds a hold
-    passed after 60 runs; no generated `Release` step changed the agent's state
+  ✓ the count only grows
+    passed after 60 runs; no generated `Rewind` step changed the agent's state
 ```
 
 Two or more handlers are named together (`` `Commit` or `Release` ``). A handler that cannot
