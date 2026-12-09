@@ -1,0 +1,10 @@
+[project]
+name = "remote-build-with-send"
+version = "0.1.0"
+
+[paths]
+include = ["src", "tests"]
+
+# A deployment nothing listens on: the point is that the build type-checks, not the run.
+[test.targets.local]
+url.tally = "http://127.0.0.1:9"

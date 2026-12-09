@@ -353,6 +353,80 @@ mod tests {
         }
     }
 
+    /// #5270: a test module splices several fragments into one scope, so two of them that declare
+    /// the same name collide (TS2393, a duplicate function implementation). `Send`'s in-process
+    /// `__bynkSettle(deps, call)` and the `--against` retry helper once shared a name. Only the
+    /// two clocks may share names, and they are alternatives (a module takes one or the other).
+    #[test]
+    fn no_two_fragments_declare_the_same_name() {
+        let mut seen: std::collections::BTreeMap<String, &'static str> = Default::default();
+        for module in TestRuntimeModule::ALL {
+            for line in module.source().lines() {
+                let Some(name) = declared_name(line) else {
+                    continue;
+                };
+                if let Some(first) = seen.insert(name.clone(), module.name()) {
+                    let clocks = ["clock", "virtual_time"];
+                    assert!(
+                        clocks.contains(&first) && clocks.contains(&module.name()),
+                        "`{name}` is declared by both `{first}` and `{}`",
+                        module.name()
+                    );
+                }
+            }
+        }
+    }
+
+    /// The guard reads every kind of top-level declaration a fragment makes, not only functions.
+    #[test]
+    fn the_guard_reads_every_kind_of_declaration() {
+        for (line, name) in [
+            ("function f(): void {", "f"),
+            ("async function g<T>(x: T) {", "g"),
+            ("const c = 1;", "c"),
+            ("let l = 0;", "l"),
+            ("var v = 0;", "v"),
+            ("class K {", "K"),
+            ("type __BynkReport = { a: number };", "__BynkReport"),
+            ("interface __BynkDouble {", "__BynkDouble"),
+            ("enum E { A }", "E"),
+            (
+                "export function __bynkSnapshotReport(): void {",
+                "__bynkSnapshotReport",
+            ),
+        ] {
+            assert_eq!(declared_name(line).as_deref(), Some(name), "{line}");
+        }
+        assert_eq!(declared_name("  const inner = 1;"), None);
+        assert_eq!(declared_name("// function commented() {}"), None);
+    }
+
+    /// The name a top-level `function`, `async function`, `const`, `let`, `var`, `class`, `type`,
+    /// `interface` or `enum` declaration on this line introduces, `export`ed or not (a fragment's
+    /// declarations start at column 0). A `type` or an `interface` counts: two `type`s of one name
+    /// are TS2300, and two `interface`s of one name merge without a word.
+    fn declared_name(line: &str) -> Option<String> {
+        let line = line.strip_prefix("export ").unwrap_or(line);
+        let rest = [
+            "async function ",
+            "function ",
+            "const ",
+            "let ",
+            "var ",
+            "class ",
+            "type ",
+            "interface ",
+            "enum ",
+        ]
+        .iter()
+        .find_map(|kw| line.strip_prefix(kw))?;
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$')
+            .collect();
+        (!name.is_empty()).then_some(name)
+    }
+
     /// A fragment is a script: nothing in it imports, and the only line-initial `export` is
     /// the one named in `bundle.mjs`'s `SPLICE_EXPORTS`.
     #[test]

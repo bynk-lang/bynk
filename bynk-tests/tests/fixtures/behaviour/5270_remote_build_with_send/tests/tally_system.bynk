@@ -1,0 +1,10 @@
+// #5270: a `system` suite over a handler that sends (`detach`), built for `--against`. The in-process
+// settle helper (`send.ts`) and the remote retry helper (`settle.ts`) were both `__bynkSettle`: TS2393.
+suite tally as system {
+	// #1994: the system tier drives the real Worker, whose `fetch` takes the
+	// execution context when a handler sends; the harness supplies one.
+	case "the route answers at the system tier" {
+		let r <- api.GET("/")
+		expect r is Ok(_)
+	}
+}

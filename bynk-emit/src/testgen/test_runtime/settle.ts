@@ -1,6 +1,6 @@
 let __bynkRetries = 0;
 const __bynkSettleMs: number = globalThis.Number((globalThis as { process?: { env?: globalThis.Record<string, string | undefined> } }).process?.env?.["BYNK_TEST_SETTLE_MS"] ?? "0") || 0;
-async function __bynkSettle<T>(attempt: () => Promise<T>): Promise<T> {
+async function __bynkSettleAttempt<T>(attempt: () => Promise<T>): Promise<T> {
   const deadline = globalThis.Date.now() + __bynkSettleMs;
   for (;;) {
     try {

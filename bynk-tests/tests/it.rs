@@ -607,6 +607,8 @@ mod system {
     mod refinement_auth;
     #[path = "regex_refinement_behaviour.rs"]
     mod regex_refinement_behaviour;
+    #[path = "remote_build_with_send_behaviour.rs"]
+    mod remote_build_with_send_behaviour;
     #[path = "remote_target_behaviour.rs"]
     mod remote_target_behaviour;
     #[path = "render_long_lines.rs"]
