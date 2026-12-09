@@ -476,7 +476,7 @@ async function test_a_stub_on_the_bound_instance_reaches_the_commons_call() {
     type WorkerVersion = __ns_bynk_cloudflare.WorkerVersion;
     const v = await api.call("k", deps);
     if (!(v === "stubbed")) { throw __bynkExpectFailure("tests/shop/shop.bynk:12:9", 360, 374, "expect v == \"stubbed\"\n  expected: v == \"stubbed\"\n  actual:   " + __bynkShow((v)) + " == " + __bynkShow(("stubbed"))); }
-    if (!(((__obs.log["Sessions.put"] ?? []).length === (0)))) { throw __bynkExpectFailure("tests/shop/shop.bynk:13:9", 383, 410, "expect Sessions.put called 0 times"); }
+    if (!(((__obs.log["Sessions.put"] ?? []).length === (0)))) { throw __bynkExpectCompound("tests/shop/shop.bynk:13:9", 383, 410, "expect Sessions.put called 0 times", () => __bynkRObserved([{ op: "Sessions.put", calls: (__obs.log["Sessions.put"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }, { name: "value", index: 1, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -594,7 +594,7 @@ async function test_a_test_only_commons_function_binds_the_case_s_instance() {
     const __r0 = await prime("k", { Store: deps.Sessions });
     const v = await api.call("k", deps);
     if (!(v === "primed")) { throw __bynkExpectFailure("tests/shop/shop.bynk:19:9", 555, 568, "expect v == \"primed\"\n  expected: v == \"primed\"\n  actual:   " + __bynkShow((v)) + " == " + __bynkShow(("primed"))); }
-    if (!(((__obs.log["Sessions.put"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/shop/shop.bynk:20:9", 577, 601, "expect Sessions.put called once"); }
+    if (!(((__obs.log["Sessions.put"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/shop/shop.bynk:20:9", 577, 601, "expect Sessions.put called once", () => __bynkRObserved([{ op: "Sessions.put", calls: (__obs.log["Sessions.put"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }, { name: "value", index: 1, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

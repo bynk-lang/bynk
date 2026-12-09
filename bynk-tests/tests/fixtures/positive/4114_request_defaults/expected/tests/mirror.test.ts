@@ -159,23 +159,23 @@ async function test_a_bare_request_sends_no_content_type__authorisation__header_
     if (!((((__obs.log["Fetch.send"] ?? []).filter((__c: { args: unknown[] }) => {
       const { req } = { req: __c.args[0] } as __Fetch_send_Call;
       return (__bynkEq(req.method, Method.Get));
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/mirror.bynk:11:9", 379, 424, "expect Fetch.send called once with req.method == Get"); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/mirror.bynk:11:9", 379, 424, "expect Fetch.send called once with req.method == Get", () => __bynkRObserved([{ op: "Fetch.send", calls: (__obs.log["Fetch.send"] ?? []), params: [{ name: "req", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     if (!((((__obs.log["Fetch.send"] ?? []).filter((__c: { args: unknown[] }) => {
       const { req } = { req: __c.args[0] } as __Fetch_send_Call;
       return (__bynkEq(req.contentType, None));
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/mirror.bynk:12:9", 433, 484, "expect Fetch.send called once with req.contentType == None"); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/mirror.bynk:12:9", 433, 484, "expect Fetch.send called once with req.contentType == None", () => __bynkRObserved([{ op: "Fetch.send", calls: (__obs.log["Fetch.send"] ?? []), params: [{ name: "req", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     if (!((((__obs.log["Fetch.send"] ?? []).filter((__c: { args: unknown[] }) => {
       const { req } = { req: __c.args[0] } as __Fetch_send_Call;
       return ((req.authorization.tag === "None"));
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/mirror.bynk:13:9", 493, 547, "expect Fetch.send called once with req.authorization.isNone()"); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/mirror.bynk:13:9", 493, 547, "expect Fetch.send called once with req.authorization.isNone()", () => __bynkRObserved([{ op: "Fetch.send", calls: (__obs.log["Fetch.send"] ?? []), params: [{ name: "req", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     if (!((((__obs.log["Fetch.send"] ?? []).filter((__c: { args: unknown[] }) => {
       const { req } = { req: __c.args[0] } as __Fetch_send_Call;
       return (__bynkEq(req.body, None));
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/mirror.bynk:14:9", 556, 600, "expect Fetch.send called once with req.body == None"); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/mirror.bynk:14:9", 556, 600, "expect Fetch.send called once with req.body == None", () => __bynkRObserved([{ op: "Fetch.send", calls: (__obs.log["Fetch.send"] ?? []), params: [{ name: "req", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     if (!((((__obs.log["Fetch.send"] ?? []).filter((__c: { args: unknown[] }) => {
       const { req } = { req: __c.args[0] } as __Fetch_send_Call;
       return ((req.headers).size === 0);
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/mirror.bynk:15:9", 609, 658, "expect Fetch.send called once with req.headers.isEmpty()"); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/mirror.bynk:15:9", 609, 658, "expect Fetch.send called once with req.headers.isEmpty()", () => __bynkRObserved([{ op: "Fetch.send", calls: (__obs.log["Fetch.send"] ?? []), params: [{ name: "req", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -236,15 +236,15 @@ async function test_a_field_written_explicitly_overrides_its_default() {
     if (!((((__obs.log["Fetch.send"] ?? []).filter((__c: { args: unknown[] }) => {
       const { req } = { req: __c.args[0] } as __Fetch_send_Call;
       return (__bynkEq(req.body, Some("hi")));
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/mirror.bynk:22:9", 888, 938, "expect Fetch.send called once with req.body == Some(\"hi\")"); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/mirror.bynk:22:9", 888, 938, "expect Fetch.send called once with req.body == Some(\"hi\")", () => __bynkRObserved([{ op: "Fetch.send", calls: (__obs.log["Fetch.send"] ?? []), params: [{ name: "req", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     if (!((((__obs.log["Fetch.send"] ?? []).filter((__c: { args: unknown[] }) => {
       const { req } = { req: __c.args[0] } as __Fetch_send_Call;
       return (__bynkEq(req.contentType, None));
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/mirror.bynk:23:9", 947, 998, "expect Fetch.send called once with req.contentType == None"); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/mirror.bynk:23:9", 947, 998, "expect Fetch.send called once with req.contentType == None", () => __bynkRObserved([{ op: "Fetch.send", calls: (__obs.log["Fetch.send"] ?? []), params: [{ name: "req", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     if (!((((__obs.log["Fetch.send"] ?? []).filter((__c: { args: unknown[] }) => {
       const { req } = { req: __c.args[0] } as __Fetch_send_Call;
       return (__bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(req.headers, "accept"), Some("text/plain")));
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/mirror.bynk:24:9", 1007, 1082, "expect Fetch.send called once with req.headers.get(\"accept\") == Some(\"text/plain\")"); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/mirror.bynk:24:9", 1007, 1082, "expect Fetch.send called once with req.headers.get(\"accept\") == Some(\"text/plain\")", () => __bynkRObserved([{ op: "Fetch.send", calls: (__obs.log["Fetch.send"] ?? []), params: [{ name: "req", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

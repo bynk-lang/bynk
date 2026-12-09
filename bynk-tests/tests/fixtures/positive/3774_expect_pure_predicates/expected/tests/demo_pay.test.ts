@@ -72,15 +72,15 @@ async function test_an_observation_and_a_pure_with_predicate() {
     type AuthId = __ns_demo_pay.AuthId;
     type Day = __ns_demo_pay.Day;
     const __r0 = await authorise.call(1, deps);
-    if (!(((__obs.log["Logger.log"] ?? []).length === (2)))) { throw __bynkExpectFailure("tests/pay.test.bynk:12:12", 370, 395, "expect Logger.log called 2 times"); }
+    if (!(((__obs.log["Logger.log"] ?? []).length === (2)))) { throw __bynkExpectCompound("tests/pay.test.bynk:12:12", 370, 395, "expect Logger.log called 2 times", () => __bynkRObserved([{ op: "Logger.log", calls: (__obs.log["Logger.log"] ?? []), params: [{ name: "msg", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     if (!((((__obs.log["Logger.log"] ?? []).filter((__c: { args: unknown[] }) => {
       const { msg } = { msg: __c.args[0] } as __Logger_log_Call;
       return (msg === "start");
-    }).length) >= 1))) { throw __bynkExpectFailure("tests/pay.test.bynk:13:12", 407, 444, "expect Logger.log called with msg == \"start\""); }
+    }).length) >= 1))) { throw __bynkExpectCompound("tests/pay.test.bynk:13:12", 407, 444, "expect Logger.log called with msg == \"start\"", () => __bynkRObserved([{ op: "Logger.log", calls: (__obs.log["Logger.log"] ?? []), params: [{ name: "msg", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     if (!((((__obs.log["Logger.log"] ?? []).filter((__c: { args: unknown[] }) => {
       const { msg } = { msg: __c.args[0] } as __Logger_log_Call;
       return (msg.length === 8);
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/pay.test.bynk:14:12", 456, 501, "expect Logger.log called once with msg.length() == 8"); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/pay.test.bynk:14:12", 456, 501, "expect Logger.log called once with msg.length() == 8", () => __bynkRObserved([{ op: "Logger.log", calls: (__obs.log["Logger.log"] ?? []), params: [{ name: "msg", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

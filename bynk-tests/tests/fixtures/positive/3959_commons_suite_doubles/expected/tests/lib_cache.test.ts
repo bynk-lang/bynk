@@ -571,7 +571,7 @@ async function test_another_suite_of_the_commons_names_the_shared_instance() {
     const __r0 = await deps.Kv.put("k", "v");
     const moved = await copy("k", { From: deps.Kv, To: deps.Archive });
     if (!(moved)) { throw __bynkExpectFailure("tests/archive.bynk:12:9", 377, 382, "expect moved"); }
-    if (!(((__obs.log["Archive.put"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/archive.bynk:13:9", 391, 414, "expect Archive.put called once"); }
+    if (!(((__obs.log["Archive.put"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/archive.bynk:13:9", 391, 414, "expect Archive.put called once", () => __bynkRObserved([{ op: "Archive.put", calls: (__obs.log["Archive.put"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }, { name: "value", index: 1, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -730,8 +730,8 @@ async function test_the_kind_double_is_bound__stubbed_and_observed() {
     }
     const v = await remember("k", "v", { Store: deps.Kv, Logger: deps.Logger });
     if (!(v === "v")) { throw __bynkExpectFailure("tests/cache.bynk:22:9", 697, 705, "expect v == \"v\"\n  expected: v == \"v\"\n  actual:   " + __bynkShow((v)) + " == " + __bynkShow(("v"))); }
-    if (!(((__obs.log["Kv.put"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/cache.bynk:23:9", 714, 732, "expect Kv.put called once"); }
-    if (!(((__obs.log["Logger.info"] ?? []).length >= 1))) { throw __bynkExpectFailure("tests/cache.bynk:24:9", 741, 759, "expect Logger.info called"); }
+    if (!(((__obs.log["Kv.put"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/cache.bynk:23:9", 714, 732, "expect Kv.put called once", () => __bynkRObserved([{ op: "Kv.put", calls: (__obs.log["Kv.put"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }, { name: "value", index: 1, show: (v) => __bynkShow((v)) }] }], false)); }
+    if (!(((__obs.log["Logger.info"] ?? []).length >= 1))) { throw __bynkExpectCompound("tests/cache.bynk:24:9", 741, 759, "expect Logger.info called", () => __bynkRObserved([{ op: "Logger.info", calls: (__obs.log["Logger.info"] ?? []), params: [{ name: "msg", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -893,7 +893,7 @@ async function test_a_suite_local_instance_is_a_second__distinct_double() {
     if (!(__bynkEq(before, None))) { throw __bynkExpectFailure("tests/cache.bynk:30:9", 891, 905, "expect before == None\n  expected: before == None\n  actual:   " + __bynkShow((before)) + " == " + __bynkShow((None))); }
     const moved = await copy("k", { From: deps.Kv, To: deps.Archive });
     if (!(moved)) { throw __bynkExpectFailure("tests/cache.bynk:32:9", 969, 974, "expect moved"); }
-    if (!(((__obs.log["Archive.put"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/cache.bynk:33:9", 983, 1006, "expect Archive.put called once"); }
+    if (!(((__obs.log["Archive.put"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/cache.bynk:33:9", 983, 1006, "expect Archive.put called once", () => __bynkRObserved([{ op: "Archive.put", calls: (__obs.log["Archive.put"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }, { name: "value", index: 1, show: (v) => __bynkShow((v)) }] }], false)); }
     const got = await deps.Archive.get("k");
     if (!(__bynkEq(got, Some("v")))) { throw __bynkExpectFailure("tests/cache.bynk:35:9", 1044, 1060, "expect got == Some(\"v\")\n  expected: got == Some(\"v\")\n  actual:   " + __bynkShow((got)) + " == " + __bynkShow((Some("v")))); }
     return { pass: true };
@@ -1055,7 +1055,7 @@ async function test_a_given_suite_helper_seeds_the_kind_double() {
     const __r0 = await seed("k", deps);
     const v = await remember("k", "v", { Store: deps.Kv, Logger: deps.Logger });
     if (!(v === "v")) { throw __bynkExpectFailure("tests/cache.bynk:41:9", 1191, 1199, "expect v == \"v\"\n  expected: v == \"v\"\n  actual:   " + __bynkShow((v)) + " == " + __bynkShow(("v"))); }
-    if (!(((__obs.log["Kv.put"] ?? []).length === (2)))) { throw __bynkExpectFailure("tests/cache.bynk:42:9", 1208, 1229, "expect Kv.put called 2 times"); }
+    if (!(((__obs.log["Kv.put"] ?? []).length === (2)))) { throw __bynkExpectCompound("tests/cache.bynk:42:9", 1208, 1229, "expect Kv.put called 2 times", () => __bynkRObserved([{ op: "Kv.put", calls: (__obs.log["Kv.put"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }, { name: "value", index: 1, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

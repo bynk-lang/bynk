@@ -1442,6 +1442,9 @@ A `suite` may target an **adapter**. The binding is the unit under test, so it r
 at every tier. A case calls the adapter's capabilities directly
 (`let s <- Greeter.hello("ann")`), and the binding's `given` capabilities take their
 doubles and stubs as above.
+An [observation](#observation) works there as it does on a context: `expect Secrets.get called once
+with name == "GREETING"` checks the call the binding made to a platform capability it consumes, and
+`Greeter.hello called once` the adapter's own.
 
 `unit` is the default and is **never written**. `as` also sits on the **`suite`**
 header, setting a default every `case` inherits and may override (case wins):
@@ -2860,6 +2863,47 @@ A parameter that is a [`Secret` or an `Authorization`](/reference/bynk-capabilit
 not recorded: its field is simply absent from the record, so a case that traces a call sees every
 other argument and never the secret.
 
+**A failed observation lists the calls that were recorded.** The claim says what was expected;
+the report adds what the harness saw, so a count that is off by one, or a `with` that matched
+nothing, is not a guess:
+
+```text
+✗ a placed order charges the total
+  expect Pay.authorise called once with amount == 7500
+  recorded: 2 calls
+    { order: "o1", amount: 2500 }
+    { order: "o2", amount: 2501 }
+at tests/shop/placing.bynk:34:9
+```
+
+Each call prints its arguments under the operation's parameter names, as the other failure reports
+print a value (a `Decimal`, a `Duration` or an `Instant` as Bynk writes it). A call made at a type
+argument (`Idempotency.dedup[Int]`) says which (`at [Int]`). When nothing was recorded it says
+`recorded: no calls`. A list longer than twelve calls is cut there, and says how many were cut
+(`… 3 more calls`); an argument printed at more than 2,000 characters is cut as a comparison's
+operand is, naming how many characters were cut. A failed `before` lists the calls of both operations in the order they were
+issued:
+
+```text
+✗ stock is reserved before the card is charged
+  expect Stock.reserve before Pay.authorise
+  recorded, in the order issued:
+    Pay.authorise { order: "o1", amount: 2500 }
+    Stock.reserve { sku: "a" }
+```
+
+and, when one of the two was never called, says so with a line of its own
+(`(no calls to Stock.reserve)`); when neither was, it reads `recorded: no calls to
+Stock.reserve or Pay.authorise`.
+
+A `Secret` or an `Authorization` an operation takes is left out of the list, as it is left out of
+the record `trace` yields; the other arguments are shown. One held inside another argument (a
+`Request`'s `authorization`) prints as the fixed `<secret>` marker a secret prints as. The report
+is built only after the claim has failed, from the calls the claim counted, and is for the
+statement form of `expect`. `--format json` carries the whole list, uncut, as the case's `actual`,
+in the same printed form (`[{ order: "o1", amount: 2500 }, …]`; for `before`, each call is
+prefixed with its operation, in issue order), with no `failed` or `operands`.
+
 Recording is emitted **only** under `bynk test`; the deploy build calls the seam
 directly, so observation adds no production cost. Observation is *scenario-specific*
 — a claim about one case; a *universal* guarantee ("every payment audits, on every
@@ -3110,7 +3154,10 @@ instead of the human ✓ / ✗ output — one `suites` array of `{ name, kind, c
 each case `{ name, outcome, message?, location? }` with `outcome` one of `"pass"`
 or `"fail"`. A case that failed an `expect … is …` (or a `match`-arm `expect false`)
 also carries `actual`: the whole value tested, as the message prints it, where the
-message shows at most 2,000 characters of it. It is absent when the subject shows its
+message shows at most 2,000 characters of it. A case that failed an observation
+(`expect Pay.authorise called once …`) carries as its `actual` the calls the harness recorded,
+all of them, in the printed form of the [report](#observation) (the message cuts the list at
+twelve). It is absent when the subject shows its
 type instead, or is redacted. A case that failed an `expect` over `&&`, `||` or `implies` also carries `failed` (the source
 of each leaf that failed, in order) and `operands` (a list of `{ expr, value }` for the names
 read inside a computed side of a failed comparison), both absent otherwise.

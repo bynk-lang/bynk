@@ -75,6 +75,15 @@ fn recorded_seams(
     seams
 }
 
+/// Whether a suite on this kind of target records its capability calls for an observation. A context
+/// and commons do; so does an adapter (#5254: its own capabilities and the platform ones it consumes).
+fn records_calls(target_kind: UnitKind) -> bool {
+    matches!(
+        target_kind,
+        UnitKind::Context | UnitKind::Commons | UnitKind::Adapter
+    )
+}
+
 /// Emit the shared per-runner scope setup — agent reset, the `deps` factory, and
 /// the destructurings (see [`emit_ns_destructure`]) that bring the target's,
 /// `uses`', and consumed contexts' names into scope. Shared by `case` and
@@ -129,41 +138,40 @@ pub(super) fn emit_test_scope_setup(
         );
         out.push(stmt);
     }
-    // v0.117: the per-case recorded-call trace, and — for a context target with
-    // capabilities — a `deps` wrapped so each capability operation records its
-    // calls into `__obs`. Observations and `trace(Cap.op)` in the body read it.
-    let obs_spec: Option<TsExpr> =
-        if record_calls && matches!(target_kind, UnitKind::Context | UnitKind::Commons) {
-            unit_tables.get(target_name).and_then(|table| {
-                let seams = recorded_seams(target_name, table, unit_tables, unit_consumes);
-                // #3892: a consumed context's services are seams too, by the name
-                // the target reaches the context under.
-                let service_seams = consumed_service_seams(
-                    target_name,
-                    unit_tables,
-                    unit_consumes,
-                    unit_consumes_aliases,
-                );
-                if seams.is_empty() && service_seams.is_empty() {
-                    return None;
-                }
-                let mut entries: Vec<(String, TsExpr)> = seams
-                    .iter()
-                    .map(|(c, decl)| {
-                        let mut ops: Vec<&String> = decl.ops.iter().map(|o| &o.name.name).collect();
-                        ops.sort();
-                        (
-                            (*c).clone(),
-                            TsExpr::array(ops.into_iter().map(str_lit).collect()),
-                        )
-                    })
-                    .collect();
-                entries.extend(service_seams);
-                Some(TsExpr::object(entries))
-            })
-        } else {
-            None
-        };
+    // v0.117: the per-case recorded-call trace, and — for a target that records
+    // calls ([`records_calls`]) with capabilities — a `deps` wrapped so each capability
+    // operation records its calls into `__obs`. Observations and `trace(Cap.op)` in the body read it.
+    let obs_spec: Option<TsExpr> = if record_calls && records_calls(target_kind) {
+        unit_tables.get(target_name).and_then(|table| {
+            let seams = recorded_seams(target_name, table, unit_tables, unit_consumes);
+            // #3892: a consumed context's services are seams too, by the name
+            // the target reaches the context under.
+            let service_seams = consumed_service_seams(
+                target_name,
+                unit_tables,
+                unit_consumes,
+                unit_consumes_aliases,
+            );
+            if seams.is_empty() && service_seams.is_empty() {
+                return None;
+            }
+            let mut entries: Vec<(String, TsExpr)> = seams
+                .iter()
+                .map(|(c, decl)| {
+                    let mut ops: Vec<&String> = decl.ops.iter().map(|o| &o.name.name).collect();
+                    ops.sort();
+                    (
+                        (*c).clone(),
+                        TsExpr::array(ops.into_iter().map(str_lit).collect()),
+                    )
+                })
+                .collect();
+            entries.extend(service_seams);
+            Some(TsExpr::object(entries))
+        })
+    } else {
+        None
+    };
     if matches!(target_kind, UnitKind::Context | UnitKind::Adapter)
         || commons_has_doubles(target_name, target_kind, unit_tables)
     {

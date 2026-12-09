@@ -80,7 +80,7 @@ async function test_a_given_fn_reaches_a_capability_no_handler_lists() {
     type Uuid = __ns_bynk.Uuid;
     const r = await book(4, deps);
     if (!(r === 4)) { throw __bynkExpectFailure("tests/orders.bynk:5:10", 183, 189, "expect r == 4\n  expected: r == 4\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow((4))); }
-    if (!(((__obs.log["Audit.note"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/orders.bynk:6:10", 199, 221, "expect Audit.note called once"); }
+    if (!(((__obs.log["Audit.note"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/orders.bynk:6:10", 199, 221, "expect Audit.note called once", () => __bynkRObserved([{ op: "Audit.note", calls: (__obs.log["Audit.note"] ?? []), params: [{ name: "n", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -196,7 +196,7 @@ async function test_a_capability_only_a_given_fn_lists_reaches_a_case() {
     type Uuid = __ns_bynk.Uuid;
     const n = await tick(deps);
     if (!(n === 9)) { throw __bynkExpectFailure("tests/orders.bynk:16:10", 407, 413, "expect n == 9\n  expected: n == 9\n  actual:   " + __bynkShow((n)) + " == " + __bynkShow((9))); }
-    if (!(((__obs.log["Meter.bump"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/orders.bynk:17:10", 423, 445, "expect Meter.bump called once"); }
+    if (!(((__obs.log["Meter.bump"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/orders.bynk:17:10", 423, 445, "expect Meter.bump called once", () => __bynkRObserved([{ op: "Meter.bump", calls: (__obs.log["Meter.bump"] ?? []), params: [] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

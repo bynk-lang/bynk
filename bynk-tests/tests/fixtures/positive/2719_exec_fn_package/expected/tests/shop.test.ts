@@ -24,7 +24,7 @@ async function test_a_send_through_a_package_function() {
     const { announce } = __ns_$acme_lib_notify;
     const r = await __bynkSettle(deps, api.call(4, deps));
     if (!(r === 4)) { throw __bynkExpectFailure("tests/shop.bynk:4:12", 94, 100, "expect r == 4\n  expected: r == 4\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow((4))); }
-    if (!(((__obs.log["Audit.note"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/shop.bynk:5:12", 112, 134, "expect Audit.note called once"); }
+    if (!(((__obs.log["Audit.note"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/shop.bynk:5:12", 112, 134, "expect Audit.note called once", () => __bynkRObserved([{ op: "Audit.note", calls: (__obs.log["Audit.note"] ?? []), params: [{ name: "n", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
