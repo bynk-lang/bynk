@@ -19,6 +19,7 @@ The increments merged since the latest release are under
 
 | Release | Released | Versions | Increments |
 |---|---|---|---|
+| [v0.923.1](/reference/releases/v0-923-1/) | 9 December 2026 | v0.916.0 to v0.923.1 | 43 |
 | [v0.915.0](/reference/releases/v0-915-0/) | 8 December 2026 | v0.909.13 to v0.915.0 | 28 |
 | [v0.909.12](/reference/releases/v0-909-12/) | 7 December 2026 | v0.909.2 to v0.909.12 | 11 |
 | [v0.909.1](/reference/releases/v0-909-1/) | 7 December 2026 | v0.903.0 to v0.909.1 | 38 |
