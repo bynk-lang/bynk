@@ -207,7 +207,10 @@ remapped through the same source maps the debugger trusts, so the generated
 glue with no source origin (codec wrappers, capability-injection) is
 out-of-scope — never counted as uncovered user code — and the measured set
 excludes your `tests/` tree and the workers scaffold an integration suite stands
-up, so what you see is the source you are actually testing.
+up, so what you see is the source you are actually testing. The standard
+library's own sources (what `consumes bynk.cloudflare`, say, brings in) run too,
+but they are not lines your project can cover, so they are neither listed nor
+counted in the total.
 
 `--coverage` needs the `tsc → node` run: it is **incompatible with `--inspect`
 and `--no-run`**, and requires `tsc` and `node` on your `PATH` (the `tsx`

@@ -238,6 +238,14 @@ pub fn collect_coverage(
                     let Some(bynk_abs) = ts_map.sources.get(bynk_src) else {
                         continue;
                     };
+                    // #5268: only the project's own files are measured. The standard
+                    // library's units run too, but their map sources are the library's
+                    // embedded paths (`bynk.bynk`, `bynk/cloudflare.bynk`), not files on
+                    // disk, where a project's are absolute; they are not lines the project
+                    // can cover or act on, so they are neither listed nor counted.
+                    if !Path::new(bynk_abs).is_absolute() {
+                        continue;
+                    }
                     let disp = relativise(bynk_abs, source_root, canonical_root.as_deref());
                     // DECISION D is enforced once, authoritatively, on the emitted
                     // tree by `is_measurable_emitted` (the `tests/` and `workers/`

@@ -1,0 +1,5 @@
+suite cache.util {
+  case "doubles" {
+    expect double(2) == 4
+  }
+}

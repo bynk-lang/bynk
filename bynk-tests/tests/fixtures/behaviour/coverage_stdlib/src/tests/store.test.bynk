@@ -1,0 +1,5 @@
+suite cache.store as unit {
+  case "loads the unit that consumes the library" {
+    expect 1 == 1
+  }
+}

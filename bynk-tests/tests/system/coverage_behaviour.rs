@@ -361,3 +361,41 @@ fn provider_op_coverage_does_not_depend_on_which_cases_ran() {
         }
     }
 }
+
+/// #5268: a project that consumes a standard-library unit (`bynk.cloudflare`) has that unit's
+/// emitted code run, but its source is the library's, not the project's: the report and its total
+/// measure only the project's own files, in the human report and in the JSON.
+#[test]
+fn the_standard_librarys_sources_are_left_out_of_coverage() {
+    if skip_or_fail() {
+        return;
+    }
+    let own = ["src/cache/store.bynk", "src/cache/util.bynk"];
+
+    let rich = run_coverage("coverage_stdlib", "cov-stdlib-rich", false);
+    for path in own {
+        assert!(rich.contains(path), "{path} is listed:\n{rich}");
+    }
+    for library in ["cloudflare.bynk", "bynk.bynk", "types.bynk"] {
+        assert!(
+            !rich.contains(library),
+            "the library's {library} is not listed:\n{rich}"
+        );
+    }
+
+    let json = run_coverage("coverage_stdlib", "cov-stdlib-json", true);
+    let start = json.find('{').expect("a JSON document");
+    let doc: serde_json::Value = serde_json::Deserializer::from_str(&json[start..])
+        .into_iter::<serde_json::Value>()
+        .next()
+        .expect("one document")
+        .expect("valid JSON");
+    let files = doc["coverage"]["files"].as_array().expect("files");
+    let paths: Vec<&str> = files.iter().map(|f| f["path"].as_str().unwrap()).collect();
+    assert_eq!(paths, own, "only the project's own files: {json}");
+    // The total is the sum of those files, nothing from the library.
+    let sum = |key: &str| -> u64 { files.iter().map(|f| f[key].as_u64().unwrap()).sum() };
+    let total = &doc["coverage"];
+    assert_eq!(total["covered"].as_u64(), Some(sum("covered")), "{json}");
+    assert_eq!(total["lines"].as_u64(), Some(sum("lines")), "{json}");
+}
