@@ -1,0 +1,15 @@
+suite demo.shop
+
+case "a with predicate on an operation whose only parameter is a secret" {
+	expect Vault.open called 0 times with true
+}
+
+case "a with predicate reads the arguments around a secret by their own positions" {
+	expect Vault.charge called 0 times with amount == 7 && note == "gift"
+}
+
+case "a trace holds every argument but the secret" {
+	let calls = trace(Vault.charge)
+	expect calls.length() == 0
+	expect calls.all((c) => c.amount == 7 && c.note == "gift")
+}

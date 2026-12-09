@@ -928,6 +928,36 @@ pub fn capability_op_sig_from_commons(
     })
 }
 
+/// #5259: the parameters of capability operation `cap.op` that its call record holds, each with the
+/// place it was passed in (`__c.args[i]`), in declaration order. A `Secret` or `Authorization` is left
+/// out, as `register_call_record_types` leaves it out of `__Cap_op_Call`, so a `with` predicate or a
+/// `trace` reads the fields the record has and never the secret. `None` when the operation is not
+/// among the unit's own capabilities.
+pub fn capability_op_recorded_params(
+    commons: &TypedCommons,
+    cap: &str,
+    op: &str,
+) -> Option<Vec<(usize, String)>> {
+    commons.commons.items.iter().find_map(|item| {
+        let CommonsItem::Capability(c) = item else {
+            return None;
+        };
+        if c.name.name != cap {
+            return None;
+        }
+        c.ops.iter().find(|o| o.name.name == op).map(|o| {
+            o.params
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| {
+                    !bynk_check::test_suites::call_record_omits_param(&commons.types, &p.type_ref)
+                })
+                .map(|(i, p)| (i, p.name.name.clone()))
+                .collect()
+        })
+    })
+}
+
 /// P6.12 (#1173): lower one capability operation's own signature into a real
 /// [`crate::vocabulary::OpSig`] — the reference's own capability-item sketch
 /// names this type (`ops: Vec<OpSig>`) but never defines it. Resolves
@@ -974,13 +1004,22 @@ fn lower_op_sig_ir_from_commons(op: &CapabilityOp, commons: &TypedCommons) -> Op
         .params
         .iter()
         .map(|p| {
-            let ty = cx.resolve_checked_type_ref(
-                &p.type_ref,
-                &format!(
-                    "capability op `{}`, parameter `{}`",
-                    op.name.name, p.name.name
-                ),
-            );
+            // #5259: a `Secret` or `Authorization` the reading unit does not hold by name (it consumes no
+            // such `bynk` type) is read as `()`: the operation's call record leaves it out
+            // (`call_record_omits_param`), so the signature only needs the parameter's name and place.
+            let ty = cx.resolve_type_ref(&p.type_ref).unwrap_or_else(|| {
+                if bynk_check::test_suites::call_record_omits_param(&commons.types, &p.type_ref) {
+                    commons.ty_intern.intern(checker::Ty::Unit)
+                } else {
+                    cx.resolve_checked_type_ref(
+                        &p.type_ref,
+                        &format!(
+                            "capability op `{}`, parameter `{}`",
+                            op.name.name, p.name.name
+                        ),
+                    )
+                }
+            });
             (p.name.name.clone(), ty)
         })
         .collect();
