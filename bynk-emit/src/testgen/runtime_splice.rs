@@ -377,12 +377,49 @@ mod tests {
         }
     }
 
-    /// The name a top-level `function`, `async function`, `const`, `let` or `class` declaration on
-    /// this line introduces (a fragment's declarations start at column 0).
+    /// The guard reads every kind of top-level declaration a fragment makes, not only functions.
+    #[test]
+    fn the_guard_reads_every_kind_of_declaration() {
+        for (line, name) in [
+            ("function f(): void {", "f"),
+            ("async function g<T>(x: T) {", "g"),
+            ("const c = 1;", "c"),
+            ("let l = 0;", "l"),
+            ("var v = 0;", "v"),
+            ("class K {", "K"),
+            ("type __BynkReport = { a: number };", "__BynkReport"),
+            ("interface __BynkDouble {", "__BynkDouble"),
+            ("enum E { A }", "E"),
+            (
+                "export function __bynkSnapshotReport(): void {",
+                "__bynkSnapshotReport",
+            ),
+        ] {
+            assert_eq!(declared_name(line).as_deref(), Some(name), "{line}");
+        }
+        assert_eq!(declared_name("  const inner = 1;"), None);
+        assert_eq!(declared_name("// function commented() {}"), None);
+    }
+
+    /// The name a top-level `function`, `async function`, `const`, `let`, `var`, `class`, `type`,
+    /// `interface` or `enum` declaration on this line introduces, `export`ed or not (a fragment's
+    /// declarations start at column 0). A `type` or an `interface` counts: two `type`s of one name
+    /// are TS2300, and two `interface`s of one name merge without a word.
     fn declared_name(line: &str) -> Option<String> {
-        let rest = ["async function ", "function ", "const ", "let ", "class "]
-            .iter()
-            .find_map(|kw| line.strip_prefix(kw))?;
+        let line = line.strip_prefix("export ").unwrap_or(line);
+        let rest = [
+            "async function ",
+            "function ",
+            "const ",
+            "let ",
+            "var ",
+            "class ",
+            "type ",
+            "interface ",
+            "enum ",
+        ]
+        .iter()
+        .find_map(|kw| line.strip_prefix(kw))?;
         let name: String = rest
             .chars()
             .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$')
