@@ -120,7 +120,9 @@ diagnostic. Add `--skip-unsupported` to skip such cases instead; each is named,
 with the reason, and counted as skipped. A case that reads a participant's
 database with [`D1.peek`](/book/guides/testing/check-what-the-app-stored/) is
 refused the same way (`bynk.test.remote_unsupported_peek`), and skipped under
-`--skip-unsupported`: a deployment has no in-process database to read.
+`--skip-unsupported`: a deployment has no in-process database to read. So is a case that signs in to a
+route an `Oidc` actor guards (`bynk.test.remote_unsupported_oidc`): the target fetches its own JWKS from
+the identity provider, and the driver, which mints the token, cannot answer that fetch.
 
 The in-process run stays the gate: it is deterministic, fast, and checks
 everything. Run against a real system to catch what only the platform can

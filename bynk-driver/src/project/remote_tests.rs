@@ -497,4 +497,62 @@ mod tests {
         assert_eq!(suite.skipped[0].code, "bynk.test.remote_unsupported_queue");
         assert!(suite.skipped[0].reason.contains("delivers a queue message"));
     }
+
+    /// #5271: a context whose route an `Oidc` actor guards, and a suite that signs in to it.
+    const OIDC: &str = "context ci.api\n\ntype WorkloadId = String where NonEmpty\n\nactor Workload {\n  auth = Oidc(issuer = \"https://issuer.example.com\", audience = \"bynk-registry\", jwks = \"https://issuer.example.com/.well-known/jwks.json\"),\n  identity = WorkloadId\n}\n\nservice api from http {\n  on GET(\"/who\") () -> Effect[HttpResult[String]] by w: Workload {\n    Ok(\"\\(w.identity)\")\n  }\n\n  on GET(\"/open\") () -> Effect[HttpResult[Int]] by Visitor {\n    Ok(1)\n  }\n}\n";
+    const OIDC_SUITE: &str = "suite ci.api as system {\n  case \"staff sign in with the identity provider\" {\n    let r <- api.GET(\"/who\") by Workload(\"wid\")\n    expect r is Ok(\"wid\")\n  }\n\n  case \"an open route needs no token\" {\n    let r <- api.GET(\"/open\") by Visitor\n    expect r is Ok(1)\n  }\n}\n";
+
+    fn oidc_build(
+        remote: &RemoteTests,
+    ) -> Result<crate::project::ProjectOutput, crate::project::ProjectFailure> {
+        compile_files_in_memory_remote(
+            &[("ci/api.bynk", OIDC), ("tests/api.bynk", OIDC_SUITE)],
+            BuildTarget::Workers,
+            Default::default(),
+            true,
+            Some(remote),
+            None,
+        )
+    }
+
+    #[test]
+    fn a_case_that_signs_in_through_an_oidc_route_is_refused_naming_the_target() {
+        let refused = oidc_build(&RemoteTests {
+            target: "staging".to_string(),
+            ..RemoteTests::default()
+        });
+        let errors = match refused {
+            Ok(_) => panic!("an `Oidc` case should be refused remotely"),
+            Err(f) => f.flatten(),
+        };
+        assert_eq!(errors.len(), 1, "only the Oidc case is refused: {errors:?}");
+        assert_eq!(errors[0].category, "bynk.test.remote_unsupported_oidc");
+        let message = &errors[0].message;
+        assert!(message.contains("the target `staging`"), "{message}");
+        assert!(message.contains("`GET /who`"), "{message}");
+        assert!(message.contains("`Workload`"), "{message}");
+        assert!(
+            !message.contains("in-process"),
+            "a remote refusal never talks of an in-process Worker: {message}"
+        );
+    }
+
+    #[test]
+    fn skip_unsupported_skips_an_oidc_case_and_keeps_the_open_one() {
+        let out = oidc_build(&RemoteTests {
+            target: "staging".to_string(),
+            skip_unsupported: true,
+            ..RemoteTests::default()
+        })
+        .unwrap_or_else(|_| panic!("a skipped case does not fail the build"));
+        let suite = out
+            .discovered
+            .iter()
+            .find(|s| s.name == "ci.api")
+            .expect("the system suite");
+        assert_eq!(suite.cases.len(), 1, "the open route's case still runs");
+        assert_eq!(suite.skipped.len(), 1);
+        assert_eq!(suite.skipped[0].code, "bynk.test.remote_unsupported_oidc");
+        assert!(suite.skipped[0].reason.contains("the target `staging`"));
+    }
 }

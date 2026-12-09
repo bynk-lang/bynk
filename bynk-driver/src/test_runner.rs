@@ -633,6 +633,7 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
         // #2138: a remote run emits only the `system` suites, driven at
         // the target's URLs.
         let o = o.remote_tests(remote.as_ref().map(|run| crate::project::RemoteTests {
+            target: run.target.clone(),
             skip_unsupported,
             vars: run.vars.clone(),
             secrets: run.secrets.clone(),

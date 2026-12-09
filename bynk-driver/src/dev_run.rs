@@ -179,6 +179,7 @@ fn plan_options(args: &DevRunArgs) -> Result<crate::project::CompileOptions, Pla
                 .map_err(Planned::Message)?,
         )
         .remote_tests(Some(RemoteTests {
+            target: crate::remote::DEV.to_string(),
             skip_unsupported: args.skip_unsupported,
             dev: true,
             ..RemoteTests::default()

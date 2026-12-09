@@ -1413,6 +1413,8 @@ pub struct RemoteSkip {
 /// against a real runtime (`CompileOptions::remote_tests` in the driver).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RemoteTests {
+    /// The target named by `--against`, for a refusal that names it (empty when none is).
+    pub target: String,
     /// `--skip-unsupported`: skip such a case, recording why
     /// ([`DiscoveredSuite::skipped`]), instead of refusing it.
     pub skip_unsupported: bool,

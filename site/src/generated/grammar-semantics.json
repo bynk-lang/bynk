@@ -424,6 +424,10 @@
       "summary": "A `system` case's `env` disagrees with the named target it would run against (`bynk test --against`): it sets a secret, sets a name the target doesn't declare under `vars` or declares with another value, or leaves unset a name the target declares."
     },
     {
+      "code": "bynk.test.remote_unsupported_oidc",
+      "summary": "A `system` case drives a route an `Oidc` actor guards, which a run against a real runtime (`bynk test --against`) can't honour: the target fetches its own JWKS, which the driver cannot answer."
+    },
+    {
       "code": "bynk.test.remote_unsupported_peek",
       "summary": "A `system` case reads a participant's test database with `D1.peek`, which a run against a real runtime (`bynk test --against`) can't honour: a deployment has no in-process database."
     },

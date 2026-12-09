@@ -586,6 +586,15 @@ pub(super) fn emit_integration_module(
                     bynk_check::api_key::remote_unsupported_api_key(input.case, &callees, table)
                 })
                 .or_else(|| {
+                    let table = unit_tables.get(suite)?;
+                    bynk_check::actors::remote_unsupported_oidc(
+                        input.case,
+                        &callees,
+                        table,
+                        &remote.target,
+                    )
+                })
+                .or_else(|| {
                     (!remote.dev)
                         .then(|| {
                             bynk_check::test_env::remote_env_disagreement(
