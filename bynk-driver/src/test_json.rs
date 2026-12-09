@@ -288,6 +288,11 @@ pub struct Case {
     pub cases: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ran: Option<u32>,
+    /// #5262: what a passing history property's generated steps reached, per handler: how many
+    /// steps of it were generated and how many changed the agent's state. Appended after `ran`;
+    /// absent for every case that is not a history property.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reached: Option<Vec<Reached>>,
     /// #5219: what the case wrote to the console (the Worker's `Logger.*` and `console.*`), in
     /// the order it wrote it. Appended after `actual`, `cases` and `ran`; absent when the case wrote nothing, so a
     /// document without logs keeps its layout. The human report shows them under a failure.
@@ -305,6 +310,30 @@ pub struct Case {
 pub struct Operand {
     pub expr: String,
     pub value: String,
+}
+
+/// #5262: one handler of a passing history property: the steps of it that were generated, and
+/// how many of those changed the agent's state.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Reached {
+    pub handler: String,
+    pub steps: u32,
+    pub changed: u32,
+}
+
+/// #5262: the `reached` handlers of a history property, as the emitted document carries them.
+pub fn reached_from_json(value: &serde_json::Value) -> Option<Vec<Reached>> {
+    let items = value.get("reached")?.as_array()?;
+    Some(
+        items
+            .iter()
+            .map(|r| Reached {
+                handler: str_field(r, "handler"),
+                steps: u32_opt(r, "steps").unwrap_or(0),
+                changed: u32_opt(r, "changed").unwrap_or(0),
+            })
+            .collect(),
+    )
 }
 
 /// #5217: the `failed` leaves of a case, as the emitted document carries them.
@@ -615,6 +644,7 @@ impl TestRun {
                 operands: None,
                 cases: None,
                 ran: None,
+                reached: None,
                 logs: None,
                 duration_ms: None,
             };
@@ -859,6 +889,7 @@ pub(crate) fn case_from_event(value: &serde_json::Value) -> Case {
         operands: operands_from_json(value),
         cases: u32_opt(value, "cases"),
         ran: u32_opt(value, "ran"),
+        reached: reached_from_json(value),
         logs: None,
         duration_ms: value.get("durationMs").and_then(serde_json::Value::as_f64),
     }

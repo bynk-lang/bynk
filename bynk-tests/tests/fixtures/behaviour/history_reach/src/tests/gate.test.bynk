@@ -1,0 +1,9 @@
+suite demo.gate {
+  // Passes, and says that no generated `Rewind` step changed the state: the property is silent about
+  // `poke`. `Bump` changed it and `Peek` cannot, so neither is named.
+  property "the count only grows" {
+    for all run: History[Gate] {
+      expect run.all((s) => s.new.hits >= s.old.hits)
+    }
+  }
+}

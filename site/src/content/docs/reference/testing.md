@@ -2619,7 +2619,8 @@ The runner:
 
 1. **generates** a bounded random sequence of `Wallet`'s handler calls — each
    handler chosen uniformly, each argument drawn from its parameter's refinement
-   domain (the same generator, seed, and shrinker a value `for all` uses);
+   domain (the same generator, seed, and shrinker a value `for all` uses), or
+   [reused from an earlier call](#history-reuse) in the same sequence;
 2. **drives** the sequence against a **fresh** `Wallet` from its initial state,
    invoking the **real** handlers and their real invariants — so every state in
    `run` is one a handler actually reached (reachability by construction, never a
@@ -2640,6 +2641,61 @@ via `run.upTo(s)` (the history strictly before step `s`). Each `Step` carries:
 | `.call` | a sum over the agent's handlers (`Spend { amount }`, `TopUp { amount }`) | which handler ran, with its generated arguments — matched with `is` / `match`. The variant is the handler name with its first letter upper-cased. |
 | `.accepted` | `Bool` | whether the handler **committed** a new state (vs. rejected — an `invariant` / `transition` refusal leaves the state uncommitted) |
 | `.old` / `.new` | the agent's state | the committed old→new pair (the same `old`/`new` a `transition` sees), so a step is a reached edge of the state graph |
+
+### Calls that refer to each other {#history-reuse}
+
+A handler keyed by an id an earlier call introduced (a `commit` or a `release` of an
+order that a `reserve` made) is only exercised when two calls name the same id, which
+two independent draws almost never do. So when a call's argument is drawn, with
+probability one half it **reuses a value already drawn earlier in the same sequence for
+a parameter of the same type**, if there is one, and is drawn fresh otherwise. "The same
+type" is nominal, as the checker has it: an `opaque` type and the type it wraps are
+two types, and so are two named types that do not alias. A sequence of
+`reserve`, `commit` and `release` calls on one order is then an ordinary one, and a property over
+it can fail.
+
+```bynk,fragment
+suite shop.inventory {
+	property "a release never finds a hold" {
+		for all run: History[Inventory] {
+			expect run.all((s) => !(s.call is Release(_) && s.new.available > s.old.available))
+		}
+	}
+}
+```
+
+Over an `Inventory` whose `reserve`, `commit` and `release` take an `OrderId` (an
+`opaque String where NonEmpty`), this property is false, since a release after a reservation
+puts stock back, and it fails with a shrunk sequence such as `[Reserve("n", 1), Release("n")]`.
+Before arguments were reused it passed, because no generated release ever named an order that
+held stock.
+
+Generation stays deterministic for a seed. A value that a call reused shrinks in the call that drew
+it and in every call that reused it, together (so the link between the calls survives shrinking);
+two draws that happen to be equal are not linked. When the linked shrink no longer reproduces the
+failure, each call's argument shrinks on its own as before. A sequence changes
+for any agent whose handler parameters repeat a type, which includes one handler called twice,
+so a seed that found a failure before may find another sequence now.
+
+### What the runs reached {#history-reached}
+
+A passing history property says nothing about a handler whose generated calls never did
+anything. When a handler that can write state was generated but none of its steps changed the
+agent's state (`old` and `new` differ) in any run, the report says so under the `✓` line, in the
+style of the note a [`property`](#properties) gives when its `where` rejected draws:
+
+```text
+  ✓ the count only grows
+    passed after 60 runs; no generated `Rewind` step changed the agent's state
+```
+
+Two or more handlers are named together (`` `Commit` or `Release` ``). A handler that cannot
+write state (a query) is never named, and a failing property prints no such line: the failure is
+the news. Under `--format json` a passing history property's case carries `"reached"`, one entry
+per handler in declaration order with `"handler"`, `"steps"` (how many calls of it were
+generated, over every run) and `"changed"` (how many of those changed the state), after `"ran"`.
+A change to the stored layout version a fresh agent stamps on its first commit is not a change
+of the agent's state.
 
 ### Rules
 

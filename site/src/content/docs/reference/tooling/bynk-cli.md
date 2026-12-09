@@ -1818,7 +1818,7 @@ and the right choice for CI that wants one result.
 |---|---|
 | `run-begin` | `type`, `suites` |
 | `suite-begin` | `type`, `name`, `kind`, `tests` |
-| `case` | `type`, `suite`, then the document's case object: `name`, `outcome`, `message`, `location`, `retries`, `tier`, `kind`, `seed`, `counterexample`, `violation`, `refusals`, `origin`, `warnings`, `actual`, `cases`, `ran`, `logs`, each omitted when absent, then `durationMs` (omitted for a skipped case) |
+| `case` | `type`, `suite`, then the document's case object: `name`, `outcome`, `message`, `location`, `retries`, `tier`, `kind`, `seed`, `counterexample`, `violation`, `refusals`, `origin`, `warnings`, `actual`, `cases`, `ran`, `reached`, `logs`, each omitted when absent, then `durationMs` (omitted for a skipped case) |
 | `suite-end` | `type`, `name`, then `unattributed_logs` (omitted when empty; see [Logs](/reference/testing/#case-logs)) |
 | `run-end` | `type`, `passed`, `failed`, `skipped` and `transport` (a remote run only), then `snapshots` (`{ written, updated, obsolete }`, for a project that takes [snapshots](/reference/testing/#snapshots)) |
 | `error` | `type`, then the document's `error` object: `kind` (`compile` or `runtime`), `message`, `diagnostics`, `stderr` |
@@ -2038,6 +2038,13 @@ Every `property` (passing or failing) also carries `"cases"` (how many cases it 
 `"ran"` (how many drew a tuple its `where` accepted), after `"actual"`. A property whose `where`
 rejected every draw has `"ran": 0` and fails; a `"ran"` below `"cases"` on a passing property
 means the filter was strict. Neither appears on a case that is not a property.
+
+A passing [history property](/reference/testing/#history-reached) also carries `"reached"`, after
+`"ran"`: an array with one object per handler of the agent, in declaration order, each
+`{ "handler", "steps", "changed" }`: how many calls of that handler were generated across every run, and how many
+of them changed the agent's state. A `"changed"` of 0 beside a non-zero `"steps"` is a handler the
+property said nothing about (the human report names it under the `✓` line, unless the handler cannot
+write state). It is absent from every other case.
 
 A failed case that an invariant or transition violation caused also carries
 `"violation"`, after `"counterexample"`: an object with `"kind"` (`invariant` or
