@@ -3,12 +3,6 @@
 
 import { Secret } from "../bynk.js";
 
-/**
- * #5259: a `with` predicate and a `trace` on a capability operation that takes a `Secret` read the arguments the
- * operation's call record holds, by the places they were passed in, and never destructure the secret the record
- * leaves out. Before, the destructure named the secret and `bynk test` failed to type-check what it generated.
- */
-
 export interface Vault {
   open(token: Secret): globalThis.Promise<void>;
   charge(amount: number, token: Secret, note: string): globalThis.Promise<void>;
