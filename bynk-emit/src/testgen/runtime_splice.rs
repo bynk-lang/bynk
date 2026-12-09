@@ -353,6 +353,43 @@ mod tests {
         }
     }
 
+    /// #5270: a test module splices several fragments into one scope, so two of them that declare
+    /// the same name collide (TS2393, a duplicate function implementation). `Send`'s in-process
+    /// `__bynkSettle(deps, call)` and the `--against` retry helper once shared a name. Only the
+    /// two clocks may share names, and they are alternatives (a module takes one or the other).
+    #[test]
+    fn no_two_fragments_declare_the_same_name() {
+        let mut seen: std::collections::BTreeMap<String, &'static str> = Default::default();
+        for module in TestRuntimeModule::ALL {
+            for line in module.source().lines() {
+                let Some(name) = declared_name(line) else {
+                    continue;
+                };
+                if let Some(first) = seen.insert(name.clone(), module.name()) {
+                    let clocks = ["clock", "virtual_time"];
+                    assert!(
+                        clocks.contains(&first) && clocks.contains(&module.name()),
+                        "`{name}` is declared by both `{first}` and `{}`",
+                        module.name()
+                    );
+                }
+            }
+        }
+    }
+
+    /// The name a top-level `function`, `async function`, `const`, `let` or `class` declaration on
+    /// this line introduces (a fragment's declarations start at column 0).
+    fn declared_name(line: &str) -> Option<String> {
+        let rest = ["async function ", "function ", "const ", "let ", "class "]
+            .iter()
+            .find_map(|kw| line.strip_prefix(kw))?;
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$')
+            .collect();
+        (!name.is_empty()).then_some(name)
+    }
+
     /// A fragment is a script: nothing in it imports, and the only line-initial `export` is
     /// the one named in `bundle.mjs`'s `SPLICE_EXPORTS`.
     #[test]

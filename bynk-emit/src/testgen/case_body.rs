@@ -153,7 +153,7 @@ pub fn lower_integration_case_body(
     rel_path: &str,
     runtime_use: &RuntimeUse,
     // #2138 (track §3.6): a remote build wraps each replayable segment in a
-    // `__bynkSettle` retry ([`settle_segments`]).
+    // `__bynkSettleAttempt` retry ([`settle_segments`]).
     settle: bool,
     // #3798: a `bynk eval --tier system` snippet's case: its tail's value is reported and each
     // `expect` records its outcome, as in a unit-tier eval.
@@ -366,7 +366,7 @@ fn settle_kind(
 /// #2138 (track §3.6): rewrite a lowered case body for `--settle`. The body's
 /// top-level statements split into runs at each unsafe address. In a run
 /// holding an `expect` and a safe address before it, the statements from the
-/// run's start through its last `expect` become one `__bynkSettle` attempt:
+/// run's start through its last `expect` become one `__bynkSettleAttempt` attempt:
 /// re-run until every `expect` in it holds or the deadline passes, so the
 /// addresses since the last unsafe one are replayed before each retry. The
 /// bindings it declares are returned out of the attempt, so the statements
@@ -411,7 +411,7 @@ fn settle_segments(
     out
 }
 
-/// One `__bynkSettle` attempt around `segment`, returning `names` (the
+/// One `__bynkSettleAttempt` attempt around `segment`, returning `names` (the
 /// segment's top-level bindings, from the AST, as emitted) so the code after
 /// it sees them.
 fn settle_attempt(mut segment: Vec<bynk_ts::TsStmt>, names: &[&str]) -> bynk_ts::TsStmt {
@@ -428,7 +428,7 @@ fn settle_attempt(mut segment: Vec<bynk_ts::TsStmt>, names: &[&str]) -> bynk_ts:
         ));
     }
     let attempt = await_expr(call(
-        ident("__bynkSettle"),
+        ident("__bynkSettleAttempt"),
         vec![block_arrow(Vec::new(), true, segment)],
     ));
     if names.is_empty() {
@@ -486,7 +486,7 @@ mod settle_tests {
         );
         assert_eq!(
             text,
-            "const a = await post();\nconst { n } = await __bynkSettle(async () => {\nconst n = await get();\nif (!(n === 1)) { throw fail(); }\n  return { n };\n});\nconst after = n;\nvoid (after);\n"
+            "const a = await post();\nconst { n } = await __bynkSettleAttempt(async () => {\nconst n = await get();\nif (!(n === 1)) { throw fail(); }\n  return { n };\n});\nconst after = n;\nvoid (after);\n"
         );
     }
 
@@ -512,14 +512,14 @@ mod settle_tests {
         assert_eq!(
             text,
             "const a = await post();\n\
-             const { n } = await __bynkSettle(async () => {\n\
+             const { n } = await __bynkSettleAttempt(async () => {\n\
              const n = await get();\n\
              if (!(n)) { throw fail(); }\n\
              \x20 return { n };\n\
              });\n\
              const t = n;\n\
              const b = await post();\n\
-             const { m } = await __bynkSettle(async () => {\n\
+             const { m } = await __bynkSettleAttempt(async () => {\n\
              const m = await get();\n\
              if (!(m)) { throw fail(); }\n\
              \x20 return { m };\n\
@@ -545,7 +545,7 @@ mod settle_tests {
         );
         assert_eq!(
             text,
-            "const { q, n } = await __bynkSettle(async () => {\n\
+            "const { q, n } = await __bynkSettleAttempt(async () => {\n\
              const q = 1;\n\
              const n = await get();\n\
              if (!(n === q)) { throw fail(); }\n\
@@ -598,7 +598,7 @@ mod settle_tests {
             .map(|s| bynk_ts::print_stmt(s, 0))
             .collect();
         assert!(
-            text.contains("const { n } = await __bynkSettle(async () => {\n  const n = await get(`a\nb ${x}`);\n"),
+            text.contains("const { n } = await __bynkSettleAttempt(async () => {\n  const n = await get(`a\nb ${x}`);\n"),
             "{text}"
         );
     }

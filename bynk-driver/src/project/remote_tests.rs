@@ -256,6 +256,35 @@ mod tests {
     /// `--settle` segmentation tests.
     const ORDERS: &str = "context shop.api\n\ntype Pos = Int where Positive\n\ntype Pair = { a: Int, b: Int }\n\nservice api from http {\n  on GET(\"/n\") () -> Effect[HttpResult[Int]] by Visitor {\n    Ok(1)\n  }\n\n  on POST(\"/n\") (body: Int) -> Effect[HttpResult[Int]] by Visitor {\n    Ok(body)\n  }\n\n  on GET(\"/p\") () -> Effect[HttpResult[Pair]] by Visitor {\n    Ok(Pair { a: 1, b: 2 })\n  }\n}\n";
 
+    /// #5270: a remote build over a handler that sends (`detach`) splices both settle helpers, the
+    /// in-process one that awaits the collected `waitUntil` promises and the `--against` retry one.
+    /// They are two functions with two names; one name for both is TS2393 under tsc.
+    #[test]
+    fn a_remote_build_over_a_sending_handler_declares_each_settle_helper_once() {
+        const TALLY: &str = "context tally\n\nconsumes bynk { Logger }\n\nservice api from http {\n  on GET(\"/\") () -> Effect[HttpResult[String]] by v: Visitor given Logger {\n    do Logger.info(\"hi\").detach()\n    Ok(\"hi\")\n  }\n}\n";
+        const SUITE: &str = "suite tally as system {\n  case \"c\" {\n    let r <- api.GET(\"/\")\n    expect r is Ok(_)\n  }\n}\n";
+        let out = compile_files_in_memory_remote(
+            &[("tally.bynk", TALLY), ("tests/tally.bynk", SUITE)],
+            BuildTarget::Workers,
+            Default::default(),
+            true,
+            Some(&RemoteTests::default()),
+            None,
+        )
+        .unwrap_or_else(|f| panic!("builds remotely: {:?}", f.flatten()));
+        let (_, doc) = out
+            .artefacts
+            .docs
+            .iter()
+            .find(|(p, _)| p.to_string_lossy().ends_with("integration_tally.test.ts"))
+            .expect("the system module");
+        let ts = doc.text();
+        let declared = |name: &str| ts.matches(&format!("function {name}<T>(")).count();
+        assert_eq!(declared("__bynkSettle"), 1, "{ts}");
+        assert_eq!(declared("__bynkSettleAttempt"), 1, "{ts}");
+        assert!(ts.contains("__bynkSettleAttempt(async () => {"), "{ts}");
+    }
+
     /// The system module a remote build emits for `body`.
     fn settle_ts(body: &str) -> String {
         let s = suite(body);
@@ -280,11 +309,11 @@ mod tests {
         doc.text().to_string()
     }
 
-    /// The text of each `__bynkSettle` attempt in `ts`.
+    /// The text of each `__bynkSettleAttempt` attempt in `ts`.
     /// (The case scaffold indents the body, so an attempt ends at the first
     /// line that is only `});`.)
     fn attempts(ts: &str) -> Vec<&str> {
-        ts.match_indices("__bynkSettle(async () => {\n")
+        ts.match_indices("__bynkSettleAttempt(async () => {\n")
             .map(|(at, m)| {
                 let body = &ts[at + m.len()..];
                 let mut end = 0;
@@ -362,7 +391,10 @@ mod tests {
         let tries = attempts(&ts);
         assert_eq!(tries.len(), 1, "{ts}");
         assert!(tries[0].contains("return { a, b };"), "{ts}");
-        assert!(ts.contains("const { a, b } = await __bynkSettle("), "{ts}");
+        assert!(
+            ts.contains("const { a, b } = await __bynkSettleAttempt("),
+            "{ts}"
+        );
     }
 
     /// #5055: what the attempt returns is what the lowering declared for each `is`, not a second
@@ -436,7 +468,10 @@ mod tests {
         let tries = attempts(&ts);
         assert_eq!(tries.len(), 1, "{ts}");
         assert!(tries[0].contains("return { a, q };"), "{ts}");
-        assert!(ts.contains("const { a, q } = await __bynkSettle("), "{ts}");
+        assert!(
+            ts.contains("const { a, q } = await __bynkSettleAttempt("),
+            "{ts}"
+        );
         assert!(!tries[0].contains("__letElse"), "{ts}");
 
         let ts = settle_ts(
