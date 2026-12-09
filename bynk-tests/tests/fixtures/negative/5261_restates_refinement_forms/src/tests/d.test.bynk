@@ -1,0 +1,197 @@
+suite demo.d {
+  // ---- Restatements: each is flagged. ----
+
+  property "range lower end" {
+    for all q: Quantity {
+      expect q >= 1
+    }
+  }
+
+  property "range upper end" {
+    for all q: Quantity {
+      expect q <= 1000
+    }
+  }
+
+  property "range lower end as a strict bound" {
+    for all q: Quantity {
+      expect q > 0
+    }
+  }
+
+  property "range upper end as a strict bound" {
+    for all q: Quantity {
+      expect q < 1001
+    }
+  }
+
+  property "range both ends" {
+    for all q: Quantity {
+      expect q >= 1 && q <= 1000
+    }
+  }
+
+  property "range both ends reversed" {
+    for all q: Quantity {
+      expect q <= 1000 && q >= 1
+    }
+  }
+
+  property "range with negative bounds" {
+    for all o: Offset {
+      expect o >= -5 && o < 6
+    }
+  }
+
+  property "at least" {
+    for all f: Floor {
+      expect f >= 10
+    }
+  }
+
+  property "at least as a strict bound" {
+    for all f: Floor {
+      expect f > 9
+    }
+  }
+
+  property "at most" {
+    for all c: Ceiling {
+      expect c <= 99
+    }
+  }
+
+  property "at most as a strict bound" {
+    for all c: Ceiling {
+      expect c < 100
+    }
+  }
+
+  property "min length" {
+    for all n: Name {
+      expect n.length() >= 2
+    }
+  }
+
+  property "min length as a strict bound" {
+    for all n: Name {
+      expect n.length() > 1
+    }
+  }
+
+  property "max length" {
+    for all c: Code {
+      expect c.length() <= 8
+    }
+  }
+
+  property "max length as a strict bound" {
+    for all c: Code {
+      expect c.length() < 9
+    }
+  }
+
+  property "exact length" {
+    for all p: Pin {
+      expect p.length() == 4
+    }
+  }
+
+  property "non-empty by length" {
+    for all l: Label {
+      expect l.length() > 0
+    }
+  }
+
+  property "non-empty by comparison" {
+    for all l: Label {
+      expect l != ""
+    }
+  }
+
+  property "non-negative as a strict bound" {
+    for all n: Nat {
+      expect n > -1
+    }
+  }
+
+  // ---- Near misses: none of these is flagged. ----
+
+  property "an off-by-one lower bound" {
+    for all q: Quantity {
+      expect q >= 0
+    }
+  }
+
+  property "an off-by-one upper bound" {
+    for all q: Quantity {
+      expect q <= 1001
+    }
+  }
+
+  property "a stronger lower bound" {
+    for all q: Quantity {
+      expect q >= 2
+    }
+  }
+
+  property "a stronger upper bound" {
+    for all q: Quantity {
+      expect q <= 999
+    }
+  }
+
+  property "one end and a stronger one" {
+    for all q: Quantity {
+      expect q >= 1 && q <= 999
+    }
+  }
+
+  property "an or" {
+    for all q: Quantity {
+      expect q >= 1 || q <= 1000
+    }
+  }
+
+  property "a strict bound off by one" {
+    for all q: Quantity {
+      expect q > 1
+    }
+  }
+
+  property "a mirrored comparison" {
+    for all q: Quantity {
+      expect 1 <= q
+    }
+  }
+
+  property "the wrong refinement's bound" {
+    for all f: Floor {
+      expect f >= 1
+    }
+  }
+
+  property "a length bound on the wrong end" {
+    for all n: Name {
+      expect n.length() <= 2
+    }
+  }
+
+  property "a stronger length" {
+    for all l: Label {
+      expect l.length() > 1
+    }
+  }
+
+  property "an exact length of the wrong size" {
+    for all p: Pin {
+      expect p.length() == 5
+    }
+  }
+
+  property "not equal to something else" {
+    for all l: Label {
+      expect l != "x"
+    }
+  }
+}

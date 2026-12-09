@@ -2572,9 +2572,16 @@ over handler sequences is a later slice.
 hold across a *range* of inputs — a relationship between inputs and an output
 (monotonicity, a round-trip, an ordering). Reach for a `case` when one specific,
 named scenario is the point. A `property` that merely re-checks a refinement its
-type already guarantees (e.g. `for all q: Quantity { expect q > 0 }` when
-`Quantity` is `Int where Positive`) proves nothing and is flagged
-`bynk.property.restates_refinement` (a conservative, syntactic check).
+type already guarantees (e.g. `for all q: Quantity { expect q >= 1 && q <= 1000 }` when
+`Quantity` is `Int where InRange(1, 1000)`) proves nothing and is flagged
+`bynk.property.restates_refinement`. The check is conservative and syntactic: it fires
+when the property's one `expect` is exactly an end of the refinement over the bound value, or
+the `&&` of such ends. It reads `Positive`, `NonNegative`, `InRange`, `AtLeast` and `AtMost`
+as `v >= x`, `v > x - 1` (lower end) and `v <= x`, `v < x + 1` (upper end), and
+`MinLength`, `MaxLength`, `Length` and `NonEmpty` the same way over `v.length()` (`Length(n)`
+also as `v.length() == n`, `NonEmpty` also as `v != ""`). One end alone counts, as `v > 0` does
+for `Positive`. A weaker or stronger bound, an off-by-one, an `||` and a mirrored comparison
+(`1 <= v`) are not flagged.
 
 On failure a property reports the case count, the run's root seed, and a **shrunk**
 counterexample with a copy-paste reproduce line — see

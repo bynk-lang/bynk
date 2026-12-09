@@ -5283,42 +5283,123 @@ fn named_refinement<'a>(
     }
 }
 
-/// v0.114 (DECISION P): does `pred` merely restate a refinement `bound_var`
-/// already guarantees? A **conservative, syntactic** check — it fires only when
-/// the predicate is exactly the refinement over the bound variable, never
-/// guessing (under-flagging is acceptable; over-flagging is not). Handles the
-/// `Positive` (`v > 0` / `v >= 1`) and `NonNegative` (`v >= 0`) numeric cases.
+/// v0.114 (DECISION P), widened by #5261: does `pred` merely restate a refinement `bound_var`
+/// already guarantees? A **conservative, syntactic** check: it fires only when the predicate is
+/// exactly an end of the refinement over the bound variable, or the `&&` of such ends, never
+/// guessing (under-flagging is acceptable; over-flagging is not). What it reads:
+///
+/// - an `Int` bound, as `v >= x` / `v > x - 1` for a lower end and `v <= x` / `v < x + 1` for an
+///   upper one (the literal as evaluated), where `x` is an end `Positive` (1), `NonNegative` (0),
+///   `InRange(lo, hi)` or `AtLeast(lo)` / `AtMost(hi)` declares;
+/// - a length, the same four forms over `v.length()` against `MinLength`, `MaxLength`, `NonEmpty`
+///   (a lower end of 1) and `Length` (both ends), and `v.length() == n` against `Length(n)`;
+/// - `v != ""` against a refinement whose lower length end is 1 (`NonEmpty`, `MinLength(1)`);
+/// - `A && B` when each of `A` and `B` is one of those.
+///
+/// One end alone counts, as `v > 0` alone does for `Positive`: it is implied by the refinement and
+/// says nothing it does not. A weaker bound (`v <= 1001` over `InRange(1, 1000)`), a stronger one,
+/// an off-by-one, an `||` and a mirrored comparison (`1 <= v`) are not restatements.
 fn predicate_restates_refinement(pred: &Expr, bound_var: &str, refinement: &Refinement) -> bool {
-    let ExprKind::BinOp(op, lhs, rhs) = &pred.kind else {
-        return false;
-    };
-    // `<var> <op> <int-literal>` only.
-    let ExprKind::Ident(id) = &lhs.kind else {
-        return false;
-    };
-    if id.name != bound_var {
-        return false;
-    }
-    let ExprKind::IntLit { value: n, .. } = &rhs.kind else {
-        return false;
-    };
-    let n = *n;
-    let positive = refinement
-        .predicates
-        .iter()
-        .any(|p| matches!(p.kind, PredKind::Positive));
-    let non_negative = refinement
-        .predicates
-        .iter()
-        .any(|p| matches!(p.kind, PredKind::NonNegative));
-    match op {
-        // `v > 0` / `v >= 1` restate `Positive`.
-        BinOp::Gt if n == 0 => positive,
-        BinOp::GtEq if n == 1 => positive,
-        // `v >= 0` restates `NonNegative`.
-        BinOp::GtEq if n == 0 => non_negative,
+    match &pred.kind {
+        ExprKind::Paren(inner) => predicate_restates_refinement(inner, bound_var, refinement),
+        ExprKind::BinOp(BinOp::And, left, right) => {
+            predicate_restates_refinement(left, bound_var, refinement)
+                && predicate_restates_refinement(right, bound_var, refinement)
+        }
+        ExprKind::BinOp(op, lhs, rhs) => comparison_restates(*op, lhs, rhs, bound_var, refinement),
         _ => false,
     }
+}
+
+/// An integer literal as evaluated, `-5` included.
+fn int_literal(e: &Expr) -> Option<i64> {
+    match &e.kind {
+        ExprKind::IntLit { value, .. } => Some(*value),
+        ExprKind::UnaryOp(UnaryOp::Neg, inner) => match &inner.kind {
+            ExprKind::IntLit { value, .. } => value.checked_neg(),
+            _ => None,
+        },
+        ExprKind::Paren(inner) => int_literal(inner),
+        _ => None,
+    }
+}
+
+/// The ends a refinement declares, as `(lower ends, upper ends)`, over a value (`length: false`)
+/// or over its length (`length: true`).
+fn refinement_ends(refinement: &Refinement, length: bool) -> (Vec<i64>, Vec<i64>) {
+    let mut lower = Vec::new();
+    let mut upper = Vec::new();
+    for p in &refinement.predicates {
+        match (&p.kind, length) {
+            (PredKind::Positive, false) => lower.push(1),
+            (PredKind::NonNegative, false) => lower.push(0),
+            (PredKind::InRange(lo, hi), false) => {
+                lower.push(lo.value);
+                upper.push(hi.value);
+            }
+            (PredKind::AtLeast(PredBound::Int(b)), false) => lower.push(b.value),
+            (PredKind::AtMost(PredBound::Int(b)), false) => upper.push(b.value),
+            (PredKind::MinLength(n), true) => lower.push(*n),
+            (PredKind::MaxLength(n), true) => upper.push(*n),
+            (PredKind::Length(n), true) => {
+                lower.push(*n);
+                upper.push(*n);
+            }
+            (PredKind::NonEmpty, true) => lower.push(1),
+            _ => {}
+        }
+    }
+    (lower, upper)
+}
+
+/// Whether the comparison `<subject> <op> <literal>` is exactly one end of `ends`.
+fn comparison_is_an_end(op: BinOp, n: i64, ends: &(Vec<i64>, Vec<i64>)) -> bool {
+    let (lower, upper) = ends;
+    match op {
+        BinOp::GtEq => lower.contains(&n),
+        BinOp::Gt => n.checked_add(1).is_some_and(|x| lower.contains(&x)),
+        BinOp::LtEq => upper.contains(&n),
+        BinOp::Lt => n.checked_sub(1).is_some_and(|x| upper.contains(&x)),
+        _ => false,
+    }
+}
+
+/// One comparison `lhs op rhs` over the bound variable (or its `length()`) against `refinement`.
+fn comparison_restates(
+    op: BinOp,
+    lhs: &Expr,
+    rhs: &Expr,
+    bound_var: &str,
+    refinement: &Refinement,
+) -> bool {
+    let is_var = |e: &Expr| matches!(&e.kind, ExprKind::Ident(id) if id.name == bound_var);
+    // `v.length()`: the bound variable's length, no arguments.
+    let is_length = |e: &Expr| {
+        matches!(&e.kind, ExprKind::MethodCall { receiver, method, args, .. }
+            if method.name == "length" && args.is_empty() && is_var(receiver))
+    };
+    if is_var(lhs) {
+        // `v != ""`: a string that is not empty restates a lower length end of 1.
+        if op == BinOp::NotEq
+            && let ExprKind::StrLit(s) = &rhs.kind
+        {
+            return s.is_empty() && refinement_ends(refinement, true).0.contains(&1);
+        }
+        return int_literal(rhs)
+            .is_some_and(|n| comparison_is_an_end(op, n, &refinement_ends(refinement, false)));
+    }
+    if is_length(lhs) {
+        let ends = refinement_ends(refinement, true);
+        let Some(n) = int_literal(rhs) else {
+            return false;
+        };
+        // `v.length() == n` restates `Length(n)`, whose two ends are both `n`.
+        if op == BinOp::Eq {
+            return ends.0.contains(&n) && ends.1.contains(&n);
+        }
+        return comparison_is_an_end(op, n, &ends);
+    }
+    false
 }
 
 /// v0.119 (DECISION D): which state-projection rewrite maps a history predicate

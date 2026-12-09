@@ -1,0 +1,22 @@
+commons demo.d
+
+// #5261: the refinement forms a property can restate. A refinement is restated when the property's one
+// `expect` is exactly an end of it (or the `&&` of such ends), over the bound variable.
+
+type Quantity = Int where InRange(1, 1000)
+
+type Offset = Int where InRange(-5, 5)
+
+type Floor = Int where AtLeast(10)
+
+type Ceiling = Int where AtMost(99)
+
+type Name = String where MinLength(2)
+
+type Code = String where MaxLength(8)
+
+type Pin = String where Length(4)
+
+type Label = String where NonEmpty
+
+type Nat = Int where NonNegative
