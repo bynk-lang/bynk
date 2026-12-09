@@ -4461,26 +4461,24 @@ fn unreached_adapter_note(
     consumed: &[String],
     unit_tables: &HashMap<String, UnitTable>,
 ) -> Option<String> {
-    // An adapter whose own provider is given it comes first: that is how the target reaches it.
-    let owner = consumed
+    // An adapter whose own provider is given it: how the target reaches it.
+    if let Some(owner) = consumed
         .iter()
         .find(|q| adapter_given_decl(std::slice::from_ref(*q), name, unit_tables).is_some())
-        .or_else(|| {
-            consumed.iter().find(|q| {
-                unit_tables.get(*q).is_some_and(|t| {
-                    t.kind == Some(UnitKind::Adapter) && t.capabilities.contains_key(name)
-                })
-            })
-        })?;
-    Some(if owner == "bynk" || owner.starts_with("bynk.") {
-        format!(
-            "`{name}` is a capability of `{owner}`, which `{target_name}` consumes without naming it: list it (`consumes {owner} {{ {name} }}`) to stub and observe it"
-        )
-    } else {
-        format!(
-            "`{name}` is reached through the adapter `{owner}`, not by `{target_name}` itself: at `unit` stub the adapter's own capability, in an `integration` case the adapter's binding runs and takes the stub, or test the adapter in its own suite (`suite {owner}`)"
-        )
-    })
+    {
+        return Some(format!(
+            "`{name}` is reached through the adapter `{owner}`, not by `{target_name}` itself: at `unit` stub the adapter's own capability, or test the adapter in its own suite (`suite {owner}`); a case above `unit` runs the adapter's binding and takes the stub (a suite-level `stub` counts as `unit` while any case of its suite does)"
+        ));
+    }
+    // An adapter that has it, which the target did not list.
+    let owner = consumed.iter().find(|q| {
+        unit_tables
+            .get(*q)
+            .is_some_and(|t| t.kind == Some(UnitKind::Adapter) && t.capabilities.contains_key(name))
+    })?;
+    Some(format!(
+        "`{name}` is a capability of `{owner}`, which `{target_name}` consumes without naming it: list it (`consumes {owner} {{ {name} }}`) to stub and observe it"
+    ))
 }
 
 /// #5253: the capability `name` as a seam of `target_name` at the `unit` tier, the one answer
@@ -4551,10 +4549,12 @@ fn adapter_given_decl(
                     .any(|g| g.context.is_none() && g.name.name == name)
             })
             .then(|| {
-                table.capabilities.get(name).cloned().or_else(|| {
-                    let owner = table.flattened_caps.get(name)?;
-                    unit_tables.get(owner)?.capabilities.get(name).cloned()
-                })
+                // The binding's own `given` takes the tier's test double, which only a first-party
+                // platform capability has: one flattened from another adapter is not a seam here.
+                let owner = table.flattened_caps.get(name)?;
+                (owner == "bynk" || owner.starts_with("bynk."))
+                    .then(|| unit_tables.get(owner)?.capabilities.get(name).cloned())
+                    .flatten()
             })
             .flatten()
     })

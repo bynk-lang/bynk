@@ -15,12 +15,14 @@ adapter's capability, the call crashed as a `TypeError` that named neither the c
 **Decision.** At `unit` the seams of a context are what it declares and what it names in a `consumes`
 list, for `stub` and for `expect … called` alike (`unit_seam_decl`, `flattened_adapter_decls`); any other
 `stub` is `bynk.stub.not_a_seam`, and its note points at the adapter's own suite. A platform capability the
-context consumes without naming is refused the same way (the note says to list it). At `integration` and
-`system`-adjacent in-process tiers the adapter's real binding runs, so a `stub` of a capability one of its
-providers is `given` overlays the test double the binding is built over, and reaches it. A capability with
+context consumes without naming is refused the same way (the note says to list it). At every case tier above `unit`
+(`case_effective_tier` is not `Unit`) the adapter's real binding runs, so a `stub` of a first-party platform capability one of its
+providers is `given` overlays the test double the binding is built over, and reaches it; a capability another user adapter
+declares has no such double, so it stays a refusal. A capability with
 no provider and no stub is built over the `__bynkOverlay` of an empty stub, so a call throws the existing
 "not stubbed" error.
 
-**Consequences.** A suite that stubbed an adapter's dependency at `unit`, to no effect, now fails to
+**Consequences.** One seam set holds at `unit`; above it `expect … called` still observes only the target's own seams, so a stubbed
+`Clock` behind an adapter reaches the binding but is not observable. A suite that stubbed an adapter's dependency at `unit`, to no effect, now fails to
 compile; the stub moves to the adapter's own suite or into an `integration` case. A suite-level `stub` is
 treated as `integration` only when every case of its suite is above `unit`.

@@ -4,7 +4,7 @@
 //!   the binding (fixture `5253_adapter_given_stub`; its `expected_run.txt` is checked by
 //!   `behaviour_fixtures.rs`, which also runs it).
 //! - At `unit` an adapter capability no case stubs fails with the named "not stubbed" error, not a
-//!   `TypeError` (fixture `5253_unstubbed_adapter_capability`), whether or not another case in the
+//!   `TypeError` (fixtures `5253_unstubbed_adapter_capability` and `…_nothing_stubbed`), whether or not another case in the
 //!   suite stubs it.
 //!
 //! Like the other toolchain-driving tests it skips loudly when no TypeScript runner is available;
@@ -59,16 +59,26 @@ fn an_unstubbed_adapter_capability_fails_with_the_named_error() {
         eprintln!("skipping: no TypeScript runner (tsx or tsc+node) on PATH");
         return;
     }
-    let out = run("5253_unstubbed_adapter_capability");
-    assert!(
-        out.contains(
-            "Greeter.hello is not stubbed, and the capability has no provider in this test"
+    // One suite where another case stubs the capability, and one where nothing does (no stub class
+    // exists then, which used to leave a bare `undefined` and a `TypeError`).
+    for (fixture, passed) in [
+        ("5253_unstubbed_adapter_capability", "1 passed, 1 failed."),
+        (
+            "5253_unstubbed_adapter_capability_nothing_stubbed",
+            "0 passed, 1 failed.",
         ),
-        "the unstubbed case should name the capability and the fix, got:\n{out}"
-    );
-    assert!(
-        !out.contains("TypeError"),
-        "a harness crash names neither, got:\n{out}"
-    );
-    assert!(out.contains("1 passed, 1 failed."), "got:\n{out}");
+    ] {
+        let out = run(fixture);
+        assert!(
+            out.contains(
+                "Greeter.hello is not stubbed, and the capability has no provider in this test"
+            ),
+            "{fixture}: the unstubbed case should name the capability and the fix, got:\n{out}"
+        );
+        assert!(
+            !out.contains("TypeError"),
+            "{fixture}: a harness crash names neither, got:\n{out}"
+        );
+        assert!(out.contains(passed), "{fixture}: got:\n{out}");
+    }
 }

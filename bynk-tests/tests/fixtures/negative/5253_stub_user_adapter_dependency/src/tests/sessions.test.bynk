@@ -1,0 +1,12 @@
+suite auth.sessions as integration
+
+consumes tokens { Jwt }
+
+// #5253: `Log` is given to the `tokens` adapter's provider, and is another user adapter's
+// capability: only a first-party platform capability has the test double the binding is built over,
+// so a `stub` of it here would reach nothing and is refused.
+case "a stub of another user adapter's capability" {
+	stub Log.info(_) returns ()
+	let t <- login.call("ann")
+	expect t == "x"
+}

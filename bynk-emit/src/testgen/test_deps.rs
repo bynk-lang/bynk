@@ -136,9 +136,17 @@ pub(super) fn emit_test_deps(
         let double = call(ident(test_cap_factory(cap)), Vec::new());
         // #5253: a `stub` of a capability the binding is given but the target does not reach
         // overlays that double, so the binding's own calls answer from it.
+        // Only a stub of the owner's own declaration: a target's own capability of the same name is
+        // another declaration, with other operations.
+        let owners_decl = unit_tables
+            .get(owner)
+            .and_then(|t| t.capabilities.get(cap))
+            .map(|d| d.span);
         Some(match stubs.get(cap) {
-            Some(rp) => stub_overlay(rp, &format!("{}.{cap}", test_ns(owner)), Some(double)),
-            None => double,
+            Some(rp) if owners_decl == Some(rp.cap_decl.span) => {
+                stub_overlay(rp, &format!("{}.{cap}", test_ns(owner)), Some(double))
+            }
+            _ => double,
         })
     };
     // Each top-level entry: its deps key, the `(unit, capability)` it is, and
