@@ -632,14 +632,11 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
         };
         // #2138: a remote run emits only the `system` suites, driven at
         // the target's URLs.
-        let o = o.remote_tests(remote.as_ref().map(|run| crate::project::RemoteTests {
-            target: run.target.clone(),
-            skip_unsupported,
-            vars: run.vars.clone(),
-            secrets: run.secrets.clone(),
-            dev: run.dev_env.is_some(),
-            only_env: run.dev_env.clone(),
-        }));
+        let o = o.remote_tests(
+            remote
+                .as_ref()
+                .map(|run| remote_tests_of(run, skip_unsupported)),
+        );
         if inspect {
             o.import_ext(ImportExt::Ts)
         } else {
@@ -1970,4 +1967,19 @@ fn fail_run(program: &str, json: bool, stream: bool, msg: String) -> ExitCode {
         emsg!("{program} test: error: {msg}");
     }
     ExitCode::FAILURE
+}
+
+/// How a remote run's build treats a case the run cannot honour (`CompileOptions::remote_tests`).
+fn remote_tests_of(
+    run: &crate::remote::RemoteRun,
+    skip_unsupported: bool,
+) -> crate::project::RemoteTests {
+    crate::project::RemoteTests {
+        target: run.target.clone(),
+        skip_unsupported,
+        vars: run.vars.clone(),
+        secrets: run.secrets.clone(),
+        dev: run.dev_env.is_some(),
+        only_env: run.dev_env.clone(),
+    }
 }
