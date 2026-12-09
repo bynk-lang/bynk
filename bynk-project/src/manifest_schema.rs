@@ -459,8 +459,9 @@ enum TestPostgresKind {
 #[serde(deny_unknown_fields)]
 #[allow(dead_code)]
 struct TestMutateTable {
-    /// Path globs (`src/generated/**`) and `unit.decl` names
-    /// (`orders.legacy_refund`) whose operators are never mutated. Default: `[]`.
+    /// Path globs (`src/generated/**`), `unit.decl` names (`orders.legacy_refund`) and rule
+    /// clauses (`orders.Order.line_is_fixed_once_opened`, or `payments.fakeCharge.ensures` for every
+    /// clause of a kind) whose operators are never mutated. Default: `[]`.
     #[schemars(extend("default" = []))]
     exclude: Option<Vec<String>>,
 }

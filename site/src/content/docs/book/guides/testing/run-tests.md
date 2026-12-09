@@ -171,8 +171,10 @@ mutation: 3 mutants, 1 killed, 1 survived, 1 not covered by any suite, 0 invalid
 
 That survivor means nothing in the suites tries `within(5, 5)`: add a case at the
 boundary and the mutant is killed. Some survivors change nothing a test could see;
-exclude those in [`[test.mutate]`](/reference/tooling/manifest/#testmutate). Your files are never
-touched, and the unmutated suites must pass first.
+exclude those in [`[test.mutate]`](/reference/tooling/manifest/#testmutate), which can name a whole
+file, a declaration or one rule clause (`payments.fakeCharge.requires`). A mutation that only
+*weakens* an `ensures`, `invariant` or `transition` is not made at all, since no test could
+fail it. Your files are never touched, and the unmutated suites must pass first.
 
 On a large project, keep a CI run proportional to the diff and spread it over the
 machine's cores: `bynk test --mutate --changed origin/main --mutate-jobs 4` mutates

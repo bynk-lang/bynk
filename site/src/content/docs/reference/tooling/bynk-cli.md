@@ -1743,6 +1743,21 @@ mutation: 3 mutants, 1 killed, 1 survived, 1 not covered by any suite, 0 invalid
   containing an `OR` is left alone, `BETWEEN … AND …` is one conjunct, and so
   is a `CASE … END`). Any other string, however much it looks like SQL, is left
   alone. A SQL mutant the checker's SQL check refuses is `invalid`.
+- **Rule clauses.** The same swaps are made inside a `requires`, `ensures`,
+  `invariant` or `transition`, with one exception: a swap that only **weakens** an
+  `ensures`, `invariant` or `transition` is not made. A weaker rule holds wherever
+  the original did, so no case can fail it and the mutant could only ever survive.
+  Which swap weakens depends on where the operator sits in the clause: at a positive
+  position (a conjunct, an `implies` consequent) `>`→`>=`, `<`→`<=` and `&&`→`||`
+  weaken, and at a negative one (under `!`, in an `implies` antecedent) `>=`→`>`,
+  `<=`→`<` and `||`→`&&` do. The strengthening swaps, which a case can kill, are
+  kept. So are `==`↔`!=` and `+`↔`-` (neither widens nor narrows), the `if` condition
+  mutants, anything at a position the compiler cannot place (an operand of a
+  comparison, a call's arguments, an `is` pattern), and every mutant of a
+  **`requires`**: a stronger one rejects calls a case makes, and a weaker one lets in
+  inputs the always-on [contract attack](/reference/testing/#contracts) draws. The
+  declaration's body is mutated as before. A clause's mutants can be left out by name
+  in [`[test.mutate] exclude`](/reference/tooling/manifest/#testmutate).
 - **Nothing is written.** A mutant exists only in memory and the output goes to a
   scratch directory, so the working tree and `out/` are untouched. A mutant that
   doesn't compile, or whose run fails before any case runs (it throws as the

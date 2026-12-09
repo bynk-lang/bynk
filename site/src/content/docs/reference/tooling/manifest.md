@@ -112,7 +112,7 @@ connection_env = "MAIN_LOCAL_DATABASE_URL"
 url.shop-orders = "https://shop-orders-preview.example.workers.dev"
 
 [test.mutate]
-exclude = []                # paths and `unit.decl` names `bynk test --mutate` leaves alone
+exclude = []                # paths, `unit.decl` names and `unit.decl.clause` names `bynk test --mutate` leaves alone
 
 [test]
 postgres = "stub"           # "pglite" runs a `Postgres` instance on a real in-memory Postgres in tests
@@ -1018,11 +1018,19 @@ What [`bynk test --mutate`](/reference/tooling/bynk-cli/#mutation-testing) leave
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `exclude` | array of strings | `[]` | Path globs (`src/generated/**`; `*` stays within a segment, `**` crosses them) and unit or declaration names (`orders`, `orders.legacy_refund`). A mutation site in a matching file or declaration is skipped. |
+| `exclude` | array of strings | `[]` | Path globs (`src/generated/**`; `*` stays within a segment, `**` crosses them), unit or declaration names (`orders`, `orders.legacy_refund`), and rule clauses. A mutation site in a matching file, declaration or clause is skipped. |
+
+A clause is named `unit.decl.clause_name` (`orders.Order.line_is_fixed_once_opened`), or all of a
+kind on a declaration is named with the keyword: `payments.fakeCharge.ensures`, `.requires`,
+`.invariant` or `.transition`. Only that clause's mutants are skipped: the declaration's body is
+still mutated. An entry whose `unit.decl` exists but names no clause it has (`payments.fakeCharge.ensuers`)
+is an error that lists the clauses the declaration does have; an entry that names nothing in the
+project is ignored. A swap that only weakens an `ensures`, `invariant` or `transition` is never made
+(see [Mutation testing](/reference/tooling/bynk-cli/#mutation-testing)), so there is nothing to exclude for those.
 
 ```toml
 [test.mutate]
-exclude = ["src/generated/**", "orders.legacy_refund"]
+exclude = ["src/generated/**", "orders.legacy_refund", "orders.Order.line_is_fixed_once_opened", "payments.fakeCharge.requires"]
 ```
 
 ## Legacy mode
