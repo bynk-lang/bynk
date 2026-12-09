@@ -1533,8 +1533,17 @@ ignores; the code the compiler emits for a production build is unchanged.
   block: a double that needs logic is the signal to promote the tier.
 - **`stub` targets a capability or a consumed context's service.** An agent's
   realness is the tier's job, not a provider's, so an agent is never stubbed.
-  Overriding a capability the unit does not `consumes` is
-  `bynk.stub.not_a_seam`; naming an operation the capability does not declare
+  A `stub` accepts exactly the seams `expect … called` observes: a capability the
+  context declares, or names in a `consumes` list (`consumes bynk { Random }`).
+  Overriding any other is `bynk.stub.not_a_seam`, including a platform capability
+  the context consumes without naming, and a capability only a consumed adapter's
+  own provider is `given` (a `Fetch` behind a gateway adapter): at `unit` the
+  adapter is one seam, so stub its own capability, or test the adapter in its own
+  suite (`suite shop.gateway`). At `integration` the adapter's binding runs, and a
+  `stub` of a capability its provider is `given` reaches the binding. A call to
+  an adapter's capability that no case stubs fails with `bynk: Cap.op is not
+  stubbed, and the capability has no provider in this test`, whether or not
+  another case stubs it. Naming an operation the capability does not declare
   (or a service the context does not declare) is `bynk.stub.unknown_op`; a
   `returns` value whose type disagrees with the operation's result type is
   `bynk.stub.rhs_type`. A service is stubbed in the next section.

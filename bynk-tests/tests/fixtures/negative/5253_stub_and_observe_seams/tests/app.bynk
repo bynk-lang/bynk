@@ -1,0 +1,27 @@
+suite app
+
+consumes bynk { Secret, Secrets }
+consumes greet { Greeter }
+
+// #5253: `stub` and `expect … called` accept exactly the same seams. A capability the target
+// declares (`Audit`) or names in a `consumes` list (`Greeter`, `Secrets`) is one; `Clock`, which
+// only the adapter's provider is given, and `Random`, which the target never names, are not.
+case "the seams a stub and an observation share" {
+	stub Audit.log(_) returns ()
+	stub Greeter.hello(_) returns "hi"
+	stub Secrets.get(_) returns Some(Secret.of("s"))
+	let s <- welcome.call("ann")
+	expect Audit.log called once
+	expect Greeter.hello called once
+	expect Secrets.get never called
+}
+
+case "a stub and an observation of a capability reached only through the adapter" {
+	stub Clock.now() returns Instant.fromEpochMillis(1)
+	expect Clock.now never called
+}
+
+case "a stub and an observation of a platform capability the target never names" {
+	stub Random.int(_, _) returns 1
+	expect Random.int never called
+}

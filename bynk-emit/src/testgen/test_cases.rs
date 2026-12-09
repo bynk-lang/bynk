@@ -114,6 +114,15 @@ pub(super) fn emit_test_scope_setup(
                     .into_iter()
                     .map(|(cap, decl, _)| (cap, decl))
                     .collect();
+            // #5253: and the capabilities of the contexts it consumes, which a case stubs and
+            // observes by the capability's own name (the checker's one seam set).
+            let consumed_caps = bynk_check::test_suites::consumed_context_capabilities(
+                unit_tables,
+                unit_consumes
+                    .get(target_name)
+                    .map_or(&[][..], |c| c.as_slice()),
+            );
+            seams.extend(consumed_caps.iter());
             seams.extend(table.capabilities.iter());
             // #3892: a consumed context's services are seams too, by the name
             // the target reaches the context under.

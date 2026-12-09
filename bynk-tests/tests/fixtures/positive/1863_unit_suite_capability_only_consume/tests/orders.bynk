@@ -17,6 +17,8 @@ suite shop.orders {
   case "a stub replaces the consumed context's provider" {
     stub Fees.fee() returns each [7]
     let n <- charge.call()
+    // #5253: observed as it is stubbed.
+    expect Fees.fee called once
     expect n == 7
   }
 

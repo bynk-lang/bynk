@@ -5786,9 +5786,17 @@ npm install --save-dev wrangler@latest",
     Explain {
         code: "bynk.stub.not_a_seam",
         blurb: "A `stub` substitutes one of the capabilities the unit under test \
-                depends on: one the context declares, or reaches through a \
-                `consumes`. Any other name, including a misspelt one, leaves \
-                nothing to substitute. A commons suite's seams are the doubles of \
+                depends on: one the context declares, or one it names in a \
+                `consumes` list, the same seams `expect … called` observes. Any \
+                other name, including a misspelt one, leaves nothing to \
+                substitute. That includes a capability only a consumed \
+                adapter's own provider is given (a `Fetch` behind a gateway \
+                adapter) and a platform capability the context consumes without \
+                naming (`consumes bynk` and `Random`): at `unit` they are not \
+                seams, so stub the adapter's own capability, or test the adapter \
+                in its own suite. At `integration` the adapter's binding runs, \
+                and a `stub` of a capability its provider is given reaches it. \
+                A commons suite's seams are the doubles of \
                 the capabilities its commons selects, and its suite-local \
                 instances. A capability parameter is never a seam: stub what a \
                 call binds it to, the instance in a context's suite or the kind's \
@@ -12389,7 +12397,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.stub.not_a_seam",
-        "A test `stub` overrides a capability the unit under test does not consume.",
+        "A test `stub` overrides a capability that is not a seam of the unit under test: one it neither declares nor names in a `consumes` list.",
     ),
     dg(
         "bynk.stub.outcome_word",
