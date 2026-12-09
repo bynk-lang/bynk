@@ -2029,3 +2029,9 @@ claude-l41-treesitter-seed-highlights ed08a68d0af6d80a 0.921.4
 claude-l46-decimal-bytes-show 77460ad538c77a42 0.921.5
 claude-l45-5216-report-indent e2db958d653a2658 0.921.6
 claude-l43-5217-property-contract-reports 38156c2cfa69ab26 0.921.7
+claude-l46-5254 c123337d7b06390c 0.921.8
+claude-l43-5255-observation-recorded-calls 15aceb9be5bc0e11 0.921.9
+l42-5253-stub-seams e346fe8bc9132282 0.922.0 adr:1233
+claude-l41-5259-secret-param-observation 92b277a32a1394c1 0.922.1
+claude-l45-5261-restates-refinement e2a33a05636ea01d 0.923.0
+l47-5262-history-reuse 3e10e96b72f331c2 0.923.1
