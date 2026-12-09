@@ -1,0 +1,12 @@
+commons demo.rules
+
+// #5269: rule clauses (`requires`, `ensures`) and the body they guard. A mutation that WEAKENS an
+// `ensures` (`>` to `>=` on a positive consequent) holds wherever the original did, so no case can
+// kill it and it is not generated; one that strengthens it (`<=` to `<`) is, and a case kills it.
+fn charge(reference: String, cents: Int) -> Result[Int, String]
+  requires positive: cents > 0
+  ensures declines_over_the_limit: result is Err(_) implies cents > 100
+  ensures bounded: result is Ok(_) implies cents <= 100
+{
+  if cents > 100 { Err("declined") } else { Ok(cents) }
+}

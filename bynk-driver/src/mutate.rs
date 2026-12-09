@@ -21,6 +21,12 @@
 //!
 //! The first slice mutates comparison operators (`<`↔`<=`, `>`↔`>=`,
 //! `==`↔`!=`) and boolean connectives (`&&`↔`||`).
+//!
+//! **Rule clauses (#5269).** A site inside an `ensures`, `invariant` or `transition` is not mutated in the
+//! direction that WEAKENS the clause: a weaker rule holds wherever the original did, so no case can fail it
+//! and the mutant could only survive. Which direction is which comes from the operator's polarity on the
+//! predicate's boolean spine ([`polarity_at`]); a site of unknown polarity is kept, and so is every mutant
+//! of a `requires`. `[test.mutate] exclude` can name a clause (`unit.decl.clause` or `unit.decl.ensures`).
 
 use crate::emsg;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -28,7 +34,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use bynk_syntax::ast::SourceUnit;
+use bynk_syntax::ast::{BinOp, CommonsItem, Expr, ExprKind, SourceUnit, UnaryOp};
 use bynk_syntax::lexer::{TokenKind, tokenize_in};
 use bynk_syntax::parser::parse_unit;
 use bynk_syntax::span::FileId;
@@ -369,6 +375,34 @@ fn scan_sql(lit: &str) -> Vec<(usize, usize, String, String)> {
     out
 }
 
+/// The kind of rule clause a site sits in (#5269).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ClauseKind {
+    Requires,
+    Ensures,
+    Invariant,
+    Transition,
+}
+
+impl ClauseKind {
+    /// The word an `exclude` entry names all of a declaration's clauses of this kind with.
+    fn word(self) -> &'static str {
+        match self {
+            ClauseKind::Requires => "requires",
+            ClauseKind::Ensures => "ensures",
+            ClauseKind::Invariant => "invariant",
+            ClauseKind::Transition => "transition",
+        }
+    }
+}
+
+/// A named rule clause a mutation site is inside.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Clause {
+    pub kind: ClauseKind,
+    pub name: String,
+}
+
 /// One place a mutation applies.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Site {
@@ -385,6 +419,8 @@ pub struct Site {
     /// The unit (`orders`) and declaration (`refund`) the site is in.
     pub unit: String,
     pub decl: String,
+    /// The rule clause (`ensures`, `requires`, `invariant`, `transition`) the site is in, if any.
+    pub clause: Option<Clause>,
     pub from: String,
     pub to: String,
 }
@@ -403,6 +439,11 @@ impl Site {
 #[derive(Debug, Default)]
 pub struct Model {
     pub sites: Vec<Site>,
+    /// Every declaration's rule clauses, as `(unit, decl, kind, name)`, whether or not any of them has a
+    /// mutation site: what an `exclude` clause reference is validated against (#5269).
+    clauses: Vec<(String, String, ClauseKind, String)>,
+    /// Every `(unit, decl)` the project declares.
+    decls: BTreeSet<(String, String)>,
     /// Unit → the units it `uses`.
     uses: BTreeMap<String, BTreeSet<String>>,
     /// Each suite: its target and the units it `uses`.
@@ -647,6 +688,15 @@ pub fn build_model(
                 }
             }
         }
+        for item in items {
+            let Some(decl) = item.name() else { continue };
+            model.decls.insert((name.clone(), decl.name.clone()));
+            for (kind, clause, _) in item_clauses(item) {
+                model
+                    .clauses
+                    .push((name.clone(), decl.name.clone(), kind, clause.to_string()));
+            }
+        }
         for (start, end, from, to) in found {
             let Some(item) = items
                 .iter()
@@ -655,6 +705,27 @@ pub fn build_model(
                 continue;
             };
             let Some(decl) = item.name() else { continue };
+            // #5269: the rule clause the site is in. A mutation that only weakens an `ensures`, `invariant`
+            // or `transition` is not made: the weaker rule holds wherever the original did, so no case can
+            // kill it. A `requires` keeps both directions (a weaker one lets in callers the contract attack
+            // draws, a stronger one rejects calls a case makes), and an unknown polarity is kept.
+            let in_clause = item_clauses(item).into_iter().find(|(_, _, predicate)| {
+                predicate.span.start <= start && end <= predicate.span.end
+            });
+            if let Some((kind, _, predicate)) = &in_clause
+                && *kind != ClauseKind::Requires
+                && weakens(
+                    &from,
+                    &to,
+                    polarity_at(predicate, start, end, Polarity::Positive),
+                )
+            {
+                continue;
+            }
+            let clause = in_clause.map(|(kind, clause, _)| Clause {
+                kind,
+                name: clause.to_string(),
+            });
             let (line, column) = positions.at(start);
             let (end_line, end_column) = positions.at(end);
             model.sites.push(Site {
@@ -668,6 +739,7 @@ pub fn build_model(
                 end_column,
                 unit: name.clone(),
                 decl: decl.name.clone(),
+                clause,
                 from,
                 to,
             });
@@ -677,6 +749,125 @@ pub fn build_model(
         .sites
         .sort_by(|a, b| (&a.path, a.start).cmp(&(&b.path, b.start)));
     model
+}
+
+/// How a subexpression of a rule clause's predicate counts towards the clause being satisfied: `Positive`
+/// when making it truer makes the clause truer (a conjunct, a consequent), `Negative` when it works the
+/// other way (under `!`, in an `implies` antecedent), `Unknown` for anything off the boolean spine (an
+/// operand of a comparison, a call, an `is` pattern, an `if`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Polarity {
+    Positive,
+    Negative,
+    Unknown,
+}
+
+impl Polarity {
+    fn flip(self) -> Polarity {
+        match self {
+            Polarity::Positive => Polarity::Negative,
+            Polarity::Negative => Polarity::Positive,
+            Polarity::Unknown => Polarity::Unknown,
+        }
+    }
+}
+
+/// The polarity of the operator token at `start..end` inside `e`, walking only the boolean spine: `&&` and
+/// `||` pass their polarity to both sides, `!` flips it, `a implies c` makes `a` negative and `c` positive,
+/// and a comparison is a leaf whose own operator takes the polarity it sits at. A token anywhere else (an
+/// operand's arithmetic, a call's arguments) is `Unknown`.
+fn polarity_at(e: &Expr, start: usize, end: usize, at: Polarity) -> Polarity {
+    let contains = |x: &Expr| x.span.start <= start && end <= x.span.end;
+    match &e.kind {
+        ExprKind::Paren(inner) => polarity_at(inner, start, end, at),
+        ExprKind::UnaryOp(UnaryOp::Not, inner) if contains(inner) => {
+            polarity_at(inner, start, end, at.flip())
+        }
+        ExprKind::BinOp(op, l, r) => {
+            let between = l.span.end <= start && end <= r.span.start;
+            match op {
+                BinOp::And | BinOp::Or => {
+                    if between {
+                        at
+                    } else if contains(l) {
+                        polarity_at(l, start, end, at)
+                    } else if contains(r) {
+                        polarity_at(r, start, end, at)
+                    } else {
+                        Polarity::Unknown
+                    }
+                }
+                BinOp::Implies => {
+                    if contains(l) {
+                        polarity_at(l, start, end, at.flip())
+                    } else if contains(r) {
+                        polarity_at(r, start, end, at)
+                    } else {
+                        Polarity::Unknown
+                    }
+                }
+                BinOp::Lt | BinOp::LtEq | BinOp::Gt | BinOp::GtEq | BinOp::Eq | BinOp::NotEq => {
+                    if between {
+                        at
+                    } else {
+                        Polarity::Unknown
+                    }
+                }
+                _ => Polarity::Unknown,
+            }
+        }
+        _ => Polarity::Unknown,
+    }
+}
+
+/// Whether replacing `from` with `to` at `polarity` makes a clause accept more than it did, so that nothing
+/// the original rejected can fail it and no case can kill the mutant (#5269). Only the operator swaps whose
+/// direction is known: `>` to `>=`, `<` to `<=` and `&&` to `||` widen what holds, and `>=` to `>`, `<=` to
+/// `<` and `||` to `&&` narrow it; at a negative polarity each reads the other way. `==` and `!=`, the
+/// arithmetic swaps and the `if` condition mutants have no direction, and a site of unknown polarity is
+/// kept.
+fn weakens(from: &str, to: &str, polarity: Polarity) -> bool {
+    let widens = matches!((from, to), (">", ">=") | ("<", "<=") | ("&&", "||"));
+    let narrows = matches!((from, to), (">=", ">") | ("<=", "<") | ("||", "&&"));
+    match polarity {
+        Polarity::Positive => widens,
+        Polarity::Negative => narrows,
+        Polarity::Unknown => false,
+    }
+}
+
+/// The rule clauses an item declares: a function's `requires` and `ensures`, an agent's `invariant`s and
+/// `transition`s.
+fn item_clauses(item: &CommonsItem) -> Vec<(ClauseKind, &str, &Expr)> {
+    let mut out = Vec::new();
+    match item {
+        CommonsItem::Fn(f) => {
+            out.extend(
+                f.requires
+                    .iter()
+                    .map(|c| (ClauseKind::Requires, c.name.name.as_str(), &c.predicate)),
+            );
+            out.extend(
+                f.ensures
+                    .iter()
+                    .map(|c| (ClauseKind::Ensures, c.name.name.as_str(), &c.predicate)),
+            );
+        }
+        CommonsItem::Agent(a) => {
+            out.extend(
+                a.invariants
+                    .iter()
+                    .map(|c| (ClauseKind::Invariant, c.name.name.as_str(), &c.predicate)),
+            );
+            out.extend(
+                a.transitions
+                    .iter()
+                    .map(|c| (ClauseKind::Transition, c.name.name.as_str(), &c.predicate)),
+            );
+        }
+        _ => {}
+    }
+    out
 }
 
 fn display(root: &Path, path: &Path) -> String {
@@ -743,9 +934,72 @@ fn glob_matches(pattern: &str, path: &str) -> bool {
 fn names(entry: &str, site: &Site) -> bool {
     if entry.contains('/') || entry.contains('*') {
         glob_matches(entry, &site.path)
+    } else if entry == site.unit || entry == site.qualified() {
+        true
+    } else if let Some(clause) = &site.clause {
+        // #5269: a clause, by name (`unit.decl.line_is_fixed_once_opened`) or every clause of its kind
+        // on the declaration (`unit.decl.ensures`).
+        let qualified = site.qualified();
+        entry
+            .strip_prefix(qualified.as_str())
+            .and_then(|rest| rest.strip_prefix('.'))
+            .is_some_and(|last| last == clause.name || last == clause.kind.word())
     } else {
-        entry == site.unit || entry == site.qualified()
+        false
     }
+}
+
+/// An `exclude` entry that names a clause of a declaration the project has, but no clause that exists
+/// there, is an error (#5269): `payments.fakeCharge.ensuers`, or `payments.fakeCharge.invariant` on a
+/// function. A name that matches nothing at all is left alone, as it always was: it may be stale.
+fn check_clause_entries(model: &Model, entries: &[String]) -> Result<(), String> {
+    for entry in entries {
+        if entry.contains('/') || entry.contains('*') {
+            continue;
+        }
+        // A unit, or a `unit.decl`: not a clause reference.
+        if model
+            .decls
+            .iter()
+            .any(|(u, d)| entry == u || *entry == format!("{u}.{d}"))
+        {
+            continue;
+        }
+        // `unit.decl.<last>`, where `unit.decl` exists.
+        let Some((parent, last)) = entry.rsplit_once('.') else {
+            continue;
+        };
+        let Some((unit, decl)) = model
+            .decls
+            .iter()
+            .find(|(u, d)| format!("{u}.{d}") == parent)
+        else {
+            continue;
+        };
+        let has: Vec<&(String, String, ClauseKind, String)> = model
+            .clauses
+            .iter()
+            .filter(|(u, d, _, _)| u == unit && d == decl)
+            .collect();
+        let known = has
+            .iter()
+            .any(|(_, _, kind, name)| name == last || kind.word() == last);
+        if !known {
+            let list = if has.is_empty() {
+                "it has none".to_string()
+            } else {
+                let names: Vec<String> = has
+                    .iter()
+                    .map(|(_, _, kind, name)| format!("{name} ({})", kind.word()))
+                    .collect();
+                format!("it has {}", names.join(", "))
+            };
+            return Err(format!(
+                "`[test.mutate] exclude` entry `{entry}` names no clause of `{parent}`: {list}. Name one as `{parent}.<clause>`, or all of a kind as `{parent}.ensures`, `.requires`, `.invariant` or `.transition`"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// One mutant's result, filled in by whichever job ran it.
@@ -971,6 +1225,9 @@ pub fn run(program: &str, args: MutateArgs) -> ExitCode {
         Err(e) => return fail(program, json, e),
     };
     let mut model = build_model(&input, &sources, &d1);
+    if let Err(e) = check_clause_entries(&model, &exclude) {
+        return fail(program, json, e);
+    }
     model.sites.retain(|s| !exclude.iter().any(|e| names(e, s)));
     if let Some(only) = &only {
         model.sites.retain(|s| names(only, s));
@@ -1240,6 +1497,7 @@ mod tests {
             end_column: 4,
             unit: "todos".into(),
             decl: "add".into(),
+            clause: None,
             from: from.into(),
             to: to.into(),
         };
@@ -1317,6 +1575,166 @@ mod tests {
             ]
         );
         assert_eq!(model.sites[0].path, "src/limits.bynk");
+    }
+
+    /// The `(decl, from, to)` of each site, and the clause it is in.
+    fn clause_sites(text: &str) -> Vec<(String, String, String, Option<String>)> {
+        let model = build_model(Path::new("/proj"), &sources(&[("src/c.bynk", text)]), &[]);
+        model
+            .sites
+            .iter()
+            .map(|s| {
+                (
+                    s.decl.clone(),
+                    s.from.clone(),
+                    s.to.clone(),
+                    s.clause
+                        .as_ref()
+                        .map(|c| format!("{:?}:{}", c.kind, c.name)),
+                )
+            })
+            .collect()
+    }
+
+    /// #5269: the operator swaps that weaken a clause are not made, and the ones that strengthen it, or
+    /// whose direction is unknown, are.
+    #[test]
+    fn an_ensures_loses_the_mutants_that_weaken_it_and_keeps_the_rest() {
+        let text = "commons c\n\nfn f(a: Int, b: Int) -> Int\n  ensures e: result > 0 && a <= 10\n{\n  a + b\n}\n";
+        let found = clause_sites(text);
+        let in_clause = |from: &str, to: &str| {
+            found
+                .iter()
+                .any(|s| s.1 == from && s.2 == to && s.3.is_some())
+        };
+        // Weakening, at a positive polarity: `>` to `>=` and `&&` to `||` are gone.
+        assert!(!in_clause(">", ">="), "{found:?}");
+        assert!(!in_clause("&&", "||"), "{found:?}");
+        // Strengthening: `<=` to `<` is kept.
+        assert!(in_clause("<=", "<"), "{found:?}");
+        // The body's arithmetic is not in a clause and is untouched.
+        assert!(
+            found.iter().any(|s| s.1 == "+" && s.3.is_none()),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn polarity_flips_under_a_negation_and_an_implication_antecedent() {
+        let kept = |text: &str, from: &str, to: &str| {
+            clause_sites(text)
+                .iter()
+                .any(|s| s.1 == from && s.2 == to && s.3.is_some())
+        };
+        // `!(a > 1)`: the comparison is at negative polarity, so `>` to `>=` (which makes `a > 1` truer and
+        // the clause falser) strengthens it and is kept, while `>=` to `>` weakens and is dropped.
+        let neg = "commons c\n\nfn f(a: Int) -> Int\n  ensures e: !(a > 1)\n{\n  a\n}\n";
+        assert!(kept(neg, ">", ">="));
+        let neg_ge = "commons c\n\nfn f(a: Int) -> Int\n  ensures e: !(a >= 1)\n{\n  a\n}\n";
+        assert!(!kept(neg_ge, ">=", ">"));
+        // `p implies c`: `c` positive (`>` to `>=` weakens, dropped), `p` negative (it is kept).
+        let imp = "commons c\n\nfn f(a: Int) -> Int\n  ensures e: a > 1 implies a > 0\n{\n  a\n}\n";
+        let sites = clause_sites(imp);
+        let at = |col_hint: usize| {
+            sites.iter().filter(|s| s.1 == ">" && s.2 == ">=").count() == col_hint
+        };
+        assert!(
+            at(1),
+            "only the antecedent's `>` to `>=` survives: {sites:?}"
+        );
+    }
+
+    /// The issue's shapes: a `transition` whose consequent is `&&`, and an `ensures` over `implies`.
+    #[test]
+    fn the_issues_transition_and_ensures_shapes_lose_their_weakening_mutants() {
+        let text = "context c\n\nagent Order {\n  key id: String\n\n  store line: Cell[Int] = 0\n  store owner: Cell[String] = \"\"\n\n  transition line_is_fixed_once_opened:\n    !(old.line == 0) implies (new.line == old.line && new.owner == old.owner)\n\n  on call touch() -> Effect[()] {\n    line := 1\n  }\n}\n";
+        let found = clause_sites(text);
+        // `&&` to `||` on the consequent weakens the transition: not generated.
+        assert!(
+            !found.iter().any(|s| s.1 == "&&" && s.2 == "||"),
+            "{found:?}"
+        );
+        // The `==` swaps have no direction and are kept, each in the named clause.
+        assert!(
+            found
+                .iter()
+                .any(|s| s.1 == "=="
+                    && s.3.as_deref() == Some("Transition:line_is_fixed_once_opened")),
+            "{found:?}"
+        );
+        // A strengthening `||` to `&&` would be kept; there is none here, and the swaps above are.
+        let ensures = "commons c\n\nfn charge(cents: Int) -> Result[Int, String]\n  ensures d: result is Err(_) implies cents > 100\n{\n  if cents > 100 { Err(\"x\") } else { Ok(cents) }\n}\n";
+        let found = clause_sites(ensures);
+        assert!(
+            !found
+                .iter()
+                .any(|s| s.3.is_some() && s.1 == ">" && s.2 == ">="),
+            "{found:?}"
+        );
+        assert!(
+            found
+                .iter()
+                .any(|s| s.3.is_none() && s.1 == ">" && s.2 == ">="),
+            "the body's own `>` to `>=` is kept: {found:?}"
+        );
+    }
+
+    #[test]
+    fn a_requires_keeps_both_directions() {
+        let found = clause_sites(
+            "commons c\n\nfn f(a: Int) -> Int\n  requires r: a > 0 && a < 10\n{\n  a\n}\n",
+        );
+        let kept = |from: &str, to: &str| {
+            found
+                .iter()
+                .any(|s| s.1 == from && s.2 == to && s.3.is_some())
+        };
+        for (from, to) in [(">", ">="), ("<", "<="), ("&&", "||")] {
+            assert!(kept(from, to), "{from}->{to} in {found:?}");
+        }
+    }
+
+    #[test]
+    fn exclude_names_clauses_by_name_and_by_kind_and_refuses_an_unknown_one() {
+        let text = "context c\n\nagent Order {\n  key id: String\n\n  store line: Cell[Int] = 0\n\n  invariant positive: line >= 0\n\n  transition steady:\n    old.line == new.line\n\n  on call touch() -> Effect[()] {\n    line := 1\n  }\n}\n";
+        let model = build_model(Path::new("/proj"), &sources(&[("src/c.bynk", text)]), &[]);
+        let entries = |e: &[&str]| e.iter().map(|s| s.to_string()).collect::<Vec<String>>();
+        let site = |clause: &str| {
+            model
+                .sites
+                .iter()
+                .find(|s| s.clause.as_ref().is_some_and(|c| c.name == clause))
+                .unwrap_or_else(|| panic!("a site in `{clause}`: {:?}", model.sites))
+        };
+        let steady = site("steady");
+        assert!(names("c.Order.steady", steady));
+        assert!(names("c.Order.transition", steady));
+        assert!(!names("c.Order.invariant", steady));
+        assert!(!names("c.Order.positive", steady));
+        // Valid references pass; a clause that is not there, or a kind the declaration lacks, is refused.
+        assert!(
+            check_clause_entries(
+                &model,
+                &entries(&["c.Order.steady", "c.Order.invariant", "c.Order"])
+            )
+            .is_ok()
+        );
+        let err = check_clause_entries(&model, &entries(&["c.Order.stedy"])).unwrap_err();
+        assert!(
+            err.contains("c.Order.stedy")
+                && err.contains("steady (transition)")
+                && err.contains("positive (invariant)"),
+            "{err}"
+        );
+        assert!(check_clause_entries(&model, &entries(&["c.Order.ensures"])).is_err());
+        // A name that matches nothing at all is not an error, as before.
+        assert!(
+            check_clause_entries(
+                &model,
+                &entries(&["c.Gone", "gone.Thing.ensures", "src/**"])
+            )
+            .is_ok()
+        );
     }
 
     #[test]

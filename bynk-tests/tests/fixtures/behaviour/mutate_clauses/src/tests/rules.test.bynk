@@ -1,0 +1,12 @@
+suite demo.rules {
+  // The boundary value kills a strengthened `<=` and a body `>` to `>=`.
+  case "the limit itself is approved" {
+    let r = charge("a", 100)
+    expect r == Ok(100)
+  }
+
+  case "over the limit is declined" {
+    let r = charge("a", 101)
+    expect r == Err("declined")
+  }
+}
