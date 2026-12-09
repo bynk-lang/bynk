@@ -715,7 +715,10 @@ service, delivers a queue message or an event, runs a cron handler, or fetches a
 `--skip-unsupported`: a deployment has no in-process database, and reaching a
 deployed one would make a test run touch real data. A case that seeds one with
 [`D1.seed`](#seed-a-database) is refused and skipped the same way
-(`bynk.test.remote_unsupported_seed`), since seeding would write it. See
+(`bynk.test.remote_unsupported_seed`), since seeding would write it. A case that drives a route an
+`Oidc` actor guards is refused and skipped the same way (`bynk.test.remote_unsupported_oidc`): the driver
+mints the token in process and answers the Worker's JWKS fetch itself, which a real target does not
+ask of it. See
 [Running against a deployment](/reference/tooling/bynk-cli/#running-against-a-deployment).
 
 ### The run's identity — `run.id` {#run-id}

@@ -582,8 +582,12 @@ pub(super) fn emit_integration_module(
             // itself, one `bynk dev` per distinct map.
             let refusal = test_suites::remote_unsupported(input.case, &callees)
                 .or_else(|| {
-                    let table = unit_tables.get(suite)?;
-                    bynk_check::api_key::remote_unsupported_api_key(input.case, &callees, table)
+                    suite_refusal(
+                        input.case,
+                        &callees,
+                        unit_tables.get(suite)?,
+                        &remote.target,
+                    )
                 })
                 .or_else(|| {
                     (!remote.dev)
@@ -998,4 +1002,16 @@ fn cookie_type_import() -> TsStmt {
         },
         None,
     )
+}
+
+/// What the target suite's own declarations make a remote run refuse: an `ApiKey` actor's in-process key
+/// store (#3939) and an `Oidc` actor's JWKS, which a real target fetches itself (#5271).
+fn suite_refusal(
+    case: &bynk_syntax::ast::Case,
+    callees: &HashMap<bynk_syntax::ast::ExprId, bynk_check::checker::Callee>,
+    table: &UnitTable,
+    target: &str,
+) -> Option<CompileError> {
+    bynk_check::api_key::remote_unsupported_api_key(case, callees, table)
+        .or_else(|| bynk_check::actors::remote_unsupported_oidc(case, callees, table, target))
 }

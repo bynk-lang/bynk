@@ -12788,6 +12788,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         &["case"],
     ),
     dg(
+        "bynk.test.remote_unsupported_oidc",
+        "A `system` case drives a route an `Oidc` actor guards, which a run against a real runtime (`bynk test --against`) can't honour: the target fetches its own JWKS, which the driver cannot answer.",
+        &["case"],
+    ),
+    dg(
         "bynk.test.remote_unsupported_peek",
         "A `system` case reads a participant's test database with `D1.peek`, which a run against a real runtime (`bynk test --against`) can't honour: a deployment has no in-process database.",
         &["case"],

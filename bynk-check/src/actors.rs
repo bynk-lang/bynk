@@ -309,6 +309,75 @@ pub fn by_clause_is_oidc(by: &ByClause, actors: &HashMap<String, ActorDecl>) -> 
         == Some(Scheme::Oidc)
 }
 
+/// #5271: under `bynk test --against <target>`, a case that drives a route an `Oidc` actor guards is
+/// refused before the run. The driver mints the token the route's seam verifies, and answers the
+/// Worker's fetch of the actor's JWKS from an in-process issuer; a real target fetches its own JWKS
+/// from the identity provider, which the driver cannot answer, so no token it mints would be trusted.
+/// Any call to such a route presents a credential (`by Nobody` is refused there,
+/// `bynk.test.nobody_needs_secured_route`), so the route is what decides, not the principal named.
+pub fn remote_unsupported_oidc(
+    case: &bynk_syntax::ast::Case,
+    callees: &HashMap<bynk_syntax::ast::ExprId, crate::checker::Callee>,
+    table: &crate::symbols::UnitTable,
+    target: &str,
+) -> Option<bynk_syntax::CompileError> {
+    let mut routes: Vec<String> = callees
+        .values()
+        .filter_map(|c| {
+            let crate::checker::Callee::TestService {
+                service,
+                address:
+                    crate::checker::HandlerAddress::Http {
+                        verb,
+                        path: Some(path),
+                        ..
+                    },
+                ..
+            } = c
+            else {
+                return None;
+            };
+            let svc = table.services.get(service)?;
+            svc.handlers.iter().find_map(|h| {
+                let HandlerKind::Http { method, path: p } = &h.kind else {
+                    return None;
+                };
+                let by = h.by_clause.as_ref()?;
+                (method == verb && p == path && by_clause_is_oidc(by, &table.actors)).then(|| {
+                    format!(
+                        "`{} {path}`, which the `Oidc` actor `{}` guards",
+                        verb.as_str(),
+                        by.primary().name
+                    )
+                })
+            })
+        })
+        .collect();
+    routes.sort();
+    let route = routes.into_iter().next()?;
+    let target = if target.is_empty() {
+        "a real runtime".to_string()
+    } else {
+        format!("the target `{target}`")
+    };
+    Some(
+        bynk_syntax::CompileError::new(
+            "bynk.test.remote_unsupported_oidc",
+            case.name_span,
+            format!(
+                "case `\"{}\"` drives the route {route}; a run against {target} can't honour it",
+                case.name
+            ),
+        )
+        .with_note(
+            "an `Oidc` route verifies the token against the key set its provider publishes, and the test driver can only mint a token for a key set it answers itself; the target fetches its own JWKS, which the driver cannot answer",
+        )
+        .with_note(
+            "run it in process (`bynk test` without `--against`), or pass `--skip-unsupported` to skip it with this reason",
+        ),
+    )
+}
+
 /// Whether a route's seam refuses a forged or expired credential as a `401`: a `Bearer` route's
 /// token, (#3386) a `SignedCookie` route's cookie, or (#3939) an `ApiKey` route's key.
 pub fn route_refuses_bad_token(by: &ByClause, actors: &HashMap<String, ActorDecl>) -> bool {

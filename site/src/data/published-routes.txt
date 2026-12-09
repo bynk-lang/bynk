@@ -969,6 +969,7 @@
 /book/reference/diagnostics/bynk.test.remote_unsupported_asset/
 /book/reference/diagnostics/bynk.test.remote_unsupported_call/
 /book/reference/diagnostics/bynk.test.remote_unsupported_env/
+/book/reference/diagnostics/bynk.test.remote_unsupported_oidc/
 /book/reference/diagnostics/bynk.test.remote_unsupported_peek/
 /book/reference/diagnostics/bynk.test.remote_unsupported_queue/
 /book/reference/diagnostics/bynk.test.remote_unsupported_schedule/
@@ -2366,6 +2367,7 @@
 /reference/diagnostics/bynk.test.remote_unsupported_asset/
 /reference/diagnostics/bynk.test.remote_unsupported_call/
 /reference/diagnostics/bynk.test.remote_unsupported_env/
+/reference/diagnostics/bynk.test.remote_unsupported_oidc/
 /reference/diagnostics/bynk.test.remote_unsupported_peek/
 /reference/diagnostics/bynk.test.remote_unsupported_queue/
 /reference/diagnostics/bynk.test.remote_unsupported_schedule/

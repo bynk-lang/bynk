@@ -77,7 +77,9 @@ export async function __bynkOidcIssuerOf(): Promise<__BynkOidcIssuer> {
 // `trust.jwks` answer with the test issuer's key.
 export async function __bynkOidcToken(remote: boolean, trust: __BynkOidcTrust, o: __BynkOidcMint): Promise<string> {
   if (remote) {
-    throw new globalThis.Error("an `Oidc` route is driven against an in-process Worker: a remote target fetches its own JWKS, which the driver cannot answer");
+    // A remote run never gets here: `bynk.test.remote_unsupported_oidc` refuses (or skips) the case before it runs.
+    // The throw is the invariant, not a diagnostic.
+    throw new globalThis.Error("an `Oidc` route cannot be driven in a remote run: the target fetches its own JWKS, which the driver cannot answer (bynk.test.remote_unsupported_oidc refuses such a case before the run)");
   }
   const issuer = await __bynkOidcIssuerOf();
   issuer.jwksUris.add(trust.jwks);
