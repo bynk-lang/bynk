@@ -45,10 +45,19 @@ use crate::ts_build::{call, ident, str_lit, type_ident};
 /// capability named `cap`"), but relocated to `ir/lower.rs` (excluded from
 /// `ast_importers` — the `Ast → Ir` lowering pass's own job), so this file no
 /// longer spells `bynk_syntax::ast::CommonsItem` itself.
+#[allow(dead_code)] // #5259: `with` and `trace` read `cap_op_recorded_params`; kept for the observation reports (#5258)
 pub(super) fn cap_op_param_names(cx: &LowerCtx, cap: &str, op: &str) -> Vec<String> {
     bynk_model::capability_op_sig_from_commons(cx.commons(), cap, op)
         .map(|sig| sig.params.into_iter().map(|(name, _)| name).collect())
         .unwrap_or_default()
+}
+
+/// #5259: the parameters of `cap.op` its call record holds, each with the place it was passed in
+/// (`__c.args[i]`). A `Secret` or `Authorization` is left out, as it is from the record's type
+/// (`bynk_check::test_suites::call_record_omits_param`), so a `with` predicate or a `trace` never reads
+/// the secret and never destructures a field the record does not have.
+pub(super) fn cap_op_recorded_params(cx: &LowerCtx, cap: &str, op: &str) -> Vec<(usize, String)> {
+    bynk_model::capability_op_recorded_params(cx.commons(), cap, op).unwrap_or_default()
 }
 
 /// 1A.33: what the checker recorded for a call-site principal clause (`by Nobody`, a reserved

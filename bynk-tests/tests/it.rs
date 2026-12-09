@@ -51,6 +51,8 @@ mod integration {
     mod by_on_agent;
     #[path = "call_hierarchy_index.rs"]
     mod call_hierarchy_index;
+    #[path = "call_record_alias_secret.rs"]
+    mod call_record_alias_secret;
     #[path = "capability_binding_fix.rs"]
     mod capability_binding_fix;
     #[path = "capability_paths.rs"]
@@ -639,6 +641,8 @@ mod system {
     mod stream_request_body_workerd;
     #[path = "stub_rhs_message.rs"]
     mod stub_rhs_message;
+    #[path = "stub_seams_behaviour.rs"]
+    mod stub_seams_behaviour;
     #[path = "suite_filter.rs"]
     mod suite_filter;
     #[path = "system_expect_is_binding_behaviour.rs"]

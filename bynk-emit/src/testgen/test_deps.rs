@@ -133,7 +133,8 @@ pub(super) fn emit_test_deps(
         given_doubles
             .borrow_mut()
             .push((owner.to_string(), cap.to_string(), cap.to_string()));
-        Some(call(ident(test_cap_factory(cap)), Vec::new()))
+        let double = call(ident(test_cap_factory(cap)), Vec::new());
+        Some(overlay_given_double(stubs, unit_tables, owner, cap, double))
     };
     // Each top-level entry: its deps key, the `(unit, capability)` it is, and
     // how its value is built.
@@ -254,6 +255,7 @@ pub(super) fn emit_test_deps(
         .map(|(key, id, _)| (id.clone(), format!("__dep_{key}")))
         .collect();
     let mut built: Vec<BuiltDep> = Vec::new();
+    let unstubbed = std::cell::Cell::new(false);
     for (key, (unit, cap), how) in &tops {
         let used = std::cell::RefCell::new(BTreeSet::new());
         let ty = format!("{}.{cap}", test_ns(unit));
@@ -285,10 +287,7 @@ pub(super) fn emit_test_deps(
             }
             TopDep::Placeholder => None,
         };
-        let value = match stubs.get(key) {
-            Some(rp) => stub_overlay(rp, &ty, base),
-            None => base.unwrap_or_else(|| undefined_as_unknown_as(ty)),
-        };
+        let value = dep_value(stubs, key, cap, &ty, base, &unstubbed);
         let id = (unit.clone(), cap.clone());
         built.push(BuiltDep {
             key: key.clone(),
@@ -447,6 +446,7 @@ pub(super) fn emit_test_deps(
         stmt,
         units,
         doubles,
+        unstubbed: unstubbed.get(),
     }
 }
 
@@ -508,6 +508,9 @@ pub(super) struct TestDeps {
     /// it calls, which the test module defines (`platform_double`): `name` is
     /// the capability, or a derived capability over it (S4a, #1966).
     pub(super) doubles: Vec<(String, String, String)>,
+    /// #5253: whether a capability with no provider and no stub is built over the overlay, which
+    /// the module then needs ([`unstubbed_capability`]).
+    pub(super) unstubbed: bool,
 }
 
 /// One top-level test dep, built ([`emit_test_deps`]).
@@ -1232,6 +1235,61 @@ fn session_keys_entry(
         })
         .collect();
     Some(("__session".to_string(), TsExpr::object(keys)))
+}
+
+/// #5253: a binding's own `given` double under a `stub` of that capability, so the binding's calls
+/// answer from it. Only a stub of the owner's own declaration overlays it: a target's own capability
+/// of the same name is another declaration, with other operations.
+fn overlay_given_double(
+    stubs: &HashMap<String, ResolvedStub>,
+    unit_tables: &HashMap<String, UnitTable>,
+    owner: &str,
+    cap: &str,
+    double: TsExpr,
+) -> TsExpr {
+    let owners_decl = unit_tables
+        .get(owner)
+        .and_then(|t| t.capabilities.get(cap))
+        .map(|d| d.span);
+    match stubs.get(cap) {
+        Some(rp) if owners_decl == Some(rp.cap_decl.span) => {
+            stub_overlay(rp, &(test_ns(owner) + "." + cap), Some(double))
+        }
+        _ => double,
+    }
+}
+
+/// A top-level dep's value: its `stub` overlay over `base`, or `base` itself. #5253: a capability
+/// with no provider and no stub answers each call with the named "not stubbed" error, whether or
+/// not another case stubs it; a bare `undefined` would fail the call as a `TypeError` that names
+/// neither the capability nor the fix.
+fn dep_value(
+    stubs: &HashMap<String, ResolvedStub>,
+    key: &str,
+    cap: &str,
+    ty: &str,
+    base: Option<TsExpr>,
+    unstubbed: &std::cell::Cell<bool>,
+) -> TsExpr {
+    match stubs.get(key) {
+        Some(rp) => stub_overlay(rp, ty, base),
+        None => base.unwrap_or_else(|| {
+            unstubbed.set(true);
+            unstubbed_capability(cap, ty)
+        }),
+    }
+}
+
+/// #5253: the placeholder of a capability nothing provides and no `stub` answers: the overlay over an
+/// empty stub, whose every operation throws the "not stubbed" error that names the capability.
+fn unstubbed_capability(cap: &str, ty: &str) -> TsExpr {
+    TsExpr::As {
+        expr: Box::new(call(
+            ident("__bynkOverlay"),
+            vec![absent(), TsExpr::object(Vec::new()), str_lit(cap)],
+        )),
+        ty: TsType::named(ty),
+    }
 }
 
 #[cfg(test)]

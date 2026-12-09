@@ -1,0 +1,4 @@
+bynk.stub.not_a_seam `Clock` is not a capability seam of `app`
+bynk.stub.not_a_seam `Random` is not a capability seam of `app`
+bynk.observe.not_a_seam `Clock` is not a capability the unit under test consumes
+bynk.observe.not_a_seam `Random` is not a capability the unit under test consumes

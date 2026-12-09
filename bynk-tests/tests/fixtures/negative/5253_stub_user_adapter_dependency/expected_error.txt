@@ -1,0 +1,1 @@
+bynk.stub.not_a_seam `Log` is not a capability seam of `auth.sessions`

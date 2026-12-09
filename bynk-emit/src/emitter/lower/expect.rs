@@ -7,7 +7,8 @@ use bynk_syntax::ast::{Expr, FaultsExpr, ObservationExpr, ObservationMatcher};
 
 use super::super::lower_ctx::LowerCtx;
 use super::{
-    Pre, arrow_call, call_site_principal, cap_op_param_names, lower_expr, member_node, one, paren,
+    Pre, arrow_call, call_site_principal, cap_op_recorded_params, lower_expr, member_node, one,
+    paren,
 };
 use crate::ts_build::{binary, ident, num_lit, str_lit};
 
@@ -305,11 +306,10 @@ fn call_args_type() -> bynk_ts::TsType {
 
 /// `{ n: __c.args[0], … }`: the operation's parameters read positionally off a
 /// recorded call.
-fn call_fields(names: &[String]) -> bynk_ts::TsExpr {
+fn call_fields(names: &[(usize, String)]) -> bynk_ts::TsExpr {
     bynk_ts::TsExpr::object(
         names
             .iter()
-            .enumerate()
             .map(|(i, n)| {
                 (
                     n.clone(),
@@ -326,7 +326,7 @@ fn call_fields(names: &[String]) -> bynk_ts::TsExpr {
 /// `trace(Cap.op)` (v0.117): the recorded calls mapped to per-call records.
 pub(super) fn trace_node(cx: &LowerCtx, cap: &str, op: &str) -> bynk_ts::TsExpr {
     use bynk_ts::{TsArrowBody, TsExpr, TsParam, TsType};
-    let names = cap_op_param_names(cx, cap, op);
+    let names = cap_op_recorded_params(cx, cap, op);
     // P7.2: only `.args` is read below (positionally), so `unknown[]` is
     // what's actually known about a recorded call's arguments here — but
     // the mapped-out `{ msg: unknown, … }` shape then flows into whatever
@@ -415,7 +415,7 @@ pub(super) fn lower_observation(o: &ObservationExpr, cx: &mut LowerCtx) -> bynk_
                 }
             },
             Some(p) => {
-                let names = cap_op_param_names(cx, &o.cap.name, &o.op.name);
+                let names = cap_op_recorded_params(cx, &o.cap.name, &o.op.name);
                 let record_ty = bynk_check::checker::call_record_type_name(&o.cap.name, &o.op.name);
                 let pred_lowered = lower_expr(p, cx);
                 // The predicate's hoisted statements go in the arrow body.
@@ -435,7 +435,9 @@ pub(super) fn lower_observation(o: &ObservationExpr, cx: &mut LowerCtx) -> bynk_
                     // fields (`with req.url == …`) — `__c.args` is `unknown[]`.
                     if !names.is_empty() {
                         stmts.push(bynk_ts::TsStmt::const_stmt(
-                            bynk_ts::TsBindingName::ObjectPattern(names.clone()),
+                            bynk_ts::TsBindingName::ObjectPattern(
+                                names.iter().map(|(_, n)| n.clone()).collect(),
+                            ),
                             None,
                             TsExpr::As {
                                 expr: Box::new(call_fields(&names)),

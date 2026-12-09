@@ -1,0 +1,9 @@
+suite app
+
+// #5253: no case in the suite stubs the adapter's capability, so nothing builds a stub class for it.
+// The call still fails with the named "not stubbed" error, not a `TypeError` that names neither the
+// capability nor the fix (`stub_seams_behaviour.rs` pins the message).
+case "a call that reaches the adapter's capability with nothing stubbed anywhere" {
+	let s <- welcome.call("ann")
+	expect s == "never reached"
+}

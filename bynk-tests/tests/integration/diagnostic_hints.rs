@@ -458,3 +458,54 @@ fn a_bare_ok_note_does_not_blame_a_sibling_arm() {
         "{note}"
     );
 }
+
+/// #5253: `stub` and `expect … called` accept the same seams. The fixture names five capabilities
+/// in both forms (a declared one, two a `consumes` list names, one only an adapter's provider is
+/// given, one the target never names); the two checks refuse the same set, and a refused `stub`
+/// points at the adapter's own suite or the `consumes` list that would make it a seam.
+#[test]
+fn stub_and_observe_refuse_the_same_seams() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/negative/5253_stub_and_observe_seams");
+    let Err(failure) = super::e2e::compile_fixture(&dir, bynk_driver::project::BuildTarget::Bundle)
+    else {
+        panic!("expected a compile failure");
+    };
+    let refused = |code: &str| -> std::collections::BTreeSet<String> {
+        failure
+            .errors
+            .iter()
+            .map(|a| &a.error)
+            .filter(|e| e.category == code)
+            .map(|e| e.message.split('`').nth(1).unwrap_or_default().to_string())
+            .collect()
+    };
+    let stubs = refused("bynk.stub.not_a_seam");
+    let observes = refused("bynk.observe.not_a_seam");
+    assert_eq!(stubs, observes, "stub and observe disagree on the seams");
+    assert_eq!(
+        stubs.iter().map(String::as_str).collect::<Vec<_>>(),
+        ["Clock", "Random"]
+    );
+    let note_of = |cap: &str| -> String {
+        failure
+            .errors
+            .iter()
+            .map(|a| &a.error)
+            .find(|e| {
+                e.category == "bynk.stub.not_a_seam" && e.message.contains(&format!("`{cap}`"))
+            })
+            .map(|e| e.notes.join(" "))
+            .unwrap_or_default()
+    };
+    assert!(
+        note_of("Clock").contains("test the adapter in its own suite (`suite greet`)"),
+        "{}",
+        note_of("Clock")
+    );
+    assert!(
+        note_of("Random").contains("`consumes bynk { Random }`"),
+        "{}",
+        note_of("Random")
+    );
+}

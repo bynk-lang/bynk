@@ -1,0 +1,6 @@
+[project]
+name = "5253-unstubbed-adapter-capability-nothing-stubbed"
+version = "0.1.0"
+
+[paths]
+include = ["src", "tests"]

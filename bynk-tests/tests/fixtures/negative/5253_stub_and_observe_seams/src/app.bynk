@@ -1,0 +1,20 @@
+context app
+
+consumes greet { Greeter }
+consumes bynk { Secrets }
+
+capability Audit {
+	fn log(line: String) -> Effect[()]
+}
+
+provides Audit = Quiet {
+	fn log(line: String) -> Effect[()] { () }
+}
+
+service welcome {
+	on call(name: String) -> Effect[String] by Caller given Greeter, Audit {
+		let _ <- Audit.log(name)
+		let s <- Greeter.hello(name)
+		s
+	}
+}

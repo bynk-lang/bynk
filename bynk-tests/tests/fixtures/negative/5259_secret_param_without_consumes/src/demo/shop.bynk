@@ -1,0 +1,5 @@
+context demo.shop {
+	capability Vault {
+		fn open(user: String, token: Secret, bearer: Authorization, channel: String) -> Effect[()]
+	}
+}

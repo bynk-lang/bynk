@@ -1,0 +1,4 @@
+# #5253: run by system/behaviour_fixtures.rs; see that file for the format.
+passed=1 failed=1
+# The named "not stubbed" error, not a TypeError (#5253).
+fail a call that reaches the adapter's capability with nothing stubbed

@@ -1,0 +1,28 @@
+suite app
+
+consumes bynk { Clock, Secret, Secrets }
+consumes greet { Greeter }
+
+// #5253: at the integration tier the adapter's real binding runs, and a `stub` of a capability only
+// its provider is given (`Clock`, which `app` does not name) reaches the binding, as one the target
+// names (`Secrets`) does.
+case "a stub of a capability the adapter's provider is given reaches the binding" as integration {
+	stub Secrets.get(_) returns Some(Secret.of("hi"))
+	stub Clock.now() returns Instant.fromEpochMillis(5000)
+	let s <- welcome.call("ann")
+	expect s == "hi, ann at 5000"
+}
+
+// Without the stub the tier's own double answers.
+case "an unstubbed capability keeps the tier's double" as integration {
+	stub Secrets.get(_) returns Some(Secret.of("hi"))
+	let s <- welcome.call("ann")
+	expect s == "hi, ann at 0"
+}
+
+// At the unit tier the adapter stays a seam: its own capability is what a case stubs.
+case "the unit tier stubs the adapter's capability" {
+	stub Greeter.hello(_) returns "stubbed"
+	let s <- welcome.call("ann")
+	expect s == "stubbed"
+}

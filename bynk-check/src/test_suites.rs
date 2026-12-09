@@ -377,6 +377,7 @@ fn resolve_stubs(
     type Collected = (
         StubClause,
         StubScope,
+        TestTier,
         PathBuf,
         Vec<FixtureDecl>,
         Vec<FnDecl>,
@@ -391,6 +392,7 @@ fn resolve_stubs(
                 collected.push((
                     pc.clone(),
                     StubScope::Case(case.name.clone()),
+                    case_effective_tier(case, t),
                     parsed[i].identity_path(),
                     t.fixtures.clone(),
                     t.fns.clone(),
@@ -413,10 +415,21 @@ fn resolve_stubs(
             Some(n) if suites > 1 => StubScope::Suite(n),
             _ => StubScope::Every,
         };
+        // #5253: a suite-level clause is above `unit` only when every case of its suite runs above it.
+        let tier = if !t.cases.is_empty()
+            && t.cases
+                .iter()
+                .all(|c| case_effective_tier(c, t) != TestTier::Unit)
+        {
+            TestTier::Integration
+        } else {
+            TestTier::Unit
+        };
         for pc in &t.stubs {
             collected.push((
                 pc.clone(),
                 scope.clone(),
+                tier,
                 parsed[i].identity_path(),
                 t.fixtures.clone(),
                 t.fns.clone(),
@@ -426,24 +439,22 @@ fn resolve_stubs(
         }
     }
 
-    // Resolve a capability name to its declaration: a capability the target
-    // declares (or has flattened in via `consumes U { Cap }`), else a capability
-    // of a consumed context.
-    let resolve_cap = |name: &str| -> Option<CapabilityDecl> {
-        target_table
-            .and_then(|t| t.capabilities.get(name).cloned())
-            .or_else(|| {
-                target_consumed.iter().find_map(|q| {
-                    unit_tables
-                        .get(q)
-                        .and_then(|t| t.capabilities.get(name).cloned())
-                })
-            })
+    // Resolve a capability name to its declaration (#5253). At `unit` the seams are exactly the
+    // ones `expect … called` accepts ([`unit_seam_decl`]): what the target declares, or flattens
+    // from an adapter (`consumes bynk { Random }`). Above `unit` the adapters' real bindings run, so
+    // a capability a consumed adapter's provider is `given` is a seam too ([`adapter_given_decl`]).
+    let resolve_cap = |name: &str, tier: TestTier| -> Option<CapabilityDecl> {
+        unit_seam_decl(target_name, name, &target_consumed, unit_tables).or_else(|| {
+            (tier != TestTier::Unit)
+                .then(|| adapter_given_decl(&target_consumed, name, unit_tables))
+                .flatten()
+        })
     };
 
     let mut out: HashMap<String, ResolvedStub> = HashMap::new();
-    for (pc, scope, identity_path, fixtures, fns, types, consts) in collected {
+    for (pc, scope, tier, identity_path, fixtures, fns, types, consts) in collected {
         let cap_name = pc.capability.name.clone();
+        let resolve_cap = |name: &str| resolve_cap(name, tier);
         // #3892: a consumed context named by its alias or qualified path is a
         // seam for its services.
         let consumed_ctx = resolve_cap(&cap_name).is_none().then(|| {
@@ -497,6 +508,7 @@ fn resolve_stubs(
             // Commons have no seams at all; contexts may still name a
             // non-existent capability. Either way it is not a seam.
             let note = crate::cap_params::parameter_seam_note(&cap_name, target_kind, unit_tables)
+            .or_else(|| unreached_adapter_note(target_name, &cap_name, &target_consumed, unit_tables))
             .unwrap_or_else(|| {
                 if target_kind == UnitKind::Commons {
                     "a commons suite's seams are the doubles of the capabilities its commons selects, and its suite-local instances".to_string()
@@ -4239,6 +4251,24 @@ fn call_record_field_type(
     declared.clone()
 }
 
+/// #4111, #5259: whether a capability operation's parameter of this type is left out of the operation's
+/// call record (`__Cap_op_Call`): a `Secret` or `Authorization` is not recorded, so a case that traces a
+/// call sees every other argument and never the secret. `types` is the table of the unit reading the
+/// operation. A unit that consumes no `bynk` type by name does not have the two in its table, and
+/// `bynk`'s own spelling of them is all that is left to go by.
+pub fn call_record_omits_param(
+    types: &HashMap<String, Arc<bynk_syntax::ast::TypeDecl>>,
+    t: &TypeRef,
+) -> bool {
+    match t {
+        TypeRef::Named(id) => match types.get(&id.name) {
+            Some(d) => crate::context_checks::is_secret_carrier(d),
+            None => matches!(id.name.as_str(), "Secret" | "Authorization"),
+        },
+        _ => false,
+    }
+}
+
 /// Register a synthetic call-record type per capability operation of the target
 /// context (v0.117, testing track slice 5), so `trace(Cap.op)` — typed
 /// `List[<CallRecord>]` — supports field access on its records. The record's
@@ -4284,15 +4314,7 @@ pub fn register_call_record_types(
                 .iter()
                 // #4111: a `Secret` an operation takes is not recorded: a case that traces the
                 // call sees every other argument, and never the secret.
-                .filter(|p| match &p.type_ref {
-                    TypeRef::Named(id) => match resolved.types.get(&id.name) {
-                        Some(d) => !crate::context_checks::is_secret_carrier(d),
-                        // A caller that consumes no `bynk` type by name does not have it in its
-                        // table, and `bynk`'s own spelling of the two is all that is left to go by.
-                        None => !matches!(id.name.as_str(), "Secret" | "Authorization"),
-                    },
-                    _ => true,
-                })
+                .filter(|p| !call_record_omits_param(&resolved.types, &p.type_ref))
                 .map(|p| RecordField {
                     annotations: Vec::new(),
                     replaces: None,
@@ -4441,16 +4463,119 @@ fn target_test_services(
         .collect()
 }
 
-/// #291: the platform capabilities the target flattens in from a consumed
-/// adapter (`consumes bynk { Logger }`) — seams of the unit under test, like
-/// the capabilities it declares — with their declarations, sorted by name.
-fn flattened_platform_capabilities<'a>(
+/// #5253: the note for a `stub` of a capability a consumed adapter has but the target does not
+/// reach: at `unit` the adapter is one seam, stubbed by its own capability.
+fn unreached_adapter_note(
+    target_name: &str,
+    name: &str,
+    consumed: &[String],
+    unit_tables: &HashMap<String, UnitTable>,
+) -> Option<String> {
+    // An adapter whose own provider is given it: how the target reaches it.
+    if let Some(owner) = consumed
+        .iter()
+        .find(|q| adapter_given_decl(std::slice::from_ref(*q), name, unit_tables).is_some())
+    {
+        return Some(format!(
+            "`{name}` is reached through the adapter `{owner}`, not by `{target_name}` itself: at `unit` stub the adapter's own capability, or test the adapter in its own suite (`suite {owner}`); a case above `unit` runs the adapter's binding and takes the stub (a suite-level `stub` counts as `unit` while any case of its suite does)"
+        ));
+    }
+    // An adapter that has it, which the target did not list.
+    let owner = consumed.iter().find(|q| {
+        unit_tables
+            .get(*q)
+            .is_some_and(|t| t.kind == Some(UnitKind::Adapter) && t.capabilities.contains_key(name))
+    })?;
+    Some(format!(
+        "`{name}` is a capability of `{owner}`, which `{target_name}` consumes without naming it: list it (`consumes {owner} {{ {name} }}`) to stub and observe it"
+    ))
+}
+
+/// #5253: the capability `name` as a seam of `target_name` at the `unit` tier, the one answer
+/// `stub` and `expect … called` share: a capability the target declares, or flattens in from a
+/// consumed adapter (`consumes bynk { Random }`). One reached only through an adapter's own
+/// provider, or an adapter the target consumes without naming it, is not.
+pub(crate) fn unit_seam_decl(
+    target_name: &str,
+    name: &str,
+    consumed: &[String],
+    unit_tables: &HashMap<String, UnitTable>,
+) -> Option<CapabilityDecl> {
+    let table = unit_tables.get(target_name)?;
+    table
+        .capabilities
+        .get(name)
+        .cloned()
+        .or_else(|| {
+            flattened_adapter_decls(unit_tables, &table.flattened_caps)
+                .into_iter()
+                .find(|(cap, _)| cap.as_str() == name)
+                .map(|(_, decl)| decl.clone())
+        })
+        .or_else(|| consumed_context_capabilities(unit_tables, consumed).remove(name))
+}
+
+/// #5253: the capabilities of the contexts a target consumes (not adapters, whose capabilities
+/// reach it only when it names them), which it names as `given Ctx.Cap` and a case stubs and
+/// observes by the capability's own name. Sorted by name; the first context to declare one wins.
+pub fn consumed_context_capabilities(
+    unit_tables: &HashMap<String, UnitTable>,
+    consumed: &[String],
+) -> std::collections::BTreeMap<String, CapabilityDecl> {
+    let mut out = std::collections::BTreeMap::new();
+    for q in consumed {
+        let Some(table) = unit_tables.get(q) else {
+            continue;
+        };
+        if table.kind == Some(UnitKind::Adapter) {
+            continue;
+        }
+        for (name, decl) in &table.capabilities {
+            out.entry(name.clone()).or_insert_with(|| decl.clone());
+        }
+    }
+    out
+}
+
+/// #5253: above `unit` a consumed adapter's real binding runs, and the capabilities its provider
+/// is `given` come from the same test doubles the target's own seams do, so a `stub` of one reaches
+/// the binding. The first consumed adapter whose providers are given `name` answers.
+fn adapter_given_decl(
+    consumed: &[String],
+    name: &str,
+    unit_tables: &HashMap<String, UnitTable>,
+) -> Option<CapabilityDecl> {
+    consumed.iter().find_map(|q| {
+        let table = unit_tables.get(q)?;
+        if table.kind != Some(UnitKind::Adapter) {
+            return None;
+        }
+        table
+            .providers
+            .values()
+            .any(|p| {
+                p.given
+                    .iter()
+                    .any(|g| g.context.is_none() && g.name.name == name)
+            })
+            .then(|| {
+                // The binding's own `given` takes the tier's test double, which only a first-party
+                // platform capability has: one flattened from another adapter is not a seam here.
+                let owner = table.flattened_caps.get(name)?;
+                (owner == "bynk" || owner.starts_with("bynk."))
+                    .then(|| unit_tables.get(owner)?.capabilities.get(name).cloned())
+                    .flatten()
+            })
+            .flatten()
+    })
+}
+
+/// The adapter capabilities a `flattened` map (capability to owning unit) names, sorted by name.
+fn flattened_adapter_decls<'a>(
     unit_tables: &'a HashMap<String, UnitTable>,
-    resolved: &ResolvedCommons,
+    flattened: &HashMap<String, String>,
 ) -> Vec<(&'a String, &'a CapabilityDecl)> {
-    let mut out: Vec<_> = resolved
-        .cross_context
-        .flattened_caps
+    let mut out: Vec<_> = flattened
         .iter()
         .filter_map(|(cap, owner)| {
             let t = unit_tables.get(owner)?;
@@ -4462,6 +4587,16 @@ fn flattened_platform_capabilities<'a>(
         .collect();
     out.sort_by_key(|(cap, _)| cap.as_str());
     out
+}
+
+/// #291: the platform capabilities the target flattens in from a consumed
+/// adapter (`consumes bynk { Logger }`) — seams of the unit under test, like
+/// the capabilities it declares — with their declarations, sorted by name.
+fn flattened_platform_capabilities<'a>(
+    unit_tables: &'a HashMap<String, UnitTable>,
+    resolved: &ResolvedCommons,
+) -> Vec<(&'a String, &'a CapabilityDecl)> {
+    flattened_adapter_decls(unit_tables, &resolved.cross_context.flattened_caps)
 }
 
 /// #291: a platform capability the target flattens in from a consumed
@@ -4569,6 +4704,32 @@ fn add_consumed_service_seams(
     let cross = &resolved.cross_context;
     for (name, decl) in
         consumed_service_seam_decls(unit_tables, &cross.consumed_contexts, &cross.aliases)
+    {
+        let ops = decl
+            .ops
+            .iter()
+            .map(|op| build_capability_op_info(op, &resolved.types, tys))
+            .collect();
+        map.entry(name.clone())
+            .or_insert_with(|| checker::CapabilityInfo {
+                name,
+                ops,
+                derived_from: None,
+            });
+    }
+}
+
+/// #5253: the capabilities of the contexts the target consumes ([`consumed_context_capabilities`]),
+/// as the observation checker reads them, so `expect Fees.fee called` accepts what `stub Fees.fee()`
+/// does.
+fn add_consumed_context_capabilities(
+    map: &mut HashMap<String, checker::CapabilityInfo>,
+    resolved: &ResolvedCommons,
+    unit_tables: &HashMap<String, UnitTable>,
+    tys: &Arc<Types>,
+) {
+    for (name, decl) in
+        consumed_context_capabilities(unit_tables, &resolved.cross_context.consumed_contexts)
     {
         let ops = decl
             .ops
@@ -4698,6 +4859,7 @@ fn typecheck_case_body_recording(
     // call capabilities directly when targeting a context).
     let mut capability_info_map = target_capability_map(target_name, unit_tables, resolved, tys);
     add_consumed_service_seams(&mut capability_info_map, resolved, unit_tables, tys);
+    add_consumed_context_capabilities(&mut capability_info_map, resolved, unit_tables, tys);
 
     // All declared capabilities are implicitly "given" inside a test body;
     // the test runner wires them via the mocked deps. We feed the same map
@@ -7090,6 +7252,27 @@ fn new_suite_consumes_position(suite: &SuiteDecl, source: &str) -> Option<(usize
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn named(name: &str) -> TypeRef {
+        TypeRef::Named(Ident {
+            name: name.to_string(),
+            span: Default::default(),
+        })
+    }
+
+    /// #5259: a unit that holds no `Secret` by name still leaves the secret out of a call record,
+    /// by `bynk`'s own spelling; a user type that merely shares the name, or any other type, is kept.
+    #[test]
+    fn a_call_record_omits_a_secret_the_unit_does_not_hold_by_name() {
+        let none = HashMap::new();
+        assert!(call_record_omits_param(&none, &named("Secret")));
+        assert!(call_record_omits_param(&none, &named("Authorization")));
+        assert!(!call_record_omits_param(&none, &named("String")));
+        assert!(!call_record_omits_param(
+            &none,
+            &TypeRef::Base(BaseType::Int, Default::default())
+        ));
+    }
 
     /// The body of `service svc`'s single handler in a parsed context.
     fn handler_body(src: &str) -> Block {

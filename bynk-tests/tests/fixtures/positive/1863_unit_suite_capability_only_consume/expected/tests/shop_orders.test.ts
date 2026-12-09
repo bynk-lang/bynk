@@ -8,6 +8,10 @@ import * as __ns_shop_fees from "./../shop/fees.js";
 import * as __ns_shop_rates from "./../shop/rates.js";
 
 <<bynk-shared: testing/expectation>>
+<<bynk-shared: testing/observation>>
+
+type __Stamp_next_Call = {};
+
 class __Stub_Fees {
   __seq_0 = 0;
   __seq_1 = 0;
@@ -348,7 +352,8 @@ async function test_an_agent_is_given_the_consumed_context_s_provider() {
 async function test_a_stub_replaces_the_consumed_context_s_provider() {
   try {
     __ns_shop_orders.__resetAgents();
-    const deps = __makeTestDeps("a stub replaces the consumed context's provider");
+    const __obs = { log: {} as globalThis.Record<string, { args: unknown[]; order: number }[]>, n: 0 };
+    const deps = __bynkRecordDeps(__makeTestDeps("a stub replaces the consumed context's provider"), { Fees: ["fee"], Rates: ["rate"], Stamp: ["next"], Tax: ["tax"] }, __obs);
     const { Till, __makeTill, charge, clock, rate, stamp, till } = __ns_shop_orders;
     const Fees = (deps as any).surface?.Fees;
     const { ApiKeyId, ApiKeyInfo, ApiKeyLabel, ApiKeyPepper, ApiKeySecret, ApiKeySweep, ApiKeyValue, Authorization, BytesResponse, CallFailure, CallOutcome, Claim, CloseInfo, ContentRange, Cookie, CronSchedule, EventEnvelope, FetchError, FetchOptions, File, Forwarded, InboundRequest, LogLevel, Method, ParOptions, PassThrough, Redirect, Refusal, Request, Response, SameSite, Secret, SseEvent, StreamResponse, TimedOut, TooManyKeys, UpstreamError, UpstreamRequest, Uuid } = __ns_bynk;
@@ -393,7 +398,8 @@ async function test_a_stub_replaces_the_consumed_context_s_provider() {
     type Uuid = __ns_bynk.Uuid;
     const Rates = (deps as any).surface?.Rates;
     const n = await charge.call(deps);
-    if (!(n === 7)) { throw __bynkExpectFailure("tests/orders.bynk:20:12", 492, 498, "expect n == 7\n  expected: n == 7\n  actual:   " + __bynkShow((n)) + " == " + __bynkShow((7))); }
+    if (!(((__obs.log["Fees.fee"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/orders.bynk:21:12", 533, 553, "expect Fees.fee called once"); }
+    if (!(n === 7)) { throw __bynkExpectFailure("tests/orders.bynk:22:12", 565, 571, "expect n == 7\n  expected: n == 7\n  actual:   " + __bynkShow((n)) + " == " + __bynkShow((7))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -452,7 +458,7 @@ async function test_a_stub_reaches_a_provider_built_over_the_stubbed_capability(
     type Uuid = __ns_bynk.Uuid;
     const Rates = (deps as any).surface?.Rates;
     const n = await stamp.call(deps);
-    if (!(n === 8)) { throw __bynkExpectFailure("tests/orders.bynk:26:12", 649, 655, "expect n == 8\n  expected: n == 8\n  actual:   " + __bynkShow((n)) + " == " + __bynkShow((8))); }
+    if (!(n === 8)) { throw __bynkExpectFailure("tests/orders.bynk:28:12", 722, 728, "expect n == 8\n  expected: n == 8\n  actual:   " + __bynkShow((n)) + " == " + __bynkShow((8))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -511,7 +517,7 @@ async function test_a_prefixed_platform_capability_is_its_test_double() {
     type Uuid = __ns_bynk.Uuid;
     const Rates = (deps as any).surface?.Rates;
     const n = await clock.call(deps);
-    if (!(n === 1)) { throw __bynkExpectFailure("tests/orders.bynk:31:12", 759, 765, "expect n == 1\n  expected: n == 1\n  actual:   " + __bynkShow((n)) + " == " + __bynkShow((1))); }
+    if (!(n === 1)) { throw __bynkExpectFailure("tests/orders.bynk:33:12", 832, 838, "expect n == 1\n  expected: n == 1\n  actual:   " + __bynkShow((n)) + " == " + __bynkShow((1))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -571,7 +577,7 @@ async function test_a_stub_reaches_every_provider_built_over_it() {
     const Rates = (deps as any).surface?.Rates;
     const f = await charge.call(deps);
     const r = await rate.call(deps);
-    if (!(f === 20 && r === 2)) { throw __bynkExpectCompound("tests/orders.bynk:38:12", 931, 948, "expect f == 20 && r == 2", () => __bynkRFirstFalse([{ held: () => (f as number) === 20, report: () => __bynkRCompare("f == 20", "==", false, () => __bynkShow((f)), () => __bynkShow((20))) }, { report: () => __bynkRCompare("r == 2", "==", false, () => __bynkShow((r)), () => __bynkShow((2))) }])); }
+    if (!(f === 20 && r === 2)) { throw __bynkExpectCompound("tests/orders.bynk:40:12", 1004, 1021, "expect f == 20 && r == 2", () => __bynkRFirstFalse([{ held: () => (f as number) === 20, report: () => __bynkRCompare("f == 20", "==", false, () => __bynkShow((f)), () => __bynkShow((20))) }, { report: () => __bynkRCompare("r == 2", "==", false, () => __bynkShow((r)), () => __bynkShow((2))) }])); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
