@@ -237,6 +237,44 @@ fn a_literal_adds_one_draw_tier_not_three() {
     );
 }
 
+/// #5227: a named `Int` constant is mined like the literal it denotes (also through a chain of
+/// constants and a negative one), and anything that is not exactly an `Int` constant is skipped:
+/// the clause below names each of them, so a skip that did not work would show.
+#[test]
+fn named_int_consts_are_mined_and_other_consts_are_skipped() {
+    const UNIT: &str = "commons demo.n\n\n\
+        type Id = opaque Int\n\
+        type Small = Int where InRange(0, 9999)\n\
+        const A: Int = 5000\n\
+        const B: Int = A\n\
+        const NEG: Int = -3000\n\
+        const OPAQUE: Id = Id.unsafe(7777)\n\
+        const REFINED: Small = 8888\n\
+        const VIA_REFINED: Int = REFINED\n\
+        const NAME: String = \"x\"\n";
+    let text = emit(
+        "demo/n.bynk",
+        UNIT,
+        "suite demo.n {\n  property \"p\" {\n    for all n: Int where n != B && n != NEG && n != 1234 && n != REFINED && n != VIA_REFINED {\n      expect NAME == \"x\" && OPAQUE == OPAQUE\n    }\n  }\n}\n",
+    );
+    let line = text
+        .lines()
+        .find(|l| l.contains("name: \"n\", boundaries: ["))
+        .expect("the binding's descriptor");
+    // `B` is `A` is 5000; `NEG` is -3000; 1234 is written.
+    for want in [
+        "4999n", "5000n", "5001n", "-3001n", "-3000n", "-2999n", "1233n", "1234n",
+    ] {
+        assert!(line.contains(want), "{want} in {line}");
+    }
+    assert!(line.contains("[1234n, 3000n, 5000n])"), "{line}");
+    // The clause names a refined constant, an `Int` constant that chains through it, an opaque
+    // one and a `String`: none is an `Int` constant, so none is mined.
+    for skipped in ["7777n", "8888n", "8887n", "8889n"] {
+        assert!(!line.contains(skipped), "{skipped} in {line}");
+    }
+}
+
 #[test]
 fn val_builds_nodes_for_every_shape() {
     let text = emit(

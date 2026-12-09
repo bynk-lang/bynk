@@ -1,7 +1,7 @@
 suite demo.pay {
   property "no mid-range int" {
     for all n: Int {
-      expect !(n > LOW && n <= LIMIT)
+      expect !(n > low() && n <= limit())
     }
   }
 }

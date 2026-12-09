@@ -1,0 +1,13 @@
+commons demo.pay
+
+uses demo.limits
+
+// #5227: the limit is a named constant, imported and defined from another. The off-by-one is at
+// exactly `LIMIT`, a value a random draw essentially never hits, so only the constant's own
+// boundary finds it.
+fn charge(cents: Int) -> Int
+  requires a_charge_is_positive: cents > 0
+  ensures at_the_limit_is_fine: cents <= CAP implies result == 1
+{
+  if cents >= LIMIT { 0 } else { 1 }
+}

@@ -1,0 +1,5 @@
+suite demo.pay {
+  case "a small charge is approved" {
+    expect charge(5) == 1
+  }
+}
