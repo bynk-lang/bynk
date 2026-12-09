@@ -365,7 +365,7 @@ pub fn remote_unsupported_oidc(
             "bynk.test.remote_unsupported_oidc",
             case.name_span,
             format!(
-                "case `\"{}\"` drives the route {route}, which a run against {target} can't honour",
+                "case `\"{}\"` drives the route {route}; a run against {target} can't honour it",
                 case.name
             ),
         )

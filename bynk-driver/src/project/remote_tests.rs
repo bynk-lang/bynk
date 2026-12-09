@@ -499,8 +499,8 @@ mod tests {
     }
 
     /// #5271: a context whose route an `Oidc` actor guards, and a suite that signs in to it.
-    const OIDC: &str = "context ci.api\n\ntype WorkloadId = String where NonEmpty\n\nactor Workload {\n  auth = Oidc(issuer = \"https://issuer.example.com\", audience = \"bynk-registry\", jwks = \"https://issuer.example.com/.well-known/jwks.json\"),\n  identity = WorkloadId\n}\n\nservice api from http {\n  on GET(\"/who\") () -> Effect[HttpResult[String]] by w: Workload {\n    Ok(\"\\(w.identity)\")\n  }\n\n  on GET(\"/open\") () -> Effect[HttpResult[Int]] by Visitor {\n    Ok(1)\n  }\n}\n";
-    const OIDC_SUITE: &str = "suite ci.api as system {\n  case \"staff sign in with the identity provider\" {\n    let r <- api.GET(\"/who\") by Workload(\"wid\")\n    expect r is Ok(\"wid\")\n  }\n\n  case \"an open route needs no token\" {\n    let r <- api.GET(\"/open\") by Visitor\n    expect r is Ok(1)\n  }\n}\n";
+    const OIDC: &str = "context ci.api\n\ntype WorkloadId = String where NonEmpty\n\nactor Workload {\n  auth = Oidc(issuer = \"https://issuer.example.com\", audience = \"bynk-registry\", jwks = \"https://issuer.example.com/.well-known/jwks.json\"),\n  identity = WorkloadId\n}\n\nactor Admin = Workload where claims.getBool(\"admin\") == Some(true)\n\nservice api from http {\n  on GET(\"/who\") () -> Effect[HttpResult[String]] by w: Workload {\n    Ok(\"\\(w.identity)\")\n  }\n\n  on GET(\"/admin\") () -> Effect[HttpResult[String]] by a: Admin {\n    Ok(\"\\(a.identity)\")\n  }\n\n  on GET(\"/open\") () -> Effect[HttpResult[Int]] by Visitor {\n    Ok(1)\n  }\n}\n";
+    const OIDC_SUITE: &str = "suite ci.api as system {\n  case \"staff sign in with the identity provider\" {\n    let r <- api.GET(\"/who\") by Workload(\"wid\")\n    expect r is Ok(\"wid\")\n  }\n\n  case \"a forged token is refused by the identity provider's route\" {\n    let r <- api.GET(\"/who\") by Forged\n    expect r is Rejected(Unauthorized)\n  }\n\n  case \"an admin signs in through a refinement of the actor\" {\n    let r <- api.GET(\"/admin\") by Admin(\"wid\", TokenClaims.of([\"admin: true\"]))\n    expect r is Ok(\"wid\")\n  }\n\n  case \"an open route needs no token\" {\n    let r <- api.GET(\"/open\") by Visitor\n    expect r is Ok(1)\n  }\n}\n";
 
     fn oidc_build(
         remote: &RemoteTests,
@@ -525,15 +525,38 @@ mod tests {
             Ok(_) => panic!("an `Oidc` case should be refused remotely"),
             Err(f) => f.flatten(),
         };
-        assert_eq!(errors.len(), 1, "only the Oidc case is refused: {errors:?}");
-        assert_eq!(errors[0].category, "bynk.test.remote_unsupported_oidc");
-        let message = &errors[0].message;
-        assert!(message.contains("the target `staging`"), "{message}");
-        assert!(message.contains("`GET /who`"), "{message}");
-        assert!(message.contains("`Workload`"), "{message}");
+        // The route decides, not the principal: a signed-in actor, a forged token and a refinement of
+        // the actor are each refused; the open route's case is not.
+        assert_eq!(
+            errors.len(),
+            3,
+            "only the `Oidc` cases are refused: {errors:?}"
+        );
+        for e in &errors {
+            assert_eq!(e.category, "bynk.test.remote_unsupported_oidc", "{e:?}");
+            assert!(e.message.contains("the target `staging`"), "{}", e.message);
+            assert!(
+                !e.message.contains("in-process"),
+                "a remote refusal never talks of an in-process Worker: {}",
+                e.message
+            );
+        }
+        let message = errors
+            .iter()
+            .find(|e| e.message.contains("staff sign in"))
+            .map(|e| e.message.clone())
+            .expect("the sign-in case is refused");
         assert!(
-            !message.contains("in-process"),
-            "a remote refusal never talks of an in-process Worker: {message}"
+            message.contains(
+                "drives the route `GET /who`, which the `Oidc` actor `Workload` guards; a run against the target `staging` can't honour it"
+            ),
+            "{message}"
+        );
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.message.contains("`GET /admin`") && e.message.contains("`Admin`")),
+            "the refinement's route is named: {errors:?}"
         );
     }
 
@@ -551,7 +574,7 @@ mod tests {
             .find(|s| s.name == "ci.api")
             .expect("the system suite");
         assert_eq!(suite.cases.len(), 1, "the open route's case still runs");
-        assert_eq!(suite.skipped.len(), 1);
+        assert_eq!(suite.skipped.len(), 3);
         assert_eq!(suite.skipped[0].code, "bynk.test.remote_unsupported_oidc");
         assert!(suite.skipped[0].reason.contains("the target `staging`"));
     }
