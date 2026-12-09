@@ -156,7 +156,7 @@ pub fn emit_project(
                 && (!f.requires.is_empty() || !f.ensures.is_empty()))
         })
     {
-        body.push(super::emit::contract_show_helper());
+        body.extend(super::emit::contract_show_helpers());
     }
     for item in &commons.commons.items {
         if let CommonsItem::Fn(f) = item

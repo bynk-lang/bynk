@@ -61,3 +61,24 @@ fn sizeOfMap(m: Map[String, Int]) -> Int
 {
   m.length()
 }
+
+// A `Decimal` and a `Bytes` argument print as Bynk writes them, not as a record or a comma list.
+fn scaled(d: Decimal) -> Decimal
+  ensures is_zero: result == 0d
+{
+  d
+}
+
+// Fails for every value, so each scale and sign shows: `-0.005d` (a sign and padding zeros), `5d` (no
+// scale) and `0.00d` (zero with a scale).
+fn changed(d: Decimal) -> Decimal
+  ensures differs: result != d
+{
+  d
+}
+
+fn sizeOfBytes(b: Bytes) -> Int
+  ensures never_positive: result < 0
+{
+  b.length()
+}

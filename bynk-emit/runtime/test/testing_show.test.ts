@@ -51,3 +51,32 @@ test("a typed print keeps the variant format around a Duration or Instant", () =
   );
   assert.equal(__bynkShowTyped({ tag: "Declined" }, ["s", {}]), "Declined");
 });
+
+// #5228: a `Decimal` prints as its literal and a `Bytes` as the constructor call that builds it, the
+// format the contract failure's message uses (`contract_show.rs`). Pinned here; the printer has
+// always written them this way.
+const dec = (coefficient: bigint, scale: number) => ({ coefficient, scale });
+
+test("a Decimal prints as its literal, the scale as written", () => {
+  assert.equal(__bynkShow(dec(120n, 2)), "1.20d");
+  assert.equal(__bynkShow(dec(-5n, 3)), "-0.005d");
+  assert.equal(__bynkShow(dec(5n, 0)), "5d");
+  assert.equal(__bynkShow(dec(0n, 2)), "0.00d");
+});
+
+test("a Bytes prints as the constructor call that builds it", () => {
+  assert.equal(__bynkShow(new Uint8Array([0, 255, 7])), 'Bytes.fromHex("00ff07")');
+  assert.equal(__bynkShow(new Uint8Array([])), 'Bytes.fromHex("")');
+});
+
+test("a Decimal and a Bytes print the same nested in a variant, a record, a list and a map", () => {
+  assert.equal(__bynkShow({ tag: "Ok", value: dec(120n, 2) }), "Ok(1.20d)");
+  assert.equal(__bynkShow({ tag: "Some", value: new Uint8Array([1]) }), 'Some(Bytes.fromHex("01"))');
+  assert.equal(__bynkShow({ a: dec(1n, 1), b: new Uint8Array([9]) }), '{"a":0.1d,"b":Bytes.fromHex("09")}');
+  assert.equal(__bynkShow([dec(1n, 1)]), "[0.1d]");
+  assert.equal(
+    __bynkShow(new Map([[dec(1n, 1), new Uint8Array([2])]])),
+    'Map.of([{"key":0.1d,"value":Bytes.fromHex("02")}])',
+  );
+  assert.equal(__bynkShowTyped({ tag: "Ok", value: dec(120n, 2) }, ["res", null, null]), "Ok(1.20d)");
+});

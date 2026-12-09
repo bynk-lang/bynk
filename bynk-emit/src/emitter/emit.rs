@@ -50,7 +50,7 @@ use agent_migrate::*;
 use agent_state::*;
 pub(crate) use agent_store::*;
 pub(crate) use capability::*;
-pub(crate) use contract_show::contract_show_helper;
+pub(crate) use contract_show::contract_show_helpers;
 pub(crate) use functions::*;
 pub use handlers::*;
 pub(crate) use messages::*;
