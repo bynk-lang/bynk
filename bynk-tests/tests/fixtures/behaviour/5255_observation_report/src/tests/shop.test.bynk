@@ -38,6 +38,11 @@ suite demo.shop {
     expect Vault.open called with channel == "mobile"
   }
 
+  case "a secret held inside another argument is not listed" {
+    let r <- place.call(2500)
+    expect Vault.send called 2 times
+  }
+
   case "a satisfied observation passes" {
     let r <- place.call(2500)
     expect Pay.authorise called 2 times

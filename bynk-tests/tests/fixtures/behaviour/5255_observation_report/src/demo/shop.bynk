@@ -1,6 +1,6 @@
 context demo.shop
 
-consumes bynk { Authorization, Secret, Secrets }
+consumes bynk { Authorization, Method, Request, Secret, Secrets }
 
 capability Pay {
   fn authorise(order: String, amount: Int) -> Effect[()]
@@ -9,6 +9,7 @@ capability Pay {
 
 capability Vault {
   fn open(user: String, token: Secret, bearer: Authorization, channel: String) -> Effect[()]
+  fn send(request: Request) -> Effect[()]
 }
 
 capability Stock {
@@ -23,6 +24,7 @@ provides Pay = NoOpPay {
 
 provides Vault = NoOpVault {
   fn open(user: String, token: Secret, bearer: Authorization, channel: String) -> Effect[()] { () }
+  fn send(request: Request) -> Effect[()] { () }
 }
 
 provides Stock = NoOpStock {
@@ -38,7 +40,17 @@ service place {
     let found <- Secrets.get("API_TOKEN")
     match found {
       None => Effect.pure(()),
-      Some(secret) => Vault.open("ada", secret, secret.bearer(), "web"),
+      Some(secret) => {
+        let _ <- Vault.open("ada", secret, secret.bearer(), "web")
+        Vault.send(Request {
+          method: Get,
+          url: "https://pay.example/charge",
+          contentType: None,
+          authorization: Some(secret.bearer()),
+          headers: Map.empty(),
+          body: None,
+        })
+      },
     }
   }
 }

@@ -101,3 +101,20 @@ test("a call whose printing throws leaves the plain failure", () => {
   const e = __bynkExpectCompound("t.bynk:1:1", 0, 1, "expect X.y called", () => __bynkRObserved([bad], false));
   assert.equal(e.message, "expect X.y called\n  at t.bynk:1:1");
 });
+
+test("a long argument is cut in the message, as another failure report cuts a value, and whole in `actual`", () => {
+  const long = "x".repeat(5000);
+  const r = __bynkRObserved([pay([[[long, 1n], 0]])], false);
+  const line = r.lines[1];
+  assert.ok(line.length < 2300, `the message line is cut (${line.length})`);
+  assert.match(line, /… \(\d+ more characters; `--format json` has the whole value\)/);
+  assert.ok(r.actual!.includes("x".repeat(5000)), "`actual` keeps the whole argument");
+});
+
+test("a long argument in `before` is cut the same way", () => {
+  const stock = { op: "Stock.release", calls: [{ args: ["y".repeat(5000)], order: 1 }], params: [{ name: "sku", index: 0, show }] };
+  const r = __bynkRObserved([pay([]), stock], true);
+  assert.ok(r.lines[1].length < 2300);
+  assert.match(r.lines[1], /more characters/);
+  assert.ok(r.actual!.includes("y".repeat(5000)));
+});

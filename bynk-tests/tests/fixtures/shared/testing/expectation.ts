@@ -104,9 +104,14 @@ function __bynkExpectCompound(location: string, start: number, end: number, head
 // twelve; `actual` carries all of them, in the same printed form.
 interface __BynkObservedOp { op: string; calls: Array<{ args: unknown[]; order: number; typeKey?: string }>; params: Array<{ name: string; index: number; show: (v: unknown) => string }> }
 const __bynkPlural = (n: number): string => `${n} call${n === 1 ? "" : "s"}`;
-function __bynkCallText(g: __BynkObservedOp, c: { args: unknown[]; typeKey?: string }): string {
-  const fields = g.params.map((p) => `${p.name}: ${p.show(c.args[p.index])}`).join(", ");
-  return (fields === "" ? "{}" : `{ ${fields} }`) + (c.typeKey !== undefined ? ` at ${c.typeKey}` : "");
+// One call: `whole` prints every argument in full (`actual`); `cut` cuts each printed argument at
+// 2,000 characters, as a comparison's operand is cut (the message).
+function __bynkCallText(g: __BynkObservedOp, c: { args: unknown[]; typeKey?: string }): { cut: string; whole: string } {
+  const text = (cutArg: boolean): string => {
+    const fields = g.params.map((p) => `${p.name}: ${cutArg ? __bynkCut(p.show(c.args[p.index])) : p.show(c.args[p.index])}`).join(", ");
+    return (fields === "" ? "{}" : `{ ${fields} }`) + (c.typeKey !== undefined ? ` at ${c.typeKey}` : "");
+  };
+  return { cut: text(true), whole: text(false) };
 }
 function __bynkRObserved(groups: __BynkObservedOp[], ordered: boolean): __BynkReport {
   const shown = (items: string[], indent: string): string[] => {
@@ -117,16 +122,16 @@ function __bynkRObserved(groups: __BynkObservedOp[], ordered: boolean): __BynkRe
   if (!ordered) {
     const g = groups[0];
     const texts = g.calls.map((c) => __bynkCallText(g, c));
-    const lines = texts.length === 0 ? ["recorded: no calls"] : [`recorded: ${__bynkPlural(texts.length)}`, ...shown(texts, "  ")];
-    return { lines, failed: [], operands: [], actual: "[" + texts.join(", ") + "]" };
+    const lines = texts.length === 0 ? ["recorded: no calls"] : [`recorded: ${__bynkPlural(texts.length)}`, ...shown(texts.map((t) => t.cut), "  ")];
+    return { lines, failed: [], operands: [], actual: "[" + texts.map((t) => t.whole).join(", ") + "]" };
   }
   const merged = groups.flatMap((g) => g.calls.map((c) => ({ g, c }))).sort((a, b) => a.c.order - b.c.order);
-  const texts = merged.map(({ g, c }) => `${g.op} ${__bynkCallText(g, c)}`);
+  const texts = merged.map(({ g, c }) => { const t = __bynkCallText(g, c); return { cut: `${g.op} ${t.cut}`, whole: `${g.op} ${t.whole}` }; });
   const none = groups.filter((g) => g.calls.length === 0).map((g) => g.op);
   const lines = merged.length === 0
     ? [`recorded: no calls to ${none.join(" or ")}`]
-    : ["recorded, in the order issued:", ...shown(texts, "  "), ...none.map((op) => `  (no calls to ${op})`)];
-  return { lines, failed: [], operands: [], actual: "[" + texts.join(", ") + "]" };
+    : ["recorded, in the order issued:", ...shown(texts.map((t) => t.cut), "  "), ...none.map((op) => `  (no calls to ${op})`)];
+  return { lines, failed: [], operands: [], actual: "[" + texts.map((t) => t.whole).join(", ") + "]" };
 }
 function __bynkExpect(cond: boolean, location: string, start: number, end: number, detail: string, label?: string, was?: () => string): void {
   if (!cond) { throw __bynkExpectFailure(location, start, end, detail, label, was); }

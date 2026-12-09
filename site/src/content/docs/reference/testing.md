@@ -2868,8 +2868,9 @@ Each call prints its arguments under the operation's parameter names, as the oth
 print a value (a `Decimal`, a `Duration` or an `Instant` as Bynk writes it). A call made at a type
 argument (`Idempotency.dedup[Int]`) says which (`at [Int]`). When nothing was recorded it says
 `recorded: no calls`. A list longer than twelve calls is cut there, and says how many were cut
-(`… 3 more calls`). A failed `before` lists the calls of both operations in the order they were
-issued, and names an operation that was never called:
+(`… 3 more calls`); an argument printed at more than 2,000 characters is cut as a comparison's
+operand is, naming how many characters were cut. A failed `before` lists the calls of both operations in the order they were
+issued:
 
 ```text
 ✗ stock is reserved before the card is charged
@@ -2877,8 +2878,11 @@ issued, and names an operation that was never called:
   recorded, in the order issued:
     Pay.authorise { order: "o1", amount: 2500 }
     Stock.reserve { sku: "a" }
-    (no calls to Stock.release)
 ```
+
+and, when one of the two was never called, says so with a line of its own
+(`(no calls to Stock.reserve)`); when neither was, it reads `recorded: no calls to
+Stock.reserve or Pay.authorise`.
 
 A `Secret` or an `Authorization` an operation takes is left out of the list, as it is left out of
 the record `trace` yields; the other arguments are shown. One held inside another argument (a

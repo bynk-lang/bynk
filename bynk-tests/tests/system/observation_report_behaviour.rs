@@ -101,11 +101,34 @@ fn a_failed_observation_lists_the_recorded_calls_and_never_a_secret() {
     );
 
     // A `Secret` and an `Authorization` an operation takes are not listed: the other arguments are.
+    // The block of one case: from its name to the next result line.
+    let block = |name: &str| -> String {
+        let start = text
+            .find(name)
+            .unwrap_or_else(|| panic!("{name:?} in:\n{text}"));
+        let rest = &text[start..];
+        let end = rest[name.len()..]
+            .find(['✗', '✓'])
+            .map_or(rest.len(), |i| i + name.len());
+        rest[..end].to_string()
+    };
+    let top = block("a secret and an authorization are not listed");
     assert!(
-        text.contains("recorded: 1 call\n      { user: \"ada\", channel: \"web\" }"),
-        "{text}"
+        top.contains("recorded: 1 call\n      { user: \"ada\", channel: \"web\" }"),
+        "{top}"
     );
     for leaked in ["hunter2", "Bearer", "<secret>", "token:", "bearer:"] {
+        assert!(!top.contains(leaked), "{leaked:?} must not appear:\n{top}");
+    }
+
+    // A secret held inside another argument (a `Request`'s `authorization`) prints as the fixed
+    // marker a secret prints as: its value and its length are not there.
+    let nested = block("a secret held inside another argument is not listed");
+    assert!(
+        nested.contains("\"authorization\":Some(\"<secret>\")"),
+        "{nested}"
+    );
+    for leaked in ["hunter2", "Bearer"] {
         assert!(
             !text.contains(leaked),
             "{leaked:?} must not appear:\n{text}"
@@ -155,9 +178,23 @@ fn the_json_report_carries_the_whole_list_as_actual() {
     assert!(long["message"].as_str().unwrap().contains("… 3 more calls"));
     assert!(long["actual"].as_str().unwrap().contains("\"o14\""));
 
-    // No failed leaves, and no secret anywhere in the document.
+    // A secret held inside another argument is the fixed marker; the value is nowhere.
+    let nested = case("a secret held inside another argument is not listed");
+    let actual = nested["actual"].as_str().unwrap();
+    assert!(
+        actual.contains("\"authorization\":Some(\"<secret>\")"),
+        "{actual}"
+    );
+    assert!(
+        !case("a secret and an authorization are not listed")["actual"]
+            .as_str()
+            .unwrap()
+            .contains("<secret>")
+    );
+
+    // No failed leaves, and no secret value anywhere in the document.
     assert!(case("nothing was recorded").get("failed").is_none());
-    for leaked in ["hunter2", "Bearer", "<secret>"] {
+    for leaked in ["hunter2", "Bearer"] {
         assert!(!out.contains(leaked), "{leaked:?} must not appear:\n{out}");
     }
 }
