@@ -45,6 +45,36 @@ fn consumed_service_seams(
     out
 }
 
+/// #291: the capabilities whose calls a case records: the target's own, the platform capabilities
+/// it flattens in (`consumes bynk { Logger }`), and (#5253) the capabilities of the contexts it
+/// consumes, which a case stubs and observes by their own name. The target's own wins on a name
+/// clash.
+fn recorded_seams(
+    target_name: &str,
+    table: &UnitTable,
+    unit_tables: &HashMap<String, UnitTable>,
+    unit_consumes: &HashMap<String, Vec<String>>,
+) -> std::collections::BTreeMap<String, bynk_syntax::ast::CapabilityDecl> {
+    let mut seams: std::collections::BTreeMap<String, bynk_syntax::ast::CapabilityDecl> =
+        platform_seams(target_name, unit_tables)
+            .into_iter()
+            .map(|(cap, decl, _)| (cap.clone(), decl.clone()))
+            .collect();
+    seams.extend(bynk_check::test_suites::consumed_context_capabilities(
+        unit_tables,
+        unit_consumes
+            .get(target_name)
+            .map_or(&[][..], |c| c.as_slice()),
+    ));
+    seams.extend(
+        table
+            .capabilities
+            .iter()
+            .map(|(c, d)| (c.clone(), d.clone())),
+    );
+    seams
+}
+
 /// Emit the shared per-runner scope setup — agent reset, the `deps` factory, and
 /// the destructurings (see [`emit_ns_destructure`]) that bring the target's,
 /// `uses`', and consumed contexts' names into scope. Shared by `case` and
@@ -102,56 +132,38 @@ pub(super) fn emit_test_scope_setup(
     // v0.117: the per-case recorded-call trace, and — for a context target with
     // capabilities — a `deps` wrapped so each capability operation records its
     // calls into `__obs`. Observations and `trace(Cap.op)` in the body read it.
-    let obs_spec: Option<TsExpr> = if record_calls
-        && matches!(target_kind, UnitKind::Context | UnitKind::Commons)
-    {
-        unit_tables.get(target_name).and_then(|table| {
-            // #291: the seams are the target's own capabilities and the platform
-            // capabilities it flattens in (`consumes bynk { Logger }`); its own
-            // wins on a name clash.
-            let mut seams: std::collections::BTreeMap<&String, &bynk_syntax::ast::CapabilityDecl> =
-                platform_seams(target_name, unit_tables)
-                    .into_iter()
-                    .map(|(cap, decl, _)| (cap, decl))
+    let obs_spec: Option<TsExpr> =
+        if record_calls && matches!(target_kind, UnitKind::Context | UnitKind::Commons) {
+            unit_tables.get(target_name).and_then(|table| {
+                let seams = recorded_seams(target_name, table, unit_tables, unit_consumes);
+                // #3892: a consumed context's services are seams too, by the name
+                // the target reaches the context under.
+                let service_seams = consumed_service_seams(
+                    target_name,
+                    unit_tables,
+                    unit_consumes,
+                    unit_consumes_aliases,
+                );
+                if seams.is_empty() && service_seams.is_empty() {
+                    return None;
+                }
+                let mut entries: Vec<(String, TsExpr)> = seams
+                    .iter()
+                    .map(|(c, decl)| {
+                        let mut ops: Vec<&String> = decl.ops.iter().map(|o| &o.name.name).collect();
+                        ops.sort();
+                        (
+                            (*c).clone(),
+                            TsExpr::array(ops.into_iter().map(str_lit).collect()),
+                        )
+                    })
                     .collect();
-            // #5253: and the capabilities of the contexts it consumes, which a case stubs and
-            // observes by the capability's own name (the checker's one seam set).
-            let consumed_caps = bynk_check::test_suites::consumed_context_capabilities(
-                unit_tables,
-                unit_consumes
-                    .get(target_name)
-                    .map_or(&[][..], |c| c.as_slice()),
-            );
-            seams.extend(consumed_caps.iter());
-            seams.extend(table.capabilities.iter());
-            // #3892: a consumed context's services are seams too, by the name
-            // the target reaches the context under.
-            let service_seams = consumed_service_seams(
-                target_name,
-                unit_tables,
-                unit_consumes,
-                unit_consumes_aliases,
-            );
-            if seams.is_empty() && service_seams.is_empty() {
-                return None;
-            }
-            let mut entries: Vec<(String, TsExpr)> = seams
-                .iter()
-                .map(|(c, decl)| {
-                    let mut ops: Vec<&String> = decl.ops.iter().map(|o| &o.name.name).collect();
-                    ops.sort();
-                    (
-                        (*c).clone(),
-                        TsExpr::array(ops.into_iter().map(str_lit).collect()),
-                    )
-                })
-                .collect();
-            entries.extend(service_seams);
-            Some(TsExpr::object(entries))
-        })
-    } else {
-        None
-    };
+                entries.extend(service_seams);
+                Some(TsExpr::object(entries))
+            })
+        } else {
+            None
+        };
     if matches!(target_kind, UnitKind::Context | UnitKind::Adapter)
         || commons_has_doubles(target_name, target_kind, unit_tables)
     {
