@@ -720,7 +720,12 @@ impl Route<'_> {
             .params
             .iter()
             .map(|p| {
-                if p.name.name == "headers" {
+                // #5272: only the raw view is built empty. A route may declare `headers` as a record
+                // the router decodes (`UploadHeaders`), which `Val` fabricates field by field, within
+                // each field's refinement, so a content type the route accepts is one it constrains.
+                if p.name.name == "headers"
+                    && matches!(p.type_ref, bynk_syntax::ast::TypeRef::RequestHeaders(_))
+                {
                     return "RequestHeaders.of([])".to_string();
                 }
                 // #3513 C: `cf` is a record of optionals, so the empty literal is the case.
@@ -742,6 +747,11 @@ impl Route<'_> {
                 }
                 let span = p.type_ref.span();
                 let ty = self.source.get(span.start..span.end).unwrap_or("()");
+                // #5272: a streamed upload's body is a stream of bytes, which `Val` does not
+                // fabricate: one chunk of a byte, as a test builds one.
+                if ty.split_whitespace().collect::<String>() == "Stream[Bytes]" {
+                    return r#"Stream.of([Bytes.fromUtf8("a")])"#.to_string();
+                }
                 bare_literal(ty).unwrap_or_else(|| format!("Val[{ty}]"))
             })
             .collect()

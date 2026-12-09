@@ -1,0 +1,35 @@
+context shop.upload
+
+// #5272: a route's `headers` parameter is whatever type the route declares: the raw view, or a
+// record the router decodes. A smoke suite builds the argument from that type.
+
+type PhotoHeaders = {
+	@name("content-type") contentType: String where MinLength(1),
+	@name("x-note") note: Option[String],
+}
+
+// A header record whose field `Val` cannot fabricate: the route is skipped and named.
+type Digest = String where Matches("^[0-9a-f]{8}$")
+
+type SignedHeaders = {
+	@name("x-digest") digest: Digest,
+}
+
+service upload from http {
+	limits { maxBody: 64 }
+
+	@raw(contentType: "*/*")
+	on PUT("/photos/:name") (name: String, headers: PhotoHeaders, body: Stream[Bytes]) -> Effect[HttpResult[String]] by v: Visitor {
+		let chunks <- body.collect()
+		let total = chunks.fold(0, (acc, b) => acc + b.length())
+		Ok("\(name) \(headers.contentType) \(total)")
+	}
+
+	on GET("/raw/:name") (name: String, headers: RequestHeaders) -> Effect[HttpResult[String]] by v: Visitor {
+		Ok(name)
+	}
+
+	on GET("/signed") (headers: SignedHeaders) -> Effect[HttpResult[String]] by v: Visitor {
+		Ok(headers.digest)
+	}
+}

@@ -3115,9 +3115,14 @@ case "smoke: PUT /cart/:sku refuses no credential" {
   `on rejected`, a rendered `400` (`Handled(BadRequest(_))`) passes too.
 - **refuses no credential** is made for a route whose actor isn't public.
 
+A route's `headers` argument is built from the type the route declares: an empty
+`RequestHeaders` for the raw view, and for a record the router decodes
+(`headers: UploadHeaders`) a `Val` of it, which fills each field within its
+refinement. A streamed upload's `Stream[Bytes]` body is one chunk of a byte.
+
 In a smoke run decoding is strict: a status no `HttpResult` carries, or a JSON
 body that doesn't decode as the route's declared type, fails the case. A route
-`Val` can't fill (a `Matches` type, a principal it can't build) is skipped and
+`Val` can't fill (a `Matches` type, in a path parameter or a header record's field, or a principal it can't build) is skipped and
 named with the checker's reason. An `answers` case that gets a non-5xx status
 its route doesn't declare still passes, with a
 `bynk.test.smoke_undeclared_status` warning naming the route, the status and
