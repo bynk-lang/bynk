@@ -32,8 +32,8 @@ commerce.money:
   ✓ accepts positive
   ✗ deliberate failure
     expect total == 900
-      expected: total == 900
-      actual:   950 == 900
+    expected: total == 900
+    actual:   950 == 900
     at tests/commerce/money.bynk:8:12
 
 1 passed, 1 failed.

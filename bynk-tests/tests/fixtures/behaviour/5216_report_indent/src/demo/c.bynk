@@ -1,0 +1,13 @@
+commons demo.c
+
+// #5216: one failing case of each report shape, so the whole report's indentation is pinned.
+
+type Shape = | Dot | Circle(radius: Int)
+
+fn f(n: Int) -> Int {
+  n + 1
+}
+
+fn shape(n: Int) -> Shape {
+  Circle(n)
+}

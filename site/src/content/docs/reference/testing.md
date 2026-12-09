@@ -1087,6 +1087,16 @@ Ok(_)`. When the predicate is a top-level comparison (`==`, `!=`, `<`, `<=`, `>`
 `>=`), a failure reports the predicate and its **expected-vs-actual** operands, not
 just a location.
 
+A failed case's report hangs at one level under its `✗`: the predicate, the
+operands (`expected:` and `actual:`), what a subject `was`, the `file:line:col`
+(`at`) and, for a failing `property`, its counterexample and reproduce lines all
+start in the same column, and the lines a block inside the report holds (the
+leaves under `none held:`, or the entries under a case's `logs:`) are indented one
+level further. (The cases sit under their suite's heading, so in a run the `✗` is
+at two spaces and the lines under it at four; the examples below leave the heading
+out.) `--format json` carries the message as it was built, without the human
+print's extra indent.
+
 A failed `is` reports the value it tested. When the subject is a name or a field
 path, the failure adds `<subject> was <value>`, so the case that fails says what
 it got:
@@ -1095,7 +1105,7 @@ it got:
 ✗ is reports actual
   expect r is Ok(_)
   r was {"tag":"Err","error":"not a number: x"}
-at tests/t.test.bynk:4:12
+  at tests/t.test.bynk:4:12
 ```
 
 An `expect false` that is a whole `match` arm, as in `_ => expect false`, names the
@@ -1105,7 +1115,7 @@ arm and shows the value that was matched, when that is a name or a field path:
 ✗ the greeting names the visitor
   expect false (in the `_` arm of `match r`)
   r was {"tag":"NotFound"}
-at tests/web.test.bynk:7:10
+  at tests/web.test.bynk:7:10
 ```
 
 The value is shown in the runtime's own tagged form (`{"tag":"Err","error":"…"}`),
@@ -1133,7 +1143,7 @@ split the claim to find out which part did:
     actual:   7 == 10
   left was 4
   holding was 3
-at tests/orders.test.bynk:12:10
+  at tests/orders.test.bynk:12:10
 ```
 
 A failed `&&` names the first conjunct that failed; a failed `||` reports `none held:`
@@ -1224,7 +1234,7 @@ case "an order round-trips" {
 
 ```text
 ✗ an order round-trips
-    saved?
+  saved?
   the operand was Err: {"tag":"OutOfStock","sku":"w","left":0}
   at tests/orders.test.bynk:4:12
 ```

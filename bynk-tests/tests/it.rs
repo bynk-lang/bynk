@@ -599,6 +599,8 @@ mod system {
     mod remote_target_behaviour;
     #[path = "render_long_lines.rs"]
     mod render_long_lines;
+    #[path = "report_indent.rs"]
+    mod report_indent;
     #[path = "requires_range_fold_behaviour.rs"]
     mod requires_range_fold_behaviour;
     #[path = "restated_by_test.rs"]

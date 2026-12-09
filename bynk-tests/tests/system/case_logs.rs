@@ -119,8 +119,8 @@ fn a_failing_case_shows_its_logs_and_a_passing_one_shows_none() {
   ✓ approves
   ✗ a case that fails
     expect r is BadRequest(_)
-  r was Ok(\"ok\")
-  at src/tests/payments.test.bynk:12:12
+    r was Ok(\"ok\")
+    at src/tests/payments.test.bynk:12:12
     logs:
       [error] charged
   ✓ a case that logs nothing

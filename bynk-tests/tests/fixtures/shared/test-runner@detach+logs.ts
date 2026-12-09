@@ -31,7 +31,7 @@
       globalThis.console.log(`${m.name}:`);
       function report(r: Result) {
         const detached = (globalThis as unknown as { __bynkDetachedReports?: { kind: string; site: string; type: string | null; variant: string | null }[] }).__bynkDetachedReports?.splice(0) ?? [];
-        if (r.pass) { passed++; globalThis.console.log(`  \u2713 ${r.name}`); if (r.note) globalThis.console.log(`    ${r.note}`); } else { failed++; globalThis.console.log(`  \u2717 ${r.name}`); if (r.error) globalThis.console.log(`    ${r.error.message}`); }
+        if (r.pass) { passed++; globalThis.console.log(`  \u2713 ${r.name}`); if (r.note) globalThis.console.log(`    ${r.note}`); } else { failed++; globalThis.console.log(`  \u2717 ${r.name}`); if (r.error) globalThis.console.log(`    ${r.error.message.split("\n").join("\n  ")}`); }
         for (const d of detached) console.log(`    ! a detached effect ${d.kind === "err" ? `returned Err (${d.type}${d.variant === null ? "" : `.${d.variant}`})` : "faulted"} at ${d.site}`);
       }
       await runLogged(m, report);
