@@ -17,6 +17,14 @@ here broke nothing, or its author did not say so: please
 
 <!-- stamp:breaking-entries -->
 
+## v0.923.0
+
+**A property that restates a refinement.** `bynk.property.restates_refinement` now recognises the bounds of `InRange`, `AtLeast`, `AtMost`, `MinLength`, `MaxLength`, `Length` and `NonEmpty`, not only `Positive` and `NonNegative`. A property whose whole claim is one end of such a bound, or the `&&` of its two ends (`for all q: Quantity { expect q >= 1 && q <= 1000 }` over `Quantity = Int where InRange(1, 1000)`), no longer builds. Such a property proves only what the type already guarantees. Delete it, or claim something the type does not. If the property is checking that the generator stays inside the bound, bind the bound's test first and assert on the binding (`let inRange = q >= 1 && q <= 1000` then `expect inRange`).
+
+## v0.922.0
+
+**`stub` accepts the seams `expect … called` observes.** At `unit`, a `stub` of a capability the context neither declares nor names in a `consumes` list is refused with `bynk.stub.not_a_seam`. Before, it was accepted and silently had no effect. This covers a platform capability consumed without naming it (`consumes bynk`): name it (`consumes bynk { Random }`). It also covers a capability only a consumed adapter's own provider is `given` (a `Fetch` behind a gateway adapter): stub the adapter's own capability instead, or test the adapter in its own suite. At `integration` such a stub is accepted and now reaches the adapter's binding.
+
 ## v0.907.0
 
 **Claim predicates.** `hasClaim` and `claimEquals` are retired, in any form, and a refinement actor's `where` is an ordinary expression over `claims`; a project that still calls either name no longer builds (`bynk.actor.claim_predicate_retired`, an error). Run `bynk check --fix=bynk.actor.claim_predicate_retired`, or accept the editor quick-fix, to rewrite `claimEquals`: `claimEquals("role", "ops")` becomes `claims.get("role") == Some("ops")` and admits exactly the same tokens. `hasClaim("n")` is not rewritten for you: it admitted a boolean `true`, a non-empty string, a non-zero number and every array or object (an empty `groups: []` included), and no single replacement matches that. Write the test for the claim's actual type: `claims.getBool("n") == Some(true)` for a boolean, `claims.getList("n") is Some(_)` for an array of strings, `claims.has("n")` for presence alone (which also admits `false`, `0`, `""` and `null`). Check the tokens your identity provider issues, in particular array-valued `groups`, `roles` and `amr` claims. A `hasClaim` inside `!(…)` needs the same decision, and a wrong guess there widens admission; `!claims.has("n")` refuses more than `!hasClaim("n")` did. A project upgrading from before the deprecation warning never saw it, and uses the same fix. An `Oidc` actor can be refined in the same way.
