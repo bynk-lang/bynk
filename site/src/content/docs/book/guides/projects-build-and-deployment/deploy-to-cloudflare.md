@@ -1464,6 +1464,14 @@ A half-deployed project is a real state, not a corrupt one, and the next plan
 describes it honestly — contexts already live read `redeploy` rather than
 `deploy`.
 
+### While a Worker is split
+
+A Worker that is being [rolled out gradually](/book/guides/projects-build-and-deployment/gradual-deployments/) has two versions serving at once, and a plain
+`bynk deploy` would replace both with 100% of the new build. It is refused for that Worker with
+`bynk.split.open`, which names the three ways out: `--promote` the candidate, `bynk revert` it, or
+`--percentage` again for the same build. `--dry-run` shows the same text as a warning rather than a refusal.
+The project's other Workers deploy as usual.
+
 ### Moving a context that hosts agents
 
 An agent's state belongs to the Worker script that runs it. When `bynk.toml` puts a context

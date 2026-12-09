@@ -809,6 +809,7 @@ GitHub Actions.
 
 ```text
 bynk deploy [PATH] [--context NAME | --worker NAME] [--dry-run] [--no-install] [--strict-environments] [--format short|json] [--yes]
+            [--percentage N | --promote] [--accept-schema-ahead BINDING]...
             [--secrets-file PATH] [--secret NAME]... [--force] [-- <wrangler args>]
 ```
 
@@ -834,6 +835,9 @@ run it inside a member. Each member keeps its own deploy state.
 | `--accept-fresh-agent CONTEXT` | none | Let a context that hosts agents start with fresh state on a different Worker script than it was last deployed to: into or out of a [`[deploy.workers.<key>]`](/reference/tooling/manifest/#worker-groups) group, between groups, or after a group is renamed or re-keyed. An agent's state belongs to its script, so without this such a move is refused (`bynk.deploy.agent_move_refused`) before anything is pushed. With it the old state stays in the old script, the run warns and names that script, and the plan then reports it as holding agent data so no one deletes it as empty. Repeatable; each context is named, never a blanket. A move out of a group that stays, and a group renamed in place (`name =` changed, key kept), cannot be accepted. |
 | `--move-agent CONTEXT` | none | Move a context that hosts agents to the Worker script `bynk.toml` now puts it on, **with** its agents' state: the new script takes over their Durable Object namespaces. The plan lists each move set with its phases (receive, commit, go live), and the run pushes them in order, confirming the commit on the account before the receiver goes live. Calls to the moving contexts fail for about 10–15 seconds under load (measured). A run that stops part-way exits non-zero (`130` after a Ctrl-C) and the next `bynk deploy` resumes it. Repeatable; each context is named, and a name that matches no move is refused (`bynk.deploy.move_agent_unused`). See [Moving a context that hosts agents](/book/guides/projects-build-and-deployment/deploy-to-cloudflare/#moving-a-context-that-hosts-agents). |
 | `--cancel-move CONTEXT` | none | Cancel the agent move under way that moves this context, with its whole set, while no commit can have landed: each receiver is pushed forwarding with nothing expected, and the move's record is closed. Refused once a commit can have landed; a name that matches no move under way is `bynk.deploy.cancel_move_unused`. Works from the move's record in `bynk.deploy.lock` when `bynk.toml` no longer asks for the move (it says so; the file is not changed), and is refused if the context's agents changed since the move was recorded. Conflicts with `--move-agent`. |
+| `--percentage N` | off | Start a [gradual deployment](#gradual-deployments): upload the new build as a candidate version and route `N` percent of the traffic to it, the rest staying on the version now live. A whole number from 1 to 99 (`--promote` is 100, `bynk revert` is 0). The same build with another number adjusts the split. Not with `--promote`. |
+| `--promote` | off | Make the open candidate each split Worker's only version, at 100%, with no build, provisioning or migration, after the checks run again with the stable leaving. Not with `--percentage`. |
+| `--accept-schema-ahead BINDING` | none | With `--percentage`: assert that this D1 binding's pending migrations are additive for the version now live, so the candidate may apply them. Repeatable; each binding is named, never a blanket. Needs `--percentage`. |
 | `-- <wrangler args>` | — | Everything after `--` is forwarded to `wrangler deploy` verbatim, for every context deployed. |
 
 **Behaviour** — the command pre-flights Node and Wrangler, compiles into
@@ -1016,6 +1020,94 @@ A run is **resumable, not transactional**: a failure stops the run, keeps and
 records what already landed (there is no rollback), and names what did not. A
 re-run re-pushes in the same order — it does not skip contexts already live, so
 a changed context always ships; the plan reports those as `redeploy`.
+
+### Gradual deployments
+
+`--percentage N` and `--promote` roll a release out to a share of the traffic first, using
+Cloudflare's own gradual deployments. The guide, [Roll out a release
+gradually](/book/guides/projects-build-and-deployment/gradual-deployments/), is the workflow; this is the reference.
+
+A **split** is two versions of one Worker serving at once: the **stable**, which was live, and the
+**candidate**, the new build. `--percentage N` uploads the candidate and routes `N` percent of the
+traffic to it. Running it again for the same build with another number only changes the share (an
+**adjust**), and a run cut short is finished by running it again (a **resume**). `--promote` makes the
+candidate the only version, at 100%, without building, provisioning or running a migration. They apply to every
+Worker of the project, or to the Workers `--context` or `--worker` selects, and each Worker is
+judged on its own.
+
+`--percentage` and `--promote` do not go with each other, or with the flags that change something a
+split cannot carry: `--move-agent`, `--accept-fresh-agent`, `--cancel-move`, `--prune`,
+`--secrets-file`, `--secret`, `--force`, `--confirm-delete` and `--confirm-jurisdiction`. `--accept-schema-ahead`
+goes with `--percentage` alone. A value outside 1 to 99 is refused when the arguments are read.
+
+A Worker that cannot be split safely is refused, naming the construct and with a
+[`bynk.split.*`](/reference/diagnostics/) code, before anything is uploaded; `--dry-run` refuses it too, and
+`--yes` never overrides a refusal. The set of constructs that may be split is closed: one that
+has not been audited is refused. A split reads the account even for `--dry-run`, so it needs
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (`bynk.split.credentials_missing`).
+
+**A plain deploy while a Worker is split.** A deploy without `--percentage` or `--promote` would
+replace the split with 100% of the new build, which is the sudden rollout a split exists to
+avoid, and would end it in the account without anyone choosing to. A real run is refused for each
+split Worker, with `bynk.split.open`, and the refusal names the three ways out: `--promote` it, `bynk revert`
+it, or `--percentage` again for the same build. A `--dry-run` or `--plan` is not refused: it
+carries the same text as a warning (in the JSON `warnings`, and on stderr in the short format) so that
+the plan predicts what the real run does. Workers that are not split deploy as usual, and a `--context` deploy of a
+Worker that only binds to a split one is not refused when the pair checks pass. Those checks hold the
+deploy to both versions of the split Worker: a callee is judged against the candidate's `expects` as
+well as the stable's.
+
+**The JSON plan's `splits`.** With `--format json`, the plan carries a `splits` array, one entry per Worker
+that is split or would be, and the key is absent when there is none:
+
+| Field | Meaning |
+|---|---|
+| `worker` | The Worker by its deployed name, as `order` names it. |
+| `contexts` | The contexts the Worker hosts (several for a group); empty when the project no longer declares it. |
+| `state` | `open`, `would_start`, `would_adjust`, `would_promote` or `would_revert`: see below. |
+| `stable` | The Cloudflare version id serving `100 - percentage` of the traffic. |
+| `candidate` | The version id serving `percentage`. Absent for a `would_start` that would upload the candidate; present for a `would_start` that resumes a candidate already uploaded (recorded at 0%). |
+| `percentage` | 0 to 99; 0 is "uploaded, not routed". For `would_start`, the share the run asks for. For `would_adjust`, the share now; the one asked for is `requested`. |
+| `source` | `ledger` (what `bynk.deploy.lock` records) or `account` (what the account was read to say). |
+| `requested` | `would_adjust` only: the percentage the run asks for. |
+| `ledger_agrees` | `would_revert` only: whether `bynk.deploy.lock` records this very split. Omitted otherwise. |
+
+| `state` | Meaning |
+|---|---|
+| `open` | The Worker is split. From the ledger when the run reads no account (a plain plan), from the account when it does. |
+| `would_start` | `--percentage` would upload a candidate and route to it. |
+| `would_adjust` | The same candidate is split already, and the run would change its share. |
+| `would_promote` | `--promote` would make the candidate the Worker's only version. |
+| `would_revert` | [`bynk revert`](#bynk-revert) would put the Worker back to its stable. Only in a revert's plan. |
+
+A refusal is an entry of `refusals` with its `bynk.split.*` `code` and the Worker it is for, as for every other
+refusal; `--dry-run` and the real run give the same ones.
+
+**The ledger's `splits` table.** An open split is recorded in `bynk.deploy.lock`, beside the Worker's own
+record, under its environment and Worker key:
+
+```toml
+[environments.default.splits.shop-orders]
+stable = "9b1c…"
+candidate = "4e7a…"
+percentage = 10
+```
+
+| Field | Meaning |
+|---|---|
+| `stable` | The version id serving `100 - percentage` of the traffic. |
+| `candidate` | The version id serving `percentage` of the traffic. |
+| `percentage` | An integer from 0 to 99; a lock with any other value is refused when it is read. 0 means **uploaded, not routed**: the candidate exists and no traffic reaches it, never a live 0% deployment. |
+| `deployment` | The id of the deployment that made the split. |
+| `contracts`, `expects`, `foreign`, `contract_owners` | What the candidate provides, expects, allows foreign callers to call, and which context owns each contract: the candidate's counterparts of the Worker's own record, which a promotion moves into it, so the next push compares against what serves. |
+| `build`, `trace_sample` | The candidate's build identity and its trace sampling rate in parts per million. |
+
+Every field after `percentage` is omitted when empty. Writing a split does not change the lock's `version`, and a lock with no split is written exactly as before. An older `bynk` still reads a lock with a split and may write it back without the record; the split then stays open in the account unrecorded, which a current `bynk` detects and refuses to act past. **The account is the truth, the ledger is the
+record**: a run reads the account before it acts and the two are reconciled, never trusted blindly. A split the
+ledger records and the account no longer has (it was promoted or put back outside bynk) is
+cleared by [`bynk lock forget-split`](#bynk-lock-forget-split), which changes no code; a `bynk revert` also removes the record, but only as part of
+rolling the Worker back to its previous deployment. A split the account has and the ledger lost is read from the account's history
+by `bynk revert`.
 
 **Exit code** — `0` on a successful plan or deploy, and on a clean Ctrl-C stop.
 A Wrangler failure exits with **Wrangler's own exit code** — the first one to
@@ -2302,9 +2394,24 @@ when `ok` is `false`. `lock_changes` says whether the revert changes the Worker'
 | `layout` | The agent storage layout the target writes. | [`bynk.revert.layout_older`](/reference/diagnostics/bynk.revert.layout_older/) |
 | `classes` | The Durable Object classes of the live version and the target. | [`bynk.revert.class_changed`](/reference/diagnostics/bynk.revert.class_changed/) |
 | `container` | A container class the rollback restores. | none: it only passes, with a `warning:` in `detail` that running instances keep the image they started with. |
+| `split` | A revert of a split that already landed (the stable is the only version), of which only the ledger's record is left. | none: it only passes. |
 
 A check can appear for each binding or class it looks at, so a worker can have several of the
 same `check`; match on `code`, not on position.
+
+**A split Worker.** `bynk revert` puts a [split](#gradual-deployments) Worker back to its **stable**,
+the version that served alone before the split, by deploying it at 100% (`versions deploy <stable>@100%`, message
+`bynk revert`) instead of rolling back, so the candidate is never live again. The stable is read from the
+Worker's history in the account, with secret changes and adjustments walked past; the ledger is the record
+and is checked against it, and a disagreement is refused, naming both, with
+[`bynk lock forget-split`](#bynk-lock-forget-split) as the remedy. Without `--all`, a revert while any
+Worker is split reverts only the split Workers and says which others it skipped. Whether a split
+Worker would be reverted is read from the account: in the JSON plan each is an entry of a `splits`
+array (omitted when empty) of the same shape as the [deploy plan's](#gradual-deployments), with `state: "would_revert"`,
+`source: "account"` and `ledger_agrees`, whether `bynk.deploy.lock` records that very pair at that share. A revert
+whose own landing was not recorded finds the stable alone and removes the record. A record the account
+no longer has (promoted or put back outside bynk) is an ordinary revert, rolling the Worker back to its previous deployment, with the record removed and a note
+saying so; to clear such a record without rolling back, use `bynk lock forget-split`.
 
 **Missing credentials.** A revert reads the account, so it stops when `CLOUDFLARE_API_TOKEN` or
 `CLOUDFLARE_ACCOUNT_ID` is unset, once it has checked its own arguments and read `bynk.deploy.lock`.
