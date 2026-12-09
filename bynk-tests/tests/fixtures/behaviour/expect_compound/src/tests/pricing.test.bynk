@@ -60,4 +60,10 @@ suite demo.pricing {
     let amount = double(0) - 1
     expect k == "refund" implies (k != "sale" && amount < 0)
   }
+
+  property "a property reports the leaves of a compound expect" {
+    for all n: Int {
+      expect n > 5 || n < 0
+    }
+  }
 }

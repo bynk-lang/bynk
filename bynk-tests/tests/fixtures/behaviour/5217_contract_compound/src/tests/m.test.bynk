@@ -1,0 +1,31 @@
+suite demo.m {
+  case "a conjunct of a precondition fails" {
+    let r = first(12)
+    expect 1 == 1
+  }
+
+  case "no disjunct of a precondition holds" {
+    let r = either(3)
+    expect 1 == 1
+  }
+
+  case "a consequent fails on a read the antecedent pinned" {
+    let r = pinned(1)
+    expect 1 == 1
+  }
+
+  case "a conjunct of a postcondition fails" {
+    let r = after(3)
+    expect 1 == 1
+  }
+
+  case "a plain clause reports as before" {
+    let r = plain(0)
+    expect 1 == 1
+  }
+
+  case "an is that binds a name in an earlier conjunct" {
+    let r = present(Some(0))
+    expect 1 == 1
+  }
+}

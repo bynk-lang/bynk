@@ -1129,6 +1129,11 @@ impl UnitSource {
         }
     }
 
+    /// The source text of `span`, trimmed (#5217: a contract clause names the part that failed).
+    pub fn snippet(&self, span: bynk_syntax::span::Span) -> Option<&str> {
+        self.text.get(span.start..span.end).map(str::trim)
+    }
+
     /// The `path:line:col` of a byte offset in the unit's source.
     pub fn location(&self, offset: usize) -> String {
         let (line, col) = bynk_syntax::span::line_col(&self.text, offset);

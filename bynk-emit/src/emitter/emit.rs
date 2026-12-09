@@ -33,6 +33,7 @@ mod agent_migrate;
 mod agent_state;
 mod agent_store;
 mod capability;
+mod contract_report;
 mod contract_show;
 mod functions;
 mod handlers;

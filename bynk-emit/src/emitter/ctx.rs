@@ -149,6 +149,14 @@ impl<'a> ModuleCtx<'a> {
         self.unit.source.map(|s| s.location(offset))
     }
 
+    /// #5217: the source text of `span` in the unit being emitted, when there is one.
+    pub(super) fn unit_snippet(&self, span: bynk_syntax::span::Span) -> Option<String> {
+        self.unit
+            .source
+            .and_then(|s| s.snippet(span))
+            .map(str::to_string)
+    }
+
     /// How this module renders a checked `Ty` as TypeScript.
     pub(super) fn ty_render(&self) -> TyRender<'a> {
         self.unit.render(self.commons)
