@@ -413,7 +413,7 @@ async function test_a_commons_function_reads_and_writes_the_bound_instance() {
     const b = await api.call("k", deps);
     if (!(a === "fresh")) { throw __bynkExpectFailure("tests/shop.bynk:5:10", 137, 149, "expect a == \"fresh\"\n  expected: a == \"fresh\"\n  actual:   " + __bynkShow((a)) + " == " + __bynkShow(("fresh"))); }
     if (!(b === "fresh")) { throw __bynkExpectFailure("tests/shop.bynk:6:10", 159, 171, "expect b == \"fresh\"\n  expected: b == \"fresh\"\n  actual:   " + __bynkShow((b)) + " == " + __bynkShow(("fresh"))); }
-    if (!(((__obs.log["Sessions.put"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/shop.bynk:7:10", 181, 205, "expect Sessions.put called once"); }
+    if (!(((__obs.log["Sessions.put"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/shop.bynk:7:10", 181, 205, "expect Sessions.put called once", () => __bynkRObserved([{ op: "Sessions.put", calls: (__obs.log["Sessions.put"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }, { name: "value", index: 1, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -570,8 +570,8 @@ async function test_the_bare_Kv_is_bound_explicitly__and_is_its_own_namespace() 
     const __r0 = await api.call("k", deps);
     const b = await bare.call("k", deps);
     if (!(b === "plain")) { throw __bynkExpectFailure("tests/shop.bynk:13:10", 338, 350, "expect b == \"plain\"\n  expected: b == \"plain\"\n  actual:   " + __bynkShow((b)) + " == " + __bynkShow(("plain"))); }
-    if (!(((__obs.log["Kv.put"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/shop.bynk:14:10", 360, 378, "expect Kv.put called once"); }
-    if (!(((__obs.log["Sessions.put"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/shop.bynk:15:10", 388, 412, "expect Sessions.put called once"); }
+    if (!(((__obs.log["Kv.put"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/shop.bynk:14:10", 360, 378, "expect Kv.put called once", () => __bynkRObserved([{ op: "Kv.put", calls: (__obs.log["Kv.put"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }, { name: "value", index: 1, show: (v) => __bynkShow((v)) }] }], false)); }
+    if (!(((__obs.log["Sessions.put"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/shop.bynk:15:10", 388, 412, "expect Sessions.put called once", () => __bynkRObserved([{ op: "Sessions.put", calls: (__obs.log["Sessions.put"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }, { name: "value", index: 1, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -729,7 +729,7 @@ async function test_a_Bynk_bodied_provider_binds_its_own_given_capability() {
     const b = await notes.call("n", "second", deps);
     if (!(a === "first")) { throw __bynkExpectFailure("tests/shop.bynk:21:10", 563, 575, "expect a == \"first\"\n  expected: a == \"first\"\n  actual:   " + __bynkShow((a)) + " == " + __bynkShow(("first"))); }
     if (!(b === "first")) { throw __bynkExpectFailure("tests/shop.bynk:22:10", 585, 597, "expect b == \"first\"\n  expected: b == \"first\"\n  actual:   " + __bynkShow((b)) + " == " + __bynkShow(("first"))); }
-    if (!(((__obs.log["Sessions.put"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/shop.bynk:23:10", 607, 631, "expect Sessions.put called once"); }
+    if (!(((__obs.log["Sessions.put"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/shop.bynk:23:10", 607, 631, "expect Sessions.put called once", () => __bynkRObserved([{ op: "Sessions.put", calls: (__obs.log["Sessions.put"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }, { name: "value", index: 1, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

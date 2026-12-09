@@ -68,7 +68,7 @@ async function test_the_agent_s_emit_is_observed() {
     type UpstreamRequest = __ns_bynk.UpstreamRequest;
     type Uuid = __ns_bynk.Uuid;
     const __r0 = await __makeCounter("c").bump(deps);
-    if (!(((__obs.log["Events.emit"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/app.bynk:6:10", 167, 190, "expect Events.emit called once"); }
+    if (!(((__obs.log["Events.emit"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/app.bynk:6:10", 167, 190, "expect Events.emit called once", () => __bynkRObserved([{ op: "Events.emit", calls: (__obs.log["Events.emit"] ?? []), params: [{ name: "event", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -128,7 +128,7 @@ async function test_two_agents__emits_are_observed() {
     type Uuid = __ns_bynk.Uuid;
     const __r0 = await __makeCounter("c").bump(deps);
     const __r1 = await __makeCounter("d").bump(deps);
-    if (!(((__obs.log["Events.emit"] ?? []).length === (2)))) { throw __bynkExpectFailure("tests/app.bynk:12:10", 305, 331, "expect Events.emit called 2 times"); }
+    if (!(((__obs.log["Events.emit"] ?? []).length === (2)))) { throw __bynkExpectCompound("tests/app.bynk:12:10", 305, 331, "expect Events.emit called 2 times", () => __bynkRObserved([{ op: "Events.emit", calls: (__obs.log["Events.emit"] ?? []), params: [{ name: "event", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -246,7 +246,7 @@ async function test_a_service_handler_s_agent_call_emits() {
     type Uuid = __ns_bynk.Uuid;
     const r = await api.http_POST_bump(deps);
     if (!(((__c: boolean) => __c)(r.tag === "Ok"))) { throw __bynkExpectFailure("tests/app.bynk:25:10", 710, 720, "expect r is Ok(_)", "r", () => __bynkShow(r)); }
-    if (!(((__obs.log["Events.emit"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/app.bynk:26:10", 730, 753, "expect Events.emit called once"); }
+    if (!(((__obs.log["Events.emit"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/app.bynk:26:10", 730, 753, "expect Events.emit called once", () => __bynkRObserved([{ op: "Events.emit", calls: (__obs.log["Events.emit"] ?? []), params: [{ name: "event", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -306,7 +306,7 @@ async function test_a_service_handler_s_own_emit_is_observed() {
     type Uuid = __ns_bynk.Uuid;
     const r = await api.http_POST_note(deps);
     if (!(((__c: boolean) => __c)(r.tag === "Ok"))) { throw __bynkExpectFailure("tests/app.bynk:31:10", 856, 866, "expect r is Ok(_)", "r", () => __bynkShow(r)); }
-    if (!(((__obs.log["Events.emit"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/app.bynk:32:10", 876, 899, "expect Events.emit called once"); }
+    if (!(((__obs.log["Events.emit"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/app.bynk:32:10", 876, 899, "expect Events.emit called once", () => __bynkRObserved([{ op: "Events.emit", calls: (__obs.log["Events.emit"] ?? []), params: [{ name: "event", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -365,7 +365,7 @@ async function test_the_agent_s_emit_is_observed_at_the_integration_tier() {
     type UpstreamRequest = __ns_bynk.UpstreamRequest;
     type Uuid = __ns_bynk.Uuid;
     const __r0 = await __makeCounter("c").bump(deps);
-    if (!(((__obs.log["Events.emit"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/app.bynk:37:10", 1020, 1043, "expect Events.emit called once"); }
+    if (!(((__obs.log["Events.emit"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/app.bynk:37:10", 1020, 1043, "expect Events.emit called once", () => __bynkRObserved([{ op: "Events.emit", calls: (__obs.log["Events.emit"] ?? []), params: [{ name: "event", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -435,7 +435,7 @@ async function test_a_faulting_handler_releases_nothing() {
         return true;
       }
     })()))) { throw __bynkExpectFailure("tests/app.bynk:44:10", 1269, 1295, "expect Counter(\"c\").bump() faults\n  the call returned without faulting"); }
-    if (!(((__obs.log["Events.emit"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/app.bynk:45:10", 1305, 1328, "expect Events.emit called once"); }
+    if (!(((__obs.log["Events.emit"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/app.bynk:45:10", 1305, 1328, "expect Events.emit called once", () => __bynkRObserved([{ op: "Events.emit", calls: (__obs.log["Events.emit"] ?? []), params: [{ name: "event", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

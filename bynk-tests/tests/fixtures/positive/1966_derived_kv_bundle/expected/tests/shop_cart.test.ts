@@ -591,7 +591,7 @@ async function test_an_instance_is_in_memory() {
     if (!((((__obs.log["Sessions.put"] ?? []).filter((__c: { args: unknown[] }) => {
       const { key, value } = { key: __c.args[0], value: __c.args[1] } as __Sessions_put_Call;
       return (key === "a");
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/shop/cart.bynk:8:9", 234, 274, "expect Sessions.put called once with key == \"a\""); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/shop/cart.bynk:8:9", 234, 274, "expect Sessions.put called once with key == \"a\"", () => __bynkRObserved([{ op: "Sessions.put", calls: (__obs.log["Sessions.put"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }, { name: "value", index: 1, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -708,7 +708,7 @@ async function test_instances_are_separate() {
     const __r0 = await remember.call("a", "1", deps);
     const r = await peek.call("a", deps);
     if (!(((__c: boolean) => __c)(r.tag === "None"))) { throw __bynkExpectFailure("tests/shop/cart.bynk:14:9", 377, 386, "expect r is None", "r", () => __bynkShow(r)); }
-    if (!(((__obs.log["PriceCache.get"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/shop/cart.bynk:15:9", 395, 421, "expect PriceCache.get called once"); }
+    if (!(((__obs.log["PriceCache.get"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/shop/cart.bynk:15:9", 395, 421, "expect PriceCache.get called once", () => __bynkRObserved([{ op: "PriceCache.get", calls: (__obs.log["PriceCache.get"] ?? []), params: [{ name: "key", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

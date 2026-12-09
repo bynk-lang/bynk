@@ -553,6 +553,8 @@ mod system {
     mod negated_negation_behaviour;
     #[path = "observation_behaviour.rs"]
     mod observation_behaviour;
+    #[path = "observation_report_behaviour.rs"]
+    mod observation_report_behaviour;
     #[path = "oidc_auth.rs"]
     mod oidc_auth;
     #[path = "oidc_refinement_auth.rs"]

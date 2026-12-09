@@ -21,7 +21,7 @@ async function test_a_given_fn_logs_and_counts_through_the_target_s_capabilities
     const { api, countOr, countdown, ping, pong, warn, warnAll } = __ns_shop;
     const r = await api.call("sku", deps);
     if (!(r === 7)) { throw __bynkExpectFailure("tests/shop.bynk:4:10", 120, 126, "expect r == 7\n  expected: r == 7\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow((7))); }
-    if (!(((__obs.log["Logger.error"] ?? []).length === (5)))) { throw __bynkExpectFailure("tests/shop.bynk:5:10", 136, 163, "expect Logger.error called 5 times"); }
+    if (!(((__obs.log["Logger.error"] ?? []).length === (5)))) { throw __bynkExpectCompound("tests/shop.bynk:5:10", 136, 163, "expect Logger.error called 5 times", () => __bynkRObserved([{ op: "Logger.error", calls: (__obs.log["Logger.error"] ?? []), params: [{ name: "message", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -38,7 +38,7 @@ async function test_a_case_calls_a_given_fn_directly__with_the_target_s_capabili
     const deps = __bynkRecordDeps(__makeTestDeps(), { Logger: ["error"], Orders: ["count"] }, __obs);
     const { api, countOr, countdown, ping, pong, warn, warnAll } = __ns_shop;
     const __r0 = await warn("direct", deps);
-    if (!(((__obs.log["Logger.error"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/shop.bynk:10:10", 278, 302, "expect Logger.error called once"); }
+    if (!(((__obs.log["Logger.error"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/shop.bynk:10:10", 278, 302, "expect Logger.error called once", () => __bynkRObserved([{ op: "Logger.error", calls: (__obs.log["Logger.error"] ?? []), params: [{ name: "message", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

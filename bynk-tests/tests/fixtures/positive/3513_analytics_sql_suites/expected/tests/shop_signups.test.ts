@@ -700,7 +700,7 @@ async function test_a_stubbed_result_is_read() {
     type WorkerVersion = __ns_bynk_cloudflare.WorkerVersion;
     const r = await report.http_GET_signups_Param_country("uk", deps);
     if (!(((__c: boolean) => __c)(r.tag === "Ok" && r.value === 1))) { throw __bynkExpectFailure("tests/shop/signups.bynk:16:9", 669, 679, "expect r is Ok(1)", "r", () => __bynkShow(r)); }
-    if (!(((__obs.log["AnalyticsSql.query"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/shop/signups.bynk:17:9", 688, 718, "expect AnalyticsSql.query called once"); }
+    if (!(((__obs.log["AnalyticsSql.query"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/shop/signups.bynk:17:9", 688, 718, "expect AnalyticsSql.query called once", () => __bynkRObserved([{ op: "AnalyticsSql.query", calls: (__obs.log["AnalyticsSql.query"] ?? []), params: [{ name: "dataset", index: 0, show: (v) => __bynkShow((v)) }, { name: "sql", index: 1, show: (v) => __bynkShow((v)) }, { name: "params", index: 2, show: (v) => __bynkShowTyped((v), ["l", ["s", { Timestamp: { value: "I" } }]]) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -1164,7 +1164,7 @@ async function test_the_query_reads_the_environment_s_own_dataset() {
     if (!((((__obs.log["AnalyticsSql.query"] ?? []).filter((__c: { args: unknown[] }) => {
       const { dataset, sql, params } = { dataset: __c.args[0], sql: __c.args[1], params: __c.args[2] } as __AnalyticsSql_query_Call;
       return (dataset === "events.analyticsEngine.shop_signups_signups_staging" && sql === "SELECT count() AS n FROM {dataset} WHERE blob1 = $1 AND timestamp > NOW() - INTERVAL '1' DAY");
-    }).length) >= 1))) { throw __bynkExpectFailure("tests/shop/signups.bynk:37:9", 1556, 1756, "expect AnalyticsSql.query called with dataset == \"events.analyticsEngine.shop_signups_signups_staging\" && sql == \"SELECT count() AS n FROM {dataset} WHERE blob1 = $1 AND timestamp > NOW() - INTERVAL '1' DAY\""); }
+    }).length) >= 1))) { throw __bynkExpectCompound("tests/shop/signups.bynk:37:9", 1556, 1756, "expect AnalyticsSql.query called with dataset == \"events.analyticsEngine.shop_signups_signups_staging\" && sql == \"SELECT count() AS n FROM {dataset} WHERE blob1 = $1 AND timestamp > NOW() - INTERVAL '1' DAY\"", () => __bynkRObserved([{ op: "AnalyticsSql.query", calls: (__obs.log["AnalyticsSql.query"] ?? []), params: [{ name: "dataset", index: 0, show: (v) => __bynkShow((v)) }, { name: "sql", index: 1, show: (v) => __bynkShow((v)) }, { name: "params", index: 2, show: (v) => __bynkShowTyped((v), ["l", ["s", { Timestamp: { value: "I" } }]]) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -1322,7 +1322,7 @@ async function test_a_constant_s_SQL_is_passed_as_written__with_the_placeholder(
     if (!((((__obs.log["AnalyticsSql.query"] ?? []).filter((__c: { args: unknown[] }) => {
       const { dataset, sql, params } = { dataset: __c.args[0], sql: __c.args[1], params: __c.args[2] } as __AnalyticsSql_query_Call;
       return (sql === "SELECT count() AS n, (SELECT count() FROM {dataset}) AS total FROM {dataset} WHERE timestamp > NOW() - INTERVAL '7' DAY");
-    }).length) >= 1))) { throw __bynkExpectFailure("tests/shop/signups.bynk:44:9", 2068, 2227, "expect AnalyticsSql.query called with sql == \"SELECT count() AS n, (SELECT count() FROM {dataset}) AS total FROM {dataset} WHERE timestamp > NOW() - INTERVAL '7' DAY\""); }
+    }).length) >= 1))) { throw __bynkExpectCompound("tests/shop/signups.bynk:44:9", 2068, 2227, "expect AnalyticsSql.query called with sql == \"SELECT count() AS n, (SELECT count() FROM {dataset}) AS total FROM {dataset} WHERE timestamp > NOW() - INTERVAL '7' DAY\"", () => __bynkRObserved([{ op: "AnalyticsSql.query", calls: (__obs.log["AnalyticsSql.query"] ?? []), params: [{ name: "dataset", index: 0, show: (v) => __bynkShow((v)) }, { name: "sql", index: 1, show: (v) => __bynkShow((v)) }, { name: "params", index: 2, show: (v) => __bynkShowTyped((v), ["l", ["s", { Timestamp: { value: "I" } }]]) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

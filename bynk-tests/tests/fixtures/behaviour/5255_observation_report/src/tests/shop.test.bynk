@@ -1,0 +1,50 @@
+suite demo.shop {
+  env {
+    API_TOKEN = "hunter2-the-token"
+  }
+
+  case "a count that is not met lists the calls" {
+    let r <- place.call(2500)
+    expect Pay.authorise called once
+  }
+
+  case "a with that matches nothing lists the calls" {
+    let r <- place.call(2500)
+    expect Pay.authorise called once with amount == 7500
+  }
+
+  case "never called lists the calls" {
+    let r <- place.call(2500)
+    expect Stock.reserve never called
+  }
+
+  case "nothing was recorded" {
+    let r <- place.call(2500)
+    expect Pay.refund called
+  }
+
+  case "before lists the order issued" {
+    let r <- place.call(2500)
+    expect Stock.reserve before Stock.release
+  }
+
+  case "before with both called lists the order issued" {
+    let r <- place.call(2500)
+    expect Stock.reserve before Pay.authorise
+  }
+
+  case "a secret and an authorization are not listed" {
+    let r <- place.call(2500)
+    expect Vault.open called with channel == "mobile"
+  }
+
+  case "a satisfied observation passes" {
+    let r <- place.call(2500)
+    expect Pay.authorise called 2 times
+  }
+
+  case "a long list is cut" {
+    let r <- many.call(15)
+    expect Pay.authorise called once
+  }
+}

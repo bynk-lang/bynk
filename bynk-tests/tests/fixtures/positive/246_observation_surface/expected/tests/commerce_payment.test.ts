@@ -44,18 +44,18 @@ async function test_records_the_observed_calls() {
     type AuthId = __ns_commerce_payment.AuthId;
     const r = await authorise.call(100, deps);
     if (!(((__c: boolean) => __c)(r.tag === "Ok"))) { throw __bynkExpectFailure("tests/payment.test.bynk:7:12", 173, 183, "expect r is Ok(_)", "r", () => __bynkShow(r)); }
-    if (!(((__obs.log["Logger.log"] ?? []).length >= 1))) { throw __bynkExpectFailure("tests/payment.test.bynk:8:12", 195, 212, "expect Logger.log called"); }
-    if (!(((__obs.log["Logger.log"] ?? []).length === (2)))) { throw __bynkExpectFailure("tests/payment.test.bynk:9:12", 224, 249, "expect Logger.log called 2 times"); }
-    if (!(((__obs.log["Logger.warn"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/payment.test.bynk:10:12", 261, 284, "expect Logger.warn called once"); }
+    if (!(((__obs.log["Logger.log"] ?? []).length >= 1))) { throw __bynkExpectCompound("tests/payment.test.bynk:8:12", 195, 212, "expect Logger.log called", () => __bynkRObserved([{ op: "Logger.log", calls: (__obs.log["Logger.log"] ?? []), params: [{ name: "msg", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
+    if (!(((__obs.log["Logger.log"] ?? []).length === (2)))) { throw __bynkExpectCompound("tests/payment.test.bynk:9:12", 224, 249, "expect Logger.log called 2 times", () => __bynkRObserved([{ op: "Logger.log", calls: (__obs.log["Logger.log"] ?? []), params: [{ name: "msg", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
+    if (!(((__obs.log["Logger.warn"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/payment.test.bynk:10:12", 261, 284, "expect Logger.warn called once", () => __bynkRObserved([{ op: "Logger.warn", calls: (__obs.log["Logger.warn"] ?? []), params: [{ name: "msg", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     if (!((((__obs.log["Logger.log"] ?? []).filter((__c: { args: unknown[] }) => {
       const { msg } = { msg: __c.args[0] } as __Logger_log_Call;
       return (msg === "start");
-    }).length) >= 1))) { throw __bynkExpectFailure("tests/payment.test.bynk:11:12", 296, 333, "expect Logger.log called with msg == \"start\""); }
+    }).length) >= 1))) { throw __bynkExpectCompound("tests/payment.test.bynk:11:12", 296, 333, "expect Logger.log called with msg == \"start\"", () => __bynkRObserved([{ op: "Logger.log", calls: (__obs.log["Logger.log"] ?? []), params: [{ name: "msg", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     if (!((((__obs.log["Logger.log"] ?? []).filter((__c: { args: unknown[] }) => {
       const { msg } = { msg: __c.args[0] } as __Logger_log_Call;
       return (msg === "checking");
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/payment.test.bynk:12:12", 345, 393, "expect Logger.log called 1 times with msg == \"checking\""); }
-    if (!(((__obs.log["Logger.log"] ?? []).length > 0 && (__obs.log["Logger.warn"] ?? []).length > 0 && (__obs.log["Logger.log"] ?? [])[0].order < (__obs.log["Logger.warn"] ?? [])[0].order))) { throw __bynkExpectFailure("tests/payment.test.bynk:13:12", 405, 434, "expect Logger.log before Logger.warn"); }
+    }).length) === (1)))) { throw __bynkExpectCompound("tests/payment.test.bynk:12:12", 345, 393, "expect Logger.log called 1 times with msg == \"checking\"", () => __bynkRObserved([{ op: "Logger.log", calls: (__obs.log["Logger.log"] ?? []), params: [{ name: "msg", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
+    if (!(((__obs.log["Logger.log"] ?? []).length > 0 && (__obs.log["Logger.warn"] ?? []).length > 0 && (__obs.log["Logger.log"] ?? [])[0].order < (__obs.log["Logger.warn"] ?? [])[0].order))) { throw __bynkExpectCompound("tests/payment.test.bynk:13:12", 405, 434, "expect Logger.log before Logger.warn", () => __bynkRObserved([{ op: "Logger.log", calls: (__obs.log["Logger.log"] ?? []), params: [{ name: "msg", index: 0, show: (v) => __bynkShow((v)) }] }, { op: "Logger.warn", calls: (__obs.log["Logger.warn"] ?? []), params: [{ name: "msg", index: 0, show: (v) => __bynkShow((v)) }] }], true)); }
     const calls = (((__obs.log["Logger.log"] ?? []).map((__c: { args: unknown[] }) => ({ msg: __c.args[0] }))) as __Logger_log_Call[]);
     if (!((calls).length === 2)) { throw __bynkExpectFailure("tests/payment.test.bynk:15:12", 480, 499, "expect calls.length() == 2\n  expected: calls.length() == 2\n  actual:   " + __bynkShow(((calls).length)) + " == " + __bynkShow((2))); }
     return { pass: true };
@@ -74,7 +74,7 @@ async function test_no_observation_when_the_seam_is_idle() {
     const deps = __bynkRecordDeps(__makeTestDeps(), { Logger: ["log", "warn"] }, __obs);
     const { AuthId, authorise } = __ns_commerce_payment;
     type AuthId = __ns_commerce_payment.AuthId;
-    if (!(((__obs.log["Logger.log"] ?? []).length === 0))) { throw __bynkExpectFailure("tests/payment.test.bynk:19:12", 564, 587, "expect Logger.log never called"); }
+    if (!(((__obs.log["Logger.log"] ?? []).length === 0))) { throw __bynkExpectCompound("tests/payment.test.bynk:19:12", 564, 587, "expect Logger.log never called", () => __bynkRObserved([{ op: "Logger.log", calls: (__obs.log["Logger.log"] ?? []), params: [{ name: "msg", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

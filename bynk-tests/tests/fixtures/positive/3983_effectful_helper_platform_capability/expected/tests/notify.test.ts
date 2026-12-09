@@ -80,7 +80,7 @@ async function test_a_helper_names_a_flattened_platform_capability() {
     await warm(deps);
     const n = await ping.call(deps);
     if (!(n === 1)) { throw __bynkExpectFailure("src/tests/notify.test.bynk:10:12", 220, 226, "expect n == 1\n  expected: n == 1\n  actual:   " + __bynkShow((n)) + " == " + __bynkShow((1))); }
-    if (!(((__obs.log["Logger.info"] ?? []).length === (2)))) { throw __bynkExpectFailure("src/tests/notify.test.bynk:11:12", 238, 264, "expect Logger.info called 2 times"); }
+    if (!(((__obs.log["Logger.info"] ?? []).length === (2)))) { throw __bynkExpectCompound("src/tests/notify.test.bynk:11:12", 238, 264, "expect Logger.info called 2 times", () => __bynkRObserved([{ op: "Logger.info", calls: (__obs.log["Logger.info"] ?? []), params: [{ name: "msg", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

@@ -304,7 +304,7 @@ async function test_late__then_observe_the_log() {
     type UpstreamRequest = __ns_bynk.UpstreamRequest;
     type Uuid = __ns_bynk.Uuid;
     const r = await __bynkSettleVirtual(deps, price.call("a", { ...deps, identity: ("x" as any) }));
-    if (!(((__obs.log["Logger.error"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/quote.bynk:14:12", 497, 521, "expect Logger.error called once"); }
+    if (!(((__obs.log["Logger.error"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/quote.bynk:14:12", 497, 521, "expect Logger.error called once", () => __bynkRObserved([{ op: "Logger.error", calls: (__obs.log["Logger.error"] ?? []), params: [{ name: "msg", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -362,8 +362,8 @@ async function test_late__then_observe_the_bounded_call_and_the_nested_one() {
     type Uuid = __ns_bynk.Uuid;
     const r = await __bynkSettleVirtual(deps, price.call("a", { ...deps, identity: ("x" as any) }));
     if (!(((__c: boolean) => __c)(r.tag === "Err" && r.error === "late"))) { throw __bynkExpectFailure("tests/quote.bynk:20:12", 697, 713, "expect r is Err(\"late\")", "r", () => __bynkShow(r)); }
-    if (!(((__obs.log["Pricing.quote"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/quote.bynk:21:12", 725, 750, "expect Pricing.quote called once"); }
-    if (!(((__obs.log["Rates.rate"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/quote.bynk:22:12", 762, 784, "expect Rates.rate called once"); }
+    if (!(((__obs.log["Pricing.quote"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/quote.bynk:21:12", 725, 750, "expect Pricing.quote called once", () => __bynkRObserved([{ op: "Pricing.quote", calls: (__obs.log["Pricing.quote"] ?? []), params: [{ name: "id", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
+    if (!(((__obs.log["Rates.rate"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/quote.bynk:22:12", 762, 784, "expect Rates.rate called once", () => __bynkRObserved([{ op: "Rates.rate", calls: (__obs.log["Rates.rate"] ?? []), params: [{ name: "id", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -420,7 +420,7 @@ async function test_never__then_observe_the_log() {
     type UpstreamRequest = __ns_bynk.UpstreamRequest;
     type Uuid = __ns_bynk.Uuid;
     const r = await __bynkSettleVirtual(deps, price.call("a", { ...deps, identity: ("x" as any) }));
-    if (!(((__obs.log["Logger.error"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/quote.bynk:28:12", 913, 937, "expect Logger.error called once"); }
+    if (!(((__obs.log["Logger.error"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/quote.bynk:28:12", 913, 937, "expect Logger.error called once", () => __bynkRObserved([{ op: "Logger.error", calls: (__obs.log["Logger.error"] ?? []), params: [{ name: "msg", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -478,7 +478,7 @@ async function test_never__then_observe_the_nested_call() {
     type Uuid = __ns_bynk.Uuid;
     const r = await __bynkSettleVirtual(deps, price.call("a", { ...deps, identity: ("x" as any) }));
     if (!(((__c: boolean) => __c)(r.tag === "Err" && r.error === "late"))) { throw __bynkExpectFailure("tests/quote.bynk:34:12", 1074, 1090, "expect r is Err(\"late\")", "r", () => __bynkShow(r)); }
-    if (!(((__obs.log["Rates.rate"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/quote.bynk:35:12", 1102, 1124, "expect Rates.rate called once"); }
+    if (!(((__obs.log["Rates.rate"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/quote.bynk:35:12", 1102, 1124, "expect Rates.rate called once", () => __bynkRObserved([{ op: "Rates.rate", calls: (__obs.log["Rates.rate"] ?? []), params: [{ name: "id", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -535,7 +535,7 @@ async function test_a_stub_on_the_bounded_capability_itself__then_observe() {
     type UpstreamRequest = __ns_bynk.UpstreamRequest;
     type Uuid = __ns_bynk.Uuid;
     const r = await __bynkSettleVirtual(deps, price.call("a", { ...deps, identity: ("x" as any) }));
-    if (!(((__obs.log["Logger.error"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/quote.bynk:41:12", 1302, 1326, "expect Logger.error called once"); }
+    if (!(((__obs.log["Logger.error"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/quote.bynk:41:12", 1302, 1326, "expect Logger.error called once", () => __bynkRObserved([{ op: "Logger.error", calls: (__obs.log["Logger.error"] ?? []), params: [{ name: "msg", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -593,7 +593,7 @@ async function test_in_time__then_observe() {
     type Uuid = __ns_bynk.Uuid;
     const r = await __bynkSettleVirtual(deps, price.call("a", { ...deps, identity: ("x" as any) }));
     if (!(((__c: boolean) => __c)(r.tag === "Ok" && r.value === 14))) { throw __bynkExpectFailure("tests/quote.bynk:47:12", 1468, 1479, "expect r is Ok(14)", "r", () => __bynkShow(r)); }
-    if (!(((__obs.log["Logger.error"] ?? []).length === 0))) { throw __bynkExpectFailure("tests/quote.bynk:48:12", 1491, 1516, "expect Logger.error never called"); }
+    if (!(((__obs.log["Logger.error"] ?? []).length === 0))) { throw __bynkExpectCompound("tests/quote.bynk:48:12", 1491, 1516, "expect Logger.error never called", () => __bynkRObserved([{ op: "Logger.error", calls: (__obs.log["Logger.error"] ?? []), params: [{ name: "msg", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -651,8 +651,8 @@ async function test_late__then_observe__at_integration() {
     type Uuid = __ns_bynk.Uuid;
     const r = await __bynkSettleVirtual(deps, price.call("a", { ...deps, identity: ("x" as any) }));
     if (!(((__c: boolean) => __c)(r.tag === "Err" && r.error === "late"))) { throw __bynkExpectFailure("tests/quote.bynk:54:12", 1687, 1703, "expect r is Err(\"late\")", "r", () => __bynkShow(r)); }
-    if (!(((__obs.log["Logger.error"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/quote.bynk:55:12", 1715, 1739, "expect Logger.error called once"); }
-    if (!(((__obs.log["Rates.rate"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/quote.bynk:56:12", 1751, 1773, "expect Rates.rate called once"); }
+    if (!(((__obs.log["Logger.error"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/quote.bynk:55:12", 1715, 1739, "expect Logger.error called once", () => __bynkRObserved([{ op: "Logger.error", calls: (__obs.log["Logger.error"] ?? []), params: [{ name: "msg", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
+    if (!(((__obs.log["Rates.rate"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/quote.bynk:56:12", 1751, 1773, "expect Rates.rate called once", () => __bynkRObserved([{ op: "Rates.rate", calls: (__obs.log["Rates.rate"] ?? []), params: [{ name: "id", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -709,7 +709,7 @@ async function test_never__then_observe__at_integration() {
     type UpstreamRequest = __ns_bynk.UpstreamRequest;
     type Uuid = __ns_bynk.Uuid;
     const r = await __bynkSettleVirtual(deps, price.call("a", { ...deps, identity: ("x" as any) }));
-    if (!(((__obs.log["Logger.error"] ?? []).length === (1)))) { throw __bynkExpectFailure("tests/quote.bynk:62:12", 1925, 1949, "expect Logger.error called once"); }
+    if (!(((__obs.log["Logger.error"] ?? []).length === (1)))) { throw __bynkExpectCompound("tests/quote.bynk:62:12", 1925, 1949, "expect Logger.error called once", () => __bynkRObserved([{ op: "Logger.error", calls: (__obs.log["Logger.error"] ?? []), params: [{ name: "msg", index: 0, show: (v) => __bynkShow((v)) }] }], false)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

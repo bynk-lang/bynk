@@ -37,7 +37,7 @@ function __bynkExpectFailure(location: string, start: number, end: number, detai
 // order, so an operand the program did not evaluate is never evaluated for the report. A leaf's
 // values are printed by the thunk it is given (the same printer a top-level comparison or `is`
 // report uses); a throw while building leaves the plain report.
-interface __BynkReport { lines: string[]; failed: string[]; operands: Array<{ expr: string; value: string }> }
+interface __BynkReport { lines: string[]; failed: string[]; operands: Array<{ expr: string; value: string }>; actual?: string }
 function __bynkIndent(lines: string[]): string[] { return lines.map((l) => "  " + l); }
 function __bynkMergeOperands(...lists: Array<Array<{ expr: string; value: string }>>): Array<{ expr: string; value: string }> {
   const out: Array<{ expr: string; value: string }> = [];
@@ -92,9 +92,41 @@ function __bynkExpectCompound(location: string, start: number, end: number, head
   const lines = report.lines.map((l) => `\n  ${l}`).join("");
   const operands = report.operands.map((o) => `\n  ${o.expr} was ${o.value}`).join("");
   const e = new ExpectationError(location, start, end, head + lines + operands);
-  e.failed = report.failed;
+  if (report.failed.length > 0) e.failed = report.failed;
   if (report.operands.length > 0) e.operands = report.operands;
+  if (report.actual !== undefined) e.actual = report.actual;
   return e;
+}
+// #5255: the calls a failed observation (`expect Pay.authorise called once with …`) found recorded.
+// `params` are the parameters of the operation the call record keeps, each with the position of its
+// argument and the printer its type calls for (the one a comparison's operands use): a `Secret` or
+// an `Authorization` is not among them, so it is never read. The message lists the calls, cut at
+// twelve; `actual` carries all of them, in the same printed form.
+interface __BynkObservedOp { op: string; calls: Array<{ args: unknown[]; order: number; typeKey?: string }>; params: Array<{ name: string; index: number; show: (v: unknown) => string }> }
+const __bynkPlural = (n: number): string => `${n} call${n === 1 ? "" : "s"}`;
+function __bynkCallText(g: __BynkObservedOp, c: { args: unknown[]; typeKey?: string }): string {
+  const fields = g.params.map((p) => `${p.name}: ${p.show(c.args[p.index])}`).join(", ");
+  return (fields === "" ? "{}" : `{ ${fields} }`) + (c.typeKey !== undefined ? ` at ${c.typeKey}` : "");
+}
+function __bynkRObserved(groups: __BynkObservedOp[], ordered: boolean): __BynkReport {
+  const shown = (items: string[], indent: string): string[] => {
+    const lines = items.slice(0, 12).map((t) => indent + t);
+    if (items.length > 12) lines.push(`${indent}… ${items.length - 12} more calls`);
+    return lines;
+  };
+  if (!ordered) {
+    const g = groups[0];
+    const texts = g.calls.map((c) => __bynkCallText(g, c));
+    const lines = texts.length === 0 ? ["recorded: no calls"] : [`recorded: ${__bynkPlural(texts.length)}`, ...shown(texts, "  ")];
+    return { lines, failed: [], operands: [], actual: "[" + texts.join(", ") + "]" };
+  }
+  const merged = groups.flatMap((g) => g.calls.map((c) => ({ g, c }))).sort((a, b) => a.c.order - b.c.order);
+  const texts = merged.map(({ g, c }) => `${g.op} ${__bynkCallText(g, c)}`);
+  const none = groups.filter((g) => g.calls.length === 0).map((g) => g.op);
+  const lines = merged.length === 0
+    ? [`recorded: no calls to ${none.join(" or ")}`]
+    : ["recorded, in the order issued:", ...shown(texts, "  "), ...none.map((op) => `  (no calls to ${op})`)];
+  return { lines, failed: [], operands: [], actual: "[" + texts.join(", ") + "]" };
 }
 function __bynkExpect(cond: boolean, location: string, start: number, end: number, detail: string, label?: string, was?: () => string): void {
   if (!cond) { throw __bynkExpectFailure(location, start, end, detail, label, was); }

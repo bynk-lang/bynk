@@ -1,0 +1,64 @@
+context demo.shop
+
+consumes bynk { Authorization, Secret, Secrets }
+
+capability Pay {
+  fn authorise(order: String, amount: Int) -> Effect[()]
+  fn refund(order: String, amount: Int) -> Effect[()]
+}
+
+capability Vault {
+  fn open(user: String, token: Secret, bearer: Authorization, channel: String) -> Effect[()]
+}
+
+capability Stock {
+  fn reserve(sku: String) -> Effect[()]
+  fn release(sku: String) -> Effect[()]
+}
+
+provides Pay = NoOpPay {
+  fn authorise(order: String, amount: Int) -> Effect[()] { () }
+  fn refund(order: String, amount: Int) -> Effect[()] { () }
+}
+
+provides Vault = NoOpVault {
+  fn open(user: String, token: Secret, bearer: Authorization, channel: String) -> Effect[()] { () }
+}
+
+provides Stock = NoOpStock {
+  fn reserve(sku: String) -> Effect[()] { () }
+  fn release(sku: String) -> Effect[()] { () }
+}
+
+service place {
+  on call(amount: Int) -> Effect[()] by Caller given Pay, Stock, Vault, Secrets {
+    let _ <- Pay.authorise("o1", amount)
+    let _ <- Stock.reserve("a")
+    let _ <- Pay.authorise("o2", amount + 1)
+    let found <- Secrets.get("API_TOKEN")
+    match found {
+      None => Effect.pure(()),
+      Some(secret) => Vault.open("ada", secret, secret.bearer(), "web"),
+    }
+  }
+}
+
+service many {
+  on call(n: Int) -> Effect[()] by Caller given Pay {
+    let _ <- Pay.authorise("o0", 0)
+    let _ <- Pay.authorise("o1", 1)
+    let _ <- Pay.authorise("o2", 2)
+    let _ <- Pay.authorise("o3", 3)
+    let _ <- Pay.authorise("o4", 4)
+    let _ <- Pay.authorise("o5", 5)
+    let _ <- Pay.authorise("o6", 6)
+    let _ <- Pay.authorise("o7", 7)
+    let _ <- Pay.authorise("o8", 8)
+    let _ <- Pay.authorise("o9", 9)
+    let _ <- Pay.authorise("o10", 10)
+    let _ <- Pay.authorise("o11", 11)
+    let _ <- Pay.authorise("o12", 12)
+    let _ <- Pay.authorise("o13", 13)
+    let _ <- Pay.authorise("o14", n)
+  }
+}
