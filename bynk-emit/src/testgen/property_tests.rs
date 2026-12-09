@@ -11,7 +11,9 @@ use bynk_check::test_suites::{self};
 use bynk_syntax::ast::{
     BaseType, BinOp, Block, Expr, ExprKind, FnDecl, FnName, Ident, PropertyDecl, TypeRef,
 };
-use bynk_ts::{TsArrowBody, TsBindingName, TsDecl, TsExpr, TsLit, TsObjectEntry, TsParam, TsStmt, TsType};
+use bynk_ts::{
+    TsArrowBody, TsBindingName, TsDecl, TsExpr, TsLit, TsObjectEntry, TsParam, TsStmt, TsType,
+};
 use std::sync::Arc;
 
 use crate::emitter::internal_fault::FaultSite;

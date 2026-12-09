@@ -160,7 +160,10 @@ fn a_passing_property_says_which_handlers_it_never_reached() {
     };
     let bump = by_handler("Bump");
     assert!(bump["steps"].as_u64().unwrap() > 0);
-    assert_eq!(bump["steps"], bump["changed"], "every bump changes the count");
+    assert_eq!(
+        bump["steps"], bump["changed"],
+        "every bump changes the count"
+    );
     let rewind = by_handler("Rewind");
     assert!(rewind["steps"].as_u64().unwrap() > 0);
     assert_eq!(rewind["changed"], 0, "no rewind ever changes it");
