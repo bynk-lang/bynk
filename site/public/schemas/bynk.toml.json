@@ -769,7 +769,7 @@
           "properties": {
             "exclude": {
               "default": [],
-              "description": "Path globs (`src/generated/**`) and `unit.decl` names\n(`orders.legacy_refund`) whose operators are never mutated. Default: `[]`.",
+              "description": "Path globs (`src/generated/**`), `unit.decl` names (`orders.legacy_refund`) and rule\nclauses (`orders.Order.line_is_fixed_once_opened`, or `payments.fakeCharge.ensures` for every\nclause of a kind) whose operators are never mutated. Default: `[]`.",
               "items": {
                 "type": "string"
               },
