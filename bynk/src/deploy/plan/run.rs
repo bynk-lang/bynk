@@ -734,7 +734,24 @@ fn with_gradual_deployment<'a>(
     } else {
         split_plan::plan_start(&cx, reads)
     };
+    // #5286: the checks' warnings (a cron now running on both versions, a schema-ahead assertion that
+    // names nothing) reach the plan's JSON `warnings`; a run in text says them on stderr, as every other
+    // warning of the run is, since nothing prints the plan's `warnings` as text.
+    if opts.format != DeployFormat::Json {
+        for line in split_warning_lines(&report.warnings) {
+            eprintln!("{line}");
+        }
+    }
     plan.with_split_report(report)
+}
+
+/// #5286: the stderr lines of a gradual deployment's warnings, `bynk: warning: <code>: <message>`, the
+/// shape the dry run's open-split warning already has.
+fn split_warning_lines(warnings: &[Entry]) -> Vec<String> {
+    warnings
+        .iter()
+        .map(|entry| format!("bynk: warning: {}", entry.line()))
+        .collect()
 }
 
 /// #5133 (§8.4, D5): an ordinary `bynk deploy` of a Worker with an open split is refused, naming
@@ -1336,6 +1353,23 @@ mod tests {
             ..plain
         };
         assert!(split_codes(&run(&both, &staging)).is_empty());
+    }
+
+    /// #5286: a gradual deployment's warnings are said on stderr in the form the dry run's open-split
+    /// warning has, so a live run that opens a split with a cron tells the user the cron now runs on both.
+    #[test]
+    fn a_split_warning_is_said_as_a_coded_warning_line() {
+        let cron = Entry::new(
+            crate::deploy::split_checks::code::CRON_BOTH_VERSIONS,
+            "`shop-orders` has a cron: it now runs on both versions",
+        );
+        assert_eq!(
+            split_warning_lines(&[cron]),
+            [
+                "bynk: warning: bynk.split.cron_both_versions: `shop-orders` has a cron: it now runs on both versions"
+            ]
+        );
+        assert!(split_warning_lines(&[]).is_empty());
     }
 
     /// #5131: a real run of `--percentage` is planned and then applied: unlike `--promote`, it

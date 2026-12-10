@@ -153,6 +153,11 @@ impl From<ExitCode> for Stop {
     }
 }
 
+/// #5286: the stderr line of a coded refusal.
+pub(crate) fn coded_error_line(entry: &Entry) -> String {
+    format!("bynk: error: {}", entry.line())
+}
+
 impl Stop {
     /// A stop that says why, as one refusal.
     pub(crate) fn refused(entry: Entry) -> Self {
@@ -165,6 +170,14 @@ impl Stop {
     /// The `bynk: error: <message>` line a run has always printed, and the refusal behind it.
     pub(crate) fn error(entry: Entry) -> Self {
         emsg!("bynk: error: {}", entry.message);
+        Self::refused(entry)
+    }
+
+    /// #5286: a refusal printed with its code, `bynk: error: <code>: <message>`, as every gradual
+    /// deployment refusal of the plan is. [`Stop::error`] prints the message alone, as the older
+    /// refusals always did, so a message that is a promise of its own stays as written.
+    pub(crate) fn coded(entry: Entry) -> Self {
+        emsg!("{}", coded_error_line(&entry));
         Self::refused(entry)
     }
 
