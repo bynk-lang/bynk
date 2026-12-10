@@ -1,0 +1,2 @@
+# exact
+bynk.observe.unrecorded_argument `bearer` is an `Authorization`, which a call record does not hold: a `with` predicate cannot read it

@@ -1,0 +1,10 @@
+suite demo.vault {
+	consumes bynk { Authorization, Secret, Secrets }
+
+	stub Secrets.get(_) returns Some(Secret.of("s3cret"))
+
+	case "an authorization is not observable" {
+		let r <- api.GET("/") by Visitor
+		expect Vault.send called once with bearer == note
+	}
+}

@@ -675,6 +675,7 @@
 /book/reference/diagnostics/bynk.observe.not_a_seam/
 /book/reference/diagnostics/bynk.observe.trace_outside_test/
 /book/reference/diagnostics/bynk.observe.unknown_op/
+/book/reference/diagnostics/bynk.observe.unrecorded_argument/
 /book/reference/diagnostics/bynk.observe.with_not_bool/
 /book/reference/diagnostics/bynk.option.error_discarded/
 /book/reference/diagnostics/bynk.package.alias_shadows_unit/
@@ -1994,6 +1995,7 @@
 /reference/diagnostics/bynk.observe.not_a_seam/
 /reference/diagnostics/bynk.observe.trace_outside_test/
 /reference/diagnostics/bynk.observe.unknown_op/
+/reference/diagnostics/bynk.observe.unrecorded_argument/
 /reference/diagnostics/bynk.observe.with_not_bool/
 /reference/diagnostics/bynk.option.error_discarded/
 /reference/diagnostics/bynk.package.alias_shadows_unit/

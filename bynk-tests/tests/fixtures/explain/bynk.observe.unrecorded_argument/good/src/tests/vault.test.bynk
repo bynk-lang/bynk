@@ -1,0 +1,11 @@
+suite demo.vault {
+	consumes bynk { Secret, Secrets }
+
+	stub Secrets.get(_) returns Some(Secret.of("s3cret"))
+
+	case "the vault is opened with the token" {
+		let r <- api.GET("/") by Visitor
+		expect r is Ok("opened")
+		expect Vault.open called once
+	}
+}

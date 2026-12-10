@@ -1,0 +1,11 @@
+suite demo.vault {
+	consumes bynk { Secret, Secrets }
+
+	stub Secrets.get(_) returns Some(Secret.of("s3cret"))
+
+	case "a trace holds no secret" {
+		let r <- api.GET("/") by Visitor
+		let calls = trace(Vault.open)
+		expect calls.all((c) => c.token.matches("s3cret"))
+	}
+}

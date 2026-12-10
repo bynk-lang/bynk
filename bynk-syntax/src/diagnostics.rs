@@ -3793,6 +3793,11 @@ agent Cart {
                   expect Logger.log called     // ✓",
     },
     Explain {
+        code: "bynk.observe.unrecorded_argument",
+        blurb: "A call record leaves out an argument that is a `Secret` or an `Authorization`, so a case that traces or observes a call sees every other argument and never the secret. A `with` predicate reads the arguments by their declared names, so one that names an argument the record does not hold has nothing to read. Compare the arguments that are recorded, or assert on the effect the secret had: what the call returned or changed.",
+        example: "// tests/vault.test.bynk\nexpect Vault.open called once with token.matches(\"s3cret\")   // ✗ `token` is a `Secret`: not recorded\nexpect Vault.open called once                                  // ✓ the call happened",
+    },
+    Explain {
         code: "bynk.observe.with_not_bool",
         blurb: "The `with` clause of `expect Cap.op called with …` filters the recorded calls, keeping those for which it is true, so it must be a `Bool`. A bare argument name is a value, not a condition. Compare it with something: `with msg == \"x\"`.",
         example: "// tests/t.test.bynk\nexpect Logger.log called with msg           // ✗ a `String`, not a `Bool`\nexpect Logger.log called with msg == \"x\"   // ✓",
@@ -11152,6 +11157,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.observe.unknown_op",
         "An observation names an operation the capability does not declare.",
+    ),
+    d(
+        "bynk.observe.unrecorded_argument",
+        "A `with` predicate names a `Secret` or an `Authorization` argument of the operation, which a call record does not hold, so it cannot be observed.",
     ),
     d(
         "bynk.observe.with_not_bool",

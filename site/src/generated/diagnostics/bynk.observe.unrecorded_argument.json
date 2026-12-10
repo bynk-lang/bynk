@@ -1,0 +1,10 @@
+{
+  "blurb": "A call record leaves out an argument that is a `Secret` or an `Authorization`, so a case that traces or observes a call sees every other argument and never the secret. A `with` predicate reads the arguments by their declared names, so one that names an argument the record does not hold has nothing to read. Compare the arguments that are recorded, or assert on the effect the secret had: what the call returned or changed.",
+  "category": "Observation",
+  "categoryAnchor": "observation",
+  "code": "bynk.observe.unrecorded_argument",
+  "constructs": [],
+  "example": "// tests/vault.test.bynk\nexpect Vault.open called once with token.matches(\"s3cret\")   // ✗ `token` is a `Secret`: not recorded\nexpect Vault.open called once                                  // ✓ the call happened",
+  "severity": "error",
+  "summary": "A `with` predicate names a `Secret` or an `Authorization` argument of the operation, which a call record does not hold, so it cannot be observed."
+}

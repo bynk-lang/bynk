@@ -2432,6 +2432,7 @@ pub fn check_handler_body(
         eq: EqScope::default(),
         last_witness: None,
         store_fields,
+        unrecorded_args: Vec::new(),
         store_names,
         in_agent_handler: agent_state_ty.is_some(),
         in_service_handler,
@@ -2614,6 +2615,7 @@ pub fn check_body(
         eq: EqScope::default(),
         last_witness: None,
         store_fields: HashMap::new(),
+        unrecorded_args: Vec::new(),
         store_names: None,
         in_agent_handler: false,
         in_service_handler: false,
@@ -3000,6 +3002,7 @@ pub fn check_invariants(
             last_witness: None,
             store_fields: collections.sized.clone(),
             // #4980: an invariant's bare `Cell` names are uses of the agent's `store` fields.
+            unrecorded_args: Vec::new(),
             store_names: Some(StoreNames {
                 agent: agent_name.to_string(),
                 cells: field_scope.keys().cloned().collect(),
@@ -3168,6 +3171,7 @@ pub(crate) fn check_contracts(
             eq: eq.clone(),
             last_witness: None,
             store_fields: HashMap::new(),
+            unrecorded_args: Vec::new(),
             store_names: None,
             in_agent_handler: false,
             in_service_handler: false,
@@ -3418,6 +3422,7 @@ pub fn check_transitions(
             last_witness: None,
             store_fields: collections.sized.clone(),
             // #4980: `old.field` / `new.field` read the agent's `<Agent>State` record.
+            unrecorded_args: Vec::new(),
             store_names: Some(StoreNames {
                 agent: agent_name.to_string(),
                 cells: HashSet::new(),
@@ -3623,6 +3628,7 @@ pub fn check_migrations(
             eq: EqScope::default(),
             last_witness: None,
             store_fields: HashMap::new(),
+            unrecorded_args: Vec::new(),
             store_names: Some(StoreNames::of(agent)),
             in_agent_handler: false,
             in_service_handler: false,
@@ -3855,6 +3861,7 @@ pub(crate) fn check_admission_predicate(
         eq: EqScope::default(),
         last_witness: None,
         store_fields: HashMap::new(),
+        unrecorded_args: Vec::new(),
         store_names: None,
         in_agent_handler: false,
         in_service_handler: false,
@@ -4331,6 +4338,11 @@ pub(crate) struct Ctx<'a> {
     /// #4980: the enclosing agent and every one of its `store` field names, so a use of a field is
     /// recorded against its declaration. `None` outside agent handlers and predicates.
     pub store_names: Option<StoreNames>,
+    /// #5297: while a `with` predicate is checked, the operation's parameters its call record leaves
+    /// out (a `Secret` or an `Authorization`, `call_record_omits_param`), each with its type's
+    /// spelling. They are in no scope, so a name that reaches none is reported as an argument that
+    /// is not recorded (`bynk.observe.unrecorded_argument`), not as an unknown name.
+    pub unrecorded_args: Vec<(String, String)>,
     /// #2017: true while checking an agent handler body, lambdas included.
     /// Unlike [`agent_state_ty`](Self::agent_state_ty), a lambda frame does
     /// not clear it: a `detach` inside a closure still runs in the agent's
