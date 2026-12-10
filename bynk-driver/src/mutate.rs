@@ -40,7 +40,7 @@ use bynk_syntax::parser::parse_unit;
 use bynk_syntax::span::FileId;
 use serde_json::{Value, json};
 
-use crate::test_json::TestRun;
+use crate::test_json::{MutationTiming, PhaseTimes, TestRun};
 use crate::test_runner::{TestArgs, TestFormat, run_test};
 
 /// The seed every run of a `--mutate` session uses unless `--seed` names one:
@@ -1003,7 +1003,7 @@ fn check_clause_entries(model: &Model, entries: &[String]) -> Result<(), String>
 }
 
 /// One mutant's result, filled in by whichever job ran it.
-type Slot = std::sync::Mutex<Option<(Status, Vec<String>)>>;
+type Slot = std::sync::Mutex<Option<(Status, Vec<String>, Option<PhaseTimes>)>>;
 
 /// How a mutant's run ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1132,10 +1132,15 @@ fn fail(program: &str, json: bool, message: String) -> ExitCode {
 }
 
 /// Run one in-process `bynk test` and parse the JSON document it prints.
-fn run_once(args: TestArgs) -> (bool, String, Option<Value>) {
+fn run_once(args: TestArgs) -> (bool, String, Option<Value>, PhaseTimes) {
+    // #5302: what the run spent in each phase, for `mutation.timing`.
+    let started = Instant::now();
+    crate::phase_timing::begin();
     let (code, text) = crate::test_stream::capture(|| run_test("bynk", args));
+    let phases = crate::phase_timing::take().unwrap_or_default();
+    let timing = PhaseTimes::new(phases, started.elapsed());
     let doc = serde_json::from_str(&text).ok();
-    (code == ExitCode::SUCCESS, text, doc)
+    (code == ExitCode::SUCCESS, text, doc, timing)
 }
 
 /// What a failed unmutated run said, for a reader of the rich output.
@@ -1282,7 +1287,7 @@ pub fn run(program: &str, args: MutateArgs) -> ExitCode {
         emsg!("{program} test: running the unmutated suites first");
     }
     let started = Instant::now();
-    let (ok, text, doc) = run_once(base_args("out", suite.clone()));
+    let (ok, text, doc, baseline_phases) = run_once(base_args("out", suite.clone()));
     let baseline_time = started.elapsed();
     let Some(mut baseline) = doc.clone().filter(|_| ok) else {
         if json {
@@ -1341,16 +1346,16 @@ pub fn run(program: &str, args: MutateArgs) -> ExitCode {
                     .cloned()
                     .collect()
             };
-            let status = if !all_suites && selected.is_empty() {
-                Status::NoSuite
+            let (status, phases) = if !all_suites && selected.is_empty() {
+                (Status::NoSuite, None)
             } else {
                 let text = apply(&sources[&site.key], site);
-                let (_, _, doc) = run_once(TestArgs {
+                let (_, _, doc, phases) = run_once(TestArgs {
                     mutant_overlay: Some((site.key.clone(), text)),
                     run_timeout: Some(timeout),
                     ..base_args(&dir, selected.clone())
                 });
-                doc.as_ref().map_or(Status::Invalid, classify)
+                (doc.as_ref().map_or(Status::Invalid, classify), Some(phases))
             };
             if !json {
                 let n = finished.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
@@ -1373,7 +1378,7 @@ pub fn run(program: &str, args: MutateArgs) -> ExitCode {
             } else {
                 selected
             };
-            *slots[i].lock().unwrap_or_else(|e| e.into_inner()) = Some((status, shown));
+            *slots[i].lock().unwrap_or_else(|e| e.into_inner()) = Some((status, shown, phases));
         }
     };
     std::thread::scope(|scope| {
@@ -1383,16 +1388,18 @@ pub fn run(program: &str, args: MutateArgs) -> ExitCode {
         }
         worker(0);
     });
+    let mut mutant_phases: Vec<Option<PhaseTimes>> = Vec::with_capacity(total);
     let results: Vec<(Site, Status, Vec<String>)> = model
         .sites
         .iter()
         .cloned()
         .zip(slots)
         .map(|(site, slot)| {
-            let (status, shown) = slot
+            let (status, shown, phases) = slot
                 .into_inner()
                 .unwrap_or_else(|e| e.into_inner())
-                .unwrap_or((Status::Invalid, Vec::new()));
+                .unwrap_or((Status::Invalid, Vec::new(), None));
+            mutant_phases.push(phases);
             (site, status, shown)
         })
         .collect();
@@ -1436,6 +1443,12 @@ pub fn run(program: &str, args: MutateArgs) -> ExitCode {
             "invalid": invalid,
             "score": score,
             "mutants": mutants,
+            // #5302: wall-clock, so different on every run: a comparison of two reports leaves it out.
+            "timing": serde_json::to_value(MutationTiming::of(
+                baseline_phases,
+                &mutant_phases,
+            ))
+            .unwrap_or(Value::Null),
         });
         if let (Some(rev), Some(files)) = (&changed, &changed_set) {
             baseline["mutation"]["changed"] = json!({ "ref": rev, "files": files });

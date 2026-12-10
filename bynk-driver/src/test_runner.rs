@@ -368,6 +368,8 @@ fn imports_wire_codecs(rel: &str, path: &Path) -> bool {
 /// `program` prefixes stderr messages (`"bynk"`) so they read the
 /// same as before the move.
 pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
+    // #5302: the run's phases, for `--mutate`'s `mutation.timing` (recorded only when asked for).
+    let run_started = std::time::Instant::now();
     let TestArgs {
         input,
         output,
@@ -960,6 +962,7 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
     let manager = crate::npm_install::system_tool_manager(&input);
     let mut start_failures: Vec<String> = Vec::new();
     let tsc_runners = crate::tools::Ladder::tsc(manager);
+    crate::phase_timing::record_compile(run_started.elapsed());
     for rung in tsc_runners.rungs() {
         let mut cmd = rung.command();
         // `--pretty false`: the plain `file(line,col): error TSn:` records
@@ -967,7 +970,10 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
         cmd.arg("-p").arg(&tsconfig).args(["--pretty", "false"]);
         // Captured in both modes (#3068): a failure is reported as a Bynk
         // diagnostic where the output parses, else as the raw text, as before.
-        let tsc_ok = match cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).output() {
+        let tsc_started = std::time::Instant::now();
+        let tsc_result = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).output();
+        crate::phase_timing::record_tsc(tsc_started.elapsed());
+        let tsc_ok = match tsc_result {
             Ok(o) if o.status.success() => true,
             Ok(o) => {
                 // tsc writes its diagnostics to *stdout*.
@@ -1038,7 +1044,8 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
                     &out.discovered,
                 );
             }
-            return match finish_runner(
+            let node_started = std::time::Instant::now();
+            let finished = finish_runner(
                 program,
                 node_cmd,
                 format,
@@ -1050,7 +1057,9 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
                 &doc_aliases,
                 snapshot_run.as_ref(),
                 run_timeout,
-            ) {
+            );
+            crate::phase_timing::record_node(node_started.elapsed());
+            return match finished {
                 Ok(code) => code,
                 Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
                     return report_timeout(program, json, stream, &e);
