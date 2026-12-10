@@ -65,7 +65,7 @@ pub struct AllPaths {
 pub fn all_paths(view: &PathView<'_>, offset: usize) -> Option<AllPaths> {
     let graph = view.graph()?;
     let (entry, _) = graph.entry_at(offset)?;
-    let (capability, paths, truncated) = graph.all_paths(entry)?;
+    let (capability, paths, truncated) = graph.all_paths_across(entry, view.graphs)?;
     if paths.is_empty() {
         return None;
     }
