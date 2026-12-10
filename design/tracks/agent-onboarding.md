@@ -357,12 +357,15 @@ already compiled each fixture: only a fixture with a fix is compiled again. Of ~
   cannot be placed at the failing site mechanically). The census is printed by the test. Placing a
   free-text snippet at its site and rechecking, as the fix gate does for fixes, needs a per-note
   placement rule and is not done.
-- **Found, listed** (`fix_gate::ALLOWED`, a counted list keyed on fixture, kind and diagnostic code that can only shrink, eleven entries): the
-  `given` fixes that rename a binding but not the body's uses (A: `kind_needs_parameter`,
-  `shared_as_parameter`); the `consumes` fix that clashes with a name already in scope (B:
-  `type_not_selected`); the parser's `let _ =` fix, offered for an effectful `if` or `match` because it
-  cannot see types (C); `unused_capability` firing, with a fix that breaks the body, for a `given` that names a consumed context's service seam (D); and two `MaybeIncorrect` choices that are wrong by design (`ambiguous_name`,
-  `refined_pattern_is_range`).
+- **Found, listed** (`fix_gate::ALLOWED`, a counted list keyed on fixture, kind and diagnostic code
+  that can only shrink, seven entries): the `consumes` fix that clashes with a name already in scope
+  (B: `type_not_selected`); the parser's `let _ =` fix, offered for an effectful `if` or `match`
+  because it cannot see types (C); and two `MaybeIncorrect` choices that are wrong by design
+  (`ambiguous_name`, `refined_pattern_is_range`). Two more were fixed: the `given` fixes that renamed a
+  binding but not the body's uses (A: `kind_needs_parameter`, `shared_as_parameter`, #5307: each now
+  renames the uses in the same suggestion), and `unused_capability` firing, with a fix that broke the
+  body, for a `given` that names a consumed context's service seam (D, #5310: it is no longer reported
+  for an entry the body names).
 - **Context-aware `unknown_name`:** S2 (#4996) already made both sites say "this unit" rather than
   "this commons" and added the `self.<key>` note for an agent's `key`. Store fields are bare names in a
   handler, so there is nothing to add for them.

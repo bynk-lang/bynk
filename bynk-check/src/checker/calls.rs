@@ -435,6 +435,7 @@ pub(crate) fn check_fn_in(
             &entries,
             f.return_type.span(),
             f.return_type.span(),
+            &f.body,
         );
     }
 }
@@ -7174,7 +7175,6 @@ fn check_cross_context_capability_call(
         return None;
     }
     ctx.caps.given_used.insert(cap.to_string());
-
     let info = &ctx.input.cross_context;
     let op = info
         .consumed_capabilities
@@ -7196,6 +7196,18 @@ fn check_cross_context_capability_call(
         }
         return None;
     };
+    // #2534: a covered use (of an operation that exists) of another unit's capability is a reason for its `given` entry, as a local
+    // one is, so the capability path starts at this call and can continue into the unit that provides it.
+    record_requirement(
+        ctx,
+        cap,
+        span,
+        RequirementSource::DirectCall {
+            op: method.name.clone(),
+        },
+        true,
+    );
+
     // v0.36 (ADR 0069, slice 2): a cross-context op call references the op,
     // recorded already-qualified into the providing unit (where the op is
     // declared), mirroring the cross-context capability reference.
