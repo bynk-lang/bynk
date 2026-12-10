@@ -725,6 +725,90 @@ fn a_contract_guards_injected_helpers_map_to_no_source_line() {
     );
 }
 
+/// #5283: the codec helpers a `Json.encode` target needs (`emit_json_codec_helpers`) are compiler-injected
+/// too: they map to nothing, and the declaration above them keeps its own line.
+#[test]
+fn a_json_encode_targets_codec_helpers_map_to_no_source_line() {
+    let src = "commons reps {
+  type Note = { text: String }
+
+  fn render(n: Note) -> String {
+    Json.encode(n)
+  }
+}
+";
+    let (ts, map) = compile_reps(src);
+    let lines = decode(extract_field(&map, "mappings"));
+    let render = gen_line_of(&ts, "function render(");
+    let first = gen_line_of(&ts, "function __serialise_Note(");
+    assert!(render < first, "the codec helpers follow `render`\n{ts}");
+    for (g, text) in ts.lines().enumerate().skip(first) {
+        // Every line of a helper to the end of the module is unmapped; blank separators carry no mapping.
+        if !text.trim().is_empty() {
+            assert_eq!(
+                lines[g], None,
+                "codec helper line {g} maps to no source\n{ts}"
+            );
+        }
+    }
+    assert_eq!(
+        lines[gen_line_of(&ts, "Note")],
+        Some(1),
+        "`type Note` keeps its own line\n{ts}"
+    );
+    assert_eq!(
+        lines[render],
+        Some(3),
+        "`fn render` keeps its own header\n{ts}"
+    );
+}
+
+/// #5283: an agent's `store` field is rehydrated by deserialisers `emit_boundary_helpers` injects (on the
+/// bundle target as much as on Workers): they map to nothing, and the declaration above keeps its line.
+#[test]
+fn an_agent_store_fields_rehydration_helpers_map_to_no_source_line() {
+    let src = "context reps
+
+type Note = { text: String }
+
+agent Shelf {
+  key id: String
+  store notes: Cell[Note] = Note { text: \"\" }
+
+  on call put(n: Note) -> Effect[Note] {
+    let _ <- notes.update((_) => n)
+    n
+  }
+}
+";
+    let (ts, map) = compile_reps_context(src);
+    let lines = decode(extract_field(&map, "mappings"));
+    let helper = ts
+        .lines()
+        .enumerate()
+        .find(|(_, l)| l.contains("function __") && l.contains("Note"))
+        .map(|(i, _)| i)
+        .unwrap_or_else(|| panic!("no Note codec helper\n{ts}"));
+    let mapped_helpers: Vec<usize> = ts
+        .lines()
+        .enumerate()
+        .filter(|(g, l)| *g >= helper && l.contains("function __") && l.contains("Note"))
+        .map(|(g, _)| g)
+        .collect();
+    assert!(!mapped_helpers.is_empty());
+    for g in mapped_helpers {
+        assert_eq!(
+            lines[g], None,
+            "helper header line {g} maps to no source\n{ts}"
+        );
+    }
+    assert_eq!(
+        lines[gen_line_of(&ts, "Note")],
+        Some(2),
+        "`type Note` keeps its own line\n{ts}"
+    );
+}
+
 /// Like [`compile_reps_context`], but compiled for the Workers target (only
 /// mode `emit_ws_do_method`'s call site is reachable from at all — bundle
 /// mode never hosts a `from websocket` `on open`'s connection in a DO), and

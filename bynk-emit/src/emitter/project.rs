@@ -5,16 +5,16 @@
 
 use std::path::Path;
 
-use super::boundary::emit_boundary_helpers;
+use super::boundary::emit_unmapped_codec_helpers;
 use super::ctx::UnitFacts;
 use super::ts_types::asset_ts_type;
 use super::{InternalFault, emit, ts_ident};
 use super::{
     emit_admission_fns, emit_agent, emit_capability, emit_consts, emit_consumed_type_reexports,
     emit_context_redeclarations, emit_cross_context_namespace_imports, emit_derived_capability,
-    emit_free_fn, emit_json_codec_helpers, emit_make_surface, emit_messages_bundle,
-    emit_project_imports, emit_provider, emit_service, emit_type, external_references_of,
-    extra_import_stmts, type_shape_for, used_external_names, write_commons_doc, write_header,
+    emit_free_fn, emit_make_surface, emit_messages_bundle, emit_project_imports, emit_provider,
+    emit_service, emit_type, external_references_of, extra_import_stmts, type_shape_for,
+    used_external_names, write_commons_doc, write_header,
 };
 use crate::emit_model::EmitProjectCtx;
 use bynk_check::checker::CheckedProgram;
@@ -339,23 +339,8 @@ pub fn emit_project(
     // v0.96 (ADR 0124): runs on both targets — workers emits service-call +
     // agent-rehydration boundary helpers; bundle emits only the agent-rehydration
     // ones (the gate's deserialisers), since in-process calls need no wire codec.
-    let (boundary_stmts, boundary_names, boundary_insts) = emit_boundary_helpers(program, ctx);
-    // #1817: a boundary helper's `import` goes in the module's import block,
-    // not where the helpers are. A top-level use above the helpers (an agent's
-    // wire table names its codecs) otherwise ran before the import bound them
-    // once compiled to CommonJS: `ReferenceError: Cannot access … before
-    // initialization`.
-    let (mut boundary_imports, boundary_stmts): (Vec<_>, Vec<_>) = boundary_stmts
-        .into_iter()
-        .partition(|s| s.is_named_import());
-    // #5283: a codec helper has no place in the `.bynk` source and runs only where a value crosses a
-    // boundary, so its lines map to no source line, and a coverage report does not count them against the
-    // declaration they follow.
-    body.extend(boundary_stmts.into_iter().map(bynk_ts::TsStmt::unmapped));
-    // v0.22b: module-local codec helpers for this file's Json.encode/decode
-    // targets, deduped against the workers boundary helpers above.
-    let json_stmts = emit_json_codec_helpers(commons, ctx, &boundary_names, &boundary_insts);
-    body.extend(json_stmts.into_iter().map(bynk_ts::TsStmt::unmapped));
+    let (mut boundary_imports, codec_stmts) = emit_unmapped_codec_helpers(program, commons, ctx);
+    body.extend(codec_stmts);
     // 1A.36b-2: what the module uses and does not declare, over the whole of it: the
     // imports the driver adds for the Durable Object deps (`ctx.extra_imports`) and the
     // boundary helpers' own imports bind names the body spells.
