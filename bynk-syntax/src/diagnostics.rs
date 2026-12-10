@@ -5515,6 +5515,15 @@ bynk deploy   # ordinary deploy, alone",
 # make the new field optional, or split the callee alone first",
     },
     Explain {
+        code: "bynk.split.contract_changed",
+        blurb: "A split puts two versions of a Worker in front of traffic, so a caller's candidate can call a callee's stable and the reverse. The callee checks the contract a caller sends exactly: it accepts a hash its own version provides, or one the project's contracts lock records it as accepting (written by `--accept-compatible-skew`), and a split adds nothing to that lock. So a pair whose caller hash the callee version neither provides nor accepts fails every call that crosses it with a contract mismatch, even when the change is compatible (a new optional field, say). A pair that already meets at the same two hashes as the stable versions do is not new and is allowed. Such a split is refused. Ship the contract change with an ordinary `bynk deploy` (`--accept-compatible-skew` if callers lag behind), then split changes that leave every contract the same. A fuller fix, splitting a contract change, is tracked in #5284.",
+        example: "bynk deploy --percentage 10 --dry-run\n\
+\x20\x20shop-orders stable against shop-pricing candidate: `price` differs between these versions (the response gains `note`)\n\
+\n\
+bynk deploy   # the contract change, as an ordinary deploy\n\
+bynk deploy --percentage 10   # later releases that leave every contract the same",
+    },
+    Explain {
         code: "bynk.split.contract_unknown",
         blurb: "Silence is not a verdict: when the two sides' contract hashes differ and the ledger holds no shape for one of them, the pair is refused rather than assumed compatible. A foreign caller records no shape at all, so any difference is refused. Deploy once with an ordinary `bynk deploy` so the shapes are recorded, then split.",
         example: "bynk deploy --percentage 10 --dry-run\n\
@@ -12232,6 +12241,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.split.contract_breaking",
         "`bynk deploy --percentage` refused because, for some pair of versions that can meet across a service binding, a caller's contract is breaking against the callee's.",
+    ),
+    d(
+        "bynk.split.contract_changed",
+        "`bynk deploy --percentage` refused because a service's contract differs between versions that can meet across a service binding, even though the change is compatible, so a call between them would fail at run time.",
     ),
     d(
         "bynk.split.contract_unknown",

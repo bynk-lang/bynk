@@ -685,6 +685,259 @@ fn the_four_way_check_passes_its_table_of_eight_cases() {
     }
 }
 
+/// `price` returning a `Quote`, with `cents` and, when `note`, an optional `note` besides: the
+/// change `bynk` classifies as compatible in both directions.
+fn quote_shape(note: bool) -> ServiceShape {
+    let field = |name: &str, ty: Shape| bynk_check::contract_compat::Field {
+        name: name.into(),
+        ty,
+        preds: Vec::new(),
+        defaulted: false,
+        renamed_from: Vec::new(),
+    };
+    let mut fields = vec![field("cents", Shape::Base("Int".into()))];
+    if note {
+        fields.push(field(
+            "note",
+            Shape::Option(Box::new(Shape::Base("Text".into()))),
+        ));
+    }
+    ServiceShape {
+        name: "price".into(),
+        params: vec![("sku".into(), Shape::Base("Text".into()))],
+        ret: Shape::Record {
+            name: "Quote".into(),
+            fields,
+        },
+    }
+}
+
+fn quote_contract(note: bool) -> Contract {
+    let hash = quote_shape(note).hash();
+    Contract {
+        provides: BTreeMap::from([("price".into(), hash.clone())]),
+        expects: BTreeMap::from([(
+            "shop.pricing".into(),
+            BTreeMap::from([("price".into(), hash)]),
+        )]),
+    }
+}
+
+fn quote_lookup(hash: &str) -> Option<ServiceShape> {
+    [false, true]
+        .into_iter()
+        .map(quote_shape)
+        .find(|s| s.hash() == hash)
+}
+
+/// #5284: a change `check_call` calls compatible still changes the hash, and a callee checks a
+/// caller's hash exactly (a split records no accepted hash), so every pair that can meet and
+/// differs is refused, whichever side splits. An identical pair is allowed.
+#[test]
+fn a_compatible_but_changed_contract_is_refused_and_an_identical_one_is_allowed() {
+    let (old, new) = (quote_contract(false), quote_contract(true));
+    assert_eq!(
+        bynk_check::contract_compat::check_call(&quote_shape(false), &quote_shape(true)).verdict,
+        bynk_check::contract_compat::Verdict::Compatible,
+        "the premise: this change is classified compatible"
+    );
+    let edge = ContractCheck {
+        caller: "shop-orders",
+        callee: "shop-pricing",
+        dependency: "shop.pricing",
+    };
+    // (name, callers, callees, refusals expected)
+    let table: Vec<(&str, Vec<Version<'_>>, Vec<Version<'_>>, usize)> = vec![
+        // Only the callee splits: the stable caller meets the changed candidate callee.
+        (
+            "callee splits, changed",
+            vec![version("stable", &old)],
+            vec![version("stable", &old), version("candidate", &new)],
+            1,
+        ),
+        // Only the caller splits: the candidate caller meets the stable callee.
+        (
+            "caller splits, changed",
+            vec![version("stable", &old), version("candidate", &new)],
+            vec![version("stable", &old)],
+            1,
+        ),
+        // Both split: the two cross pairs differ and the matched pairs agree.
+        (
+            "both split, changed",
+            vec![version("stable", &old), version("candidate", &new)],
+            vec![version("stable", &old), version("candidate", &new)],
+            2,
+        ),
+        // Both split and the candidates change nothing: every pair is identical.
+        (
+            "both split, unchanged",
+            vec![version("stable", &old), version("candidate", &old)],
+            vec![version("stable", &old), version("candidate", &old)],
+            0,
+        ),
+    ];
+    for (name, callers, callees, refused) in table {
+        let found = check_pair(edge, &callers, &callees, &quote_lookup);
+        assert_eq!(
+            found.refusals.len(),
+            refused,
+            "{name}: {:?}",
+            found.refusals
+        );
+        assert!(
+            found
+                .refusals
+                .iter()
+                .all(|e| e.code == "bynk.split.contract_changed"),
+            "{name}: {:?}",
+            found.refusal_codes()
+        );
+    }
+}
+
+/// #5284 review: a callee deployed ahead of a lagging caller with `--accept-compatible-skew` meets
+/// its stable caller at a hash pair that differs and works (the callee accepts the older hash).
+/// A split that leaves every contract the same must not be refused for it: every pair then has the
+/// hashes the account serves today. A split that changes the contract the candidate callee provides
+/// is still refused.
+#[test]
+fn a_lagging_caller_the_callee_accepts_does_not_make_a_split_refused() {
+    let (old, new) = (quote_contract(false), quote_contract(true));
+    // The stable caller was compiled against the old `Quote`; the stable callee provides the new one
+    // and (not visible here) accepts the old.
+    let lagging_caller = Contract {
+        provides: BTreeMap::new(),
+        expects: old.expects.clone(),
+    };
+    let callee = Contract {
+        provides: new.provides.clone(),
+        expects: BTreeMap::new(),
+    };
+    let edge = ContractCheck {
+        caller: "shop-orders",
+        callee: "shop-pricing",
+        dependency: "shop.pricing",
+    };
+    // Both sides split, no contract changed: the candidates equal the stables.
+    let found = check_pair(
+        edge,
+        &[
+            version("stable", &lagging_caller),
+            version("candidate", &lagging_caller),
+        ],
+        &[version("stable", &callee), version("candidate", &callee)],
+        &quote_lookup,
+    );
+    assert!(found.refusals.is_empty(), "{:?}", found.refusals);
+    // Only the callee splits, with the same contract.
+    let found = check_pair(
+        edge,
+        &[version("stable", &lagging_caller)],
+        &[version("stable", &callee), version("candidate", &callee)],
+        &quote_lookup,
+    );
+    assert!(found.refusals.is_empty(), "{:?}", found.refusals);
+    // The candidate callee changes the contract again (a second optional field): its hash is not the
+    // live pair's, so it is refused.
+    let mut third = quote_shape(true);
+    if let Shape::Record { fields, .. } = &mut third.ret {
+        fields.push(bynk_check::contract_compat::Field {
+            name: "memo".into(),
+            ty: Shape::Option(Box::new(Shape::Base("Text".into()))),
+            preds: Vec::new(),
+            defaulted: false,
+            renamed_from: Vec::new(),
+        });
+    }
+    let changed_again = Contract {
+        provides: BTreeMap::from([("price".into(), third.hash())]),
+        expects: BTreeMap::new(),
+    };
+    let with_third =
+        |hash: &str| quote_lookup(hash).or_else(|| (third.hash() == hash).then(|| third.clone()));
+    let found = check_pair(
+        edge,
+        &[version("stable", &lagging_caller)],
+        &[
+            version("stable", &callee),
+            version("candidate", &changed_again),
+        ],
+        &with_third,
+    );
+    assert_eq!(found.refusal_codes(), ["bynk.split.contract_changed"]);
+}
+
+/// The refusal says why (the runtime check is exact) and what to do, and points at #5284.
+#[test]
+fn a_changed_contract_refusal_says_why_and_what_to_do() {
+    let (old, new) = (quote_contract(false), quote_contract(true));
+    let edge = ContractCheck {
+        caller: "shop-orders",
+        callee: "shop-pricing",
+        dependency: "shop.pricing",
+    };
+    let found = check_pair(
+        edge,
+        &[version("stable", &old)],
+        &[version("candidate", &new)],
+        &quote_lookup,
+    );
+    let message = &found.refusals[0].message;
+    assert!(
+        message.contains("shop-orders stable against shop-pricing candidate"),
+        "{message}"
+    );
+    assert!(message.contains("`price` differs"), "{message}");
+    assert!(message.contains("run time is exact"), "{message}");
+    assert!(message.contains("contract mismatch"), "{message}");
+    assert!(message.contains("ordinary `bynk deploy`"), "{message}");
+    assert!(message.contains("--accept-compatible-skew"), "{message}");
+    assert!(message.contains("#5284"), "{message}");
+    assert_eq!(found.refusals[0].subject["service"], "price");
+}
+
+/// A breaking pair stays `contract_breaking` and one with no shape on record stays
+/// `contract_unknown`, beside a compatible-but-changed one.
+#[test]
+fn breaking_and_unknown_keep_their_codes_beside_a_changed_one() {
+    let (old, new, boolean) = (
+        quote_contract(false),
+        quote_contract(true),
+        contract("Bool"),
+    );
+    let edge = ContractCheck {
+        caller: "shop-orders",
+        callee: "shop-pricing",
+        dependency: "shop.pricing",
+    };
+    // `Bool` is neither Quote shape: against `old` it is breaking when its shape is on record.
+    let both = |hash: &str| quote_lookup(hash).or_else(|| lookup(hash));
+    let found = check_pair(
+        edge,
+        &[version("stable", &old)],
+        &[version("candidate", &new), version("stable", &boolean)],
+        &both,
+    );
+    let mut codes = found.refusal_codes();
+    codes.sort_unstable();
+    assert_eq!(
+        codes,
+        [
+            "bynk.split.contract_breaking",
+            "bynk.split.contract_changed"
+        ]
+    );
+    let none = |_: &str| None;
+    let found = check_pair(
+        edge,
+        &[version("stable", &old)],
+        &[version("candidate", &new)],
+        &none,
+    );
+    assert_eq!(found.refusal_codes(), ["bynk.split.contract_unknown"]);
+}
+
 #[test]
 fn a_pair_with_no_recorded_shape_is_unknown_and_a_removed_service_is_breaking() {
     let (int, boolean) = (contract("Int"), contract("Bool"));
@@ -736,9 +989,10 @@ fn a_foreign_caller_is_checked_against_both_callee_versions() {
 }
 
 /// A pair whose hashes differ but whose shapes are compatible (a response gains a field the caller
-/// does not read) is not a refusal: the check classifies, it does not demand identical hashes.
+/// does not read) is refused as `contract_changed` (#5284): the callee's run-time check is exact, so
+/// the pair would fail every call, whatever the classification.
 #[test]
-fn a_differing_but_compatible_pair_passes() {
+fn a_differing_but_compatible_pair_is_refused_as_changed() {
     use bynk_check::contract_compat::Field;
     let field = |name: &str, ty: Shape| Field {
         name: name.into(),
@@ -788,7 +1042,7 @@ fn a_differing_but_compatible_pair_passes() {
         &[version("candidate", &callee)],
         &lookup,
     );
-    assert!(found.refusals.is_empty(), "{:?}", found.refusals);
+    assert_eq!(found.refusal_codes(), ["bynk.split.contract_changed"]);
 }
 
 // ---- promote (§8.1) ----------------------------------------------------------------------------

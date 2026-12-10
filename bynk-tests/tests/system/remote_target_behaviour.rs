@@ -109,6 +109,12 @@ service api from http {
     let n <- Cart(u.identity).size()
     Ok(n)
   }
+  on POST("/returns") (body: Item) -> Effect[HttpResult[Item]] by Visitor {
+    SeeOther("/returns")
+  }
+  on GET("/returns") () -> Effect[HttpResult[String]] by Visitor {
+    Ok("the returns page")
+  }
 }
 "#;
 
@@ -118,6 +124,21 @@ const SUITE: &str = r#"suite shop.api as system {
     expect item is Created(_)
     let n <- api.GET("/cart/size") by User("alice")
     expect n is Ok(1)
+  }
+}
+"#;
+
+/// #5267: a route that answers `303` is reported as `SeeOther(_)`, as an in-process run reports it;
+/// the deployment's page at the redirect's target is not what the case sees.
+const REDIRECTS: &str = r#"suite shop.api as system {
+  case "a form post is answered with its redirect" {
+    let r <- api.POST("/returns", Item { sku: "w" }) by Visitor
+    expect r is SeeOther(_)
+    expect r is SeeOther("/returns")
+  }
+  case "the redirect's target is a route of its own" {
+    let page <- api.GET("/returns") by Visitor
+    expect page is Ok("the returns page")
   }
 }
 "#;
@@ -417,6 +438,21 @@ fn system_suites_run_against_a_named_target() {
     assert!(ok, "the write ran once\n{doc:#}\n{stderr}");
     assert_eq!(doc["passed"], 3, "{doc:#}");
     assert_eq!(doc["suites"][0]["cases"][0]["retries"], 2, "{doc:#}");
+
+    // #5267: a `303` is the answer the case asserts on: it is not followed to the page it names.
+    let redirects = project(&dir, &[REDIRECTS], &target(port));
+    let (ok, stdout, stderr) = bynk_test(
+        &redirects,
+        &dir.join("redirects/out"),
+        &["--against", "local"],
+        &[("AUTH_SECRET", "deployed-secret")],
+    );
+    let doc = json(&stdout, &stderr);
+    assert!(
+        ok,
+        "the redirect is reported, not followed\n{doc:#}\n{stderr}"
+    );
+    assert_eq!(doc["passed"], 2, "{doc:#}");
 
     // A different secret in the environment: the deployment rejects the
     // credential, so the runner really signs with the environment's value.

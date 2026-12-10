@@ -53,6 +53,7 @@ pub(crate) mod code {
     pub(crate) const UNSUPPORTED_SURFACE: &str = "bynk.split.unsupported_surface";
     pub(crate) const TRIGGER_SET_UNKNOWN: &str = "bynk.split.trigger_set_unknown";
     pub(crate) const CONTRACT_BREAKING: &str = "bynk.split.contract_breaking";
+    pub(crate) const CONTRACT_CHANGED: &str = "bynk.split.contract_changed";
     pub(crate) const CONTRACT_UNKNOWN: &str = "bynk.split.contract_unknown";
     pub(crate) const CRON_BOTH_VERSIONS: &str = "bynk.split.cron_both_versions";
 }
