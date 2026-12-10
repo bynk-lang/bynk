@@ -99,3 +99,97 @@ fn binding_missing_fix_leaves_a_two_candidate_call_alone() {
     assert_eq!(fixed_context(&dir), None, "no file is changed");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ---- #5307: a fix that changes a `given` entry renames the body's uses ------------------------------
+
+const SHARED: &str = "commons lib.cache
+
+consumes bynk { Logger }
+
+fn note(text: String) -> Effect[()] given L: Logger {
+\tlet _ <- L.info(text)
+\tlet _ <- match text {
+\t\t\"\" => L.info(\"empty\")
+\t\t_ => Effect.pure(())
+\t}
+\tL.info(text)
+}
+";
+
+/// `bynk.given.shared_as_parameter`'s machine-applicable fix drops the binding (`given L: Logger` to
+/// `given Logger`) and names the capability at every use in the body, in a nested match too, so
+/// `bynk check --fix` leaves a function that compiles.
+#[test]
+fn shared_as_parameter_fix_names_the_capability_at_every_use() {
+    let dir = project("shared", CONTEXT);
+    std::fs::write(dir.join("src/lib/cache.bynk"), SHARED).unwrap();
+    std::fs::write(dir.join("src/shop.bynk"), "context shop\n").unwrap();
+    let plan = plan_project(&dir)
+        .expect("the project sets up")
+        .expect("the fixes settle");
+    let cache = plan
+        .files
+        .iter()
+        .find(|f| f.path.ends_with("cache.bynk"))
+        .expect("the commons is fixed");
+    assert_eq!(
+        cache.fixed,
+        SHARED
+            .replace("given L: Logger", "given Logger")
+            .replace("L.info", "Logger.info")
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `bynk.given.kind_needs_parameter`'s fix (a choice, so never taken by a batch) binds a parameter and
+/// names it at every use in the body, so applying it by hand leaves a function that compiles.
+#[test]
+fn kind_needs_parameter_fix_names_the_parameter_at_every_use() {
+    let bare = "commons lib.cache
+
+consumes bynk.cloudflare { Kv }
+
+fn forget(key: String) -> Effect[()] given Kv {
+\tlet _ <- Kv.delete(key)
+\tKv.delete(key)
+}
+";
+    let dir = project("kind", CONTEXT);
+    std::fs::write(dir.join("src/lib/cache.bynk"), bare).unwrap();
+    std::fs::write(dir.join("src/shop.bynk"), "context shop\n").unwrap();
+    let compile = || {
+        let paths = bynk_driver::project::try_read_project_paths(&dir).expect("manifest");
+        bynk_driver::project::compile_project(&bynk_testkit::compile_options_split(
+            dir.clone(),
+            paths,
+        ))
+    };
+    let failure = compile().err().expect("a bare kind is refused");
+    let fix = failure
+        .errors
+        .iter()
+        .find(|e| e.error.category == "bynk.given.kind_needs_parameter")
+        .and_then(|e| e.error.suggestions.first())
+        .expect("the refusal carries a fix")
+        .clone();
+    let fixed = bynk_syntax::fix::apply(bare, &fix.edits);
+    assert_eq!(
+        fixed,
+        bare.replace("given Kv", "given Store: Kv")
+            .replace("Kv.delete", "Store.delete")
+    );
+    std::fs::write(dir.join("src/lib/cache.bynk"), &fixed).unwrap();
+    let after = compile()
+        .err()
+        .map(|f| f.flatten())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| e.category != "bynk.commons.capability_unused")
+        .map(|e| format!("{} {}", e.category, e.message))
+        .collect::<Vec<_>>();
+    assert!(
+        after.iter().all(|m| !m.contains("undeclared_capability")),
+        "{after:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
