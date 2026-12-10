@@ -1043,7 +1043,19 @@ goes with `--percentage` alone. A value outside 1 to 99 is refused when the argu
 A Worker that cannot be split safely is refused, naming the construct and with a
 [`bynk.split.*`](/reference/diagnostics/) code, before anything is uploaded; `--dry-run` refuses it too, and
 `--yes` never overrides a refusal. The set of constructs that may be split is closed: one that
-has not been audited is refused. A split reads the account even for `--dry-run`, so it needs
+has not been audited is refused.
+
+**What can split across a service binding.** A split may not change a contract. Every pair of
+versions that can meet across a service binding (a caller's candidate against a callee's stable, and
+the reverse) must have the identical contract hash: the callee accepts a caller's contract only when it
+is exactly its own, or one `--accept-compatible-skew` recorded, and a split records none, so a
+differing pair would fail every call that crossed it, even when the change is compatible. A
+compatible change is refused as `bynk.split.contract_changed`, a breaking one as
+`bynk.split.contract_breaking`, and one whose shapes are not on record as
+`bynk.split.contract_unknown`; foreign callers are held to the same rule. Ship the contract change with
+an ordinary `bynk deploy` (`--accept-compatible-skew` if callers lag), and split changes that leave every
+contract the same. Splitting a contract change is tracked in
+[#5284](https://github.com/bynk-lang/bynk/issues/5284). A split reads the account even for `--dry-run`, so it needs
 `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (`bynk.split.credentials_missing`).
 
 **A plain deploy while a Worker is split.** A deploy without `--percentage` or `--promote` would

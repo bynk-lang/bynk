@@ -960,6 +960,91 @@ fn a_context_deploy_of_a_callee_is_refused_against_the_candidates_expects() {
     );
 }
 
+/// `shop.orders` providing `price` over a `Quote` and `shop.web` calling it. `NOTE` is the field
+/// the candidate adds (or not) to the `Quote`: an optional one, a change `bynk` classifies as
+/// compatible in both directions.
+const QUOTE_ORDERS: &str = "context shop.orders {\n\texports transparent { Quote }\n\ttype Quote = { cents: Int NOTE_FIELD }\n\tservice price {\n\t\ton call(n: Int) -> Effect[Quote] by Caller {\n\t\t\tQuote { cents: n NOTE_VALUE }\n\t\t}\n\t}\n}\n";
+const QUOTE_WEB: &str = "context shop.web {\n\tconsumes shop.orders as Orders\n\tservice go {\n\t\ton call(n: Int) -> Effect[Int] by Caller {\n\t\t\tlet q <- Orders.price(n)\n\t\t\tq.cents\n\t\t}\n\t}\n}\n";
+
+impl Fixture {
+    /// The orders contract with the optional `note` the candidate adds (`note`), or without it.
+    fn quote_sources(&self, note: bool) {
+        let (field, value) = if note {
+            (", note: Option[String]", ", note: None")
+        } else {
+            ("", "")
+        };
+        std::fs::write(
+            self.proj.join("src/shop/orders.bynk"),
+            QUOTE_ORDERS
+                .replace("NOTE_FIELD", field)
+                .replace("NOTE_VALUE", value),
+        )
+        .unwrap();
+        std::fs::write(self.proj.join("src/shop/web.bynk"), QUOTE_WEB).unwrap();
+    }
+}
+
+/// #5284: a split that changes a contract is refused, even when `bynk` classifies the change as
+/// compatible. The callee accepts a caller's contract only when it is exactly its own (a split
+/// records no accepted hash), so a candidate callee against the stable caller would fail every call.
+/// Nothing is uploaded or routed, a dry run says the same, and a split that leaves the contracts
+/// alone still goes ahead.
+#[test]
+fn a_split_that_changes_a_contract_is_refused_even_when_the_change_is_compatible() {
+    let fx = Fixture::new("contract-changed");
+    fx.quote_sources(false);
+    assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+    // The candidate gives `Quote` an optional `note`: a compatible change that changes the hash.
+    // A dry run refuses it too.
+    fx.quote_sources(true);
+    std::fs::write(fx.state.join("log"), "").unwrap();
+    assert_eq!(
+        fx.run(|o| {
+            o.percentage = Some(10);
+            o.dry_run = true
+        }),
+        ExitCode::FAILURE
+    );
+    assert_eq!(
+        refused(),
+        ["bynk.split.contract_changed"; 2],
+        "the dry run refuses both pairs"
+    );
+    assert_eq!(fx.split(10), ExitCode::FAILURE, "{:?}", fx.log());
+    // The pair checks run in the plan, which stops the run before anything is uploaded.
+    let codes = refused();
+    assert!(
+        !codes.is_empty() && codes.iter().all(|c| c == "bynk.split.contract_changed"),
+        "{codes:?}"
+    );
+    assert!(
+        fx.calls("versions upload").is_empty(),
+        "nothing is uploaded: {:?}",
+        fx.log()
+    );
+    assert!(
+        fx.calls("versions deploy").is_empty(),
+        "nothing is routed: {:?}",
+        fx.log()
+    );
+    assert!(
+        fx.lock().splits("default").is_empty(),
+        "no split is recorded"
+    );
+    // The contract change goes out as an ordinary deploy, and a later split that leaves every
+    // contract the same is allowed.
+    assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+    std::fs::write(
+        fx.proj.join("src/shop/web.bynk"),
+        QUOTE_WEB.replace("q.cents", "q.cents + 1"),
+    )
+    .unwrap();
+    std::fs::write(fx.state.join("log"), "").unwrap();
+    assert_eq!(fx.split(10), ExitCode::SUCCESS, "{:?}", fx.log());
+    assert_eq!(fx.lock().splits("default").len(), 1);
+}
+
 /// #5133: `bynk revert` on split Workers, through the real account seam (REST reads and wrangler
 /// calls to the fakes): each goes back to its stable by `versions deploy <stable>@100%` with the
 /// revert message (never `rollback`), the split entries leave the ledger, and the account's newest

@@ -2239,6 +2239,7 @@
 /reference/diagnostics/bynk.split.agent_surface_unknown/
 /reference/diagnostics/bynk.split.classes_changed/
 /reference/diagnostics/bynk.split.contract_breaking/
+/reference/diagnostics/bynk.split.contract_changed/
 /reference/diagnostics/bynk.split.contract_unknown/
 /reference/diagnostics/bynk.split.credentials_missing/
 /reference/diagnostics/bynk.split.cron_both_versions/

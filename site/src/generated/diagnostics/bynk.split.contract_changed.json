@@ -1,0 +1,10 @@
+{
+  "blurb": "A split puts two versions of a Worker in front of traffic, so a caller's candidate can call a callee's stable and the reverse. The callee checks the contract a caller sends exactly: it accepts only its own hash, or one the project's contracts lock records it as accepting (written by `--accept-compatible-skew`). A split records none, so a pair whose hashes differ fails every call that crosses it with a contract mismatch, even when the change is compatible (a new optional field, say). Such a split is refused. Ship the contract change with an ordinary `bynk deploy` (`--accept-compatible-skew` if callers lag behind), then split changes that leave every contract the same. A fuller fix, splitting a contract change, is tracked in #5284.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.contract_changed",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10 --dry-run\n  shop-orders stable against shop-pricing candidate: `price` differs between these versions (the response gains `note`)\n\nbynk deploy   # the contract change, as an ordinary deploy\nbynk deploy --percentage 10   # later releases that leave every contract the same",
+  "severity": "error",
+  "summary": "`bynk deploy --percentage` refused because a service's contract differs between versions that can meet across a service binding, even though the change is compatible, so a call between them would fail at run time."
+}

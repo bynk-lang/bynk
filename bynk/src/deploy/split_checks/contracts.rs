@@ -1,7 +1,14 @@
 //! §6.2: contracts, every pair that can meet. With a split on either side of a service-binding
-//! edge, a caller's candidate may call a callee's stable (the call is RPC, which cannot carry a
-//! version override), so every (caller version, callee version) pair is checked with
-//! `check_call` and must be identical or compatible.
+//! edge, a caller's candidate may call a callee's stable (a call between Workers is a
+//! service-binding `fetch`, and nothing here pins the callee's version), so every (caller version,
+//! callee version) pair is checked with `check_call`.
+//!
+//! A pair must have the **identical** hash, even one `check_call` calls compatible (#5284): the
+//! callee accepts a caller's `X-Bynk-Contract` only when it equals its own hash or one
+//! `bynk.contracts.lock` records it as accepting (`--accept-compatible-skew`), and a split records
+//! none, so a pair whose hashes differ fails every call that crosses it at run time. A compatible
+//! change is therefore refused as `contract_changed`, a breaking one as `contract_breaking`, and one
+//! whose shapes are not on record as `contract_unknown`.
 
 use std::collections::BTreeSet;
 
@@ -33,8 +40,9 @@ pub(crate) struct ContractCheck<'a> {
     pub(crate) dependency: &'a str,
 }
 
-/// Every pair of `callers` x `callees` versions: refuse a breaking one (`contract_breaking`) and a
-/// one whose shapes are not on record (`contract_unknown`: silence is not a verdict). `shape`
+/// Every pair of `callers` x `callees` versions: refuse a breaking one (`contract_breaking`), a
+/// compatible one whose hashes still differ (`contract_changed`) and one whose shapes are not on
+/// record (`contract_unknown`: silence is not a verdict). Only an identical pair passes. `shape`
 /// looks a contract hash up in the ledger's filed shapes.
 pub(crate) fn check_pair(
     edge: ContractCheck<'_>,
@@ -83,6 +91,14 @@ pub(crate) fn check_pair(
                                 code::CONTRACT_BREAKING,
                                 format!(
                                     "is breaking between these versions ({})",
+                                    verdict.lines().join("; ")
+                                ),
+                            ));
+                        } else {
+                            findings.refuse(entry(
+                                code::CONTRACT_CHANGED,
+                                format!(
+                                    "differs between these versions ({}). The check a callee makes at run time is exact, so a call from one version to the other would fail with a contract mismatch even though the change is compatible; ship the contract change with an ordinary `bynk deploy` (`--accept-compatible-skew` if callers lag behind) and split changes that leave every contract the same. A fuller fix is tracked in #5284",
                                     verdict.lines().join("; ")
                                 ),
                             ));
