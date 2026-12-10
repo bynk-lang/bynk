@@ -210,6 +210,25 @@ pub(crate) fn callee_skews_against(
     skews
 }
 
+/// #5133 (§8.4, D5), #5285 (D9): the stop for a plain deploy of `worker`, which has an open split:
+/// `bynk.split.open`, and, when the run also supplies secrets, `bynk.split.secrets` after it, so the
+/// refusal names the secret as well as the split. Each is printed, none reaches wrangler.
+fn open_split_stop(opts: &DeployOptions, worker: &str) -> Stop {
+    let mut entries = plan::refusals::open_split_refusals(
+        &opts.environment,
+        worker,
+        &plan::refusals::supplied_secrets(opts),
+        false,
+    )
+    .into_iter();
+    let mut stop = Stop::error(entries.next().expect("the split is always named"));
+    for entry in entries {
+        emsg!("bynk: error: {}", entry.message);
+        stop.refusals.push(entry);
+    }
+    stop
+}
+
 /// (D4) `--context` does not deploy a dependency closure. A binding to a
 /// Worker that has never been pushed fails at upload, so say which one
 /// rather than letting Cloudflare's own error carry it. Then the contract
@@ -234,21 +253,7 @@ pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Resul
         && !opts.promote
         && let Some(worker) = selected.iter().find(|w| lock.splits(env).contains_key(*w))
     {
-        // #5285: a run that also supplies secrets is told that too, as D9 says, so the refusal
-        // names the secret as well as the split.
-        let mut entries = plan::refusals::open_split_refusals(
-            env,
-            worker,
-            &plan::refusals::supplied_secrets(opts),
-            false,
-        )
-        .into_iter();
-        let mut stop = Stop::error(entries.next().expect("the split is always named"));
-        for entry in entries {
-            emsg!("bynk: error: {}", entry.message);
-            stop.refusals.push(entry);
-        }
-        return Err(stop);
+        return Err(open_split_stop(opts, worker));
     }
     if opts.context.is_some()
         && let [worker] = selected
