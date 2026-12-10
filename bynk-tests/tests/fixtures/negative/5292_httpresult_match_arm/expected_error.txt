@@ -1,0 +1,3 @@
+# exact
+# #5292: a `match` arm raises `unknown_variant_in_pattern` at the whole pattern; the hint to consume `CallOutcome` is dropped for it as for an `is`.
+bynk.types.unknown_variant_in_pattern type `HttpResult[String]` has no variant `Handled`

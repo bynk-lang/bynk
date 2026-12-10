@@ -2342,6 +2342,7 @@ fn check_test_bodies(
         };
         let unit_uses = &suite_view_uses(unit_uses, parsed, i);
         let maps = (unit_tables, unit_uses, unit_consumes, unit_consumes_aliases);
+        let suite_from = errors.len();
         errors.extend(suite_naming_errors(
             test_decl,
             &parsed[i],
@@ -2491,6 +2492,7 @@ fn check_test_bodies(
             check_seed_in_property(prop, &mut errors);
             check_snapshot_in_property(prop, &mut errors);
         }
+        drop_consume_hint_for_unknown_variant(&mut errors, suite_from);
     }
 
     errors
@@ -4129,6 +4131,39 @@ fn has_system_case(d: &SuiteDecl) -> bool {
 fn any_error(errs: &[CompileError]) -> bool {
     errs.iter()
         .any(|e| Severity::for_error(e) == Severity::Error)
+}
+
+/// #5292: `bynk.consumes.type_not_selected` advises `consumes bynk { CallOutcome }` wherever a bare
+/// `Handled`/`Rejected` is written and `CallOutcome` is not selected, but the gate does not know what
+/// the matched value is. Where the checker also reports a variant as unknown for the value, the value
+/// is not a `CallOutcome`, so the advice is for a different type and following it would not help: the
+/// unknown-variant error stands alone. The checker reports it at the variant of an `is` pattern
+/// (`bynk.types.is_unknown_variant`) but at the whole pattern of a `match` arm or a nested pattern
+/// (`bynk.types.unknown_variant_in_pattern`), so the hint is dropped when its span lies within either.
+/// A pattern that really is matched against a `CallOutcome` is known to the checker and keeps the hint.
+fn drop_consume_hint_for_unknown_variant(errors: &mut Vec<CompileError>, from: usize) {
+    let unknown: Vec<Span> = errors[from..]
+        .iter()
+        .filter(|e| {
+            matches!(
+                e.category,
+                "bynk.types.is_unknown_variant" | "bynk.types.unknown_variant_in_pattern"
+            )
+        })
+        .map(|e| e.span)
+        .collect();
+    if unknown.is_empty() {
+        return;
+    }
+    let mut i = 0;
+    errors.retain(|e| {
+        i += 1;
+        i <= from
+            || e.category != "bynk.consumes.type_not_selected"
+            || !unknown
+                .iter()
+                .any(|u| u.start <= e.span.start && e.span.end <= u.end)
+    });
 }
 
 /// #4279: the checker reports an `Undecodable` pattern of a `QueueResult` in every test body, since

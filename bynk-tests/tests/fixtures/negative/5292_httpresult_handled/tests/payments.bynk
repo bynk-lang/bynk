@@ -1,0 +1,8 @@
+suite shop.payments
+
+// A real actor, so the case is not refused for its tier: `Handled` is simply not a variant of the
+// route's `HttpResult`, and the hint to consume `CallOutcome` would be for a different type.
+case "a hook's notice is handled" {
+	let r <- webhooks.POST("/webhooks/processor", "x") by ProcessorHook("h")
+	expect r is Handled(_)
+}
