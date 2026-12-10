@@ -3603,7 +3603,12 @@ fn gate_suite(g: &mut Gate<'_>, suite: &SuiteDecl) {
         for s in &case.stubs {
             stub(g, s);
         }
-        g.block(&case.body);
+        // #5264: a case already refused for its tier writes its `expect`s as they would be at
+        // `system` (`Rejected(…)`, `Handled(_)`); those variants are `HttpOutcome`'s, not the
+        // `CallOutcome` the gate would tell it to consume, so its body is not gated.
+        if !crate::test_suites::refused_for_tier(case, suite) {
+            g.block(&case.body);
+        }
     }
     for prop in &suite.properties {
         for b in &prop.forall.bindings {

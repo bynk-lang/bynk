@@ -1,0 +1,3 @@
+# exact
+# #5264: a real `CallOutcome` pattern still asks for `consumes bynk { CallOutcome }`.
+bynk.consumes.type_not_selected `Handled` is a variant of `CallOutcome`

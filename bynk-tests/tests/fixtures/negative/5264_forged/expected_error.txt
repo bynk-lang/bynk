@@ -1,0 +1,3 @@
+# exact
+# #5264: the one diagnostic, and no follow-on that tells the case to consume `CallOutcome`.
+bynk.test.forged_needs_system case `"a forged token is refused"` drives `by Forged`

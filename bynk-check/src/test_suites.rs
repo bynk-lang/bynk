@@ -4145,6 +4145,28 @@ fn drop_undecodable_warning(errors: &mut Vec<CompileError>, from: usize, system:
     });
 }
 
+/// #5264: whether a case is already refused for its tier: below `system` it uses `Wire(…)`
+/// (`bynk.test.wire_needs_system`), `by Nobody` (`credential_needs_system`) or a failure principal
+/// (`bynk.test.forged_needs_system`). Its `expect`s are written as they would be at `system`, naming
+/// `HttpOutcome`'s `Rejected` and `Handled`, which only a `system` address produces; the name gate must
+/// not tell such a case to consume `CallOutcome`, the type of a different call.
+pub(crate) fn refused_for_tier(case: &Case, suite: &bynk_syntax::ast::SuiteDecl) -> bool {
+    if case_effective_tier(case, suite) == bynk_syntax::ast::TestTier::System {
+        return false;
+    }
+    block_uses_wire(&case.body)
+        || block_uses_nobody(&case.body)
+        || blocks_deep(&case.body)
+            .into_iter()
+            .flat_map(flat_statements)
+            .any(|s| {
+                matches!(s, Statement::EffectLet(l)
+                    if l.principal.as_ref().is_some_and(|p| {
+                        matches!(CallSitePrincipal::of(&p.actor.name), CallSitePrincipal::BadCredential(_))
+                    }))
+            })
+}
+
 /// Slice C, #2905: `bynk.test.wire_needs_system` — a case below `system` that
 /// uses `Wire(…)`. Shared by the unit and integration paths: the unit path
 /// once skipped it, so an http `Wire` in a unit suite reached `tsc`.

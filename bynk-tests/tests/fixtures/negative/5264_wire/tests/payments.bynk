@@ -1,0 +1,7 @@
+suite shop.payments
+
+// A case written as it would be at `system`, below it: refused for its tier, and nothing more.
+case "a notice that is not JSON is refused" {
+	let r <- webhooks.POST("/webhooks/processor", Wire("not json")) by ProcessorHook("h")
+	expect r is Rejected(MalformedJson(_))
+}
