@@ -184,6 +184,55 @@ fn a_contracts_injected_helpers_do_not_uncover_the_declaration_above_them() {
     );
 }
 
+/// #5281: lines reached only through a `system` case's in-process Workers are not counted, so a
+/// run that includes a `system` case says so (a route tested only at `system` would otherwise read as
+/// never run); a run of unit cases alone says nothing. Text and `--format json` both.
+#[test]
+fn a_run_with_a_system_case_says_that_system_cases_are_not_measured() {
+    if skip_or_fail() {
+        return;
+    }
+    let rich = run_coverage("coverage_integration", "cov-system-note-rich", false);
+    assert!(
+        rich.contains("note: 1 `system` case ran")
+            && rich.contains("not counted")
+            && rich.contains("shows as uncovered"),
+        "the text report carries the note, got:\n{rich}"
+    );
+    let json = run_coverage("coverage_integration", "cov-system-note-json", true);
+    let doc: serde_json::Value = serde_json::from_str(&json)
+        .unwrap_or_else(|e| panic!("a JSON document ({e}), got:\n{json}"));
+    let unmeasured = &doc["coverage"]["unmeasured"];
+    assert_eq!(unmeasured["system_cases"], 1, "{doc}");
+    assert!(
+        unmeasured["note"]
+            .as_str()
+            .is_some_and(|n| n.contains("`system` case") && n.contains("not counted")),
+        "{doc}"
+    );
+    // Selecting only the unit case leaves no `system` case in the run, so no note.
+    let unit_only = run_coverage_case(
+        "coverage_integration",
+        "cov-system-note-unit-case",
+        false,
+        Some("ten percent"),
+    );
+    assert!(
+        unit_only.contains("Coverage") && !unit_only.contains("note:"),
+        "a run that selected no `system` case prints no note, got:\n{unit_only}"
+    );
+    let plain = run_coverage("coverage_full", "cov-system-note-none-rich", false);
+    assert!(
+        !plain.contains("`system`") && !plain.contains("note:"),
+        "a unit-only run prints no note, got:\n{plain}"
+    );
+    let plain_json = run_coverage("coverage_full", "cov-system-note-none-json", true);
+    let doc: serde_json::Value = serde_json::from_str(&plain_json)
+        .unwrap_or_else(|e| panic!("a JSON document ({e}), got:\n{plain_json}"));
+    assert!(doc["coverage"].is_object(), "{doc}");
+    assert!(doc["coverage"].get("unmeasured").is_none(), "{doc}");
+}
+
 #[test]
 fn integration_suite_attributes_only_to_source() {
     if skip_or_fail() {
