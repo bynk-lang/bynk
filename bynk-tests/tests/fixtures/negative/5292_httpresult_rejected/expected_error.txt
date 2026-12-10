@@ -1,0 +1,3 @@
+# exact
+# #5292: the unknown-variant error alone; `CallOutcome` is not the type of this value.
+bynk.types.is_unknown_variant type `HttpResult[String]` has no variant `Rejected`
