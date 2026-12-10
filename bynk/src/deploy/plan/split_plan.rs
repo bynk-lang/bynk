@@ -20,6 +20,7 @@ use crate::deploy::provisioning::schema_agent_versions;
 use crate::deploy::revert::{rest_applied_migrations, rest_deployments, rest_version_facts};
 use crate::deploy::split_checks::{self, AccountState, Disposition, Run, Sides};
 
+use super::refusals::Supplied;
 use super::split_edges;
 use super::splits::{PlanSplit, Planned};
 
@@ -102,7 +103,7 @@ pub(super) struct Cx<'a> {
     /// What the user supplied to set (`--secret NAME`, `--secrets-file`, `--force`); a split sets
     /// none of it, so any is refused as `bynk.split.secrets`. (The flags conflict with
     /// `--percentage` at parse time; this is the check behind them.)
-    pub(super) supplied_secrets: &'a [String],
+    pub(super) supplied_secrets: &'a Supplied,
 }
 
 /// What the plan of a start adds to the plan.
@@ -176,9 +177,11 @@ pub(super) fn plan_start(cx: &Cx<'_>, reads: Result<&dyn SplitReads, &Cloudflare
         // Never derived from declared names alone: a declared or mint-if-missing secret the
         // Worker already has is not set again, so only an absent one is a change; a list that
         // cannot be read is refused.
-        let mut secret_changes: Vec<String> = cx.supplied_secrets.to_vec();
-        let mut secrets_unreadable = false;
         let wanted = wanted_secrets(declared, worker, &edges);
+        // #5285: only what reaches this Worker: `--secret NAME` where it declares `NAME`,
+        // `--secrets-file` and `--force` where it has any secret.
+        let mut secret_changes: Vec<String> = cx.supplied_secrets.for_worker(&wanted);
+        let mut secrets_unreadable = false;
         if let (Some(read), false) = (&read, wanted.is_empty()) {
             match &read.secrets {
                 Some(Ok(held)) => {
@@ -367,6 +370,19 @@ pub(crate) fn secrets_missing(
         .difference(held)
         .cloned()
         .collect()
+}
+
+/// #5285: the names of the secrets `worker` declares or is minted (what a `--secret NAME` can reach
+/// there), for a gate outside the plan.
+pub(crate) fn worker_secret_names(
+    resources: &BTreeMap<String, Resources>,
+    worker: &str,
+) -> BTreeSet<String> {
+    let Some(declared) = resources.get(worker) else {
+        return BTreeSet::new();
+    };
+    let edges = crate::deploy::secrets::project_edges(resources);
+    wanted_secrets(declared, worker, &edges)
 }
 
 /// The secrets a run would set if the Worker lacks them: what the compiler proved a handler reads,
@@ -576,7 +592,7 @@ mod tests {
                     lock: &self.lock,
                     percentage: 10,
                     accepted_schema_ahead: &[],
-                    supplied_secrets: &[],
+                    supplied_secrets: &Supplied::default(),
                 },
                 reads,
             )
@@ -594,7 +610,7 @@ mod tests {
                 lock: &self.lock,
                 percentage: 10,
                 accepted_schema_ahead: &[],
-                supplied_secrets: &[],
+                supplied_secrets: &Supplied::default(),
             };
             let facts = candidate_facts(
                 &cx,
@@ -803,10 +819,15 @@ mod tests {
         assert!(none.plan(Ok(&quiet)).refusals.is_empty());
     }
 
-    /// A secret the user supplied is refused whatever the account holds.
+    /// A secret the user supplied is refused whatever the account holds, when the Worker has it.
     #[test]
     fn a_supplied_secret_is_refused() {
-        let p = project("supplied", &["shop-orders"]);
+        let mut p = project("supplied", &["shop-orders"]);
+        p.resources
+            .get_mut("shop-orders")
+            .unwrap()
+            .declared_secrets
+            .push("STRIPE_KEY".to_string());
         let fake = live(&p, &["shop-orders"]);
         let workers_dir = p.root.join("workers");
         let report = plan_start(
@@ -819,11 +840,67 @@ mod tests {
                 lock: &p.lock,
                 percentage: 10,
                 accepted_schema_ahead: &[],
-                supplied_secrets: &["--secret STRIPE_KEY".to_string()],
+                supplied_secrets: &Supplied::of(&crate::deploy::DeployOptions {
+                    secrets: vec!["STRIPE_KEY".to_string()],
+                    ..Default::default()
+                }),
             },
             Ok(&fake),
         );
         assert_eq!(codes(&report), ["bynk.split.secrets"]);
+    }
+
+    /// #5285 (D9): a split Worker is refused only for a secret the run would set on it. A
+    /// `--secret NAME` that another Worker declares does not reach it, and `--force` or
+    /// `--secrets-file` overwrite nothing on a Worker that has no secret.
+    #[test]
+    fn a_secret_another_worker_declares_is_not_this_workers_refusal() {
+        let plan_with = |tag: &str, declared: &[&str], opts: crate::deploy::DeployOptions| {
+            let mut p = project(tag, &["shop-orders"]);
+            p.resources
+                .get_mut("shop-orders")
+                .unwrap()
+                .declared_secrets
+                .extend(declared.iter().map(|d| d.to_string()));
+            let mut fake = live(&p, &["shop-orders"]);
+            // The account already holds what the Worker declares, so only the run's flags can
+            // be a reason to refuse.
+            fake.secrets.insert(
+                "shop-orders".to_string(),
+                Ok(declared.iter().map(|d| d.to_string()).collect()),
+            );
+            let workers_dir = p.root.join("workers");
+            let report = plan_start(
+                &Cx {
+                    environment: "default",
+                    project_root: &p.root,
+                    workers_dir: &workers_dir,
+                    order: &p.order,
+                    resources: &p.resources,
+                    lock: &p.lock,
+                    percentage: 10,
+                    accepted_schema_ahead: &[],
+                    supplied_secrets: &Supplied::of(&opts),
+                },
+                Ok(&fake),
+            );
+            codes(&report).contains(&"bynk.split.secrets")
+        };
+        let secret = |n: &str| crate::deploy::DeployOptions {
+            secrets: vec![n.to_string()],
+            ..Default::default()
+        };
+        let force = crate::deploy::DeployOptions {
+            force: true,
+            ..Default::default()
+        };
+        // `B_KEY` belongs to another Worker: this one (which declares `A_KEY`) is not refused.
+        assert!(!plan_with("other-secret", &["A_KEY"], secret("B_KEY")));
+        // `--force` on a Worker with no secret overwrites nothing.
+        assert!(!plan_with("force-none", &[], force.clone()));
+        // The same flags on a Worker that does have the secret are refused.
+        assert!(plan_with("own-secret", &["A_KEY"], secret("A_KEY")));
+        assert!(plan_with("force-some", &["A_KEY"], force));
     }
 
     /// §5.3, tightened: the source identity alone (`build`) does not say a Worker is unchanged, so
@@ -984,7 +1061,7 @@ to_script = "shop-pricing"
                 lock: &p.lock,
                 percentage: 10,
                 accepted_schema_ahead: &accepted,
-                supplied_secrets: &[],
+                supplied_secrets: &Supplied::default(),
             },
             Ok(&fake),
         );
@@ -1124,7 +1201,7 @@ to_script = "shop-pricing"
                 lock: &p.lock,
                 percentage: 0,
                 accepted_schema_ahead: &[],
-                supplied_secrets: &[],
+                supplied_secrets: &Supplied::default(),
             },
             reads,
         )

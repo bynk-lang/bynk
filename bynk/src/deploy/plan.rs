@@ -24,7 +24,7 @@ mod shared;
 mod skew;
 mod split_edges;
 mod split_plan;
-pub(crate) use split_plan::secrets_missing;
+pub(crate) use split_plan::{secrets_missing, worker_secret_names};
 mod split_promote;
 mod splits;
 pub(crate) use splits::PlanSplit;

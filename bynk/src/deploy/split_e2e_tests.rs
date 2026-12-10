@@ -865,17 +865,15 @@ fn a_plain_deploy_while_a_worker_is_split_changes_nothing_and_exits_non_zero() {
     assert_eq!(fx.run(|o| o.dry_run = true), ExitCode::SUCCESS);
 }
 
-/// #5285 (D9): a deploy that sets a secret while a Worker is split is refused as `bynk.split.open`
+/// #5285 (D9): a deploy that would set a secret on a split Worker is refused as `bynk.split.open`
 /// and, after it, `bynk.split.secrets`, so the message names the secret as well as the split; no
-/// secret is written and nothing is pushed.
+/// secret is written and nothing is pushed. (`--force` here: `shop.orders` holds the edge keys a
+/// deploy mints, so it has secrets to overwrite.)
 #[test]
 fn a_deploy_that_sets_a_secret_while_a_worker_is_split_is_refused_for_the_secret_too() {
     let fx = Fixture::with_orders_split("open-secret");
     let before = fx.newest("shop-orders");
-    assert_eq!(
-        fx.run(|o| o.secrets = vec!["API_KEY".to_string()]),
-        ExitCode::FAILURE
-    );
+    assert_eq!(fx.run(|o| o.force = true), ExitCode::FAILURE);
     assert_eq!(refused(), ["bynk.split.open", "bynk.split.secrets"]);
     assert!(fx.pushes().is_empty(), "{:?}", fx.log());
     assert!(
@@ -887,10 +885,23 @@ fn a_deploy_that_sets_a_secret_while_a_worker_is_split_is_refused_for_the_secret
     assert_eq!(fx.lock().splits("default").len(), 1);
     // `--context` of the split Worker says the same.
     assert_eq!(
-        fx.run_context("shop.orders", |o| o.secrets = vec!["API_KEY".to_string()]),
+        fx.run_context("shop.orders", |o| o.force = true),
         ExitCode::FAILURE
     );
     assert_eq!(refused(), ["bynk.split.open", "bynk.split.secrets"]);
+    assert!(fx.pushes().is_empty(), "{:?}", fx.log());
+}
+
+/// #5285 (D9): a `--secret` no Worker the run deploys declares is not this split Worker's secret
+/// to refuse: the refusal is `bynk.split.open` alone.
+#[test]
+fn a_secret_the_split_worker_does_not_declare_is_refused_only_as_open() {
+    let fx = Fixture::with_orders_split("open-other-secret");
+    assert_eq!(
+        fx.run(|o| o.secrets = vec!["NOT_ORDERS_KEY".to_string()]),
+        ExitCode::FAILURE
+    );
+    assert_eq!(refused(), ["bynk.split.open"]);
     assert!(fx.pushes().is_empty(), "{:?}", fx.log());
 }
 

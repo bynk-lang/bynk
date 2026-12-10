@@ -182,14 +182,14 @@ pub(crate) fn split_secrets(
 ) -> Entry {
     let name = crate::deploy::config::deployed_worker_name(environment, worker);
     let would = if dry_run {
-        "a deploy that sets them would be refused: it would"
+        "a deploy with them would be refused, since it would"
     } else {
         "this deploy would"
     };
     Entry::new(
         crate::deploy::split_checks::code::SECRETS,
         format!(
-            "{} supplied for `{name}`, which has an open split: {would} set, rotate or delete a secret, which Cloudflare refuses while a split is open. Finish the split first (`--promote` it, or `bynk revert` it), then deploy with the secret",
+            "{} supplied for `{name}`, which has an open split: {would} set, rotate or delete one of its secrets, which Cloudflare refuses while a split is open. Finish the split first (`--promote` it, or `bynk revert` it), then deploy with the secret",
             supplied.join(", ")
         ),
     )
@@ -215,19 +215,46 @@ pub(crate) fn open_split_refusals(
 
 /// What the user asked a run to set: a split sets none of it (clap refuses the flags together
 /// with `--percentage`; this is the check behind them).
-pub(crate) fn supplied_secrets(opts: &crate::deploy::DeployOptions) -> Vec<String> {
-    let mut supplied: Vec<String> = opts
-        .secrets
-        .iter()
-        .map(|n| format!("--secret {n}"))
-        .collect();
-    if opts.secrets_file.is_some() {
-        supplied.push("--secrets-file".to_string());
+#[derive(Debug, Default, Clone)]
+pub(crate) struct Supplied {
+    /// `--secret NAME`, one per name.
+    names: Vec<String>,
+    /// `--secrets-file`.
+    secrets_file: bool,
+    /// `--force`.
+    force: bool,
+}
+
+impl Supplied {
+    pub(crate) fn of(opts: &crate::deploy::DeployOptions) -> Self {
+        Self {
+            names: opts.secrets.clone(),
+            secrets_file: opts.secrets_file.is_some(),
+            force: opts.force,
+        }
     }
-    if opts.force {
-        supplied.push("--force".to_string());
+
+    /// What of it reaches a Worker whose secrets are `wanted` (the names it declares or is minted):
+    /// `--secret NAME` only where the Worker has `NAME`; `--secrets-file` and `--force` where it has
+    /// any secret, since with none they overwrite nothing there. Each as the flag the user typed.
+    pub(crate) fn for_worker(&self, wanted: &std::collections::BTreeSet<String>) -> Vec<String> {
+        let mut reaches: Vec<String> = self
+            .names
+            .iter()
+            .filter(|n| wanted.contains(*n))
+            .map(|n| format!("--secret {n}"))
+            .collect();
+        if wanted.is_empty() {
+            return reaches;
+        }
+        if self.secrets_file {
+            reaches.push("--secrets-file".to_string());
+        }
+        if self.force {
+            reaches.push("--force".to_string());
+        }
+        reaches
     }
-    supplied
 }
 
 #[cfg(test)]
@@ -272,18 +299,36 @@ mod tests {
         assert_eq!(codes, ["bynk.split.open"]);
     }
 
-    /// What counts as a secret the run supplies: `--secret`, `--secrets-file` and `--force`.
+    /// #5285: which of a run's secret flags reach a Worker: `--secret NAME` only where the Worker
+    /// has `NAME`, `--secrets-file` and `--force` where it has any secret at all.
     #[test]
-    fn what_a_run_supplies_is_its_secret_flags() {
+    fn a_runs_secret_flags_reach_only_the_workers_they_apply_to() {
         let mut opts = crate::deploy::DeployOptions::default();
-        assert!(supplied_secrets(&opts).is_empty());
-        opts.secrets = vec!["A".to_string()];
+        let names = |ns: &[&str]| -> std::collections::BTreeSet<String> {
+            ns.iter().map(|n| n.to_string()).collect()
+        };
+        assert!(Supplied::of(&opts).for_worker(&names(&["A"])).is_empty());
+        opts.secrets = vec!["A".to_string(), "B".to_string()];
         opts.secrets_file = Some(std::path::PathBuf::from("s.env"));
         opts.force = true;
+        let supplied = Supplied::of(&opts);
+        // A Worker with `A`: that name, and the two flags that overwrite what it has.
         assert_eq!(
-            supplied_secrets(&opts),
+            supplied.for_worker(&names(&["A", "C"])),
             ["--secret A", "--secrets-file", "--force"]
         );
+        // A Worker with `B` only: `B`, not `A`.
+        assert_eq!(
+            supplied.for_worker(&names(&["B"])),
+            ["--secret B", "--secrets-file", "--force"]
+        );
+        // A Worker with another secret: no name of the run's, but the flags that overwrite it.
+        assert_eq!(
+            supplied.for_worker(&names(&["C"])),
+            ["--secrets-file", "--force"]
+        );
+        // A Worker with none: nothing reaches it, so nothing is refused.
+        assert!(supplied.for_worker(&names(&[])).is_empty());
     }
 
     #[test]

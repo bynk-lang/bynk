@@ -713,7 +713,7 @@ fn with_gradual_deployment<'a>(
     (project_root, workers_dir): (&Path, &Path),
 ) -> Plan<'a> {
     if !opts.promote && opts.percentage.is_none() {
-        return with_open_splits_refused(plan, opts, order, lock);
+        return with_open_splits_refused(plan, opts, (order, resources), lock);
     }
     let reads = split_plan::RestReads::from_env();
     let reads = reads.as_ref().map(|r| r as &dyn split_plan::SplitReads);
@@ -727,7 +727,7 @@ fn with_gradual_deployment<'a>(
         // `--promote` has no percentage of its own.
         percentage: opts.percentage.unwrap_or(0),
         accepted_schema_ahead: &opts.accept_schema_ahead,
-        supplied_secrets: &refusals::supplied_secrets(opts),
+        supplied_secrets: &refusals::Supplied::of(opts),
     };
     let report = if opts.promote {
         split_promote::plan_promote(&cx, reads)
@@ -747,15 +747,17 @@ fn with_gradual_deployment<'a>(
 fn with_open_splits_refused<'a>(
     plan: Plan<'a>,
     opts: &DeployOptions,
-    order: &[String],
+    (order, resources): (&[String], &BTreeMap<String, Resources>),
     lock: &DeployLock,
 ) -> Plan<'a> {
-    let supplied = refusals::supplied_secrets(opts);
+    let supplied = refusals::Supplied::of(opts);
     let open: Vec<Entry> = order
         .iter()
         .filter(|worker| lock.splits(&opts.environment).contains_key(*worker))
         .flat_map(|worker| {
-            refusals::open_split_refusals(&opts.environment, worker, &supplied, opts.dry_run)
+            // #5285: the secrets this Worker would receive, not every flag of the run.
+            let reaching = supplied.for_worker(&super::worker_secret_names(resources, worker));
+            refusals::open_split_refusals(&opts.environment, worker, &reaching, opts.dry_run)
         })
         .collect();
     if opts.dry_run {

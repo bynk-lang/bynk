@@ -213,11 +213,16 @@ pub(crate) fn callee_skews_against(
 /// #5133 (§8.4, D5), #5285 (D9): the stop for a plain deploy of `worker`, which has an open split:
 /// `bynk.split.open`, and, when the run also supplies secrets, `bynk.split.secrets` after it, so the
 /// refusal names the secret as well as the split. Each is printed, none reaches wrangler.
-fn open_split_stop(opts: &DeployOptions, worker: &str) -> Stop {
+fn open_split_stop(
+    opts: &DeployOptions,
+    worker: &str,
+    resources: &BTreeMap<String, Resources>,
+) -> Stop {
     let mut entries = plan::refusals::open_split_refusals(
         &opts.environment,
         worker,
-        &plan::refusals::supplied_secrets(opts),
+        &plan::refusals::Supplied::of(opts)
+            .for_worker(&plan::worker_secret_names(resources, worker)),
         false,
     )
     .into_iter();
@@ -253,7 +258,7 @@ pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Resul
         && !opts.promote
         && let Some(worker) = selected.iter().find(|w| lock.splits(env).contains_key(*w))
     {
-        return Err(open_split_stop(opts, worker));
+        return Err(open_split_stop(opts, worker, resources));
     }
     if opts.context.is_some()
         && let [worker] = selected
