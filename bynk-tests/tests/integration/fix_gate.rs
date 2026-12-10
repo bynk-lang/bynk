@@ -326,34 +326,10 @@ pub(super) const ALLOWED: &[(&str, &str, &str, &str)] = &[
         "bynk.consumes.type_not_selected",
         "the machine-applicable `consumes registry.admission { Refusal }` clashes with a `Refusal` already in scope from `bynk` (`name_conflict`); `check --fix` refuses it (follow-up B)",
     ),
-    (
-        "4996_bare_if_effect",
-        "maybe-incorrect",
-        "bynk.parse.bare_expression_statement",
-        "the parser cannot see types, so the `let _ =` fix (`MaybeIncorrect`) is offered for an effectful `if` too, where it leaves `unbound_effect` (follow-up C)",
-    ),
-    (
-        "5008_bare_if_effect_pure",
-        "maybe-incorrect",
-        "bynk.parse.bare_expression_statement",
-        "as `4996_bare_if_effect` (follow-up C)",
-    ),
-    (
-        "5008_bare_if_logger",
-        "maybe-incorrect",
-        "bynk.parse.bare_expression_statement",
-        "as `4996_bare_if_effect` (follow-up C)",
-    ),
-    (
-        "5008_bare_match_effect_pure",
-        "maybe-incorrect",
-        "bynk.parse.bare_expression_statement",
-        "as `4996_bare_if_effect`, for a `match` (follow-up C)",
-    ),
 ];
 
 /// How many entries [`ALLOWED`] has. Lower it when an entry is removed; it is never raised.
-pub(super) const ALLOWED_COUNT: usize = 11;
+pub(super) const ALLOWED_COUNT: usize = 7;
 
 /// The gate's state over a run of the negative fixtures.
 #[derive(Default)]

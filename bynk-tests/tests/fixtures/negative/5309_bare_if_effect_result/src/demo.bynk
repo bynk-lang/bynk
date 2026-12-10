@@ -1,0 +1,16 @@
+context demo
+
+// #5309: a bare `if` whose branches are effects that return a `Result`. The checker sees the type, so
+// the fix on offer is `let _ <- ` (`do` refuses to drop an `Err`), not the parser's `let _ =`.
+capability Pay { fn charge(n: Int) -> Effect[Result[(), String]] }
+
+service hello {
+  on call(go: Bool) -> Effect[Int] by Caller given Pay {
+    if go {
+      Pay.charge(1)
+    } else {
+      Pay.charge(2)
+    }
+    1
+  }
+}

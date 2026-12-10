@@ -180,6 +180,17 @@ impl ErrorSink {
         // #2223: a dependency unit's canonical name reads as
         // `org/package:unit` wherever a diagnostic names it.
         display_canonical_names(&mut error);
+        // #5309: the parser guesses `let _ =` for a bare `if` or `match` it cannot type. When the
+        // checker reports the value as an unbound effect at the same place, with the fix that
+        // compiles, the guess is dropped: the one fix on offer is the one that compiles.
+        if error.category == "bynk.effect.unbound_effect" && !error.suggestions.is_empty() {
+            for e in self.entries.iter_mut().filter(|e| {
+                e.error.category == "bynk.parse.bare_expression_statement"
+                    && e.error.span == error.span
+            }) {
+                e.error.suggestions.clear();
+            }
+        }
         let attributed = AttributedError::new(file.map(Path::to_path_buf), error);
         match bynk_syntax::Severity::for_error(&attributed.error) {
             bynk_syntax::Severity::Warning | bynk_syntax::Severity::Hint => {

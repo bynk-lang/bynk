@@ -5911,6 +5911,7 @@ pub(crate) fn type_of_block(block: &Block, expected: Option<TyId>, ctx: &mut Ctx
                 let rhs_ty = type_of(&l.value, annot_ty, ctx);
                 par::note_let_lambda(l, ctx);
                 check_unbound_effects(&l.value, false, ctx);
+                refine_recovered_bare_effect(l, ctx);
                 let final_ty = match (annot_ty, rhs_ty) {
                     (Some(annot), Some(rhs)) => {
                         if !compatible(rhs, annot, tys) {
@@ -6917,6 +6918,52 @@ fn http_variant_applies(owned_by_user: bool, expected: Option<TyId>, ctx: &Ctx) 
         Some(t) if informative(t) => !owned_by_user,
         _ => !owned_by_user || peel_to_http_result(ctx.return_ty, tys).is_some(),
     }
+}
+
+/// #5309: a bare `if` or `match` statement is recovered by the parser as `let _ = <expr>`, a binder with
+/// no width at the start of the value, and the parser offers `let _ =` for it: it cannot see types. When
+/// the value is an `Effect`, `check_unbound_effects` has just reported it, and the checker knows what
+/// fix compiles: `do ` runs an `Effect[T]` for its effect, and an `Effect[Result[..]]` is run with
+/// `let _ <- `, since `do` refuses to drop an `Err`. That suggestion is attached to the `unbound_effect`
+/// error; the diagnostic sink then drops the parser's guess, so the one fix on offer is the one that
+/// compiles.
+fn refine_recovered_bare_effect(l: &LetStmt, ctx: &mut Ctx) {
+    let recovered = l.name.name == "_"
+        && l.name.span.start == l.name.span.end
+        && l.name.span.start == l.value.span.start;
+    if !recovered {
+        return;
+    }
+    let tys = ctx.tys;
+    let Some(ty) = ctx.expr_types.get(&l.value.id).map(|t| t.ty) else {
+        return;
+    };
+    let Ty::Effect(inner) = &*tys.get(ty) else {
+        return;
+    };
+    let drops_a_result = matches!(*tys.get(*inner), Ty::Result(..));
+    let Some(error) = ctx
+        .errors
+        .last_mut()
+        .filter(|e| e.category == "bynk.effect.unbound_effect" && e.span == l.value.span)
+    else {
+        return;
+    };
+    let (message, edit) = if drops_a_result {
+        (
+            "run the effect and keep its `Result` with `let _ <-`",
+            "let _ <- ",
+        )
+    } else {
+        ("run the effect with `do`", "do ")
+    };
+    let at =
+        bynk_syntax::span::Span::new_in(l.value.span.file, l.value.span.start, l.value.span.start);
+    error.suggestions.push(bynk_syntax::error::Suggestion {
+        message: message.to_string(),
+        edits: vec![(at, edit.to_string())],
+        applicability: bynk_syntax::error::Applicability::MachineApplicable,
+    });
 }
 
 /// #1658 (runtime-semantics track S9): an `Effect[T]` value in an effectful
