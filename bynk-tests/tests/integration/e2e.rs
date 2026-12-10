@@ -911,6 +911,9 @@ fn negative_fixtures() {
     let dirs = fixture_dirs("negative");
     assert!(!dirs.is_empty(), "no negative fixtures found");
     let mut failures = Vec::new();
+    // #5301: every machine-applicable fix is applied and the fixture checked again.
+    let mut fixes = super::fix_gate::Gate::default();
+    let started = std::time::Instant::now();
     for dir in dirs {
         let input = dir.join("input.bynk");
         let src_dir = dir.join("src");
@@ -956,6 +959,7 @@ fn negative_fixtures() {
                         })
                         .collect();
                     check_expected_errors(&dir, want, &lines, &mut failures);
+                    fixes.observe_single(&dir, &source, &errors);
                 }
             }
         } else if src_dir.is_dir() {
@@ -991,6 +995,32 @@ fn negative_fixtures() {
                         &failure.snapshots,
                         &mut failures,
                     );
+                    let attributed: Vec<(Option<PathBuf>, &bynk_syntax::error::CompileError)> =
+                        failure
+                            .errors
+                            .iter()
+                            .map(|e| (e.source_path.clone(), &e.error))
+                            .collect();
+                    fixes.observe_project(
+                        &dir,
+                        &|fixed: &Path| match compile_fixture_with(
+                            fixed,
+                            target,
+                            dir.join("bynk.schema.lock").is_file().then(|| {
+                                bynk_driver::schema_lock::read_only(fixed)
+                                    .unwrap_or_else(|e| panic!("{e}"))
+                            }),
+                        ) {
+                            Ok(_) => Vec::new(),
+                            Err(failure) => failure
+                                .errors
+                                .into_iter()
+                                .map(|e| (e.source_path, e.error))
+                                .collect(),
+                        },
+                        &attributed,
+                        &failure.snapshots,
+                    );
                 }
             }
         } else {
@@ -1000,6 +1030,12 @@ fn negative_fixtures() {
             ));
         }
     }
+    failures.extend(fixes.failures());
+    eprintln!(
+        "fix gate: {}, {:.1}s with the fixtures",
+        fixes.summary(),
+        started.elapsed().as_secs_f64()
+    );
     if !failures.is_empty() {
         panic!("negative fixtures failed:\n{}", failures.join("\n"));
     }
