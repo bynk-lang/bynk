@@ -1,0 +1,13 @@
+context shop.orders
+
+// #5282: `Admin` refines `Customer`, whose identity is `CustomerId`.
+
+type CustomerId = String where NonEmpty
+actor Customer { auth = Bearer(secret = "CUSTOMER_SECRET"), identity = CustomerId }
+actor Admin = Customer where claims.getBool("admin") == Some(true)
+
+service stock from http {
+  on PUT("/stock/:sku") (sku: String) -> Effect[HttpResult[String]] by a: Admin {
+    Ok(sku)
+  }
+}

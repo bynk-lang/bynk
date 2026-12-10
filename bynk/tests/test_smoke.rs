@@ -403,6 +403,46 @@ fn a_streamed_upload_with_typed_headers_checks_and_runs() {
     }
 }
 
+/// #5282: two contexts each declare an `Admin`, over different base actors. Each suite fabricates
+/// the identity of its own context's actor, following a refinement to its base, and checks.
+#[test]
+fn print_gives_each_context_its_own_actors_identity() {
+    let p = Project::of("smoke_actors", "actors-print");
+    let o = p.test(&["--smoke", "--print"]);
+    let stdout = String::from_utf8_lossy(&o.stdout);
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    assert!(o.status.success(), "{stdout}\n{stderr}");
+    for call in [
+        r#"books.GET("/books") by Admin(Val[StaffId])"#,
+        r#"stock.PUT("/stock/:sku", "a") by Admin(Val[CustomerId])"#,
+    ] {
+        assert!(stdout.contains(call), "{call}\n{stdout}");
+    }
+}
+
+/// #5282: and the synthesised suites type-check and run.
+#[test]
+fn a_project_whose_contexts_share_an_actor_name_checks_and_runs() {
+    if !have("node") {
+        eprintln!("skipping: `node` is not available");
+        return;
+    }
+    let p = Project::of("smoke_actors", "actors-run");
+    let o = p.test(&["--smoke", "--format", "json"]);
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    let doc = document(&o);
+    assert!(o.status.success(), "{doc:#}\n{stderr}");
+    assert!(
+        stderr.contains("smoke: 4 cases from 2 routes, 0 skipped"),
+        "{stderr}"
+    );
+    assert_eq!(
+        outcomes(&doc).iter().filter(|(_, o)| o == "pass").count(),
+        4,
+        "{doc:#}"
+    );
+}
+
 #[test]
 fn a_smoke_run_in_process_calls_every_route_and_leaves_the_projects_suites_out() {
     if !have("node") {
