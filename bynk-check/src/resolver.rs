@@ -2987,6 +2987,18 @@ impl FileConsumes<'_> {
             })
     }
 
+    /// #5308: whether a clause for a unit other than `owner` already selects something that
+    /// binds `name` in this file (a `consumes bynk { Refusal }`), so selecting `owner`'s `name`
+    /// too would be a `name_conflict`.
+    fn bound_by_another_unit(&self, owner: &str, name: &str) -> bool {
+        self.clauses
+            .iter()
+            .filter(|c| c.target.joined() != owner)
+            .filter_map(|c| c.selected.as_ref())
+            .flatten()
+            .any(|i| i.alias.as_ref().unwrap_or(&i.name).name == name)
+    }
+
     /// How `name` is written in a list: `Original as Alias` for a renamed export.
     fn item(&self, owner: &str, name: &str) -> String {
         match self.aliases.get(name) {
@@ -3300,6 +3312,26 @@ fn attach_consumes_fixes(
         needed.entry(owner).or_default().insert(name);
     }
     let applicable = bynk_syntax::error::Applicability::MachineApplicable;
+    // #5308: a name this file's `consumes` of another unit already binds cannot be selected
+    // from `owner` as it is (`name_conflict`). The fix selects it under an alias and rewrites
+    // each use of it, which is sound only when every use is the plain name (not a bare variant).
+    let alias_for = |name: &str, owner: &str| -> Option<String> {
+        if !file.bound_by_another_unit(owner, name) {
+            return None;
+        }
+        let last = owner.rsplit('.').next().unwrap_or(owner);
+        let mut chars = last.chars();
+        let head: String = chars.next()?.to_uppercase().chain(chars).collect();
+        Some(format!("{head}{name}"))
+    };
+    let all_plain = |name: &str, owner: &str| {
+        hits.iter()
+            .all(|(range, (n, o))| n != name || o != owner || range.1 - range.0 == name.len())
+    };
+    let item_of = |name: &str, owner: &str| match alias_for(name, owner) {
+        Some(alias) => format!("{name} as {alias}"),
+        None => file.item(owner, name),
+    };
     errors
         .into_iter()
         .map(|e| {
@@ -3308,34 +3340,59 @@ fn attach_consumes_fixes(
             };
             let own = || file.clauses.iter().filter(|c| c.target.joined() == *owner);
             let extend = own().find_map(|c| c.selected.as_ref()?.last());
-            if let Some(last) = extend {
+            // The names this edit selects: one when it extends a clause, else all the file needs.
+            let selected: Vec<&str> = if extend.is_some() {
+                vec![name.as_str()]
+            } else {
+                needed[owner.as_str()].iter().copied().collect()
+            };
+            if selected
+                .iter()
+                .any(|n| alias_for(n, owner).is_some() && !all_plain(n, owner))
+            {
+                return e;
+            }
+            let (message, mut edits) = if let Some(last) = extend {
                 let end = last
                     .alias
                     .as_ref()
                     .map_or(last.name.span.end, |a| a.span.end);
                 let at = Span::new_in(e.span.file, end, end);
-                let item = file.item(owner, name);
-                return e.with_suggestion(
+                (
                     format!("add `{name}` to this file's `consumes {owner}`"),
-                    vec![(at, format!(", {item}"))],
-                    applicable,
+                    vec![(at, format!(", {}", item_of(name, owner)))],
+                )
+            } else {
+                let Some((offset, separator)) = &file.insert_at else {
+                    return e;
+                };
+                let list = selected
+                    .iter()
+                    .map(|n| item_of(n, owner))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let at = Span::new_in(e.span.file, *offset, *offset);
+                (
+                    format!("add `consumes {owner} {{ {list} }}` to this file"),
+                    vec![(at, format!("{separator}consumes {owner} {{ {list} }}"))],
+                )
+            };
+            // A name selected under an alias has each of its uses rewritten to the alias.
+            let mut message = message;
+            for n in &selected {
+                let Some(alias) = alias_for(n, owner) else {
+                    continue;
+                };
+                message.push_str(&format!(
+                    ", as `{alias}` (a `{n}` is already in scope from another unit)"
+                ));
+                edits.extend(
+                    hits.iter()
+                        .filter(|(_, (hn, ho))| hn == n && ho == owner)
+                        .map(|(r, _)| (Span::new_in(e.span.file, r.0, r.1), alias.clone())),
                 );
             }
-            let Some((offset, separator)) = &file.insert_at else {
-                return e;
-            };
-            let offset = *offset;
-            let list = needed[owner.as_str()]
-                .iter()
-                .map(|n| file.item(owner, n))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let at = Span::new_in(e.span.file, offset, offset);
-            e.with_suggestion(
-                format!("add `consumes {owner} {{ {list} }}` to this file"),
-                vec![(at, format!("{separator}consumes {owner} {{ {list} }}"))],
-                applicable,
-            )
+            e.with_suggestion(message, edits, applicable)
         })
         .collect()
 }
