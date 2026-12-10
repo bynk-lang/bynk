@@ -291,24 +291,6 @@ pub(super) const ALLOWED: &[(&str, &str, &str, &str)] = &[
         "by design: `ambiguous_name`'s alias and select fixes are a choice (`MaybeIncorrect`), and the choice that is not the one the code meant leaves a type error",
     ),
     (
-        "3959_kind_needs_parameter",
-        "maybe-incorrect",
-        "bynk.given.kind_needs_parameter",
-        "the fix binds `Store: Kv` in `given` but the body still names the kind (`Kv.delete`), so `undeclared_capability`; the use sites need renaming (follow-up A)",
-    ),
-    (
-        "3959_kind_needs_parameter_test_only",
-        "maybe-incorrect",
-        "bynk.given.kind_needs_parameter",
-        "as `3959_kind_needs_parameter`, in a suite helper (follow-up A)",
-    ),
-    (
-        "3959_shared_as_parameter",
-        "machine-applicable",
-        "bynk.given.shared_as_parameter",
-        "the machine-applicable fix drops the binding (`given L: Logger` to `given Logger`) but the body still names `L`, so `unknown_name`; `check --fix` refuses it (follow-up A)",
-    ),
-    (
         "406_match_refined_no_wildcard_non_exhaustive",
         "maybe-incorrect",
         "bynk.match.refined_pattern_is_range",
@@ -347,7 +329,7 @@ pub(super) const ALLOWED: &[(&str, &str, &str, &str)] = &[
 ];
 
 /// How many entries [`ALLOWED`] has. Lower it when an entry is removed; it is never raised.
-pub(super) const ALLOWED_COUNT: usize = 10;
+pub(super) const ALLOWED_COUNT: usize = 7;
 
 /// The gate's state over a run of the negative fixtures.
 #[derive(Default)]
