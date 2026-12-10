@@ -6930,7 +6930,8 @@ fn check_unbound_let_value(l: &LetStmt, ctx: &mut Ctx) {
 /// no width at the start of the value, and the parser offers `let _ =` for it: it cannot see types. When
 /// the value is an `Effect`, `check_unbound_effects` has just reported it, and the checker knows what
 /// fix compiles: `do ` runs an `Effect[T]` for its effect, and an `Effect[Result[..]]` is run with
-/// `let _ <- `, since `do` refuses to drop an `Err`. That suggestion is attached to the `unbound_effect`
+/// `let _ <- `, since `do` refuses to drop an `Err` (offered, not applied by `--fix`: it discards the
+/// `Result`). That suggestion is attached to the `unbound_effect`
 /// error; the diagnostic sink then drops the parser's guess, so the one fix on offer is the one that
 /// compiles.
 fn refine_recovered_bare_effect(l: &LetStmt, ctx: &mut Ctx) {
@@ -6955,20 +6956,28 @@ fn refine_recovered_bare_effect(l: &LetStmt, ctx: &mut Ctx) {
     else {
         return;
     };
-    let (message, edit) = if drops_a_result {
+    // `do` on a plain `Effect[T]` is safe to apply mechanically. `let _ <-` on an `Effect[Result]` throws
+    // the `Result` away, so any `Err` is lost: that is the choice `do_discards_result` leaves to the
+    // author, so it is offered by the editor (`MaybeIncorrect`) and left alone by `check --fix`.
+    let (message, edit, applicability) = if drops_a_result {
         (
-            "run the effect and keep its `Result` with `let _ <-`",
+            "run the effect and discard its `Result` with `let _ <-` (any `Err` is dropped)",
             "let _ <- ",
+            bynk_syntax::error::Applicability::MaybeIncorrect,
         )
     } else {
-        ("run the effect with `do`", "do ")
+        (
+            "run the effect with `do`",
+            "do ",
+            bynk_syntax::error::Applicability::MachineApplicable,
+        )
     };
     let at =
         bynk_syntax::span::Span::new_in(l.value.span.file, l.value.span.start, l.value.span.start);
     error.suggestions.push(bynk_syntax::error::Suggestion {
         message: message.to_string(),
         edits: vec![(at, edit.to_string())],
-        applicability: bynk_syntax::error::Applicability::MachineApplicable,
+        applicability,
     });
 }
 

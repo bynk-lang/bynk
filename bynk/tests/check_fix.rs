@@ -495,6 +495,33 @@ fn fix_touches_only_what_check_reports() {
     assert_eq!(read(&guard), PURE_BARE_IF);
 }
 
+/// A bare `if` of an effect that returns a `Result`: `let _ <-` would discard the `Result`, and with it any
+/// `Err`, which `do_discards_result` leaves to the author, so `--fix` does not apply it (#5309).
+const RESULT_BARE_IF: &str = "\
+commons app.guard
+
+fn charge(n: Int) -> Effect[Result[(), String]] { Effect.pure(Ok(())) }
+
+fn pay(go: Bool) -> Effect[()] {
+  if go { charge(1) } else { charge(2) }
+  Effect.pure(())
+}
+";
+
+/// #5309: `--fix` leaves a bare effect that returns a `Result` alone, since the only fix discards it.
+#[test]
+fn fix_leaves_a_bare_effect_that_returns_a_result_alone() {
+    let root = scratch("bare-result-effect");
+    let guard = root.join("src/app/guard.bynk");
+    write(&guard, RESULT_BARE_IF);
+    let (_, shown) = run(&bynk(), &root, &["check", "."], &[]);
+    assert!(shown.contains("bynk.effect.unbound_effect"), "{shown}");
+    let (code, err) = run(&bynk(), &root, &["check", "--fix"], &[]);
+    assert_ne!(code, 0, "the error is still there: {err}");
+    assert!(!err.contains("fixed: src/app/guard"), "{err}");
+    assert_eq!(read(&guard), RESULT_BARE_IF);
+}
+
 /// #5309: a bare `if` that holds an effect is bound with `do`, which `--fix` applies: the checker has
 /// the type, and the fix runs the effect the author wrote, as the parser's `let _ =` guess did not.
 #[test]

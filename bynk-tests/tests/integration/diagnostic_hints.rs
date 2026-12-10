@@ -451,8 +451,10 @@ fn a_bare_effect_that_returns_a_result_is_offered_let_bind() {
     assert_eq!(offered.len(), 1, "{offered:?}");
     let (category, s) = offered[0];
     assert_eq!(category, "bynk.effect.unbound_effect");
-    assert_eq!(s.applicability, Applicability::MachineApplicable);
+    // It discards the `Result`, so any `Err` is dropped: the editor offers it, `--fix` leaves it.
+    assert_eq!(s.applicability, Applicability::MaybeIncorrect);
     assert_eq!(s.edits[0].1, "let _ <- ");
+    assert!(s.message.contains("discard its `Result`"), "{}", s.message);
 }
 
 /// #5309: a pure bare `if` still gets the parser's `let _ = ` (`MaybeIncorrect`): the checker finds no
