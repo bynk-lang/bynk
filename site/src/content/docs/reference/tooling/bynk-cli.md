@@ -687,6 +687,13 @@ A frame that names the deployed bundle rather than a module, or a module the
 build has no map for, is printed as wrangler gave it. The frames are mapped
 through the current checkout, so tail a Worker deployed from the same sources.
 
+A handler's own frame arrives from the runtime already at its `.bynk` line, named relative to
+the directory the Worker was uploaded from (`../../../../src/faultprobe.bynk:15:3`). `bynk tail`
+resolves that against the Worker's directory under `.bynk/deploy/workers/` and gives it
+relative to the project root (`src/faultprobe.bynk:15:3`), in `exception` events and in a
+`request` event's `fault.frames` alike. A path that does not resolve to a place inside the
+project is not rewritten: the frame is printed as it was reported.
+
 Under `--format json`, stdout contains only one JSON object per line. A
 `tail_started` event names the tailed worker and context, reports
 `sampling_rate`, `status` and `method` passthrough filters, and says what was
