@@ -1,0 +1,7 @@
+context registry.admission
+
+exports transparent { Refusal, AdmissionRefusal }
+
+type Refusal = { code: String, message: String }
+
+type AdmissionRefusal = { reason: String }

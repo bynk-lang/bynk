@@ -237,3 +237,56 @@ fn a_braced_context_file_takes_the_clause_inside_its_braces() {
         "context shop {\n  consumes bynk { Claim }\n  fn b(r: Claim) -> Bool {\n    true\n  }\n}\n"
     );
 }
+
+/// #5308: a name another clause of the same file already binds (`consumes bynk { Refusal }`) is
+/// selected from the unselected unit under an alias, and every use is rewritten.
+const ADMISSION: &str = "context registry.admission\n\nexports transparent { Refusal }\n\ntype Refusal = { code: String, message: String }\n";
+const STORE: &str = "context registry.store\n\nconsumes registry.admission { Refusal }\n\nfn refuse(m: String) -> Refusal {\n  Refusal { code: \"taken\", message: m }\n}\n";
+
+fn clashing_suite(extra_uses: &str) -> String {
+    format!(
+        "suite registry.store\n\nconsumes bynk {{ Refusal }}\n\ncase \"names the refusal\" {{\n  let r = Refusal {{ code: \"taken\", message: \"x\" }}\n  expect r.code == \"taken\"\n{extra_uses}}}\n"
+    )
+}
+
+#[test]
+fn a_name_another_clause_binds_is_selected_under_an_alias() {
+    let dir = project(
+        "clash-alias",
+        &[
+            ("src/registry/admission.bynk", ADMISSION),
+            ("src/registry/store/publish.bynk", STORE),
+            ("tests/publish.bynk", &clashing_suite("")),
+        ],
+    );
+    let plan = fix(&dir);
+    let [suite] = plan.files.as_slice() else {
+        panic!("one file changes: {plan:?}");
+    };
+    assert_eq!(
+        suite.fixed,
+        "suite registry.store\n\nconsumes bynk { Refusal }\nconsumes registry.admission { Refusal as AdmissionRefusal }\n\ncase \"names the refusal\" {\n  let r = AdmissionRefusal { code: \"taken\", message: \"x\" }\n  expect r.code == \"taken\"\n}\n"
+    );
+}
+
+/// The alias is itself checked against what is in scope: one a consumed unit already exports
+/// is taken, so no fix is offered.
+#[test]
+fn an_alias_that_is_taken_gets_no_fix() {
+    let admission = "context registry.admission\n\nexports transparent { Refusal, AdmissionRefusal }\n\ntype Refusal = { code: String, message: String }\n\ntype AdmissionRefusal = { reason: String }\n";
+    let dir = project(
+        "clash-taken",
+        &[
+            ("src/registry/admission.bynk", admission),
+            ("src/registry/store/publish.bynk", STORE),
+            ("tests/publish.bynk", &clashing_suite("")),
+        ],
+    );
+    let plan = fix(&dir);
+    assert!(
+        plan.files
+            .iter()
+            .all(|f| !f.fixed.contains("AdmissionRefusal")),
+        "{plan:?}"
+    );
+}
