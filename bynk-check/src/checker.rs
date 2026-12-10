@@ -5910,8 +5910,7 @@ pub(crate) fn type_of_block(block: &Block, expected: Option<TyId>, ctx: &mut Ctx
                 peek::expect_let(&l.value, ctx);
                 let rhs_ty = type_of(&l.value, annot_ty, ctx);
                 par::note_let_lambda(l, ctx);
-                check_unbound_effects(&l.value, false, ctx);
-                refine_recovered_bare_effect(l, ctx);
+                check_unbound_let_value(l, ctx);
                 let final_ty = match (annot_ty, rhs_ty) {
                     (Some(annot), Some(rhs)) => {
                         if !compatible(rhs, annot, tys) {
@@ -6918,6 +6917,13 @@ fn http_variant_applies(owned_by_user: bool, expected: Option<TyId>, ctx: &Ctx) 
         Some(t) if informative(t) => !owned_by_user,
         _ => !owned_by_user || peel_to_http_result(ctx.return_ty, tys).is_some(),
     }
+}
+
+/// A plain `let`'s value is not an unbound effect (#5309: and a recovered bare `if` or `match` that is
+/// one is told the fix that compiles).
+fn check_unbound_let_value(l: &LetStmt, ctx: &mut Ctx) {
+    check_unbound_effects(&l.value, false, ctx);
+    refine_recovered_bare_effect(l, ctx);
 }
 
 /// #5309: a bare `if` or `match` statement is recovered by the parser as `let _ = <expr>`, a binder with
