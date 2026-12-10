@@ -1,0 +1,10 @@
+suite shop.payments
+
+case "a hook's notice is matched" {
+	let r <- webhooks.POST("/webhooks/processor", "x") by ProcessorHook("h")
+	let s = match r {
+		Handled(_) => "handled"
+		_ => "other"
+	}
+	expect s == "other"
+}

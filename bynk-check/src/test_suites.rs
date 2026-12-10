@@ -4135,15 +4135,22 @@ fn any_error(errs: &[CompileError]) -> bool {
 
 /// #5292: `bynk.consumes.type_not_selected` advises `consumes bynk { CallOutcome }` wherever a bare
 /// `Handled`/`Rejected` is written and `CallOutcome` is not selected, but the gate does not know what
-/// the matched value is. Where the checker also reports that very variant as unknown for the value
-/// (`bynk.types.is_unknown_variant`), the value is not a `CallOutcome`, so the advice is for a
-/// different type and following it would not help: the unknown-variant error stands alone. A pattern
-/// that really is matched against a `CallOutcome` is known to the checker and keeps the hint.
+/// the matched value is. Where the checker also reports a variant as unknown for the value, the value
+/// is not a `CallOutcome`, so the advice is for a different type and following it would not help: the
+/// unknown-variant error stands alone. The checker reports it at the variant of an `is` pattern
+/// (`bynk.types.is_unknown_variant`) but at the whole pattern of a `match` arm or a nested pattern
+/// (`bynk.types.unknown_variant_in_pattern`), so the hint is dropped when its span lies within either.
+/// A pattern that really is matched against a `CallOutcome` is known to the checker and keeps the hint.
 fn drop_consume_hint_for_unknown_variant(errors: &mut Vec<CompileError>, from: usize) {
-    let unknown: std::collections::HashSet<(usize, usize)> = errors[from..]
+    let unknown: Vec<Span> = errors[from..]
         .iter()
-        .filter(|e| e.category == "bynk.types.is_unknown_variant")
-        .map(|e| (e.span.start, e.span.end))
+        .filter(|e| {
+            matches!(
+                e.category,
+                "bynk.types.is_unknown_variant" | "bynk.types.unknown_variant_in_pattern"
+            )
+        })
+        .map(|e| e.span)
         .collect();
     if unknown.is_empty() {
         return;
@@ -4153,7 +4160,9 @@ fn drop_consume_hint_for_unknown_variant(errors: &mut Vec<CompileError>, from: u
         i += 1;
         i <= from
             || e.category != "bynk.consumes.type_not_selected"
-            || !unknown.contains(&(e.span.start, e.span.end))
+            || !unknown
+                .iter()
+                .any(|u| u.start <= e.span.start && e.span.end <= u.end)
     });
 }
 

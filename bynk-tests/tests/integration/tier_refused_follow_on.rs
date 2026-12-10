@@ -133,3 +133,15 @@ fn an_httpresult_matched_as_handled_is_not_told_to_consume_calloutcome() {
         vec!["bynk.types.is_unknown_variant".to_string()]
     );
 }
+
+const HOOK_MATCH: &str = "case \"hook\" {\n  let r <- webhooks.POST(\"/webhooks/processor\", \"x\") by ProcessorHook(\"h\")\n  let s = match r {\n    Handled(_) => \"handled\"\n    _ => \"other\"\n  }\n  expect s == \"other\"\n}\n";
+
+/// #5292: the same for a `match` arm, whose unknown variant is reported at the whole pattern as
+/// `unknown_variant_in_pattern` rather than at the variant as `is_unknown_variant`.
+#[test]
+fn a_match_arm_on_an_httpresult_is_not_told_to_consume_calloutcome() {
+    assert_eq!(
+        categories(&format!("suite shop.payments\n\n{HOOK_MATCH}")),
+        vec!["bynk.types.unknown_variant_in_pattern".to_string()]
+    );
+}

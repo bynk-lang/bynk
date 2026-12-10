@@ -6268,8 +6268,9 @@ fn check_is_pattern(
                     );
                     // #5292: `Handled` and `Rejected` written against a route's `HttpResult` are the
                     // variants of the `HttpOutcome` only a `system` case's address produces.
-                    if matches!(variant.name.as_str(), "Handled" | "Rejected")
-                        && value_ty.display(tys).starts_with("HttpResult")
+                    if ctx.in_test_body
+                        && matches!(variant.name.as_str(), "Handled" | "Rejected")
+                        && matches!(&*tys.get(value_ty), Ty::HttpResult(..))
                     {
                         err = err.with_note(format!(
                             "`{}` here is `HttpOutcome`'s: a `system` case's address produces it, and below `system` the call returns the route's own `HttpResult`",
