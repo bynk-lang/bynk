@@ -706,7 +706,9 @@ already qualifies.
 The same `system` cases can run against Workers that are already deployed:
 `bynk test --against <name>` sends each driver's request to the Worker's URL
 from a target named under `[test.targets]` in `bynk.toml`, signing with
-secrets read from the environment. Only the public `http` routes are
+secrets read from the environment. The route's own answer is what the case sees, a
+redirect included: a `303` reads as `SeeOther(_)` (with its `Location`), as it does in a
+process, and is not followed to the page it names. Only the public `http` routes are
 reachable there, so a case that moves the clock, addresses an `on call`
 service, delivers a queue message or an event, runs a cron handler, or fetches an asset is refused (`bynk.test.remote_unsupported_*`), or skipped under
 `--skip-unsupported`. A case that reads a participant's database with

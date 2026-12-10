@@ -9,7 +9,9 @@ export function __bynkRemoteBinding(worker: string): __ServiceBinding {
       if (base === undefined) throw new globalThis.Error(`the test target names no URL for the Worker \`${worker}\``);
       const url = new globalThis.URL(req.url);
       const body = req.method === "GET" || req.method === "HEAD" ? undefined : await req.arrayBuffer();
-      return globalThis.fetch(base.replace(/\/+$/, "") + url.pathname + url.search, { method: req.method, headers: req.headers, body });
+      // #5267: the route's own answer, as an in-process run reports it: a redirect (`SeeOther(_)`) is the
+      // response a case asserts on, so it is not followed to the page it points at.
+      return globalThis.fetch(base.replace(/\/+$/, "") + url.pathname + url.search, { method: req.method, headers: req.headers, body, redirect: "manual" });
     },
   };
 }
