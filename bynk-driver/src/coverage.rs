@@ -55,6 +55,10 @@ pub struct FileCoverage {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CoverageReport {
     pub files: Vec<FileCoverage>,
+    /// #5281: how many `system` cases the run included. Their Workers run in process with the
+    /// platform's doubles, outside what the runner's own process measures, so the lines they alone
+    /// reach read as uncovered; the report says so when this is not zero.
+    pub system_cases: u32,
 }
 
 impl CoverageReport {
@@ -80,6 +84,22 @@ impl CoverageReport {
     pub fn is_empty(&self) -> bool {
         self.files.is_empty()
     }
+}
+
+/// #5281: what a report says when the run included `system` cases, in both the text table and the
+/// JSON `unmeasured.note`: those cases run the Workers in process, where the lines they alone reach
+/// are not counted. `None` when no `system` case ran.
+pub fn system_cases_note(system_cases: u32) -> Option<String> {
+    (system_cases > 0).then(|| {
+        let (count, ran) = if system_cases == 1 {
+            ("1 `system` case".to_string(), "ran")
+        } else {
+            (format!("{system_cases} `system` cases"), "ran")
+        };
+        format!(
+            "{count} {ran}: lines reached only through a `system` case's Workers are not counted, so a route tested only at `system` shows as uncovered here"
+        )
+    })
 }
 
 /// Coverage percentage of `covered`/`total`, rounded; `total == 0` → 100. Only a
@@ -282,7 +302,10 @@ pub fn collect_coverage(
             }
         })
         .collect();
-    Ok(CoverageReport { files })
+    Ok(CoverageReport {
+        files,
+        system_cases: 0,
+    })
 }
 
 #[derive(Default)]
@@ -633,8 +656,14 @@ pub fn render_rich(report: &CoverageReport, colour: bool) -> String {
     use crate::colour::{Style, coverage_style, paint};
     let mut out = String::new();
     out.push_str(&format!("\n{}\n", paint(colour, Style::Bold, "Coverage")));
+    let note = |out: &mut String| {
+        if let Some(note) = system_cases_note(report.system_cases) {
+            out.push_str(&format!("  note: {}\n", paint(colour, Style::Dim, &note)));
+        }
+    };
     if report.is_empty() {
         out.push_str("  (no executable `.bynk` lines were attributed)\n");
+        note(&mut out);
         return out;
     }
     let name_w = report
@@ -682,6 +711,7 @@ pub fn render_rich(report: &CoverageReport, colour: bool) -> String {
         report.total_covered(),
         report.total_lines(),
     ));
+    note(&mut out);
     out
 }
 
@@ -746,6 +776,7 @@ mod tests {
                 file("src/b.bynk", 6, 10),
                 file("src/c.bynk", 1, 10),
             ],
+            system_cases: 0,
         };
         let plain = render_rich(&report, false);
         assert!(!plain.contains('\x1b'), "{plain}");
@@ -774,6 +805,50 @@ mod tests {
         assert!(
             coloured.contains("\x1b[33m▓▓▓▓····   53%\x1b[39m"),
             "{coloured}"
+        );
+    }
+
+    /// #5281: the text report ends with a note when `system` cases ran, also over a report that
+    /// attributed no line, and says nothing when none did.
+    #[test]
+    fn render_rich_notes_that_system_cases_are_not_measured() {
+        use super::{CoverageReport, FileCoverage, render_rich};
+        let file = FileCoverage {
+            path: "src/a.bynk".to_string(),
+            covered: 1,
+            total: 2,
+            uncovered: vec![2],
+            covered_lines: vec![1],
+        };
+        let with = |files: Vec<FileCoverage>, system_cases: u32| {
+            render_rich(
+                &CoverageReport {
+                    files,
+                    system_cases,
+                },
+                false,
+            )
+        };
+        let one = with(vec![file.clone()], 1);
+        assert!(
+            one.ends_with("shows as uncovered here\n")
+                && one.contains("  note: 1 `system` case ran: "),
+            "{one}"
+        );
+        assert!(
+            with(vec![file.clone()], 3).contains("  note: 3 `system` cases ran: "),
+            "the note counts the cases"
+        );
+        let empty = with(Vec::new(), 2);
+        assert!(
+            empty.contains("no executable `.bynk` lines")
+                && empty.contains("note: 2 `system` cases ran"),
+            "{empty}"
+        );
+        let none = with(vec![file], 0);
+        assert!(
+            !none.contains("note:") && !none.contains("`system`"),
+            "{none}"
         );
     }
 

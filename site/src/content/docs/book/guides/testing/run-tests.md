@@ -214,6 +214,19 @@ library's own sources (what `consumes bynk.cloudflare`, say, brings in) run too,
 but they are not lines your project can cover, so they are neither listed nor
 counted in the total.
 
+**`system` cases are not measured.** A `system` case runs your Workers in the same
+process but through the platform's doubles, outside what coverage attributes, so a
+line that only a `system` case reaches (a route tested only at `system`, an actor's
+predicate) reads as uncovered. When a run includes `system` cases, the table ends
+with a note saying so, and how many ran:
+
+```text
+  note: 1 `system` case ran: lines reached only through a `system` case's Workers are not counted, so a route tested only at `system` shows as uncovered here
+```
+
+A run with no `system` case prints no note. Read the rows of such a run as the
+coverage of your `unit` and `integration` cases.
+
 `--coverage` needs the `tsc → node` run: it is **incompatible with `--inspect`
 and `--no-run`**, and requires `tsc` and `node` on your `PATH` (the `tsx`
 fallback is not supported for coverage). Any of those combinations fails with an
@@ -242,12 +255,26 @@ the table — for a CI artefact:
 }
 ```
 
-The block is present only for a `--coverage` run that attributed lines; a normal
-run omits it, so an existing consumer's document is byte-for-byte unchanged.
+The block is present only for a `--coverage` run that attributed lines (or that ran
+`system` cases, below); a normal run omits it, so an existing consumer's document is byte-for-byte unchanged.
 Every `path` is a project-relative `.bynk` file, whether you name the project
 as `.` or by its absolute path. `uncovered` lists the 1-based source lines that
 never ran, and `covered_lines` lists the ones that did, so the two together are
 every executable line. (`covered` is the count.)
+
+When the run included `system` cases the block ends with an `unmeasured` object, the
+count and the same sentence as the table's note:
+
+```jsonc
+"unmeasured": {
+  "system_cases": 1,
+  "note": "1 `system` case ran: lines reached only through a `system` case's Workers are not counted, so a route tested only at `system` shows as uncovered here"
+}
+```
+
+It is absent when no `system` case ran, so a run of unit cases keeps the block above
+exactly. A run whose only measurable code runs inside the Workers still carries the
+block, with no files, so the note explains the empty table.
 
 ## In the editor: the Test Explorer
 

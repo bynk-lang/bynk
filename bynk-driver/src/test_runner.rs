@@ -1677,6 +1677,25 @@ fn coverage_unsupported(program: &str, json: bool, message: impl Into<String>) -
     ExitCode::FAILURE
 }
 
+/// #5281: how many of the build's cases are `system` cases the filter selects, so a coverage report
+/// can say that the lines they reach through their Workers are not counted. A case a remote build
+/// skipped does not run and is not counted.
+fn selected_system_cases(
+    discovered: &[crate::project::DiscoveredSuite],
+    filter: &crate::test_filter::TestFilter,
+) -> u32 {
+    discovered
+        .iter()
+        .flat_map(|suite| {
+            suite
+                .cases
+                .iter()
+                .filter(|case| case.tier == Some("system"))
+                .filter(|case| filter.selects(&suite.name, &case.name))
+        })
+        .count() as u32
+}
+
 /// #854: run the emitted runner under V8 coverage and attribute the result to
 /// `.bynk` source. Owns the `node` launch: it points `NODE_V8_COVERAGE` at a
 /// scratch dir, runs the suite exactly as [`finish_runner`] would, then remaps
@@ -1714,9 +1733,15 @@ fn run_with_coverage(
     }
     filter.apply(program, &mut cmd);
 
+    // #5281: the `system` cases this run includes. Their Workers run in process, outside what the
+    // runner's own process measures, so the report says they are not counted.
+    let system_cases = selected_system_cases(discovered, filter);
     let collect = || {
-        crate::coverage::collect_coverage(&cov_dir, out_js_root, out_root, source_root)
-            .unwrap_or_default()
+        let mut report =
+            crate::coverage::collect_coverage(&cov_dir, out_js_root, out_root, source_root)
+                .unwrap_or_default();
+        report.system_cases = system_cases;
+        report
     };
 
     let code = if json {
