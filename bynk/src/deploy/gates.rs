@@ -218,20 +218,13 @@ fn open_split_stop(
     worker: &str,
     resources: &BTreeMap<String, Resources>,
 ) -> Stop {
-    let mut entries = plan::refusals::open_split_refusals(
+    Stop::coded_all(plan::refusals::open_split_refusals(
         &opts.environment,
         worker,
         &plan::refusals::Supplied::of(opts)
             .for_worker(&plan::worker_secret_names(resources, worker)),
         false,
-    )
-    .into_iter();
-    let mut stop = Stop::error(entries.next().expect("the split is always named"));
-    for entry in entries {
-        emsg!("bynk: error: {}", entry.message);
-        stop.refusals.push(entry);
-    }
-    stop
+    ))
 }
 
 /// (D4) `--context` does not deploy a dependency closure. A binding to a
