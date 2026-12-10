@@ -825,6 +825,7 @@ pub fn check_context_declarations(
         table,
         &typed.callees,
         requirements.current(),
+        cross_context,
         typed.commons.span.file,
     );
     requirements.record_paths(paths);

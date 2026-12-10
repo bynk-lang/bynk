@@ -23,6 +23,7 @@
 
 use crate::checker::Callee;
 use crate::requirements::{Requirement, RequirementSource};
+use crate::resolver::CrossContextInfo;
 use crate::symbols::UnitTable;
 use bynk_syntax::ast::{Block, CapRef, ExprId, HandlerKind};
 use bynk_syntax::span::{FileId, Span};
@@ -38,6 +39,11 @@ pub const MAX_PATHS: usize = 64;
 /// stops with the chains found so far.
 const WALK_BUDGET: usize = 20_000;
 
+/// #2534: the most providers one chain passes through when it continues into the
+/// units that provide a capability. A longer chain is cut there and says so
+/// ([`PathStep::Cut`]).
+pub const MAX_PROVIDER_DEPTH: usize = 6;
+
 /// One hop of a capability path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PathStep {
@@ -48,17 +54,48 @@ pub enum PathStep {
         agent: String,
         handler: String,
     },
-    /// The chain ends: the capability is used at `site`.
+    /// The capability is used at `site`. A chain through agent calls ends here;
+    /// a use of another unit's capability continues with [`PathStep::Provided`].
     Use {
         site: Span,
         source: RequirementSource,
     },
+    /// #2534: the capability is satisfied by `provider`, declared in `unit`, at
+    /// `site` (the provider's name). A provider may itself be `given` another
+    /// unit's capability, which the chain follows.
+    Provided {
+        site: Span,
+        unit: String,
+        provider: String,
+        capability: String,
+    },
+    /// #2534: the chain stops at `site` (the last provider it reached) without
+    /// reaching an end, because following `capability` of `unit` further would
+    /// loop or pass [`MAX_PROVIDER_DEPTH`].
+    Cut {
+        site: Span,
+        unit: String,
+        capability: String,
+        reason: CutReason,
+    },
+}
+
+/// Why a [`PathStep::Cut`] ended a chain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CutReason {
+    /// The capability is already on this chain: units that consume one another.
+    Cycle,
+    /// The chain passed [`MAX_PROVIDER_DEPTH`] providers.
+    Depth,
 }
 
 impl PathStep {
     pub fn site(&self) -> Span {
         match self {
-            PathStep::Call { site, .. } | PathStep::Use { site, .. } => *site,
+            PathStep::Call { site, .. }
+            | PathStep::Use { site, .. }
+            | PathStep::Provided { site, .. }
+            | PathStep::Cut { site, .. } => *site,
         }
     }
 }
@@ -74,7 +111,15 @@ pub struct CapabilityPath {
 impl CapabilityPath {
     /// `true` when the declaration uses the capability itself.
     pub fn is_direct(&self) -> bool {
-        self.steps.len() == 1
+        self.call_count() == 0
+    }
+
+    /// How many agent-handler calls the chain makes before the use.
+    pub fn call_count(&self) -> usize {
+        self.steps
+            .iter()
+            .filter(|s| matches!(s, PathStep::Call { .. }))
+            .count()
     }
 }
 
@@ -109,6 +154,22 @@ struct Entry {
     given_entry: Span,
     capability: String,
     node: usize,
+    /// #2534: the unit that provides the capability, when it is another unit's
+    /// (`given Fees.Fees`, or one flattened from a consumed context).
+    provided_by: Option<String>,
+}
+
+/// #2534: one provider a unit declares, and what it is itself `given`. The facts
+/// a chain needs to continue into this unit from another, recorded where the
+/// unit is checked so nothing is re-derived.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ProviderFact {
+    capability: String,
+    provider: String,
+    /// The provider's name.
+    site: Span,
+    /// `(capability, providing unit)` of each `given` entry; `None` is this unit's own.
+    given: Vec<(String, Option<String>)>,
 }
 
 /// One file's capability call/use facts and the witnesses drawn from them.
@@ -118,9 +179,13 @@ pub struct CapabilityGraph {
     /// files, so the steps of a path can lie in a sibling file; the span's own
     /// file id says which, and this lets the editor map ids back to paths.
     pub file: FileId,
+    /// #2534: the unit this graph was recorded for.
+    unit: String,
     nodes: Vec<Node>,
     entries: Vec<Entry>,
     witnesses: Vec<CapabilityWitness>,
+    /// #2534: the providers the unit declares.
+    providers: Vec<ProviderFact>,
 }
 
 /// Project-relative source path → that file's capability graph.
@@ -154,6 +219,110 @@ fn same_range(a: Span, b: Span) -> bool {
     a.start == b.start && a.end == b.end
 }
 
+/// #2534: the other unit that provides the capability `cap` names: the consumed
+/// context a `given B.Cap` is written against (by alias or qualified name), or the
+/// unit `consumes U { Cap }` flattened it from. `None` for a capability of the
+/// unit itself or one the checker cannot place.
+fn providing_unit(cap: &CapRef, cross: &CrossContextInfo) -> Option<String> {
+    match cap.prefix() {
+        Some(prefix) => cross.aliases.get(&prefix).cloned().or_else(|| {
+            cross
+                .consumed_contexts
+                .iter()
+                .find(|c| **c == prefix)
+                .cloned()
+        }),
+        None => cross.flattened_caps.get(cap.key()).cloned(),
+    }
+}
+
+/// #2534: every way the units of `project` satisfy `capability` as provided by
+/// `unit`: each chain is the [`PathStep::Provided`] for the provider, then for each
+/// of the provider's own `given` entries the chains that satisfy it in turn.
+/// A chain ends at a provider whose `given` entries need no further provider of
+/// the project's (a platform capability, or none), or at a [`PathStep::Cut`]. Empty
+/// when no unit of the project provides the capability. Bounded by
+/// [`MAX_PROVIDER_DEPTH`] and [`MAX_PATHS`], and a capability already on the
+/// chain is a cycle, not a loop.
+pub fn provider_chains(
+    project: &FileCapabilityPaths,
+    unit: &str,
+    capability: &str,
+) -> Vec<Vec<PathStep>> {
+    let mut graphs: Vec<(&PathBuf, &CapabilityGraph)> = project.iter().collect();
+    graphs.sort_by(|a, b| a.0.cmp(b.0));
+    let facts: Vec<(&str, &ProviderFact)> = graphs
+        .iter()
+        .flat_map(|(_, g)| g.providers.iter().map(|p| (g.unit.as_str(), p)))
+        .collect();
+    let mut seen: Vec<(String, String)> = Vec::new();
+    let mut chains = provider_hop(&facts, unit, capability, &mut seen).unwrap_or_default();
+    chains.truncate(MAX_PATHS);
+    chains
+}
+
+/// The chains from the provider of `capability` in `unit`, or `None` when no
+/// unit of the project provides it. `seen` is the `(unit, capability)` pairs
+/// already on the chain.
+fn provider_hop(
+    facts: &[(&str, &ProviderFact)],
+    unit: &str,
+    capability: &str,
+    seen: &mut Vec<(String, String)>,
+) -> Option<Vec<Vec<PathStep>>> {
+    let (_, fact) = facts
+        .iter()
+        .find(|(u, f)| *u == unit && f.capability == capability)?;
+    let here = PathStep::Provided {
+        site: fact.site,
+        unit: unit.to_string(),
+        provider: fact.provider.clone(),
+        capability: capability.to_string(),
+    };
+    seen.push((unit.to_string(), capability.to_string()));
+    let mut chains: Vec<Vec<PathStep>> = Vec::new();
+    for (cap, owner) in &fact.given {
+        let next_unit = owner.as_deref().unwrap_or(unit);
+        let cut = |reason| {
+            vec![
+                here.clone(),
+                PathStep::Cut {
+                    site: fact.site,
+                    unit: next_unit.to_string(),
+                    capability: cap.clone(),
+                    reason,
+                },
+            ]
+        };
+        let continued = if seen.iter().any(|(u, c)| u == next_unit && c == cap) {
+            Some(vec![cut(CutReason::Cycle)])
+        } else if seen.len() >= MAX_PROVIDER_DEPTH {
+            Some(vec![cut(CutReason::Depth)])
+        } else {
+            provider_hop(facts, next_unit, cap, seen).map(|sub| {
+                sub.into_iter()
+                    .map(|rest| std::iter::once(here.clone()).chain(rest).collect())
+                    .collect()
+            })
+        };
+        // A `given` no unit of the project provides is a platform capability: the
+        // provider is where the chain ends.
+        for chain in continued.unwrap_or_else(|| vec![vec![here.clone()]]) {
+            if !chains.contains(&chain) {
+                chains.push(chain);
+            }
+        }
+        if chains.len() >= MAX_PATHS {
+            break;
+        }
+    }
+    if fact.given.is_empty() {
+        chains.push(vec![here]);
+    }
+    seen.pop();
+    Some(chains)
+}
+
 impl CapabilityGraph {
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
@@ -172,6 +341,15 @@ impl CapabilityGraph {
         };
         if self.file == FileId::UNKNOWN {
             self.file = other.file;
+        }
+        if self.unit.is_empty() {
+            self.unit = other.unit.clone();
+        }
+        // Each file's pass records the whole unit's providers.
+        for p in &other.providers {
+            if !self.providers.contains(p) {
+                self.providers.push(p.clone());
+            }
         }
         if !other
             .entries
@@ -210,6 +388,7 @@ impl CapabilityGraph {
         table: &UnitTable,
         callees: &HashMap<ExprId, Callee>,
         requirements: &[Requirement],
+        cross: &CrossContextInfo,
         own: FileId,
     ) -> CapabilityGraph {
         let mut decls: Vec<Decl<'_>> = Vec::new();
@@ -292,11 +471,28 @@ impl CapabilityGraph {
             });
         }
 
+        let mut provider_names: Vec<_> = table.providers.iter().collect();
+        provider_names.sort_by_key(|(_, p)| p.span.start);
+        let providers = provider_names
+            .into_iter()
+            .map(|(cap, p)| ProviderFact {
+                capability: cap.clone(),
+                provider: p.provider_name.name.clone(),
+                site: p.provider_name.span,
+                given: p
+                    .given
+                    .iter()
+                    .map(|g| (g.key().to_string(), providing_unit(g, cross)))
+                    .collect(),
+            })
+            .collect();
         let mut graph = CapabilityGraph {
             file: own,
+            unit: cross.self_context.clone().unwrap_or_default(),
             nodes,
             entries: Vec::new(),
             witnesses: Vec::new(),
+            providers,
         };
         let mut reported: HashSet<(usize, &str)> = HashSet::new();
         for (i, d) in decls.iter().enumerate() {
@@ -315,6 +511,7 @@ impl CapabilityGraph {
                     given_entry: cap.span,
                     capability: cap.key().to_string(),
                     node: i,
+                    provided_by: providing_unit(cap, cross),
                 });
             }
         }
@@ -340,6 +537,16 @@ impl CapabilityGraph {
             .map(|e| (e.given_entry, e.capability.as_str()))
     }
 
+    /// #2534: the other unit and capability whose providers satisfy the `given`
+    /// entry at `given_entry`, when it names another unit's capability.
+    pub fn provided_by(&self, given_entry: Span) -> Option<(&str, &str)> {
+        let e = self
+            .entries
+            .iter()
+            .find(|e| same_range(e.given_entry, given_entry))?;
+        Some((e.provided_by.as_deref()?, e.capability.as_str()))
+    }
+
     /// The shortest recorded chain for the `given` entry at `given_entry`.
     pub fn witness(&self, given_entry: Span) -> Option<&CapabilityWitness> {
         self.witnesses
@@ -360,6 +567,56 @@ impl CapabilityGraph {
         let truncated = paths.len() > MAX_PATHS;
         paths.truncate(MAX_PATHS);
         Some((e.capability.clone(), paths, truncated))
+    }
+
+    /// #2534: [`witness`](Self::witness), continued into the unit that provides the
+    /// capability when the entry names another unit's: the shortest chain from the
+    /// declaration to the use, then to the provider that satisfies it and on through
+    /// that provider's own `given` entries. `project` is every file's graph.
+    pub fn witness_across(
+        &self,
+        given_entry: Span,
+        project: &FileCapabilityPaths,
+    ) -> Option<CapabilityWitness> {
+        let mut w = self.witness(given_entry)?.clone();
+        if let Some((unit, capability)) = self.provided_by(given_entry)
+            && let Some(rest) = provider_chains(project, unit, capability)
+                .into_iter()
+                .min_by_key(Vec::len)
+        {
+            w.path.steps.extend(rest);
+        }
+        Some(w)
+    }
+
+    /// #2534: [`all_paths`](Self::all_paths), each chain continued into the units
+    /// that provide the capability when the entry names another unit's, shortest
+    /// first and at most [`MAX_PATHS`] in all.
+    pub fn all_paths_across(
+        &self,
+        given_entry: Span,
+        project: &FileCapabilityPaths,
+    ) -> Option<(String, Vec<CapabilityPath>, bool)> {
+        let (capability, paths, truncated) = self.all_paths(given_entry)?;
+        let Some((unit, cap)) = self.provided_by(given_entry) else {
+            return Some((capability, paths, truncated));
+        };
+        let chains = provider_chains(project, unit, cap);
+        if chains.is_empty() {
+            return Some((capability, paths, truncated));
+        }
+        let mut out: Vec<CapabilityPath> = Vec::new();
+        for base in &paths {
+            for rest in &chains {
+                let mut steps = base.steps.clone();
+                steps.extend(rest.iter().cloned());
+                out.push(CapabilityPath { steps });
+            }
+        }
+        out.sort_by_key(|p| p.steps.len());
+        let cut = out.len() > MAX_PATHS;
+        out.truncate(MAX_PATHS);
+        Some((capability, out, truncated || cut))
     }
 
     /// The nodes from which a use of `capability` is reachable (a use of its

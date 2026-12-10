@@ -111,6 +111,7 @@ fn transitive_use_walks_the_agent_calls() {
         .map(|s| match s {
             PathStep::Call { agent, handler, .. } => format!("call {agent}.{handler}"),
             PathStep::Use { .. } => "use".to_string(),
+            other => panic!("a one-unit chain has no {other:?}"),
         })
         .collect();
     assert_eq!(kinds, ["call Front.go", "call Index.withdraw", "use"]);
@@ -232,4 +233,266 @@ fn a_dense_call_cycle_does_not_blow_up() {
     assert!(all.len() <= bynk_check::capability_paths::MAX_PATHS);
     assert!(truncated, "dense graph exceeds the path cap");
     assert_eq!(all[0], w.path);
+}
+
+// ---- #2534: chains that continue into the unit providing the capability ----
+
+use bynk_check::capability_paths::{CutReason, FileCapabilityPaths};
+use std::path::PathBuf;
+
+/// Analyse a multi-unit project laid out as `(relative path, text)`; return the
+/// texts by path and every file's graph.
+fn units(tag: &str, files: &[(&str, &str)]) -> (Vec<(PathBuf, String)>, FileCapabilityPaths) {
+    let root = std::env::temp_dir().join(format!("bynk_cappaths_u_{}_{tag}", std::process::id()));
+    let src = root.join("src");
+    for (name, text) in files {
+        let at = src.join(name);
+        fs::create_dir_all(at.parent().unwrap()).unwrap();
+        fs::write(at, text).unwrap();
+    }
+    let result = diagnose_project(
+        &src,
+        &bynk_testkit::read_project_sources(&bynk_ide::AnalysisRoots::SingleTree(src.clone())),
+    );
+    let graphs = result.capability_paths.clone();
+    let texts = files
+        .iter()
+        .map(|(n, t)| (PathBuf::from(n), t.to_string()))
+        .collect();
+    let _ = fs::remove_dir_all(&root);
+    (texts, graphs)
+}
+
+/// The graph of the file whose path ends with `name`, and the `given` entry the
+/// cursor at the first `needle` in that file's text lands on.
+fn entry_in<'a>(
+    texts: &'a [(PathBuf, String)],
+    graphs: &'a FileCapabilityPaths,
+    name: &str,
+    needle: &str,
+) -> (&'a CapabilityGraph, bynk_syntax::span::Span) {
+    let text = &texts.iter().find(|(p, _)| p.ends_with(name)).unwrap().1;
+    let at = text.find(needle).unwrap_or_else(|| panic!("no `{needle}`"));
+    let graph = graphs
+        .iter()
+        .find(|(p, _)| p.ends_with(name))
+        .map(|(_, g)| g)
+        .unwrap_or_else(|| panic!("no graph for {name}"));
+    let (entry, _) = graph
+        .entry_at(at + 1)
+        .unwrap_or_else(|| panic!("no `given` entry at `{needle}`"));
+    (graph, entry)
+}
+
+const RATES: &str = "context shop.rates\n\
+    \n\
+    exports capability { Rates }\n\
+    \n\
+    capability Rates { fn rate() -> Effect[Int] }\n\
+    \n\
+    provides Rates = FlatRates { fn rate() -> Effect[Int] { 2 } }\n";
+
+const FEES: &str = "context shop.fees\n\
+    \n\
+    consumes shop.rates as Rates\n\
+    \n\
+    exports capability { Fees }\n\
+    \n\
+    capability Fees { fn fee() -> Effect[Int] }\n\
+    \n\
+    provides Fees = FlatFees given Rates.Rates {\n\
+    \x20 fn fee() -> Effect[Int] {\n\
+    \x20   let r <- Rates.Rates.rate()\n\
+    \x20   Effect.pure(10 * r)\n\
+    \x20 }\n\
+    }\n";
+
+const ORDERS: &str = "context shop.orders\n\
+    \n\
+    consumes shop.fees as Fees\n\
+    \n\
+    service charge {\n\
+    \x20 on call() -> Effect[Int] by Caller given Fees.Fees {\n\
+    \x20   Fees.Fees.fee()\n\
+    \x20 }\n\
+    }\n";
+
+fn step_kinds(steps: &[PathStep]) -> Vec<String> {
+    steps
+        .iter()
+        .map(|s| match s {
+            PathStep::Call { agent, handler, .. } => format!("call {agent}.{handler}"),
+            PathStep::Use { .. } => "use".to_string(),
+            PathStep::Provided { unit, provider, .. } => format!("{provider}@{unit}"),
+            PathStep::Cut {
+                unit,
+                capability,
+                reason,
+                ..
+            } => {
+                format!("cut {unit}.{capability} {reason:?}")
+            }
+        })
+        .collect()
+}
+
+/// A handler `given` another unit's capability: the witness is the use, then the
+/// provider in `shop.fees`, then the provider `shop.fees` is itself `given`, in
+/// `shop.rates`. The checker's own witness (one unit) is unchanged.
+#[test]
+fn a_chain_continues_into_the_units_that_provide_the_capability() {
+    let (texts, graphs) = units(
+        "chain",
+        &[
+            ("shop/rates.bynk", RATES),
+            ("shop/fees.bynk", FEES),
+            ("shop/orders.bynk", ORDERS),
+        ],
+    );
+    let (graph, entry) = entry_in(&texts, &graphs, "orders.bynk", "Fees.Fees {");
+    let own = graph.witness(entry).expect("the unit's own witness");
+    assert_eq!(
+        step_kinds(&own.path.steps),
+        ["use"],
+        "within the unit it ends at the use"
+    );
+    let w = graph
+        .witness_across(entry, &graphs)
+        .expect("a continued witness");
+    assert_eq!(
+        step_kinds(&w.path.steps),
+        ["use", "FlatFees@shop.fees", "FlatRates@shop.rates"]
+    );
+    // Each hop's site is the provider's name, in the other unit's file.
+    let fees = &texts
+        .iter()
+        .find(|(p, _)| p.ends_with("fees.bynk"))
+        .unwrap()
+        .1;
+    let s = w.path.steps[1].site();
+    assert_eq!(&fees[s.start..s.end], "FlatFees");
+    let (_, paths, truncated) = graph.all_paths_across(entry, &graphs).unwrap();
+    assert!(!truncated);
+    assert_eq!(paths.len(), 1);
+    assert_eq!(paths[0], w.path);
+}
+
+/// A capability of the unit's own has no continuation: the entry is as before.
+#[test]
+fn a_units_own_capability_is_not_continued() {
+    let (text, graph) = graph_for("own_cap", CHAIN);
+    let entry = given_entry(&text, 0);
+    assert!(graph.provided_by(entry).is_none());
+    let project = FileCapabilityPaths::new();
+    assert_eq!(
+        graph.witness_across(entry, &project).unwrap(),
+        graph.witness(entry).unwrap().clone()
+    );
+    assert_eq!(
+        graph.all_paths_across(entry, &project),
+        graph.all_paths(entry)
+    );
+}
+
+/// A chain that passes more providers than the bound is cut there, and says so.
+#[test]
+fn a_chain_past_the_depth_bound_is_cut() {
+    // u0 provides C0 given u1.C1, ... u8 provides C8: nine providers, one more than the bound.
+    let n = bynk_check::capability_paths::MAX_PROVIDER_DEPTH + 3;
+    let mut files: Vec<(String, String)> = Vec::new();
+    for i in 0..n {
+        let consumes = if i + 1 < n {
+            format!("consumes shop.u{} as N\n\n", i + 1)
+        } else {
+            String::new()
+        };
+        let given = if i + 1 < n {
+            format!(" given N.C{}", i + 1)
+        } else {
+            String::new()
+        };
+        let uses_body = if i + 1 < n {
+            format!("let r <- N.C{}.op()\n    Effect.pure(r)", i + 1)
+        } else {
+            "Effect.pure(1)".to_string()
+        };
+        files.push((
+            format!("shop/u{i}.bynk"),
+            format!(
+                "context shop.u{i}\n\n{consumes}exports capability {{ C{i} }}\n\n\
+                 capability C{i} {{ fn op() -> Effect[Int] }}\n\n\
+                 provides C{i} = P{i}{given} {{\n  fn op() -> Effect[Int] {{\n    {uses_body}\n  }}\n}}\n"
+            ),
+        ));
+    }
+    files.push((
+        "shop/top.bynk".to_string(),
+        "context shop.top\n\nconsumes shop.u0 as U\n\n\
+         service go {\n  on call() -> Effect[Int] by Caller given U.C0 {\n    U.C0.op()\n  }\n}\n"
+            .to_string(),
+    ));
+    let refs: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    let (texts, graphs) = units("depth", &refs);
+    let (graph, entry) = entry_in(&texts, &graphs, "top.bynk", "U.C0 {");
+    let w = graph.witness_across(entry, &graphs).expect("a witness");
+    let kinds = step_kinds(&w.path.steps);
+    assert_eq!(kinds[0], "use");
+    let last = kinds.last().unwrap();
+    assert!(
+        last.starts_with("cut ") && last.ends_with("Depth"),
+        "{kinds:?}"
+    );
+    let providers = kinds.iter().filter(|k| k.contains('@')).count();
+    assert_eq!(
+        providers,
+        bynk_check::capability_paths::MAX_PROVIDER_DEPTH,
+        "{kinds:?}"
+    );
+    assert!(matches!(
+        w.path.steps.last(),
+        Some(PathStep::Cut {
+            reason: CutReason::Depth,
+            ..
+        })
+    ));
+}
+
+/// Units that consume one another (which the checker reports as
+/// `bynk.context.consumes_cycle`) must not make the walk loop: the chain stops where
+/// a capability repeats, and the step says it was a cycle.
+#[test]
+fn mutual_consumes_cut_the_chain_at_the_repeat() {
+    let a = "context shop.a\n\nconsumes shop.b as B\n\nexports capability { Fa }\n\n\
+             capability Fa { fn fa() -> Effect[Int] }\n\n\
+             provides Fa = FaImpl given B.Fb {\n  fn fa() -> Effect[Int] {\n    B.Fb.fb()\n  }\n}\n";
+    let b = "context shop.b\n\nconsumes shop.a as A\n\nexports capability { Fb }\n\n\
+             capability Fb { fn fb() -> Effect[Int] }\n\n\
+             provides Fb = FbImpl given A.Fa {\n  fn fb() -> Effect[Int] {\n    A.Fa.fa()\n  }\n}\n";
+    let top = "context shop.top\n\nconsumes shop.a as A\n\n\
+               service go {\n  on call() -> Effect[Int] by Caller given A.Fa {\n    A.Fa.fa()\n  }\n}\n";
+    let (texts, graphs) = units(
+        "cycle_units",
+        &[
+            ("shop/a.bynk", a),
+            ("shop/b.bynk", b),
+            ("shop/top.bynk", top),
+        ],
+    );
+    let (graph, entry) = entry_in(&texts, &graphs, "top.bynk", "A.Fa {");
+    let w = graph.witness_across(entry, &graphs).expect("a witness");
+    assert_eq!(
+        step_kinds(&w.path.steps),
+        [
+            "use",
+            "FaImpl@shop.a",
+            "FbImpl@shop.b",
+            "cut shop.a.Fa Cycle"
+        ]
+    );
+    let (_, paths, truncated) = graph.all_paths_across(entry, &graphs).unwrap();
+    assert_eq!(paths.len(), 1);
+    assert!(!truncated);
 }
