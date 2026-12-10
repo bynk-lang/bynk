@@ -5,7 +5,7 @@
   recommended and, on 7 December 2026, ruled that this is wanted **before v1**, replacing the
   2 December "after v1" ruling ([ruling](https://github.com/bynk-lang/bynk/issues/3789)). The
   VS Code extension's gradual-rollout work (bynk-lang/vscode-bynk#222, part 2) waits on it.
-  Decisions D1–D10 below are **ruled** (maintainer, 7 December 2026). The coordinator's live probes P1–P10
+  Decisions D1–D10 below are **ruled** (maintainer, 7 December 2026). **D11** (contracts across versions in a split, from bynk-lang/bynk#5284) is **Ruled** (maintainer, 10 December 2026), staged as in D11's "Staging" paragraph. The coordinator's live probes P1–P10
   (Scratch account, wrangler 4.171.0, 7 December 2026) are folded in, each marked **(measured)**.
 - **Posture:** feature track per [ADR 0076](../decisions/0076-feature-track-posture.md), run
   GitHub-native per [ADR 0167](../decisions/0167-feature-tracks-run-github-native.md). It spans
@@ -101,7 +101,7 @@ and [Gradual deployments](https://developers.cloudflare.com/workers/configuratio
 | What `wrangler deploy` does to an open split | **(measured, P7)** It **replaces** the split with one version at 100%, recorded `triggered_by: upload`. A plain `bynk deploy` is therefore refused while a split is open (D5), never allowed to do it by accident. |
 | Whether a secret change alters an open split | `secret put` "creates a new version of the Worker and deploys it immediately" ([wrangler `secret`](https://developers.cloudflare.com/workers/wrangler/commands/workers/)). **(measured, P7)** While a split is open Cloudflare **refuses** a plain `secret put` (exit 1: "the latest version of your Worker isn't currently deployed … use `wrangler versions secret put`"); `versions secret put` succeeds and makes a new version **without touching the split** (`triggered_by: create_version_api`). Bynk refuses first, with its own message, before calling wrangler (D9). |
 | Which version consumes a **queue** or runs a **cron** during a split | The docs are silent ([queues](https://developers.cloudflare.com/queues/), [cron triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/)). **(measured)** Both versions run them: a cron's `scheduled()` ran once per firing, on a version chosen by the percentages (7 firings: 5 on the candidate, 2 on the stable, P5); queue messages were consumed by both versions, roughly 50/50 (P6; the tail undercounts under load, so the counts are partial). D1 allows a Worker with crons, with a warning, and refuses one with a queue consumer. |
-| Which version a **service-binding** call reaches | The docs say only that "the two Workers may be at different points in their own gradual deployment"; version overrides "only apply to `fetch()`-based service binding calls" and not to RPC. **(measured, P9)** With caller and callee both at 50/50, all four (caller version, callee version) pairs occurred, each about 25%, over both RPC and `fetch`. So all four are checked (§6.2). A caller-set `Cloudflare-Workers-Version-Overrides: callee="<id>"` on a service-binding `fetch` pinned the callee (30/30); a client-sent override naming both Workers pinned both (20/20). Overrides on RPC were not tested. The header is a possible future aid for testing a candidate; v1 does not use it. |
+| Which version a **service-binding** call reaches | The docs say only that "the two Workers may be at different points in their own gradual deployment"; version overrides "only apply to `fetch()`-based service binding calls" and not to RPC. **(measured, P9)** With caller and callee both at 50/50, all four (caller version, callee version) pairs occurred, each about 25%, over both RPC and `fetch`. So all four are checked (§6.2). A caller-set `Cloudflare-Workers-Version-Overrides: callee="<id>"` on a service-binding `fetch` pinned the callee (30/30); a client-sent override naming both Workers pinned both (20/20). Overrides on RPC were not tested. **Bynk's calls are a service-binding `fetch`** to `/_bynk/call/` (`bynk-emit/runtime/src/boundary.ts:callServiceCore`, `binding.fetch(request)`), not RPC, so the header can pin the callee. v1 does not use it, and the consequence for contracts is in §6.2 and D11. From the Cloudflare docs ([version overrides](https://developers.cloudflare.com/workers/versions-and-deployments/version-overrides/), read 10 December 2026, not measured here): the value is a Dictionary Structured Header whose **key is the Worker's name** and whose value is the version id as a quoted string, `my-worker="<version id>"`; an override "will only be applied if the specified version is in the current deployment", and otherwise the request "will be routed according to the percentages"; the page does not say whether the header reaches the Worker's own `request.headers`. |
 | Whether `wrangler tail` or Workers Logs name the version | Only Logpush's `ScriptVersion` is documented. **(measured)** Tail messages carry `scriptVersion.id`, and cron messages carry `tailAttributes.cron` and `scheduledTime`, so #5049's `version` works for both versions in a split. A tail can stall silently, so a client re-runs it after a long gap. |
 | Whether `versions upload` accepts a bundle with an unchanged `exports` map | **(measured, P1)** Yes: an unchanged `[exports.Counter] type="durable-object" storage="sqlite"`, as Bynk emits it, uploads with exit 0, and so does an unchanged legacy `[[migrations]] new_sqlite_classes`. A **changed** class set was not tested. See §2.3. |
 
@@ -371,7 +371,7 @@ live-check result (§10, follow-ons).
 
 The issue asks for `contract_compat::check_call` against live callers. With a split on **either
 side** the question is wider than "new callee against old callers": a caller's candidate may call a
-callee's stable, and the call is RPC, which cannot carry a version override (§2.2). So for every
+callee's stable, and Bynk's call is a service-binding `fetch`, which Cloudflare routes by percentage unless the caller sets a version override (§2.2). So for every
 service binding edge, caller `C` and callee `S`, with each side's set of versions that can serve
 (stable only if not split; stable and candidate if split or being split), **every pair
 (C version, S version)** is checked with `check_call(caller's expects shape, callee's provides
@@ -387,6 +387,17 @@ and `provides`, from the ledger for a recorded split and from the version's fact
   for the stable callers, then callers.
 - The same check runs **again at promote** (§8) and when a different Worker is deployed while a
   split is open, because the set of versions that can meet changed.
+
+**Correction (bynk-lang/bynk#5284, found by the live check, part 2).** "Compatible" in this check
+says a pair *could* be made to work, not that it *will*. At run time the callee accepts a caller's
+`X-Bynk-Contract` only when it equals the callee's own hash or is one `bynk.contracts.lock`
+records the callee as accepting (`bynk-emit/src/emitter/workers_entry/call.rs`, the `mismatch`
+test around `accepted_contracts`; #2554), and only `--accept-compatible-skew` writes that list
+(`bynk/src/deploy/gates.rs`, `shapes_to_accept`, `record_accepted`, `rebuild`). The split path
+checked compatibility and recorded nothing, so a split that changed a contract served `409
+ContractMismatch` (a 500 at the caller) on both cross pairs. The released behaviour is to refuse
+such a split (`bynk.split.contract_changed`, the short-term fix); D11 (§12, **Ruled**) is the
+design that lets it start.
 
 ### 6.3 The remaining refusals
 
@@ -987,6 +998,265 @@ print the revert-shaped plan (`ok`, `workers[].checks[]`, ADR 1098) with `"actio
 put on `deploy` and `revert`); a streaming event feed (nothing in deploy has one today; the
 extension polls the plan).
 
+### D11. Contracts across versions in a split — **Ruled** (maintainer, 10 December 2026; bynk-lang/bynk#5284, option 2)
+
+**Status.** The maintainer ruled on 10 December 2026 that option 1 ships first (refuse a split that
+changes a contract, `bynk.split.contract_changed`) and that option 2 is the real fix, and then
+**ruled D11 as proposed**, with the answers recorded under "Rulings on the open questions" below.
+Nothing here is built.
+
+**Staging.** D11-1 (the callee accepts, slice (a)) may start now. D11-2 (the pins, (b)) **waits**
+for probes P14, P15, P17 and P18. P13 and P16 go with the L3 re-run. The coordinator runs P13 to
+P18 on Scratch; their result rows below read "pending" until they are in. A statement is marked
+**(docs)** when it comes from the Cloudflare pages read on 10 December 2026, **(code)** when it
+comes from the Bynk source named, **(measured)** only when a probe in §11.2 measured it, and
+**(not measured)** when it is a design claim or a calculation that no probe has checked. The
+probes that would settle the rest (P13 to P18) are listed at the end of D11.
+
+**The problem.** A split serves two versions of each split Worker at once, so a caller `C` or `C'`
+(candidate) can meet a callee `S` or `S'` in all four combinations (§6.2, P9). The callee refuses a
+caller whose hash is not its own or recorded as accepted (**code**: `call.rs`). Of the four pairs:
+`(C, S)` and `(C', S')` agree already. `(C, S')` fails unless `S'` accepts `C`'s older hash.
+`(C', S)` fails and **cannot** be fixed on the callee, because `S` is already deployed and cannot
+learn a hash it was not built with. So the fix has two halves: make `S'` accept the stable callers,
+and stop `C'` ever reaching `S`.
+
+#### (a) The candidate callee accepts the stable callers' compatible hashes
+
+When a Worker is split, its candidate is **built** with the older contracts its live callers were
+compiled against, for every service whose hash differs, exactly as `--accept-compatible-skew` does
+today:
+
+1. Before the build, `shapes_to_accept` runs over the callee's skews against its **stable callers**
+   (each Worker's recorded `expects`, from the ledger, and the `foreign` callers' recorded
+   contracts, I4). It keeps those the classifier (`contract_compat::check_call`) calls
+   **compatible**. A breaking one, or one with no recorded shape, is refused as it is today
+   (`bynk.split.contract_breaking`, `bynk.split.contract_unknown`).
+2. The shapes are written to `bynk.contracts.lock` (`record_accepted`), the callee is rebuilt
+   (`rebuild`) so the candidate carries them, and the manifest is read again, as the existing flag
+   does. The candidate then uploads, as §5.2 step 3.
+3. **Where it is recorded.** The lock is the **build's input** (the emitter reads `accepts` from it;
+   **code**: `bynk_project::contracts_lock`), so the entries must be in `bynk.contracts.lock`; no
+   new channel into the build is needed. The lock stores shape *texts*, not hashes. What the lock
+   cannot say is *which entries this split added*, so the split's ledger entry gains one optional,
+   defaulted field, `accepts = { "<context>" = { "<service>" = ["<hash>", …] } }`, listing only the
+   entries the split **added** (not ones already there), by hash (the shape text is already filed in
+   `contract_shapes`). That provenance is what makes the cleanup below exact. A ledger with no split
+   still writes byte-identically (§4.2). **Order.** The provenance is written **before** the lock
+   is: the split entry is first written (with `accepts`, `percentage = 0` and no `candidate` yet)
+   immediately before `record_accepted`, and gains `candidate` at §5.2 step 3 after the upload. A
+   run that stops between the two leaves a ledger entry that names exactly the entries the lock
+   may or may not hold, so a resume or a revert acts on `accepts`, whether or not each entry
+   reached the lock, and no entry can be mistaken for one that was already there. This needs the
+   ledger to allow a split entry with no candidate; today's format has none (ruled: ruling 6).
+4. **Cleanup at promote.** Nothing is removed. A caller that was not split (its build equals its
+   stable, §5.3) keeps sending the old hash after the callee is promoted, and the promoted callee
+   must keep accepting it until that caller is redeployed. This is what `--accept-compatible-skew`
+   means already ("this callee then answers its live callers until they are redeployed"). The
+   split's `accepts` field is dropped with the split entry, the lock entries stay and become
+   ordinary accepted contracts, and the existing "accepts … that no live caller was compiled
+   against" notice (`unused_accepted`) at a later deploy is what tells the user to remove one. The
+   promoted callee already carries them (promote does not rebuild, D6), so no write to the lock is
+   needed and a fresh CI checkout can promote.
+
+   **The lock change must be committed.** Starting a split edits a file the user commits. The CLI
+   says so: the text report prints `bynk.contracts.lock changed: <n> accepted contract(s) added for
+   <worker>; commit it`, and the JSON document carries `lock_changed: { "file": …, "added": […] }`.
+   If a CI checkout runs the start and never commits the change, the account is right (the
+   promoted callee carries the accepts) but the source of truth is not: the callee's **next ordinary
+   build** drops them while an unsplit caller still sends the old hash, and the skew gate then
+   refuses with a message that does not mention the split. To avoid that confusing refusal the
+   promote also reports `lock_changed` again if the lock on disk lacks the accepts the ledger
+   recorded. A clean, committed lock is **not** required before a split starts (ruling 1); the report is what tells the user.
+5. **Cleanup at revert.** The candidate is gone, so its build input should be too. `bynk revert`
+   removes exactly the entries in the split's `accepts` from `bynk.contracts.lock`, leaving entries
+   that were there before the split alone, so the lock returns to what it was. If the lock cannot be
+   written, revert reports it after the account is already reverted and says which entries to
+   remove; the entries are inert (the next build of that callee would accept hashes no live caller
+   sends), never unsafe.
+
+*Rejected for (a):* **ledger only, no lock write** (the build would need a new input for temporary
+accepts, and a promote would have to copy them into the lock anyway, since an unsplit caller still
+needs them; ruling 1, which keeps the lock); **accepting every hash** (turns a skew check into a no-op).
+
+#### (b) A candidate caller pins its callee's candidate
+
+**The pin rule.** A candidate caller `C'` pins its callee's candidate on **each edge whose contract
+changed** (the hash `C'` expects differs from the hash the stable `S` provides) and whose callee
+is split. An edge with identical hashes in both versions is not pinned: nothing needs it, and a
+split that changes no contract stays byte-for-byte what it is today (no variable, no header).
+(b), (c), (d) and the tests below all use this one rule. A candidate caller on a changed edge must
+reach only `S'`:
+
+1. **The mechanism.** On each call, `C'` sets `Cloudflare-Workers-Version-Overrides:
+   <callee script name>="<S' version id>"` on the request it passes to `binding.fetch`
+   (**docs**: Dictionary Structured Header, key the Worker's name, value the version id as a quoted
+   string; set on a subrequest through a service binding). **(measured, P9)**: a caller-set override
+   on a service-binding `fetch` pinned the callee, 30 of 30. The override only works for a version
+   **in the callee's current deployment**; otherwise it is ignored and routing falls back to the
+   percentages **(docs)**. So the callee must be routed before the caller (§5.2 already orders callee
+   before caller), and an ignored override is the failure mode to measure (P15).
+2. **How `C'` learns `S'`'s version id.** The id exists once the callee's candidate is uploaded
+   (§5.2 step 3, recorded in the ledger as `splits.<callee>.candidate`) and the callee goes first
+   (H8). `C'`'s `versions upload` therefore sets one more plain-text variable beside
+   `BYNK_DEPLOY_FACTS` (same channel: `--var NAME:value`, P10), **`BYNK_SPLIT_PINS`**, a JSON object
+   from the callee's *context* name to `{ "worker": "<script name>", "version": "<id>" }`. No rebuild
+   is needed: the id is a variable at upload, not code. It is set **only on a candidate** (a stable
+   version has no such variable), so a stable caller never pins.
+3. **The emitter change.** `callServiceCore` (and the `Outcome` path that shares it) in
+   `bynk-emit/runtime/src/boundary.ts` adds the header when `env.BYNK_SPLIT_PINS` names the callee's
+   context, and does nothing otherwise, so every build without a pin is unchanged in behaviour (its
+   emitted runtime changes, so the runtime goldens move). `bynk dev` sets no variable and sends no
+   header.
+4. **Does the signature cover it?** **No, and it need not (code).** `signingInput` is `scheme`,
+   `caller`, `callee`, `method`, `path`, `contract`, `wire`, `timestamp` and `bodyDigest`
+   (`boundary.ts:signingInput`); `X-Bynk-Caller`, `X-Bynk-Contract`, `X-Bynk-Wire` and `traceparent`
+   travel beside it, and the last is already unsigned metadata. The override is read by Cloudflare's
+   router, not by the callee, and can only choose between the two versions already in the
+   deployment; a client can already send one to a Worker's public route **(measured, P9: 20 of 20)**.
+   Whether the header reaches the callee's `request.headers` is not stated **(docs)** and not
+   measured (P13); nothing here depends on it.
+5. **Recording.** The caller's split entry gains `pins = { "<callee worker key>" = "<S' version id>" }`,
+   optional and defaulted, so a resume, a revert and the plan can see what is baked into the
+   candidate.
+6. **The invariant it gives.** With (a) and (b), every pair that can meet passes the existing strict
+   check: `(C, S)` as today; `(C, S')` by (a); `(C', S')` by identical hashes (both built from the
+   same source) and pinned; `(C', S)` does not occur for a request that carries no version override of
+   its own. **A client that sends its own override** (P9 measured a client override naming two Workers
+   pinning both, 20 of 20) could name the caller's candidate and the callee's stable; whether the
+   header Bynk sets on the subrequest replaces or is merged with one that arrived on the client's
+   request is **not documented and not measured** (P18). Until P18 runs, the invariant is stated for
+   requests without a client override, and the worst case for a client that sends one is a 409 on
+   that client's own request.
+
+*Rejected for (b):* **the candidate caller claims the stable hash** (option 3 of the issue): it
+weakens what `X-Bynk-Contract` says (#1826) and is not undone by a promote that does not rebuild
+(D6). **Signing the override**: nothing in the callee reads it.
+
+#### (c) Every case
+
+Notation: callee `S`/`S'`, caller `C`/`C'`, split percentage `N` (the same for every Worker in a
+run, D4).
+
+| Case | What happens | What D11 requires |
+|---|---|---|
+| **Callee-only split** (the callers' builds are unchanged, so they are skipped, §5.3) | Only `C` exists; it meets `S` and `S'` unpinned, `N`% to `S'` | (a) only. `S'` is built accepting each caller's hash; no pin, no variable |
+| **Caller-only split, no contract difference** (the callee's provided hash equals what `C'` expects) | `C'` meets `S` at the same hash | Nothing: allowed, as a split that changes no contract is today |
+| **Caller-only split, `C'` expects a different hash than the live `S` provides** | `(C', S)` would fail, and `S` cannot change | **Refused**: a new `bynk.split.contract_callee_fixed` ("split the callee in the same run, or deploy it first with `--accept-compatible-skew`") |
+| **Both split, edge changed** | All four pairs meet in principle | (a) for `S'`, (b) for `C'` (pinned, per the pin rule), callee first |
+| **Both split, edge unchanged** | All four pairs carry the same hash | Nothing: no accept, no pin, `S'` serves `N` |
+| **A caller that binds two split callees** | `C'` pins each | `BYNK_SPLIT_PINS` has one entry per split callee; a multi-key header is the documented dictionary form, with no example on the page **(not measured**: P17) |
+| **Foreign callers** (I4) | They are not split and cannot be pinned; they meet `S` and `S'` by percentage | Their recorded hashes are accepted by `S'` in (a); one with no recorded shape stays `contract_unknown` |
+| **A group** (one script, several contexts) | A group splits as one script; calls between its members are not service-binding calls | Pins and accepts are per *service of the callee's contexts*; the header names the script. Contract skew between members is never counted (§6.5) |
+| **Resume after a half-failed split (D8)** | Callee uploaded but not routed (`percentage = 0`), callee routed and caller untouched, or caller uploaded but not routed | The callee is always routed before the caller uploads, so a caller's pin names a version already in the deployment. A resume that finds the caller's candidate uploaded reads `BYNK_SPLIT_PINS` back from the version (as the facts are, P10) and refuses, `bynk.split.pin_stale`, if it names a callee candidate other than the recorded one. A callee routed with the caller untouched is a **safe** state: `(C, S')` is covered by (a) |
+| **Adjust** (§7.2) | `N` changes; no upload | The version ids do not change, so pins and accepts stay correct. Only the shares of D11(d) change |
+| **Promote without a rebuild (D6)** | The candidate becomes 100% | Callee first (deploy order). `C` still meets `S'` (accepted); `C'` pinned to `S'`, which is now the only version. After both are promoted the baked pin names the live callee: harmless. **A pin does not expire**: it is a variable of the promoted version. Cloudflare ignores an override for a version outside the current deployment **(docs)**, so after the callee's *next* ordinary deploy the stale pin is ignored. After a *later split* of the callee in which the old pin's version is the then-stable, the pin would send every call from that caller to the stable and starve the candidate of its traffic. The ledger therefore records `pins` on the promoted caller's `WorkerRecord`, and a later split of the callee warns, `bynk.split.pin_baked` (a warning, ruling 2; its message tells the user to redeploy the caller to clear the pin). Ruled: a warning, not a refusal (ruling 2) |
+| **Revert** | Callers first (existing order, §8.2) | A callee reverted **while a pinned candidate caller is still split** would leave `C'` pinned to a version outside the deployment, so the override is ignored and `(C', S)` returns. **Refused**: `bynk revert --worker <callee>` while a candidate caller pins it names the caller to revert first (`bynk.revert.split_pinned`); the default project-wide order (callers first) is fine. The lock entries the split added are removed (a(5)) |
+| **A different Worker deployed while a split is open (D5)** | `X` is not part of the split but calls a split callee `S/S'`, or is called by a split caller `C/C'` | `X`'s new `expects` hash must be identical to, or already accepted by, **both** `S` and `S'` (the candidate is built already and cannot gain an entry), else `bynk.split.contract_not_accepted`. `X` as a *callee* of a split caller is judged as today by `--accept-compatible-skew` against **both** `C` and `C'`'s recorded hashes |
+
+#### (d) The traffic-share consequence, and what the docs must say
+
+*(Calculated from the routing rule; **not measured**. A probe is listed, P16.)* With every pair of
+the split at `N`%, on a **changed edge** (an unchanged edge is not pinned and `S'` serves `N`), the callee's candidate `S'` serves, of the calls that come from the project's own
+callers, `N` (from candidate callers on a changed edge, which always pin) `+ (1 − N)·N` (from stable callers, which meet
+`S'` at `N`) `= N(2 − N)`: about **19% at 10%** and **75% at 50%**, not `N`. A stable caller's
+request can therefore be served by the candidate callee, so a defect in `S'` reaches requests that
+began on the stable caller, and an error rate on the candidate **callee** is higher than `N`.
+
+The docs (the gradual-deployments guide and the reference, §9) must say: the candidate callee's
+share is **larger than its percentage** whenever a caller of it also splits; the percentage governs
+each Worker's own routing, not the load a callee takes from its callers; a callee also reached
+directly (a public route) is routed by `N` for that traffic; read the two error streams by
+`version` in `bynk tail` (§8.3), on the callee as well as the caller; and a request that starts on
+a stable caller may still run candidate callee code.
+
+#### (e) Lifting option 1's `bynk.split.contract_changed`
+
+Option 1 refuses any edge whose hash differs between versions that can meet. D11 replaces it
+with the narrower conditions above, in this order for each edge:
+
+1. **Breaking** pair, or **no recorded shape**: refused as today (`contract_breaking`,
+   `contract_unknown`).
+2. **Identical hashes** everywhere (no contract difference): allowed, no accept and no pin (the
+   pin rule in (b): only a changed edge pins).
+3. **Compatible but different**: allowed only when (i) the callee is being split in this run, or is
+   already split, so `S'` exists to accept (a) and to be pinned (b). A candidate caller is never
+   split without its callee being split first (§5.2 order, and the refusal when (i) fails), so the
+   pin can always be set. When (i) fails the refusal is `bynk.split.contract_callee_fixed`. When the
+   callee is **already split** but its candidate does not accept, and does not itself provide, the
+   hash this caller expects (the callee's source changed after its split started, so `S'` was built
+   earlier), the refusal is `bynk.split.contract_not_accepted`, the same code as in (c). When a
+   foreign caller's hash cannot be accepted, `contract_unknown`.
+
+`bynk.split.contract_changed` is **removed** (its `bynk explain` page redirects to the three codes
+above, as a retired code does elsewhere). `contract_callee_fixed`, `pin_stale`, `pin_baked`,
+`contract_not_accepted` and `bynk.revert.split_pinned` are new, each with its own `explain` page.
+
+#### (f) Tests, and suggested slices
+
+*Offline* (the recording fake, §11.1): the four-way check's table extended with a row per case in
+(c), each asserting the **exact** wrangler arguments (`versions upload --var BYNK_SPLIT_PINS:…` on
+a candidate caller on a changed edge only, none on a stable caller and none on an unchanged edge); the ledger round-trips `accepts` and `pins`, and a
+ledger with no split is byte-identical; a golden for `boundary.ts` showing the header is added only
+when the variable names the callee and never otherwise; an emitter test that a candidate callee
+carries the stable callers' hashes in `accepted_contracts`; `bynk.contracts.lock` after start,
+after promote (unchanged) and after revert (restored, an entry the split did not add untouched);
+`pin_stale` from a read-back variable that disagrees with the ledger; `split_pinned` for a callee
+revert; every refusal in (e).
+
+*Live* (the coordinator, on Scratch; **L3 re-run, #5135**): L3 as written (two contexts, `Quote`
+gains an `Option` field, 10%, 200 requests twice) must now pass: every response 200, no 409 in
+`bynk tail --all`, and a share of the `v2` marker near `N(2 − N)` for the callee's version rather
+than `N`. New rows: **L3a** a callee-only split (stable callers meet the candidate callee, no 409);
+**L3b** `--worker <caller>` alone with a changed expectation is refused (`contract_callee_fixed`);
+**L3c** both split with the candidate caller's calls all landing on the candidate callee (the
+callee's `version` in `tail` for every request that has the caller's candidate); **L3d**
+interrupt the caller's `versions deploy`, resume, and check the pin; **L3e** promote then deploy
+the callee again and check the old pin is ignored (this is also P14); **L3f** revert of the callee
+alone is refused while its caller is split.
+
+*Suggested slices, if ruled* (each its own PR, with a pending file and the live check after the
+last): **D11-0 probes** P13–P18 (below, the coordinator, no code). **D11-1 callee accepts (a)**: the
+build with the accepted hashes, `accepts` in the ledger, the start and revert cleanup, the
+callee-only and the stable-caller halves of (e); needs no runtime change. **D11-2 pins (b)**: the
+`boundary.ts` header, `BYNK_SPLIT_PINS` at upload, `pins` in the ledger, the resume read-back, the
+caller-only and both-split cases, and the removal of `contract_changed`. **D11-3 promote and
+revert rules**: `pin_baked`, `split_pinned`, `contract_not_accepted`, and the `explain` pages.
+**D11-4 docs** (§9, with (d)) and the live check's L3 re-run and L3a to L3f.
+
+#### Rulings on the open questions (maintainer, 10 December 2026)
+
+1. **Temporary accepts live in `bynk.contracts.lock`**, with provenance in the ledger's `accepts`,
+   as proposed. A clean, committed lock is **not** required before a split starts. The
+   `lock_changed` report at start, and again at promote when the lock on disk lacks the entries,
+   stays.
+2. **A stale baked pin is a warning** (`bynk.split.pin_baked`), whose message tells the user to
+   redeploy the caller to clear it. Revisit if P14 shows Cloudflare does not ignore an override
+   naming a version outside the deployment.
+3. **The rule: anything that would cause a 409 or a wrong pairing at run time refuses; anything
+   that only skews traffic warns.** Refusals: `bynk.split.contract_callee_fixed`,
+   `bynk.split.contract_not_accepted`, `bynk.split.pin_stale`, `bynk.revert.split_pinned`.
+   Warning: `bynk.split.pin_baked`.
+4. **The plan JSON carries the callee candidate's effective share**: an additive field, labelled
+   as calculated (N(2 − N) on a changed edge), so the extension can show it.
+5. **The size of a plain-text variable**: no ruling needed; P17 settles it.
+6. **The split entry is written before the lock**, with `accepts` and no `candidate`. `candidate`
+   is optional and defaulted, so there is **no ledger version bump** (consistent with D3).
+
+#### Probes D11 needs (the coordinator, §11.2's kit, running on Scratch)
+
+| # | Probe | Settles | Result |
+|---|---|---|---|
+| P13 | Does the override header reach the callee's `request.headers`? (log it) | Whether the callee could ever see or log it; nothing in D11 depends on it | pending |
+| P14 | An override naming a version **outside** the deployment, after a promote, a revert and a redeploy, on a service-binding `fetch`: ignored, as the page says? | The stale baked pin (c, promote), and L3e | pending |
+| P15 | **Propagation.** Right after the callee's `versions deploy`, route the caller's candidate and send traffic: does any request reach the stable callee? The page says a location "ignores an override if its deployment does not yet include the requested version" | Whether a short window of `(C', S)` 409s exists, and so whether Bynk must wait between routing the callee and the caller | pending |
+| P16 | The callee candidate's share and the stable caller's share under pins at 10% and 50% | (d) | pending |
+| P17 | Two override keys in one header; a second plain-text variable's size | The caller of two split callees; `BYNK_SPLIT_PINS` | pending |
+| P18 | A client request carrying an override that names the caller's candidate and the callee's stable: does the header the caller sets on the subrequest replace the client's, merge with it, or lose to it? | The invariant in (b)6 for a client that sends overrides | pending |
+
+Nothing here is a claim about behaviour no probe has seen: the pin working on a `fetch` is P9, the
+rest is **(docs)**, **(code)** or marked **(not measured)**.
+
 ## 13. Questions still open after the probes
 
 Resolved by the probes (7 December 2026), and by the maintainer's rulings on D1–D10 the same day: `versions upload` accepts an unchanged `exports` map
@@ -1002,7 +1272,7 @@ four version pairs meet over RPC and `fetch` (P9); the facts variable round-trip
 2. **P12, routes and custom domains.** Does `versions upload` leave them alone as it does crons?
    (No zone on Scratch.) v1 refuses a changed trigger set on the assumption it does. Slices 3a and 3b-1 record the stable's cron set, routes and custom domains in the facts (`Facts::crons`, `routes`, `custom_domains`; the routes and domains come from the group's manifest entry, not the emitted config) and compare them as sorted sets. A changed set is `bynk.split.unsupported_surface`, and an unrecorded one `bynk.split.trigger_set_unknown`.
 3. **True eviction.** A restarted object's version (P2 did not prove an eviction happened).
-4. **Overrides on RPC.** Only `fetch` was tested (P9).
+4. **Overrides on RPC.** Only `fetch` was tested (P9), and Bynk's calls are `fetch` (§2.2), so this matters only to a Worker's own RPC use. **D11's probes** (P13 to P18, at the end of D11) are the open items for contracts across versions.
 5. **The facts variable's size limit.** 3996 characters round-tripped; the limit was not probed
    (`MAX_FACTS_BYTES` is 4000, and slice 2b adds `agent_shapes`, so the record grows).
 6. **Whether a candidate inherits its secrets**, which decides whether D9's deferred alternative can
@@ -1052,3 +1322,4 @@ All ruled on 7 December 2026 by the maintainer: D1 option 1, D2–D10 as recomme
 | D8 | A half-failed split stops, is recorded and resumes; never auto-undone | Automatic roll-back, or upload everything first and route after |
 | D9 | Refuse secret changes on a split Worker in Bynk, before calling wrangler (Cloudflare refuses anyway) | `versions secret put`, which makes a third version outside the split |
 | D10 | Two flags on `deploy`, `revert` extended, no new exit codes, no second JSON document | A new `bynk split` command, or a streaming event feed |
+| D11 | **Ruled (10 December 2026), staged.** The candidate callee is built accepting the stable callers' compatible hashes, and a candidate caller pins its split callee's candidate through the version-override header | Option 3 of #5284 (the candidate caller claims the stable hash); signing the override; a ledger-only accept record (ruling 1) |
