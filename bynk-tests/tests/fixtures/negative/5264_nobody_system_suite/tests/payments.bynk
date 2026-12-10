@@ -1,0 +1,8 @@
+suite shop.payments as system
+
+// `by Nobody` below `system` is refused by the integration path, which the unselected-type gate
+// never walks, so no `consumes bynk { CallOutcome }` hint is attached.
+case "an unauthenticated caller is refused" as unit {
+	let r <- webhooks.POST("/webhooks/processor", "x") by Nobody
+	expect r is Rejected(Unauthorized)
+}

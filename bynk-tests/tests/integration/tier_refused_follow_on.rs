@@ -1,4 +1,4 @@
-//! #5264: a case already refused for its tier (`Wire`, `by Forged`, `by Nobody` below `system`) is
+//! #5264: a case already refused for its tier (`Wire`, `by Forged` below `system`) is
 //! not also told to `consumes bynk { CallOutcome }`. Its `expect`s are written as they would be at
 //! `system`, naming `HttpOutcome`'s `Rejected` and `Handled`, which `CallOutcome` merely shares the names
 //! of. A real `CallOutcome` pattern still asks for the import. The diagnostics are pinned in order.
@@ -107,5 +107,17 @@ fn the_diagnostics_of_a_mixed_suite_come_in_source_order_of_their_kind() {
     assert!(
         at("bynk.test.wire_needs_system") < at("bynk.test.forged_needs_system"),
         "{got:?}"
+    );
+}
+
+const NOBODY: &str = "case \"nobody\" {\n  let r <- webhooks.POST(\"/webhooks/processor\", \"x\") by Nobody\n  expect r is Rejected(Unauthorized)\n}\n";
+
+/// `by Nobody` in a unit suite is not refused for its tier (only the integration path refuses it), so
+/// the name gate keeps walking its body: skipping it would leave the case with no diagnostic at all.
+#[test]
+fn a_unit_suites_by_nobody_case_is_not_left_without_a_diagnostic() {
+    assert!(
+        !categories(&format!("suite shop.payments\n\n{NOBODY}")).is_empty(),
+        "a case that is not refused for its tier must keep its other diagnostics"
     );
 }

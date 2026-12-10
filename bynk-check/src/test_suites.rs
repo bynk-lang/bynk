@@ -4145,17 +4145,18 @@ fn drop_undecodable_warning(errors: &mut Vec<CompileError>, from: usize, system:
     });
 }
 
-/// #5264: whether a case is already refused for its tier: below `system` it uses `Wire(…)`
-/// (`bynk.test.wire_needs_system`), `by Nobody` (`credential_needs_system`) or a failure principal
-/// (`bynk.test.forged_needs_system`). Its `expect`s are written as they would be at `system`, naming
-/// `HttpOutcome`'s `Rejected` and `Handled`, which only a `system` address produces; the name gate must
-/// not tell such a case to consume `CallOutcome`, the type of a different call.
+/// #5264: whether a case is already refused for its tier by the unit path: below `system` it uses
+/// `Wire(…)` (`bynk.test.wire_needs_system`) or a failure principal (`bynk.test.forged_needs_system`).
+/// Its `expect`s are written as they would be at `system`, naming `HttpOutcome`'s `Rejected` and
+/// `Handled`, which only a `system` address produces; the unselected-type gate must not tell such a
+/// case to consume `CallOutcome`, the type of a different call. `by Nobody` is not here: its refusal
+/// (`credential_needs_system`) is the integration path's, which the type gate never walks, and a unit
+/// suite's `by Nobody` case is not refused at all, so skipping it would leave it with no diagnostic.
 pub(crate) fn refused_for_tier(case: &Case, suite: &bynk_syntax::ast::SuiteDecl) -> bool {
     if case_effective_tier(case, suite) == bynk_syntax::ast::TestTier::System {
         return false;
     }
     block_uses_wire(&case.body)
-        || block_uses_nobody(&case.body)
         || blocks_deep(&case.body)
             .into_iter()
             .flat_map(flat_statements)

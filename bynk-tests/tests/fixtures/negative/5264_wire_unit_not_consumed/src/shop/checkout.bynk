@@ -1,0 +1,9 @@
+context shop
+
+consumes pay
+
+service checkout {
+  on call() -> Effect[Int] by Caller {
+    pay.charge(1)
+  }
+}

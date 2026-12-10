@@ -1,0 +1,12 @@
+---
+#5264: a case refused for its tier (`Wire` below `system`) still may not name a type `t.web`
+reaches only through `t.model`; only the `CallOutcome` hint is withheld from it.
+---
+suite t.web {
+  case "names" {
+    let w = Wire("x")
+    let r = Run { repo: "x" }
+    let n: Repo = r.repo
+    expect n == r.repo
+  }
+}
