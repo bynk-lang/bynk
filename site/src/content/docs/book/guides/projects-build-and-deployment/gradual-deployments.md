@@ -115,10 +115,11 @@ nothing).
 Two Workers that call each other can meet in any combination of versions, because a
 service-binding call cannot be pinned: a caller's candidate may call the callee's stable,
 and the stable caller may call the callee's candidate. A callee accepts the contract a
-caller sends only when it is exactly the callee's own, or one that `--accept-compatible-skew`
-recorded when the callee was built. A split records none. So a pair of versions whose
-contract differs would fail every call that crossed it, **even when Bynk classifies the
-change as compatible** in both directions (a new optional field, say).
+caller sends only when it is a hash that callee version provides, or one that
+`--accept-compatible-skew` recorded in `bynk.contracts.lock` when it was built; a split
+adds nothing to that lock. So a pair of versions whose contract differs would fail every
+call that crossed it, **even when Bynk classifies the change as compatible** in both
+directions (a new optional field, say).
 
 Bynk therefore refuses a split in which any service's contract differs between two
 versions that can meet:
@@ -132,7 +133,7 @@ versions that can meet:
 
 Ship the contract change with an **ordinary `bynk deploy`** (with
 `--accept-compatible-skew` when callers still on the old contract lag behind), and split
-changes that leave every contract the same. A split that changes only a handler's body, or
+changes that leave every contract the same. A pair that already meets at those hashes today (a callee deployed ahead of a lagging caller with `--accept-compatible-skew`) is not a new mismatch, so a split that leaves every contract the same goes ahead past it. A split that changes only a handler's body, or
 the service's code behind an unchanged contract, is unaffected. Splitting a contract change
 itself is tracked in [#5284](https://github.com/bynk-lang/bynk/issues/5284).
 

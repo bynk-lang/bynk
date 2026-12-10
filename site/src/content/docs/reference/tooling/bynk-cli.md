@@ -1047,10 +1047,12 @@ has not been audited is refused.
 
 **What can split across a service binding.** A split may not change a contract. Every pair of
 versions that can meet across a service binding (a caller's candidate against a callee's stable, and
-the reverse) must have the identical contract hash: the callee accepts a caller's contract only when it
-is exactly its own, or one `--accept-compatible-skew` recorded, and a split records none, so a
-differing pair would fail every call that crossed it, even when the change is compatible. A
-compatible change is refused as `bynk.split.contract_changed`, a breaking one as
+the reverse) must have the identical contract hash: a callee accepts a caller's contract only when it
+is a hash that callee version provides, or one `--accept-compatible-skew` recorded in
+`bynk.contracts.lock`, and a split adds nothing to that lock, so a differing pair would fail every call
+that crossed it, even when the change is compatible. A pair that already meets at the same two hashes as
+the stable versions do (a callee deployed ahead of a lagging caller) is not a new mismatch and is
+allowed. A compatible change is refused as `bynk.split.contract_changed`, a breaking one as
 `bynk.split.contract_breaking`, and one whose shapes are not on record as
 `bynk.split.contract_unknown`; foreign callers are held to the same rule. Ship the contract change with
 an ordinary `bynk deploy` (`--accept-compatible-skew` if callers lag), and split changes that leave every

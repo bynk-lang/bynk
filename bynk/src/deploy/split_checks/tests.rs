@@ -796,6 +796,78 @@ fn a_compatible_but_changed_contract_is_refused_and_an_identical_one_is_allowed(
     }
 }
 
+/// #5284 review: a callee deployed ahead of a lagging caller with `--accept-compatible-skew` meets
+/// its stable caller at a hash pair that differs and works (the callee accepts the older hash).
+/// A split that leaves every contract the same must not be refused for it: every pair then has the
+/// hashes the account serves today. A split that changes the contract the candidate callee provides
+/// is still refused.
+#[test]
+fn a_lagging_caller_the_callee_accepts_does_not_make_a_split_refused() {
+    let (old, new) = (quote_contract(false), quote_contract(true));
+    // The stable caller was compiled against the old `Quote`; the stable callee provides the new one
+    // and (not visible here) accepts the old.
+    let lagging_caller = Contract {
+        provides: BTreeMap::new(),
+        expects: old.expects.clone(),
+    };
+    let callee = Contract {
+        provides: new.provides.clone(),
+        expects: BTreeMap::new(),
+    };
+    let edge = ContractCheck {
+        caller: "shop-orders",
+        callee: "shop-pricing",
+        dependency: "shop.pricing",
+    };
+    // Both sides split, no contract changed: the candidates equal the stables.
+    let found = check_pair(
+        edge,
+        &[
+            version("stable", &lagging_caller),
+            version("candidate", &lagging_caller),
+        ],
+        &[version("stable", &callee), version("candidate", &callee)],
+        &quote_lookup,
+    );
+    assert!(found.refusals.is_empty(), "{:?}", found.refusals);
+    // Only the callee splits, with the same contract.
+    let found = check_pair(
+        edge,
+        &[version("stable", &lagging_caller)],
+        &[version("stable", &callee), version("candidate", &callee)],
+        &quote_lookup,
+    );
+    assert!(found.refusals.is_empty(), "{:?}", found.refusals);
+    // The candidate callee changes the contract again (a second optional field): its hash is not the
+    // live pair's, so it is refused.
+    let mut third = quote_shape(true);
+    if let Shape::Record { fields, .. } = &mut third.ret {
+        fields.push(bynk_check::contract_compat::Field {
+            name: "memo".into(),
+            ty: Shape::Option(Box::new(Shape::Base("Text".into()))),
+            preds: Vec::new(),
+            defaulted: false,
+            renamed_from: Vec::new(),
+        });
+    }
+    let changed_again = Contract {
+        provides: BTreeMap::from([("price".into(), third.hash())]),
+        expects: BTreeMap::new(),
+    };
+    let with_third =
+        |hash: &str| quote_lookup(hash).or_else(|| (third.hash() == hash).then(|| third.clone()));
+    let found = check_pair(
+        edge,
+        &[version("stable", &lagging_caller)],
+        &[
+            version("stable", &callee),
+            version("candidate", &changed_again),
+        ],
+        &with_third,
+    );
+    assert_eq!(found.refusal_codes(), ["bynk.split.contract_changed"]);
+}
+
 /// The refusal says why (the runtime check is exact) and what to do, and points at #5284.
 #[test]
 fn a_changed_contract_refusal_says_why_and_what_to_do() {

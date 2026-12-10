@@ -4,11 +4,19 @@
 //! callee version) pair is checked with `check_call`.
 //!
 //! A pair must have the **identical** hash, even one `check_call` calls compatible (#5284): the
-//! callee accepts a caller's `X-Bynk-Contract` only when it equals its own hash or one
-//! `bynk.contracts.lock` records it as accepting (`--accept-compatible-skew`), and a split records
-//! none, so a pair whose hashes differ fails every call that crosses it at run time. A compatible
-//! change is therefore refused as `contract_changed`, a breaking one as `contract_breaking`, and one
-//! whose shapes are not on record as `contract_unknown`.
+//! callee accepts a caller's `X-Bynk-Contract` only when it is a hash that version provides or one
+//! `bynk.contracts.lock` records it as accepting (`--accept-compatible-skew`), and a split itself adds
+//! nothing to that lock, so a pair whose caller hash the callee version neither provides nor accepts
+//! fails every call that crosses it at run time. A compatible change is therefore refused as
+//! `contract_changed`, a breaking one as `contract_breaking`, and one whose shapes are not on record
+//! as `contract_unknown`.
+//!
+//! A differing pair that is **already live** is left alone: when the stable caller and the stable
+//! callee meet at a hash pair that differs (a callee deployed ahead of a lagging caller with
+//! `--accept-compatible-skew`), the callee accepts that caller hash today, and a pair of the same
+//! two hashes, however the versions are combined, sends the same request the account serves now. The
+//! stable callee's accepted list is not recorded in the ledger or the deploy facts, and the
+//! candidate's is not read here, so "the same hashes as the live pair" is as much as can be shown.
 
 use std::collections::BTreeSet;
 
@@ -41,9 +49,10 @@ pub(crate) struct ContractCheck<'a> {
 }
 
 /// Every pair of `callers` x `callees` versions: refuse a breaking one (`contract_breaking`), a
-/// compatible one whose hashes still differ (`contract_changed`) and one whose shapes are not on
-/// record (`contract_unknown`: silence is not a verdict). Only an identical pair passes. `shape`
-/// looks a contract hash up in the ledger's filed shapes.
+/// compatible one whose hashes differ from the live pair's (`contract_changed`) and one whose shapes
+/// are not on record (`contract_unknown`: silence is not a verdict). Only an identical pair, or one
+/// with the hashes the stable versions already meet at, passes. `shape` looks a contract hash up in
+/// the ledger's filed shapes.
 pub(crate) fn check_pair(
     edge: ContractCheck<'_>,
     callers: &[Version<'_>],
@@ -52,6 +61,8 @@ pub(crate) fn check_pair(
 ) -> Findings {
     let mut findings = Findings::default();
     let mut seen = BTreeSet::new();
+    let stable_caller = callers.iter().find(|v| v.label == "stable");
+    let stable_callee = callees.iter().find(|v| v.label == "stable");
     for caller in callers {
         let Some(wanted) = caller.expects.get(edge.dependency) else {
             continue;
@@ -94,11 +105,13 @@ pub(crate) fn check_pair(
                                     verdict.lines().join("; ")
                                 ),
                             ));
-                        } else {
+                        } else if live_pair(stable_caller, stable_callee, edge.dependency, service)
+                            != Some((expected.as_str(), provided.as_str()))
+                        {
                             findings.refuse(entry(
                                 code::CONTRACT_CHANGED,
                                 format!(
-                                    "differs between these versions ({}). The check a callee makes at run time is exact, so a call from one version to the other would fail with a contract mismatch even though the change is compatible; ship the contract change with an ordinary `bynk deploy` (`--accept-compatible-skew` if callers lag behind) and split changes that leave every contract the same. A fuller fix is tracked in #5284",
+                                    "differs between these versions ({}). The check a callee makes at run time is exact: it accepts a caller's hash only if it provides it or the contracts lock records it as accepted, and a split adds nothing to that lock, so a call from one version to the other would fail with a contract mismatch even though the change is compatible; ship the contract change with an ordinary `bynk deploy` (`--accept-compatible-skew` if callers lag behind) and split changes that leave every contract the same. A fuller fix is tracked in #5284",
                                     verdict.lines().join("; ")
                                 ),
                             ));
@@ -113,6 +126,19 @@ pub(crate) fn check_pair(
         }
     }
     findings
+}
+
+/// The hashes the stable caller and the stable callee meet at for `service`: what the account
+/// serves today, so a pair of the same two hashes adds no new mismatch.
+fn live_pair<'a>(
+    caller: Option<&Version<'a>>,
+    callee: Option<&Version<'a>>,
+    dependency: &str,
+    service: &str,
+) -> Option<(&'a str, &'a str)> {
+    let expected = caller?.expects.get(dependency)?.get(service)?;
+    let provided = callee?.provides.get(service)?;
+    Some((expected.as_str(), provided.as_str()))
 }
 
 /// Foreign callers (I4) against the callee's versions: `actor → service → hash` each may call at.
