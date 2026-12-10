@@ -348,7 +348,7 @@ already compiled each fixture: only a fixture with a fix is compiled again. Of ~
   `bynk_syntax::fix::select`, in passes to a fixpoint, as `check --fix` does, so a cascade is allowed only
   where the next pass fixes it). For every diagnostic code, the errors after must be no more than those
   before less the fixes taken: the targeted diagnostic is gone and no error is new.
-- **`MaybeIncorrect` fixes** are never taken by a batch, so each is applied alone and must add no error.
+- **`MaybeIncorrect` fixes** are never taken by a batch, so each is applied alone and must add no error. So is a machine-applicable suggestion a batch does not take (a diagnostic that offers a choice of several, or a fix that would delete a `//` comment), since the editor still offers it.
 - **Free-text snippets.** The code a note or help quotes in backticks is classified and the tested
   classes must parse: a whole declaration (`capability Mail = Email`), an annotation (`@limit(100)`) and a
   whole `let` or `do` statement. These are about 100 of ~2,250 distinct quoted snippets. **Not tested, by
@@ -357,7 +357,7 @@ already compiled each fixture: only a fixture with a fix is compiled again. Of ~
   cannot be placed at the failing site mechanically). The census is printed by the test. Placing a
   free-text snippet at its site and rechecking, as the fix gate does for fixes, needs a per-note
   placement rule and is not done.
-- **Found, listed** (`fix_gate::ALLOWED`, a counted list that can only shrink, eleven fixtures): the
+- **Found, listed** (`fix_gate::ALLOWED`, a counted list keyed on fixture, kind and diagnostic code that can only shrink, eleven entries): the
   `given` fixes that rename a binding but not the body's uses (A: `kind_needs_parameter`,
   `shared_as_parameter`); the `consumes` fix that clashes with a name already in scope (B:
   `type_not_selected`); the parser's `let _ =` fix, offered for an effectful `if` or `match` because it

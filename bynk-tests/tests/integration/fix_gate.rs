@@ -7,8 +7,10 @@
 //! - **a machine-applicable fix** (taken by `select`) must remove the diagnostic it targets, and no
 //!   error may appear that was not there before: for every diagnostic code, the errors after are no
 //!   more than the errors before less the fixes taken for it;
-//! - **a `MaybeIncorrect` fix** (never taken by a batch, because it changes what the code means) is
-//!   applied alone and must introduce no error: for every code, no more errors after than before.
+//! - **a fix a batch does not take** is applied alone and must introduce no error: for every code, no
+//!   more errors after than before. That is a `MaybeIncorrect` fix (it changes what the code means) and a
+//!   machine-applicable suggestion the batch leaves out (the diagnostic offers a choice of several, or the
+//!   fix would delete a `//` comment), both of which the editor still offers.
 //!
 //! The gate rides the negative-fixture loop (`e2e::negative_fixtures`), which has already compiled
 //! each fixture, so only a fixture with a fix is compiled a second time.
@@ -20,8 +22,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use bynk_syntax::error::{Applicability, CompileError, Severity};
-use bynk_syntax::fix::{apply, select};
+use bynk_syntax::error::{Applicability, CompileError, Severity, Suggestion};
+use bynk_syntax::fix::{apply, lone_fix, select};
 use bynk_syntax::span::Span;
 
 /// The most passes that may take edits, as `bynk check --fix`: past it two fixes undo each other.
@@ -42,8 +44,12 @@ type Counts = BTreeMap<String, usize>;
 /// What a gate found wrong with one fixture's fixes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Violation {
-    /// `machine-applicable` or `maybe-incorrect`.
+    /// `machine-applicable`, `maybe-incorrect`, or `machine-applicable-choice` (a machine-applicable
+    /// suggestion a batch does not take, applied alone).
     pub(super) kind: &'static str,
+    /// The diagnostic code the fix is for (for the batch, the codes whose fixes it took, joined by
+    /// `+`).
+    pub(super) code: String,
     /// What was wrong, naming the fix and the error it left or introduced.
     pub(super) detail: String,
 }
@@ -167,17 +173,20 @@ pub(super) fn evaluate(
             .filter(|e| Severity::for_error(e) == Severity::Error)
             .collect();
         let fixed: Vec<String> = taken.iter().map(|(c, n)| format!("{c} x{n}")).collect();
+        let codes: Vec<&str> = taken.keys().map(String::as_str).collect();
         if !settled {
             violations.push(Violation {
                 kind: "machine-applicable",
+                code: codes.join("+"),
                 detail: format!(
-                    "the fixes for {} had not settled after {PASS_CAP} passes: two of them undo each other",
+                    "the fixes for {} had not settled after {PASS_CAP} passes; a fix keeps being offered after it is applied",
                     fixed.join(", ")
                 ),
             });
         } else if let Some(rose) = rose(&before, &taken, &after) {
             violations.push(Violation {
                 kind: "machine-applicable",
+                code: codes.join("+"),
                 detail: format!(
                     "after the fixes for {} the check reports more than it should: {}",
                     fixed.join(", "),
@@ -187,8 +196,10 @@ pub(super) fn evaluate(
         }
     }
 
-    // MaybeIncorrect: each applied alone; it may change what the code means, so it need only add
-    // no error.
+    // Applied alone, each with only "no new error" required: a `MaybeIncorrect` fix (it may change what
+    // the code means, so a batch never takes it) and a machine-applicable suggestion a batch does not
+    // take, because the diagnostic offers a choice of several or the fix would delete a comment (the
+    // editor still offers both).
     for f in found {
         let Some(path) = f.file else {
             continue;
@@ -200,7 +211,14 @@ pub(super) fn evaluate(
             continue;
         }
         for s in &f.error.suggestions {
-            if s.applicability != Applicability::MaybeIncorrect || !sound(text, &s.edits) {
+            let kind = match s.applicability {
+                Applicability::MaybeIncorrect => "maybe-incorrect",
+                Applicability::MachineApplicable if left_to_the_editor(f.error, s, text) => {
+                    "machine-applicable-choice"
+                }
+                _ => continue,
+            };
+            if !sound(text, &s.edits) {
                 continue;
             }
             let mut changed: Vec<File> = files.to_vec();
@@ -217,7 +235,8 @@ pub(super) fn evaluate(
                 .collect();
             if let Some(rose) = rose(&before, &Counts::new(), &after) {
                 violations.push(Violation {
-                    kind: "maybe-incorrect",
+                    kind,
+                    code: f.error.category.to_string(),
                     detail: format!(
                         "`{}` (for {}) adds an error: {}",
                         s.message,
@@ -229,6 +248,18 @@ pub(super) fn evaluate(
         }
     }
     violations
+}
+
+/// A machine-applicable suggestion that `select` does not take: its diagnostic offers more than one
+/// (a choice), or applying it would delete a `//` comment unseen. The editor still offers it.
+fn left_to_the_editor(error: &CompileError, suggestion: &Suggestion, text: &str) -> bool {
+    if lone_fix(error).is_none() {
+        return true;
+    }
+    suggestion.edits.iter().any(|(span, replacement)| {
+        text.get(span.start..span.end)
+            .is_some_and(|old| old.contains("//") && !replacement.contains("//"))
+    })
 }
 
 /// The edits are in bounds, on char boundaries, not reversed and do not overlap one another.
@@ -247,52 +278,76 @@ fn sound(text: &str, edits: &[(Span, String)]) -> bool {
     })
 }
 
-/// Fixtures whose fixes the gate found unsound and that are not fixed yet: the fixture's directory
-/// name, and why. The list can only shrink: an entry whose fixture now passes fails the test until it
-/// is removed, and [`ALLOWED_COUNT`] pins its length, so adding an entry is a change a reviewer sees.
-pub(super) const ALLOWED: &[(&str, &str)] = &[
+/// Fixes the gate found unsound and that are not fixed yet: the fixture's directory name, the kind of
+/// violation, the diagnostic code of the fix, and why. An entry exempts only a violation with that
+/// fixture, kind and code, so another violation in the same fixture still fails. The list can only
+/// shrink: an entry that no violation matches any more fails the test until it is removed, and
+/// [`ALLOWED_COUNT`] pins its length, so adding an entry is a change a reviewer sees.
+pub(super) const ALLOWED: &[(&str, &str, &str, &str)] = &[
     (
         "2387_embed_asset_commons_conflict",
+        "maybe-incorrect",
+        "bynk.uses.ambiguous_name",
         "by design: `ambiguous_name`'s alias and select fixes are a choice (`MaybeIncorrect`), and the choice that is not the one the code meant leaves a type error",
     ),
     (
         "3959_kind_needs_parameter",
+        "maybe-incorrect",
+        "bynk.given.kind_needs_parameter",
         "the fix binds `Store: Kv` in `given` but the body still names the kind (`Kv.delete`), so `undeclared_capability`; the use sites need renaming (follow-up A)",
     ),
     (
         "3959_kind_needs_parameter_test_only",
+        "maybe-incorrect",
+        "bynk.given.kind_needs_parameter",
         "as `3959_kind_needs_parameter`, in a suite helper (follow-up A)",
     ),
     (
         "3959_shared_as_parameter",
+        "machine-applicable",
+        "bynk.given.shared_as_parameter",
         "the machine-applicable fix drops the binding (`given L: Logger` to `given Logger`) but the body still names `L`, so `unknown_name`; `check --fix` refuses it (follow-up A)",
     ),
     (
         "3983_helper_given_service_seam",
+        "machine-applicable",
+        "bynk.given.unused_capability",
         "a suite helper's `given Pay` names a consumed context's service seam, not a capability (`unknown_capability`), and the body calls it, yet `unused_capability` also fires and its machine-applicable fix (removing the entry) leaves `fn_effectful` (follow-up D)",
     ),
     (
         "406_match_refined_no_wildcard_non_exhaustive",
+        "maybe-incorrect",
+        "bynk.match.refined_pattern_is_range",
         "by design: replacing a refined pattern with a range (`MaybeIncorrect`) changes which values the match covers, and the range chosen leaves another gap",
     ),
     (
         "4784_suite_selects_bynk_export_target_selects_consumed",
+        "machine-applicable",
+        "bynk.consumes.type_not_selected",
         "the machine-applicable `consumes registry.admission { Refusal }` clashes with a `Refusal` already in scope from `bynk` (`name_conflict`); `check --fix` refuses it (follow-up B)",
     ),
     (
         "4996_bare_if_effect",
+        "maybe-incorrect",
+        "bynk.parse.bare_expression_statement",
         "the parser cannot see types, so the `let _ =` fix (`MaybeIncorrect`) is offered for an effectful `if` too, where it leaves `unbound_effect` (follow-up C)",
     ),
     (
         "5008_bare_if_effect_pure",
+        "maybe-incorrect",
+        "bynk.parse.bare_expression_statement",
         "as `4996_bare_if_effect` (follow-up C)",
     ),
     (
         "5008_bare_if_logger",
+        "maybe-incorrect",
+        "bynk.parse.bare_expression_statement",
         "as `4996_bare_if_effect` (follow-up C)",
     ),
     (
         "5008_bare_match_effect_pure",
+        "maybe-incorrect",
+        "bynk.parse.bare_expression_statement",
         "as `4996_bare_if_effect`, for a `match` (follow-up C)",
     ),
 ];
@@ -513,11 +568,6 @@ impl Gate {
         errors: &[(Option<PathBuf>, &CompileError)],
         snapshots: &[(PathBuf, String)],
     ) {
-        let root = if dir.join("bynk.toml").exists() {
-            dir.to_path_buf()
-        } else {
-            dir.join("src")
-        };
         let files: Vec<File> = snapshots.to_vec();
         let found: Vec<Found<'_>> = errors
             .iter()
@@ -551,7 +601,6 @@ impl Gate {
             let _ = std::fs::remove_dir_all(&tmp);
             errors
         });
-        let _ = root;
         self.rechecks += rechecks.get();
         self.record(dir, &found, violations);
     }
@@ -574,17 +623,26 @@ impl Gate {
     pub(super) fn failures(&self) -> Vec<String> {
         let mut out = Vec::new();
         for (name, violations) in &self.violations {
-            if ALLOWED.iter().any(|(n, _)| n == name) {
-                continue;
-            }
             for v in violations {
-                out.push(format!("\n=== {name} ===\n{} fix: {}", v.kind, v.detail));
+                let allowed = ALLOWED
+                    .iter()
+                    .any(|(n, kind, code, _)| n == name && *kind == v.kind && *code == v.code);
+                if !allowed {
+                    out.push(format!(
+                        "\n=== {name} ===\n{} fix ({}): {}",
+                        v.kind, v.code, v.detail
+                    ));
+                }
             }
         }
-        for (name, reason) in ALLOWED {
-            if !self.violations.contains_key(*name) {
+        for (name, kind, code, reason) in ALLOWED {
+            let still = self
+                .violations
+                .get(*name)
+                .is_some_and(|vs| vs.iter().any(|v| v.kind == *kind && v.code == *code));
+            if !still {
                 out.push(format!(
-                    "\n=== {name} ===\nallowed ({reason}) but its fixes are sound now: remove it from `fix_gate::ALLOWED` and lower `ALLOWED_COUNT`"
+                    "\n=== {name} ===\nallowed ({kind}, {code}: {reason}) but that fix is sound now: remove it from `fix_gate::ALLOWED` and lower `ALLOWED_COUNT`"
                 ));
             }
         }
@@ -677,6 +735,55 @@ mod tests {
         assert_eq!(adds[0].kind, "maybe-incorrect");
     }
 
+    /// A fix whose edits are not sound is skipped, not applied: out of bounds, reversed, ending in the
+    /// middle of a character, or overlapping another edit of the same fix.
+    #[test]
+    fn an_unsound_edit_is_not_applied() {
+        let text = "aé b";
+        let edit = |start, end| (Span::new(start, end), "x".to_string());
+        assert!(sound(text, &[edit(0, 1)]));
+        assert!(!sound(text, &[edit(0, 99)]), "out of bounds");
+        assert!(!sound(text, &[edit(2, 1)]), "reversed");
+        assert!(!sound(text, &[edit(2, 3)]), "inside a multi-byte character");
+        assert!(!sound(text, &[edit(0, 3), edit(2, 4)]), "overlapping");
+        assert!(
+            !sound(text, &[edit(1, 1), edit(1, 1)]),
+            "two insertions at one point"
+        );
+    }
+
+    /// A machine-applicable suggestion a batch does not take (a choice of several) is applied alone and
+    /// may not add an error.
+    #[test]
+    fn a_choice_between_machine_applicable_fixes_is_checked_alone() {
+        let file = PathBuf::from("a.bynk");
+        let files = vec![(file.clone(), "let x = 1".to_string())];
+        let mut before = error("bynk.test.wrong", (4, 5), None);
+        for replacement in ["y", "z"] {
+            before = before.with_suggestion(
+                "pick one",
+                vec![(Span::new(4, 5), replacement.into())],
+                Applicability::MachineApplicable,
+            );
+        }
+        let found = [Found {
+            file: Some(file.as_path()),
+            error: &before,
+        }];
+        let bad = evaluate(&files, &found, &|_| {
+            vec![(
+                Some(PathBuf::from("a.bynk")),
+                error("bynk.test.other", (4, 5), None),
+            )]
+        });
+        assert_eq!(bad.len(), 2, "each candidate is checked: {bad:?}");
+        assert!(
+            bad.iter()
+                .all(|v| v.kind == "machine-applicable-choice" && v.code == "bynk.test.wrong")
+        );
+        assert!(evaluate(&files, &found, &|_| Vec::new()).is_empty());
+    }
+
     /// A diagnostic with no fix is not the gate's business, and a fix with an invalid span is
     /// skipped, as `select` skips it.
     #[test]
@@ -749,7 +856,9 @@ mod tests {
         });
         assert_eq!(violations.len(), 1, "{violations:?}");
         assert!(
-            violations[0].detail.contains("undo each other"),
+            violations[0]
+                .detail
+                .contains("keeps being offered after it is applied"),
             "{violations:?}"
         );
     }
