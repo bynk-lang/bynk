@@ -92,7 +92,10 @@ WebAssembly) for diagnostics, hover and completion across each project; see
   the shortest chain of agent-handler calls from that declaration to where the
   capability is used, each step a link to source. The **Show capability path**
   quick fix on the same entry opens the editor's references peek over *every*
-  chain. The paths come from the compiler's own requirement inference, so they
+  chain. For a capability another unit provides (`given Fees.Fees`), the chain
+  continues into that unit: the provider that satisfies it, then the providers
+  it is itself given, each a link into its own file, with a final step that says
+  where a very long or circular chain was cut. The paths come from the compiler's own requirement inference, so they
   match what it enforces. (Served by the language server's hover and code
   actions; the extension supplies the `bynk.showCapabilityPath` command.)
 - **Show Compiled Output** — **Bynk: Show Compiled Output** (a button on a
