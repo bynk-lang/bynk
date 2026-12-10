@@ -1,0 +1,271 @@
+{
+  "schema": 1,
+  "run_id": 48502331042,
+  "run_attempt": 1,
+  "event": "pull_request",
+  "conclusion": "failure",
+  "head_branch": "claude/L41-5283",
+  "head_sha": "78b7d6ff6c06c9a943a5b3bb73a615ebd63b45cf",
+  "fork": false,
+  "created_at": "2026-12-10T08:11:48Z",
+  "run_started_at": "2026-12-10T08:11:48Z",
+  "updated_at": "2026-12-10T08:41:21Z",
+  "duration_s": 1773,
+  "pr": 5298,
+  "jobs": [
+    {
+      "name": "Detect changed paths",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 2,
+      "duration_s": 11
+    },
+    {
+      "name": "API docs (cargo doc)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 57
+    },
+    {
+      "name": "Registry core wasm (build, size, parity)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 13,
+      "duration_s": 66
+    },
+    {
+      "name": "Lint (clippy -D warnings)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 22,
+      "duration_s": 88
+    },
+    {
+      "name": "Lints (fmt, audit, deny, npm, installers)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 16,
+      "duration_s": 32
+    },
+    {
+      "name": "Test suite (ubuntu-latest)",
+      "conclusion": "failure",
+      "os": "linux",
+      "queue_s": 16,
+      "duration_s": 839
+    },
+    {
+      "name": "wasm32 build (bynk-wasm)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 17,
+      "duration_s": 58
+    },
+    {
+      "name": "Dependency review (PRs)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 11
+    },
+    {
+      "name": "Coverage (report-only)",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Installers (PSScriptAnalyzer)",
+      "conclusion": "skipped",
+      "os": "windows",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Runtime package (@bynk/runtime)",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Browser artefacts (package)",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Apple targets (cross-build)",
+      "conclusion": "skipped",
+      "os": "macos",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "tree-sitter grammar (corpus)",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Installer smoke (${{ matrix.os }})",
+      "conclusion": "skipped",
+      "os": "other",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Cross-component drift guards",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Dev Container feature (test)",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Docs site (astro build)",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "CI fast gates",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 3
+    },
+    {
+      "name": "Mark green draft ready for review",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 2,
+      "duration_s": 5
+    },
+    {
+      "name": "Ready-stage gate",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 2,
+      "duration_s": 3
+    },
+    {
+      "name": "System tests (Linux)",
+      "conclusion": "failure",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 745
+    },
+    {
+      "name": "Node floor (oldest supported Node)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 461
+    },
+    {
+      "name": "Test suite (windows-latest)",
+      "conclusion": "failure",
+      "os": "windows",
+      "queue_s": 3,
+      "duration_s": 1613
+    },
+    {
+      "name": "MSRV (cargo check on declared rust-version)",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "CI green",
+      "conclusion": "failure",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 9
+    },
+    {
+      "name": "Report a failed nightly",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Record the suite result",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Decide what the suite record says",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Report the suite record to the CI-health issue",
+      "conclusion": "skipped",
+      "os": "other",
+      "queue_s": 0,
+      "duration_s": 0
+    }
+  ],
+  "failed_jobs": [
+    "Test suite (ubuntu-latest)",
+    "System tests (Linux)",
+    "Test suite (windows-latest)",
+    "CI green"
+  ],
+  "runner_s": {
+    "linux": 2388,
+    "windows": 1613
+  },
+  "ejection": false,
+  "merge": null,
+  "junit": {
+    "available": true,
+    "artifacts": [
+      "nextest-junit-windows-latest",
+      "nextest-junit-system",
+      "nextest-junit-ubuntu-latest"
+    ],
+    "unreadable": [],
+    "testcases": 15761,
+    "flaky_tests": 0,
+    "flaky": [],
+    "failed_tests": 4,
+    "failed": [
+      {
+        "test": "bynk-tests::it integration::carrier_source_map::websocket_agent_map_is_unchanged",
+        "artifact": "nextest-junit-windows-latest"
+      },
+      {
+        "test": "xtask::fn_length_ratchet no_function_grows_past_its_ceiling",
+        "artifact": "nextest-junit-windows-latest"
+      },
+      {
+        "test": "bynk-tests::it integration::carrier_source_map::websocket_agent_map_is_unchanged",
+        "artifact": "nextest-junit-ubuntu-latest"
+      },
+      {
+        "test": "xtask::fn_length_ratchet no_function_grows_past_its_ceiling",
+        "artifact": "nextest-junit-ubuntu-latest"
+      }
+    ],
+    "os_tier": []
+  }
+}
