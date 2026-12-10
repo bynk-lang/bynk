@@ -234,7 +234,8 @@ pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Resul
         && !opts.promote
         && let Some(worker) = selected.iter().find(|w| lock.splits(env).contains_key(*w))
     {
-        return Err(Stop::error(plan::refusals::split_open(env, worker, false)));
+        // #5286: coded, as the dry run's and every other gradual-deployment message of the run is.
+        return Err(Stop::coded(plan::refusals::split_open(env, worker, false)));
     }
     if opts.context.is_some()
         && let [worker] = selected
