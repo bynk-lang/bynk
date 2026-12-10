@@ -1,1 +1,2 @@
 bynk.given.unknown_capability capability `Pay` is not declared in this context
+# exact

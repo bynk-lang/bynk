@@ -435,6 +435,7 @@ pub(crate) fn check_fn_in(
             &entries,
             f.return_type.span(),
             f.return_type.span(),
+            &f.body,
         );
     }
 }

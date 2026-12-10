@@ -291,12 +291,6 @@ pub(super) const ALLOWED: &[(&str, &str, &str, &str)] = &[
         "by design: `ambiguous_name`'s alias and select fixes are a choice (`MaybeIncorrect`), and the choice that is not the one the code meant leaves a type error",
     ),
     (
-        "3983_helper_given_service_seam",
-        "machine-applicable",
-        "bynk.given.unused_capability",
-        "a suite helper's `given Pay` names a consumed context's service seam, not a capability (`unknown_capability`), and the body calls it, yet `unused_capability` also fires and its machine-applicable fix (removing the entry) leaves `fn_effectful` (follow-up D)",
-    ),
-    (
         "406_match_refined_no_wildcard_non_exhaustive",
         "maybe-incorrect",
         "bynk.match.refined_pattern_is_range",
@@ -335,7 +329,7 @@ pub(super) const ALLOWED: &[(&str, &str, &str, &str)] = &[
 ];
 
 /// How many entries [`ALLOWED`] has. Lower it when an entry is removed; it is never raised.
-pub(super) const ALLOWED_COUNT: usize = 8;
+pub(super) const ALLOWED_COUNT: usize = 7;
 
 /// The gate's state over a run of the negative fixtures.
 #[derive(Default)]
