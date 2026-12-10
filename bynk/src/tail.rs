@@ -908,7 +908,7 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
         _ => None,
     };
 
-    let rewriter = Arc::new(Rewriter::new(&build_dir));
+    let rewriter = Arc::new(Rewriter::new_for_project(&build_dir, project_root));
     // Only the JSON output reports routes, so only it pays for the analysis.
     let routes = Arc::new(if opts.format == TailFormat::Json {
         RouteShapes::of_project(project_root)
@@ -1809,6 +1809,53 @@ mod tests {
         };
         assert!(some.check(TailFormat::Human).is_err());
         assert!(TailShape::default().check(TailFormat::Human).is_ok());
+    }
+
+    /// #5287: a deployed Worker's runtime has already mapped a handler frame to its `.bynk` line, naming
+    /// it relative to the directory the Worker was uploaded from. In an `exception` event and in a
+    /// `request` event's `fault.frames` it is given relative to the project root; one that climbs out
+    /// of the project is left as it was reported.
+    #[test]
+    fn a_relative_bynk_frame_is_given_relative_to_the_project_in_both_events() {
+        let root = scratch("relative-bynk-frame");
+        std::fs::create_dir_all(root.join(".bynk/tail/run-1-0/workers/shop-orders")).unwrap();
+        let rewriter = Rewriter::new_for_project(&root.join(".bynk/tail/run-1-0"), &root);
+        let raw: serde_json::Value = serde_json::from_str(
+            r#"{"eventTimestamp":1,"logs":[{"message":["__bynk_trace:{\"context\":\"shop.orders\",\"id\":\"r\",\"parent\":null,\"route\":\"GET /\",\"status\":500,\"duration_ms\":1,\"steps\":[],\"truncated\":false,\"fault\":\"Error: alpha\\n    at fault (../../__bynk_runtime/errors.ts:123:13)\\n    at Object.http_GET_fault (../../../../src/faultprobe.bynk:15:3)\\n    at f (../../../../../outside/x.bynk:1:1)\"}"]}],
+               "exceptions":[{"name":"Error","message":"alpha","stack":"Error: alpha\n    at fault (../../__bynk_runtime/errors.ts:123:13)\n    at Object.http_GET_fault (../../../../src/faultprobe.bynk:15:3)\n    at f (../../../../../outside/x.bynk:1:1)"}]}"#,
+        )
+        .unwrap();
+        let lines: Vec<String> =
+            parse_tail_json(&raw, "shop-orders", "shop.orders", &rewriter, &shapes())
+                .iter()
+                .map(tail_event_line)
+                .collect();
+        let _ = std::fs::remove_dir_all(&root);
+        let text = lines.join("\n");
+        let exception = lines
+            .iter()
+            .find(|l| l.contains(r#""event":"exception""#))
+            .expect(&text);
+        let request = lines
+            .iter()
+            .find(|l| l.contains(r#""event":"request""#))
+            .expect(&text);
+        for line in [exception, request] {
+            assert!(
+                line.contains("at Object.http_GET_fault (src/faultprobe.bynk:15:3)"),
+                "{line}"
+            );
+            // A frame in generated code with no map, and a `.bynk` one outside the project, stay as reported.
+            assert!(
+                line.contains("at fault (../../__bynk_runtime/errors.ts:123:13)"),
+                "{line}"
+            );
+            assert!(
+                line.contains("at f (../../../../../outside/x.bynk:1:1)"),
+                "{line}"
+            );
+            assert!(!line.contains("../../../../src/faultprobe.bynk"), "{line}");
+        }
     }
 
     /// #5050: a multi-line error message (a stack repeats all of it before its first frame) and an

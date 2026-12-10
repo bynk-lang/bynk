@@ -364,7 +364,9 @@ pub fn run(
         Err(stop) => {
             #[cfg(test)]
             REFUSED.with(|r| {
-                *r.borrow_mut() = stop.refusals.iter().map(|e| e.code.clone()).collect();
+                if !stop.refusals.is_empty() {
+                    *r.borrow_mut() = stop.refusals.iter().map(|e| e.code.clone()).collect();
+                }
             });
             // #3797: a client that asked for JSON reads the refusals from the document.
             if opts.format == DeployFormat::Json && !stop.refusals.is_empty() {
@@ -734,7 +736,27 @@ fn with_gradual_deployment<'a>(
     } else {
         split_plan::plan_start(&cx, reads)
     };
+    // #5286: the checks' warnings (a cron now running on both versions, a schema-ahead assertion that
+    // names nothing) reach the plan's JSON `warnings`; a run in text says them on stderr, as every other
+    // warning of the run is, since nothing prints the plan's `warnings` as text.
+    for line in split_warning_lines(opts.format, &report.warnings) {
+        eprintln!("{line}");
+    }
     plan.with_split_report(report)
+}
+
+/// #5286: the stderr lines of a gradual deployment's warnings, `bynk: warning: <code>: <message>`, the
+/// shape the dry run's open-split warning already has.
+///
+/// None in JSON, where the plan's `warnings` carry them.
+fn split_warning_lines(format: DeployFormat, warnings: &[Entry]) -> Vec<String> {
+    if format == DeployFormat::Json {
+        return Vec::new();
+    }
+    warnings
+        .iter()
+        .map(|entry| format!("bynk: warning: {}", entry.line()))
+        .collect()
 }
 
 /// #5133 (§8.4, D5): an ordinary `bynk deploy` of a Worker with an open split is refused, naming
@@ -812,6 +834,9 @@ fn gradual_deployment_refused(plan: &Plan<'_>, opts: &DeployOptions) -> Result<(
     if refused.is_empty() {
         return Ok(());
     }
+    // A test reads the codes the run stopped with; the stop itself carries none.
+    #[cfg(test)]
+    REFUSED.with(|r| *r.borrow_mut() = refused.iter().map(|e| e.code.clone()).collect());
     if opts.format != DeployFormat::Json {
         for entry in refused {
             emsg!("bynk: error: {}", entry.line());
@@ -1336,6 +1361,25 @@ mod tests {
             ..plain
         };
         assert!(split_codes(&run(&both, &staging)).is_empty());
+    }
+
+    /// #5286: a gradual deployment's warnings are said on stderr in the form the dry run's open-split
+    /// warning has, so a live run that opens a split with a cron tells the user the cron now runs on both.
+    #[test]
+    fn a_split_warning_is_said_as_a_coded_warning_line() {
+        let cron = Entry::new(
+            crate::deploy::split_checks::code::CRON_BOTH_VERSIONS,
+            "`shop-orders` has a cron: it now runs on both versions",
+        );
+        assert_eq!(
+            split_warning_lines(DeployFormat::Short, std::slice::from_ref(&cron)),
+            [
+                "bynk: warning: bynk.split.cron_both_versions: `shop-orders` has a cron: it now runs on both versions"
+            ]
+        );
+        assert!(split_warning_lines(DeployFormat::Short, &[]).is_empty());
+        // `--format json` keeps stderr quiet: the plan's `warnings` carry them.
+        assert!(split_warning_lines(DeployFormat::Json, &[cron]).is_empty());
     }
 
     /// #5131: a real run of `--percentage` is planned and then applied: unlike `--promote`, it

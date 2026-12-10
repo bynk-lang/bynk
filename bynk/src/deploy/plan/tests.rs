@@ -4285,6 +4285,54 @@ fn the_context_gate_refuses_an_unready_queue_publisher_and_force_passes_it_on() 
     }
 }
 
+/// #5286: `context_gate` itself refuses a plain deploy over an open split, and says it as a coded
+/// line, `bynk: error: bynk.split.open: …`, not the message alone.
+#[test]
+fn the_context_gate_says_a_plain_deploy_over_an_open_split_with_its_code() {
+    let resources = BTreeMap::from([("shop-orders".to_string(), Resources::default())]);
+    let graph = BTreeMap::new();
+    let mut lock = DeployLock::default();
+    lock.record_split(
+        "default",
+        "shop-orders",
+        crate::deploy::ledger::SplitRecord {
+            stable: "9b1c0000aaaa".into(),
+            candidate: "4e7a".into(),
+            percentage: 10,
+            ..Default::default()
+        },
+    );
+    let root = std::env::temp_dir().join("bynk-split-open-gate-nowhere");
+    let groups = GroupNames::of(&root);
+    let selected = ["shop-orders".to_string()];
+    let opts = DeployOptions {
+        environment: "default".to_string(),
+        ..DeployOptions::default()
+    };
+    let stop = gates::context_gate(
+        &gates::ContextGate {
+            opts: &opts,
+            project_root: &root,
+            build_dir: &root,
+            workers_dir: &root,
+            graph: &graph,
+            groups: &groups,
+            lock: &lock,
+            resources: &resources,
+            runner: "npx",
+        },
+        &selected,
+    )
+    .expect_err("an open split refuses a plain deploy");
+    assert_eq!(stop.refusals[0].code, "bynk.split.open");
+    let said = stop.said.expect("the gate prints its refusal");
+    assert!(
+        said.starts_with("bynk: error: bynk.split.open: a gradual deployment is open for"),
+        "{said}"
+    );
+    assert!(said.contains("`--promote` it"), "{said}");
+}
+
 // #3898 (slice 8, D8): a current subscriber no longer serves the legacy event route, so a
 // `--context` deploy of it is refused while a publisher still on the pre-cut-over fan-out would
 // deliver to it over that route.

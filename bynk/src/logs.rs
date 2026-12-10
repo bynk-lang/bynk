@@ -301,6 +301,10 @@ type CachedMap = (SystemTime, Option<std::sync::Arc<SourceMap>>);
 pub struct Rewriter {
     build_dir: PathBuf,
     cache: Mutex<HashMap<PathBuf, CachedMap>>,
+    /// #5287: the project a deployed Worker was built from, when a run names it: a `.bynk` frame the
+    /// runtime already mapped is relative to that Worker's own directory, and is given relative to
+    /// the project instead.
+    project: Option<PathBuf>,
 }
 
 impl Rewriter {
@@ -312,7 +316,61 @@ impl Rewriter {
                 .canonicalize()
                 .unwrap_or_else(|_| build_dir.to_path_buf()),
             cache: Mutex::new(HashMap::new()),
+            project: None,
         }
+    }
+
+    /// A rewriter for a run over a project's deployed Workers (`bynk tail`): a relative `.bynk` frame
+    /// is resolved against the directory the Worker was uploaded from and given relative to
+    /// `project_root`.
+    pub fn new_for_project(build_dir: &Path, project_root: &Path) -> Rewriter {
+        Rewriter {
+            project: Some(
+                project_root
+                    .canonicalize()
+                    .unwrap_or_else(|_| project_root.to_path_buf()),
+            ),
+            ..Rewriter::new(build_dir)
+        }
+    }
+
+    /// #5287: a `.bynk` path the runtime reported relative to the Worker's uploaded directory,
+    /// `<project>/.bynk/deploy/workers/<worker>`, as a path relative to the project root. The
+    /// segments are resolved against that directory, as the filesystem would: not stripped by
+    /// counting. `None` when no project is named, the path is absolute or not a `.bynk` one, or it
+    /// resolves to somewhere outside the project (the frame is then left as it was reported).
+    fn project_relative(&self, worker: &str, path: &str) -> Option<String> {
+        use std::path::Component;
+        let root = self.project.as_ref()?;
+        // Only a path that climbs out of the Worker's directory is one of the runtime's: a project
+        // source is never inside it. One that does not (`src/a.bynk`, already the answer) is left,
+        // so a frame is never rewritten twice.
+        if !path.ends_with(".bynk") || !path.starts_with("../") {
+            return None;
+        }
+        let mut resolved = root
+            .join(".bynk")
+            .join("deploy")
+            .join("workers")
+            .join(worker);
+        for part in Path::new(path).components() {
+            match part {
+                Component::Normal(name) => resolved.push(name),
+                Component::ParentDir => {
+                    if !resolved.pop() {
+                        return None;
+                    }
+                }
+                Component::CurDir => {}
+                Component::RootDir | Component::Prefix(_) => return None,
+            }
+        }
+        let inside = resolved.strip_prefix(root).ok()?;
+        let parts: Vec<String> = inside
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect();
+        (!parts.is_empty()).then(|| parts.join("/"))
     }
 
     /// `line`, with its frame location (if it is a frame into generated code
@@ -337,7 +395,14 @@ impl Rewriter {
             .module_map(worker, frame.path)
             .and_then(|m| m.original(frame.line, frame.column))
         else {
-            return line.to_string();
+            // The runtime has already mapped a handler frame to its `.bynk` line (#5287).
+            return match self.project_relative(worker, frame.path) {
+                Some(path) => format!(
+                    "{}{}:{}:{}{}",
+                    frame.head, path, frame.line, frame.column, frame.tail
+                ),
+                None => line.to_string(),
+            };
         };
         format!(
             "{}{}:{}:{}{}",
@@ -551,6 +616,92 @@ mod tests {
             "    at /p/src/a.bynk:11:1"
         );
         let _ = std::fs::remove_dir_all(&build);
+    }
+
+    /// #5287: the runtime has already source-mapped a handler frame to its `.bynk` line, naming it
+    /// relative to the directory the Worker was uploaded from: `<project>/.bynk/deploy/workers/<w>`.
+    fn deployed_project(name: &str) -> (PathBuf, PathBuf) {
+        let root = std::env::temp_dir().join(format!("bynk-logs-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let build = root.join(".bynk").join("tail").join("run-1-0");
+        std::fs::create_dir_all(build.join("workers").join("api")).unwrap();
+        std::fs::create_dir_all(root.join(".bynk/deploy/workers/api")).unwrap();
+        (root, build)
+    }
+
+    #[test]
+    fn a_relative_bynk_frame_is_given_relative_to_the_project_root() {
+        let (root, build) = deployed_project("relative-bynk");
+        let rw = Rewriter::new_for_project(&build, &root);
+        assert_eq!(
+            rw.rewrite(
+                "api",
+                "    at Object.http_GET_fault (../../../../src/faultprobe.bynk:15:3)"
+            ),
+            "    at Object.http_GET_fault (src/faultprobe.bynk:15:3)"
+        );
+        // A bare frame, with no function name, and a coloured one, map the same way.
+        assert_eq!(
+            rw.rewrite("api", "    at ../../../../src/a.bynk:2:9"),
+            "    at src/a.bynk:2:9"
+        );
+        assert_eq!(
+            rw.rewrite(
+                "api",
+                "\x1b[90m    at f (../../../../src/a.bynk:2:9)\x1b[39m"
+            ),
+            "    at f (src/a.bynk:2:9)"
+        );
+        // A path with its own `..` is resolved, not counted.
+        assert_eq!(
+            rw.rewrite("api", "    at f (../../../../src/x/../a.bynk:2:9)"),
+            "    at f (src/a.bynk:2:9)"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_relative_bynk_frame_is_resolved_against_the_deployed_workers_directory() {
+        let (root, build) = deployed_project("resolved-not-counted");
+        let rw = Rewriter::new_for_project(&build, &root);
+        // One level fewer, and the path is `.bynk/src/x.bynk`: where those segments really lead,
+        // not `src/x.bynk` as stripping the leading `../` would give.
+        assert_eq!(
+            rw.rewrite("api", "    at f (../../../src/x.bynk:1:1)"),
+            "    at f (.bynk/src/x.bynk:1:1)"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_relative_bynk_frame_that_leaves_the_project_is_left_as_it_was() {
+        let (root, build) = deployed_project("leaves-project");
+        let rw = Rewriter::new_for_project(&build, &root);
+        // Five levels up is the project's parent: not a place `bynk tail` names.
+        for line in [
+            "    at f (../../../../../elsewhere/x.bynk:1:1)",
+            "    at f (../../../../../../../../../../etc/x.bynk:1:1)",
+        ] {
+            assert_eq!(rw.rewrite("api", line), line);
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn other_relative_frames_and_a_run_with_no_project_are_unchanged() {
+        let (root, build) = deployed_project("unchanged");
+        let rw = Rewriter::new_for_project(&build, &root);
+        for line in [
+            "    at fault (../../__bynk_runtime/errors.ts:123:13)",
+            "    at f (/p/src/a.bynk:10:1)",
+            "    at f (src/a.bynk:10:1)",
+        ] {
+            assert_eq!(rw.rewrite("api", line), line, "{line}");
+        }
+        // `bynk dev` builds in a directory of its own and names no project to resolve against.
+        let line = "    at f (../../../../src/a.bynk:1:1)";
+        assert_eq!(Rewriter::new(&build).rewrite("api", line), line);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

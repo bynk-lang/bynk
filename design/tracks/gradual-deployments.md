@@ -834,9 +834,11 @@ Per case, with `W` = `a` or `b`:
 
 ### 11.3 Live check, part 2: after slice 6 (the coordinator's script)
 
-A two-context HTTP project, `splitprobe`, with `shop.pricing` (callee, `on call Quote`) and
-`shop.orders` (caller, an HTTP route that calls it and returns `pricing_version` and
-`orders_version`), no agents, queues, crons or assets at first (L11 to L14 add them). Scratch account, `CLOUDFLARE_API_TOKEN` and
+A two-context HTTP project, `splitprobe`, with `splitprobe.pricing` (callee, `on call Quote`) and
+`splitprobe.orders` (caller, an HTTP route that calls it and returns `pricing_version` and
+`orders_version`), no agents, queues, crons or assets at first (L11 to L14 add them). Bynk names a
+Worker after its context, so the contexts are `splitprobe.pricing` and `splitprobe.orders` (not `shop.*`),
+which keeps every Worker the run creates under `splitprobe-*` on the shared account. Scratch account, `CLOUDFLARE_API_TOKEN` and
 `CLOUDFLARE_ACCOUNT_ID` set, `--env split` so nothing touches `default`. Version `v1` is first
 deployed with `bynk deploy --env split --yes`; the edit for `v2` adds an `Option` field to `Quote`'s
 response (compatible in both directions: a caller that expects it can be served by a callee that
@@ -847,17 +849,17 @@ does not send it, and the reverse) and changes the route's body marker.
 | L1 | `bynk deploy --env split --percentage 10 --dry-run --format json` | exit 0; `splits` has two entries, state `would_start`, callee first; `refusals` empty |
 | L2 | `bynk deploy --env split --percentage 10 --yes` | exit 0; order pricing then orders; `bynk.deploy.lock` has two `splits` entries at `percentage = 10`; `wrangler deployments status --name splitprobe-…` shows each Worker's two versions at 90/10 |
 | L3 | 200 requests to the route | between ~5% and ~15% carry the `v2` marker (random per request; assert a wide band, not 10%); every response is 200; no 409 from the contract |
-| L4 | `bynk tail --env split --format json` during L3 | events carry `version`; both ids appear |
-| L5 | `bynk deploy --env split --percentage 50 --yes` | exit 0, no upload (the call log shows only `versions deploy`), ledger `percentage = 50` |
-| L6 | `bynk deploy --env split --yes` (plain, build unchanged or changed) | exit non-zero, `bynk.split.open`, ledger and account unchanged |
+| L4 | `bynk tail --env split --all --format json` during L3 (a multi-context project needs `--context` or `--all`) | events carry `version`; both ids appear |
+| L5 | `bynk deploy --env split --percentage 50 --yes` | exit 0, no upload (no `Uploaded` line in the output, and the candidate version ids in `bynk.deploy.lock` unchanged; `bynk` does not print its wrangler calls), ledger `percentage = 50` |
+| L6 | `bynk deploy --env split --yes` (plain, build unchanged or changed) | exit non-zero, `bynk: error: bynk.split.open: …` in the output (the code is printed), ledger and account unchanged |
 | L7 | change `Quote` to a breaking shape, `bynk deploy --env split --percentage 10 --dry-run` | refused, `bynk.split.contract_breaking`; nothing uploaded; revert the edit |
 | L8 | `bynk deploy --env split --promote --yes` | exit 0; each Worker at one version at 100%; `splits` empty; ledger's `WorkerRecord` has the candidate's contracts; 200 requests all `v2` |
 | L9 | edit to `v3`, `--percentage 10 --yes`, then `bynk revert --env split --yes` | exit 0; each Worker back to the version before the split at 100%; the ledger has no `splits`; 200 requests all `v2` |
-| L10 | edit to `v3`, `--percentage 10 --yes`, kill `bynk` during the second Worker's `versions deploy` | non-zero exit on the next run's read; re-run the same command: completes, no second upload for the first Worker |
-| L11 | with `v3` at 10%, add a queue consumer to `shop.orders`, `--percentage 10 --dry-run --format json` | `bynk.split.unsupported_surface` naming the consumer. Remove it |
-| L12 | `bynk revert --env split --yes` to close L10's split (a plain deploy is refused while one is open, D5). Then add an agent (`Counter`, one handler) to `shop.orders` and run an ordinary `bynk deploy --env split --yes` (this records its surface). Then edit only a handler **body** and run `--percentage 10 --yes` | exit 0; `splits` has the Worker; 50 object names each keep one marker over three rounds |
+| L10 | edit to `v3`, `--percentage 10 --yes`, kill `bynk` during the second Worker's `versions deploy` | the killed run exits non-zero; re-run the same command: it completes cleanly, with no second upload for the first Worker |
+| L11 | with `v3` at 10%, add a queue consumer to `splitprobe.orders`, `--percentage 10 --dry-run --format json` | `bynk.split.unsupported_surface` naming the consumer. Remove it |
+| L12 | `bynk revert --env split --yes` to close L10's split (a plain deploy is refused while one is open, D5). Then add an agent (`Counter`, one handler) to `splitprobe.orders` and run an ordinary `bynk deploy --env split --yes` (this records its surface). Then edit only a handler **body** and run `--percentage 10 --yes` | exit 0; `splits` has the Worker; 50 object names each keep one marker over three rounds |
 | L13 | with L12's split open, change that agent's handler **signature** (or add a state field), `--percentage 10 --dry-run --format json` | refused, `bynk.split.agent_surface_changed` (and `agent_schema` for a state field with a version advance); nothing uploaded. Revert the edit |
-| L14 | `bynk deploy --env split --promote --yes` to close L12's split. Then add a cron to `shop.orders` in an ordinary deploy, change only the route body, and run `--percentage 10 --yes` | exit 0 with a `bynk.split.cron_both_versions` **warning**, not a refusal; the split is open. (A dry run that changes the cron's schedule instead is refused `bynk.split.unsupported_surface`, changed trigger set) |
+| L14 | `bynk deploy --env split --promote --yes` to close L12's split. Then add a cron to `splitprobe.orders` in an ordinary deploy, change only the route body, and run `--percentage 10 --yes` | exit 0 with a `bynk.split.cron_both_versions` **warning** printed in the output (`bynk: warning: bynk.split.cron_both_versions: …`), not a refusal; the split is open. (A dry run that changes the cron's schedule instead is refused `bynk.split.unsupported_surface`, changed trigger set) |
 | L15 | with L14's split open, `bynk deploy --env split --secret X --yes` | refused by Bynk before wrangler is called, `bynk.split.secrets` |
 | L16 | clean up | `bynk revert --env split --yes` to close L14's split, then `wrangler queues consumer remove` for any queue consumer first, then `wrangler delete` each `splitprobe-*` Worker, then the queue (the coordinator, by hand); `bynk.deploy.lock` for `--env split` removed |
 
