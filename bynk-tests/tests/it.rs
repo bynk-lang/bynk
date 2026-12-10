@@ -111,6 +111,8 @@ mod integration {
     mod field_op_index;
     #[path = "firstparty_sources.rs"]
     mod firstparty_sources;
+    #[path = "fix_gate.rs"]
+    mod fix_gate;
     #[path = "fixture_fmt_gate.rs"]
     mod fixture_fmt_gate;
     #[path = "fuzz_smoke.rs"]

@@ -339,6 +339,36 @@ are in §5.2 D1 and D2; in outline:
 - **Context-aware wording.** Inside an agent, `unknown_name` mentions
   `self.<key>` and the store fields; in a context it doesn't say "commons".
 
+**S3 outcome (#5301).** The gate is `bynk-tests/tests/integration/fix_gate.rs`, run inside
+`e2e::negative_fixtures` (so in `cargo xtask ci`, in the job that runs the negative fixtures), which has
+already compiled each fixture: only a fixture with a fix is compiled again. Of ~2,260 negative fixtures,
+145 carry a fix.
+
+- **Machine-applicable fixes** are applied as `bynk check --fix` applies them (the shared
+  `bynk_syntax::fix::select`, in passes to a fixpoint, as `check --fix` does, so a cascade is allowed only
+  where the next pass fixes it). For every diagnostic code, the errors after must be no more than those
+  before less the fixes taken: the targeted diagnostic is gone and no error is new.
+- **`MaybeIncorrect` fixes** are never taken by a batch, so each is applied alone and must add no error.
+- **Free-text snippets.** The code a note or help quotes in backticks is classified and the tested
+  classes must parse: a whole declaration (`capability Mail = Email`), an annotation (`@limit(100)`) and a
+  whole `let` or `do` statement. These are about 100 of ~2,250 distinct quoted snippets. **Not tested, by
+  class:** a name, keyword, path, flag or command (~1,590, nothing to parse), a snippet with a placeholder
+  (`…`, `<name>`, ~240, the author fills it in), and an expression, pattern, type or fragment (~315, which
+  cannot be placed at the failing site mechanically). The census is printed by the test. Placing a
+  free-text snippet at its site and rechecking, as the fix gate does for fixes, needs a per-note
+  placement rule and is not done.
+- **Found, fixed:** `bynk.given.unused_capability` fired for a capability the file does not declare
+  (`unknown_capability`), and its fix then broke the body (`3983_helper_given_service_seam`).
+- **Found, listed** (`fix_gate::ALLOWED`, a counted list that can only shrink, ten fixtures): the
+  `given` fixes that rename a binding but not the body's uses (A: `kind_needs_parameter`,
+  `shared_as_parameter`); the `consumes` fix that clashes with a name already in scope (B:
+  `type_not_selected`); the parser's `let _ =` fix, offered for an effectful `if` or `match` because it
+  cannot see types (C); and two `MaybeIncorrect` choices that are wrong by design (`ambiguous_name`,
+  `refined_pattern_is_range`).
+- **Context-aware `unknown_name`:** S2 (#4996) already made both sites say "this unit" rather than
+  "this commons" and added the `self.<key>` note for an agent's `key`. Store fields are bare names in a
+  handler, so there is nothing to add for them.
+
 ### 4.5 Verification (N5)
 
 Fix this with content, not new tools. Add a recipe for each kind of entry point,
@@ -789,7 +819,7 @@ as a sub-issue of the spine.
 | S0 | **The benchmark** (§9): task set, harness, baseline numbers from 0.884.8 | all | S |
 | S1 | **Search**: bundle Bynk by Example (sidebar-less walk, multi-line `<Example>`), tiers and `releases` (D1), section ids, `detail: "titles"` and `section` | N3 | M |
 | S2 | **The five hints** of §2 N4, plus a ruling on the one-armed `if` | N4 | S |
-| S3 | **Hints that compile, in CI** (§4.4) | N4 | M |
+| S3 | **Hints that compile, in CI** (§4.4): done (#5301) | N4 | M |
 | S4 | **Recipes, batch 1** (§4.3, D4), including the `doc_examples` gate scanning `by-example/recipes/`; the alias table and its check (D2) | N3, N5, N6 | M |
 | S5 | **Discovery**: generated `AGENTS.md` (D3) from `bynk new` and `bynk ai setup`, `--client`, the `instructions` changes, the `check` success line | N1 | S |
 | S6 | **Capability cards** via `describe_symbol` and `bynk explain`, plus moving the hover ladder into `bynk-ide` | N3 | M |
