@@ -17,6 +17,10 @@ here broke nothing, or its author did not say so: please
 
 <!-- stamp:breaking-entries -->
 
+## v0.924.4
+
+A `bynk deploy --percentage` that changes a contract, even a compatible one such as a new optional response field, is now refused with `bynk.split.contract_changed`. It used to start, and then failed every call between the two versions with a contract mismatch. Ship the contract change with an ordinary `bynk deploy` (`--accept-compatible-skew` if callers lag behind), then split changes that leave every contract the same.
+
 ## v0.923.0
 
 **A property that restates a refinement.** `bynk.property.restates_refinement` now recognises the bounds of `InRange`, `AtLeast`, `AtMost`, `MinLength`, `MaxLength`, `Length` and `NonEmpty`, not only `Positive` and `NonNegative`. A property whose whole claim is one end of such a bound, or the `&&` of its two ends (`for all q: Quantity { expect q >= 1 && q <= 1000 }` over `Quantity = Int where InRange(1, 1000)`), no longer builds. Such a property proves only what the type already guarantees. Delete it, or claim something about what your code does with the value.

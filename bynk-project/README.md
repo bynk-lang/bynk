@@ -62,7 +62,7 @@ discovery and path resolution, rather than re-deriving their own.
 
 ```toml
 [dependencies]
-bynk-project = "0.923"
+bynk-project = "0.924"
 ```
 
 ```rust
