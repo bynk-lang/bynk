@@ -364,7 +364,9 @@ pub fn run(
         Err(stop) => {
             #[cfg(test)]
             REFUSED.with(|r| {
-                *r.borrow_mut() = stop.refusals.iter().map(|e| e.code.clone()).collect();
+                if !stop.refusals.is_empty() {
+                    *r.borrow_mut() = stop.refusals.iter().map(|e| e.code.clone()).collect();
+                }
             });
             // #3797: a client that asked for JSON reads the refusals from the document.
             if opts.format == DeployFormat::Json && !stop.refusals.is_empty() {
@@ -832,6 +834,9 @@ fn gradual_deployment_refused(plan: &Plan<'_>, opts: &DeployOptions) -> Result<(
     if refused.is_empty() {
         return Ok(());
     }
+    // A test reads the codes the run stopped with; the stop itself carries none.
+    #[cfg(test)]
+    REFUSED.with(|r| *r.borrow_mut() = refused.iter().map(|e| e.code.clone()).collect());
     if opts.format != DeployFormat::Json {
         for entry in refused {
             emsg!("bynk: error: {}", entry.line());
