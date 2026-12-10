@@ -309,12 +309,6 @@ pub(super) const ALLOWED: &[(&str, &str, &str, &str)] = &[
         "the machine-applicable fix drops the binding (`given L: Logger` to `given Logger`) but the body still names `L`, so `unknown_name`; `check --fix` refuses it (follow-up A)",
     ),
     (
-        "3983_helper_given_service_seam",
-        "machine-applicable",
-        "bynk.given.unused_capability",
-        "a suite helper's `given Pay` names a consumed context's service seam, not a capability (`unknown_capability`), and the body calls it, yet `unused_capability` also fires and its machine-applicable fix (removing the entry) leaves `fn_effectful` (follow-up D)",
-    ),
-    (
         "406_match_refined_no_wildcard_non_exhaustive",
         "maybe-incorrect",
         "bynk.match.refined_pattern_is_range",
@@ -353,7 +347,7 @@ pub(super) const ALLOWED: &[(&str, &str, &str, &str)] = &[
 ];
 
 /// How many entries [`ALLOWED`] has. Lower it when an entry is removed; it is never raised.
-pub(super) const ALLOWED_COUNT: usize = 11;
+pub(super) const ALLOWED_COUNT: usize = 10;
 
 /// The gate's state over a run of the negative fixtures.
 #[derive(Default)]
