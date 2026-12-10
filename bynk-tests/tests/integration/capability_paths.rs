@@ -397,7 +397,7 @@ fn a_units_own_capability_is_not_continued() {
 /// A chain that passes more providers than the bound is cut there, and says so.
 #[test]
 fn a_chain_past_the_depth_bound_is_cut() {
-    // u0 provides C0 given u1.C1, ... u8 provides C8: nine providers, one more than the bound.
+    // u0 provides C0 given u1.C1, ... u{n-1} provides C{n-1}: three more providers than the bound.
     let n = bynk_check::capability_paths::MAX_PROVIDER_DEPTH + 3;
     let mut files: Vec<(String, String)> = Vec::new();
     for i in 0..n {
@@ -495,4 +495,194 @@ fn mutual_consumes_cut_the_chain_at_the_repeat() {
     let (_, paths, truncated) = graph.all_paths_across(entry, &graphs).unwrap();
     assert_eq!(paths.len(), 1);
     assert!(!truncated);
+}
+
+/// A capability `consumes shop.fees { Fees }` flattens to its bare name is continued
+/// like an aliased one.
+#[test]
+fn a_flattened_capability_continues_into_its_provider() {
+    let orders = "context shop.orders\n\nconsumes shop.fees { Fees }\n\n\
+                  service charge {\n  on call() -> Effect[Int] by Caller given Fees {\n    Fees.fee()\n  }\n}\n";
+    let (texts, graphs) = units(
+        "flat",
+        &[
+            ("shop/rates.bynk", RATES),
+            ("shop/fees.bynk", FEES),
+            ("shop/orders.bynk", orders),
+        ],
+    );
+    let (graph, entry) = entry_in(&texts, &graphs, "orders.bynk", "Fees {");
+    let w = graph.witness_across(entry, &graphs).expect("a witness");
+    assert_eq!(
+        step_kinds(&w.path.steps),
+        ["use", "FlatFees@shop.fees", "FlatRates@shop.rates"]
+    );
+}
+
+/// A prefix that is the consumed context's qualified name, not an alias.
+#[test]
+fn a_qualified_prefix_continues_into_its_provider() {
+    let orders = "context shop.orders\n\nconsumes shop.fees\n\n\
+                  service charge {\n  on call() -> Effect[Int] by Caller given shop.fees.Fees {\n    shop.fees.Fees.fee()\n  }\n}\n";
+    let (texts, graphs) = units(
+        "qualified",
+        &[
+            ("shop/rates.bynk", RATES),
+            ("shop/fees.bynk", FEES),
+            ("shop/orders.bynk", orders),
+        ],
+    );
+    let (graph, entry) = entry_in(&texts, &graphs, "orders.bynk", "shop.fees.Fees {");
+    let w = graph.witness_across(entry, &graphs).expect("a witness");
+    assert_eq!(
+        step_kinds(&w.path.steps),
+        ["use", "FlatFees@shop.fees", "FlatRates@shop.rates"]
+    );
+}
+
+const SURCHARGE_BASE: &str = "context shop.base\n\n\
+    exports capability { Base }\n\ncapability Base { fn base() -> Effect[Int] }\n\n\
+    provides Base = OneBase { fn base() -> Effect[Int] { 1 } }\n";
+
+const SURCHARGE: &str = "context shop.surcharge\n\nconsumes shop.base as Base\n\n\
+    exports capability { Surcharge }\n\ncapability Surcharge { fn extra() -> Effect[Int] }\n\n\
+    provides Surcharge = FlatSurcharge given Base.Base {\n  fn extra() -> Effect[Int] {\n    Base.Base.base()\n  }\n}\n";
+
+/// A provider that is `given` two capabilities of other units has a chain for each:
+/// the witness is the shorter, the full set lists both, shortest first.
+#[test]
+fn a_provider_given_two_capabilities_has_a_chain_for_each() {
+    let fees = "context shop.fees\n\nconsumes shop.rates as Rates\nconsumes shop.surcharge as Sur\n\n\
+        exports capability { Fees }\n\ncapability Fees { fn fee() -> Effect[Int] }\n\n\
+        provides Fees = TwoFees given Rates.Rates, Sur.Surcharge {\n  fn fee() -> Effect[Int] {\n\
+        \x20   let r <- Rates.Rates.rate()\n    let s <- Sur.Surcharge.extra()\n    Effect.pure(r + s)\n  }\n}\n";
+    let (texts, graphs) = units(
+        "two",
+        &[
+            ("shop/rates.bynk", RATES),
+            ("shop/base.bynk", SURCHARGE_BASE),
+            ("shop/surcharge.bynk", SURCHARGE),
+            ("shop/fees.bynk", fees),
+            ("shop/orders.bynk", ORDERS),
+        ],
+    );
+    let (graph, entry) = entry_in(&texts, &graphs, "orders.bynk", "Fees.Fees {");
+    let w = graph.witness_across(entry, &graphs).expect("a witness");
+    assert_eq!(
+        step_kinds(&w.path.steps),
+        ["use", "TwoFees@shop.fees", "FlatRates@shop.rates"],
+        "the shorter chain is the witness"
+    );
+    let (_, paths, truncated) = graph.all_paths_across(entry, &graphs).unwrap();
+    assert!(!truncated);
+    let all: Vec<Vec<String>> = paths.iter().map(|p| step_kinds(&p.steps)).collect();
+    assert_eq!(
+        all,
+        [
+            vec!["use", "TwoFees@shop.fees", "FlatRates@shop.rates"],
+            vec![
+                "use",
+                "TwoFees@shop.fees",
+                "FlatSurcharge@shop.surcharge",
+                "OneBase@shop.base"
+            ],
+        ]
+    );
+}
+
+/// Two `given` entries that need no further provider of the project's end the same
+/// chain: it is listed once.
+#[test]
+fn chains_that_end_at_the_same_provider_are_listed_once() {
+    let fees = "context shop.fees\n\nconsumes bynk { Clock, Logger }\n\n\
+        exports capability { Fees }\n\ncapability Fees { fn fee() -> Effect[Int] }\n\n\
+        provides Fees = LoggedFees given Clock, Logger {\n  fn fee() -> Effect[Int] {\n\
+        \x20   let _ <- Logger.info(\"fee\")\n    let _ <- Clock.now()\n    Effect.pure(1)\n  }\n}\n";
+    let (texts, graphs) = units(
+        "dedupe",
+        &[("shop/fees.bynk", fees), ("shop/orders.bynk", ORDERS)],
+    );
+    let (graph, entry) = entry_in(&texts, &graphs, "orders.bynk", "Fees.Fees {");
+    let (_, paths, _) = graph.all_paths_across(entry, &graphs).unwrap();
+    assert_eq!(
+        paths.len(),
+        1,
+        "{:?}",
+        paths
+            .iter()
+            .map(|p| step_kinds(&p.steps))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(step_kinds(&paths[0].steps), ["use", "LoggedFees@shop.fees"]);
+}
+
+/// A chain of exactly the bound's providers whose last needs nothing of the project's
+/// ends there: it is not cut.
+#[test]
+fn a_chain_that_ends_at_the_depth_bound_is_not_cut() {
+    let n = bynk_check::capability_paths::MAX_PROVIDER_DEPTH;
+    let mut files: Vec<(String, String)> = Vec::new();
+    for i in 0..n {
+        let last = i + 1 == n;
+        let consumes = if last {
+            "consumes bynk { Clock }\n\n".to_string()
+        } else {
+            format!("consumes shop.u{} as N\n\n", i + 1)
+        };
+        let given = if last {
+            " given Clock".to_string()
+        } else {
+            format!(" given N.C{}", i + 1)
+        };
+        let body = if last {
+            "let _ <- Clock.now()\n    Effect.pure(1)".to_string()
+        } else {
+            format!("let r <- N.C{}.op()\n    Effect.pure(r)", i + 1)
+        };
+        files.push((
+            format!("shop/u{i}.bynk"),
+            format!(
+                "context shop.u{i}\n\n{consumes}exports capability {{ C{i} }}\n\n\
+                 capability C{i} {{ fn op() -> Effect[Int] }}\n\n\
+                 provides C{i} = P{i}{given} {{\n  fn op() -> Effect[Int] {{\n    {body}\n  }}\n}}\n"
+            ),
+        ));
+    }
+    files.push((
+        "shop/top.bynk".to_string(),
+        "context shop.top\n\nconsumes shop.u0 as U\n\n\
+         service go {\n  on call() -> Effect[Int] by Caller given U.C0 {\n    U.C0.op()\n  }\n}\n"
+            .to_string(),
+    ));
+    let refs: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    let (texts, graphs) = units("depth_exact", &refs);
+    let (graph, entry) = entry_in(&texts, &graphs, "top.bynk", "U.C0 {");
+    let w = graph.witness_across(entry, &graphs).expect("a witness");
+    let kinds = step_kinds(&w.path.steps);
+    assert!(!kinds.iter().any(|k| k.starts_with("cut")), "{kinds:?}");
+    assert_eq!(
+        kinds.iter().filter(|k| k.contains('@')).count(),
+        n,
+        "{kinds:?}"
+    );
+}
+
+/// A call to an operation the capability does not have is not a reason for the `given`.
+#[test]
+fn a_call_to_an_unknown_operation_is_not_a_reason() {
+    let orders = "context shop.orders\n\nconsumes shop.fees as Fees\n\n\
+                  service charge {\n  on call() -> Effect[Int] by Caller given Fees.Fees {\n    Fees.Fees.nope()\n  }\n}\n";
+    let (texts, graphs) = units(
+        "unknown_op",
+        &[
+            ("shop/rates.bynk", RATES),
+            ("shop/fees.bynk", FEES),
+            ("shop/orders.bynk", orders),
+        ],
+    );
+    let (graph, entry) = entry_in(&texts, &graphs, "orders.bynk", "Fees.Fees {");
+    assert!(graph.witness(entry).is_none());
 }

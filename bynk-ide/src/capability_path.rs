@@ -94,12 +94,20 @@ fn step_line(view: &PathView<'_>, n: usize, step: &PathStep, capability: &str) -
         (PathStep::Use { .. }, Some(url)) => format!("[{label}]({url})"),
         (PathStep::Use { .. }, None) => label,
         // #2534: the provider that satisfies the capability, then the ones it needs in turn.
-        (PathStep::Provided { capability, .. }, Some(url)) => {
-            format!("provided for `{capability}` by [`{label}`]({url})")
-        }
-        (PathStep::Provided { capability, .. }, None) => {
-            format!("provided for `{capability}` by `{label}`")
-        }
+        (
+            PathStep::Provided {
+                capability,
+                provider,
+                unit,
+                ..
+            },
+            url,
+        ) => match url {
+            Some(url) => {
+                format!("provided for `{capability}` by [`{provider}`]({url}) in `{unit}`")
+            }
+            None => format!("provided for `{capability}` by `{provider}` in `{unit}`"),
+        },
         (PathStep::Cut { .. }, Some(url)) => format!("chain cut at [here]({url}): {label}"),
         (PathStep::Cut { .. }, None) => format!("chain cut: {label}"),
     };

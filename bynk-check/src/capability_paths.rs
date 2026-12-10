@@ -297,7 +297,11 @@ fn provider_hop(
         let continued = if seen.iter().any(|(u, c)| u == next_unit && c == cap) {
             Some(vec![cut(CutReason::Cycle)])
         } else if seen.len() >= MAX_PROVIDER_DEPTH {
-            Some(vec![cut(CutReason::Depth)])
+            // Only a hop that would continue is cut; a `given` no unit provides ends the chain here.
+            facts
+                .iter()
+                .any(|(u, f)| *u == next_unit && f.capability == *cap)
+                .then(|| vec![cut(CutReason::Depth)])
         } else {
             provider_hop(facts, next_unit, cap, seen).map(|sub| {
                 sub.into_iter()

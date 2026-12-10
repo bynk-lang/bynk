@@ -139,14 +139,8 @@ fn hover_names_each_provider_and_links_into_its_own_file() {
     let offset = at_given(&snaps[&rel], "Fees.Fees");
     let md = hover_section(&view(&p, &snaps, &rel), offset).expect("a path section");
     assert!(md.contains("`charge.call` needs `Fees` directly"), "{md}");
-    assert!(
-        md.contains("provided for `Fees` by [`FlatFees` in `shop.fees`]"),
-        "{md}"
-    );
-    assert!(
-        md.contains("provided for `Rates` by [`FlatRates` in `shop.rates`]"),
-        "{md}"
-    );
+    assert!(md.contains("provided for `Fees` by [`FlatFees`]"), "{md}");
+    assert!(md.contains("provided for `Rates` by [`FlatRates`]"), "{md}");
     // Each hop's link lands in the file of the unit it names.
     let line = |needle: &str| md.lines().find(|l| l.contains(needle)).unwrap().to_string();
     assert!(line("`FlatFees`").contains("fees.bynk#L"), "{md}");
@@ -186,8 +180,14 @@ fn units_that_consume_one_another_cut_the_chain_and_say_so() {
     let rel = rel_of(&p, "top.bynk");
     let offset = at_given(&snaps[&rel], "A.Fa");
     let md = hover_section(&view(&p, &snaps, &rel), offset).expect("a path section");
-    assert!(md.contains("`FaImpl` in `shop.a`"), "{md}");
-    assert!(md.contains("`FbImpl` in `shop.b`"), "{md}");
+    assert!(
+        md.contains("`FaImpl`") && md.contains("in `shop.a`"),
+        "{md}"
+    );
+    assert!(
+        md.contains("`FbImpl`") && md.contains("in `shop.b`"),
+        "{md}"
+    );
     assert!(
         md.contains("chain cut") && md.contains("`shop.a.Fa` is already on this chain"),
         "{md}"
