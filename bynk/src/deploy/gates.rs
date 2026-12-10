@@ -210,6 +210,23 @@ pub(crate) fn callee_skews_against(
     skews
 }
 
+/// #5133 (§8.4, D5), #5285 (D9): the stop for a plain deploy of `worker`, which has an open split:
+/// `bynk.split.open`, and, when the run also supplies secrets, `bynk.split.secrets` after it, so the
+/// refusal names the secret as well as the split. Each is printed, none reaches wrangler.
+fn open_split_stop(
+    opts: &DeployOptions,
+    worker: &str,
+    resources: &BTreeMap<String, Resources>,
+) -> Stop {
+    Stop::coded_all(plan::refusals::open_split_refusals(
+        &opts.environment,
+        worker,
+        &plan::refusals::Supplied::of(opts)
+            .for_worker(&plan::worker_secret_names(resources, worker)),
+        false,
+    ))
+}
+
 /// (D4) `--context` does not deploy a dependency closure. A binding to a
 /// Worker that has never been pushed fails at upload, so say which one
 /// rather than letting Cloudflare's own error carry it. Then the contract
@@ -234,8 +251,7 @@ pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Resul
         && !opts.promote
         && let Some(worker) = selected.iter().find(|w| lock.splits(env).contains_key(*w))
     {
-        // #5286: coded, as the dry run's and every other gradual-deployment message of the run is.
-        return Err(Stop::coded(plan::refusals::split_open(env, worker, false)));
+        return Err(open_split_stop(opts, worker, resources));
     }
     if opts.context.is_some()
         && let [worker] = selected

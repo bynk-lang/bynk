@@ -1,0 +1,14 @@
+context shop.ledger
+
+// #5282: this context's `Admin` refines `Staff`, whose identity is `StaffId`. It sorts before
+// `shop.orders`, which declares an `Admin` of its own.
+
+type StaffId = String where NonEmpty
+actor Staff { auth = Bearer(secret = "STAFF_SECRET"), identity = StaffId }
+actor Admin = Staff where claims.getBool("admin") == Some(true)
+
+service books from http {
+  on GET("/books") () -> Effect[HttpResult[String]] by a: Admin {
+    Ok("books")
+  }
+}

@@ -147,7 +147,10 @@ impl Smoke {
         let mut keys: Vec<&PathBuf> = sources.keys().collect();
         keys.sort();
         let mut contexts: Vec<(&PathBuf, Context)> = Vec::new();
-        let mut actors: HashMap<String, (ActorDecl, String)> = HashMap::new();
+        // #5282: an actor is declared only in a context and its identity is sealed to it, so two
+        // contexts may each declare an `Admin`: the actors are kept by the context that declares them,
+        // not in one project-wide map.
+        let mut declared: HashMap<String, HashMap<String, (ActorDecl, String)>> = HashMap::new();
         for key in keys {
             let source = &sources[key];
             let Ok(tokens) = tokenize(source) else {
@@ -163,14 +166,16 @@ impl Smoke {
             {
                 continue;
             }
-            let items = match &unit {
-                Some(SourceUnit::Context(c)) => &c.items,
-                Some(SourceUnit::Commons(c)) => &c.items,
+            let (unit_name, items) = match &unit {
+                Some(SourceUnit::Context(c)) => (c.name.joined(), &c.items),
+                Some(SourceUnit::Commons(c)) => (c.name.joined(), &c.items),
                 _ => continue,
             };
             for item in items {
                 if let CommonsItem::Actor(a) = item {
-                    actors
+                    declared
+                        .entry(unit_name.clone())
+                        .or_default()
                         .entry(a.name.name.clone())
                         .or_insert_with(|| (a.clone(), source.clone()));
                 }
@@ -181,6 +186,7 @@ impl Smoke {
         }
         let mut smoke = Smoke::default();
         for (key, context) in contexts {
+            let actors = declared.remove(&context.name.joined()).unwrap_or_default();
             smoke.add_context(sources, key, &context, &actors, methods);
         }
         smoke
@@ -663,11 +669,15 @@ fn principal(
             public: true,
         };
     };
-    // A refinement actor carries its base actor's identity.
-    let base = actors
-        .get(*first)
-        .and_then(|(a, _)| a.refinement.as_ref())
-        .map_or(*first, |r| r.base.name.as_str());
+    // A refinement actor carries its base actor's identity, through as many refinements as it
+    // takes (#5282); the loop is bounded so a cycle the checker will refuse does not spin here.
+    let mut base = *first;
+    for _ in 0..16 {
+        match actors.get(base).and_then(|(a, _)| a.refinement.as_ref()) {
+            Some(r) => base = r.base.name.as_str(),
+            None => break,
+        }
+    }
     let identity = actors.get(base).and_then(|(a, source)| {
         let ty = a.identity.as_ref()?;
         let span = ty.span();
@@ -966,6 +976,57 @@ service web from http {
             text.contains("smoke: GET /admin refuses no credential"),
             "{text}"
         );
+    }
+
+    /// #5282: an actor's name means what its own context declares. Two contexts each declare an
+    /// `Admin`, over different base actors with different identities; the one that sorts first must
+    /// not decide the other's identity. (The language refines one level only today; the lookup follows a chain
+    /// regardless, so a rule that later allows more does not leave a route un-checkable.)
+    #[test]
+    fn an_actor_resolves_in_its_own_context_through_every_refinement() {
+        let src = sources(&[
+            (
+                "/p/src/shop/ledger.bynk",
+                r#"context shop.ledger
+
+type StaffId = String where NonEmpty
+actor Staff { auth = Bearer(secret = "S"), identity = StaffId }
+actor Admin = Staff where claims.getBool("admin") == Some(true)
+
+service ledger from http {
+  on GET("/books") () -> Effect[HttpResult[String]] by a: Admin {
+    Ok("b")
+  }
+}
+"#,
+            ),
+            (
+                "/p/src/shop/orders.bynk",
+                r#"context shop.orders
+
+type CustomerId = String where NonEmpty
+actor Customer { auth = Bearer(secret = "C"), identity = CustomerId }
+actor Admin = Manager where claims.getBool("admin") == Some(true)
+actor Manager = Customer where claims.getBool("manager") == Some(true)
+
+service orders from http {
+  on PUT("/stock/:sku") (sku: String) -> Effect[HttpResult[String]] by a: Admin {
+    Ok(sku)
+  }
+}
+"#,
+            ),
+        ]);
+        let mut smoke = Smoke::collect(&src, Methods::All);
+        let overlay = smoke.overlay(&src);
+        let ledger = &overlay[&PathBuf::from("/p/src/shop/ledger.smoke.bynk")];
+        let orders = &overlay[&PathBuf::from("/p/src/shop/orders.smoke.bynk")];
+        assert!(ledger.contains(r#"by Admin(Val[StaffId])"#), "{ledger}");
+        assert!(
+            orders.contains(r#"by Admin(Val[CustomerId])"#),
+            "the orders' `Admin` follows `Manager` to `Customer`, not the ledger's `Admin`\n{orders}"
+        );
+        assert!(!orders.contains("StaffId"), "{orders}");
     }
 
     #[test]

@@ -157,6 +157,33 @@ fn full_coverage_reports_no_uncovered_lines() {
     );
 }
 
+/// #5283: a contracted function makes the build emit the private `__bynkShow` helpers, which have no
+/// `.bynk` source and run only when a contract fails. They used to be source-mapped to the declaration
+/// above them (`type Note = {`), which no test can cover, so a passing run reported that line uncovered.
+#[test]
+fn a_contracts_injected_helpers_do_not_uncover_the_declaration_above_them() {
+    if skip_or_fail() {
+        return;
+    }
+    let rich = run_coverage(
+        "coverage_contract_helpers",
+        "cov-contract-helpers-rich",
+        false,
+    );
+    assert!(
+        rich.contains("src/demo/orders.bynk") && rich.contains("100%"),
+        "the file is fully covered, got:\n{rich}"
+    );
+    assert!(
+        rich.contains("(3/3 lines)"),
+        "the type, the function's header and its body are the three lines, got:\n{rich}"
+    );
+    assert!(
+        !rich.contains("uncovered:"),
+        "no line is left uncovered, got:\n{rich}"
+    );
+}
+
 #[test]
 fn integration_suite_attributes_only_to_source() {
     if skip_or_fail() {

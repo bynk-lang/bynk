@@ -171,10 +171,165 @@ pub(crate) fn split_open(environment: &str, worker: &str, dry_run: bool) -> Entr
     .with("worker", name.as_str())
 }
 
+/// #5285 (D9): a deploy that sets, rotates or deletes a secret (`--secret`, `--secrets-file`,
+/// `--force`) on `worker`, which has an open split. Cloudflare refuses a plain secret write while a
+/// split is open, so the run says that the secret is the problem, not only that the split is open.
+pub(crate) fn split_secrets(
+    environment: &str,
+    worker: &str,
+    supplied: &[String],
+    dry_run: bool,
+) -> Entry {
+    let name = crate::deploy::config::deployed_worker_name(environment, worker);
+    let would = if dry_run {
+        "a deploy with them would be refused, since it would"
+    } else {
+        "this deploy would"
+    };
+    Entry::new(
+        crate::deploy::split_checks::code::SECRETS,
+        format!(
+            "{} supplied for `{name}`, which has an open split: {would} set, rotate or delete one of its secrets, which Cloudflare refuses while a split is open. Finish the split first (`--promote` it, or `bynk revert` it), then deploy with the secret",
+            supplied.join(", ")
+        ),
+    )
+    .with("worker", name.as_str())
+    .with("secrets", supplied.to_vec())
+    .with("unreadable", false)
+}
+
+/// What a plain deploy of `worker`, which has an open split, is refused with: always
+/// `bynk.split.open`, and, when the run also supplies secrets, `bynk.split.secrets` after it.
+pub(crate) fn open_split_refusals(
+    environment: &str,
+    worker: &str,
+    supplied: &[String],
+    dry_run: bool,
+) -> Vec<Entry> {
+    let mut entries = vec![split_open(environment, worker, dry_run)];
+    if !supplied.is_empty() {
+        entries.push(split_secrets(environment, worker, supplied, dry_run));
+    }
+    entries
+}
+
+/// What the user asked a run to set: a split sets none of it (clap refuses the flags together
+/// with `--percentage`; this is the check behind them).
+#[derive(Debug, Default, Clone)]
+pub(crate) struct Supplied {
+    /// `--secret NAME`, one per name.
+    names: Vec<String>,
+    /// `--secrets-file`.
+    secrets_file: bool,
+    /// `--force`.
+    force: bool,
+}
+
+impl Supplied {
+    pub(crate) fn of(opts: &crate::deploy::DeployOptions) -> Self {
+        Self {
+            names: opts.secrets.clone(),
+            secrets_file: opts.secrets_file.is_some(),
+            force: opts.force,
+        }
+    }
+
+    /// What of it reaches a Worker whose secrets are `wanted` (the names it declares or is minted):
+    /// `--secret NAME` only where the Worker has `NAME`; `--secrets-file` and `--force` where it has
+    /// any secret, since with none they overwrite nothing there. Each as the flag the user typed.
+    pub(crate) fn for_worker(&self, wanted: &std::collections::BTreeSet<String>) -> Vec<String> {
+        let mut reaches: Vec<String> = self
+            .names
+            .iter()
+            .filter(|n| wanted.contains(*n))
+            .map(|n| format!("--secret {n}"))
+            .collect();
+        if wanted.is_empty() {
+            return reaches;
+        }
+        if self.secrets_file {
+            reaches.push("--secrets-file".to_string());
+        }
+        if self.force {
+            reaches.push("--force".to_string());
+        }
+        reaches
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::doctor::{Capability, CapabilityReport, Level, Report, Row};
+
+    /// #5285 (D9): a deploy that supplies secrets and meets an open split is refused with both
+    /// codes, the split first (the remedy), then the secret (what it was refused for).
+    #[test]
+    fn an_open_split_with_secrets_supplied_is_refused_as_open_then_secrets() {
+        let supplied = vec!["--secret X".to_string(), "--secrets-file".to_string()];
+        let entries = open_split_refusals("split", "orders", &supplied, false);
+        let codes: Vec<&str> = entries.iter().map(|e| e.code.as_str()).collect();
+        assert_eq!(codes, ["bynk.split.open", "bynk.split.secrets"]);
+        let secrets = &entries[1];
+        assert_eq!(secrets.subject["worker"], "orders-split");
+        assert_eq!(
+            secrets.subject["secrets"],
+            serde_json::json!(["--secret X", "--secrets-file"])
+        );
+        assert!(
+            secrets.message.contains("--secret X, --secrets-file")
+                && secrets.message.contains("open split")
+                && secrets.message.contains("Finish the split first"),
+            "{}",
+            secrets.message
+        );
+        // A dry run says it as what a run would do, on both.
+        let dry = open_split_refusals("split", "orders", &supplied, true);
+        assert!(
+            dry.iter().all(|e| e.message.contains("would be refused")),
+            "{dry:?}"
+        );
+    }
+
+    /// With no secret supplied there is only the split to name.
+    #[test]
+    fn an_open_split_alone_is_refused_as_open() {
+        let entries = open_split_refusals("split", "orders", &[], false);
+        let codes: Vec<&str> = entries.iter().map(|e| e.code.as_str()).collect();
+        assert_eq!(codes, ["bynk.split.open"]);
+    }
+
+    /// #5285: which of a run's secret flags reach a Worker: `--secret NAME` only where the Worker
+    /// has `NAME`, `--secrets-file` and `--force` where it has any secret at all.
+    #[test]
+    fn a_runs_secret_flags_reach_only_the_workers_they_apply_to() {
+        let mut opts = crate::deploy::DeployOptions::default();
+        let names = |ns: &[&str]| -> std::collections::BTreeSet<String> {
+            ns.iter().map(|n| n.to_string()).collect()
+        };
+        assert!(Supplied::of(&opts).for_worker(&names(&["A"])).is_empty());
+        opts.secrets = vec!["A".to_string(), "B".to_string()];
+        opts.secrets_file = Some(std::path::PathBuf::from("s.env"));
+        opts.force = true;
+        let supplied = Supplied::of(&opts);
+        // A Worker with `A`: that name, and the two flags that overwrite what it has.
+        assert_eq!(
+            supplied.for_worker(&names(&["A", "C"])),
+            ["--secret A", "--secrets-file", "--force"]
+        );
+        // A Worker with `B` only: `B`, not `A`.
+        assert_eq!(
+            supplied.for_worker(&names(&["B"])),
+            ["--secret B", "--secrets-file", "--force"]
+        );
+        // A Worker with another secret: no name of the run's, but the flags that overwrite it.
+        assert_eq!(
+            supplied.for_worker(&names(&["C"])),
+            ["--secrets-file", "--force"]
+        );
+        // A Worker with none: nothing reaches it, so nothing is refused.
+        assert!(supplied.for_worker(&names(&[])).is_empty());
+    }
 
     #[test]
     fn an_unwritable_contracts_lock_names_its_path() {

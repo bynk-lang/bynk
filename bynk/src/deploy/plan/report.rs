@@ -194,6 +194,28 @@ impl Stop {
         }
     }
 
+    /// #5285: several refusals of one stop, each printed coded on its own line, in order, and each
+    /// an entry of the document; `said` is the lines joined as printed.
+    pub(crate) fn coded_all(entries: Vec<Entry>) -> Self {
+        let mut entries = entries.into_iter();
+        let mut stop = Self::coded(entries.next().expect("a stop names at least one refusal"));
+        for entry in entries {
+            stop.also_coded(entry);
+        }
+        stop
+    }
+
+    /// One more coded refusal on a stop that already printed one: its line after the others.
+    fn also_coded(&mut self, entry: Entry) {
+        let line = coded_error_line(&entry);
+        emsg!("{line}");
+        self.said = Some(match self.said.take() {
+            Some(said) => format!("{said}\n{line}"),
+            None => line,
+        });
+        self.refusals.push(entry);
+    }
+
     /// What the run knew when it stopped: the upload order and the warnings it had gathered
     /// (stderr has printed them), for a stop that did not carry them.
     pub(crate) fn with_run(mut self, order: &[String], warnings: &[Entry]) -> Self {

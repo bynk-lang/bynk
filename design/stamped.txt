@@ -2035,3 +2035,12 @@ l42-5253-stub-seams e346fe8bc9132282 0.922.0 adr:1233
 claude-l41-5259-secret-param-observation 92b277a32a1394c1 0.922.1
 claude-l45-5261-restates-refinement e2a33a05636ea01d 0.923.0
 l47-5262-history-reuse 3e10e96b72f331c2 0.923.1
+l42-5272-smoke-headers 1ac7f015a3f4cb03 0.923.2
+claude-l45-5269-mutate-clauses 5237117560b7657f 0.923.3
+claude-l46-5270 6d8a412787cfa4fb 0.923.4
+claude-l48-5268-coverage-own-files 2f500ffdff13899e 0.923.5
+claude-l41-5271-remote-oidc 9d1e95cbdbc029bc 0.924.0
+claude-l43-5287-tail-bynk-frames f3eacd2e8e1259f6 0.924.1
+claude-l45-5286-split-output e496d910c99750eb 0.924.2
+claude-l43-5267-against-no-redirect 8816db492eb2cdf0 0.924.3
+l47-5284-split-contract-changed 111e87cf3fa8f22f 0.924.4

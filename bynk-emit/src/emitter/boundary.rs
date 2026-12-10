@@ -419,6 +419,37 @@ pub(crate) fn agent_call_boundary_roots(
         .collect()
 }
 
+/// The module's boundary and `Json` codec helpers, split into the `import`s that go in the module's
+/// import block and the helper statements that follow its declarations.
+///
+/// #1817: a boundary helper's `import` goes in the import block, not where the helpers are. A
+/// top-level use above the helpers (an agent's wire table names its codecs) otherwise ran before the
+/// import bound them once compiled to CommonJS: `ReferenceError: Cannot access … before
+/// initialization`.
+///
+/// #5283: a codec helper has no place in the `.bynk` source and runs only where a value crosses a
+/// boundary, so its lines are [unmapped](bynk_ts::TsStmt::unmapped): a coverage report does not count
+/// them against the declaration they follow.
+pub(super) fn emit_unmapped_codec_helpers(
+    program: &CheckedProgram,
+    commons: &TypedCommons,
+    ctx: &EmitProjectCtx,
+) -> (Vec<bynk_ts::TsStmt>, Vec<bynk_ts::TsStmt>) {
+    let (boundary_stmts, boundary_names, boundary_insts) = emit_boundary_helpers(program, ctx);
+    let (imports, helpers): (Vec<_>, Vec<_>) = boundary_stmts
+        .into_iter()
+        .partition(|s| s.is_named_import());
+    // v0.22b: module-local codec helpers for this file's Json.encode/decode targets, deduped
+    // against the workers boundary helpers.
+    let json_stmts = emit_json_codec_helpers(commons, ctx, &boundary_names, &boundary_insts);
+    let helpers = helpers
+        .into_iter()
+        .chain(json_stmts)
+        .map(bynk_ts::TsStmt::unmapped)
+        .collect();
+    (imports, helpers)
+}
+
 pub(super) fn emit_boundary_helpers(
     program: &CheckedProgram,
     ctx: &EmitProjectCtx,
