@@ -1,0 +1,6 @@
+suite shop.payments
+
+case "a hook's notice is rejected" {
+	let r <- webhooks.POST("/webhooks/processor", "x") by ProcessorHook("h")
+	expect r is Rejected(Unauthorized)
+}
