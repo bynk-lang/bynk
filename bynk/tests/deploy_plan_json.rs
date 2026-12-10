@@ -1191,6 +1191,67 @@ fn a_percentage_dry_run_prints_its_refusal_on_stderr_in_the_short_format() {
     );
 }
 
+/// #5285 (D9): a plan of a deploy that would set a secret on a Worker with an open split carries
+/// both warnings, `bynk.split.open` then `bynk.split.secrets`, naming the Worker and the flag.
+#[test]
+fn a_plain_dry_run_with_a_secret_over_a_split_warns_of_both_refusals() {
+    let dir = split_project("plain_with_split_secret");
+    // The Worker declares `AUTH_SECRET` (a Bearer actor's secret), so a `--secret AUTH_SECRET` reaches it.
+    write(
+        &dir.join("src/shop/orders.bynk"),
+        "context shop.orders\n\ntype UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"AUTH_SECRET\"), identity = UserId }\n\nservice api from http {\n\ton GET(\"/\") () -> Effect[HttpResult[String]] by u: User {\n\t\tOk(\"hi\")\n\t}\n}\n",
+    );
+    let out = deploy(&dir, &["--secret", "AUTH_SECRET", "--format", "json"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let doc = stdout_json(&out);
+    assert_eq!(doc["refusals"], serde_json::json!([]), "{doc}");
+    let warnings = doc["warnings"].as_array().expect("warnings");
+    let codes: Vec<&str> = warnings
+        .iter()
+        .filter_map(|w| w["code"].as_str())
+        .filter(|c| c.starts_with("bynk.split."))
+        .collect();
+    assert_eq!(codes, ["bynk.split.open", "bynk.split.secrets"], "{doc}");
+    let secrets = warnings
+        .iter()
+        .find(|w| w["code"] == "bynk.split.secrets")
+        .expect("a `bynk.split.secrets` warning");
+    assert_eq!(secrets["worker"], "shop-orders", "{doc}");
+    assert_eq!(
+        secrets["secrets"],
+        serde_json::json!(["--secret AUTH_SECRET"]),
+        "{doc}"
+    );
+    assert!(
+        secrets["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("would be refused")),
+        "{doc}"
+    );
+}
+
+/// #5285: a `--secret NAME` the Worker over an open split does not declare is not its refusal:
+/// the plan warns of `bynk.split.open` alone.
+#[test]
+fn a_secret_the_split_worker_does_not_declare_warns_only_of_the_open_split() {
+    let dir = split_project("plain_with_split_other_secret");
+    let out = deploy(&dir, &["--secret", "NOT_ORDERS_KEY", "--format", "json"]);
+    assert!(out.status.success());
+    let doc = stdout_json(&out);
+    let codes: Vec<&str> = doc["warnings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|w| w["code"].as_str())
+        .filter(|c| c.starts_with("bynk.split."))
+        .collect();
+    assert_eq!(codes, ["bynk.split.open"], "{doc}");
+}
+
 /// `--promote --dry-run` is planned like `--percentage`: without account credentials every Worker
 /// is refused `bynk.split.credentials_missing`.
 #[test]

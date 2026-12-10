@@ -4333,6 +4333,72 @@ fn the_context_gate_says_a_plain_deploy_over_an_open_split_with_its_code() {
     assert!(said.contains("`--promote` it"), "{said}");
 }
 
+/// #5285 (D9): a plain deploy over an open split that also sets a secret the Worker declares says
+/// two coded lines, `bynk.split.open` then `bynk.split.secrets`, and both are refusals of the stop.
+/// A secret only another Worker declares leaves the one line.
+#[test]
+fn the_context_gate_also_names_the_secret_a_deploy_over_an_open_split_would_set() {
+    let mut orders = Resources::default();
+    orders.declared_secrets.push("API_KEY".to_string());
+    let resources = BTreeMap::from([("shop-orders".to_string(), orders)]);
+    let graph = BTreeMap::new();
+    let mut lock = DeployLock::default();
+    lock.record_split(
+        "default",
+        "shop-orders",
+        crate::deploy::ledger::SplitRecord {
+            stable: "9b1c0000aaaa".into(),
+            candidate: "4e7a".into(),
+            percentage: 10,
+            ..Default::default()
+        },
+    );
+    let root = std::env::temp_dir().join("bynk-split-open-secret-gate-nowhere");
+    let groups = GroupNames::of(&root);
+    let selected = ["shop-orders".to_string()];
+    let gate = |secrets: &[&str]| {
+        let opts = DeployOptions {
+            environment: "default".to_string(),
+            secrets: secrets.iter().map(|s| s.to_string()).collect(),
+            ..DeployOptions::default()
+        };
+        gates::context_gate(
+            &gates::ContextGate {
+                opts: &opts,
+                project_root: &root,
+                build_dir: &root,
+                workers_dir: &root,
+                graph: &graph,
+                groups: &groups,
+                lock: &lock,
+                resources: &resources,
+                runner: "npx",
+            },
+            &selected,
+        )
+        .expect_err("an open split refuses a plain deploy")
+    };
+    let stop = gate(&["API_KEY"]);
+    let codes: Vec<&str> = stop.refusals.iter().map(|e| e.code.as_str()).collect();
+    assert_eq!(codes, ["bynk.split.open", "bynk.split.secrets"]);
+    let said = stop.said.expect("the gate prints both refusals");
+    let lines: Vec<&str> = said.lines().collect();
+    assert_eq!(lines.len(), 2, "{said}");
+    assert!(
+        lines[0].starts_with("bynk: error: bynk.split.open: a gradual deployment is open for"),
+        "{said}"
+    );
+    assert!(
+        lines[1].starts_with("bynk: error: bynk.split.secrets: --secret API_KEY supplied for"),
+        "{said}"
+    );
+    // A secret no Worker of the run declares leaves the split alone to name.
+    let stop = gate(&["NOT_DECLARED"]);
+    let codes: Vec<&str> = stop.refusals.iter().map(|e| e.code.as_str()).collect();
+    assert_eq!(codes, ["bynk.split.open"]);
+    assert_eq!(stop.said.expect("said").lines().count(), 1);
+}
+
 // #3898 (slice 8, D8): a current subscriber no longer serves the legacy event route, so a
 // `--context` deploy of it is refused while a publisher still on the pre-cut-over fan-out would
 // deliver to it over that route.
