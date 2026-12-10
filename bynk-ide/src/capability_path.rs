@@ -9,7 +9,9 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use bynk_check::capability_paths::{CapabilityGraph, FileCapabilityPaths, PathStep};
+use bynk_check::capability_paths::{
+    CapabilityGraph, CutReason, FileCapabilityPaths, MAX_PROVIDER_DEPTH, PathStep,
+};
 use bynk_syntax::span::{FileId, LineIndex, Span};
 use url::Url;
 
@@ -63,6 +65,22 @@ impl PathView<'_> {
         match step {
             PathStep::Call { agent, handler, .. } => format!("{agent}.{handler}"),
             PathStep::Use { source, .. } => source.reason(capability),
+            PathStep::Provided { unit, provider, .. } => format!("{provider}` in `{unit}"),
+            PathStep::Cut {
+                unit,
+                capability,
+                reason,
+                ..
+            } => match reason {
+                CutReason::Cycle => {
+                    format!(
+                        "`{unit}.{capability}` is already on this chain: the units consume one another"
+                    )
+                }
+                CutReason::Depth => {
+                    format!("the chain passes {MAX_PROVIDER_DEPTH} providers")
+                }
+            },
         }
     }
 }
@@ -75,6 +93,23 @@ fn step_line(view: &PathView<'_>, n: usize, step: &PathStep, capability: &str) -
         (PathStep::Call { .. }, None) => format!("calls `{label}`"),
         (PathStep::Use { .. }, Some(url)) => format!("[{label}]({url})"),
         (PathStep::Use { .. }, None) => label,
+        // #2534: the provider that satisfies the capability, then the ones it needs in turn.
+        (
+            PathStep::Provided {
+                capability,
+                provider,
+                unit,
+                ..
+            },
+            url,
+        ) => match url {
+            Some(url) => {
+                format!("provided for `{capability}` by [`{provider}`]({url}) in `{unit}`")
+            }
+            None => format!("provided for `{capability}` by `{provider}` in `{unit}`"),
+        },
+        (PathStep::Cut { .. }, Some(url)) => format!("chain cut at [here]({url}): {label}"),
+        (PathStep::Cut { .. }, None) => format!("chain cut: {label}"),
     };
     format!("{n}. {body}")
 }
@@ -85,7 +120,7 @@ fn step_line(view: &PathView<'_>, n: usize, step: &PathStep, capability: &str) -
 pub fn hover_section(view: &PathView<'_>, offset: usize) -> Option<String> {
     let graph = view.graph()?;
     let (entry, _) = graph.entry_at(offset)?;
-    let w = graph.witness(entry)?;
+    let w = graph.witness_across(entry, view.graphs)?;
     let heading = if w.path.is_direct() {
         format!("`{}` needs `{}` directly:", w.declaration, w.capability)
     } else {
@@ -93,7 +128,7 @@ pub fn hover_section(view: &PathView<'_>, offset: usize) -> Option<String> {
             "`{}` needs `{}` through {} call(s):",
             w.declaration,
             w.capability,
-            w.path.steps.len() - 1
+            w.path.call_count()
         )
     };
     let lines: Vec<String> = w
