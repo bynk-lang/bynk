@@ -1,0 +1,6 @@
+suite registry.store
+
+case "names the refusal" {
+  let r = Refusal { code: "taken", message: "x" }
+  expect r.code == "taken"
+}

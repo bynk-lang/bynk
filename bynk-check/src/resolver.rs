@@ -2987,6 +2987,18 @@ impl FileConsumes<'_> {
             })
     }
 
+    /// #5308: whether a clause for a unit other than `owner` already selects something that
+    /// binds `name` in this file (a `consumes bynk { Refusal }`), so selecting `owner`'s `name`
+    /// too would be a `name_conflict`.
+    fn bound_by_another_unit(&self, owner: &str, name: &str) -> bool {
+        self.clauses
+            .iter()
+            .filter(|c| c.target.joined() != owner)
+            .filter_map(|c| c.selected.as_ref())
+            .flatten()
+            .any(|i| i.alias.as_ref().unwrap_or(&i.name).name == name)
+    }
+
     /// How `name` is written in a list: `Original as Alias` for a renamed export.
     fn item(&self, owner: &str, name: &str) -> String {
         match self.aliases.get(name) {
@@ -3238,7 +3250,7 @@ fn unselected_gate(
     // is reported at (one file's, so the range identifies the site).
     let hits = std::cell::RefCell::new(std::collections::BTreeMap::<
         (usize, usize),
-        (String, String),
+        (String, String, bool),
     >::new());
     let report_name = |id: &Ident, name: &str, owner: &str| {
         let why = if file.clauses.iter().any(|c| c.target.joined() == owner) {
@@ -3258,7 +3270,7 @@ fn unselected_gate(
         };
         hits.borrow_mut().insert(
             (id.span.start, id.span.end),
-            (name.to_string(), owner.to_string()),
+            (name.to_string(), owner.to_string(), id.name != name),
         );
         let code = match names {
             Names::Types => "bynk.consumes.type_not_selected",
@@ -3282,7 +3294,18 @@ fn unselected_gate(
     };
     walk(&mut g);
     let errors = std::mem::take(&mut g.errors);
-    attach_consumes_fixes(errors, &hits.into_inner(), file)
+    // The names the file can already see, which an alias may not take (#5308).
+    let mut taken: std::collections::BTreeSet<String> = types.keys().cloned().collect();
+    taken.extend(owners.keys().cloned());
+    taken.extend(file.aliases.keys().cloned());
+    taken.extend(
+        file.clauses
+            .iter()
+            .filter_map(|c| c.selected.as_ref())
+            .flatten()
+            .map(|i| i.alias.as_ref().unwrap_or(&i.name).name.clone()),
+    );
+    attach_consumes_fixes(errors, &hits.into_inner(), file, taken)
 }
 
 /// #3536: give each [`check_unselected_type_names`] error a fix that edits the
@@ -3291,51 +3314,115 @@ fn unselected_gate(
 /// owner, so the errors share one edit and the batch applies it once.
 fn attach_consumes_fixes(
     errors: Vec<CompileError>,
-    hits: &std::collections::BTreeMap<(usize, usize), (String, String)>,
+    hits: &std::collections::BTreeMap<(usize, usize), (String, String, bool)>,
     file: &FileConsumes<'_>,
+    mut taken: std::collections::BTreeSet<String>,
 ) -> Vec<CompileError> {
     let mut needed: std::collections::BTreeMap<&str, std::collections::BTreeSet<&str>> =
         Default::default();
-    for (name, owner) in hits.values() {
+    for (name, owner, _) in hits.values() {
         needed.entry(owner).or_default().insert(name);
     }
     let applicable = bynk_syntax::error::Applicability::MachineApplicable;
+    // #5308: a name this file's `consumes` of another unit already binds cannot be selected
+    // from `owner` as it is (`name_conflict`). The fix selects it under an alias
+    // (`{Owner}{Name}`) and rewrites each use of it. That is offered only when every use is the
+    // plain name (a bare variant cannot be rewritten) and the alias is itself free: `Some(alias)`
+    // is the plan for a clashing pair, `None` means no fix is offered for it.
+    let mut plan: std::collections::BTreeMap<(&str, &str), Option<String>> = Default::default();
+    for (owner, names) in &needed {
+        for name in names {
+            if !file.bound_by_another_unit(owner, name) {
+                continue;
+            }
+            let plain = hits
+                .values()
+                .all(|(n, o, variant)| n != name || o != owner || !variant);
+            let last = owner.rsplit('.').next().unwrap_or(owner);
+            let mut chars = last.chars();
+            let head: String = chars
+                .next()
+                .map(|c| c.to_uppercase().chain(chars).collect())
+                .unwrap_or_default();
+            let alias = format!("{head}{name}");
+            let chosen = (plain && !head.is_empty() && !taken.contains(&alias)).then_some(alias);
+            if let Some(alias) = &chosen {
+                taken.insert(alias.clone());
+            }
+            plan.insert((owner, name), chosen);
+        }
+    }
+    let item_of = |name: &str, owner: &str| match plan.get(&(owner, name)) {
+        Some(Some(alias)) => {
+            let original = match file.aliases.get(name) {
+                Some(a) if a.target == owner => a.original.as_str(),
+                _ => name,
+            };
+            format!("{original} as {alias}")
+        }
+        _ => file.item(owner, name),
+    };
     errors
         .into_iter()
         .map(|e| {
-            let Some((name, owner)) = hits.get(&(e.span.start, e.span.end)) else {
+            let Some((name, owner, _)) = hits.get(&(e.span.start, e.span.end)) else {
                 return e;
             };
             let own = || file.clauses.iter().filter(|c| c.target.joined() == *owner);
             let extend = own().find_map(|c| c.selected.as_ref()?.last());
-            if let Some(last) = extend {
+            // The names this edit selects: one when it extends a clause, else all the file needs.
+            let selected: Vec<&str> = if extend.is_some() {
+                vec![name.as_str()]
+            } else {
+                needed[owner.as_str()].iter().copied().collect()
+            };
+            if selected
+                .iter()
+                .any(|n| matches!(plan.get(&(owner.as_str(), *n)), Some(None)))
+            {
+                return e;
+            }
+            let (message, mut edits) = if let Some(last) = extend {
                 let end = last
                     .alias
                     .as_ref()
                     .map_or(last.name.span.end, |a| a.span.end);
                 let at = Span::new_in(e.span.file, end, end);
-                let item = file.item(owner, name);
-                return e.with_suggestion(
+                (
                     format!("add `{name}` to this file's `consumes {owner}`"),
-                    vec![(at, format!(", {item}"))],
-                    applicable,
+                    vec![(at, format!(", {}", item_of(name, owner)))],
+                )
+            } else {
+                let Some((offset, separator)) = &file.insert_at else {
+                    return e;
+                };
+                let list = selected
+                    .iter()
+                    .map(|n| item_of(n, owner))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let at = Span::new_in(e.span.file, *offset, *offset);
+                (
+                    format!("add `consumes {owner} {{ {list} }}` to this file"),
+                    vec![(at, format!("{separator}consumes {owner} {{ {list} }}"))],
+                )
+            };
+            // A name selected under an alias has each of its uses rewritten to the alias.
+            let mut message = message;
+            for n in &selected {
+                let Some(Some(alias)) = plan.get(&(owner.as_str(), *n)) else {
+                    continue;
+                };
+                message.push_str(&format!(
+                    ", as `{alias}` (a `{n}` is already in scope from another unit)"
+                ));
+                edits.extend(
+                    hits.iter()
+                        .filter(|(_, (hn, ho, _))| hn == n && ho == owner)
+                        .map(|(r, _)| (Span::new_in(e.span.file, r.0, r.1), alias.clone())),
                 );
             }
-            let Some((offset, separator)) = &file.insert_at else {
-                return e;
-            };
-            let offset = *offset;
-            let list = needed[owner.as_str()]
-                .iter()
-                .map(|n| file.item(owner, n))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let at = Span::new_in(e.span.file, offset, offset);
-            e.with_suggestion(
-                format!("add `consumes {owner} {{ {list} }}` to this file"),
-                vec![(at, format!("{separator}consumes {owner} {{ {list} }}"))],
-                applicable,
-            )
+            e.with_suggestion(message, edits, applicable)
         })
         .collect()
 }
@@ -5778,6 +5865,156 @@ mod handler_body_walk_tests {
         assert!(
             errors.iter().all(|c| !c.starts_with("bynk.resolve.")),
             "{errors:?}"
+        );
+    }
+}
+
+/// #5308: the alias the `type_not_selected` fix writes when another clause binds the name.
+#[cfg(test)]
+mod select_alias_tests {
+    use super::{FileConsumes, attach_consumes_fixes};
+    use crate::symbols::ConsumedTypeAlias;
+    use bynk_syntax::ast::{ConsumesDecl, ConsumesItem, Ident, QualifiedName, Trivia};
+    use bynk_syntax::error::CompileError;
+    use bynk_syntax::span::Span;
+    use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+    /// A fix's title and its edits.
+    type Fix = (String, Vec<(Span, String)>);
+
+    fn ident(name: &str) -> Ident {
+        Ident {
+            name: name.to_string(),
+            span: Span::new(0, 0),
+        }
+    }
+
+    /// `consumes bynk { Refusal }`: the clause that already binds `Refusal`.
+    fn bynk_clause() -> ConsumesDecl {
+        ConsumesDecl {
+            target: QualifiedName {
+                parts: vec![ident("bynk")],
+                span: Span::new(0, 0),
+            },
+            alias: None,
+            selected: Some(vec![ConsumesItem {
+                name: ident("Refusal"),
+                alias: None,
+            }]),
+            span: Span::new(0, 0),
+            trivia: Trivia::default(),
+            blank_before: false,
+        }
+    }
+
+    /// Fixes for `hits` (byte range, name, owner, whether it is a bare variant), in a file whose
+    /// only clause is `consumes bynk { Refusal }`, with `taken` names in scope and `aliases` as
+    /// the unit's `T as U` selections.
+    fn fixes(
+        hits: &[((usize, usize), &str, &str, bool)],
+        taken: &[&str],
+        aliases: &HashMap<String, ConsumedTypeAlias>,
+    ) -> Vec<Vec<Fix>> {
+        let clauses = [bynk_clause()];
+        let consumed = BTreeSet::new();
+        let file = FileConsumes {
+            consumed: &consumed,
+            aliases,
+            clauses: &clauses,
+            insert_at: Some((20, "\n".to_string())),
+            suite_braced: None,
+        };
+        let map: BTreeMap<_, _> = hits
+            .iter()
+            .map(|(r, n, o, v)| (*r, (n.to_string(), o.to_string(), *v)))
+            .collect();
+        let errors = hits
+            .iter()
+            .map(|(r, n, ..)| {
+                CompileError::new("c", Span::new(r.0, r.1), format!("{n} is not in scope"))
+            })
+            .collect();
+        let taken = taken.iter().map(|t| t.to_string()).collect();
+        attach_consumes_fixes(errors, &map, &file, taken)
+            .into_iter()
+            .map(|e| {
+                e.suggestions
+                    .into_iter()
+                    .map(|s| (s.message, s.edits))
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_clashing_name_is_selected_under_an_alias_and_its_uses_are_rewritten() {
+        let out = fixes(
+            &[((30, 37), "Refusal", "registry.admission", false)],
+            &[],
+            &HashMap::new(),
+        );
+        let [one] = out[0].as_slice() else {
+            panic!("one fix: {out:?}")
+        };
+        assert!(
+            one.1
+                .iter()
+                .any(|(_, t)| t.contains("Refusal as AdmissionRefusal"))
+        );
+        assert!(
+            one.1
+                .iter()
+                .any(|(s, t)| (s.start, s.end) == (30, 37) && t == "AdmissionRefusal")
+        );
+    }
+
+    /// A bare variant as long as its sum (`Expired`, `Refusal`) is not a plain use: no fix.
+    #[test]
+    fn a_bare_variant_as_long_as_its_sum_gets_no_fix() {
+        let out = fixes(
+            &[
+                ((30, 37), "Refusal", "registry.admission", false),
+                ((40, 47), "Refusal", "registry.admission", true),
+            ],
+            &[],
+            &HashMap::new(),
+        );
+        assert!(out.iter().all(Vec::is_empty), "{out:?}");
+    }
+
+    #[test]
+    fn a_taken_alias_gets_no_fix() {
+        let out = fixes(
+            &[((30, 37), "Refusal", "registry.admission", false)],
+            &["AdmissionRefusal"],
+            &HashMap::new(),
+        );
+        assert!(out.iter().all(Vec::is_empty), "{out:?}");
+    }
+
+    /// A unit-wide `T as U` selection is written out as `T as Alias`, as the name is not an export.
+    #[test]
+    fn a_unit_alias_is_written_from_its_original() {
+        let aliases = HashMap::from([(
+            "Refusal".to_string(),
+            ConsumedTypeAlias {
+                target: "registry.admission".to_string(),
+                original: "Rejection".to_string(),
+            },
+        )]);
+        let out = fixes(
+            &[((30, 37), "Refusal", "registry.admission", false)],
+            &[],
+            &aliases,
+        );
+        let [one] = out[0].as_slice() else {
+            panic!("one fix: {out:?}")
+        };
+        assert!(
+            one.1
+                .iter()
+                .any(|(_, t)| t.contains("Rejection as AdmissionRefusal")),
+            "{one:?}"
         );
     }
 }
