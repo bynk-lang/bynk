@@ -1,0 +1,9 @@
+suite shop {
+  // #5264: a case refused for its tier (`Wire` below `system`) is still told it names a unit
+  // this file does not `consumes`; only the `CallOutcome` hint is withheld.
+  case "charges" {
+    let w = Wire("x")
+    let r <- pay.charge(2)
+    expect r == 2
+  }
+}

@@ -1,0 +1,7 @@
+# exact
+# #5264: only the `CallOutcome` hint is withheld from a case refused for its tier; the file's own
+# missing `consumes pay` is still reported at the call.
+bynk.consumes.unit_not_consumed `pay` is not in scope: this file does not `consumes pay`
+bynk.test.wire_needs_system case `"charges"` uses `Wire(...)`
+bynk.test.wire_needs_system `Wire(...)` may only be passed as an argument to a service address
+bynk.tier.cross_context_needs_system case `"charges"` calls `pay.charge` in another context

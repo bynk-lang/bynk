@@ -1,0 +1,6 @@
+suite shop.payments
+
+case "an outcome reads CallOutcome" {
+	let r <- Ledger("a").settle.outcome(1)
+	expect r is Handled(_)
+}

@@ -1,0 +1,4 @@
+# exact
+# #5264: the two tier refusals, and no follow-on that tells the case to consume `CallOutcome`.
+bynk.tier.mixed_system_suite case `"an unauthenticated caller is refused"` is `unit`-tier
+bynk.test.credential_needs_system case `"an unauthenticated caller is refused"` drives `by Nobody`

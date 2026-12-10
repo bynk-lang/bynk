@@ -3101,7 +3101,7 @@ pub fn check_unselected_capabilities_in_suite(
     file: &FileConsumes<'_>,
 ) -> Vec<CompileError> {
     unselected_gate(Names::Capabilities, owners, &HashMap::new(), file, |g| {
-        gate_suite(g, suite)
+        gate_suite(g, suite, false)
     })
 }
 
@@ -3136,7 +3136,7 @@ pub fn check_unconsumed_unit_calls_in_suite(
     prefixes: &std::collections::BTreeMap<String, String>,
     file: &FileConsumes<'_>,
 ) -> Vec<CompileError> {
-    unit_gate(prefixes, file, |g| gate_suite(g, suite))
+    unit_gate(prefixes, file, |g| gate_suite(g, suite, false))
 }
 
 fn unit_gate(
@@ -3199,7 +3199,9 @@ pub fn check_unselected_type_names_in_suite(
     types: &HashMap<String, Arc<TypeDecl>>,
     file: &FileConsumes<'_>,
 ) -> Vec<CompileError> {
-    unselected_gate(Names::Types, owners, types, file, |g| gate_suite(g, suite))
+    unselected_gate(Names::Types, owners, types, file, |g| {
+        gate_suite(g, suite, true)
+    })
 }
 
 /// The gate both walk through: every name in `owners` this file's own clauses
@@ -3529,7 +3531,7 @@ pub fn check_hidden_type_names_in_suite(
         units: None,
         errors: Vec::new(),
     };
-    gate_suite(&mut g, suite);
+    gate_suite(&mut g, suite, false);
     g.errors
 }
 
@@ -3553,12 +3555,13 @@ pub fn check_shadowed_type_names_in_suite(
         units: None,
         errors: Vec::new(),
     };
-    gate_suite(&mut g, suite);
+    gate_suite(&mut g, suite, false);
     g.errors
 }
 
-/// Walk every stub, case and property of `suite` through `g`.
-fn gate_suite(g: &mut Gate<'_>, suite: &SuiteDecl) {
+/// Walk every stub, case and property of `suite` through `g`. `skip_refused_cases` is set only by
+/// the unselected-*type* gate (#5264): every other gate still walks a case already refused for its tier.
+fn gate_suite(g: &mut Gate<'_>, suite: &SuiteDecl, skip_refused_cases: bool) {
     if g.hidden.is_empty() && g.units.is_none() {
         return;
     }
@@ -3603,7 +3606,12 @@ fn gate_suite(g: &mut Gate<'_>, suite: &SuiteDecl) {
         for s in &case.stubs {
             stub(g, s);
         }
-        g.block(&case.body);
+        // #5264: a case already refused for its tier writes its `expect`s as they would be at
+        // `system` (`Rejected(…)`, `Handled(_)`); those variants are `HttpOutcome`'s, not the
+        // `CallOutcome` the gate would tell it to consume, so the type gate does not walk its body.
+        if !(skip_refused_cases && crate::test_suites::refused_for_tier(case, suite)) {
+            g.block(&case.body);
+        }
     }
     for prop in &suite.properties {
         for b in &prop.forall.bindings {

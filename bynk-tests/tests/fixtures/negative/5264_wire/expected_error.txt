@@ -1,0 +1,3 @@
+# exact
+# #5264: the one diagnostic, and no follow-on that tells the case to consume `CallOutcome`.
+bynk.test.wire_needs_system case `"a notice that is not JSON is refused"` uses `Wire(...)`

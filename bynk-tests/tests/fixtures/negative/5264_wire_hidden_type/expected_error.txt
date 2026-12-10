@@ -1,0 +1,6 @@
+# exact
+# #5264: only the `CallOutcome` hint is withheld from a case refused for its tier; a type it reaches
+# but may not name is still reported.
+bynk.resolve.unknown_type unknown type `Repo`
+bynk.test.wire_needs_system case `"names"` uses `Wire(...)`
+bynk.test.wire_needs_system `Wire(...)` may only be passed as an argument to a service address
