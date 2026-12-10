@@ -176,19 +176,6 @@ mod tests {
     use super::*;
     use crate::doctor::{Capability, CapabilityReport, Level, Report, Row};
 
-    /// #5286: a live run's refusal of a plain deploy over an open split names `bynk.split.open`, as the
-    /// dry run and the plan's other gradual-deployment refusals do.
-    #[test]
-    fn a_plain_deploy_over_an_open_split_is_refused_with_its_code() {
-        let entry = split_open("split", "orders", false);
-        let line = crate::deploy::plan::report::coded_error_line(&entry);
-        assert!(
-            line.starts_with("bynk: error: bynk.split.open: a gradual deployment is open for"),
-            "{line}"
-        );
-        assert!(line.contains("`--promote` it"), "{line}");
-    }
-
     #[test]
     fn an_unwritable_contracts_lock_names_its_path() {
         let e = lock_unwritable(Path::new("bynk.contracts.lock"), &"read-only");

@@ -737,17 +737,20 @@ fn with_gradual_deployment<'a>(
     // #5286: the checks' warnings (a cron now running on both versions, a schema-ahead assertion that
     // names nothing) reach the plan's JSON `warnings`; a run in text says them on stderr, as every other
     // warning of the run is, since nothing prints the plan's `warnings` as text.
-    if opts.format != DeployFormat::Json {
-        for line in split_warning_lines(&report.warnings) {
-            eprintln!("{line}");
-        }
+    for line in split_warning_lines(opts.format, &report.warnings) {
+        eprintln!("{line}");
     }
     plan.with_split_report(report)
 }
 
 /// #5286: the stderr lines of a gradual deployment's warnings, `bynk: warning: <code>: <message>`, the
 /// shape the dry run's open-split warning already has.
-fn split_warning_lines(warnings: &[Entry]) -> Vec<String> {
+///
+/// None in JSON, where the plan's `warnings` carry them.
+fn split_warning_lines(format: DeployFormat, warnings: &[Entry]) -> Vec<String> {
+    if format == DeployFormat::Json {
+        return Vec::new();
+    }
     warnings
         .iter()
         .map(|entry| format!("bynk: warning: {}", entry.line()))
@@ -1364,12 +1367,14 @@ mod tests {
             "`shop-orders` has a cron: it now runs on both versions",
         );
         assert_eq!(
-            split_warning_lines(&[cron]),
+            split_warning_lines(DeployFormat::Short, std::slice::from_ref(&cron)),
             [
                 "bynk: warning: bynk.split.cron_both_versions: `shop-orders` has a cron: it now runs on both versions"
             ]
         );
-        assert!(split_warning_lines(&[]).is_empty());
+        assert!(split_warning_lines(DeployFormat::Short, &[]).is_empty());
+        // `--format json` keeps stderr quiet: the plan's `warnings` carry them.
+        assert!(split_warning_lines(DeployFormat::Json, &[cron]).is_empty());
     }
 
     /// #5131: a real run of `--percentage` is planned and then applied: unlike `--promote`, it

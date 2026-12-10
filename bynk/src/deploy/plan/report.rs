@@ -140,6 +140,10 @@ pub(crate) struct Stop {
     pub(crate) warnings: Vec<Entry>,
     /// The upload order, when the run had one.
     pub(crate) order: Vec<String>,
+    /// The line the stop printed to stderr, when it printed one itself (#5286: so a test can say
+    /// which form a refusal takes, not only which refusal it is).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) said: Option<String>,
 }
 
 impl From<ExitCode> for Stop {
@@ -149,6 +153,7 @@ impl From<ExitCode> for Stop {
             refusals: Vec::new(),
             warnings: Vec::new(),
             order: Vec::new(),
+            said: None,
         }
     }
 }
@@ -169,16 +174,24 @@ impl Stop {
 
     /// The `bynk: error: <message>` line a run has always printed, and the refusal behind it.
     pub(crate) fn error(entry: Entry) -> Self {
-        emsg!("bynk: error: {}", entry.message);
-        Self::refused(entry)
+        let said = format!("bynk: error: {}", entry.message);
+        emsg!("{said}");
+        Self {
+            said: Some(said),
+            ..Self::refused(entry)
+        }
     }
 
     /// #5286: a refusal printed with its code, `bynk: error: <code>: <message>`, as every gradual
     /// deployment refusal of the plan is. [`Stop::error`] prints the message alone, as the older
     /// refusals always did, so a message that is a promise of its own stays as written.
     pub(crate) fn coded(entry: Entry) -> Self {
-        emsg!("{}", coded_error_line(&entry));
-        Self::refused(entry)
+        let said = coded_error_line(&entry);
+        emsg!("{said}");
+        Self {
+            said: Some(said),
+            ..Self::refused(entry)
+        }
     }
 
     /// What the run knew when it stopped: the upload order and the warnings it had gathered
