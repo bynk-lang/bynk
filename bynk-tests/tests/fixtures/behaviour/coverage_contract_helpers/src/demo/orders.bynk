@@ -1,0 +1,11 @@
+context demo.orders
+
+type Note = {
+	text: String,
+}
+
+fn double(n: Int) -> Int
+	ensures doubles: result == n * 2
+{
+	n * 2
+}

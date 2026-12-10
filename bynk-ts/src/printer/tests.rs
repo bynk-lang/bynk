@@ -3679,6 +3679,7 @@ fn a_bare_try_is_refused() {
         nested_map: None,
         no_blank_before: false,
         nested_map_source_id: 0,
+        unmapped: false,
     });
     let _ = print(&program, "x.bynk", "", "x.ts");
 }
