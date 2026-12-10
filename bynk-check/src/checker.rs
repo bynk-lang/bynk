@@ -2491,8 +2491,25 @@ pub fn check_handler_body(
             &given_entries,
             return_ty_span,
             given_removal_anchor,
+            body,
         );
     }
+}
+
+/// Whether `body` names `name` as an identifier anywhere, for instance as the receiver of a call
+/// (`Pay.authorise(…)`), in a nested block, match or closure too.
+fn body_names(body: &Block, name: &str) -> bool {
+    use bynk_syntax::ast::{expr_children, statement_exprs};
+    fn visit(e: &Expr, name: &str) -> bool {
+        matches!(&e.kind, ExprKind::Ident(id) if id.name == name)
+            || expr_children(e).into_iter().any(|child| visit(child, name))
+    }
+    let mut exprs = Vec::new();
+    for s in &body.statements {
+        statement_exprs(s, &mut exprs);
+    }
+    exprs.push(&body.tail);
+    exprs.into_iter().any(|e| visit(e, name))
 }
 
 /// Bidirectional `given` check, second half: every declared capability is used.
@@ -2504,6 +2521,7 @@ pub(crate) fn report_unused_given(
     given_entries: &[(String, Span)],
     return_ty_span: Span,
     removal_anchor: Span,
+    body: &Block,
 ) {
     // Bidirectional `given` check.
     // 1) Every used capability is declared. (Handled in capability-call site.)
@@ -2514,6 +2532,14 @@ pub(crate) fn report_unused_given(
     let mut reported: HashSet<&str> = HashSet::new();
     for (i, (c, _)) in given_entries.iter().enumerate() {
         if ctx.caps.given_used.contains(c) || !reported.insert(c) {
+            continue;
+        }
+        // #5310: a `given` entry that did not resolve to a capability (it names a consumed context's
+        // service seam, say) is reported by its own diagnostic, and a call on it in the body is not
+        // recorded as a use of a capability. "Never used" is then wrong, and its fix (removing the
+        // entry) would leave the body's calls without the `given` they need. An entry the body does
+        // not name at all is still reported unused.
+        if body_names(body, c) {
             continue;
         }
         ctx.errors.push(
