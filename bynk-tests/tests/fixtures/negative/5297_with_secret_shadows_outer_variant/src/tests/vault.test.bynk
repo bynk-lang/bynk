@@ -1,0 +1,10 @@
+suite demo.vault {
+	consumes bynk { Secret, Secrets }
+
+	stub Secrets.get(_) returns Some(Secret.of("s3cret"))
+
+	case "a variant is not the argument" {
+		let r <- api.GET("/") by Visitor
+		expect Vault.open called once with Token is Other
+	}
+}

@@ -198,6 +198,31 @@ pub(crate) fn check_ident(
     ctx: &mut Ctx,
 ) -> Option<TyId> {
     let tys = ctx.tys;
+    // #5297: an argument the call record leaves out, named in a `with` predicate. It is bound in the
+    // predicate's own frame, so it shadows an outer name of the same spelling (a case's `let`, a
+    // constant, a function); reading it is refused, because nothing holds its value.
+    if let Some(ty) = ctx.unrecorded_arg(id.name.as_str()) {
+        let article = if ty.starts_with(['A', 'E', 'I', 'O', 'U']) {
+            "an"
+        } else {
+            "a"
+        };
+        ctx.errors.push(
+            CompileError::new(
+                "bynk.observe.unrecorded_argument",
+                id.span,
+                format!(
+                    "`{}` is {article} `{ty}`, which a call record does not hold: a `with` predicate cannot read it",
+                    id.name
+                ),
+            )
+            .with_note(
+                "a `Secret` or an `Authorization` an operation takes is not recorded, so a case can neither \
+                 observe it with `with` nor read it from `trace`; compare the arguments that are recorded",
+            ),
+        );
+        return None;
+    }
     if let Some(ty) = ctx.lookup(id.name.as_str()) {
         // #1663: a name bound to the error type (a pattern that failed to
         // check) was already reported; typing its use as unknown (`None`)
@@ -396,26 +421,6 @@ pub(crate) fn check_ident(
             .with_note(
                 "types cannot appear in expression position; \
                  use `TypeName.of(value)` or `TypeName { ... }` to construct values",
-            ),
-        );
-        return None;
-    }
-    // #5297: an argument the call record leaves out, named in a `with` predicate: it is not an
-    // unknown name, it is a parameter that is not recorded, so it cannot be observed.
-    if let Some((_, ty)) = ctx.unrecorded_args.iter().find(|(n, _)| *n == id.name) {
-        ctx.errors.push(
-            CompileError::new(
-                "bynk.observe.unrecorded_argument",
-                id.span,
-                format!(
-                    "`{}` is {} `{ty}`, which a call record does not hold: a `with` predicate cannot read it",
-                    id.name,
-                    if ty.starts_with(['A', 'E', 'I', 'O', 'U']) { "an" } else { "a" }
-                ),
-            )
-            .with_note(
-                "a `Secret` or an `Authorization` an operation takes is not recorded, so a case can neither \
-                 observe it with `with` nor read it from `trace`; compare the arguments that are recorded",
             ),
         );
         return None;
@@ -962,15 +967,23 @@ pub(crate) fn check_observation(o: &ObservationExpr, _span: Span, ctx: &mut Ctx)
                 let mut unrecorded: Vec<(String, String)> = Vec::new();
                 if let Some(info) = &op_info {
                     for (name, ty) in info.param_names.iter().zip(info.params.iter()) {
+                        // Every parameter is bound, so it shadows an outer name; the ones the record
+                        // leaves out are refused where they are read.
+                        scope.insert(name.clone(), *ty);
                         if call_record_omits_ty(*ty, ctx) {
                             unrecorded.push((name.clone(), ty.display(tys)));
-                        } else {
-                            scope.insert(name.clone(), *ty);
                         }
                     }
                 }
                 ctx.push_scope_with(scope);
-                let outer_unrecorded = std::mem::replace(&mut ctx.unrecorded_args, unrecorded);
+                let frame = ctx.scopes.len() - 1;
+                let outer_unrecorded = std::mem::replace(
+                    &mut ctx.unrecorded_args,
+                    (!unrecorded.is_empty()).then_some(UnrecordedArgs {
+                        frame,
+                        args: unrecorded,
+                    }),
+                );
                 let typed_errors = ctx.errors.len();
                 let pred_ty = type_of(p, Some(tys.intern(Ty::Base(BaseType::Bool))), ctx);
                 ctx.unrecorded_args = outer_unrecorded;
@@ -7031,13 +7044,29 @@ fn unknown_record_field_error(name: &str, field: &Ident, ctx: &Ctx) -> CompileEr
     // Finding #46: `decl` comes from the combined cross-file symbol
     // table — see resolver.rs:1029 for the full rationale.
     .with_note("type declared here");
-    // #5297: a `trace` record holds an operation's arguments except a `Secret` or an `Authorization`.
-    if name.starts_with("__") && name.ends_with("_Call") {
+    // #5297: a `trace` record holds an operation's arguments except a `Secret` or an `Authorization`:
+    // the note is for the field of one the record leaves out, not for any other that is missing.
+    if call_record_omits_field(name, &field.name, ctx) {
         return error.with_note(
             "a call record holds the operation's arguments except a `Secret` or an `Authorization`, which are not recorded, so `trace` cannot read them",
         );
     }
     error
+}
+
+/// #5297: whether `record` is the call record (`call_record_type_name`) of a capability operation that
+/// takes a parameter named `field` its record leaves out, found from the operations the unit consumes.
+fn call_record_omits_field(record: &str, field: &str, ctx: &Ctx) -> bool {
+    ctx.caps.capabilities.iter().any(|(cap, info)| {
+        info.ops.iter().any(|op| {
+            super::call_record_type_name(cap, &op.name) == record
+                && op
+                    .param_names
+                    .iter()
+                    .zip(&op.params)
+                    .any(|(n, ty)| n == field && call_record_omits_ty(*ty, ctx))
+        })
+    })
 }
 
 /// The error for a method a receiver type lacks. #4291: `self` in an agent handler is a synthetic

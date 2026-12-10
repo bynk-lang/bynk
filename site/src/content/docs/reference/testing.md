@@ -2930,9 +2930,11 @@ call …" is `calls.all((c) => …)`.
 A parameter that is a [`Secret` or an `Authorization`](/reference/bynk-capabilities/#the-secret-type) is
 not recorded: its field is simply absent from the record, so a case that traces a call sees every
 other argument and never the secret.
-A `with` predicate cannot name one: the name is not in scope there, and says why
+A `with` predicate cannot name one: the name is refused, and says why
 (`bynk.observe.unrecorded_argument`: "`token` is a `Secret`, which a call record does not hold"), so the
-mistake is found by `bynk check`, not later in generated code. The same goes for `trace`, whose
+mistake is found by `bynk check`, not later in generated code. The parameter still shadows an outer
+name of the same spelling, as every parameter does, so a case's own `let token = …` is not read in
+its place: it is refused too, never quietly compared. The same goes for `trace`, whose
 record has no field for it. Compare the arguments that are recorded, or assert on what the secret
 did (the call's result, or the state it changed). A name a lambda in the predicate binds is its own
 and is not affected.

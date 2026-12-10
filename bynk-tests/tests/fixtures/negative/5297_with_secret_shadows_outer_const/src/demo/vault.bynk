@@ -1,0 +1,28 @@
+context demo.vault
+
+consumes bynk { Secret, Secrets }
+
+capability Vault {
+	fn open(Token: Secret) -> Effect[()]
+}
+
+provides Vault = NoVault {
+	fn open(Token: Secret) -> Effect[()] {
+		Effect.pure(())
+	}
+}
+
+service api from http {
+	on GET("/") () -> Effect[HttpResult[String]] by v: Visitor given Secrets, Vault {
+		let found <- Secrets.get("TOKEN")
+		match found {
+			Some(token) => {
+				let _ <- Vault.open(token)
+				Ok("opened")
+			}
+			None => Ok("none"),
+		}
+	}
+}
+
+const Token: String = "s3cret"
