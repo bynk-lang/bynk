@@ -30,6 +30,12 @@ const PASS_CAP: usize = 10;
 /// A file of a fixture: its identity path (relative to the fixture's source root) and its text.
 pub(super) type File = (PathBuf, String);
 
+/// An error and the file it is in (`None` for a project-level one).
+type Attributed = (Option<PathBuf>, CompileError);
+
+/// A diagnostic code that rose: the code, how many were allowed, how many there are, and a message.
+type Rose = (String, usize, usize, Option<String>);
+
 /// How many errors there are of each diagnostic code.
 type Counts = BTreeMap<String, usize>;
 
@@ -61,11 +67,7 @@ fn counts<'a>(errors: impl IntoIterator<Item = &'a CompileError>) -> Counts {
 
 /// The codes whose errors rose, with their messages, or `None` when none did. `allowed` is how many
 /// errors of each code the fixes taken may have removed.
-fn rose(
-    before: &Counts,
-    taken: &Counts,
-    after: &[&CompileError],
-) -> Option<Vec<(String, usize, usize, Option<String>)>> {
+fn rose(before: &Counts, taken: &Counts, after: &[&CompileError]) -> Option<Vec<Rose>> {
     let after_counts = counts(after.iter().copied());
     let mut out = Vec::new();
     for (code, now) in &after_counts {
@@ -83,7 +85,7 @@ fn rose(
     (!out.is_empty()).then_some(out)
 }
 
-fn describe(rose: Vec<(String, usize, usize, Option<String>)>) -> String {
+fn describe(rose: Vec<Rose>) -> String {
     rose.into_iter()
         .map(|(code, allowed, now, message)| {
             format!(
@@ -107,7 +109,7 @@ fn describe(rose: Vec<(String, usize, usize, Option<String>)>) -> String {
 pub(super) fn evaluate(
     files: &[File],
     found: &[Found<'_>],
-    recheck: &dyn Fn(&[File]) -> Vec<(Option<PathBuf>, CompileError)>,
+    recheck: &dyn Fn(&[File]) -> Vec<Attributed>,
 ) -> Vec<Violation> {
     let before = counts(found.iter().map(|f| f.error));
     let text_of = |path: &Path| {
@@ -121,7 +123,7 @@ pub(super) fn evaluate(
     // Machine-applicable: the batch `check --fix` would take, applied to a fixpoint.
     let mut changed: Vec<File> = files.to_vec();
     let mut taken = Counts::new();
-    let mut state: Vec<(Option<PathBuf>, CompileError)> = found
+    let mut state: Vec<Attributed> = found
         .iter()
         .map(|f| (f.file.map(Path::to_path_buf), f.error.clone()))
         .collect();
@@ -503,7 +505,7 @@ impl Gate {
     pub(super) fn observe_project(
         &mut self,
         dir: &Path,
-        recheck_with: &dyn Fn(&Path) -> Vec<(Option<PathBuf>, CompileError)>,
+        recheck_with: &dyn Fn(&Path) -> Vec<Attributed>,
         errors: &[(Option<PathBuf>, &CompileError)],
         snapshots: &[(PathBuf, String)],
     ) {
