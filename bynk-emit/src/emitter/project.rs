@@ -348,11 +348,14 @@ pub fn emit_project(
     let (mut boundary_imports, boundary_stmts): (Vec<_>, Vec<_>) = boundary_stmts
         .into_iter()
         .partition(|s| s.is_named_import());
-    body.extend(boundary_stmts);
+    // #5283: a codec helper has no place in the `.bynk` source and runs only where a value crosses a
+    // boundary, so its lines map to no source line, and a coverage report does not count them against the
+    // declaration they follow.
+    body.extend(boundary_stmts.into_iter().map(bynk_ts::TsStmt::unmapped));
     // v0.22b: module-local codec helpers for this file's Json.encode/decode
     // targets, deduped against the workers boundary helpers above.
     let json_stmts = emit_json_codec_helpers(commons, ctx, &boundary_names, &boundary_insts);
-    body.extend(json_stmts);
+    body.extend(json_stmts.into_iter().map(bynk_ts::TsStmt::unmapped));
     // 1A.36b-2: what the module uses and does not declare, over the whole of it: the
     // imports the driver adds for the Durable Object deps (`ctx.extra_imports`) and the
     // boundary helpers' own imports bind names the body spells.

@@ -1,0 +1,5 @@
+suite demo.orders {
+  case "double" {
+    expect double(2) == 4
+  }
+}

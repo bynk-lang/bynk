@@ -441,7 +441,12 @@ impl MergeTarget<'_> {
 /// `render_branch` and again by a `render_stmt` fallback); the map keeps the
 /// later span at an offset, which is the same one.
 fn note_span(offset: usize, stmt: &TsStmt, map: Option<&mut MergeTarget<'_>>) {
-    if let Some(span) = stmt.span {
+    if stmt.unmapped {
+        // #5283: a compiler-injected statement opens a gap in the map, so its lines map to no source.
+        if let Some(target) = map {
+            target.map.record_gap(offset, target.source_id);
+        }
+    } else if let Some(span) = stmt.span {
         note_span_at(offset, span, map);
     }
 }

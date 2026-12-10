@@ -76,6 +76,10 @@ pub struct TsStmt {
     /// exactly as it already was; a case/property/attack wrapper statement
     /// sets this to its own registered source id before `print` sees it.
     pub nested_map_source_id: usize,
+    /// #5283: a statement the compiler injects, with no place in the `.bynk` source (a helper only a
+    /// failing contract runs). The source map records a gap at it, so its lines map to nothing and never
+    /// count as the coverable lines of the declaration they happen to follow.
+    pub unmapped: bool,
     /// #1486's own real gap, found converting `emit_project`/`emit_test_
     /// module`/`emit_integration_module` off a single opaque top-level
     /// `Verbatim` wrap: [`crate::printer::print`]'s own top-level loop
@@ -562,6 +566,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -650,6 +655,12 @@ impl TsStmt {
         self
     }
 
+    /// Mark this statement compiler-injected: the source map gives its lines no source line (#5283).
+    pub fn unmapped(mut self) -> Self {
+        self.unmapped = true;
+        self
+    }
+
     pub fn decl(decl: TsDecl, span: Option<Span>) -> Self {
         Self {
             kind: TsStmtKind::Decl(decl),
@@ -657,6 +668,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -672,6 +684,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -692,6 +705,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -712,6 +726,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -722,6 +737,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -732,6 +748,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -742,6 +759,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -757,6 +775,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -777,6 +796,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -801,6 +821,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -821,6 +842,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -845,6 +867,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -865,6 +888,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -881,6 +905,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -904,6 +929,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -914,6 +940,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -924,6 +951,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -934,6 +962,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -1001,6 +1030,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -1011,6 +1041,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -1021,6 +1052,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -1031,6 +1063,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -1041,6 +1074,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -1054,6 +1088,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -1064,6 +1099,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -1074,6 +1110,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -1096,6 +1133,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 
@@ -1115,6 +1153,7 @@ impl TsStmt {
             nested_map: None,
             no_blank_before: false,
             nested_map_source_id: 0,
+            unmapped: false,
         }
     }
 }

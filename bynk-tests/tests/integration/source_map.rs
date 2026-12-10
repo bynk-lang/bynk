@@ -684,6 +684,47 @@ fn contract_guarded_body_keeps_its_own_statement_lines() {
     );
 }
 
+/// #5283: a contract guard's `__bynkShow` and `__bynkShowDecimal` are compiler-injected: no `.bynk` source
+/// stands behind them and they run only when a contract fails. Their lines map to nothing, so a coverage
+/// report does not count them against the declaration that precedes them (`type Note`), which no test can
+/// cover.
+#[test]
+fn a_contract_guards_injected_helpers_map_to_no_source_line() {
+    let src = "commons reps {
+  type Note = { text: String }
+
+  fn double(n: Int) -> Int
+    ensures doubles: result == n * 2
+  {
+    n * 2
+  }
+}
+";
+    let (ts, map) = compile_reps_with_contracts(src);
+    let lines = decode(extract_field(&map, "mappings"));
+    let first = gen_line_of(&ts, "function __bynkShow(");
+    let after = gen_line_of(&ts, "function double(");
+    assert!(first < after, "the helpers come before the function\n{ts}");
+    for (g, text) in ts.lines().enumerate().take(after).skip(first) {
+        // The blank line before `double` belongs to no statement; every helper line is unmapped.
+        if !text.trim().is_empty() {
+            assert_eq!(lines[g], None, "helper line {g} maps to no source\n{ts}");
+        }
+    }
+    // The declaration above them keeps its own line, and the function its own.
+    let note = gen_line_of(&ts, "Note");
+    assert_eq!(
+        lines[note],
+        Some(1),
+        "`type Note` maps to its own line\n{ts}"
+    );
+    assert_eq!(
+        lines[after],
+        Some(3),
+        "`fn double` still maps to its own header\n{ts}"
+    );
+}
+
 /// Like [`compile_reps_context`], but compiled for the Workers target (only
 /// mode `emit_ws_do_method`'s call site is reachable from at all — bundle
 /// mode never hosts a `from websocket` `on open`'s connection in a DO), and

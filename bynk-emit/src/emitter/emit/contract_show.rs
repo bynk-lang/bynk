@@ -189,6 +189,8 @@ fn decimal_helper() -> TsStmt {
         },
         None,
     )
+    // #5283: no `.bynk` source stands behind this helper, and it runs only when a contract fails.
+    .unmapped()
 }
 
 /// The module-private printer, as one declaration.
@@ -382,6 +384,8 @@ fn contract_show_helper() -> TsStmt {
         },
         None,
     )
+    // #5283: no `.bynk` source stands behind this helper, and it runs only when a contract fails.
+    .unmapped()
 }
 
 #[cfg(test)]
