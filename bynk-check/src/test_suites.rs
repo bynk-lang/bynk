@@ -7756,6 +7756,54 @@ service intake from queue(\"orders\") {
         ])
     }
 
+    /// #5297: a `trace` record holds an operation's arguments except a `Secret` or an `Authorization`.
+    /// A field that is one of those says so; a misspelt field of the same record does not.
+    #[test]
+    fn only_the_field_of_an_unrecorded_argument_gets_the_note_about_secrets() {
+        const VAULT: &str = "context app.vault
+
+consumes bynk { Secret }
+
+capability Vault {
+  fn charge(amount: Int, token: Secret) -> Effect[()]
+}
+
+provides Vault = NoVault {
+  fn charge(amount: Int, token: Secret) -> Effect[()] {
+    Effect.pure(())
+  }
+}
+";
+        let trace = |field: &str| {
+            crate::testkit::analyse(&[
+                ("app/vault.bynk", VAULT),
+                (
+                    "app/tests/vault.test.bynk",
+                    &format!(
+                        "suite app.vault {{\n  case \"c\" {{\n    let calls = trace(Vault.charge)\n    expect calls.all((c) => c.{field} == 1)\n  }}\n}}\n"
+                    ),
+                ),
+            ])
+        };
+        let note = "which are not recorded";
+        let secret = trace("token");
+        secret.assert_reports("bynk.types.unknown_field");
+        assert!(
+            secret.notes().iter().any(|n| n.contains(note)),
+            "{:?}",
+            secret.notes()
+        );
+        let typo = trace("amout");
+        typo.assert_reports("bynk.types.unknown_field");
+        assert!(
+            !typo.notes().iter().any(|n| n.contains(note)),
+            "{:?}",
+            typo.notes()
+        );
+        // A field the record holds is read as before.
+        trace("amount").assert_clean();
+    }
+
     /// The case of #1931 and #1934: a method on a value of the handler's
     /// result type checks, and a wrong one is reported against that type.
     #[test]

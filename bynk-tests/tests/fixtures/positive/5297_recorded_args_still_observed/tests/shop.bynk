@@ -1,0 +1,24 @@
+suite demo.shop {
+	env {
+		VAULT_TOKEN = "hunter2"
+	}
+
+	case "a with predicate names the arguments the record holds, around a secret" {
+		stub Vault.open(_) returns ()
+		stub Vault.charge(_, _, _) returns ()
+		let r <- place.call(7)
+		expect r == 7
+		expect Vault.charge called once with amount == 7 && note == "gift"
+		expect Vault.charge called 0 times with amount == 8
+	}
+
+	case "a name a lambda binds is its own, even one a recorded call does not hold" {
+		stub Vault.open(_) returns ()
+		stub Vault.charge(_, _, _) returns ()
+		let r <- place.call(7)
+		expect r == 7
+		// `token` is the lambda's parameter here, not the secret the call took.
+		expect Vault.charge called once with [1, 2].any((token) => token == amount - 5)
+		expect Vault.charge called 0 times with [1, 2].any((token) => token == amount)
+	}
+}

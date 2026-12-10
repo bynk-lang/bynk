@@ -1,0 +1,2 @@
+# exact
+bynk.observe.unrecorded_argument `token` is a `Secret`, which a call record does not hold: a `with` predicate cannot read it

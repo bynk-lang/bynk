@@ -2432,6 +2432,7 @@ pub fn check_handler_body(
         eq: EqScope::default(),
         last_witness: None,
         store_fields,
+        unrecorded_args: None,
         store_names,
         in_agent_handler: agent_state_ty.is_some(),
         in_service_handler,
@@ -2614,6 +2615,7 @@ pub fn check_body(
         eq: EqScope::default(),
         last_witness: None,
         store_fields: HashMap::new(),
+        unrecorded_args: None,
         store_names: None,
         in_agent_handler: false,
         in_service_handler: false,
@@ -3000,6 +3002,7 @@ pub fn check_invariants(
             last_witness: None,
             store_fields: collections.sized.clone(),
             // #4980: an invariant's bare `Cell` names are uses of the agent's `store` fields.
+            unrecorded_args: None,
             store_names: Some(StoreNames {
                 agent: agent_name.to_string(),
                 cells: field_scope.keys().cloned().collect(),
@@ -3168,6 +3171,7 @@ pub(crate) fn check_contracts(
             eq: eq.clone(),
             last_witness: None,
             store_fields: HashMap::new(),
+            unrecorded_args: None,
             store_names: None,
             in_agent_handler: false,
             in_service_handler: false,
@@ -3418,6 +3422,7 @@ pub fn check_transitions(
             last_witness: None,
             store_fields: collections.sized.clone(),
             // #4980: `old.field` / `new.field` read the agent's `<Agent>State` record.
+            unrecorded_args: None,
             store_names: Some(StoreNames {
                 agent: agent_name.to_string(),
                 cells: HashSet::new(),
@@ -3623,6 +3628,7 @@ pub fn check_migrations(
             eq: EqScope::default(),
             last_witness: None,
             store_fields: HashMap::new(),
+            unrecorded_args: None,
             store_names: Some(StoreNames::of(agent)),
             in_agent_handler: false,
             in_service_handler: false,
@@ -3855,6 +3861,7 @@ pub(crate) fn check_admission_predicate(
         eq: EqScope::default(),
         last_witness: None,
         store_fields: HashMap::new(),
+        unrecorded_args: None,
         store_names: None,
         in_agent_handler: false,
         in_service_handler: false,
@@ -4150,6 +4157,16 @@ impl StoreNames {
     }
 }
 
+/// #5297: the parameters of an observed operation that its call record leaves out, and the scope
+/// frame they are bound in while a `with` predicate is checked.
+#[derive(Debug, Clone)]
+pub struct UnrecordedArgs {
+    /// The index in `Ctx::scopes` of the predicate's own frame.
+    pub frame: usize,
+    /// Each omitted parameter's name and its type's spelling.
+    pub args: Vec<(String, String)>,
+}
+
 /// #4980: an agent's name and its `store` field names, so a use of a field is recorded as a use of its
 /// declaration, keyed `Agent.field` like an event's fields.
 #[derive(Debug, Clone)]
@@ -4331,6 +4348,11 @@ pub(crate) struct Ctx<'a> {
     /// #4980: the enclosing agent and every one of its `store` field names, so a use of a field is
     /// recorded against its declaration. `None` outside agent handlers and predicates.
     pub store_names: Option<StoreNames>,
+    /// #5297: while a `with` predicate is checked, the operation's parameters its call record leaves
+    /// out (a `Secret` or an `Authorization`, `call_record_omits_param`). They stay bound in the
+    /// predicate's own scope frame, so they shadow an outer name as every parameter does; a name that
+    /// resolves into that frame is refused (`bynk.observe.unrecorded_argument`), not read.
+    pub unrecorded_args: Option<UnrecordedArgs>,
     /// #2017: true while checking an agent handler body, lambdas included.
     /// Unlike [`agent_state_ty`](Self::agent_state_ty), a lambda frame does
     /// not clear it: a `detach` inside a closure still runs in the agent's
@@ -4454,6 +4476,16 @@ impl<'a> Ctx<'a> {
     pub fn store_field_use(&mut self, id: &Ident) -> Option<StoreField> {
         self.record_store_use(id);
         self.store_fields.get(&id.name).cloned()
+    }
+
+    /// #5297: the type's spelling when `name` resolves into the frame of the `with` predicate being
+    /// checked and is an argument the call record leaves out: not into an inner frame (a lambda
+    /// parameter, which shadows it), and not past it to an outer name.
+    pub fn unrecorded_arg(&self, name: &str) -> Option<&str> {
+        let unrecorded = self.unrecorded_args.as_ref()?;
+        let (_, ty) = unrecorded.args.iter().find(|(n, _)| n == name)?;
+        let frame = self.scopes.iter().rposition(|s| s.contains_key(name))?;
+        (frame == unrecorded.frame).then_some(ty.as_str())
     }
 
     pub fn lookup(&self, name: &str) -> Option<TyId> {

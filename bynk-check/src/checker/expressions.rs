@@ -198,6 +198,31 @@ pub(crate) fn check_ident(
     ctx: &mut Ctx,
 ) -> Option<TyId> {
     let tys = ctx.tys;
+    // #5297: an argument the call record leaves out, named in a `with` predicate. It is bound in the
+    // predicate's own frame, so it shadows an outer name of the same spelling (a case's `let`, a
+    // constant, a function); reading it is refused, because nothing holds its value.
+    if let Some(ty) = ctx.unrecorded_arg(id.name.as_str()) {
+        let article = if ty.starts_with(['A', 'E', 'I', 'O', 'U']) {
+            "an"
+        } else {
+            "a"
+        };
+        ctx.errors.push(
+            CompileError::new(
+                "bynk.observe.unrecorded_argument",
+                id.span,
+                format!(
+                    "`{}` is {article} `{ty}`, which a call record does not hold: a `with` predicate cannot read it",
+                    id.name
+                ),
+            )
+            .with_note(
+                "a `Secret` or an `Authorization` an operation takes is not recorded, so a case can neither \
+                 observe it with `with` nor read it from `trace`; compare the arguments that are recorded",
+            ),
+        );
+        return None;
+    }
     if let Some(ty) = ctx.lookup(id.name.as_str()) {
         // #1663: a name bound to the error type (a pattern that failed to
         // check) was already reported; typing its use as unknown (`None`)
@@ -935,16 +960,33 @@ pub(crate) fn check_observation(o: &ObservationExpr, _span: Span, ctx: &mut Ctx)
                 if let Some(impure) = syntactic {
                     ctx.errors.push(impure_with_error(impure));
                 }
-                // Scope the predicate over the operation's parameters by name.
+                // Scope the predicate over the operation's parameters by name: the ones the call
+                // record holds. A `Secret` or an `Authorization` is not recorded (#4111), so it is in
+                // no scope, and a predicate that names one is refused (#5297).
                 let mut scope: HashMap<String, TyId> = HashMap::new();
+                let mut unrecorded: Vec<(String, String)> = Vec::new();
                 if let Some(info) = &op_info {
                     for (name, ty) in info.param_names.iter().zip(info.params.iter()) {
+                        // Every parameter is bound, so it shadows an outer name; the ones the record
+                        // leaves out are refused where they are read.
                         scope.insert(name.clone(), *ty);
+                        if call_record_omits_ty(*ty, ctx) {
+                            unrecorded.push((name.clone(), ty.display(tys)));
+                        }
                     }
                 }
                 ctx.push_scope_with(scope);
+                let frame = ctx.scopes.len() - 1;
+                let outer_unrecorded = std::mem::replace(
+                    &mut ctx.unrecorded_args,
+                    (!unrecorded.is_empty()).then_some(UnrecordedArgs {
+                        frame,
+                        args: unrecorded,
+                    }),
+                );
                 let typed_errors = ctx.errors.len();
                 let pred_ty = type_of(p, Some(tys.intern(Ty::Base(BaseType::Bool))), ctx);
+                ctx.unrecorded_args = outer_unrecorded;
                 ctx.pop_scope();
                 // #5060: a generic operation observed with no type argument keeps its type
                 // parameters rigid, so a predicate that compares one with a concrete value is a
@@ -1004,6 +1046,19 @@ pub(crate) fn check_observation(o: &ObservationExpr, _span: Span, ctx: &mut Ctx)
         }
     }
     Some(tys.intern(Ty::Base(BaseType::Bool)))
+}
+
+/// #5297: whether a capability operation's parameter of this type is left out of its call record: a
+/// `Secret` or an `Authorization` (`bynk_check::test_suites::call_record_omits_param`, which decides it
+/// from the parameter's written type; this decides it from the resolved one, by the same two rules).
+fn call_record_omits_ty(ty: TyId, ctx: &Ctx) -> bool {
+    let Ty::Named { name, .. } = &*ty.get(ctx.tys) else {
+        return false;
+    };
+    match ctx.input.types.get(name) {
+        Some(decl) => crate::context_checks::is_secret_carrier(decl),
+        None => matches!(name.as_str(), "Secret" | "Authorization"),
+    }
 }
 
 /// #3945: the operation an observation reads, with the observation's explicit type arguments
@@ -6981,14 +7036,37 @@ fn unknown_record_field_error(name: &str, field: &Ident, ctx: &Ctx) -> CompileEr
     if let Some(agent) = self_record_agent(name) {
         return agent_self_member_error(agent, field, ("bynk.types.unknown_field", "field"), ctx);
     }
-    CompileError::new(
+    let error = CompileError::new(
         "bynk.types.unknown_field",
         field.span,
         format!("record type `{}` has no field `{}`", name, field.name),
     )
     // Finding #46: `decl` comes from the combined cross-file symbol
     // table — see resolver.rs:1029 for the full rationale.
-    .with_note("type declared here")
+    .with_note("type declared here");
+    // #5297: a `trace` record holds an operation's arguments except a `Secret` or an `Authorization`:
+    // the note is for the field of one the record leaves out, not for any other that is missing.
+    if call_record_omits_field(name, &field.name, ctx) {
+        return error.with_note(
+            "a call record holds the operation's arguments except a `Secret` or an `Authorization`, which are not recorded, so `trace` cannot read them",
+        );
+    }
+    error
+}
+
+/// #5297: whether `record` is the call record (`call_record_type_name`) of a capability operation that
+/// takes a parameter named `field` its record leaves out, found from the operations the unit consumes.
+fn call_record_omits_field(record: &str, field: &str, ctx: &Ctx) -> bool {
+    ctx.caps.capabilities.iter().any(|(cap, info)| {
+        info.ops.iter().any(|op| {
+            super::call_record_type_name(cap, &op.name) == record
+                && op
+                    .param_names
+                    .iter()
+                    .zip(&op.params)
+                    .any(|(n, ty)| n == field && call_record_omits_ty(*ty, ctx))
+        })
+    })
 }
 
 /// The error for a method a receiver type lacks. #4291: `self` in an agent handler is a synthetic

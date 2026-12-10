@@ -1,0 +1,2 @@
+# exact
+bynk.observe.unrecorded_argument	tests/vault.test.bynk:9:38
