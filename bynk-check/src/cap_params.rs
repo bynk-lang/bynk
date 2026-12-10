@@ -172,7 +172,7 @@ fn commons_fn_capabilities(
                 };
                 crate::symbols::record_capability_clause_ref(bound, cross_context, refs);
                 if crate::firstparty::instantiable(kind_unit, &bound.name).is_none() {
-                    errors.push(shared_as_parameter(g, &bound.name));
+                    errors.push(shared_as_parameter(g, &bound.name, f));
                     continue;
                 }
                 let Some(contract) = selected.get(&bound.name) else {
@@ -192,7 +192,7 @@ fn commons_fn_capabilities(
                     && g.context.is_none()
                     && crate::firstparty::instantiable(unit, g.key()).is_some()
                 {
-                    errors.push(kind_needs_parameter(g));
+                    errors.push(kind_needs_parameter(g, f));
                     continue;
                 }
                 if unit.is_none() && g.context.is_none() {
@@ -261,27 +261,83 @@ fn kind_not_selected(kind: &str, span: Span) -> CompileError {
     ))
 }
 
+/// Where the capability `name` is used in `body`, as the spans to rewrite when it is renamed (#5307):
+/// the receiver of an operation (`L.info(…)`), and the caller's side of a `given P = L` binding.
+fn uses_of(body: &bynk_syntax::ast::Block, name: &str) -> Vec<Span> {
+    use bynk_syntax::ast::{ExprKind, expr_children, statement_exprs};
+    fn visit(e: &bynk_syntax::ast::Expr, name: &str, out: &mut Vec<Span>) {
+        match &e.kind {
+            ExprKind::Ident(id) if id.name == name => out.push(id.span),
+            ExprKind::Call {
+                bindings: Some(bindings),
+                ..
+            } => {
+                for b in bindings.iter() {
+                    if b.value.context.is_none() && b.value.name.name == name {
+                        out.push(b.value.name.span);
+                    }
+                }
+            }
+            _ => {}
+        }
+        for child in expr_children(e) {
+            visit(child, name, out);
+        }
+    }
+    let mut exprs = Vec::new();
+    for s in &body.statements {
+        statement_exprs(s, &mut exprs);
+    }
+    exprs.push(&body.tail);
+    let mut out = Vec::new();
+    for e in exprs {
+        visit(e, name, &mut out);
+    }
+    out.sort_by_key(|s| (s.start, s.end));
+    out.dedup();
+    out
+}
+
+/// The edits that rename the capability `from` to `to` at its `given` entry (`entry`, rewritten to
+/// `entry_text`) and at every use in the body of `f`.
+fn rename_edits(
+    f: &FnDecl,
+    from: &str,
+    entry: Span,
+    entry_text: String,
+    to: &str,
+) -> Vec<(Span, String)> {
+    let mut edits = vec![(entry, entry_text)];
+    edits.extend(
+        uses_of(&f.body, from)
+            .into_iter()
+            .map(|span| (span, to.to_string())),
+    );
+    edits
+}
+
 /// `bynk.given.shared_as_parameter`: a kind with no instances used as a bound.
-fn shared_as_parameter(g: &CapRef, kind: &str) -> CompileError {
+fn shared_as_parameter(g: &CapRef, kind: &str, f: &FnDecl) -> CompileError {
     CompileError::new(
         "bynk.given.shared_as_parameter",
         g.span,
         format!("`{kind}` has no instances, so it cannot bound a capability parameter"),
     )
     .with_note(format!(
-        "a caller has exactly one `{kind}`, so a binding would add a name and no choice: name it bare as a shared capability, `given {kind}`"
+        "a caller has exactly one `{kind}`, so a binding would add a name and no choice: name it bare as a shared capability, `given {kind}`, and call its operations as `{kind}.…`"
     ))
     .with_suggestion(
-        format!("make `{kind}` a shared capability"),
-        vec![(g.span, kind.to_string())],
+        format!("make `{kind}` a shared capability, and name it so in the body"),
+        rename_edits(f, g.key(), g.span, kind.to_string(), kind),
         Applicability::MachineApplicable,
     )
 }
 
 /// `bynk.given.kind_needs_parameter`: an instantiable kind named bare in a
 /// commons. A library never silently means "the caller's default instance";
-/// the fix makes it a parameter, which every caller then binds.
-fn kind_needs_parameter(g: &CapRef) -> CompileError {
+/// the fix makes it a parameter, which every caller then binds, and names the
+/// parameter where the body named the kind.
+fn kind_needs_parameter(g: &CapRef, f: &FnDecl) -> CompileError {
     let kind = g.key();
     CompileError::new(
         "bynk.given.kind_needs_parameter",
@@ -289,11 +345,11 @@ fn kind_needs_parameter(g: &CapRef) -> CompileError {
         format!("`{kind}` has instances, so a commons names it as a capability parameter"),
     )
     .with_note(format!(
-        "declare a parameter bounded by the kind, `given Store: {kind}`, and each caller binds it to one of its own instances (or its bare `{kind}`) with `given Store = …`"
+        "declare a parameter bounded by the kind, `given Store: {kind}`, and each caller binds it to one of its own instances (or its bare `{kind}`) with `given Store = …`; the body then calls its operations on the parameter (`Store.…`)"
     ))
     .with_suggestion(
-        format!("make `{kind}` a capability parameter"),
-        vec![(g.span, format!("Store: {kind}"))],
+        format!("make `{kind}` a capability parameter, and name it so in the body"),
+        rename_edits(f, kind, g.span, format!("Store: {kind}"), "Store"),
         Applicability::MaybeIncorrect,
     )
 }
