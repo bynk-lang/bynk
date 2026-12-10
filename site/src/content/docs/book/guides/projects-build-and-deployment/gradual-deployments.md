@@ -156,6 +156,11 @@ changes nothing, since a plain deploy would replace the split with 100% of the n
 That is the sudden rollout a split exists to avoid, and it would end the split in the
 account without you choosing to. `--plan` still shows the open splits.
 
+If the same deploy also sets a secret (`--secret`, `--secrets-file` or `--force`), it is refused
+with `bynk.split.secrets` as well, listed after `bynk.split.open`: Cloudflare refuses a secret
+change while a split is open, so the message names the secret and not only the split. Promote or
+revert the split first, then deploy with the secret. `--plan` shows both as warnings.
+
 Other Workers deploy as usual: `bynk deploy --context B` for a Worker that is not split
 goes ahead, with its contracts checked against both versions of any split Worker it calls.
 

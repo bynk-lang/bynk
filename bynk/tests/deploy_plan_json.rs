@@ -1191,6 +1191,42 @@ fn a_percentage_dry_run_prints_its_refusal_on_stderr_in_the_short_format() {
     );
 }
 
+/// #5285 (D9): a plan of a deploy that supplies a secret over an open split carries both
+/// warnings, `bynk.split.open` then `bynk.split.secrets`, naming the Worker and the flag.
+#[test]
+fn a_plain_dry_run_with_a_secret_over_a_split_warns_of_both_refusals() {
+    let dir = split_project("plain_with_split_secret");
+    let out = deploy(&dir, &["--secret", "API_KEY", "--format", "json"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let doc = stdout_json(&out);
+    assert_eq!(doc["refusals"], serde_json::json!([]), "{doc}");
+    let warned: Vec<&str> = doc["warnings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|w| w["code"].as_str())
+        .filter(|c| c.starts_with("bynk.split."))
+        .collect();
+    assert_eq!(warned, ["bynk.split.open", "bynk.split.secrets"], "{doc}");
+    let secrets = &doc["warnings"][1];
+    assert_eq!(secrets["worker"], "shop-orders", "{doc}");
+    assert_eq!(
+        secrets["secrets"],
+        serde_json::json!(["--secret API_KEY"]),
+        "{doc}"
+    );
+    assert!(
+        secrets["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("would be refused")),
+        "{doc}"
+    );
+}
+
 /// `--promote --dry-run` is planned like `--percentage`: without account credentials every Worker
 /// is refused `bynk.split.credentials_missing`.
 #[test]

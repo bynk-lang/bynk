@@ -727,7 +727,7 @@ fn with_gradual_deployment<'a>(
         // `--promote` has no percentage of its own.
         percentage: opts.percentage.unwrap_or(0),
         accepted_schema_ahead: &opts.accept_schema_ahead,
-        supplied_secrets: &supplied_secrets(opts),
+        supplied_secrets: &refusals::supplied_secrets(opts),
     };
     let report = if opts.promote {
         split_promote::plan_promote(&cx, reads)
@@ -750,10 +750,13 @@ fn with_open_splits_refused<'a>(
     order: &[String],
     lock: &DeployLock,
 ) -> Plan<'a> {
+    let supplied = refusals::supplied_secrets(opts);
     let open: Vec<Entry> = order
         .iter()
         .filter(|worker| lock.splits(&opts.environment).contains_key(*worker))
-        .map(|worker| refusals::split_open(&opts.environment, worker, opts.dry_run))
+        .flat_map(|worker| {
+            refusals::open_split_refusals(&opts.environment, worker, &supplied, opts.dry_run)
+        })
         .collect();
     if opts.dry_run {
         // The JSON plan carries the warnings; the human one says them on stderr.
@@ -781,23 +784,6 @@ fn secrets_file_clash(
         }
         None => Ok(()),
     }
-}
-
-/// What the user asked this run to set: a split sets none of it (clap refuses the flags together
-/// with `--percentage`; this is the check behind them).
-fn supplied_secrets(opts: &DeployOptions) -> Vec<String> {
-    let mut supplied: Vec<String> = opts
-        .secrets
-        .iter()
-        .map(|n| format!("--secret {n}"))
-        .collect();
-    if opts.secrets_file.is_some() {
-        supplied.push("--secrets-file".to_string());
-    }
-    if opts.force {
-        supplied.push("--force".to_string());
-    }
-    supplied
 }
 
 /// #5130: a plan of a gradual deployment that carries a refusal stops the run (`--dry-run`

@@ -434,7 +434,9 @@ check run between the candidate (as live) and the stable (as target) (§8.2).
   split is open Cloudflare refuses a plain `secret put`; `versions secret put` succeeds but makes a
   third version outside the split. A run whose secret plan is not empty is therefore refused
   (`bynk.split.secrets`) before wrangler is called, and while a split is open an ordinary deploy
-  that would set one on that Worker is refused for the same reason (D9). A rotation (`--force`)
+  that would set one on that Worker is refused for the same reason (D9), reported as
+  `bynk.split.secrets` after `bynk.split.open` so the message names the secret too (#5285).
+  A rotation (`--force`)
   goes through promote or revert first.
 - **Group members.** A group is one script: all members split, promote and revert together, so
   contract skew *between members* is never counted (as in revert); the contracts to other Workers

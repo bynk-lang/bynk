@@ -865,6 +865,35 @@ fn a_plain_deploy_while_a_worker_is_split_changes_nothing_and_exits_non_zero() {
     assert_eq!(fx.run(|o| o.dry_run = true), ExitCode::SUCCESS);
 }
 
+/// #5285 (D9): a deploy that sets a secret while a Worker is split is refused as `bynk.split.open`
+/// and, after it, `bynk.split.secrets`, so the message names the secret as well as the split; no
+/// secret is written and nothing is pushed.
+#[test]
+fn a_deploy_that_sets_a_secret_while_a_worker_is_split_is_refused_for_the_secret_too() {
+    let fx = Fixture::with_orders_split("open-secret");
+    let before = fx.newest("shop-orders");
+    assert_eq!(
+        fx.run(|o| o.secrets = vec!["API_KEY".to_string()]),
+        ExitCode::FAILURE
+    );
+    assert_eq!(refused(), ["bynk.split.open", "bynk.split.secrets"]);
+    assert!(fx.pushes().is_empty(), "{:?}", fx.log());
+    assert!(
+        fx.log().iter().all(|l| !l.contains("secret put")),
+        "{:?}",
+        fx.log()
+    );
+    assert_eq!(fx.newest("shop-orders"), before);
+    assert_eq!(fx.lock().splits("default").len(), 1);
+    // `--context` of the split Worker says the same.
+    assert_eq!(
+        fx.run_context("shop.orders", |o| o.secrets = vec!["API_KEY".to_string()]),
+        ExitCode::FAILURE
+    );
+    assert_eq!(refused(), ["bynk.split.open", "bynk.split.secrets"]);
+    assert!(fx.pushes().is_empty(), "{:?}", fx.log());
+}
+
 /// §8.4: `--context` for a Worker that merely binds to the split one deploys normally when the
 /// pair checks pass against both versions (here the candidate changes no contract).
 #[test]
