@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "run_id": 48525027967,
+  "run_attempt": 1,
+  "event": "push",
+  "conclusion": "cancelled",
+  "head_branch": "main",
+  "head_sha": "3cd54b8bfd5a16a1e7e45cbd06f2b68ae69cbfd4",
+  "fork": false,
+  "created_at": "2026-12-10T10:26:36Z",
+  "run_started_at": "2026-12-10T10:26:36Z",
+  "updated_at": "2026-12-10T10:30:08Z",
+  "duration_s": 212,
+  "pr": null,
+  "jobs": [],
+  "failed_jobs": [],
+  "runner_s": {},
+  "ejection": false,
+  "merge": {
+    "number": 5298,
+    "opened_at": "2026-12-10T08:11:44Z",
+    "ready_at": "2026-12-10T08:14:04Z",
+    "merged_at": "2026-12-10T10:26:34Z",
+    "time_to_merge_s": 7950
+  },
+  "junit": {
+    "available": false,
+    "reason": "no artifacts"
+  }
+}
