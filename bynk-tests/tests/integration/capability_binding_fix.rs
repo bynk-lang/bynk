@@ -102,12 +102,96 @@ fn binding_missing_fix_leaves_a_two_candidate_call_alone() {
 
 // ---- #5307: a fix that changes a `given` entry renames the body's uses ------------------------------
 
+/// A scratch project whose commons is `commons` and whose `context` is empty.
+fn commons_project(name: &str, commons: &str) -> PathBuf {
+    let dir = project(name, CONTEXT);
+    std::fs::write(dir.join("src/lib/cache.bynk"), commons).unwrap();
+    std::fs::write(dir.join("src/shop.bynk"), "context shop\n").unwrap();
+    dir
+}
+
+fn compile(dir: &Path) -> Result<(), Vec<bynk_syntax::error::CompileError>> {
+    let paths = bynk_driver::project::try_read_project_paths(dir).expect("manifest");
+    bynk_driver::project::compile_project(&bynk_testkit::compile_options_split(
+        dir.to_path_buf(),
+        paths,
+    ))
+    .map(|_| ())
+    .map_err(|failure| failure.flatten())
+}
+
+/// The errors compiling the project reports, as `code message`; empty when it compiles.
+fn remaining(dir: &Path) -> Vec<String> {
+    compile(dir)
+        .err()
+        .unwrap_or_default()
+        .iter()
+        .map(|e| format!("{} {}", e.category, e.message))
+        .collect()
+}
+
+/// The commons after applying the first suggestion of `code`'s diagnostic by hand.
+fn commons_after_fix(dir: &Path, commons: &str, code: &str) -> String {
+    let errors = compile(dir).expect_err("the commons is refused");
+    let fix = errors
+        .iter()
+        .find(|e| e.category == code)
+        .and_then(|e| e.suggestions.first())
+        .unwrap_or_else(|| panic!("`{code}` carries a fix: {errors:?}"));
+    bynk_syntax::fix::apply(commons, &fix.edits)
+}
+
 const SHARED: &str = "commons lib.cache
+
+consumes bynk { Logger }
+consumes bynk.cloudflare { Kv }
+
+fn put(key: String) -> Effect[()] given S: Kv {
+\tS.put(key, \"v\")
+}
+
+fn note(text: String) -> Effect[()] given L: Logger {
+\tlet _ <- L.info(text)
+\tlet _ <- match text {
+\t\t\"\" => L.info(\"empty\")
+\t\t_ => put(text, given S = L)
+\t}
+\tL.info(text)
+}
+";
+
+/// `bynk.given.shared_as_parameter`'s fix drops the binding (`given L: Logger` to `given Logger`) and
+/// names the capability at every use in the body: each operation's receiver, in a nested match too,
+/// and the value side of a `given S = L` binding, while the callee's parameter on the left of the `=`
+/// is unchanged.
+#[test]
+fn shared_as_parameter_fix_names_the_capability_at_every_use() {
+    let dir = commons_project("shared", SHARED);
+    let fixed = commons_after_fix(&dir, SHARED, "bynk.given.shared_as_parameter");
+    assert_eq!(
+        fixed,
+        SHARED
+            .replace("given L: Logger", "given Logger")
+            .replace("L.info", "Logger.info")
+            .replace("given S = L", "given S = Logger")
+    );
+    assert!(fixed.contains("given S = Logger"), "{fixed}");
+    assert!(
+        fixed.contains("given S: Kv"),
+        "the callee's own parameter is untouched: {fixed}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The same fix is machine-applicable, so `bynk check --fix` takes it. Without a call that binds a
+/// parameter (which would not type-check against `Logger`), the batch leaves a commons that compiles.
+#[test]
+fn shared_as_parameter_fix_applied_by_check_fix_leaves_a_compiling_commons() {
+    let commons = "commons lib.cache
 
 consumes bynk { Logger }
 
 fn note(text: String) -> Effect[()] given L: Logger {
-\tlet _ <- L.info(text)
 \tlet _ <- match text {
 \t\t\"\" => L.info(\"empty\")
 \t\t_ => Effect.pure(())
@@ -115,15 +199,7 @@ fn note(text: String) -> Effect[()] given L: Logger {
 \tL.info(text)
 }
 ";
-
-/// `bynk.given.shared_as_parameter`'s machine-applicable fix drops the binding (`given L: Logger` to
-/// `given Logger`) and names the capability at every use in the body, in a nested match too, so
-/// `bynk check --fix` leaves a function that compiles.
-#[test]
-fn shared_as_parameter_fix_names_the_capability_at_every_use() {
-    let dir = project("shared", CONTEXT);
-    std::fs::write(dir.join("src/lib/cache.bynk"), SHARED).unwrap();
-    std::fs::write(dir.join("src/shop.bynk"), "context shop\n").unwrap();
+    let dir = commons_project("shared-batch", commons);
     let plan = plan_project(&dir)
         .expect("the project sets up")
         .expect("the fixes settle");
@@ -134,62 +210,63 @@ fn shared_as_parameter_fix_names_the_capability_at_every_use() {
         .expect("the commons is fixed");
     assert_eq!(
         cache.fixed,
-        SHARED
+        commons
             .replace("given L: Logger", "given Logger")
             .replace("L.info", "Logger.info")
+    );
+    assert_eq!(
+        compile(&dir).err().map(|e| e.len()).unwrap_or(0),
+        1,
+        "only the original refusal"
+    );
+    std::fs::write(dir.join("src/lib/cache.bynk"), &cache.fixed).unwrap();
+    assert_eq!(
+        remaining(&dir),
+        Vec::<String>::new(),
+        "the fixed commons compiles"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// `bynk.given.kind_needs_parameter`'s fix (a choice, so never taken by a batch) binds a parameter and
-/// names it at every use in the body, so applying it by hand leaves a function that compiles.
-#[test]
-fn kind_needs_parameter_fix_names_the_parameter_at_every_use() {
-    let bare = "commons lib.cache
+const KIND: &str = "commons lib.cache
 
 consumes bynk.cloudflare { Kv }
 
+fn put(key: String) -> Effect[()] given S: Kv {
+\tS.put(key, \"v\")
+}
+
 fn forget(key: String) -> Effect[()] given Kv {
 \tlet _ <- Kv.delete(key)
+\tlet _ <- put(key, given S = Kv)
 \tKv.delete(key)
 }
 ";
-    let dir = project("kind", CONTEXT);
-    std::fs::write(dir.join("src/lib/cache.bynk"), bare).unwrap();
-    std::fs::write(dir.join("src/shop.bynk"), "context shop\n").unwrap();
-    let compile = || {
-        let paths = bynk_driver::project::try_read_project_paths(&dir).expect("manifest");
-        bynk_driver::project::compile_project(&bynk_testkit::compile_options_split(
-            dir.clone(),
-            paths,
-        ))
-    };
-    let failure = compile().err().expect("a bare kind is refused");
-    let fix = failure
-        .errors
-        .iter()
-        .find(|e| e.error.category == "bynk.given.kind_needs_parameter")
-        .and_then(|e| e.error.suggestions.first())
-        .expect("the refusal carries a fix")
-        .clone();
-    let fixed = bynk_syntax::fix::apply(bare, &fix.edits);
+
+/// `bynk.given.kind_needs_parameter`'s fix (a choice, so never taken by a batch) binds a parameter and
+/// names it at every use in the body, the value side of a `given S = Kv` binding included, while the
+/// callee's parameter on the left of the `=` is unchanged. Applied by hand, it leaves a commons that
+/// compiles.
+#[test]
+fn kind_needs_parameter_fix_names_the_parameter_at_every_use() {
+    let dir = commons_project("kind", KIND);
+    let fixed = commons_after_fix(&dir, KIND, "bynk.given.kind_needs_parameter");
     assert_eq!(
         fixed,
-        bare.replace("given Kv", "given Store: Kv")
+        KIND.replace("given Kv {", "given Store: Kv {")
             .replace("Kv.delete", "Store.delete")
+            .replace("given S = Kv", "given S = Store")
+    );
+    assert!(fixed.contains("given S = Store"), "{fixed}");
+    assert!(
+        fixed.contains("given S: Kv"),
+        "the callee's own parameter is untouched: {fixed}"
     );
     std::fs::write(dir.join("src/lib/cache.bynk"), &fixed).unwrap();
-    let after = compile()
-        .err()
-        .map(|f| f.flatten())
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|e| e.category != "bynk.commons.capability_unused")
-        .map(|e| format!("{} {}", e.category, e.message))
-        .collect::<Vec<_>>();
-    assert!(
-        after.iter().all(|m| !m.contains("undeclared_capability")),
-        "{after:?}"
+    assert_eq!(
+        remaining(&dir),
+        Vec::<String>::new(),
+        "the fixed commons compiles"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
