@@ -2511,19 +2511,8 @@ pub(crate) fn report_unused_given(
     //    test harness can match it. Entries are walked in declaration order
     //    (deduplicated by key) so diagnostics and their fixes are stable.
     let mut reported: HashSet<&str> = HashSet::new();
-    for (i, (c, entry_span)) in given_entries.iter().enumerate() {
+    for (i, (c, _)) in given_entries.iter().enumerate() {
         if ctx.caps.given_used.contains(c) || !reported.insert(c) {
-            continue;
-        }
-        // #5301: a capability the file does not declare (`bynk.given.unknown_capability`) is not
-        // recorded as used by a call on it, so "never used" would be wrong and its fix (removing the
-        // entry) would turn the body's calls into new errors. The unknown capability is the
-        // diagnostic.
-        if ctx
-            .errors
-            .iter()
-            .any(|e| e.category == "bynk.given.unknown_capability" && e.span == *entry_span)
-        {
             continue;
         }
         ctx.errors.push(
