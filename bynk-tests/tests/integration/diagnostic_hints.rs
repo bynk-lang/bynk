@@ -394,33 +394,88 @@ fn the_five_hints_name_forms_that_compile() {
     }
 }
 
-/// #4996: a bare `if` or `match` is never given a machine-applicable fix. The parser cannot see
-/// whether it holds an effect, `let _ <- if c { … }` does not compile without an `else`
-/// (`bind_on_non_effect`), and `let _ =` on an effect stops it running, so the only fix on offer
-/// is the `let _ =` guess, `MaybeIncorrect`.
+/// #4996, #5309: the parser cannot see whether a bare `if` or `match` holds an effect, so it offers the
+/// `let _ =` guess (`MaybeIncorrect`) for a pure one. Where the checker finds the value is an effect it
+/// reports `unbound_effect` at the same place with the fix that compiles, `do ` (`let _ <- ` for an
+/// `Effect[Result[..]]`, whose `Err` `do` refuses to drop), and the parser's guess is dropped, so the one
+/// fix on offer is the one that compiles.
 #[test]
-fn a_bare_if_has_no_machine_applicable_fix() {
-    let dir =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/negative/4996_bare_if_effect");
-    let target = bynk_driver::project::BuildTarget::Bundle;
-    let Err(failure) = super::e2e::compile_fixture(&dir, target) else {
-        panic!("expected a compile failure");
+fn a_bare_effect_is_offered_do_and_a_bare_pure_value_let() {
+    let fixes = |fixture: &str| {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/negative")
+            .join(fixture);
+        // The non-bailing analysis, which `bynk check --fix` and the editor read: the build stops at
+        // the syntax error and never types the `if`.
+        let check =
+            super::e2e::check_fixture_with(&dir, bynk_driver::project::BuildTarget::Bundle, None);
+        let mut offered: Vec<(&'static str, Applicability, String)> = Vec::new();
+        for a in &check.errors {
+            for s in &a.error.suggestions {
+                offered.push((a.error.category, s.applicability, s.edits[0].1.clone()));
+            }
+        }
+        offered
     };
-    let e = failure
+    // An effect in a branch: the checker's `do `, machine-applicable; the parser offers nothing.
+    for fixture in [
+        "4996_bare_if_effect",
+        "5008_bare_if_effect_pure",
+        "5008_bare_if_logger",
+        "5008_bare_match_effect_pure",
+    ] {
+        assert_eq!(
+            fixes(fixture),
+            [(
+                "bynk.effect.unbound_effect",
+                Applicability::MachineApplicable,
+                "do ".to_string()
+            )],
+            "{fixture}"
+        );
+    }
+}
+
+/// #5309: an effect that returns a `Result` is run with `let _ <- `, since `do` refuses to drop an `Err`.
+#[test]
+fn a_bare_effect_that_returns_a_result_is_offered_let_bind() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/negative/5309_bare_if_effect_result");
+    let check =
+        super::e2e::check_fixture_with(&dir, bynk_driver::project::BuildTarget::Bundle, None);
+    let offered: Vec<_> = check
         .errors
         .iter()
-        .map(|a| &a.error)
+        .flat_map(|a| a.error.suggestions.iter().map(|s| (a.error.category, s)))
+        .collect();
+    assert_eq!(offered.len(), 1, "{offered:?}");
+    let (category, s) = offered[0];
+    assert_eq!(category, "bynk.effect.unbound_effect");
+    // It discards the `Result`, so any `Err` is dropped: the editor offers it, `--fix` leaves it.
+    assert_eq!(s.applicability, Applicability::MaybeIncorrect);
+    assert_eq!(s.edits[0].1, "let _ <- ");
+    assert!(s.message.contains("discard its `Result`"), "{}", s.message);
+}
+
+/// #5309: a pure bare `if` still gets the parser's `let _ = ` (`MaybeIncorrect`): the checker finds no
+/// effect, so nothing refines it.
+#[test]
+fn a_bare_pure_if_is_still_offered_let() {
+    let e = errors(
+        "commons demo {\n  fn pick(n: Int) -> Int {\n    if n > 0 {\n      1\n    } else {\n      2\n    }\n    3\n  }\n}\n",
+    );
+    let bare = e
+        .iter()
         .find(|e| e.category == "bynk.parse.bare_expression_statement")
         .expect("a `bare_expression_statement` error");
+    assert_eq!(bare.suggestions.len(), 1, "{bare:?}");
+    let s = &bare.suggestions[0];
+    assert_eq!(s.applicability, Applicability::MaybeIncorrect, "{s:?}");
+    assert_eq!(s.edits[0].1, "let _ = ");
     assert!(
-        !e.suggestions.is_empty(),
-        "the `let _ =` fix is still offered"
+        e.iter().all(|e| e.category != "bynk.effect.unbound_effect"),
+        "{e:?}"
     );
-    for s in &e.suggestions {
-        assert_eq!(s.applicability, Applicability::MaybeIncorrect, "{s:?}");
-        assert_eq!(s.edits.len(), 1);
-        assert_eq!(s.edits[0].1, "let _ = ");
-    }
 }
 
 // -- `Result` type parameters across `match` arms (#5062) --

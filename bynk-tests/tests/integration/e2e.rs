@@ -235,6 +235,41 @@ pub(super) fn compile_fixture_with(
     }
 }
 
+/// The diagnostics `bynk check` reports for a fixture (#5309): the non-bailing analysis, which checks
+/// the declarations a file's syntax errors left, so it can see what the build, which stops at the first
+/// syntax error, cannot (the type of a bare `if`, say). `bynk check --fix` and the editor read these.
+pub(super) fn check_fixture_with(
+    fixture_root: &Path,
+    target: bynk_driver::project::BuildTarget,
+    schema: Option<bynk_driver::project::SchemaLock>,
+) -> bynk_driver::project::ProjectCheck {
+    let with_schema = |options: bynk_driver::project::CompileOptions| match &schema {
+        Some(lock) => options.schema_registry(lock.clone()),
+        None => options,
+    };
+    if fixture_root.join("bynk.toml").exists() {
+        let paths = bynk_driver::project::try_read_project_paths(fixture_root)
+            .expect("well-formed fixture manifest");
+        let workers = bynk_driver::project::try_read_workers_config(fixture_root)
+            .expect("well-formed fixture manifest");
+        bynk_driver::project::check_project(&with_schema(
+            bynk_testkit::compile_options_split(fixture_root.to_path_buf(), paths)
+                .target(target)
+                .compatibility_flags(workers.compatibility_flags)
+                .observability(workers.observability)
+                .tuning(workers.tuning),
+        ))
+    } else {
+        let src_dir = fixture_root.join("src");
+        let platform = fixture_platform(fixture_root);
+        bynk_driver::project::check_project(&with_schema(
+            bynk_testkit::compile_options_single(src_dir)
+                .target(target)
+                .platform(platform),
+        ))
+    }
+}
+
 /// #1684: positive goldens compare byte for byte, trailing newlines included,
 /// so the emitter's output and a blessed golden are the same bytes. A mismatch
 /// only in trailing whitespace prints as two identical-looking blocks, so the
@@ -995,9 +1030,26 @@ fn negative_fixtures() {
                         &failure.snapshots,
                         &mut failures,
                     );
+                    // #5309: the fixes are the ones `bynk check --fix` takes, from the non-bailing
+                    // analysis. The build stops at a file's first syntax error, so it cannot say that
+                    // a bare `if` is an effect; the analysis can. Only a fixture with a fix pays for it.
+                    let schema = || {
+                        dir.join("bynk.schema.lock").is_file().then(|| {
+                            bynk_driver::schema_lock::read_only(&dir)
+                                .unwrap_or_else(|e| panic!("{e}"))
+                        })
+                    };
+                    let checked = failure
+                        .errors
+                        .iter()
+                        .any(|e| !e.error.suggestions.is_empty())
+                        .then(|| check_fixture_with(&dir, target, schema()));
+                    let (analysed, snapshots) = match &checked {
+                        Some(check) => (check.errors.iter().collect::<Vec<_>>(), &check.snapshots),
+                        None => (failure.errors.iter().collect(), &failure.snapshots),
+                    };
                     let attributed: Vec<(Option<PathBuf>, &bynk_syntax::error::CompileError)> =
-                        failure
-                            .errors
+                        analysed
                             .iter()
                             .map(|e| (e.source_path.clone(), &e.error))
                             .collect();
@@ -1019,7 +1071,7 @@ fn negative_fixtures() {
                                 .collect(),
                         },
                         &attributed,
-                        &failure.snapshots,
+                        snapshots,
                     );
                 }
             }
