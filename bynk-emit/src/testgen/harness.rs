@@ -55,6 +55,8 @@ pub(super) fn emit_integration_harness<'a>(
     // P4b (#2608): each `D1` database's migrations, run on each participant's
     // fresh database.
     d1_migrations: &D1Migrations,
+    // #5368: names derived from a Worker's directory take the group's, not the member's.
+    layout: &bynk_project::worker_layout::WorkerLayout,
 ) -> Vec<TsStmt> {
     let mut body = Vec::new();
     // Declare every participant env first so sibling references resolve.
@@ -161,7 +163,7 @@ pub(super) fn emit_integration_harness<'a>(
                     ident("__makeIntegrationD1"),
                     d1_migrations_args(Some(&bynk_check::d1_migrations::migrations_of(
                         d1_migrations,
-                        &d1_database_name(&bynk_project::worker_dir_name(p), &binding.name),
+                        &d1_database_name(&layout.dir(p), &binding.name),
                         binding,
                     ))),
                 ),
@@ -188,11 +190,7 @@ pub(super) fn emit_integration_harness<'a>(
                         Some(schema) => call(
                             ident("__makeIntegrationPgliteBinding"),
                             vec![
-                                str_lit(format!(
-                                    "{}-{}",
-                                    bynk_project::worker_dir_name(p),
-                                    binding.name
-                                )),
+                                str_lit(format!("{}-{}", layout.dir(p), binding.name)),
                                 str_lit(schema.iter().map(|f| f.sql.as_str()).collect::<String>()),
                             ],
                         ),
@@ -257,7 +255,7 @@ pub(super) fn emit_integration_harness<'a>(
                 value,
                 None,
             ));
-            push_dataset_var(&mut body, &env, binding, p);
+            push_dataset_var(&mut body, &env, binding, (p, layout));
         }
     }
     // Root env binds to every participant.
@@ -464,7 +462,10 @@ fn harness_memo() -> Vec<TsStmt> {
 /// through `__bynkRemoteBinding`, so every driver's request goes to the real
 /// runtime. Memoised per case like the in-process harness, so a case body
 /// lowers identically against either.
-pub(super) fn emit_remote_harness(participants: &[String]) -> Vec<TsStmt> {
+pub(super) fn emit_remote_harness(
+    participants: &[String],
+    layout: &bynk_project::worker_layout::WorkerLayout,
+) -> Vec<TsStmt> {
     use crate::ts_build::{assign, const_typed, ident, member, ret, str_lit};
     let mut body = vec![const_typed(
         "rootEnv",
@@ -477,7 +478,7 @@ pub(super) fn emit_remote_harness(participants: &[String]) -> Vec<TsStmt> {
             member(ident("rootEnv"), binding),
             crate::ts_build::call(
                 ident("__bynkRemoteBinding"),
-                vec![str_lit(worker_dir_name(p))],
+                vec![str_lit(layout.script_name(p))],
             ),
         ));
     }
@@ -1002,7 +1003,12 @@ pub(super) fn json_codec_qual_for_target(
 /// stubs the operation.
 /// #3513 B: `Analytics.dataset()` reads the dataset's name from the variable the deployed
 /// Worker's `[vars]` carries, so the harness sets it beside an `Analytics` binding.
-fn push_dataset_var(body: &mut Vec<TsStmt>, env: &str, binding: &WorkerBinding, context: &str) {
+fn push_dataset_var(
+    body: &mut Vec<TsStmt>,
+    env: &str,
+    binding: &WorkerBinding,
+    (context, layout): (&str, &bynk_project::worker_layout::WorkerLayout),
+) {
     if !matches!(binding.source, BindingSource::AnalyticsDataset { .. }) {
         return;
     }
@@ -1012,7 +1018,7 @@ fn push_dataset_var(body: &mut Vec<TsStmt>, env: &str, binding: &WorkerBinding, 
             crate::emitter::wrangler::dataset_var_name(&binding.name),
         ),
         str_lit(crate::emitter::wrangler::analytics_dataset_name(
-            &bynk_project::worker_dir_name(context),
+            &layout.dir(context),
             &binding.name,
         )),
         None,
@@ -1053,7 +1059,10 @@ mod tests {
     /// memo, exactly as they were written as text before they were nodes (1B.5a).
     #[test]
     fn the_remote_harness_prints_as_it_always_did() {
-        let stmts = emit_remote_harness(&["shop".to_string(), "pay".to_string()]);
+        let stmts = emit_remote_harness(
+            &["shop".to_string(), "pay".to_string()],
+            &bynk_project::worker_layout::WorkerLayout::identity(),
+        );
         let printed: String = stmts[2..]
             .iter()
             .map(|s| bynk_ts::print_stmt(s, 0))

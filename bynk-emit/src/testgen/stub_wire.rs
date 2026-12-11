@@ -23,8 +23,21 @@ pub(super) fn wire_ns(ctx: &str) -> String {
 }
 
 /// `import * as <ns> from "../workers/<ctx>/handlers.js"`.
-pub(super) fn wire_import(ctx: &str, ext: &str) -> TsStmt {
-    let module = ["workers/", &bynk_project::worker_dir_name(ctx), "/handlers"].concat();
+pub(super) fn wire_import(
+    ctx: &str,
+    ext: &str,
+    layout: &bynk_project::worker_layout::WorkerLayout,
+) -> TsStmt {
+    let module = [
+        "workers/",
+        &layout.dir(ctx),
+        "/",
+        layout
+            .own_module_specifier(ctx, "handlers.ts")
+            .trim_start_matches("./")
+            .trim_end_matches(".js"),
+    ]
+    .concat();
     TsStmt::decl(
         TsDecl::ImportNamespace {
             type_only: false,

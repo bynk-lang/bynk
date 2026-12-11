@@ -1,0 +1,6 @@
+suite shop.stock as system {
+  case "a system suite reaches a member of a Worker group" {
+    let r <- api.GET("/count") by Visitor
+    expect r is Ok(3)
+  }
+}

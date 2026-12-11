@@ -1,0 +1,8 @@
+context shop.pricing
+
+// The other member of the `core` group.
+service price {
+  on call(cents: Int) -> Effect[Int] by Caller {
+    cents * 2
+  }
+}
