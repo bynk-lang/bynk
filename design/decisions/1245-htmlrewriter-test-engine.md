@@ -1,11 +1,6 @@
----
-level: minor
-changelog: A project that uses the experimental `bynk.html.rewriter` unit locks its test engine, `html-rewriter-wasm` 0.4.1, as a first-party npm pin, and the runtime gains the adapter and test engine that run a rewriter, checked against workerd by a 24-case conformance corpus
----
+# 1245 — A rewriter runs on workerd's own HTMLRewriter and, under `bynk test`, on a pinned WASM build of the same parser, held together by a conformance corpus
 
-## ADR: htmlrewriter-test-engine
-title: A rewriter runs on workerd's own HTMLRewriter and, under `bynk test`, on a pinned WASM build of the same parser, held together by a conformance corpus
-summary: What slice 1b-i of #3519 settles about the engine: which engine runs where, why the package is a test-only first-party pin, how a project reaches it, and what keeps it honest
+- **Status:** Accepted (v0.933)
 
 - **Provenance:** Slice 1b of #3519 (lane L49, #4093), the engine half, built on the slice 0 ADR (`htmlrewriter-in-bynk-html`, decision 4 and its probe) and slice 1a (`htmlrewriter-slice-1a-model`). The language half of 1b (callbacks, `Element`, `transform`) follows as its own change, which is why this one carries no surface.
 - **Relates:** ADR 0808 (first-party npm pins), ADR 0816 (the PGlite test double, the same shape), ADR 0799 C.

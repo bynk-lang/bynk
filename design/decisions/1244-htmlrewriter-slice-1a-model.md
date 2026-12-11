@@ -1,12 +1,6 @@
----
-level: minor
-probes: diagnostic_coverage, emit_diagnostics, explained_codes
-changelog: The experimental `bynk.html.rewriter` unit declares a rewriter model, `HtmlRewriter`, `Edit` and `Rule`, with compile-time checks for its selectors, constant edits and unsafe attributes
----
+# 1244 — The HTMLRewriter model is plain data in its own unit `bynk.html.rewriter`, with its safety rules as compile-time checks
 
-## ADR: htmlrewriter-slice-1a-model
-title: The HTMLRewriter model is plain data in its own unit `bynk.html.rewriter`, with its safety rules as compile-time checks
-summary: What slice 1a of #3519 settles that the slice 0 ADR left open: how an edit is spelt, what a constant edit is, why a rewriter is not built by hand, and the selector grammar
+- **Status:** Accepted (v0.930)
 
 - **Provenance:** Slice 1a of #3519 (lane L49, #4093), built on the slice 0 ADR (`htmlrewriter-in-bynk-html`) and the maintainer's ruling of 11 December 2026. The rewriter is experimental behind `bynk.html.rewriter`, and uses `Html` and `Href`, which are behind `bynk.html.typed`, so it ships behind both flags (ruling 7). The typed-HTML track is complete on `main` and still experimental, so this slice builds on it and does not wait.
 

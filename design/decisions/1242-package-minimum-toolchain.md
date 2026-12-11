@@ -1,12 +1,6 @@
----
-level: minor
-probes: diagnostic_coverage, explained_codes
-changelog: A package states the oldest `bynk` it compiles with in `[package] toolchain`, and an older toolchain refuses it with `bynk.package.toolchain_too_old`
----
+# 1242 — A package states a minimum `bynk` in `[package] toolchain`, checked in the graph and in registry selection
 
-## ADR: package-minimum-toolchain
-title: A package states a minimum `bynk` in `[package] toolchain`, checked in the graph and in registry selection
-summary: The key's name and form, where it is checked, what it covers, and what an older toolchain says
+- **Status:** Accepted (v0.927)
 
 **Context.** The standard-library track (#5340, Q5) keeps adding core methods, and a third-party package can already be published. A package that uses a newer kernel method fails on an older `bynk` with `bynk.types.method_not_found`, which does not say the toolchain is the cause. Half the mechanism existed unused: every registry index line carries a signed `toolchain` field, and selection already skipped a version that needs a newer `bynk`. Nothing wrote the field, no manifest key existed, and a path or git dependency had no check at all. Fetch reported the skip as `bynk.package.version_conflict`, whose meaning is that no version satisfies every range.
 

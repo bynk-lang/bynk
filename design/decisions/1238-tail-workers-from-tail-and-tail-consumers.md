@@ -1,11 +1,6 @@
----
-level: patch
-changelog: Records the Tail Workers surface (`from tail`, `on trace`, `[deploy] tail_consumers`) as an ADR, with the findings of a local `wrangler dev` probe
----
+# 1238 — Tail Workers: a `from tail` service per context, wired by `[deploy] tail_consumers`
 
-## ADR: tail-workers-from-tail-and-tail-consumers
-title: Tail Workers: a `from tail` service per context, wired by `[deploy] tail_consumers`
-summary: The surface, the typed event and the refusals for Cloudflare Tail Workers, and what the local probe found
+- **Status:** Accepted (v0.925.7)
 
 **Context.** A Cloudflare Worker can name another Worker as a *tail consumer*; the platform then calls the consumer's `tail(events, env, ctx)` handler after each producer invocation, with one `TailItem` per event, carrying the outcome, the console logs, the uncaught exceptions and, for a fetch, the request and the response status. #3517 asks for a typed Bynk surface. The proposal on #3517 was accepted by the maintainer on 11 December 2026 with all ten of its recommendations (the ruling is on the issue). This ADR fixes the surface those rulings settle and records what the local half of slice 0's probe found. Slice 0's deployed half runs only on the Scratch sandbox account, through a live-check session; its questions are listed below.
 

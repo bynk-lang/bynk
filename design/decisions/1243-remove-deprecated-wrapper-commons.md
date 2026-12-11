@@ -1,13 +1,6 @@
----
-level: minor
-probes: diagnostic_coverage, emit_diagnostics, explained_codes
-changelog: The deprecated `bynk.list`, `bynk.map`, `bynk.set` and `bynk.string` commons are removed; their functions are the `List`, `Map`, `Set` and `List[String]` methods
-breaking: The deprecated `bynk.list`, `bynk.map`, `bynk.set` and `bynk.string` commons are removed, so `uses` of any of them is now `bynk.uses.unknown_commons`, with a note naming the replacement. `bynk.list` is the `List` methods (`map(xs, f)` is `xs.map(f)`, `reverse(xs)` is `xs.reverse()`), `bynk.map` is the `Map` methods (`getOr(m, k, d)` is `m.getOrElse(k, d)`), `bynk.set` is the `Set` methods (`union(a, b)` is `a.union(b)`), and `bynk.string` is `List[String]`'s `parts.join(sep)`. Before upgrading past this release, run `bynk check --fix=bynk.list.deprecated_function` on your current release, and likewise `bynk.map.deprecated_function`, `bynk.set.deprecated_function` and `bynk.string.deprecated_function`: each rewrites every call to the method form, and cannot be run on this release. Then delete the `uses` lines that remain.
----
+# 1243 — The deprecated bynk.list, bynk.map, bynk.set and bynk.string commons are removed after the two-release window
 
-## ADR: remove-deprecated-wrapper-commons
-title: The deprecated bynk.list, bynk.map, bynk.set and bynk.string commons are removed after the two-release window
-summary: Why the wrappers go now, the rule that says their window has run, and what an upgrader sees
+- **Status:** Accepted (v0.929)
 
 **Context.** ADR 0116 D6 deprecated the `bynk.list` free functions, and ADR 0934 and the `Map` and `Set` increments did the same for `bynk.string`, `bynk.map` and `bynk.set`, each with a non-failing warning (ADR 0117) and a machine-applicable fix. ADR 0117 defines the warning channel but not how long a deprecation lasts. The one recorded rule is decision 3 of the envelope-refinement track: two releases, the warning with its fix and then the removal. The standard-library track (#5340, Q6) removes them before 1.0, because after 1.0 a stable item is removed only in a major release.
 

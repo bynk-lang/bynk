@@ -22,6 +22,26 @@ here broke nothing, or its author did not say so: please
 
 <!-- stamp:breaking-entries -->
 
+## v0.935.0
+
+The experimental `HtmlRewriter` is now a built-in type and `Rule` is gone, so a program that wrote either out by hand, or held a rewriter in a record field or sum payload, no longer compiles; `bynk.html.rewriter_construction` is retired and `HtmlRewriter.empty().on(…)` is unchanged.
+
+## v0.932.0
+
+A `Secret.of(name)` whose name an immutable `let` in the same body binds to a string literal, a `const`, or text built only of those is now `bynk.secret.literal_in_source`, as `Secret.of("…")` already was; read the credential with `Secrets.get`, decode it from a token exchange's reply, or compute it at run time
+
+## v0.931.0
+
+Not a break, but the way to assert on the credential a request carries: `Authorization.matches(other)` compares in constant time and is available everywhere (`req.authorization.any((a) => a.matches(Secret.of("…").bearer()))` in an observation's `with`), and `Authorization.reveal()` is valid inside a test case only, `bynk.secret.authorization_reveal_outside_test` elsewhere
+
+## v0.929.0
+
+The deprecated `bynk.list`, `bynk.map`, `bynk.set` and `bynk.string` commons are removed, so `uses` of any of them is now `bynk.uses.unknown_commons`, with a note naming the replacement. `bynk.list` is the `List` methods (`map(xs, f)` is `xs.map(f)`, `reverse(xs)` is `xs.reverse()`), `bynk.map` is the `Map` methods (`getOr(m, k, d)` is `m.getOrElse(k, d)`), `bynk.set` is the `Set` methods (`union(a, b)` is `a.union(b)`), and `bynk.string` is `List[String]`'s `parts.join(sep)`. Before upgrading past this release, run `bynk check --fix=bynk.list.deprecated_function` on your current release, and likewise `bynk.map.deprecated_function`, `bynk.set.deprecated_function` and `bynk.string.deprecated_function`: each rewrites every call to the method form, and cannot be run on this release. Then delete the `uses` lines that remain.
+
+## v0.928.0
+
+Not a break, but the way to authenticate with a credential obtained at run time: decode a token exchange's reply into a record with a `Secret` field (`type InstallationToken = { token: Secret, … }`, filled by `Json.decode`; a `Secret` is never encoded), or wrap a credential the program computes, such as a JWT it signed, with `Secret.of(jwt)`, where a string literal or a `const` is `bynk.secret.literal_in_source` outside a test case; a record that holds a `Secret` is refused wherever it would be stored, sent or returned (`bynk.types.secret_at_boundary`)
+
 ## v0.924.4
 
 A `bynk deploy --percentage` that changes a contract, even a compatible one such as a new optional response field, is now refused with `bynk.split.contract_changed`. It used to start, and then failed every call between the two versions with a contract mismatch. Ship the contract change with an ordinary `bynk deploy` (`--accept-compatible-skew` if callers lag behind), then split changes that leave every contract the same.

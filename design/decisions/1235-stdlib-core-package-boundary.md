@@ -1,11 +1,6 @@
----
-level: patch
-changelog: The standard-library boundary is recorded: a bundled core the compiler may name, packages it may not, and package-tier units that keep resolving unchanged when they move to the registry
----
+# 1235 — The standard library has a bundled core and independent packages, and package units keep resolving without new manifest lines
 
-## ADR: stdlib-core-package-boundary
-title: The standard library has a bundled core and independent packages, and package units keep resolving without new manifest lines
-summary: The three tiers and which units are core, that the compiler names only the core, that the core never depends on a package, and how package-tier units keep resolving after the registry lift
+- **Status:** Accepted (v0.925.3)
 
 **Provenance.** Slice 0 of the standard-library track
 ([#5340](https://github.com/bynk-lang/bynk/issues/5340),

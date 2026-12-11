@@ -1,12 +1,6 @@
----
-level: patch
-changelog: Tail Workers (#3517) slice 1b, behind `bynk.tail`: a `from tail` service now emits the Worker `tail` export, decoding the platform's trace items leniently into `TraceEvent` and running `on trace` under `ctx.waitUntil`, and a case at the unit, integration or system tier drives it with `svc.trace(events)` (the system tier through the real `tail()` entry)
-probes: emit_diagnostics, diagnostic_coverage, explained_codes, ast_importers
----
+# 1247 — Tail Workers slice 1b: the `tail` export, lenient decode and tests at every tier
 
-## ADR: tail-slice1b-emit
-title: Tail Workers slice 1b: the `tail` export, lenient decode and tests at every tier
-summary: Records how the Worker `tail` export decodes and runs a `from tail` handler, why `TraceEvent.sample()` is not added, how the unit, integration and system tiers drive it (the system tier fails a case on a handler fault the entry logs), and what is left to slice 1c
+- **Status:** Accepted (v0.934.3)
 
 - **Provenance:** Slice 1, PR B of #3517 (lane L46), on top of the language surface of slice 1a.
 - **The export** is `tail(events, env, ctx)`, a short call into the runtime's `handleTail` (`runtime/src/tail.ts`, as `email()` is into `handleEmail`). The handler runs under `ctx.waitUntil`, so a slow consumer does not delay the delivery; with no `ctx` it is awaited. A fault in the handler is logged by its error type only, never thrown: a trace item can carry user data, so no part of one is logged.
