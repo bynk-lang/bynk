@@ -85,3 +85,64 @@ fn using_the_rewriter_locks_its_test_engine_and_nothing_else_does() {
     ));
     assert!(!words.contains("html-rewriter-wasm"), "{words}");
 }
+
+/// Every file under `dir`, relative to it.
+fn files_under(dir: &std::path::Path) -> Vec<String> {
+    fn walk(dir: &std::path::Path, base: &std::path::Path, out: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, base, out);
+            } else {
+                out.push(path.strip_prefix(base).unwrap().display().to_string());
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out);
+    out
+}
+
+/// Compile the project to `out` and answer what it wrote and its `package.json`.
+fn compile(shop: &PathBuf) -> (Vec<String>, String) {
+    let out = shop.join("out");
+    let run = Command::new(env!("CARGO_BIN_EXE_bynk"))
+        .args(["compile", ".", "-o"])
+        .arg(&out)
+        .current_dir(shop)
+        .output()
+        .expect("spawn bynk");
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert!(run.status.success(), "{said}");
+    let manifest = std::fs::read_to_string(out.join("package.json")).unwrap_or_default();
+    (files_under(&out), manifest)
+}
+
+/// Dormant until slice 1b-ii: a project that uses typed HTML, or the rewriter itself, emits no
+/// adapter, no test engine and no npm package for it. Nothing names them yet, so a deployed Worker
+/// and every existing project are unchanged.
+#[test]
+fn nothing_emitted_names_the_rewriter_engine_yet() {
+    for (name, source) in [
+        (
+            "rewriter-emit-html-only",
+            "commons shop.page {\n\tuses bynk.html\n\n\tfn note() -> Html {\n\t\thtml\"<p>hi</p>\"\n\t}\n}\n",
+        ),
+        ("rewriter-emit-rewriter", PAGE),
+        ("rewriter-emit-plain", PLAIN),
+    ] {
+        let (files, manifest) = compile(&project(name, source));
+        assert!(
+            files.iter().all(|f| !f.contains("htmlrewriter")),
+            "{name}: {files:?}"
+        );
+        assert!(
+            !manifest.contains("html-rewriter-wasm"),
+            "{name}: {manifest}"
+        );
+    }
+}
