@@ -921,7 +921,6 @@ pub(super) fn emit_test_module(
     // `svc.event(e)`. Appended after every body has lowered, like the codec
     // closure above; a plain `function` declaration hoists.
     let event_services = runtime_use.test_event_services();
-    // #5319: whether the module declares the default event id counter, reset at each case.
     let mut event_seq = false;
     if !event_services.is_empty() {
         let (helpers, counts) = event_delivery_helpers(
@@ -933,7 +932,7 @@ pub(super) fn emit_test_module(
             event_shapes,
             runtime_use,
         );
-        stmts.extend(helpers);
+        stmts.extend(helpers); // #5319: `counts` = the module declares the event id counter
         event_seq = counts;
     }
 
