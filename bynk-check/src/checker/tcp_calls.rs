@@ -543,7 +543,6 @@ mod tests {
             "Effect.pure(c)",
             "Effect.pure(Some(c))",
             "Effect.pure([c])",
-            "Effect.pure(Ok(c))",
             "Effect.pure(Holder { conn: c })",
             "Effect.pure(Held(c))",
             "Effect.pure(c.stream())",

@@ -747,6 +747,7 @@ Consuming it **locks the deployment unit to Cloudflare** (it cannot then target
 | **`R2`** *(experimental)* | `get(key) -> Effect[Option[Bytes]]` · `head(key) -> Effect[Option[R2Object]]` · `put(key, body: Bytes) -> Effect[R2Object]` · `putWith(key, body, options: R2Put) -> Effect[Option[R2Object]]` · `delete(key) -> Effect[()]` · `list(prefix: Option[String], cursor: Option[String]) -> Effect[R2Listing]` · `getStream(key) -> Effect[Option[R2Body]]` · `getRange(key, range: R2Range) -> Effect[Option[R2Partial]]` · `getStreamIf(key, onlyIf: R2GetIf) -> Effect[R2Read]` · `listWith(options: R2List) -> Effect[R2Listing]` · `putStream(key, body: Stream[Bytes], size: Int) -> Effect[R2Object]` · `putStreamWith(key, body, size, options: R2Put) -> Effect[Option[R2Object]]` · `createUpload(key, options: R2UploadOptions) -> Effect[R2Upload]` · `uploadPart(upload, partNumber: Int, body: Bytes) -> Effect[R2Part]` · `completeUpload(upload, parts: List[R2Part]) -> Effect[R2Object]` · `abortUpload(upload) -> Effect[()]`. Used only through a named instance; see below. |
 | **`RateLimit`** *(experimental)* | `allow(key: String) -> Effect[Bool]`. Used only through a named instance that sets its limit and window; see below. |
 | **`EdgeCache`** *(experimental)* | `purge(prefixes: List[String]) -> Effect[Bool]`. Used only through a named instance, at most one per context, which turns Cloudflare's edge cache on for the context's Worker; see below. |
+| **`Tcp`** *(experimental)* | `withConnection[T](f: (TlsConn) -> Effect[T]) -> Effect[Result[T, TcpError]]`. Used only through a named instance that fixes where it connects; see [Outbound TCP](#outbound-tcp-tcp). |
 | **`Version`** *(experimental)* | `current() -> Effect[WorkerVersion]`. One per Worker, used bare; see [The running version](#the-running-version-version). |
 | **`Ai`** *(experimental)* | `run(model: String, input: String) -> Effect[Result[String, AiError]]` · `generate(model, request: GenerateRequest) -> Effect[Result[Generation, AiError]]` · `embed(model, texts: List[String]) -> Effect[Result[List[List[Float]], AiError]]` · `runStream(model, input: String) -> Effect[Result[Stream[String], AiError]]` · `generateStream(model, request: GenerateRequest) -> Effect[Result[Stream[String], AiError]]` · `generateValue[T](model, request) -> Effect[Result[T, AiError]]`, typed output (compiler-lowered). One per Worker, used bare; see [Workers AI](#workers-ai-ai). |
 | **`Images`** *(experimental)* | `info(image: Bytes) -> Effect[Result[ImageInfo, ImagesError]]` · `transform(image: Bytes, options: TransformOptions, output: OutputOptions) -> Effect[Result[ImageResult, ImagesError]]` · `transformStream(image: Stream[Bytes], options, output) -> Effect[Result[ImageStream, ImagesError]]`. One per Worker, used bare; see [Images](#images-images). |
@@ -3231,6 +3232,100 @@ The experimental items today are `bynk.cloudflare`'s `Service`, `R2`,
 `Logger.log`; and the whole of `bynk.crypto`, which graduates once the
 first-party registry has signed with it in production. New platform
 capabilities may arrive experimental first, as `D1` did.
+
+### Outbound TCP: `Tcp`
+
+`Tcp` opens a TCP connection to a destination that is **fixed where it is declared**,
+never computed from a request, so nothing a request carries can steer it (there is no
+server-side request forgery to guard against). It is for what has no better home:
+Redis, Memcached, MQTT, IRC, a custom binary protocol, SMTP submission on 587 or 465.
+HTTP is `Fetch` and `Upstream`; Postgres and MySQL are Hyperdrive; receiving or sending
+mail is Email Workers, never port 25.
+
+```bynk,fragment
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn }
+
+const CACHE_HOST: String = env("CACHE_HOST")
+
+capability Cache = Tcp @host(CACHE_HOST) @port(6379) @tls(on) @timeout(2.seconds)
+
+service api from http {
+	on GET("/ping") () -> Effect[HttpResult[String]] by Visitor given Cache {
+		let reply <- Cache.withConnection((c: TlsConn) => {
+			let sent <- c.send(Bytes.fromUtf8("PING\r\n"))
+			c.readLine()
+		})
+		match reply {
+			Ok(Ok(line)) => Ok(line)
+			_ => Ok("unavailable")
+		}
+	}
+}
+```
+
+| Option | |
+|---|---|
+| `@host(text)` | Required. A host name or address, written out or a `String` constant (`env(NAME)` gives it per environment). A written literal address the platform refuses (loopback, private, link-local, carrier-grade NAT, Cloudflare's own) is `bynk.tcp.disallowed_address`; a constant is not checked, so a development environment can name a service on loopback. |
+| `@port(n)` | Required. 1 to 65535. Port 25 is `bynk.tcp.port_25`. |
+| `@tls(on \| starttls \| off)` | `on`, TLS from the first byte, is the default. `starttls` upgrades in place with `startTls()`. `off` is plaintext and needs `@cleartext("reason")` (`bynk.tcp.cleartext_reason` without one), and still warns, `bynk.tcp.cleartext`. |
+| `@timeout(n.seconds)` | Bounds the connect and **every read**. 10 seconds when absent, at most 120 (a larger one is `bynk.capability.invalid_option`, with a fix to 120). |
+
+An instance has no binding and no `wrangler.toml` key, and a bare `given Tcp` is
+refused (`bynk.capability.instance_only`). `Tcp` is experimental: it needs
+`[unstable] allow = ["bynk.cloudflare.Tcp"]`.
+
+**`withConnection(f)`** is the only way to open a connection: it connects, runs `f`
+with the connection, and closes it when `f` finishes or faults. `f` is a closure, which no
+other capability operation takes: the standard library names this one operation in
+a short table of **scoped operations** (`bynk_std::SCOPED_CLOSURE_OPS`), because it runs
+the closure inside the call. A capability a program declares still refuses a function in
+its signature (`bynk.types.function_at_boundary`), and a new scoped operation needs a ruling.
+`T` is inferred from the closure, whose parameter is annotated: a `TlsConn` under `@tls(on)`,
+a `TcpConn` under `@tls(off)` or `@tls(starttls)` (another is an argument mismatch).
+
+**A connection cannot leave its closure.** It is closed when the closure finishes, so
+`T` may not hold one at any depth (an `Option`, a `Result`, a `List`, a record or a sum
+payload), nor a function, an `Effect` that has not run, or a `Stream`, each of which could
+reach it unseen (`bynk.tcp.connection_escapes`). A record literal of `TlsConn` or `TcpConn`
+is `bynk.tcp.connection_constructed`, and an agent that reaches a `Tcp` instance, directly
+or through a provider's `given`, is `bynk.tcp.in_agent`: an open socket pins the Durable
+Object in memory and bills its duration. Read what you need inside the closure and return that.
+
+`.detach()`, `.within(d)` and `.race(e)` hand an effect to the execution context to finish
+after the closure has returned, so they are refused wherever a connection is in scope
+(`bynk.tcp.connection_escapes`). **Per-read timeouts come from `@timeout`**, not from
+`.within` on a read. One case the checker cannot see: an effect that captured a connection
+and is passed as an argument to a function that backgrounds it (tracked in
+[#5400](https://github.com/bynk-lang/bynk/issues/5400)). The runtime closes the connection
+when the closure finishes, so such an effect finds it closed (`Err(Closed)`) and touches no socket.
+
+| Method | |
+|---|---|
+| `send(data: Bytes)` | `Effect[Result[(), TcpError]]` |
+| `sendSecret(secret: Secret)` | A `TlsConn` only: a `Secret` is never written in the clear. |
+| `readLine()` | `Effect[Result[String, TcpError]]`, up to a default line limit. |
+| `readExactly(n)` · `readUntil(delimiter)` · `readAll(max)` | `Effect[Result[Bytes, TcpError]]`. The reads are framed over a buffer, so a message split across chunks reads whole and one read never swallows the start of the next. |
+| `stream()` · `sendStream(body)` | The raw `Stream[Bytes]`, for bulk data. |
+| `peer()` | `Option[String]`, the remote address when the platform reports one. |
+| `startTls()` | A `TcpConn` only, from a `@tls(starttls)` instance: `Effect[Result[TlsConn, TcpError]]`. The `TcpConn` is dead afterwards. An instance declared `starttls` whose closure never calls it is `bynk.tcp.starttls_unused`; calling it on any other instance is `bynk.tcp.starttls_unsupported`. |
+
+Check the server's reply to its STARTTLS offer before calling `startTls()`, so that a
+server that does not offer it fails the call and does not fall back to plaintext. A server
+that does not speak TLS gives Cloudflare nothing to report: the connection stalls, which
+is why every read has a timeout.
+
+**`TcpError`** says only what the runtime can tell. Cloudflare reports a connect that fails
+with one message whatever the cause (a closed port, a refused address, a certificate that does
+not verify), so a failed connect, and a failed TLS handshake under `@tls(on)`, are
+`Other(message)`; never `match` on the text. `Disallowed` is a destination the platform
+refuses by throwing at once, `Timeout` the instance's `@timeout`, `Closed` the peer ending
+the stream early, `Reset` a read failing on an open connection, `TlsFailed` a handshake that
+failed or stalled after `startTls()`, and `LimitExceeded` a read past its limit. The type is
+extensible, so a `match` needs a wildcard.
+
+Each `connect()` counts as a subrequest. Outbound TCP leaves from addresses that are not
+Cloudflare's published ranges and do not use Dedicated CDN Egress IPs, so a service that
+allow-lists source addresses cannot be given a stable one this way.
 
 ### Extensible enums
 

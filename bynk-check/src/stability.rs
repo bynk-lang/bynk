@@ -449,6 +449,7 @@ mod tests {
                 "bynk.cloudflare.MtlsCertificate",
                 "bynk.cloudflare.AnalyticsSql",
                 "bynk.cloudflare.RequestCf",
+                "bynk.cloudflare.Tcp",
                 "bynk.cloudflare.Kv.getWith",
                 "bynk.cloudflare.Kv.putWith",
                 "bynk.cloudflare.Kv.getBytes",
