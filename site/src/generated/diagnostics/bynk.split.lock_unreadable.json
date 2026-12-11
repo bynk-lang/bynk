@@ -1,0 +1,10 @@
+{
+  "blurb": "A promote leaves the project's contracts lock file alone, and says so when the lock in the checkout lacks the accepted contracts the split recorded adding (a split started from a checkout that never committed the change): the promoted Worker answers its callers with them, but a build from this checkout would not, and a later build of it would refuse callers still on the older contract. This warning means the lock could not be read at all (missing permissions, or a corrupt file), so it may lack them. Fix or restore the file, then check it holds what the split added.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.lock_unreadable",
+  "constructs": [],
+  "example": "bynk deploy --promote\n  bynk: warning: bynk.split.lock_unreadable: the contracts lock could not be read, so it may lack the accepted contracts the split of shop-orders added\n\ngit checkout -- .   # restore the lock file, then check it names what the split added",
+  "severity": "warning",
+  "summary": "A promote could not read the contracts lock file, so it may lack the accepted contracts the split added (warning)."
+}

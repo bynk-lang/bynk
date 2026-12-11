@@ -109,13 +109,28 @@ pub(super) fn plan_promote(
             serving.insert(worker.clone(), vec![Side::of_facts("candidate", candidate)]);
             promoted.insert(worker.clone());
             // D11(a): a promote leaves the lock alone, and says so when the lock on disk lacks
-            // what the split added (a checkout that never committed it).
-            let missing = crate::deploy::split_accepts::missing_from_lock(
+            // what the split added (a checkout that never committed it). An unreadable lock is
+            // said too: it may lack them.
+            let missing = match crate::deploy::split_accepts::missing_from_lock(
                 cx.project_root,
-                cx.lock,
                 &split.accepts,
-            )
-            .unwrap_or_default();
+            ) {
+                Ok(missing) => missing,
+                Err(why) => {
+                    if !split.accepts.is_empty() {
+                        report.warnings.push(
+                            Entry::new(
+                                crate::deploy::split_checks::code::LOCK_UNREADABLE,
+                                format!(
+                                    "bynk.contracts.lock could not be read ({why}), so it may lack the accepted contracts the split of {name} added: the promoted Worker answers its callers with them, but a build from this checkout would not"
+                                ),
+                            )
+                            .with("worker", name.as_str()),
+                        );
+                    }
+                    Vec::new()
+                }
+            };
             report.splits.push(
                 PlanSplit::planned(
                     (name.clone(), super::split_plan::members(declared, worker)),
@@ -124,7 +139,7 @@ pub(super) fn plan_promote(
                         percentage: split.percentage,
                     },
                 )
-                .with_lock_change(super::splits::LockChange::of_hashes(missing)),
+                .with_lock_missing(super::splits::LockChange::of_hashes(missing)),
             );
         }
     }

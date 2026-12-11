@@ -1023,6 +1023,28 @@ pub(crate) fn plan(
                 .map_err(|e| format!("could not read the deployments: {e}"))?;
             // #5133: a split on the account goes back to its stable.
             let recorded = lock.splits(environment).get(worker);
+            // D11(a): an entry made before any candidate was uploaded (it records what the split
+            // adds to `bynk.contracts.lock`, and the stable) changed nothing on the account, so
+            // there is nothing to put back: only the record goes, and the lock entries with it.
+            // Never a rollback of the stable.
+            if let (Some(record), Some(newest)) = (recorded, deployments.first())
+                && record.is_pending()
+            {
+                return Ok(Found {
+                    located: Located {
+                        live_version: record.stable.clone(),
+                        live_deployment: newest.id.clone(),
+                        live_code_created: newest.created_on.clone(),
+                        target_version: record.stable.clone(),
+                        secret_changes: 0,
+                    },
+                    live: None,
+                    target: None,
+                    split: None,
+                    stale: false,
+                    settled: true,
+                });
+            }
             let split = split::locate_split(&deployments, recorded, worker, environment)?;
             // A secret change after the revert's own `versions deploy` does not hide it: the
             // newest deployment that is not a secret change is the one to match, while the newest
@@ -1080,13 +1102,23 @@ pub(crate) fn plan(
         })();
         let (loc, live, target) = match outcome {
             Ok(found) if found.settled => {
-                // #5133: the revert of this split landed and its record did not.
+                // #5133: the revert of this split landed and its record did not. D11(a): or the split
+                // never uploaded anything (its entry only records what it adds to the contracts
+                // lock), so nothing on the account changes either way.
+                let never_uploaded = lock
+                    .splits(environment)
+                    .get(worker)
+                    .is_some_and(|record| record.is_pending());
                 early.insert(
                     worker.clone(),
                     vec![Finding::ok(
                         "split",
                         worker.as_str(),
-                        "the revert of this split already landed (the stable is the only version); only the ledger's record of it is removed",
+                        if never_uploaded {
+                            "this split uploaded nothing (its entry only records what it adds to bynk.contracts.lock); nothing on the account changes, and its ledger record and the lock entries it added are removed"
+                        } else {
+                            "the revert of this split already landed (the stable is the only version); only the ledger's record of it is removed"
+                        },
                     )],
                 );
                 settled.insert(worker.clone());

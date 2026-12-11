@@ -165,7 +165,7 @@ pub(crate) fn split_open(environment: &str, worker: &str, dry_run: bool) -> Entr
     Entry::new(
         crate::deploy::split_checks::code::OPEN,
         format!(
-            "a gradual deployment is open for `{name}`: {would} replace it with 100% of the new build. `--promote` it, `bynk revert` it, or `--percentage` again for the same build"
+            "a gradual deployment is open for `{name}`: {would} replace it with 100% of the new build. `--promote` it, `bynk revert` it, or `--percentage` again for the same build. A split that stopped before it uploaded anything (its ledger entry records only what it adds to `bynk.contracts.lock`) is settled by `bynk revert`, which drops the record and those lock entries and changes nothing on the account, or carried on by `--percentage` again"
         ),
     )
     .with("worker", name.as_str())

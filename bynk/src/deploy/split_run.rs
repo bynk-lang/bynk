@@ -277,16 +277,20 @@ pub(crate) fn apply_promotions(
                     "is now the only version"
                 };
                 eprintln!("bynk: `{script}`: `{}` {how}", promoted.candidate);
-                if let Ok(missing) = split_accepts::missing_from_lock(
-                    apply.tools.project_root,
-                    writer.lock(),
-                    &added,
-                ) && !missing.is_empty()
-                {
-                    eprintln!(
-                        "bynk: {}",
-                        split_accepts::missing_line(&script, missing.len())
-                    );
+                match split_accepts::missing_from_lock(apply.tools.project_root, &added) {
+                    Ok(missing) if !missing.is_empty() => {
+                        eprintln!(
+                            "bynk: {}",
+                            split_accepts::missing_line(&script, missing.len())
+                        );
+                    }
+                    Ok(_) => {}
+                    // An unreadable lock is the time to say it may lack them, not to say nothing.
+                    Err(why) if !added.is_empty() => eprintln!(
+                        "bynk: warning: {}: bynk.contracts.lock could not be read ({why}), so it may lack the accepted contracts the split of {script} added",
+                        code::LOCK_UNREADABLE
+                    ),
+                    Err(_) => {}
                 }
                 progress.split.push(script);
             }
