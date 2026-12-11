@@ -69,3 +69,19 @@ case "a raw seed with a repeated element faults on load" {
 	seed Cart("d") raw "{\"__v\":1,\"tags\":[\"red\",\"red\"]}"
 	expect Cart("d").tagCount() faults
 }
+
+case "a set appended to a log is read back" {
+	do Cart("l").logTag("red")
+	let a <- Cart("l").lastRecorded("red")
+	expect a
+	let b <- Cart("l").lastRecorded("blue")
+	expect !b
+}
+
+case "a set held in a cache is read back" {
+	do Cart("c").remember("k", "red")
+	let a <- Cart("c").remembered("k", "red")
+	expect a
+	let b <- Cart("c").remembered("k", "blue")
+	expect !b
+}

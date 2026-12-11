@@ -1200,6 +1200,11 @@ fn plain_map_object(
 /// #5230: the native form of a `Set` decoder: state a `Cell[Set[T]]` stored before a stored `Set` was
 /// written as an array holds a native `Set` of values already decoded, so it is rebuilt as the keyed (or
 /// plain) set, element for element, with no second decode. Anything else goes on to the array form.
+///
+/// **This branch trusts its input**: it checks no element's type or refinement and a keyed set merges
+/// duplicates silently. Only storage hands a decoder a native `Set` (`JSON.parse` never produces one, so a
+/// wire boundary never reaches it), and what storage holds is what an earlier build of this agent wrote.
+/// A boundary that ever decodes structured-clone data must not rely on this decoder.
 fn native_set_form(set_ctor: &TsExpr, elem_ty: &TsType) -> TsStmt {
     let is_native = binary(
         TsBinaryOp::InstanceOf,

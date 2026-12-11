@@ -3,6 +3,16 @@
 ---
 context shop
 
+capability Clock {
+	fn now() -> Effect[Instant]
+}
+
+provides Clock = SystemClock {
+	fn now() -> Effect[Instant] {
+		Instant.fromEpochMillis(0)
+	}
+}
+
 type Colour = enum { Red, Green }
 
 type Item = {
@@ -17,6 +27,8 @@ agent Cart {
 	store colours: Cell[Set[Colour]] = Set.empty()
 	store items: Cell[Set[Item]] = Set.empty()
 	store groups: Map[String, Set[String]]
+	store history: Log[Set[String]] @retain(30.days)
+	store recent: Cache[String, Set[String]] @ttl(5.minutes)
 
 	on call tag(t: String) -> Effect[()] {
 		tags.update((s) => s.insert(t))
@@ -57,5 +69,31 @@ agent Cart {
 	on call group(g: String, t: String) -> Effect[()] {
 		let base: Set[String] = Set.empty()
 		groups.put(g, base.insert(t))
+	}
+
+	on call logTag(t: String) -> Effect[()] given Clock {
+		let one: Set[String] = Set.empty()
+		let _ <- history.append(one.insert(t))
+	}
+
+	on call lastRecorded(t: String) -> Effect[Bool] {
+		let found <- history.recent(1).collect()
+		match found.first() {
+			Some(s) => s.contains(t),
+			None => false,
+		}
+	}
+
+	on call remember(k: String, t: String) -> Effect[()] given Clock {
+		let one: Set[String] = Set.empty()
+		let _ <- recent.put(k, one.insert(t))
+	}
+
+	on call remembered(k: String, t: String) -> Effect[Bool] given Clock {
+		let found <- recent.get(k)
+		match found {
+			Some(s) => s.contains(t),
+			None => false,
+		}
 	}
 }
