@@ -388,6 +388,14 @@ pub const HTML_UNIT: &str = "bynk.html";
 pub const BYNK_HTML_SRC: &str = include_str!("../lib/core/bynk.html.bynk");
 
 /// Inside the reserved `bynk.*` prefix; injected when `uses`-imported.
+pub const HTML_REWRITER_UNIT: &str = "bynk.html.rewriter";
+
+/// `bynk.html.rewriter` (#3519) — the rewriter's model: `Edit`, `Rule` and `HtmlRewriter`, plain
+/// data a service builds to rewrite markup it did not make. Its own unit, so only a project that
+/// uses it emits it. Experimental.
+pub const BYNK_HTML_REWRITER_SRC: &str = include_str!("../lib/core/bynk.html.rewriter.bynk");
+
+/// Inside the reserved `bynk.*` prefix; injected when `uses`-imported.
 pub const RANGE_UNIT: &str = "bynk.range";
 
 /// `bynk.range` (#4466) — `ifRangeHolds`, whether a `Range` request may be answered with the part
@@ -1561,6 +1569,22 @@ pub const UNITS: &[Unit] = &[
         singletons: &[],
     },
     Unit {
+        name: HTML_REWRITER_UNIT,
+        kind: UnitKind::Commons,
+        identity_path: "bynk/html/rewriter.bynk",
+        source: BYNK_HTML_REWRITER_SRC,
+        binding: Binding::None,
+        // 16: `bynk.range` takes 15.
+        id_block: 16,
+        platform: None,
+        env_providers: &[],
+        stability: Stability::Experimental,
+        experimental: &[],
+        extensible: &[],
+        instantiable: &[],
+        singletons: &[],
+    },
+    Unit {
         name: RANGE_UNIT,
         kind: UnitKind::Commons,
         identity_path: "bynk/range.bynk",
@@ -1656,7 +1680,6 @@ pub const BUILTIN_EXPERIMENTAL: &[&str] = &[
     "bynk.RequestHeaders.entries",
     "bynk.actor.ApiKey",
     "bynk.given.parameters",
-    "bynk.html.rewriter",
     "bynk.html.typed",
     "bynk.http.ANY",
     "bynk.http.rest",
@@ -1678,10 +1701,7 @@ pub const BUILTIN_GATED: &[(&str, &str)] = &[
     // #3927 (typed HTML, §14): `Html` and the forms that make one are one feature behind
     // `bynk.html.typed`, promoted as a unit. The `template` declaration is checked under the
     // synthetic path `bynk.html.typed.template`, which the gate covers.
-    ("bynk.html.Edit", "bynk.html.rewriter"),
     ("bynk.html.Html", "bynk.html.typed"),
-    ("bynk.html.HtmlRewriter", "bynk.html.rewriter"),
-    ("bynk.html.Rule", "bynk.html.rewriter"),
     ("bynk.html.Href", "bynk.html.typed"),
     ("bynk.html.typed.computedCsp", "bynk.html.typed"),
     ("bynk.html.typed.literal", "bynk.html.typed"),
@@ -2333,7 +2353,8 @@ mod tests {
 
     /// The shipped registry: every unit is stable (S3 ships the mechanism,
     /// #1963 Decision C) but `bynk.crypto` (K4), which is experimental until the
-    /// first-party registry has signed with it in production. The one
+    /// first-party registry has signed with it in production, and
+    /// `bynk.html.rewriter` (#3519), experimental while the rewriter is built. The one
     /// experimental item inside a stable unit is `bynk.cloudflare`'s `Service`
     /// (interop I5, #1972), and the growing enums are extensible. A slice that
     /// marks an item experimental updates this test, so the change is visible
@@ -2341,7 +2362,10 @@ mod tests {
     #[test]
     fn the_shipped_stability_is_pinned() {
         for u in UNITS {
-            let expected = if u.name == CRYPTO_UNIT || u.name == TESTING_UNIT {
+            let expected = if u.name == CRYPTO_UNIT
+                || u.name == TESTING_UNIT
+                || u.name == HTML_REWRITER_UNIT
+            {
                 Stability::Experimental
             } else {
                 Stability::Stable
@@ -2392,13 +2416,13 @@ mod tests {
                 "bynk.cloudflare.Kv.getValue",
                 "bynk.cloudflare.Kv.putValue",
                 "bynk.crypto",
+                "bynk.html.rewriter",
                 // #3752 (D12): a method of a built-in type.
                 "bynk.RequestHeaders.entries",
                 // #3939: the `ApiKey` scheme, with its types and members behind it.
                 "bynk.actor.ApiKey",
                 // #3959: capability parameters, a language form with no unit.
                 "bynk.given.parameters",
-                "bynk.html.rewriter",
                 "bynk.html.typed",
                 // #3752 (D7): the pass-through route form.
                 "bynk.http.ANY",
@@ -2519,6 +2543,7 @@ mod tests {
                 ("bynk.validation", 12),
                 ("bynk.html", 13),
                 ("bynk.decode", 14),
+                ("bynk.html.rewriter", 16),
                 ("bynk.range", 15),
             ]
         );
@@ -2555,6 +2580,7 @@ mod tests {
                 "bynk.validation",
                 "bynk.html",
                 "bynk.decode",
+                "bynk.html.rewriter",
                 "bynk.range",
             ]
         );

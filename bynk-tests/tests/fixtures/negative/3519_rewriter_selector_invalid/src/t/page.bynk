@@ -1,6 +1,7 @@
 commons t.page
 
 uses bynk.html
+uses bynk.html.rewriter
 
 fn pseudo() -> HtmlRewriter {
 	HtmlRewriter.empty().on("a:hover", [Edit.Remove])

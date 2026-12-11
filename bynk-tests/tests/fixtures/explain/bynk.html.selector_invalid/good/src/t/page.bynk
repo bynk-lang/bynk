@@ -1,6 +1,7 @@
 commons t.page
 
 uses bynk.html
+uses bynk.html.rewriter
 
 fn links() -> HtmlRewriter {
 	HtmlRewriter.empty().on("a", [Edit.Remove])

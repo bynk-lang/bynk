@@ -17,12 +17,9 @@ async function test_escapeText_escapes_ampersand__less_than_and_greater_than() {
   try {
     const deps = __makeTestDeps();
     const { image, imageSingle, title, unescapeAttr, unescapeText } = __ns_page;
-    const { Edit, Href, Html, HtmlRewriter, Rule, escapeAttr, escapeText } = __ns_bynk_html;
-    type Edit = __ns_bynk_html.Edit;
+    const { Href, Html, escapeAttr, escapeText } = __ns_bynk_html;
     type Href = __ns_bynk_html.Href;
     type Html = __ns_bynk_html.Html;
-    type HtmlRewriter = __ns_bynk_html.HtmlRewriter;
-    type Rule = __ns_bynk_html.Rule;
     const { QueryParam, Url } = __ns_bynk_url;
     type QueryParam = __ns_bynk_url.QueryParam;
     type Url = __ns_bynk_url.Url;
@@ -42,12 +39,9 @@ async function test_escapeText_escapes_the_ampersand_first__so_an_escape_is_not_
   try {
     const deps = __makeTestDeps();
     const { image, imageSingle, title, unescapeAttr, unescapeText } = __ns_page;
-    const { Edit, Href, Html, HtmlRewriter, Rule, escapeAttr, escapeText } = __ns_bynk_html;
-    type Edit = __ns_bynk_html.Edit;
+    const { Href, Html, escapeAttr, escapeText } = __ns_bynk_html;
     type Href = __ns_bynk_html.Href;
     type Html = __ns_bynk_html.Html;
-    type HtmlRewriter = __ns_bynk_html.HtmlRewriter;
-    type Rule = __ns_bynk_html.Rule;
     const { QueryParam, Url } = __ns_bynk_url;
     type QueryParam = __ns_bynk_url.QueryParam;
     type Url = __ns_bynk_url.Url;
@@ -67,12 +61,9 @@ async function test_escapeText_leaves_quotes_alone__which_text_does_not_need_esc
   try {
     const deps = __makeTestDeps();
     const { image, imageSingle, title, unescapeAttr, unescapeText } = __ns_page;
-    const { Edit, Href, Html, HtmlRewriter, Rule, escapeAttr, escapeText } = __ns_bynk_html;
-    type Edit = __ns_bynk_html.Edit;
+    const { Href, Html, escapeAttr, escapeText } = __ns_bynk_html;
     type Href = __ns_bynk_html.Href;
     type Html = __ns_bynk_html.Html;
-    type HtmlRewriter = __ns_bynk_html.HtmlRewriter;
-    type Rule = __ns_bynk_html.Rule;
     const { QueryParam, Url } = __ns_bynk_url;
     type QueryParam = __ns_bynk_url.QueryParam;
     type Url = __ns_bynk_url.Url;
@@ -91,12 +82,9 @@ async function test_escapeAttr_also_escapes_both_quotes_and_the_backtick() {
   try {
     const deps = __makeTestDeps();
     const { image, imageSingle, title, unescapeAttr, unescapeText } = __ns_page;
-    const { Edit, Href, Html, HtmlRewriter, Rule, escapeAttr, escapeText } = __ns_bynk_html;
-    type Edit = __ns_bynk_html.Edit;
+    const { Href, Html, escapeAttr, escapeText } = __ns_bynk_html;
     type Href = __ns_bynk_html.Href;
     type Html = __ns_bynk_html.Html;
-    type HtmlRewriter = __ns_bynk_html.HtmlRewriter;
-    type Rule = __ns_bynk_html.Rule;
     const { QueryParam, Url } = __ns_bynk_url;
     type QueryParam = __ns_bynk_url.QueryParam;
     type Url = __ns_bynk_url.Url;
@@ -118,12 +106,9 @@ async function test_escaped_output_holds_none_of_the_special_characters() {
   try {
     const deps = __makeTestDeps();
     const { image, imageSingle, title, unescapeAttr, unescapeText } = __ns_page;
-    const { Edit, Href, Html, HtmlRewriter, Rule, escapeAttr, escapeText } = __ns_bynk_html;
-    type Edit = __ns_bynk_html.Edit;
+    const { Href, Html, escapeAttr, escapeText } = __ns_bynk_html;
     type Href = __ns_bynk_html.Href;
     type Html = __ns_bynk_html.Html;
-    type HtmlRewriter = __ns_bynk_html.HtmlRewriter;
-    type Rule = __ns_bynk_html.Rule;
     const { QueryParam, Url } = __ns_bynk_url;
     type QueryParam = __ns_bynk_url.QueryParam;
     type Url = __ns_bynk_url.Url;
@@ -151,12 +136,9 @@ async function test_an_empty_string_and_a_plain_one_are_unchanged() {
   try {
     const deps = __makeTestDeps();
     const { image, imageSingle, title, unescapeAttr, unescapeText } = __ns_page;
-    const { Edit, Href, Html, HtmlRewriter, Rule, escapeAttr, escapeText } = __ns_bynk_html;
-    type Edit = __ns_bynk_html.Edit;
+    const { Href, Html, escapeAttr, escapeText } = __ns_bynk_html;
     type Href = __ns_bynk_html.Href;
     type Html = __ns_bynk_html.Html;
-    type HtmlRewriter = __ns_bynk_html.HtmlRewriter;
-    type Rule = __ns_bynk_html.Rule;
     const { QueryParam, Url } = __ns_bynk_url;
     type QueryParam = __ns_bynk_url.QueryParam;
     type Url = __ns_bynk_url.Url;
@@ -178,12 +160,9 @@ async function test_a_page_built_from_the_escapes_is_safe_in_either_quote_style(
   try {
     const deps = __makeTestDeps();
     const { image, imageSingle, title, unescapeAttr, unescapeText } = __ns_page;
-    const { Edit, Href, Html, HtmlRewriter, Rule, escapeAttr, escapeText } = __ns_bynk_html;
-    type Edit = __ns_bynk_html.Edit;
+    const { Href, Html, escapeAttr, escapeText } = __ns_bynk_html;
     type Href = __ns_bynk_html.Href;
     type Html = __ns_bynk_html.Html;
-    type HtmlRewriter = __ns_bynk_html.HtmlRewriter;
-    type Rule = __ns_bynk_html.Rule;
     const { QueryParam, Url } = __ns_bynk_url;
     type QueryParam = __ns_bynk_url.QueryParam;
     type Url = __ns_bynk_url.Url;
@@ -202,12 +181,9 @@ async function test_a_page_built_from_the_escapes_is_safe_in_either_quote_style(
 async function __prop_test_escapeText_holds_no_angle_bracket__and_every_ampersand_starts_an_escape_it_wrote() {
   const deps = __makeTestDeps();
   const { image, imageSingle, title, unescapeAttr, unescapeText } = __ns_page;
-  const { Edit, Href, Html, HtmlRewriter, Rule, escapeAttr, escapeText } = __ns_bynk_html;
-  type Edit = __ns_bynk_html.Edit;
+  const { Href, Html, escapeAttr, escapeText } = __ns_bynk_html;
   type Href = __ns_bynk_html.Href;
   type Html = __ns_bynk_html.Html;
-  type HtmlRewriter = __ns_bynk_html.HtmlRewriter;
-  type Rule = __ns_bynk_html.Rule;
   const { QueryParam, Url } = __ns_bynk_url;
   type QueryParam = __ns_bynk_url.QueryParam;
   type Url = __ns_bynk_url.Url;
@@ -228,12 +204,9 @@ async function __prop_test_escapeText_holds_no_angle_bracket__and_every_ampersan
 async function __prop_test_escapeAttr_also_holds_no_double_quote__single_quote_or_backtick() {
   const deps = __makeTestDeps();
   const { image, imageSingle, title, unescapeAttr, unescapeText } = __ns_page;
-  const { Edit, Href, Html, HtmlRewriter, Rule, escapeAttr, escapeText } = __ns_bynk_html;
-  type Edit = __ns_bynk_html.Edit;
+  const { Href, Html, escapeAttr, escapeText } = __ns_bynk_html;
   type Href = __ns_bynk_html.Href;
   type Html = __ns_bynk_html.Html;
-  type HtmlRewriter = __ns_bynk_html.HtmlRewriter;
-  type Rule = __ns_bynk_html.Rule;
   const { QueryParam, Url } = __ns_bynk_url;
   type QueryParam = __ns_bynk_url.QueryParam;
   type Url = __ns_bynk_url.Url;
@@ -257,12 +230,9 @@ async function __prop_test_escapeAttr_also_holds_no_double_quote__single_quote_o
 async function __prop_test_decoding_the_references_each_escaper_writes_gives_the_string_back() {
   const deps = __makeTestDeps();
   const { image, imageSingle, title, unescapeAttr, unescapeText } = __ns_page;
-  const { Edit, Href, Html, HtmlRewriter, Rule, escapeAttr, escapeText } = __ns_bynk_html;
-  type Edit = __ns_bynk_html.Edit;
+  const { Href, Html, escapeAttr, escapeText } = __ns_bynk_html;
   type Href = __ns_bynk_html.Href;
   type Html = __ns_bynk_html.Html;
-  type HtmlRewriter = __ns_bynk_html.HtmlRewriter;
-  type Rule = __ns_bynk_html.Rule;
   const { QueryParam, Url } = __ns_bynk_url;
   type QueryParam = __ns_bynk_url.QueryParam;
   type Url = __ns_bynk_url.Url;

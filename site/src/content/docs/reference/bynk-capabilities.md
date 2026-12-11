@@ -3511,9 +3511,11 @@ the `Html` itself is `bynk.test.snapshot_not_codable`, which says so.
 
 #### Rewriting HTML: `HtmlRewriter` (experimental)
 
-Behind `bynk.html.rewriter` and `bynk.html.typed` in `[unstable] allow`, `bynk.html` declares a
-rewriter for markup a service did not build, such as an upstream's page: inject a stylesheet, add a
-script nonce, upgrade a link, add a banner (#3519). **This is its model and its compile-time checks.**
+`uses bynk.html.rewriter` (its own unit, so only a project that uses it emits it) brings in a rewriter
+for markup a service did not build, such as an upstream's page: inject a stylesheet, add a
+script nonce, upgrade a link, add a banner (#3519). It is experimental: it needs `bynk.html.rewriter` in
+`[unstable] allow`, and the `Html` and `Href` it takes need `bynk.html.typed`. **This is its model and its
+compile-time checks.**
 Running a rewriter over a response stream, and applying it to a forwarded answer, come in the next
 slices of the track, so a rewriter built today is a checked value that nothing yet applies.
 
@@ -3521,6 +3523,9 @@ A rewriter is plain data, built with `HtmlRewriter.empty()`, `.on(selector, edit
 selector matches and `.onEnd(edits)` for the end of the document, in the order the steps are added:
 
 ```bynk,fragment
+uses bynk.html
+uses bynk.html.rewriter
+
 fn branding() -> HtmlRewriter {
   HtmlRewriter.empty()
     .on("head", [Edit.Append(html"<link rel=\"stylesheet\" href=\"/theme.css\">")])
@@ -3545,7 +3550,7 @@ those six (each takes a `String` and escapes it as element text), `Remove` and `
   `SetAttr` cannot set `on…`, `srcdoc`, `style`, `srcset` or any URL-bearing name (`href`, `src`, `action`,
   `formaction`, `poster`, …), in any letter case. A URL goes in with `SetUrlAttr`, which takes an `Href`, so
   `javascript:` cannot arrive as a string. `RemoveAttr` removes any attribute.
-- **A rewriter is built only by `bynk.html`.** Writing an `HtmlRewriter` or a `Rule` out by hand is
+- **A rewriter is built only by `bynk.html.rewriter`.** Writing an `HtmlRewriter` or a `Rule` out by hand is
   `bynk.html.rewriter_construction`, since it would skip the checks above.
 
 ### `If-Range`: `bynk.range`

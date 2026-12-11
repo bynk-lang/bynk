@@ -13,7 +13,7 @@
 //! - **Slice 1a's edits are constants**: written out where `.on` is called, built from literals,
 //!   constants and fragments with no holes. An edit that depends on anything else needs a
 //!   callback, which the next slice adds (`bynk.html.edit_not_constant`).
-//! - **A `Rule` and an `HtmlRewriter` are built only by `bynk.html`**, so the rules above cannot be
+//! - **A `Rule` and an `HtmlRewriter` are built only by `bynk.html.rewriter`**, so the rules above cannot be
 //!   bypassed by writing the data out by hand.
 
 use super::*;
@@ -25,7 +25,7 @@ pub const SELECTOR_INVALID: &str = "bynk.html.selector_invalid";
 pub const EDIT_NOT_CONSTANT: &str = "bynk.html.edit_not_constant";
 /// An attribute name an edit may not set, or one that is not a literal.
 pub const UNSAFE_ATTRIBUTE: &str = "bynk.html.rewrite_unsafe_attribute";
-/// A `Rule` or an `HtmlRewriter` written out outside `bynk.html`.
+/// A `Rule` or an `HtmlRewriter` written out outside `bynk.html.rewriter`.
 pub const REWRITER_CONSTRUCTION: &str = "bynk.html.rewriter_construction";
 
 /// The attribute names that carry a URL, which `SetAttr` refuses and `SetUrlAttr` takes. The
@@ -112,8 +112,8 @@ fn unsafe_attribute(span: Span, message: String, note: &str) -> CompileError {
 }
 
 /// `Edit.SetAttr`, `SetUrlAttr` and `RemoveAttr`: the name is a literal, and a name that may not be
-/// set from a string is refused. Called for every construction of one of `bynk.html`'s `Edit`s
-/// outside `bynk.html` itself.
+/// set from a string is refused. Called for every construction of one of `bynk.html.rewriter`'s
+/// `Edit`s outside that unit itself.
 pub(super) fn check_edit_variant(owner: &TypeDecl, variant: &str, args: &[Expr], ctx: &mut Ctx) {
     if templates::rewriter_item(owner) != Some(EDIT_ITEM)
         || ctx.input.is_local_type(&owner.name.name)

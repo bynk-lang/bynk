@@ -16,12 +16,9 @@ async function test_a_page_carries_its_markup() {
   try {
     const deps = __makeTestDeps();
     const { site } = __ns_t_web;
-    const { Edit, Href, Html, HtmlRewriter, Rule, escapeAttr, escapeText } = __ns_bynk_html;
-    type Edit = __ns_bynk_html.Edit;
+    const { Href, Html, escapeAttr, escapeText } = __ns_bynk_html;
     type Href = __ns_bynk_html.Href;
     type Html = __ns_bynk_html.Html;
-    type HtmlRewriter = __ns_bynk_html.HtmlRewriter;
-    type Rule = __ns_bynk_html.Rule;
     const { home, missing } = __ns_t_page;
     const { QueryParam, Url } = __ns_bynk_url;
     type QueryParam = __ns_bynk_url.QueryParam;
@@ -53,12 +50,9 @@ async function test_a_hostile_name_is_escaped_in_the_page() {
   try {
     const deps = __makeTestDeps();
     const { site } = __ns_t_web;
-    const { Edit, Href, Html, HtmlRewriter, Rule, escapeAttr, escapeText } = __ns_bynk_html;
-    type Edit = __ns_bynk_html.Edit;
+    const { Href, Html, escapeAttr, escapeText } = __ns_bynk_html;
     type Href = __ns_bynk_html.Href;
     type Html = __ns_bynk_html.Html;
-    type HtmlRewriter = __ns_bynk_html.HtmlRewriter;
-    type Rule = __ns_bynk_html.Rule;
     const { home, missing } = __ns_t_page;
     const { QueryParam, Url } = __ns_bynk_url;
     type QueryParam = __ns_bynk_url.QueryParam;
@@ -90,12 +84,9 @@ async function test_an_error_page_carries_its_status_and_markup() {
   try {
     const deps = __makeTestDeps();
     const { site } = __ns_t_web;
-    const { Edit, Href, Html, HtmlRewriter, Rule, escapeAttr, escapeText } = __ns_bynk_html;
-    type Edit = __ns_bynk_html.Edit;
+    const { Href, Html, escapeAttr, escapeText } = __ns_bynk_html;
     type Href = __ns_bynk_html.Href;
     type Html = __ns_bynk_html.Html;
-    type HtmlRewriter = __ns_bynk_html.HtmlRewriter;
-    type Rule = __ns_bynk_html.Rule;
     const { home, missing } = __ns_t_page;
     const { QueryParam, Url } = __ns_bynk_url;
     type QueryParam = __ns_bynk_url.QueryParam;

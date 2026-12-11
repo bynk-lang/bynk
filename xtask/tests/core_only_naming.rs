@@ -24,6 +24,7 @@ const CORE: &[&str] = &[
     "bynk",
     "bynk.decode",
     "bynk.html",
+    "bynk.html.rewriter",
     "bynk.locale",
     "bynk.locale.types",
     "bynk.ordering",

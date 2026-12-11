@@ -65,12 +65,13 @@ pub fn is_html_decl(decl: &TypeDecl) -> bool {
         .is_some_and(|unit| decl.span.file == crate::project_model::firstparty_file_id(unit))
 }
 
-/// `bynk.html`'s rewriter types (#3519), as item paths: gated behind `bynk.html.rewriter`.
-pub const EDIT_ITEM: &str = "bynk.html.Edit";
-pub const RULE_ITEM: &str = "bynk.html.Rule";
-pub const REWRITER_ITEM: &str = "bynk.html.HtmlRewriter";
+/// `bynk.html.rewriter`'s types (#3519), as item paths. The unit is experimental, so a use of one
+/// needs `bynk.html.rewriter` in `[unstable] allow`.
+pub const EDIT_ITEM: &str = "bynk.html.rewriter.Edit";
+pub const RULE_ITEM: &str = "bynk.html.rewriter.Rule";
+pub const REWRITER_ITEM: &str = "bynk.html.rewriter.HtmlRewriter";
 
-/// The item path of `decl` when it is one of `bynk.html`'s rewriter types (`Edit`, `Rule` or
+/// The item path of `decl` when it is one of `bynk.html.rewriter`'s types (`Edit`, `Rule` or
 /// `HtmlRewriter`), found by where it is declared, as [`is_html_decl`] finds `Html`.
 pub fn rewriter_item(decl: &TypeDecl) -> Option<&'static str> {
     let item = match (decl.name.name.as_str(), &decl.body) {
@@ -79,7 +80,7 @@ pub fn rewriter_item(decl: &TypeDecl) -> Option<&'static str> {
         ("HtmlRewriter", TypeBody::Record(_)) => REWRITER_ITEM,
         _ => return None,
     };
-    crate::firstparty::unit(bynk_std::HTML_UNIT)
+    crate::firstparty::unit(bynk_std::HTML_REWRITER_UNIT)
         .is_some_and(|unit| decl.span.file == crate::project_model::firstparty_file_id(unit))
         .then_some(item)
 }
@@ -1305,7 +1306,7 @@ pub fn hidden_or_gated_types(
             } else if is_href_decl(d) {
                 Some((name.clone(), HREF_ITEM.to_string()))
             } else {
-                rewriter_item(d).map(|item| (name.clone(), item.to_string()))
+                None
             }
         })
         .filter(|(_, path)| policy.blocks(path))

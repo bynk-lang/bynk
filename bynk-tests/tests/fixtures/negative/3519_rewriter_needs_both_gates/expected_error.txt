@@ -1,1 +1,1 @@
-bynk.stability.experimental `bynk.html.HtmlRewriter` is experimental
+bynk.stability.experimental `bynk.html.rewriter` is experimental

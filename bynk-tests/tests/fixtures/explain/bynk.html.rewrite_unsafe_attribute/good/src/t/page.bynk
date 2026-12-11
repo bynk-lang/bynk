@@ -1,6 +1,7 @@
 commons t.page
 
 uses bynk.html
+uses bynk.html.rewriter
 
 fn edits() -> List[Edit] {
 	[Edit.SetUrlAttr("href", Href.root())]

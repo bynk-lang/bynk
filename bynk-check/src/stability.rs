@@ -457,10 +457,10 @@ mod tests {
                 "bynk.cloudflare.Kv.getValue",
                 "bynk.cloudflare.Kv.putValue",
                 "bynk.crypto",
+                "bynk.html.rewriter",
                 "bynk.RequestHeaders.entries",
                 "bynk.actor.ApiKey",
                 "bynk.given.parameters",
-                "bynk.html.rewriter",
                 "bynk.html.typed",
                 "bynk.http.ANY",
                 "bynk.http.rest"
