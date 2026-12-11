@@ -581,7 +581,9 @@ fn a_candidate_caller_pinned_to_another_callee_candidate_is_refused_stale() {
     let applied = start_pinned(&api(&model), &mut ledger, 50, &recorded(), &baked).unwrap();
     assert_eq!(applied.outcome, Outcome::Adjusted { from: 10, to: 50 });
     assert_eq!(ledger.splits[SCRIPT].pins, baked);
-    // A callee promoted since leaves nothing to pin to, which is not what was baked in either.
+    // No pins now where some were baked in is stale here; a callee *promoted* since keeps its pin
+    // before the request is made (`keep_pins_of_promoted_callees` in `split_run`), so it does not
+    // reach this.
     let (model, mut ledger) = open_at(10);
     ledger.splits.get_mut(SCRIPT).unwrap().pins = baked;
     let stopped =

@@ -6,8 +6,15 @@
 //! `Cloudflare-Workers-Version-Overrides` on it to choose the callee's version (P9, P14 to P18).
 //! The candidate is uploaded with one plain-text variable, [`PINS_VAR`], a JSON object from each
 //! pinned callee's script name to its candidate's version id, which the emitted runtime turns into
-//! that header (`bynk-emit/runtime/src/boundary.ts`). A stable version carries no such variable,
-//! and a callee with no key is routed by its percentages. The version id exists once the callee's
+//! that header (`bynk-emit/runtime/src/boundary.ts`). Only a candidate is
+//! uploaded with the variable, so a stable version uploaded by an ordinary deploy carries none; but a
+//! promote routes the candidate to 100% without re-uploading it, so **a promoted caller keeps its
+//! pins**. They name the version the callee had as its candidate: once the callee is promoted that
+//! is its only version and the pin is harmless, and once the callee is redeployed it names a version
+//! outside the deployment and Cloudflare ignores it (P14). A later split of the callee whose stable
+//! is that very version would send every call from that caller to the stable and starve the
+//! candidate of its share: that is D11-3's warning (`bynk.split.pin_baked`), not built here. A
+//! callee with no key is routed by its percentages. The version id exists once the callee's
 //! candidate is uploaded, and the callee goes first, so the id is a variable at upload, not code.
 
 use std::collections::BTreeMap;

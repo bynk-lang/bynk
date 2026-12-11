@@ -470,7 +470,7 @@ fn one(
     ];
     upload_args.extend(facts::var_args(&prepared.facts));
     // D11(b): a candidate caller is pinned to each split callee's candidate on a changed edge.
-    let pins = split_pins::needed(
+    let mut pins = split_pins::needed(
         worker,
         apply.resources,
         &recorded.expects,
@@ -478,6 +478,11 @@ fn one(
         environment,
     )
     .map_err(|entry| Failed(vec![entry], String::new(), false))?;
+    keep_pins_of_promoted_callees(
+        apply,
+        writer.lock().splits(environment).get(worker),
+        &mut pins,
+    );
     upload_args.extend(
         split_pins::var_args(worker, environment, &pins)
             .map_err(|entry| Failed(vec![entry], String::new(), false))?,
@@ -574,6 +579,36 @@ fn accept_older_contracts(
         )
     );
     Ok(())
+}
+
+/// D11(b): a candidate caller recorded as pinned to a callee's candidate whose callee has since been
+/// **promoted** is not stale: the version it names is now the callee's only version, so its calls are
+/// answered correctly. Keep such a pin, so a resume or an adjustment of the caller goes on. Only a pin
+/// whose callee has no split now and whose newest deployment is that version alone is kept; any other
+/// difference (the callee reverted, or split again at another candidate) stays `bynk.split.pin_stale`.
+fn keep_pins_of_promoted_callees(
+    apply: &PlanApply<'_>,
+    record: Option<&SplitRecord>,
+    pins: &mut BTreeMap<String, String>,
+) {
+    let Some(record) = record else {
+        return;
+    };
+    let environment = apply.opts.environment.as_str();
+    for (callee, version) in &record.pins {
+        if pins.contains_key(callee) {
+            continue;
+        }
+        let script = deployed_worker_name(environment, callee);
+        let alone = apply
+            .tools
+            .api
+            .deployments_status(&script)
+            .is_ok_and(|deployment| deployment.sole_version() == Some(version.as_str()));
+        if alone {
+            pins.insert(callee.clone(), version.clone());
+        }
+    }
 }
 
 fn secrets_wanted(apply: &PlanApply<'_>, worker: &str) -> bool {

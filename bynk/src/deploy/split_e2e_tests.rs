@@ -1085,7 +1085,8 @@ fn a_project_wide_split_that_changes_a_contract_pins_the_candidate_caller() {
             )),
         "{uploads:?}"
     );
-    // A stable shop-web version carries no pins: its upload (the first deploy) had none.
+    // A promote does not re-upload, so the promoted caller keeps the pins it was uploaded with
+    // (D11-3 warns about it when the callee is split again, `bynk.split.pin_baked`).
     // A split that changes no contract pins nothing.
     assert_eq!(fx.promote(), ExitCode::SUCCESS, "{:?}", fx.log());
     std::fs::write(
@@ -1840,4 +1841,41 @@ fn promoting_a_pending_split_is_refused_and_points_to_revert() {
     );
     assert!(fx.account_changes().is_empty(), "{:?}", fx.log());
     assert_eq!(fx.lock().splits("default")["shop-orders"], before);
+}
+
+/// D11(b), #5331 review: once the callee is promoted, the pin its candidate caller was uploaded with
+/// names the callee's only version, which is not stale: adjusting the caller goes ahead and keeps
+/// the pin. A callee that was instead reverted leaves the pin naming a version no longer serving,
+/// which stays `bynk.split.pin_stale`.
+#[test]
+fn a_candidate_caller_pinned_to_a_promoted_callee_can_still_be_adjusted() {
+    let fx = Fixture::new("promoted-callee-pin");
+    fx.quote_sources(false);
+    assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+    fx.quote_sources(true);
+    assert_eq!(fx.split(10), ExitCode::SUCCESS, "{:?}", fx.log());
+    let pinned = fx.lock().splits("default")["shop-web"].pins.clone();
+    assert_eq!(pinned.len(), 1, "{pinned:?}");
+    // The callee alone is promoted: its candidate is its only version.
+    assert_eq!(
+        fx.run_context("shop.orders", |o| o.promote = true),
+        ExitCode::SUCCESS,
+        "{:?}",
+        fx.log()
+    );
+    assert!(fx.lock().splits("default").get("shop-orders").is_none());
+    std::fs::write(fx.state.join("log"), "").unwrap();
+    assert_eq!(
+        fx.run_context("shop.web", |o| o.percentage = Some(50)),
+        ExitCode::SUCCESS,
+        "{:?}",
+        fx.log()
+    );
+    let lock = fx.lock();
+    let web = &lock.splits("default")["shop-web"];
+    assert_eq!((web.percentage, &web.pins), (50, &pinned));
+    assert!(
+        fx.calls("versions upload").is_empty(),
+        "an adjustment uploads nothing"
+    );
 }

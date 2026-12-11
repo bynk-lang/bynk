@@ -1714,8 +1714,9 @@ function traceHeaders(): Record<string, string> {
 }
 
 // D11(b), #5316: the variable a candidate caller of a split callee is uploaded with, a JSON object
-// from each split callee's Worker name to its candidate's version id. A stable version, a Worker
-// with no split callee and `bynk dev` carry none.
+// from each split callee's Worker name to its candidate's version id. Only a candidate is
+// uploaded with it, so a Worker with no split callee and `bynk dev` carry none; a promoted caller
+// keeps it (a promote does not re-upload), which D11-3 warns about when its callee is split again.
 export const SPLIT_PINS_VAR = "BYNK_SPLIT_PINS";
 
 // The header Cloudflare reads to choose a version of a downstream Worker for one subrequest: a

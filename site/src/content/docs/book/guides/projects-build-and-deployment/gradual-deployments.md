@@ -156,6 +156,13 @@ percentage **and** the candidate callers are pinned to it, the candidate callee 
 code. Read the error streams by `version` in `bynk tail` on the callee as well as on the caller. A
 callee that is also reached directly (a public route) is routed by the percentage for that traffic.
 
+**A promoted caller keeps its pins.** A promote routes the candidate to 100% without uploading it
+again, so the promoted caller still carries `BYNK_SPLIT_PINS`. While the callee is promoted, or
+redeployed, that is harmless (a version outside the deployment is ignored). But a later split of the
+callee, whose stable is the version the old pin names, would send every call from that caller to the
+callee's stable and starve the candidate of its share. Redeploy the caller before splitting the callee
+again; a warning for this case is planned (`bynk.split.pin_baked`).
+
 **What is still refused.**
 - `bynk.split.contract_callee_fixed`: a candidate caller whose callee is not split. Split the callee
   in the same run, or ship the contract change with an **ordinary `bynk deploy`** (with

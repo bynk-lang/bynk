@@ -1102,8 +1102,9 @@ reach only `S'`:
    `BYNK_DEPLOY_FACTS` (same channel: `--var NAME:value`, P10), **`BYNK_SPLIT_PINS`**, a JSON object
    from each pinned callee's **script name** (the structured-header key Cloudflare matches) to its
    candidate's version id (as built in #5316; one header value carries every pin, P17). No rebuild
-   is needed: the id is a variable at upload, not code. It is set **only on a candidate** (a stable
-   version has no such variable), so a stable caller never pins.
+   is needed: the id is a variable at upload, not code. It is set **only when a candidate is uploaded**,
+   so a stable version uploaded by an ordinary deploy never pins; a promote does not re-upload, so a
+   **promoted caller keeps its pins** (the stale-pin case below, and D11-3's `pin_baked`).
 3. **The emitter change.** `callServiceCore` (and the `Outcome` path that shares it) in
    `bynk-emit/runtime/src/boundary.ts` adds the header when `env.BYNK_SPLIT_PINS` names the callee's
    context, and does nothing otherwise, so every build without a pin is unchanged in behaviour (its
