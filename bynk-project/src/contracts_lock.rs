@@ -88,6 +88,25 @@ impl ContractsLock {
         true
     }
 
+    /// Remove `shape` from what `context`'s `service` accepts, dropping the service (and the
+    /// context, when it was the last) once nothing is left. Returns whether it was there; an
+    /// entry that is not is left alone, so a revert removes only what a split added (D11(a)).
+    pub fn unaccept(&mut self, context: &str, service: &str, shape: &str) -> bool {
+        let Some(shapes) = self
+            .accepts
+            .get(context)
+            .and_then(|services| services.get(service))
+        else {
+            return false;
+        };
+        if !shapes.iter().any(|s| s == shape) {
+            return false;
+        }
+        let kept: Vec<String> = shapes.iter().filter(|s| *s != shape).cloned().collect();
+        self.set(context, service, kept);
+        true
+    }
+
     /// Replace what `context`'s `service` accepts, dropping the service (and
     /// the context, when it was the last) if `shapes` is empty.
     pub fn set(&mut self, context: &str, service: &str, shapes: Vec<String>) {
@@ -242,6 +261,24 @@ mod tests {
         lock.set("shop.payment", "charge", Vec::new());
         assert!(lock.accepted("shop.payment", "charge").is_empty());
         lock.set("shop.payment", "refund", Vec::new());
+        assert!(lock.is_empty(), "an emptied context disappears");
+    }
+
+    /// A split's revert removes the shapes the split added and nothing else (D11(a)): an older
+    /// entry beside it stays, and an emptied service and context disappear.
+    #[test]
+    fn unaccept_removes_only_the_named_shape() {
+        let mut lock = ContractsLock::new();
+        lock.accept("shop.payment", "charge", "older");
+        lock.accept("shop.payment", "charge", "added");
+        assert!(lock.unaccept("shop.payment", "charge", "added"));
+        assert_eq!(lock.accepted("shop.payment", "charge"), ["older"]);
+        assert!(
+            !lock.unaccept("shop.payment", "charge", "added"),
+            "already gone"
+        );
+        assert!(!lock.unaccept("shop.payment", "refund", "older"));
+        assert!(lock.unaccept("shop.payment", "charge", "older"));
         assert!(lock.is_empty(), "an emptied context disappears");
     }
 

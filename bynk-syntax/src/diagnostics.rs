@@ -5526,12 +5526,12 @@ bynk deploy   # ordinary deploy, alone",
     },
     Explain {
         code: "bynk.split.contract_changed",
-        blurb: "A split puts two versions of a Worker in front of traffic, so a caller's candidate can call a callee's stable and the reverse. The callee checks the contract a caller sends exactly: it accepts a hash its own version provides, or one the project's contracts lock records it as accepting (written by `--accept-compatible-skew`), and a split adds nothing to that lock. So a pair whose caller hash the callee version neither provides nor accepts fails every call that crosses it with a contract mismatch, even when the change is compatible (a new optional field, say). A pair that already meets at the same two hashes as the stable versions do is not new and is allowed. Such a split is refused. Ship the contract change with an ordinary `bynk deploy` (`--accept-compatible-skew` if callers lag behind), then split changes that leave every contract the same. A fuller fix, splitting a contract change, is tracked in #5284.",
+        blurb: "A split puts two versions of a Worker in front of traffic, so a caller can meet either version of its callee. The callee checks the contract a caller sends exactly: it accepts a hash its own version provides, or one the project's contracts lock records it as accepting. A split of a callee records the hashes its stable callers send (the project's contracts lock file, so commit it) and builds the candidate to accept them, so a stable caller meeting the candidate callee works, and `bynk deploy --percentage` of the callee alone (`--worker`, or `--context`) goes ahead. A pair it does not cover is refused: a candidate caller against a stable callee, which cannot learn a hash it was built without, and a candidate caller whose callee candidate does not provide its hash. Every call across such a pair would fail with a contract mismatch, even when the change is compatible (a new optional field, say). A pair that already meets at the same two hashes as the stable versions do is not new and is allowed. Split the callee alone, or ship the contract change with an ordinary `bynk deploy` (`--accept-compatible-skew` if callers lag behind), then split changes that leave every contract the same. Pinning a candidate caller to the candidate callee, which lifts the rest, is tracked in #5316.",
         example: "bynk deploy --percentage 10 --dry-run\n\
-\x20\x20shop-orders stable against shop-pricing candidate: `price` differs between these versions (the response gains `note`)\n\
+\x20\x20shop-web candidate against shop-orders stable: `price` differs between these versions (the response gains `note`)\n\
 \n\
-bynk deploy   # the contract change, as an ordinary deploy\n\
-bynk deploy --percentage 10   # later releases that leave every contract the same",
+bynk deploy --percentage 10 --worker shop-orders   # the callee alone: its candidate accepts shop-web's contract\n\
+bynk deploy   # or the contract change, as an ordinary deploy",
     },
     Explain {
         code: "bynk.split.contract_unknown",
@@ -5572,6 +5572,14 @@ bynk deploy   # records them, then split",
 \x20\x20shop-orders  refused: the account's newest deployment holds a version the ledger does not know\n\
 \n\
 bynk revert   # or: bynk deploy --promote",
+    },
+    Explain {
+        code: "bynk.split.lock_unreadable",
+        blurb: "A promote leaves the project's contracts lock file alone, and says so when the lock in the checkout lacks the accepted contracts the split recorded adding (a split started from a checkout that never committed the change): the promoted Worker answers its callers with them, but a build from this checkout would not, and a later build of it would refuse callers still on the older contract. This warning means the lock could not be read at all (missing permissions, or a corrupt file), so it may lack them. Fix or restore the file, then check it holds what the split added.",
+        example: "bynk deploy --promote\n\
+\x20\x20bynk: warning: bynk.split.lock_unreadable: the contracts lock could not be read, so it may lack the accepted contracts the split of shop-orders added\n\
+\n\
+git checkout -- .   # restore the lock file, then check it names what the split added",
     },
     Explain {
         code: "bynk.split.membership_changed",
@@ -12285,6 +12293,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.split.ledger_stale",
         "A gradual deployment was refused because the account's newest deployment holds a version the ledger does not know, or the ledger records a split the account no longer has.",
     ),
+    warn(d(
+        "bynk.split.lock_unreadable",
+        "A promote could not read the contracts lock file, so it may lack the accepted contracts the split added (warning).",
+    )),
     d(
         "bynk.split.membership_changed",
         "`bynk deploy --percentage` refused because a group Worker's candidate has other member contexts than the stable.",

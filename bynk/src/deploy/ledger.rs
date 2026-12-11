@@ -3,7 +3,7 @@ use bynk_driver::emsg;
 
 mod built;
 mod splits;
-pub(crate) use splits::SplitRecord;
+pub(crate) use splits::{Accepts, SplitRecord};
 
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
 pub(crate) struct DeployLock {

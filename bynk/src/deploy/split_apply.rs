@@ -24,7 +24,7 @@ use std::path::Path;
 
 use crate::cloudflare::CloudflareApi;
 use crate::deploy::apply::LedgerWriter;
-use crate::deploy::ledger::{Expects, SplitRecord};
+use crate::deploy::ledger::{Accepts, Expects, SplitRecord};
 use crate::deploy::plan::Entry;
 use crate::deploy::split_checks::{AccountState, Reconciled, code, promoted_stale, reconcile};
 use crate::deploy::{DeployLock, Deployment};
@@ -284,6 +284,7 @@ fn routed(
     req: &Request<'_>,
     (stable, candidate): (&str, &str),
     deployment: &Deployment,
+    accepts: Accepts,
 ) -> SplitRecord {
     SplitRecord {
         stable: stable.to_string(),
@@ -296,7 +297,17 @@ fn routed(
         contract_owners: req.candidate.contract_owners.clone(),
         build: req.candidate.build.clone(),
         trace_sample: req.candidate.trace_sample,
+        accepts,
     }
+}
+
+/// What the Worker's recorded split says it added to `bynk.contracts.lock` (D11(a)): kept by every
+/// later write of the entry, so the record of what a revert removes is never lost to a step.
+fn accepts_of(ledger: &dyn SplitLedger, req: &Request<'_>) -> Accepts {
+    ledger
+        .split(req.worker)
+        .map(|record| record.accepts)
+        .unwrap_or_default()
 }
 
 /// Start, adjust or resume `req`'s split, whichever the account and the ledger call for.
@@ -343,12 +354,24 @@ pub(crate) fn apply_start(
         // Uploaded and recorded at 0%, the stable alone on the account: route, no second upload.
         Reconciled::ResumeRoute => {
             let record = record.expect("a resume has a record");
-            same_build(req, &record)?;
             if record.stable != req.stable {
                 return Err(stale(
                     "the recorded stable is not the one the plan saw: nothing has changed; plan again",
                 ));
             }
+            // D11(a): an entry made before the candidate was uploaded (it records what the split
+            // added to the contracts lock) has no candidate to route to: upload it, then route.
+            if record.is_pending() {
+                let candidate = upload(api, ledger, req)?;
+                route(api, ledger, req, &candidate)?;
+                return Ok(Applied {
+                    outcome: Outcome::Started {
+                        percentage: req.percentage,
+                    },
+                    candidate,
+                });
+            }
+            same_build(req, &record)?;
             route(api, ledger, req, &record.candidate)?;
             Ok(Applied {
                 outcome: Outcome::Started {
@@ -369,7 +392,10 @@ pub(crate) fn apply_start(
                 // after a lost adjustment) is brought up to what the account has (§7.3 row 3).
                 if record.percentage != now {
                     ledger
-                        .record(req.worker, routed(req, pair, &status))
+                        .record(
+                            req.worker,
+                            routed(req, pair, &status, record.accepts.clone()),
+                        )
                         .map_err(|e| failed(Step::RecordRouted, e))?;
                 }
                 let outcome = match record.percentage {
@@ -409,6 +435,7 @@ fn upload(
         candidate: candidate.clone(),
         percentage: 0,
         build: req.candidate.build.clone(),
+        accepts: accepts_of(ledger, req),
         ..SplitRecord::default()
     };
     ledger
@@ -440,8 +467,9 @@ fn route(
     let pair = (stable.as_str(), candidate);
     match (deployed, after) {
         (_, Ok(after)) if is_split(&after, pair, req.percentage) => {
+            let accepts = accepts_of(ledger, req);
             ledger
-                .record(req.worker, routed(req, pair, &after))
+                .record(req.worker, routed(req, pair, &after, accepts))
                 .map_err(|e| failed(Step::RecordRouted, e))
         }
         // It did not land, or its answer was lost and the account says nothing happened.
@@ -546,6 +574,16 @@ pub(crate) fn apply_promote(
                     .with("worker", script),
                 )),
             }
+        }
+        // A split that stopped before it uploaded anything: nothing was uploaded to promote.
+        (Reconciled::ResumeRoute, Some(record)) if record.is_pending() => {
+            Err(Stopped::Refused(vec![
+                Entry::new(
+                    code::NONE,
+                    "this split stopped before it uploaded anything (its ledger entry records only what it adds to `bynk.contracts.lock`), so there is nothing to promote: carry it on with `--percentage`, or `bynk revert` it, which drops the record and those lock entries and changes nothing on the account",
+                )
+                .with("worker", script),
+            ]))
         }
         // No split, or one uploaded and not routed: there is nothing to promote.
         _ => Err(Stopped::Refused(vec![

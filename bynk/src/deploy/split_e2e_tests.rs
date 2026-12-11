@@ -1025,13 +1025,14 @@ impl Fixture {
     }
 }
 
-/// #5284: a split that changes a contract is refused, even when `bynk` classifies the change as
-/// compatible. The callee accepts a caller's contract only when it is exactly its own (a split
-/// records no accepted hash), so a candidate callee against the stable caller would fail every call.
-/// Nothing is uploaded or routed, a dry run says the same, and a split that leaves the contracts
-/// alone still goes ahead.
+/// #5284: a project-wide split that changes a contract is still refused for the pair D11-1 does not
+/// cover: the candidate caller against the stable callee (D11-2, #5316, pins it). The callee accepts
+/// a caller's contract only when it is its own or recorded as accepted, and the stable callee cannot
+/// learn a hash. The stable caller against the candidate callee, which is built accepting the
+/// caller's hash (D11(a)), is not refused. Nothing is uploaded or routed, a dry run says the same,
+/// and a split that leaves the contracts alone still goes ahead.
 #[test]
-fn a_split_that_changes_a_contract_is_refused_even_when_the_change_is_compatible() {
+fn a_project_wide_split_that_changes_a_contract_is_refused_for_the_candidate_caller() {
     let fx = Fixture::new("contract-changed");
     fx.quote_sources(false);
     assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
@@ -1048,8 +1049,8 @@ fn a_split_that_changes_a_contract_is_refused_even_when_the_change_is_compatible
     );
     assert_eq!(
         refused(),
-        ["bynk.split.contract_changed"; 2],
-        "the dry run refuses both pairs"
+        ["bynk.split.contract_changed"],
+        "the dry run refuses the candidate caller's pair, not the stable caller's"
     );
     assert_eq!(fx.split(10), ExitCode::FAILURE, "{:?}", fx.log());
     // The pair checks run in the plan, which stops the run before anything is uploaded.
@@ -1385,4 +1386,441 @@ fn forget_split_clears_a_split_promoted_outside_bynk_without_touching_the_accoun
     let lock = fx.lock();
     assert!(lock.splits("default").get("shop-orders").is_none());
     assert!(lock.splits("default").get("shop-web").is_some());
+}
+
+/// Whether any text file under `dir` (outside `node_modules`) holds `needle`.
+fn source_files_hold(dir: &Path, needle: &str) -> bool {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| {
+            let path = entry.path();
+            if path.file_name().is_some_and(|n| n == "node_modules") {
+                return false;
+            }
+            if path.is_dir() {
+                return source_files_hold(&path, needle);
+            }
+            std::fs::read_to_string(&path).is_ok_and(|text| text.contains(needle))
+        })
+}
+
+impl Fixture {
+    /// `bynk.contracts.lock` as the project holds it, or `None` without one.
+    fn contracts_lock(&self) -> Option<String> {
+        std::fs::read_to_string(self.proj.join("bynk.contracts.lock")).ok()
+    }
+
+    /// The contracts `shop.web` was compiled against, as the ledger recorded them at its deploy.
+    fn web_expects(&self) -> String {
+        self.lock()
+            .live_expects("default")
+            .find(|(worker, _)| *worker == "shop-web")
+            .and_then(|(_, expects)| expects.cloned())
+            .and_then(|e| e["shop.orders"].get("price").cloned())
+            .expect("shop-web records the hash it expects")
+    }
+
+    /// A project with `shop.orders` and `shop.web` deployed, and the orders contract then changed
+    /// compatibly (an optional `note`): the callee-only case of D11(a).
+    fn with_changed_callee(label: &str) -> Self {
+        let fx = Fixture::new(label);
+        fx.quote_sources(false);
+        assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+        fx.quote_sources(true);
+        std::fs::write(fx.state.join("log"), "").unwrap();
+        fx
+    }
+}
+
+/// D11(a), #5315: the callee alone is split (`--context shop.orders`) with a compatible contract
+/// change. Its candidate is built accepting the hash the stable caller sends: the ledger records
+/// what the split added (and a dry run only says it would), `bynk.contracts.lock` gains it, the
+/// candidate's built manifest carries it, one candidate is uploaded and routed, and nothing is
+/// done to the caller. A promote then leaves the lock exactly as it is.
+#[test]
+fn the_callee_alone_splits_with_a_changed_contract_and_accepts_its_stable_callers() {
+    let fx = Fixture::with_changed_callee("callee-accepts");
+    let wanted = fx.web_expects();
+    // A dry run reports the change and writes nothing.
+    assert_eq!(
+        fx.run_context("shop.orders", |o| {
+            o.percentage = Some(10);
+            o.dry_run = true
+        }),
+        ExitCode::SUCCESS,
+        "{:?}",
+        fx.log()
+    );
+    assert!(fx.contracts_lock().is_none(), "a dry run writes no lock");
+    assert!(fx.lock().splits("default").is_empty());
+    assert!(fx.calls("versions upload").is_empty());
+    assert_eq!(
+        fx.run_context("shop.orders", |o| o.percentage = Some(10)),
+        ExitCode::SUCCESS,
+        "{:?}",
+        fx.log()
+    );
+    let lock = fx.lock();
+    let record = &lock.splits("default")["shop-orders"];
+    assert!(
+        !record.candidate.is_empty() && record.percentage == 10,
+        "{record:?}"
+    );
+    assert_eq!(
+        record.accepts["shop.orders"]["price"],
+        std::slice::from_ref(&wanted),
+        "the split records exactly the hash the stable caller sends"
+    );
+    let contracts = fx.contracts_lock().expect("the split wrote the lock");
+    assert!(
+        contracts.contains("[accepts.\"shop.orders\"]") && contracts.contains("price"),
+        "{contracts}"
+    );
+    // The candidate's built manifest carries the stable caller's hash.
+    let manifest = super::config::read_contracts_manifest(
+        &fx.proj
+            .join(".bynk")
+            .join("deploy")
+            .join("workers")
+            .join("shop-orders"),
+    )
+    .unwrap();
+    assert_eq!(manifest.accepts["price"], std::slice::from_ref(&wanted));
+    // And the emitted entry the candidate uploads checks a caller's hash against it: the hash the
+    // stable caller sends is in the generated Worker's accepted contracts.
+    let entry_dir = fx
+        .proj
+        .join(".bynk")
+        .join("deploy")
+        .join("workers")
+        .join("shop-orders");
+    assert!(
+        source_files_hold(&entry_dir, &wanted),
+        "the candidate's generated Worker carries {wanted}"
+    );
+    // One candidate for the callee, routed at 10%; nothing is done to the caller.
+    let uploads = fx.calls("versions upload");
+    assert_eq!(uploads.len(), 1, "{:?}", fx.log());
+    assert!(
+        uploads[0].starts_with("shop-orders: versions upload --tag bynk-")
+            && uploads[0].ends_with("--message bynk split"),
+        "{uploads:?}"
+    );
+    let deploys = fx.calls("versions deploy");
+    assert_eq!(deploys.len(), 1, "{deploys:?}");
+    assert!(
+        deploys[0].contains("--name shop-orders") && deploys[0].contains("@10%"),
+        "{deploys:?}"
+    );
+    assert!(
+        fx.log()
+            .iter()
+            .all(|l| !l.starts_with("shop-web:") || l.contains("secret list")),
+        "the caller is only read, never changed: {:?}",
+        fx.log()
+    );
+    // A promote leaves the lock alone and drops the split entry (with its record of the accepts).
+    let before = fx.contracts_lock();
+    assert_eq!(
+        fx.run_context("shop.orders", |o| o.promote = true),
+        ExitCode::SUCCESS,
+        "{:?}",
+        fx.log()
+    );
+    assert_eq!(
+        fx.contracts_lock(),
+        before,
+        "a promote does not touch the lock"
+    );
+    assert!(fx.lock().splits("default").is_empty());
+}
+
+/// D11(a): a split that stops after the candidate's build but before the upload leaves the ledger's
+/// record of what it added (an entry with no candidate), and the lock holds the entry. Running it
+/// again uploads and routes without adding the entry twice, and keeps the record.
+#[test]
+fn a_split_that_stops_before_the_upload_is_resumed_with_its_accepts_recorded_once() {
+    let fx = Fixture::with_changed_callee("callee-accepts-resume");
+    let wanted = fx.web_expects();
+    std::fs::write(fx.state.join("fail-upload-shop-orders"), "").unwrap();
+    assert_eq!(
+        fx.run_context("shop.orders", |o| o.percentage = Some(10)),
+        ExitCode::FAILURE,
+        "{:?}",
+        fx.log()
+    );
+    let lock = fx.lock();
+    let pending = &lock.splits("default")["shop-orders"];
+    assert!(
+        pending.is_pending() && pending.percentage == 0,
+        "{pending:?}"
+    );
+    assert_eq!(
+        pending.accepts["shop.orders"]["price"],
+        std::slice::from_ref(&wanted)
+    );
+    let held = fx
+        .contracts_lock()
+        .expect("the lock was written before the upload");
+    std::fs::remove_file(fx.state.join("fail-upload-shop-orders")).unwrap();
+    assert_eq!(
+        fx.run_context("shop.orders", |o| o.percentage = Some(10)),
+        ExitCode::SUCCESS,
+        "{:?}",
+        fx.log()
+    );
+    let lock = fx.lock();
+    let record = &lock.splits("default")["shop-orders"];
+    assert!(
+        !record.is_pending() && record.percentage == 10,
+        "{record:?}"
+    );
+    assert_eq!(record.accepts["shop.orders"]["price"], [wanted]);
+    assert_eq!(fx.contracts_lock(), Some(held), "no entry was added twice");
+}
+
+/// D11(a): a run that stopped after the ledger write and before the lock write (the entry names
+/// what the lock should hold; the lock holds nothing) carries on: the entry is written to the
+/// lock and the record is kept as it was, not recorded twice.
+#[test]
+fn a_split_that_stopped_before_the_lock_write_writes_it_on_the_next_run() {
+    use super::ledger::{SplitRecord, write_lock};
+    let fx = Fixture::with_changed_callee("callee-accepts-before-lock");
+    let wanted = fx.web_expects();
+    let stable = fx
+        .newest("shop-orders")
+        .trim_end_matches(":100")
+        .to_string();
+    let mut lock = fx.lock();
+    lock.record_split(
+        "default",
+        "shop-orders",
+        SplitRecord {
+            stable,
+            accepts: BTreeMap::from([(
+                "shop.orders".to_string(),
+                BTreeMap::from([("price".to_string(), vec![wanted.clone()])]),
+            )]),
+            ..SplitRecord::default()
+        },
+    );
+    write_lock(&fx.proj.join("bynk.deploy.lock"), &lock).unwrap();
+    assert!(fx.contracts_lock().is_none());
+    assert_eq!(
+        fx.run_context("shop.orders", |o| o.percentage = Some(10)),
+        ExitCode::SUCCESS,
+        "{:?}",
+        fx.log()
+    );
+    let lock = fx.lock();
+    let record = &lock.splits("default")["shop-orders"];
+    assert_eq!(record.accepts["shop.orders"]["price"], [wanted]);
+    assert!(
+        !record.is_pending() && record.percentage == 10,
+        "{record:?}"
+    );
+    assert!(fx.contracts_lock().is_some_and(|c| c.contains("price")));
+}
+
+/// D11(a): reverting the callee's split takes out of `bynk.contracts.lock` the entry the split
+/// added. The revert itself is `bynk revert`'s (#5133); this releases the lock after its execute.
+#[test]
+fn a_revert_removes_exactly_what_the_split_added_to_the_lock() {
+    use super::revert::{LiveAccount, RevertOptions, execute, plan};
+    let fx = Fixture::with_changed_callee("callee-accepts-revert");
+    assert_eq!(
+        fx.run_context("shop.orders", |o| o.percentage = Some(10)),
+        ExitCode::SUCCESS,
+        "{:?}",
+        fx.log()
+    );
+    assert!(fx.contracts_lock().is_some_and(|c| c.contains("price")));
+    let mut lock = fx.lock();
+    let added = super::split_accepts::recorded_by_worker(&lock, "default", ["shop-orders"]);
+    assert_eq!(added.len(), 1);
+    let workers = vec!["shop-orders".to_string()];
+    let server = Server::start(fx.state.clone());
+    let opts = RevertOptions {
+        environment: "default".into(),
+        ..RevertOptions::default()
+    };
+    let lock_path = fx.proj.join("bynk.deploy.lock");
+    let mut done = Vec::new();
+    crate::cloudflare::rest::seam::with(server.base.clone(), || {
+        let rest =
+            crate::cloudflare::rest::for_purpose("revert", crate::migrate::SWEEP_TOKEN_NEEDS)
+                .expect("the fake REST");
+        let tools = Tools {
+            wrangler: fx.wrangler.clone(),
+        };
+        let probe = crate::probe::detect(
+            &tools,
+            "wrangler",
+            crate::probe::DetectOpts {
+                project_root: Some(&fx.proj),
+                allow_npx: false,
+                manager: None,
+            },
+        );
+        let api = crate::cloudflare::Account::new(crate::cloudflare::Wrangler::new(
+            &probe.provenance,
+            &fx.proj,
+        ));
+        let account = LiveAccount { rest, api: &api };
+        let now = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(4_000_000_000);
+        let planned = plan(&account, &lock, &BTreeMap::new(), &workers, &opts, now).unwrap();
+        assert!(planned.plan.ok, "{}", planned.plan.render(false));
+        execute(
+            &account, &planned, &mut lock, &lock_path, "default", &mut done,
+        )
+        .unwrap();
+    });
+    assert!(server.stop().is_empty());
+    let lines = super::split_accepts::release(&fx.proj, &lock, "default", &added);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("1 accepted contract(s) removed for shop-orders; commit it"),
+        "{lines:?}"
+    );
+    assert!(
+        fx.contracts_lock().is_none_or(|c| !c.contains("price")),
+        "{:?}",
+        fx.contracts_lock()
+    );
+}
+
+impl Fixture {
+    /// A split that stopped after the rebuild and before the upload: the ledger holds the pending
+    /// entry (the stable and what it added), the lock holds that entry, and nothing was uploaded.
+    fn with_pending_split(label: &str) -> Self {
+        let fx = Fixture::with_changed_callee(label);
+        std::fs::write(fx.state.join("fail-upload-shop-orders"), "").unwrap();
+        assert_eq!(
+            fx.run_context("shop.orders", |o| o.percentage = Some(10)),
+            ExitCode::FAILURE,
+            "{:?}",
+            fx.log()
+        );
+        std::fs::remove_file(fx.state.join("fail-upload-shop-orders")).unwrap();
+        assert!(fx.lock().splits("default")["shop-orders"].is_pending());
+        std::fs::write(fx.state.join("log"), "").unwrap();
+        fx
+    }
+
+    /// What the account's wrangler calls changed (a `versions deploy` or a `rollback`), since the
+    /// log was last cleared.
+    fn account_changes(&self) -> Vec<String> {
+        self.log()
+            .into_iter()
+            .filter(|l| l.contains(": versions deploy") || l.contains(": rollback"))
+            .collect()
+    }
+}
+
+/// D11(a), #5315 review: `bynk revert` of a split that uploaded nothing drops the ledger's record
+/// and the lock entries it added, and changes nothing on the account: it is never a rollback of the
+/// healthy stable. With the Worker named and without.
+#[test]
+fn reverting_a_pending_split_changes_nothing_on_the_account_and_releases_the_lock() {
+    use super::revert::{LiveAccount, RevertOptions, execute, plan};
+    for named in [true, false] {
+        let fx = Fixture::with_pending_split(if named {
+            "pending-revert-named"
+        } else {
+            "pending-revert"
+        });
+        let stable = fx.newest("shop-orders");
+        assert!(fx.contracts_lock().is_some_and(|c| c.contains("price")));
+        let mut lock = fx.lock();
+        let added = super::split_accepts::recorded_by_worker(&lock, "default", ["shop-orders"]);
+        assert_eq!(added.len(), 1);
+        // With no Worker named, a plain revert selects the Workers that have a split (§8.2).
+        let workers: Vec<String> = if named {
+            vec!["shop-orders".to_string()]
+        } else {
+            lock.splits("default").keys().cloned().collect()
+        };
+        let server = Server::start(fx.state.clone());
+        let opts = RevertOptions {
+            environment: "default".into(),
+            ..RevertOptions::default()
+        };
+        let lock_path = fx.proj.join("bynk.deploy.lock");
+        let mut done = Vec::new();
+        crate::cloudflare::rest::seam::with(server.base.clone(), || {
+            let rest =
+                crate::cloudflare::rest::for_purpose("revert", crate::migrate::SWEEP_TOKEN_NEEDS)
+                    .expect("the fake REST");
+            let tools = Tools {
+                wrangler: fx.wrangler.clone(),
+            };
+            let probe = crate::probe::detect(
+                &tools,
+                "wrangler",
+                crate::probe::DetectOpts {
+                    project_root: Some(&fx.proj),
+                    allow_npx: false,
+                    manager: None,
+                },
+            );
+            let api = crate::cloudflare::Account::new(crate::cloudflare::Wrangler::new(
+                &probe.provenance,
+                &fx.proj,
+            ));
+            let account = LiveAccount { rest, api: &api };
+            let now =
+                std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(4_000_000_000);
+            let planned = plan(&account, &lock, &BTreeMap::new(), &workers, &opts, now).unwrap();
+            assert!(planned.plan.ok, "{}", planned.plan.render(false));
+            execute(
+                &account, &planned, &mut lock, &lock_path, "default", &mut done,
+            )
+            .unwrap();
+        });
+        assert!(server.stop().is_empty());
+        assert!(
+            fx.account_changes().is_empty(),
+            "nothing on the account changes: {:?}",
+            fx.log()
+        );
+        assert_eq!(fx.newest("shop-orders"), stable, "the stable still serves");
+        assert!(fx.lock().splits("default").is_empty(), "the record is gone");
+        let lines = super::split_accepts::release(&fx.proj, &lock, "default", &added);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(
+            fx.contracts_lock().is_none_or(|c| !c.contains("price")),
+            "the lock entry the split added is gone"
+        );
+    }
+}
+
+/// D11(a), #5315 review: `--promote` of a split that uploaded nothing is refused with a message that
+/// is true (nothing was uploaded) and points to revert, and changes nothing.
+#[test]
+fn promoting_a_pending_split_is_refused_and_points_to_revert() {
+    let fx = Fixture::with_pending_split("pending-promote");
+    let before = fx.lock().splits("default")["shop-orders"].clone();
+    assert_eq!(
+        fx.run_context("shop.orders", |o| {
+            o.promote = true;
+            o.dry_run = true
+        }),
+        ExitCode::FAILURE
+    );
+    assert_eq!(refused(), ["bynk.split.none"]);
+    assert_eq!(
+        fx.run_context("shop.orders", |o| o.promote = true),
+        ExitCode::FAILURE
+    );
+    let printed = super::split_run::PRINTED.with(|p| p.borrow().clone());
+    assert!(
+        printed
+            .iter()
+            .all(|l| !l.contains("uploaded but not routed")),
+        "{printed:?}"
+    );
+    assert!(fx.account_changes().is_empty(), "{:?}", fx.log());
+    assert_eq!(fx.lock().splits("default")["shop-orders"], before);
 }

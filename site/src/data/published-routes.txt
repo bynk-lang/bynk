@@ -2248,6 +2248,7 @@
 /reference/diagnostics/bynk.split.cron_both_versions/
 /reference/diagnostics/bynk.split.facts_missing/
 /reference/diagnostics/bynk.split.ledger_stale/
+/reference/diagnostics/bynk.split.lock_unreadable/
 /reference/diagnostics/bynk.split.membership_changed/
 /reference/diagnostics/bynk.split.migrations_pending/
 /reference/diagnostics/bynk.split.move_open/

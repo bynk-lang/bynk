@@ -40,6 +40,59 @@ pub(crate) struct PlanSplit {
     /// records this very split. `false` when it records none, or another pair or share.
     #[serde(skip_serializing_if = "Option::is_none")]
     ledger_agrees: Option<bool>,
+    /// D11(a): what a run of this start adds to `bynk.contracts.lock`, so the candidate answers
+    /// its stable callers; absent when it adds nothing. A run changes a file the user commits.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lock_changed: Option<LockChange>,
+    /// `would_promote` only: what the split recorded adding to `bynk.contracts.lock` that the lock
+    /// on disk lacks (a checkout that never committed it). A promote changes nothing in the lock;
+    /// this says the promoted Worker answers callers with entries a build from this checkout would
+    /// not. Absent when the lock holds them all.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lock_missing: Option<LockChange>,
+}
+
+/// The change a split makes to `bynk.contracts.lock` (D11(a)).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct LockChange {
+    file: &'static str,
+    added: Vec<LockAccept>,
+}
+
+/// One older contract a split adds: the callee's context and service, and the hash the stable
+/// callers send.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct LockAccept {
+    context: String,
+    service: String,
+    hash: String,
+}
+
+impl LockChange {
+    /// `wanted` as `split_accepts::wanted` returns it; `None` when it adds nothing.
+    pub(crate) fn of(wanted: &[crate::deploy::split_accepts::Wanted]) -> Option<LockChange> {
+        LockChange::of_hashes(
+            wanted
+                .iter()
+                .map(|(context, service, hash, _)| (context.clone(), service.clone(), hash.clone()))
+                .collect(),
+        )
+    }
+
+    /// `(context, service, hash)` entries; `None` when there are none.
+    pub(crate) fn of_hashes(entries: Vec<(String, String, String)>) -> Option<LockChange> {
+        (!entries.is_empty()).then(|| LockChange {
+            file: crate::deploy::split_accepts::LOCK_FILE_NAME,
+            added: entries
+                .into_iter()
+                .map(|(context, service, hash)| LockAccept {
+                    context,
+                    service,
+                    hash,
+                })
+                .collect(),
+        })
+    }
 }
 
 /// The splits `lock` records in `environment`, in Worker order.
@@ -61,11 +114,13 @@ pub(super) fn recorded(
             }),
             state: "open",
             stable: split.stable.clone(),
-            candidate: Some(split.candidate.clone()),
+            candidate: (!split.is_pending()).then(|| split.candidate.clone()),
             percentage: split.percentage,
             source: "ledger",
             requested: None,
             ledger_agrees: None,
+            lock_changed: None,
+            lock_missing: None,
         })
         .collect()
 }
@@ -106,7 +161,21 @@ impl PlanSplit {
             source: "account",
             requested,
             ledger_agrees: None,
+            lock_changed: None,
+            lock_missing: None,
         }
+    }
+
+    /// This entry, with what its start adds to `bynk.contracts.lock`.
+    pub(super) fn with_lock_change(mut self, change: Option<LockChange>) -> PlanSplit {
+        self.lock_changed = change;
+        self
+    }
+
+    /// This entry, with what its promote finds missing from `bynk.contracts.lock`.
+    pub(super) fn with_lock_missing(mut self, missing: Option<LockChange>) -> PlanSplit {
+        self.lock_missing = missing;
+        self
     }
 
     /// #5133: the entry `bynk revert` reports for a Worker (its deployed name, hosting `contexts`)
@@ -126,6 +195,8 @@ impl PlanSplit {
             source: "account",
             requested: None,
             ledger_agrees: Some(ledger_agrees),
+            lock_changed: None,
+            lock_missing: None,
         }
     }
 
@@ -146,6 +217,25 @@ impl PlanSplit {
     /// A version id is cut to its first eight characters (a shorter one is shown whole), and a
     /// split not yet routed says so (`0% (uploaded, not routed)`).
     pub(super) fn line(&self) -> String {
+        let line = self.line_without_lock();
+        if let Some(change) = &self.lock_changed {
+            return format!(
+                "{line}; adds {} accepted contract(s) to {}",
+                change.added.len(),
+                change.file
+            );
+        }
+        match &self.lock_missing {
+            Some(missing) => format!(
+                "{line}; {} lacks {} accepted contract(s) the split recorded: commit the lock the split changed",
+                missing.file,
+                missing.added.len()
+            ),
+            None => line,
+        }
+    }
+
+    fn line_without_lock(&self) -> String {
         let stable = short(&self.stable);
         let candidate = self.candidate.as_deref().map(short);
         match (self.state, candidate) {
@@ -215,6 +305,72 @@ mod tests {
             },
         );
         lock
+    }
+
+    /// D11(a): a start that adds contracts to `bynk.contracts.lock` says so in the plan's JSON, as
+    /// `lock_changed` (the file and what is added), and in its line; one that adds nothing says
+    /// nothing, so a plan with no contract change reads exactly as before.
+    #[test]
+    fn a_start_that_adds_contracts_reports_the_lock_it_changes() {
+        let worker = || ("shop-orders".to_string(), vec!["shop.orders".to_string()]);
+        let plain = PlanSplit::planned(
+            worker(),
+            ("9b1c0000aaaa".to_string(), None),
+            Planned::Start { percentage: 10 },
+        );
+        let value = serde_json::to_value(&plain).unwrap();
+        assert!(value.get("lock_changed").is_none(), "{value}");
+        let change = LockChange::of(&[(
+            "shop.orders".to_string(),
+            "price".to_string(),
+            "ab12".to_string(),
+            "shape".to_string(),
+        )]);
+        let adding = plain.with_lock_change(change);
+        let value = serde_json::to_value(&adding).unwrap();
+        assert_eq!(
+            value["lock_changed"],
+            serde_json::json!({
+                "file": "bynk.contracts.lock",
+                "added": [{"context": "shop.orders", "service": "price", "hash": "ab12"}]
+            })
+        );
+        assert!(
+            adding
+                .line()
+                .ends_with("; adds 1 accepted contract(s) to bynk.contracts.lock"),
+            "{}",
+            adding.line()
+        );
+        assert!(LockChange::of(&[]).is_none());
+    }
+
+    /// A promote changes nothing in the lock: what the lock on disk lacks is its own field
+    /// (`lock_missing`), never `lock_changed.added`, which would read as the promote writing it.
+    #[test]
+    fn a_promote_reports_what_the_lock_lacks_apart_from_what_a_start_adds() {
+        let worker = || ("shop-orders".to_string(), vec!["shop.orders".to_string()]);
+        let missing = LockChange::of_hashes(vec![(
+            "shop.orders".to_string(),
+            "price".to_string(),
+            "ab12".to_string(),
+        )]);
+        let promote = PlanSplit::planned(
+            worker(),
+            ("9b1c0000aaaa".to_string(), Some("4e7a1111bbbb".to_string())),
+            Planned::Promote { percentage: 10 },
+        )
+        .with_lock_missing(missing);
+        let value = serde_json::to_value(&promote).unwrap();
+        assert!(value.get("lock_changed").is_none(), "{value}");
+        assert_eq!(value["lock_missing"]["added"][0]["hash"], "ab12");
+        assert!(
+            promote
+                .line()
+                .contains("bynk.contracts.lock lacks 1 accepted contract(s) the split recorded"),
+            "{}",
+            promote.line()
+        );
     }
 
     #[test]

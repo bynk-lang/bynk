@@ -55,6 +55,7 @@ pub(crate) mod code {
     pub(crate) const CONTRACT_BREAKING: &str = "bynk.split.contract_breaking";
     pub(crate) const CONTRACT_CHANGED: &str = "bynk.split.contract_changed";
     pub(crate) const CONTRACT_UNKNOWN: &str = "bynk.split.contract_unknown";
+    pub(crate) const LOCK_UNREADABLE: &str = "bynk.split.lock_unreadable";
     pub(crate) const CRON_BOTH_VERSIONS: &str = "bynk.split.cron_both_versions";
 }
 
@@ -209,8 +210,15 @@ pub(crate) fn check_start(
         Reconciled::ResumeRoute => {
             // §7.1: a Worker recorded at 0% already has a candidate, so a different build is
             // `bynk.split.open`, never a route to the candidate uploaded earlier.
-            same_candidate(run, ledger, sides.candidate, &mut findings);
-            Disposition::WouldResume
+            //
+            // D11(a): an entry made before any candidate was uploaded (it records what the split
+            // adds to `bynk.contracts.lock`) has no build to compare: the run uploads, then routes.
+            if ledger.is_some_and(SplitRecord::is_pending) {
+                Disposition::WouldStart
+            } else {
+                same_candidate(run, ledger, sides.candidate, &mut findings);
+                Disposition::WouldResume
+            }
         }
         Reconciled::Open { percentage: open } => {
             same_candidate(run, ledger, sides.candidate, &mut findings);
@@ -318,7 +326,11 @@ pub(crate) fn check_promote(
         // Promoted already, its record lost: this run records it, with nothing left to judge.
         Reconciled::Promoted => true,
         Reconciled::Clear | Reconciled::ResumeRoute => {
-            let why = if reconciled == Reconciled::ResumeRoute {
+            let why = if reconciled == Reconciled::ResumeRoute
+                && ledger.is_some_and(SplitRecord::is_pending)
+            {
+                "this split stopped before it uploaded anything (its ledger entry records only what it adds to `bynk.contracts.lock`), so there is nothing to promote: carry it on with `--percentage`, or `bynk revert` it, which drops the record and those lock entries and changes nothing on the account"
+            } else if reconciled == Reconciled::ResumeRoute {
                 "the candidate is uploaded but not routed, so there is no gradual deployment to promote: route it with `--percentage`, or `bynk revert` it"
             } else {
                 "no gradual deployment is open for this Worker: start one with `--percentage`"
