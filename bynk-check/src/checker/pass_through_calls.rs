@@ -132,6 +132,12 @@ pub(super) fn static_or_seam(
     expr_id: ExprId,
     ctx: &mut Ctx,
 ) -> Option<TyId> {
+    // #3519: `HtmlRewriter.empty()`.
+    if let Some(r) = super::html_rewriter_calls::check_rewriter_static(
+        type_name, method, args, span, expr_id, ctx,
+    ) {
+        return r;
+    }
     if pass_through_type(&type_name.name, &ctx.input.types) == Some(PassThroughType::Forwarded) {
         return check_forwarded_of(type_name, method, args, span, expr_id, ctx);
     }

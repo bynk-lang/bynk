@@ -1137,10 +1137,14 @@ fn sum_static_member(decl: &TypeDecl, name: &str) -> bool {
                 || (name == crate::checker::enum_wire::FROM_WIRE_NAME
                     && crate::checker::enum_wire::is_enum(decl))
         }
-        TypeBody::Refined { .. }
-        | TypeBody::RefinedCollection { .. }
-        | TypeBody::Record(_)
-        | TypeBody::Opaque { .. } => false,
+        // #3519: `HtmlRewriter.empty()`, a built-in static the checker lowers to the runtime.
+        TypeBody::Opaque { .. } => {
+            name == "empty"
+                && crate::templates::rewriter_item(decl) == Some(crate::templates::REWRITER_ITEM)
+        }
+        TypeBody::Refined { .. } | TypeBody::RefinedCollection { .. } | TypeBody::Record(_) => {
+            false
+        }
     }
 }
 
@@ -5324,16 +5328,7 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                 let is_unsafe_constructor =
                     method.name == "unsafe" && matches!(decl.body, TypeBody::Opaque { .. });
                 let is_variant = sum_static_member(decl, &method.name);
-                // #3519: `HtmlRewriter.empty()`, a built-in static the checker lowers to the runtime.
-                let is_rewriter_empty = method.name == "empty"
-                    && crate::templates::rewriter_item(decl)
-                        == Some(crate::templates::REWRITER_ITEM);
-                if !(is_static_method
-                    || is_of_constructor
-                    || is_unsafe_constructor
-                    || is_variant
-                    || is_rewriter_empty)
-                {
+                if !(is_static_method || is_of_constructor || is_unsafe_constructor || is_variant) {
                     cx.errors.push(
                         CompileError::new(
                             "bynk.resolve.unknown_static_member",

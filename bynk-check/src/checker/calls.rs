@@ -3583,11 +3583,6 @@ fn check_method_call_inner(
         && ctx.lookup(id.name.as_str()).is_none()
         && ctx.input.types.contains_key(&id.name)
     {
-        if let Some(r) =
-            super::html_rewriter_calls::check_rewriter_static(id, method, args, span, expr_id, ctx)
-        {
-            return r;
-        }
         return static_or_seam(id, method, type_args, args, span, expected, expr_id, ctx);
     }
     // v0.20b: qualified statics on the built-in collection types —
@@ -4010,7 +4005,6 @@ fn check_method_call_inner(
     if let Some(r) = check_pass_through_call(recv_ty, method, args, span, expr_id, ctx) {
         return r;
     }
-
     // Find a named type for the receiver, then look up its instance methods.
     let type_name = match &*tys.get(recv_ty) {
         Ty::Named { name, .. } => name.clone(),
