@@ -60,10 +60,7 @@ function routesInOrder() {
     }
   };
   for (const file of SIDEBARS) walk(JSON.parse(fs.readFileSync(file, "utf8")));
-  // #5349: the generated standard-library pages (each unit's declarations and its whole source) are
-  // for a reader browsing the Book. In the bundle they would outrank the pages that teach, in the
-  // search `bynk book` runs over it, and the units' own sources are what the toolchain embeds.
-  return routes.filter((route) => !route.startsWith("/reference/stdlib/"));
+  return routes;
 }
 
 /** A `/book/<slug>/` or `/reference/<slug>/` route → the committed source page,

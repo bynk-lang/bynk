@@ -167,3 +167,19 @@ kind = "plain-words"
 baseline_rank = 4
 note = "N3. Logger."
 
+
+[[query]]
+q = "escapeText"
+expect = "reference/stdlib/bynk-html#escapetext"
+heading = "escapeText"
+kind = "vocabulary"
+baseline_rank = 1
+note = "#5349. A standard-library function by name: the generated reference/stdlib page of its unit, which sits at a low weight so it answers a lookup of a name and does not outrank the pages that teach."
+
+[[query]]
+q = "Ordering.then"
+expect = "reference/stdlib/bynk-ordering#orderingthen"
+heading = "Ordering.then"
+kind = "vocabulary"
+baseline_rank = 1
+note = "#5349. A standard-library method by its qualified name."

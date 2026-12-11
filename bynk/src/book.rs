@@ -300,7 +300,7 @@ pub enum Tier {
 /// page wins, so the rows inside `/reference/` and `/by-example/` override them;
 /// a page no row covers has weight 1. The weights are starting values, held in
 /// place by `golden_queries_keep_their_answers`.
-const TIERS: [(&str, Tier); 7] = [
+const TIERS: [(&str, Tier); 8] = [
     ("/book/", Tier::Weight(1.0)),
     ("/reference/", Tier::Weight(1.0)),
     ("/by-example/", Tier::Weight(1.0)),
@@ -309,6 +309,10 @@ const TIERS: [(&str, Tier); 7] = [
     // They restate the Reference in normative prose, and should lose a near-tie.
     ("/reference/spec/", Tier::Weight(0.7)),
     ("/reference/diagnostics/", Tier::Weight(0.7)),
+    // #5349: the generated standard-library pages (each declaration and its doc comment, then the
+    // unit's whole source). They answer a lookup of a name (`escapeText`, `Ordering.then`), and
+    // must not outrank the pages that teach.
+    ("/reference/stdlib/", Tier::Weight(0.5)),
     // One long section per release: asked for, never stumbled on.
     ("/reference/releases/", Tier::Excluded),
 ];
@@ -968,6 +972,7 @@ mod tests {
         assert_eq!(at("/by-example/recipes/clock/"), Tier::Weight(1.5));
         assert_eq!(at("/reference/spec/scope/"), Tier::Weight(0.7));
         assert_eq!(at("/reference/diagnostics/"), Tier::Weight(0.7));
+        assert_eq!(at("/reference/stdlib/bynk-html/"), Tier::Weight(0.5));
         assert_eq!(at("/reference/releases/v0-1-0/"), Tier::Excluded);
         assert_eq!(at("/blog/x/"), Tier::Weight(1.0));
     }
