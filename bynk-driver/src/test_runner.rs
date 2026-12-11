@@ -967,7 +967,9 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
         cmd.arg("-p").arg(&tsconfig).args(["--pretty", "false"]);
         // Captured in both modes (#3068): a failure is reported as a Bynk
         // diagnostic where the output parses, else as the raw text, as before.
-        let tsc_ok = match cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).output() {
+        let tsc_ok = match crate::phase_timing::time_tsc(
+            cmd.stdout(Stdio::piped()).stderr(Stdio::piped()),
+        ) {
             Ok(o) if o.status.success() => true,
             Ok(o) => {
                 // tsc writes its diagnostics to *stdout*.
@@ -1418,6 +1420,8 @@ fn finish_runner(
     // #3069: kill the process after this long (a mutant that never ends).
     timeout: Option<std::time::Duration>,
 ) -> std::io::Result<ExitCode> {
+    // #5302: the run of the test entry under node, for `--mutate`'s `mutation.timing`.
+    let _node = crate::phase_timing::node_timer();
     if let Some(hex) = seed_hex {
         cmd.env(env_protocol::TEST_SEED, hex);
     }

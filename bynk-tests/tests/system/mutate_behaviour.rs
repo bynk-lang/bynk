@@ -351,7 +351,53 @@ fn mutation_block(project: &Path, extra: &[&str]) -> serde_json::Value {
     assert!(r.success, "{}", r.stderr);
     let doc: serde_json::Value = serde_json::from_str(&r.stdout)
         .unwrap_or_else(|e| panic!("a JSON document: {e}\n{}\n{}", r.stdout, r.stderr));
-    doc["mutation"].clone()
+    let mut block = doc["mutation"].clone();
+    // #5302: wall-clock, different on every run; every comparison of two reports leaves it out.
+    block.as_object_mut().expect("an object").remove("timing");
+    block
+}
+
+/// #5302: `mutation.timing` holds the baseline's and the mutants' per-phase wall-clock, enough to
+/// rebuild the proposal's table: every phase is a number, the baseline's `tsc` and `node` are in the
+/// whole run, the mutants that ran are counted and each has an entry in report order.
+#[test]
+fn mutation_timing_reports_each_phase() {
+    if !can_run() {
+        return;
+    }
+    let r = run_in(&fixture(), &["--mutate", "--format", "json"]);
+    assert!(r.success, "{}", r.stderr);
+    let doc: serde_json::Value = serde_json::from_str(&r.stdout).expect("a JSON document");
+    let timing = &doc["mutation"]["timing"];
+    let n = |v: &serde_json::Value| v.as_f64().unwrap_or_else(|| panic!("a number, not {v}"));
+    let baseline = &timing["baseline"];
+    for phase in ["compile_ms", "tsc_ms", "node_ms", "total_ms"] {
+        assert!(n(&baseline[phase]) > 0.0, "baseline {phase}: {timing}");
+    }
+    assert!(
+        n(&baseline["total_ms"])
+            >= n(&baseline["compile_ms"]) + n(&baseline["tsc_ms"]) + n(&baseline["node_ms"]) - 1.0,
+        "the whole run covers its phases: {baseline}"
+    );
+    let mutants = doc["mutation"]["mutants"].as_array().unwrap();
+    let per = timing["mutants"]["per_mutant_ms"].as_array().unwrap();
+    assert_eq!(
+        per.len(),
+        mutants.len(),
+        "one entry per mutant, in report order"
+    );
+    let ran = mutants.iter().filter(|m| m["status"] != "no_suite").count();
+    assert_eq!(timing["mutants"]["ran"], ran);
+    assert!(ran > 0, "the fixture runs some mutants");
+    for (m, t) in mutants.iter().zip(per) {
+        assert_eq!(t.is_null(), m["status"] == "no_suite", "{m} {t}");
+    }
+    for phase in ["compile_ms", "tsc_ms", "node_ms", "total_ms", "median_ms"] {
+        assert!(
+            n(&timing["mutants"][phase]) > 0.0,
+            "mutants {phase}: {timing}"
+        );
+    }
 }
 
 /// #3134: the mutants run in parallel scratch directories, but the report is
