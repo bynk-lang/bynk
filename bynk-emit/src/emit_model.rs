@@ -582,6 +582,46 @@ fn upstream_provider_args(
     ]
 }
 
+/// #3518: a `Tcp` instance's provider arguments: its name (the declaration's, for a fault's
+/// message) and its destination and limits as the runtime's `TcpConfig`. A constant `@host`
+/// has already been resolved to its text, so the config is plain data.
+fn tcp_provider_args(inst: &bynk_check::symbols::DerivedInstance) -> Vec<bynk_ts::TsExpr> {
+    use bynk_check::firstparty as fp;
+    use bynk_ts::{TsExpr, TsLit};
+    let timeout = inst
+        .number(fp::TCP_TIMEOUT_OPTION)
+        .unwrap_or(fp::TCP_DEFAULT_TIMEOUT_SECS);
+    let config = TsExpr::object(vec![
+        (
+            "host".to_string(),
+            TsExpr::Lit(TsLit::Str(
+                inst.option(fp::TCP_HOST_OPTION)
+                    .unwrap_or_default()
+                    .to_string(),
+            )),
+        ),
+        (
+            "port".to_string(),
+            TsExpr::Lit(TsLit::Num(
+                inst.number(fp::TCP_PORT_OPTION)
+                    .unwrap_or_default()
+                    .to_string(),
+            )),
+        ),
+        (
+            "tls".to_string(),
+            TsExpr::Lit(TsLit::Str(
+                inst.option(fp::TCP_TLS_OPTION).unwrap_or("on").to_string(),
+            )),
+        ),
+        (
+            "timeoutMs".to_string(),
+            TsExpr::Lit(TsLit::Num((timeout * 1000).to_string())),
+        ),
+    ]);
+    vec![TsExpr::Lit(TsLit::Str(inst.binding.clone())), config]
+}
+
 /// #3752: an `Upstream` instance's runtime config. `origin` and `timeoutSecs` (D13, the head
 /// timeout defaulting to 30 seconds); `forwardHeaders`, the credential headers it forwards, and
 /// `forwardedFor` (D14); `propagateTrace` (D18); `responseCookies` (D14, D16). `clientIpHeader` is where the platform reports
@@ -725,6 +765,14 @@ pub fn instantiate_provider_ts_expr(
             let workers = matches!(namespaces, ProviderNamespaces::Workers { .. });
             if let bynk_ts::TsExpr::New { args, .. } = &mut expr {
                 *args = upstream_provider_args(inst, workers, &owned_cookie_names(unit_tables));
+            }
+            return expr;
+        }
+        // #3518: a `Tcp` instance reaches its declared destination with `connect()`, so it has no
+        // binding: its provider takes the instance's name and its destination and limits.
+        if bynk_check::symbols::is_tcp_base(&inst.base_unit, &inst.base_cap) {
+            if let bynk_ts::TsExpr::New { args, .. } = &mut expr {
+                *args = tcp_provider_args(inst);
             }
             return expr;
         }
