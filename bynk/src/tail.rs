@@ -1768,7 +1768,24 @@ mod tests {
         )
     }
 
+    /// The recorded messages as events, without their `invocation` (#5392): most tests read the log,
+    /// exception and request events of a message by position.
     fn fixture_events(dir: &std::path::Path, context: &str) -> Vec<Vec<TailEvent>> {
+        fixture_events_with_invocations(dir, context)
+            .into_iter()
+            .map(|events| {
+                events
+                    .into_iter()
+                    .filter(|e| !matches!(e, TailEvent::Invocation { .. }))
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn fixture_events_with_invocations(
+        dir: &std::path::Path,
+        context: &str,
+    ) -> Vec<Vec<TailEvent>> {
         std::fs::write(
             dir.join("workers/shop-orders/handlers.ts.map"),
             r#"{"version":3,"file":"h.ts","sources":["/p/src/a.bynk"],"mappings":";AASA"}"#,
@@ -2415,27 +2432,52 @@ mod tests {
     }
 
     #[test]
-    fn an_invocation_with_a_log_or_an_exception_or_a_tail_info_adds_no_invocation_event() {
-        for (raw, tag) in [
+    fn an_invocation_with_logs_or_exceptions_yields_the_invocation_and_those_events() {
+        for (raw, tag, kinds) in [
             (
                 r#"{"outcome":"ok","eventTimestamp":1,"event":{"request":{"url":"https://x/","method":"GET"},"response":{"status":200}},"logs":[{"timestamp":2,"level":"info","message":["hi"]}],"exceptions":[]}"#,
                 "with-log",
+                vec!["invocation", "log"],
             ),
             (
                 r#"{"outcome":"exception","eventTimestamp":1,"event":{"request":{"url":"https://x/","method":"GET"}},"logs":[],"exceptions":[{"name":"Error","message":"boom","timestamp":2}]}"#,
                 "with-exception",
+                vec!["invocation", "exception"],
             ),
             (
                 r#"{"outcome":"unknown","eventTimestamp":1,"event":{"type":"overload","message":"Tail is overloaded"},"logs":[],"exceptions":[]}"#,
                 "tail-info",
+                vec!["tail_info"],
             ),
         ] {
             let lines = invocation_lines(raw, tag);
-            assert_eq!(lines.len(), 1, "{tag}: {lines:?}");
-            assert!(
-                !lines[0].contains(r#""event":"invocation""#),
-                "{tag}: {lines:?}"
-            );
+            let found: Vec<&str> = lines
+                .iter()
+                .map(|l| l.split('"').nth(3).unwrap_or(""))
+                .collect();
+            assert_eq!(found, kinds, "{tag}: {lines:?}");
+        }
+    }
+
+    /// #5392: every recorded message that is an invocation yields exactly one `invocation`, first;
+    /// the tail-info message, which is about the tail, yields none.
+    #[test]
+    fn every_recorded_invocation_yields_exactly_one_invocation_event() {
+        let dir = scratch("every-invocation");
+        let events = fixture_events_with_invocations(&dir, "shop.orders");
+        let _ = std::fs::remove_dir_all(&dir);
+        for (i, message) in events.iter().enumerate() {
+            let count = message
+                .iter()
+                .filter(|e| matches!(e, TailEvent::Invocation { .. }))
+                .count();
+            let tail_info = message
+                .iter()
+                .any(|e| matches!(e, TailEvent::TailInfo { .. }));
+            assert_eq!(count, usize::from(!tail_info), "message {i}: {message:?}");
+            if count == 1 {
+                assert!(matches!(message[0], TailEvent::Invocation { .. }), "{i}");
+            }
         }
     }
 
