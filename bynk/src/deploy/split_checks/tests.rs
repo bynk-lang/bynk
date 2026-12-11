@@ -975,6 +975,59 @@ fn a_candidate_callee_built_without_a_stable_callers_hash_is_not_accepted() {
     }
 }
 
+/// A hash that pre-dates the split (it was already in the contracts lock when the candidate was
+/// built, from `--accept-compatible-skew` or an earlier split's promoted accepts) is accepted at run
+/// time though the split's own record does not name it. The planner hands `check_pair` what the
+/// candidate was built to accept (the split's accepts and the lock's), so the pair passes; with
+/// the hash absent from both it is refused.
+#[test]
+fn a_hash_the_lock_already_held_is_accepted_by_a_built_candidate() {
+    use crate::deploy::ledger::Accepts;
+    let (old, new) = (quote_contract(false), quote_contract(true));
+    let edge = ContractCheck {
+        caller: "shop-orders",
+        callee: "shop-pricing",
+        dependency: "shop.pricing",
+    };
+    // The stable callee already provides `new` and accepts `old` from an earlier promote; a second
+    // split's candidate (providing `new` again) adds nothing, yet was built accepting `old`.
+    let lagging = Contract {
+        provides: BTreeMap::new(),
+        expects: old.expects.clone(),
+    };
+    let built_accepting_old: Accepts = Accepts::from([(
+        "shop.pricing".to_string(),
+        BTreeMap::from([("price".to_string(), vec![old.provides["price"].clone()])]),
+    )]);
+    let candidate = Version {
+        label: "candidate",
+        provides: &new.provides,
+        expects: &new.expects,
+        accepts: Some(&built_accepting_old),
+    };
+    // A different live pair would otherwise excuse it: here the caller's `old` meets a stable
+    // callee that provides `old`, so only the candidate's accepts decide.
+    let found = check_pair(
+        edge,
+        &[version("stable", &lagging)],
+        &[version("stable", &old), candidate],
+        &quote_lookup,
+    );
+    assert!(found.refusals.is_empty(), "{:?}", found.refusals);
+    let empty = Accepts::new();
+    let candidate = Version {
+        accepts: Some(&empty),
+        ..candidate
+    };
+    let found = check_pair(
+        edge,
+        &[version("stable", &lagging)],
+        &[version("stable", &old), candidate],
+        &quote_lookup,
+    );
+    assert_eq!(found.refusal_codes(), ["bynk.split.contract_not_accepted"]);
+}
+
 /// The refusal of a candidate caller whose callee is not split says why (the run-time check is
 /// exact) and what to do.
 #[test]

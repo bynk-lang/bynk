@@ -1935,7 +1935,7 @@ fn reverting_a_callee_a_candidate_caller_is_pinned_to_is_refused_naming_the_call
         "{text}"
     );
     assert!(
-        text.contains("`shop-web`") && text.contains("Revert that caller first"),
+        text.contains("`shop-web`") && text.contains("revert that caller first"),
         "{text}"
     );
     // Together, the caller is reverted in the same run: allowed.

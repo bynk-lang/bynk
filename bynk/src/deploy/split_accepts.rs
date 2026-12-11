@@ -181,6 +181,37 @@ pub(crate) fn remove_from_lock(
     Ok(done)
 }
 
+/// Everything a candidate callee was **built to accept** (context → service → hashes): what its
+/// split added (`recorded`) and every contract the project's `bynk.contracts.lock` already held when
+/// it was built (`--accept-compatible-skew`, an earlier split's promoted accepts), which the build
+/// read just as it read the added ones. The split's entry records only what it added, so a check of
+/// what the candidate accepts reads the lock for the rest. The lock changes only by a split's start
+/// or revert, so what it holds now is what the build read. `None` when the lock cannot be read: the
+/// candidate's accepts are then not known, and nothing is judged from them.
+pub(crate) fn built_with(project_root: &Path, recorded: &Accepts) -> Option<Accepts> {
+    let held = read_lock(project_root).ok()?;
+    let mut out = recorded.clone();
+    for (context, services) in held.contexts() {
+        for (service, texts) in services {
+            for text in texts {
+                let Some(shape) = bynk_check::contract_compat::ServiceShape::from_text(text) else {
+                    continue;
+                };
+                let hashes = out
+                    .entry(context.clone())
+                    .or_default()
+                    .entry(service.clone())
+                    .or_default();
+                let hash = shape.hash();
+                if !hashes.contains(&hash) {
+                    hashes.push(hash);
+                }
+            }
+        }
+    }
+    Some(out)
+}
+
 /// What each split Worker's entry recorded it added to `bynk.contracts.lock`, by Worker key: read
 /// before a revert removes the entries.
 pub(crate) fn recorded_by_worker<'a>(
@@ -460,6 +491,34 @@ mod tests {
         let done = remove_from_lock(&root, &hashes(&accepts)).unwrap();
         assert_eq!((done.removed, done.absent.len()), (1, 0));
         assert!(held(&root).is_empty());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// What a candidate was **built** to accept is what its split added and every contract the lock
+    /// already held: a hash that pre-dates the split is accepted at run time though the split's
+    /// entry (which records only what it added) does not name it. An unreadable lock is `None`.
+    #[test]
+    fn built_with_adds_what_the_lock_already_held_to_what_the_split_recorded() {
+        let (root, lock, added) = project("built-with");
+        // The split recorded `ADDED`; the lock also holds `OLDER`, which pre-dates it.
+        let hash = |text: &str| {
+            bynk_check::contract_compat::ServiceShape::from_text(text)
+                .unwrap()
+                .hash()
+        };
+        let built = built_with(&root, &added).unwrap();
+        let hashes = &built["shop.orders"]["price"];
+        assert!(
+            hashes.contains(&hash(ADDED)) && hashes.contains(&hash(OLDER)),
+            "{hashes:?}"
+        );
+        assert_eq!(hashes.len(), 2);
+        // With nothing recorded by the split, the lock's own entries are still what it accepts.
+        let none = built_with(&root, &Accepts::new()).unwrap();
+        assert!(none["shop.orders"]["price"].contains(&hash(OLDER)));
+        drop(lock);
+        bynk_driver::contracts_lock::write(&root, "this is not a lock").unwrap();
+        assert!(built_with(&root, &added).is_none());
         let _ = std::fs::remove_dir_all(root);
     }
 

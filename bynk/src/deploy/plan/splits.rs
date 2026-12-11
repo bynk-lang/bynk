@@ -68,11 +68,13 @@ pub(crate) struct EffectiveShare {
 }
 
 impl EffectiveShare {
-    /// `N(2 - N)` for a candidate routed `percentage`%: stable callers reach it by percentage and
-    /// candidate callers, being pinned, always do.
-    pub(crate) fn of(percentage: u8) -> EffectiveShare {
-        let p = u32::from(percentage.min(100));
-        let share = (200 * p - p * p + 50) / 100;
+    /// The share of a pinned callee's candidate routed `callee`%, whose pinned caller's candidate is
+    /// routed `caller`%: stable callers (the other `100 - caller`%) reach it by percentage and
+    /// candidate callers, being pinned, always do, so `(100 - caller) * callee / 100 + caller`.
+    /// With both at `N` this is `N(2 - N)`.
+    pub(crate) fn of(callee: u8, caller: u8) -> EffectiveShare {
+        let (n, m) = (u32::from(callee.min(100)), u32::from(caller.min(100)));
+        let share = ((100 - m) * n + 50) / 100 + m;
         EffectiveShare {
             percentage: u8::try_from(share.min(100)).unwrap_or(100),
             basis: "calculated",
@@ -203,10 +205,11 @@ impl PlanSplit {
     }
 
     /// This entry, with the share of the project's own calls its candidate serves because a
-    /// candidate caller is pinned to it (D11(d)): the share it is routed, or is asked to be.
-    pub(super) fn with_effective_share(mut self) -> PlanSplit {
+    /// candidate caller routed `caller`% is pinned to it (D11(d)): its own share is the one it is
+    /// routed, or is asked to be.
+    pub(super) fn with_effective_share(mut self, caller: u8) -> PlanSplit {
         let routed = self.requested.unwrap_or(self.percentage);
-        self.effective_share = Some(EffectiveShare::of(routed));
+        self.effective_share = Some(EffectiveShare::of(routed, caller));
         self
     }
 
@@ -389,14 +392,17 @@ mod tests {
         assert!(LockChange::of(&[]).is_none());
     }
 
-    /// D11(d): the share a pinned callee's candidate serves is `N(2 - N)`, labelled as calculated, and
-    /// absent from an entry that has none (so a plan with no pinned edge reads as before).
+    /// D11(d): the share a pinned callee's candidate serves is `(100 - M) * N / 100 + M` for its
+    /// caller routed `M`% (`N(2 - N)` when both are at `N`), labelled as calculated, and absent from
+    /// an entry that has none (so a plan with no pinned edge reads as before).
     #[test]
     fn a_pinned_callees_effective_share_is_calculated_and_additive() {
-        assert_eq!(EffectiveShare::of(10).percentage, 19);
-        assert_eq!(EffectiveShare::of(50).percentage, 75);
-        assert_eq!(EffectiveShare::of(1).percentage, 2);
-        assert_eq!(EffectiveShare::of(99).percentage, 100);
+        assert_eq!(EffectiveShare::of(10, 10).percentage, 19);
+        assert_eq!(EffectiveShare::of(50, 50).percentage, 75);
+        assert_eq!(EffectiveShare::of(1, 1).percentage, 2);
+        assert_eq!(EffectiveShare::of(99, 99).percentage, 100);
+        // The callee adjusted to 50% while its pinned caller stays at 10%: 55%, not 75%.
+        assert_eq!(EffectiveShare::of(50, 10).percentage, 55);
         let entry = PlanSplit::planned(
             ("shop-orders".to_string(), vec!["shop.orders".to_string()]),
             ("9b1c0000aaaa".to_string(), None),
@@ -404,7 +410,7 @@ mod tests {
         );
         let plain = serde_json::to_value(&entry).unwrap();
         assert!(plain.get("effective_share").is_none(), "{plain}");
-        let shared = serde_json::to_value(entry.with_effective_share()).unwrap();
+        let shared = serde_json::to_value(entry.with_effective_share(10)).unwrap();
         assert_eq!(
             shared["effective_share"],
             serde_json::json!({"percentage": 19, "basis": "calculated"})
@@ -415,10 +421,10 @@ mod tests {
             ("9b1c".to_string(), Some("4e7a".to_string())),
             Planned::Adjust { from: 10, to: 50 },
         )
-        .with_effective_share();
+        .with_effective_share(10);
         assert_eq!(
             serde_json::to_value(adjust).unwrap()["effective_share"]["percentage"],
-            75
+            55
         );
     }
 

@@ -54,6 +54,7 @@ pub(super) fn ledger_sides(
     lock: &DeployLock,
     environment: &str,
     worker: &str,
+    project_root: &std::path::Path,
 ) -> Option<Vec<Side>> {
     let (provides, expects) = lock.live_contract_record(environment, worker)?;
     let foreign = lock
@@ -83,7 +84,10 @@ pub(super) fn ledger_sides(
                 provides: split.contracts.clone(),
                 expects: split.expects.clone(),
                 foreign,
-                accepts: (!split.is_pending()).then(|| split.accepts.clone()),
+                // What a built candidate accepts is what its split added and what the lock held.
+                accepts: (!split.is_pending())
+                    .then(|| crate::deploy::split_accepts::built_with(project_root, &split.accepts))
+                    .flatten(),
             },
         ]),
         None => Some(vec![stable]),

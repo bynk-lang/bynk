@@ -108,7 +108,14 @@ pub(super) fn plan_promote(
             // With the stable leaving, the candidate alone serves.
             serving.insert(
                 worker.clone(),
-                vec![Side::of_facts("candidate", candidate).built_accepting(split.accepts.clone())],
+                vec![{
+                    let side = Side::of_facts("candidate", candidate);
+                    match crate::deploy::split_accepts::built_with(cx.project_root, &split.accepts)
+                    {
+                        Some(built) => side.built_accepting(built),
+                        None => side,
+                    }
+                }],
             );
             promoted.insert(worker.clone());
             // D11(a): a promote leaves the lock alone, and says so when the lock on disk lacks
@@ -158,7 +165,8 @@ pub(super) fn plan_promote(
     // §6.2, again: every pair that can meet once the stable has left.
     for worker in cx.resources.keys() {
         if !serving.contains_key(worker)
-            && let Some(sides) = split_edges::ledger_sides(cx.lock, cx.environment, worker)
+            && let Some(sides) =
+                split_edges::ledger_sides(cx.lock, cx.environment, worker, cx.project_root)
         {
             serving.insert(worker.clone(), sides);
         }
