@@ -266,7 +266,14 @@ pub(crate) fn tcp_conn_ts_type(
         .filter(|op| match op {
             TcpConnOp::SendSecret => kind == ConnKind::Tls,
             TcpConnOp::StartTls => kind == ConnKind::Tcp,
-            _ => true,
+            TcpConnOp::Send
+            | TcpConnOp::ReadLine
+            | TcpConnOp::ReadExactly
+            | TcpConnOp::ReadUntil
+            | TcpConnOp::ReadAll
+            | TcpConnOp::Stream
+            | TcpConnOp::SendStream
+            | TcpConnOp::Peer => true,
         })
         .map(|op| {
             let (params, ret): (Vec<(&str, TyId)>, TyId) = match op {
