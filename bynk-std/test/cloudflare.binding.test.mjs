@@ -3616,7 +3616,7 @@ t("WorkersTcp.withConnection: a failed connect is Other with the platform's mess
     tag: "Err",
     error: { tag: "Other", message: "proxy request failed, cannot connect to the specified address" },
   });
-  assert.equal(refused.closes, 0);
+  assert.equal(refused.closes, 1);
   const sync = new WorkersTcp("TCP_CACHE", tcpCfg({ port: 25 }), () => { throw new Error("Connections to port 25 are prohibited."); });
   assert.deepEqual(await sync.withConnection(async () => assert.fail("not reached")), { tag: "Err", error: { tag: "Disallowed" } });
   const malformed = new WorkersTcp("TCP_CACHE", tcpCfg(), () => { throw new TypeError("Specified address could not be parsed."); });
