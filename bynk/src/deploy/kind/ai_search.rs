@@ -329,4 +329,47 @@ mod tests {
             "will link ai-search support-docs (AI_SEARCH_KB; not created; not checked in a dry run)\n"
         );
     }
+
+    /// #5335 (3.1). A plan line names what the declaration says and nothing the ledger holds: a
+    /// link is not allocated, so a recorded and an unrecorded binding plan the same line. Pins
+    /// what the `every_kind` plan snapshots show for this kind only in text.
+    #[test]
+    fn a_plan_line_reads_the_declaration_and_never_the_ledger() {
+        let decls = Resources::default().ai_search(&[("AI_SEARCH_KB", "support-docs")]);
+        let mut recorded = DeployLock::default();
+        recorded.record::<AiSearch>("production", "shop", "AI_SEARCH_KB", link());
+        let unrecorded = DeployLock::default();
+        let line = |lock: &DeployLock| {
+            let cx = PlanCx {
+                ledger: LedgerView::of(lock, "production"),
+                worker: "shop",
+            };
+            let line = AiSearch::plan_line(&cx, AiSearch::declared(&decls)[0], ());
+            (line.binding.to_string(), line.instance.to_string())
+        };
+        assert_eq!(line(&recorded), line(&unrecorded));
+        assert_eq!(
+            line(&unrecorded),
+            ("AI_SEARCH_KB".to_string(), "support-docs".to_string())
+        );
+    }
+
+    /// A Worker with no links has no step, and one with links has exactly one step holding every
+    /// declaration, so the ledger is written once for the Worker whatever the count.
+    #[test]
+    fn a_worker_has_one_step_for_all_its_links_or_none() {
+        let lock = DeployLock::default();
+        let cx = PlanCx {
+            ledger: LedgerView::of(&lock, "production"),
+            worker: "shop",
+        };
+        let none = Resources::default();
+        assert!(AiSearch::steps(&cx, &none, ()).is_empty());
+        let two = Resources::default()
+            .ai_search(&[("AI_SEARCH_KB", "support-docs"), ("AI_SEARCH_FAQ", "faq")]);
+        let steps = AiSearch::steps(&cx, &two, ());
+        assert_eq!(steps.len(), 1);
+        let bindings: Vec<&str> = steps[0].decls.iter().map(|d| d.binding.as_str()).collect();
+        assert_eq!(bindings, ["AI_SEARCH_KB", "AI_SEARCH_FAQ"]);
+    }
 }
