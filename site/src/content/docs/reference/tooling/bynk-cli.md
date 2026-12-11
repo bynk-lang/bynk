@@ -1066,7 +1066,7 @@ ahead when its contract changed compatibly. A project-wide `--percentage` also s
 **candidate is pinned** to the callee's candidate: it is uploaded with a `BYNK_SPLIT_PINS` variable
 (callee script → candidate version id), the emitted runtime sets `Cloudflare-Workers-Version-Overrides`
 on its calls, and the ledger records the pins; only an edge whose contract changed is pinned. The
-candidate callee then serves about `N(2 − N)` of the project's own calls, not `N`. A pair nothing
+candidate callee then serves about `N(2 − N/100)` percent of the project's own calls (19% at 10%), not `N`. A pair nothing
 covers is refused: a candidate caller whose callee is not split as `bynk.split.contract_callee_fixed`,
 one built against a contract the callee's candidate does not accept as
 `bynk.split.contract_not_accepted`, a pin that no longer names the callee's candidate as
@@ -1082,7 +1082,7 @@ caller. A candidate callee built before a stable caller expected a contract is r
 caller, `bynk.split.contract_not_accepted`. A different Worker deployed with `--context` while a split
 is open is held to both versions of the callee and is reported as `bynk.deploy.contract_skew`, not as
 `contract_not_accepted`. The plan's JSON carries `effective_share` (`(100 − M)·N/100 + M` for the callee
-routed `N`% and its pinned caller `M`%, which is `N(2 − N)` when equal; labelled `calculated`) on a
+routed `N`% and its pinned caller `M`%, which is `N(2 − N/100)` when equal, all in percent; labelled `calculated`) on a
 pinned callee's entry. A split reads the account even for `--dry-run`, so it needs
 `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (`bynk.split.credentials_missing`).
 

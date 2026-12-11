@@ -155,7 +155,7 @@ the pins.
 
 **The callee takes more than its share.** Because the stable callers meet the candidate callee by
 percentage **and** the candidate callers are pinned to it, the candidate callee serves more than
-`--percentage` of the project's own calls: about `N(2 − N)` (19% at 10%, 75% at 50%; measured at
+`--percentage` of the project's own calls: about `N(2 − N/100)` percent, with `N` the percentage (19% at 10%, 75% at 50%; measured at
 17.3% and 75.8%). A request that starts on a stable caller can still run the candidate callee's
 code. Read the error streams by `version` in `bynk tail` on the callee as well as on the caller. A
 callee that is also reached directly (a public route) is routed by the percentage for that traffic.
@@ -169,7 +169,7 @@ share, so Bynk warns (`bynk.split.pin_baked`) and says to redeploy the caller fi
 version with no pin. It only skews traffic, so it does not refuse.
 
 **The plan says the share.** For a callee a candidate caller is pinned to, the plan's JSON carries
-`effective_share` on its entry: the `N(2 − N)` share, labelled `calculated`.
+`effective_share` on its entry: the `N(2 − N/100)` share (in percent), labelled `calculated`.
 
 **Reverting a pinned callee.** `bynk revert --worker <callee>` is refused
 (`bynk.revert.split_pinned`) while a candidate caller is split and pinned to its candidate: the
