@@ -159,6 +159,8 @@ mod integration {
     mod observe_generic_note;
     #[path = "ord_bound_fixes.rs"]
     mod ord_bound_fixes;
+    #[path = "par_pool_lowering.rs"]
+    mod par_pool_lowering;
     #[path = "platform_nodes.rs"]
     mod platform_nodes;
     #[path = "platform_pipeline.rs"]
