@@ -143,6 +143,14 @@ fn sum_handler_key(address: Option<&HandlerAddress>, service: &str) -> Option<St
     }
 }
 
+/// #3517: the `__sysdrive_trace_<svc>` driver for a `svc.trace(events)` address in a `system` case,
+/// when `service` is a `from tail` service of the target.
+fn system_trace_driver(cx: &LowerCtx, service: &str) -> Option<String> {
+    let in_system_target = matches!(&cx.mode, crate::emitter::ctx::BodyMode::IntegrationCase { system_jobs, .. }
+        if system_jobs.tail.contains(service));
+    in_system_target.then(|| ["__sysdrive_trace_", service].concat())
+}
+
 /// The address the checker resolved for the test-service call `e`, if it recorded one.
 fn test_address(cx: &LowerCtx, e: &Expr) -> Option<HandlerAddress> {
     match cx.commons().callee(e.id) {
@@ -346,7 +354,7 @@ pub(in crate::emitter) fn lower_system_schedule_call(
             }) => cx.system_schedule_driver(&id.name, expr),
             Some(HandlerAddress::Message { .. }) => cx.system_message_driver(&id.name),
             // #3517: a tail service's events go through the Worker's `tail()` entry.
-            Some(HandlerAddress::Trace) => cx.system_trace_driver(&id.name),
+            Some(HandlerAddress::Trace) => system_trace_driver(cx, &id.name),
             // Queue-batch-handler track, slice 5: the batch double's driver.
             Some(HandlerAddress::Batch) if is_system_batch_service(cx, &id.name) => {
                 Some(["__sysdrive_message_", id.name.as_str()].concat())
