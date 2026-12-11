@@ -44,6 +44,12 @@ pub(crate) struct PlanSplit {
     /// its stable callers; absent when it adds nothing. A run changes a file the user commits.
     #[serde(skip_serializing_if = "Option::is_none")]
     lock_changed: Option<LockChange>,
+    /// `would_promote` only: what the split recorded adding to `bynk.contracts.lock` that the lock
+    /// on disk lacks (a checkout that never committed it). A promote changes nothing in the lock;
+    /// this says the promoted Worker answers callers with entries a build from this checkout would
+    /// not. Absent when the lock holds them all.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lock_missing: Option<LockChange>,
 }
 
 /// The change a split makes to `bynk.contracts.lock` (D11(a)).
@@ -114,6 +120,7 @@ pub(super) fn recorded(
             requested: None,
             ledger_agrees: None,
             lock_changed: None,
+            lock_missing: None,
         })
         .collect()
 }
@@ -155,12 +162,19 @@ impl PlanSplit {
             requested,
             ledger_agrees: None,
             lock_changed: None,
+            lock_missing: None,
         }
     }
 
     /// This entry, with what its start adds to `bynk.contracts.lock`.
     pub(super) fn with_lock_change(mut self, change: Option<LockChange>) -> PlanSplit {
         self.lock_changed = change;
+        self
+    }
+
+    /// This entry, with what its promote finds missing from `bynk.contracts.lock`.
+    pub(super) fn with_lock_missing(mut self, missing: Option<LockChange>) -> PlanSplit {
+        self.lock_missing = missing;
         self
     }
 
@@ -182,6 +196,7 @@ impl PlanSplit {
             requested: None,
             ledger_agrees: Some(ledger_agrees),
             lock_changed: None,
+            lock_missing: None,
         }
     }
 
@@ -203,16 +218,18 @@ impl PlanSplit {
     /// split not yet routed says so (`0% (uploaded, not routed)`).
     pub(super) fn line(&self) -> String {
         let line = self.line_without_lock();
-        match &self.lock_changed {
-            Some(change) if self.state == "would_promote" => format!(
-                "{line}; {} lacks {} accepted contract(s) the split added: commit the lock the split changed",
-                change.file,
-                change.added.len()
-            ),
-            Some(change) => format!(
+        if let Some(change) = &self.lock_changed {
+            return format!(
                 "{line}; adds {} accepted contract(s) to {}",
                 change.added.len(),
                 change.file
+            );
+        }
+        match &self.lock_missing {
+            Some(missing) => format!(
+                "{line}; {} lacks {} accepted contract(s) the split recorded: commit the lock the split changed",
+                missing.file,
+                missing.added.len()
             ),
             None => line,
         }
@@ -326,6 +343,34 @@ mod tests {
             adding.line()
         );
         assert!(LockChange::of(&[]).is_none());
+    }
+
+    /// A promote changes nothing in the lock: what the lock on disk lacks is its own field
+    /// (`lock_missing`), never `lock_changed.added`, which would read as the promote writing it.
+    #[test]
+    fn a_promote_reports_what_the_lock_lacks_apart_from_what_a_start_adds() {
+        let worker = || ("shop-orders".to_string(), vec!["shop.orders".to_string()]);
+        let missing = LockChange::of_hashes(vec![(
+            "shop.orders".to_string(),
+            "price".to_string(),
+            "ab12".to_string(),
+        )]);
+        let promote = PlanSplit::planned(
+            worker(),
+            ("9b1c0000aaaa".to_string(), Some("4e7a1111bbbb".to_string())),
+            Planned::Promote { percentage: 10 },
+        )
+        .with_lock_missing(missing);
+        let value = serde_json::to_value(&promote).unwrap();
+        assert!(value.get("lock_changed").is_none(), "{value}");
+        assert_eq!(value["lock_missing"]["added"][0]["hash"], "ab12");
+        assert!(
+            promote
+                .line()
+                .contains("bynk.contracts.lock lacks 1 accepted contract(s) the split recorded"),
+            "{}",
+            promote.line()
+        );
     }
 
     #[test]

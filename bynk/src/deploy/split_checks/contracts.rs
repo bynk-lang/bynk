@@ -125,7 +125,15 @@ pub(crate) fn check_pair(
                         } else if caller.label == "stable" && callee.label == "candidate" {
                             // D11(a): the candidate callee is built accepting what its stable
                             // callers were compiled against (`split_accepts`), so this pair passes
-                            // the callee's run-time check.
+                            // the callee's run-time check. The invariant that keeps the two in step:
+                            // this branch is reached only after both shapes were found by hash
+                            // (`shape(expected)` and `shape(provided)` above), the apply adds the
+                            // caller's hash from the ledger's recorded `expects` (the same hash,
+                            // filed under the same ledger shape table) and `split_accepts::wanted`
+                            // skips a hash only when its shape is not filed, which is the case that
+                            // is refused above as `contract_unknown`. A disagreement would surface
+                            // at the apply as a candidate built without the accept, and the
+                            // `gates.rs` skew filter would then refuse the split's skew.
                         } else if caller.label == "candidate" && callee.label == "candidate" {
                             // The candidate callee accepts what its candidate caller expects only
                             // when that is what a stable caller expects (the hash the candidate was

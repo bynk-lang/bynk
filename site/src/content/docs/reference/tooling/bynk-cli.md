@@ -1060,7 +1060,7 @@ a callee builds its **candidate** accepting the contracts its stable callers wer
 when the change is compatible: they are added to `bynk.contracts.lock` (a file you commit; the run
 says `bynk.contracts.lock changed: <n> accepted contract(s) added for <worker>; commit it`, and the
 plan's JSON carries `lock_changed`), and the ledger's split entry records exactly which it added. A
-promote leaves the lock alone (it says so if the lock on disk lacks them), and `bynk revert` removes
+promote leaves the lock alone (it says so, and the plan's JSON carries `lock_missing`, if the lock on disk lacks them; an unreadable lock is `bynk.split.lock_unreadable`). A split that stopped before it uploaded anything is settled by `bynk revert`, which changes nothing on the account, and `bynk revert` removes
 exactly what the split added. So `--percentage` of a callee alone (`--worker` or `--context`) goes
 ahead when its contract changed compatibly. A project-wide `--percentage` also splits the caller, whose
 **candidate is pinned** to the callee's candidate: it is uploaded with a `BYNK_SPLIT_PINS` variable

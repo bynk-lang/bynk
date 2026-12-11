@@ -613,6 +613,16 @@ pub(crate) fn apply_promote(
                 )),
             }
         }
+        // A split that stopped before it uploaded anything: nothing was uploaded to promote.
+        (Reconciled::ResumeRoute, Some(record)) if record.is_pending() => {
+            Err(Stopped::Refused(vec![
+                Entry::new(
+                    code::NONE,
+                    "this split stopped before it uploaded anything (its ledger entry records only what it adds to `bynk.contracts.lock`), so there is nothing to promote: carry it on with `--percentage`, or `bynk revert` it, which drops the record and those lock entries and changes nothing on the account",
+                )
+                .with("worker", script),
+            ]))
+        }
         // No split, or one uploaded and not routed: there is nothing to promote.
         _ => Err(Stopped::Refused(vec![
             Entry::new(

@@ -5577,6 +5577,14 @@ bynk deploy   # records them, then split",
 bynk revert   # or: bynk deploy --promote",
     },
     Explain {
+        code: "bynk.split.lock_unreadable",
+        blurb: "A promote leaves the project's contracts lock file alone, and says so when the lock in the checkout lacks the accepted contracts the split recorded adding (a split started from a checkout that never committed the change): the promoted Worker answers its callers with them, but a build from this checkout would not, and a later build of it would refuse callers still on the older contract. This warning means the lock could not be read at all (missing permissions, or a corrupt file), so it may lack them. Fix or restore the file, then check it holds what the split added.",
+        example: "bynk deploy --promote\n\
+\x20\x20bynk: warning: bynk.split.lock_unreadable: the contracts lock could not be read, so it may lack the accepted contracts the split of shop-orders added\n\
+\n\
+git checkout -- .   # restore the lock file, then check it names what the split added",
+    },
+    Explain {
         code: "bynk.split.membership_changed",
         blurb: "A `[deploy.workers.<key>]` group is one script, so all its members split together. A candidate with a context moved in or out would take a context's code out from under it, so it must go out with an ordinary `bynk deploy`.",
         example: "bynk deploy --percentage 10 --dry-run\n\
@@ -12304,6 +12312,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.split.ledger_stale",
         "A gradual deployment was refused because the account's newest deployment holds a version the ledger does not know, or the ledger records a split the account no longer has.",
     ),
+    warn(d(
+        "bynk.split.lock_unreadable",
+        "A promote could not read the contracts lock file, so it may lack the accepted contracts the split added (warning).",
+    )),
     d(
         "bynk.split.membership_changed",
         "`bynk deploy --percentage` refused because a group Worker's candidate has other member contexts than the stable.",

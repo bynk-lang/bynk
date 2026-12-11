@@ -136,7 +136,10 @@ which contracts the split added, so:
 - a **promote** leaves the lock alone, because a caller that was not split still sends the old
   contract and the promoted callee must keep answering it until that caller is redeployed (the
   promote says so if the lock in your checkout lacks them);
-- a **revert** removes exactly what the split added, and nothing that was there before.
+- a **revert** removes exactly what the split added, and nothing that was there before. A split
+  that stopped before it uploaded anything leaves only its ledger entry (what it adds to the lock)
+  and the lock entries: `bynk revert` drops both and changes nothing on the account, and
+  `bynk deploy --percentage` again carries it on.
 
 **Splitting the caller too.** A project-wide `bynk deploy --percentage` that changes a contract
 splits both Workers, callee first. The caller's candidate is **pinned** to the callee's candidate:

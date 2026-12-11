@@ -58,6 +58,7 @@ pub(crate) mod code {
     pub(crate) const PIN_STALE: &str = "bynk.split.pin_stale";
     pub(crate) const PINS_TOO_LARGE: &str = "bynk.split.pins_too_large";
     pub(crate) const CONTRACT_UNKNOWN: &str = "bynk.split.contract_unknown";
+    pub(crate) const LOCK_UNREADABLE: &str = "bynk.split.lock_unreadable";
     pub(crate) const CRON_BOTH_VERSIONS: &str = "bynk.split.cron_both_versions";
 }
 
@@ -328,7 +329,11 @@ pub(crate) fn check_promote(
         // Promoted already, its record lost: this run records it, with nothing left to judge.
         Reconciled::Promoted => true,
         Reconciled::Clear | Reconciled::ResumeRoute => {
-            let why = if reconciled == Reconciled::ResumeRoute {
+            let why = if reconciled == Reconciled::ResumeRoute
+                && ledger.is_some_and(SplitRecord::is_pending)
+            {
+                "this split stopped before it uploaded anything (its ledger entry records only what it adds to `bynk.contracts.lock`), so there is nothing to promote: carry it on with `--percentage`, or `bynk revert` it, which drops the record and those lock entries and changes nothing on the account"
+            } else if reconciled == Reconciled::ResumeRoute {
                 "the candidate is uploaded but not routed, so there is no gradual deployment to promote: route it with `--percentage`, or `bynk revert` it"
             } else {
                 "no gradual deployment is open for this Worker: start one with `--percentage`"

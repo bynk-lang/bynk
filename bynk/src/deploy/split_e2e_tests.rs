@@ -1707,3 +1707,137 @@ fn a_revert_removes_exactly_what_the_split_added_to_the_lock() {
         fx.contracts_lock()
     );
 }
+
+impl Fixture {
+    /// A split that stopped after the rebuild and before the upload: the ledger holds the pending
+    /// entry (the stable and what it added), the lock holds that entry, and nothing was uploaded.
+    fn with_pending_split(label: &str) -> Self {
+        let fx = Fixture::with_changed_callee(label);
+        std::fs::write(fx.state.join("fail-upload-shop-orders"), "").unwrap();
+        assert_eq!(
+            fx.run_context("shop.orders", |o| o.percentage = Some(10)),
+            ExitCode::FAILURE,
+            "{:?}",
+            fx.log()
+        );
+        std::fs::remove_file(fx.state.join("fail-upload-shop-orders")).unwrap();
+        assert!(fx.lock().splits("default")["shop-orders"].is_pending());
+        std::fs::write(fx.state.join("log"), "").unwrap();
+        fx
+    }
+
+    /// What the account's wrangler calls changed (a `versions deploy` or a `rollback`), since the
+    /// log was last cleared.
+    fn account_changes(&self) -> Vec<String> {
+        self.log()
+            .into_iter()
+            .filter(|l| l.contains(": versions deploy") || l.contains(": rollback"))
+            .collect()
+    }
+}
+
+/// D11(a), #5315 review: `bynk revert` of a split that uploaded nothing drops the ledger's record
+/// and the lock entries it added, and changes nothing on the account: it is never a rollback of the
+/// healthy stable. With the Worker named and without.
+#[test]
+fn reverting_a_pending_split_changes_nothing_on_the_account_and_releases_the_lock() {
+    use super::revert::{LiveAccount, RevertOptions, execute, plan};
+    for named in [true, false] {
+        let fx = Fixture::with_pending_split(if named {
+            "pending-revert-named"
+        } else {
+            "pending-revert"
+        });
+        let stable = fx.newest("shop-orders");
+        assert!(fx.contracts_lock().is_some_and(|c| c.contains("price")));
+        let mut lock = fx.lock();
+        let added = super::split_accepts::recorded_by_worker(&lock, "default", ["shop-orders"]);
+        assert_eq!(added.len(), 1);
+        // With no Worker named, a plain revert selects the Workers that have a split (§8.2).
+        let workers: Vec<String> = if named {
+            vec!["shop-orders".to_string()]
+        } else {
+            lock.splits("default").keys().cloned().collect()
+        };
+        let server = Server::start(fx.state.clone());
+        let opts = RevertOptions {
+            environment: "default".into(),
+            ..RevertOptions::default()
+        };
+        let lock_path = fx.proj.join("bynk.deploy.lock");
+        let mut done = Vec::new();
+        crate::cloudflare::rest::seam::with(server.base.clone(), || {
+            let rest =
+                crate::cloudflare::rest::for_purpose("revert", crate::migrate::SWEEP_TOKEN_NEEDS)
+                    .expect("the fake REST");
+            let tools = Tools {
+                wrangler: fx.wrangler.clone(),
+            };
+            let probe = crate::probe::detect(
+                &tools,
+                "wrangler",
+                crate::probe::DetectOpts {
+                    project_root: Some(&fx.proj),
+                    allow_npx: false,
+                    manager: None,
+                },
+            );
+            let api = crate::cloudflare::Account::new(crate::cloudflare::Wrangler::new(
+                &probe.provenance,
+                &fx.proj,
+            ));
+            let account = LiveAccount { rest, api: &api };
+            let now =
+                std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(4_000_000_000);
+            let planned = plan(&account, &lock, &BTreeMap::new(), &workers, &opts, now).unwrap();
+            assert!(planned.plan.ok, "{}", planned.plan.render(false));
+            execute(
+                &account, &planned, &mut lock, &lock_path, "default", &mut done,
+            )
+            .unwrap();
+        });
+        assert!(server.stop().is_empty());
+        assert!(
+            fx.account_changes().is_empty(),
+            "nothing on the account changes: {:?}",
+            fx.log()
+        );
+        assert_eq!(fx.newest("shop-orders"), stable, "the stable still serves");
+        assert!(fx.lock().splits("default").is_empty(), "the record is gone");
+        let lines = super::split_accepts::release(&fx.proj, &lock, "default", &added);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(
+            fx.contracts_lock().is_none_or(|c| !c.contains("price")),
+            "the lock entry the split added is gone"
+        );
+    }
+}
+
+/// D11(a), #5315 review: `--promote` of a split that uploaded nothing is refused with a message that
+/// is true (nothing was uploaded) and points to revert, and changes nothing.
+#[test]
+fn promoting_a_pending_split_is_refused_and_points_to_revert() {
+    let fx = Fixture::with_pending_split("pending-promote");
+    let before = fx.lock().splits("default")["shop-orders"].clone();
+    assert_eq!(
+        fx.run_context("shop.orders", |o| {
+            o.promote = true;
+            o.dry_run = true
+        }),
+        ExitCode::FAILURE
+    );
+    assert_eq!(refused(), ["bynk.split.none"]);
+    assert_eq!(
+        fx.run_context("shop.orders", |o| o.promote = true),
+        ExitCode::FAILURE
+    );
+    let printed = super::split_run::PRINTED.with(|p| p.borrow().clone());
+    assert!(
+        printed
+            .iter()
+            .all(|l| !l.contains("uploaded but not routed")),
+        "{printed:?}"
+    );
+    assert!(fx.account_changes().is_empty(), "{:?}", fx.log());
+    assert_eq!(fx.lock().splits("default")["shop-orders"], before);
+}

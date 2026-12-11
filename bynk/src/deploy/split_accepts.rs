@@ -96,36 +96,18 @@ pub(crate) fn count(accepts: &Accepts) -> usize {
         .sum()
 }
 
-/// One contract of `accepts` as the lock holds it: `(context, service, shape text)`, and the hashes
-/// the ledger's filed shapes can no longer give back a shape for.
-pub(crate) struct Entries {
-    pub(crate) found: Vec<(String, String, String)>,
-    pub(crate) unresolved: Vec<(String, String, String)>,
-}
-
-/// Look each hash of `accepts` up in the ledger's filed shapes: the text the lock holds is the
-/// shape's own (`ServiceShape::to_text`), which is what `record_accepted` wrote.
-pub(crate) fn entries(lock: &DeployLock, accepts: &Accepts) -> Entries {
-    let mut out = Entries {
-        found: Vec::new(),
-        unresolved: Vec::new(),
-    };
-    for (context, services) in accepts {
-        for (service, hashes) in services {
-            for hash in hashes {
-                match lock.shape_of(hash) {
-                    Some(shape) => {
-                        out.found
-                            .push((context.clone(), service.clone(), shape.to_text()));
-                    }
-                    None => out
-                        .unresolved
-                        .push((context.clone(), service.clone(), hash.clone())),
-                }
-            }
-        }
-    }
-    out
+/// Every contract of `accepts` as `(context, service, hash)`.
+pub(crate) fn hashes(accepts: &Accepts) -> Vec<(String, String, String)> {
+    accepts
+        .iter()
+        .flat_map(|(context, services)| {
+            services.iter().flat_map(move |(service, hashes)| {
+                hashes
+                    .iter()
+                    .map(move |hash| (context.clone(), service.clone(), hash.clone()))
+            })
+        })
+        .collect()
 }
 
 /// `bynk.contracts.lock` as the project holds it.
@@ -134,53 +116,69 @@ fn read_lock(project_root: &Path) -> Result<bynk_project::contracts_lock::Contra
     bynk_project::contracts_lock::parse(existing.as_deref(), project_root)
 }
 
+/// The text the lock holds for `hash` under `context`'s `service`, matched **by hash**: the
+/// ledger records hashes, and two texts of one contract can differ (the `D()` default marker is not
+/// hashed, #2689), so the text the split wrote and the one the ledger files now need not be equal.
+fn text_for<'a>(
+    lock: &'a bynk_project::contracts_lock::ContractsLock,
+    (context, service, hash): (&str, &str, &str),
+) -> Option<&'a String> {
+    lock.accepted(context, service).iter().find(|text| {
+        bynk_check::contract_compat::ServiceShape::from_text(text).is_some_and(|s| s.hash() == hash)
+    })
+}
+
 /// The contracts of `accepts` (context, service, hash) that the project's `bynk.contracts.lock` does
 /// not hold: what a promote re-reports, since a split started from a checkout that never committed
-/// the lock leaves the promoted callee carrying accepts its source does not. A hash whose shape the
-/// ledger no longer files cannot be looked up, so it is left out rather than guessed at.
+/// the lock leaves the promoted callee carrying accepts its source does not. An unreadable or
+/// corrupt lock is an `Err`, never an empty answer: the caller says the lock may lack them.
 pub(crate) fn missing_from_lock(
     project_root: &Path,
-    lock: &DeployLock,
     accepts: &Accepts,
 ) -> Result<Vec<(String, String, String)>, String> {
     let held = read_lock(project_root)?;
-    let mut out = Vec::new();
-    for (context, services) in accepts {
-        for (service, hashes) in services {
-            for hash in hashes {
-                if let Some(shape) = lock.shape_of(hash)
-                    && !held
-                        .accepted(context, service)
-                        .iter()
-                        .any(|s| *s == shape.to_text())
-                {
-                    out.push((context.clone(), service.clone(), hash.clone()));
-                }
-            }
-        }
-    }
-    Ok(out)
+    Ok(hashes(accepts)
+        .into_iter()
+        .filter(|(context, service, hash)| text_for(&held, (context, service, hash)).is_none())
+        .collect())
 }
 
-/// Remove `found` from `bynk.contracts.lock`, and only these: an entry that pre-dates the split is
-/// not in `found`, and one already gone is left gone. Returns how many were removed.
+/// What a removal did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Removal {
+    /// How many entries it took out of the lock.
+    pub(crate) removed: usize,
+    /// The contracts the split recorded that the lock did not hold, by `(context, service, hash)`:
+    /// reported, never skipped silently.
+    pub(crate) absent: Vec<(String, String, String)>,
+}
+
+/// Remove from `bynk.contracts.lock` the contracts `wanted` names, **by hash**, and only these: an
+/// entry that pre-dates the split is not named, and one already gone is `absent`.
 pub(crate) fn remove_from_lock(
     project_root: &Path,
-    found: &[(String, String, String)],
-) -> Result<usize, String> {
+    wanted: &[(String, String, String)],
+) -> Result<Removal, String> {
     let mut lock = read_lock(project_root)?;
-    let removed = found
-        .iter()
-        .filter(|(context, service, shape)| lock.unaccept(context, service, shape))
-        .count();
-    if removed > 0 {
+    let mut done = Removal::default();
+    for (context, service, hash) in wanted {
+        let Some(text) = text_for(&lock, (context, service, hash)).cloned() else {
+            done.absent
+                .push((context.clone(), service.clone(), hash.clone()));
+            continue;
+        };
+        if lock.unaccept(context, service, &text) {
+            done.removed += 1;
+        }
+    }
+    if done.removed > 0 {
         bynk_driver::contracts_lock::write(
             project_root,
             &bynk_project::contracts_lock::serialize(&lock),
         )
         .map_err(|e| e.to_string())?;
     }
-    Ok(removed)
+    Ok(done)
 }
 
 /// What each split Worker's entry recorded it added to `bynk.contracts.lock`, by Worker key: read
@@ -202,9 +200,9 @@ pub(crate) fn recorded_by_worker<'a>(
 /// D11(a): after a revert, take out of `bynk.contracts.lock` what each reverted split added, and
 /// nothing else. A Worker whose split is still in the ledger (its revert did not land, or its
 /// record did not) keeps its entries, so a re-run, which clears the record, finds them. Returns the
-/// lines to report: the change made, or, when the lock cannot be written or a shape cannot be
-/// looked up, which entries to remove by hand (the entries are inert: they accept contracts no
-/// live caller sends).
+/// lines to report: the change made, an entry the split recorded that the lock did not hold, or,
+/// when the lock cannot be written, which entries to remove by hand (the entries are inert: they
+/// accept contracts no live caller sends).
 pub(crate) fn release(
     project_root: &Path,
     lock: &DeployLock,
@@ -217,26 +215,24 @@ pub(crate) fn release(
             continue;
         }
         let script = deployed_worker_name(environment, worker);
-        let found = entries(lock, accepts);
-        match remove_from_lock(project_root, &found.found) {
-            Ok(0) => {}
-            Ok(removed) => lines.push(removed_line(&script, removed)),
+        let wanted = hashes(accepts);
+        match remove_from_lock(project_root, &wanted) {
+            Ok(done) => {
+                if done.removed > 0 {
+                    lines.push(removed_line(&script, done.removed));
+                }
+                if !done.absent.is_empty() {
+                    lines.push(format!(
+                        "{LOCK_FILE_NAME} did not hold {} accepted contract(s) the split of {script} recorded (already removed?): {}",
+                        done.absent.len(),
+                        describe(&done.absent)
+                    ));
+                }
+            }
             Err(e) => lines.push(format!(
                 "{LOCK_FILE_NAME} could not be changed ({e}); remove these accepted contracts the split of {script} added: {}",
-                describe(&found.found)
+                describe(&wanted)
             )),
-        }
-        if !found.unresolved.is_empty() {
-            lines.push(format!(
-                "{LOCK_FILE_NAME}: the split of {script} added {} accepted contract(s) whose shape the ledger no longer files, so they cannot be removed for you: {}",
-                found.unresolved.len(),
-                found
-                    .unresolved
-                    .iter()
-                    .map(|(context, service, hash)| format!("{context}.{service} ({hash})"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ));
         }
     }
     lines
@@ -245,7 +241,7 @@ pub(crate) fn release(
 fn describe(found: &[(String, String, String)]) -> String {
     found
         .iter()
-        .map(|(context, service, _)| format!("{context}.{service}"))
+        .map(|(context, service, hash)| format!("{context}.{service} ({hash})"))
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -377,8 +373,14 @@ mod tests {
             ]
         );
         assert_eq!(held(&root), [OLDER]);
-        // Again: nothing is left to remove, so nothing is reported.
-        assert!(release(&root, &lock, "default", &added).is_empty());
+        // Again: what the split recorded is no longer there, which is said, not skipped.
+        let again = release(&root, &lock, "default", &added);
+        assert_eq!(again.len(), 1, "{again:?}");
+        assert!(
+            again[0].contains("did not hold 1 accepted contract(s)"),
+            "{again:?}"
+        );
+        assert_eq!(held(&root), [OLDER]);
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -398,40 +400,84 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
-    /// A shape the ledger no longer files cannot be looked up: it is named for removal by hand, and
-    /// nothing else is touched.
+    /// An entry the split recorded that the lock does not hold is reported, never skipped silently.
     #[test]
-    fn release_names_an_accept_it_cannot_look_up() {
-        let (root, _, accepts) = project("unfiled");
-        let empty: DeployLock = toml::from_str("version = 1\n").unwrap();
-        let lines = release(
-            &root,
-            &empty,
-            "default",
-            &[("shop-orders".to_string(), accepts)],
-        );
+    fn release_reports_an_entry_the_lock_did_not_hold() {
+        let (root, lock, accepts) = project("absent");
+        remove_from_lock(&root, &hashes(&accepts)).unwrap();
+        let gone = vec![("shop-orders".to_string(), accepts)];
+        let lines = release(&root, &lock, "default", &gone);
         assert_eq!(lines.len(), 1, "{lines:?}");
-        assert!(lines[0].contains("shop.orders.price"), "{lines:?}");
-        assert_eq!(held(&root), [OLDER, ADDED]);
+        assert!(
+            lines[0].contains("did not hold 1 accepted contract(s)")
+                && lines[0].contains("shop.orders.price"),
+            "{lines:?}"
+        );
+        assert_eq!(held(&root), [OLDER]);
         let _ = std::fs::remove_dir_all(root);
     }
 
-    /// A promote reports what the lock on disk lacks of what the split recorded.
+    /// The ledger records hashes, and two texts of one contract can differ (the `D()` default
+    /// marker is not hashed, #2689): the lock holds the text the split wrote, and a removal and a
+    /// check of what is missing match it by hash, not by comparing text.
     #[test]
-    fn missing_from_lock_names_what_the_checkout_lacks() {
-        let (root, lock, accepts) = project("missing");
-        assert!(
-            missing_from_lock(&root, &lock, &accepts)
+    fn the_lock_is_matched_by_hash_so_texts_that_differ_only_by_the_default_marker_match() {
+        let plain = r#"Svc("price",P("sku",B("Text")),Ret(Rec("Q",F("a",B("Int")))))"#;
+        let marked = r#"Svc("price",P("sku",B("Text")),Ret(Rec("Q",F("a",B("Int"),D()))))"#;
+        let hash = |text: &str| {
+            bynk_check::contract_compat::ServiceShape::from_text(text)
                 .unwrap()
-                .is_empty()
+                .hash()
+        };
+        assert_eq!(
+            hash(plain),
+            hash(marked),
+            "the premise: one contract, two texts"
         );
-        remove_from_lock(&root, &entries(&lock, &accepts).found).unwrap();
-        let missing = missing_from_lock(&root, &lock, &accepts).unwrap();
+        assert_ne!(plain, marked);
+        let root = std::env::temp_dir().join(format!(
+            "bynk-split-accepts-marker-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        // The lock holds the marked text; the ledger knows the hash only.
+        let mut contracts = bynk_project::contracts_lock::ContractsLock::new();
+        contracts.accept("shop.orders", "price", marked);
+        bynk_driver::contracts_lock::write(
+            &root,
+            &bynk_project::contracts_lock::serialize(&contracts),
+        )
+        .unwrap();
+        let accepts = Accepts::from([(
+            "shop.orders".to_string(),
+            BTreeMap::from([("price".to_string(), vec![hash(plain)])]),
+        )]);
+        assert!(missing_from_lock(&root, &accepts).unwrap().is_empty());
+        let done = remove_from_lock(&root, &hashes(&accepts)).unwrap();
+        assert_eq!((done.removed, done.absent.len()), (1, 0));
+        assert!(held(&root).is_empty());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// A promote reports what the lock on disk lacks of what the split recorded; an unreadable
+    /// lock is an error, not an empty answer.
+    #[test]
+    fn missing_from_lock_names_what_the_checkout_lacks_and_an_unreadable_lock_is_an_error() {
+        let (root, _, accepts) = project("missing");
+        assert!(missing_from_lock(&root, &accepts).unwrap().is_empty());
+        remove_from_lock(&root, &hashes(&accepts)).unwrap();
+        let missing = missing_from_lock(&root, &accepts).unwrap();
         assert_eq!(missing.len(), 1);
         assert_eq!(
             (missing[0].0.as_str(), missing[0].1.as_str()),
             ("shop.orders", "price")
         );
+        bynk_driver::contracts_lock::write(&root, "this is not a lock").unwrap();
+        assert!(missing_from_lock(&root, &accepts).is_err());
         let _ = std::fs::remove_dir_all(root);
     }
 
