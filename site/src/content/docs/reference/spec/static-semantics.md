@@ -2268,8 +2268,14 @@ The handler takes no `by` clause, since the platform is its only caller
 `bynk.tail.wrong_protocol`. A context MUST declare at most one `from tail` service
 (`bynk.tail.duplicate_service`). `TraceEvent` and the types it is built from are
 exported by `bynk.cloudflare` and are experimental behind the same `bynk.tail` flag. The
-default actor is `Platform`. This slice checks the surface only: a `from tail` service
-does not yet emit a Worker `tail` export.
+default actor is `Platform`. On `--target workers` the Worker exports `tail(events, env, ctx)`,
+which decodes the platform's trace items into `TraceEvent` and runs the handler under
+`ctx.waitUntil`. Which Workers a consumer receives from is set in `bynk.toml`
+(`[deploy] tail_consumers`, replaced per worker group by its own list; see
+[Tail Workers](/reference/tail-workers/)) and checked at the level of Workers:
+`bynk.tail.unknown_consumer`, `bynk.tail.no_handler`, `bynk.tail.self_consumer`,
+`bynk.tail.cycle`, and, for a group holding two `from tail` services,
+`bynk.tail.duplicate_service`. A `foreign("…")` consumer is not checked.
 
 A **`from email("address")`** service (#3328) claims one recipient address, written
 `local@domain` or, for a domain's catch-all, `*@domain`; any other form is

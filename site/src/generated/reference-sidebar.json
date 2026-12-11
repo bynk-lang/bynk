@@ -89,6 +89,10 @@
         "link": "/reference/inbound-email/"
       },
       {
+        "label": "Tail Workers",
+        "link": "/reference/tail-workers/"
+      },
+      {
         "label": "Static assets",
         "link": "/reference/assets/"
       },

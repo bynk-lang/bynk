@@ -194,6 +194,43 @@ pub(super) fn plan_stand_ins(
     stand_in_plans
 }
 
+/// #3517: what `bynk dev` tells the user about a served Worker's `[[tail_consumers]]` (`config` is
+/// its generated `wrangler.toml`): a consumer of the build that is not among the `served` scripts,
+/// whose events would go nowhere, and a foreign one (not in `known`), which `bynk dev` never starts.
+/// A consumer that is served needs nothing said: each context is its own `wrangler dev`, and the
+/// processes find each other through the dev registry, as Service Bindings do.
+pub(super) fn tail_consumer_notes(
+    producer: &str,
+    config: &str,
+    known: &[String],
+    served: &[String],
+) -> Vec<String> {
+    let Ok(table) = config.parse::<toml::Table>() else {
+        return Vec::new();
+    };
+    let consumers = table
+        .get("tail_consumers")
+        .and_then(toml::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c.get("service")?.as_str());
+    consumers
+        .filter_map(|service| {
+            if served.iter().any(|s| s == service) {
+                None
+            } else if known.iter().any(|k| k == service) {
+                Some(format!(
+                    "bynk: warning: `{service}` is `{producer}`'s Tail Worker consumer but is not being served, so `{producer}`'s trace events go nowhere locally. Serve its context too."
+                ))
+            } else {
+                Some(format!(
+                    "bynk: note: `{service}`, a Tail Worker consumer of `{producer}` outside the build, is not started by `bynk dev`. Run it yourself (`wrangler dev`) for it to receive `{producer}`'s trace events."
+                ))
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,6 +255,35 @@ mod tests {
             vec![("B".to_string(), "legacy".to_string())]
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// #3517: a served consumer is silent; one of the build that is not served is warned about,
+    /// and a foreign one is noted.
+    #[test]
+    fn tail_consumers_that_are_not_served_are_told_about() {
+        let config = "name = \"shop-orders\"\n\n[[tail_consumers]]\nservice = \"ops-logs\"\n\n[[tail_consumers]]\nservice = \"audit-sink\"\n";
+        let known = names(&["shop-orders", "ops-logs"]);
+        assert!(
+            tail_consumer_notes(
+                "shop-orders",
+                config,
+                &known,
+                &names(&["shop-orders", "ops-logs"])
+            )
+            .iter()
+            .all(|n| !n.contains("ops-logs"))
+        );
+        let said = tail_consumer_notes("shop-orders", config, &known, &names(&["shop-orders"]));
+        assert_eq!(said.len(), 2, "{said:?}");
+        assert!(
+            said[0].contains("warning") && said[0].contains("`ops-logs`"),
+            "{said:?}"
+        );
+        assert!(
+            said[1].contains("note") && said[1].contains("`audit-sink`"),
+            "{said:?}"
+        );
+        assert!(tail_consumer_notes("p", "not toml [", &known, &[]).is_empty());
     }
 
     // ---- interop I5 (#1972): stand-ins for foreign Workers ----
