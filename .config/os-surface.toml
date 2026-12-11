@@ -51,6 +51,9 @@ triage = true
 [files."bynk-driver/src/output.rs"]
 triage = true
 
+[files."bynk-driver/src/phase_timing.rs"]
+exempt = "runs the `Command` its caller built and times it with `Instant`; it never builds a path, reads the environment or touches a signal, so nothing in it differs by platform"
+
 [files."bynk-driver/src/probe.rs"]
 triage = true
 

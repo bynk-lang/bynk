@@ -866,7 +866,7 @@ pub(super) fn emit_integration_module(
         .enumerate()
         .map(|(idx, input)| (input.case.name.clone(), case_runners[idx].clone()))
         .collect();
-    stmts.extend(build_run_function(&run_entries));
+    stmts.extend(build_run_function(&run_entries, false));
 
     // #3032: every case body above has now lowered, so every
     // `Json.decode[T]`/`Json.encode` root it reached for is in hand. Generate

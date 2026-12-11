@@ -1826,6 +1826,33 @@ With `--format json` the document is the unmutated run's, plus a `mutation` obje
 also holds `changed`: `{ "ref": …, "files": [...] }`, the files the run was
 limited to.
 
+The object ends with `timing`, the run's wall-clock by phase, in milliseconds to a
+tenth, so a project's own figures can be taken from any `--mutate --format json` run:
+
+```json
+"timing": {
+  "baseline": { "compile_ms": 12.3, "tsc_ms": 138.1, "node_ms": 36.0, "total_ms": 228.0 },
+  "mutants": {
+    "ran": 149,
+    "compile_ms": 4768.5, "tsc_ms": 31590.2, "node_ms": 11034.7, "total_ms": 60120.4,
+    "median_ms": 402.3,
+    "per_mutant_ms": [408.1, 399.7, null]
+  }
+}
+```
+
+- `baseline` is the unmutated run that opens every `--mutate`: `compile_ms` is the project compiled
+  to TypeScript and written out (a run that never reaches `tsc`, because the compile was refused,
+  ends it there), and counting any dependency provisioning (`npm install`) before `tsc`; `tsc_ms` is `tsc` over the emitted program, `node_ms` is the test
+  entry under `node`, and `total_ms` is the whole run (a little more than the three, for what lies
+  between them).
+- `mutants` sums the same four over the mutants that ran a suite (`ran` of them; one no suite
+  reaches runs nothing). With `--mutate-jobs` above 1 the sums exceed the report's wall-clock, since
+  the runs overlap. `median_ms` is the median whole run of one mutant; `per_mutant_ms` is each
+  mutant's whole run in the order of `mutants[]`, `null` for one that ran nothing.
+- The figures differ on every run. No comparison of two reports includes `timing`: the
+  `--mutate-jobs 4` report is the `--mutate-jobs 1` report in everything but it.
+
 ### Snapshots
 
 A case can compare a whole value with a stored snapshot (`expect v matches

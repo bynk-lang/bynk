@@ -122,6 +122,21 @@ been checked under that major yet, not that anything is wrong. So
 also satisfies the requirement, but it only runs the tests: it doesn't
 type-check them.
 
+**The native `tsc` executable.** TypeScript 7's `tsc` on `PATH` is a small Node launcher that
+starts the platform's native compiler, which costs about 40 ms on every run. `bynk` starts the
+native executable directly when it can find it, and runs the launcher otherwise (so a `tsc` before 7,
+a shim script, or a package installed without its platform package behaves as before; nothing is
+reported, and a native executable that will not start falls back to the launcher). This relies on
+the layout of the `typescript` package, mirrored from its own `lib/getExePath.js`: the launcher is
+`<package>/bin/tsc` in the package named `typescript`; the platform package is
+`@typescript/typescript-<platform>-<arch>` (`process.platform` and `process.arch` as Node spells
+them: `linux-x64`, `darwin-arm64`, `win32-x64`), found as Node resolves it from `<package>/lib` (the
+nearest `node_modules` up the tree that holds it, so a hoisted or pnpm-linked one is found); and the
+executable is that package's `lib/tsc` (`lib/tsc.exe` on Windows). A new TypeScript release that
+moves any of these needs `bynk_driver::tools::ladder::native_tsc` taught the new layout; until then
+it falls back to the launcher, which is the same compiler. The output and the exit status are
+identical through either path, so `bynk.codegen.tsc_failed` reads the same.
+
 ### Provenance, and why a runner isn't "ok"
 
 Each tool reports **where** it was found: on your global `PATH`, in a

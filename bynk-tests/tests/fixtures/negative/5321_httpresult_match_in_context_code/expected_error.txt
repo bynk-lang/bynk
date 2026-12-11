@@ -1,0 +1,3 @@
+# exact
+# #5321: in context code (not a test body) the same arm gets no `HttpOutcome` note.
+bynk.types.unknown_variant_in_pattern type `HttpResult[String]` has no variant `Handled`

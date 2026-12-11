@@ -5510,7 +5510,7 @@ fn check_sub_pattern(pat: &Pattern, ty: TyId, ctx: &mut Ctx) {
             }
             let Some(variant_info) = expected_variants.iter().find(|v| v.name == variant.name)
             else {
-                ctx.errors.push(CompileError::new(
+                let err = CompileError::new(
                     "bynk.types.unknown_variant_in_pattern",
                     *pat_span,
                     format!(
@@ -5518,7 +5518,9 @@ fn check_sub_pattern(pat: &Pattern, ty: TyId, ctx: &mut Ctx) {
                         ty.display(tys),
                         variant.name
                     ),
-                ));
+                );
+                ctx.errors
+                    .push(with_http_outcome_note(err, ctx, &variant.name, ty));
                 bind_as_error(pat, ctx);
                 return;
             };
@@ -6312,7 +6314,7 @@ fn check_is_pattern(
                         ),
                     ));
                 } else {
-                    let mut err = CompileError::new(
+                    let err = CompileError::new(
                         "bynk.types.is_unknown_variant",
                         variant.span,
                         format!(
@@ -6321,17 +6323,7 @@ fn check_is_pattern(
                             variant.name
                         ),
                     );
-                    // #5292: `Handled` and `Rejected` written against a route's `HttpResult` are the
-                    // variants of the `HttpOutcome` only a `system` case's address produces.
-                    if ctx.in_test_body
-                        && matches!(variant.name.as_str(), "Handled" | "Rejected")
-                        && matches!(&*tys.get(value_ty), Ty::HttpResult(..))
-                    {
-                        err = err.with_note(format!(
-                            "`{}` here is `HttpOutcome`'s: a `system` case's address produces it, and below `system` the call returns the route's own `HttpResult`",
-                            variant.name
-                        ));
-                    }
+                    let err = with_http_outcome_note(err, ctx, &variant.name, value_ty);
                     ctx.errors.push(err);
                 }
                 return;
@@ -6478,7 +6470,7 @@ fn validate_is_pattern(pattern: &Pattern, ty: TyId, ctx: &mut Ctx) {
         Some(vs) => match vs.into_iter().find(|v| v.name == variant.name) {
             Some(info) => info.payload,
             None => {
-                ctx.errors.push(CompileError::new(
+                let err = CompileError::new(
                     "bynk.types.unknown_variant_in_pattern",
                     pattern.span(),
                     format!(
@@ -6486,12 +6478,36 @@ fn validate_is_pattern(pattern: &Pattern, ty: TyId, ctx: &mut Ctx) {
                         ty.display(tys),
                         variant.name
                     ),
-                ));
+                );
+                ctx.errors
+                    .push(with_http_outcome_note(err, ctx, &variant.name, ty));
                 return;
             }
         },
     };
     validate_is_nested_payloads(bindings, &payload, ctx);
+}
+
+/// #5292, #5321: an unknown-variant error (`is`, `match`, or a pattern nested in either) for
+/// `Handled` or `Rejected` written in a test body against a route's `HttpResult` names what they are:
+/// the variants of the `HttpOutcome` only a `system` case's address produces. One helper, so the three
+/// sites cannot drift on when the note is attached.
+fn with_http_outcome_note(
+    err: CompileError,
+    ctx: &Ctx<'_>,
+    variant: &str,
+    value_ty: TyId,
+) -> CompileError {
+    if ctx.in_test_body
+        && matches!(variant, "Handled" | "Rejected")
+        && matches!(&*ctx.tys.get(value_ty), Ty::HttpResult(..))
+    {
+        err.with_note(format!(
+            "`{variant}` here is `HttpOutcome`'s: a `system` case's address produces it, and below `system` the call returns the route's own `HttpResult`"
+        ))
+    } else {
+        err
+    }
 }
 
 /// Recurse into a variant pattern's refutable payload bindings, validating each

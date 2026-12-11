@@ -1,0 +1,30 @@
+// #5319: the default event id counts from 1 in every case, whatever ran before it. Each case
+// delivers one event with no envelope of its own and expects the first default id.
+suite shop.ledger {
+  consumes shop.order { Placed, Region }
+
+  case "first" {
+    let _ <- OnPlaced.event(Placed { id: "o1", region: Region.Domestic })
+    let id <- Books("all").last()
+    expect id == "test-event-1"
+  }
+
+  case "second" {
+    let _ <- OnPlaced.event(Placed { id: "o2", region: Region.Domestic })
+    let id <- Books("all").last()
+    expect id == "test-event-1"
+  }
+
+  case "third, at integration" as integration {
+    let _ <- OnPlaced.event(Placed { id: "o3", region: Region.Domestic })
+    let id <- Books("all").last()
+    expect id == "test-event-1"
+  }
+
+  case "two deliveries in one case count on from 1" {
+    let _ <- OnPlaced.event(Placed { id: "o4", region: Region.Domestic })
+    let _ <- OnPlaced.event(Placed { id: "o5", region: Region.Domestic })
+    let id <- Books("all").last()
+    expect id == "test-event-2"
+  }
+}

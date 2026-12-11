@@ -449,6 +449,8 @@ mod system {
     mod enum_default_wire_name_behaviour;
     #[path = "eval_behaviour.rs"]
     mod eval_behaviour;
+    #[path = "event_seq_per_case_behaviour.rs"]
+    mod event_seq_per_case_behaviour;
     #[path = "events_behaviour.rs"]
     mod events_behaviour;
     #[path = "events_emit_payload_behaviour.rs"]
