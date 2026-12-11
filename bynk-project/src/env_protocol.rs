@@ -186,6 +186,10 @@ pub const EVENT_QUEUE_BINDING_PREFIX: &str = "__BYNK_EVQ_";
 pub const ENVIRONMENT: &str = "__BYNK_ENVIRONMENT";
 /// The secret a `bynk migrate sweep` key is set under for the sweep.
 pub const MIGRATE_KEY: &str = "BYNK_MIGRATE_KEY";
+/// D11(b): the plain-text variable a candidate caller of a split callee is uploaded with, a JSON
+/// object from each pinned callee's script name to its candidate's version id, which the runtime
+/// turns into the `Cloudflare-Workers-Version-Overrides` header on its service-binding calls.
+pub const SPLIT_PINS: &str = "BYNK_SPLIT_PINS";
 
 const fn runtime(file: &'static str) -> Reader {
     Reader {
@@ -416,6 +420,13 @@ pub const PROTOCOL: &[Entry] = &[
         Shape::Exact,
         "bynk-emit::emitter::wrangler::environment",
         &[runtime("queue_admit.ts")],
+    ),
+    worker(
+        SPLIT_PINS,
+        Carrier::WorkerVar,
+        Shape::Exact,
+        "bynk::deploy::split_pins::var_args",
+        &[runtime("boundary.ts")],
     ),
     Entry {
         name: MIGRATE_KEY,

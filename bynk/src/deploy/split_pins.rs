@@ -17,7 +17,7 @@ use crate::deploy::plan::Entry;
 use crate::deploy::split_checks::code;
 
 /// The variable a candidate caller is uploaded with.
-pub(crate) const PINS_VAR: &str = "BYNK_SPLIT_PINS";
+pub(crate) const PINS_VAR: &str = bynk_project::env_protocol::SPLIT_PINS;
 
 /// Cloudflare caps a plain-text variable at 5,120 bytes (error 10054, measured in P17).
 pub(crate) const MAX_PINS_BYTES: usize = 5120;
