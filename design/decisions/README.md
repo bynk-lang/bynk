@@ -17,6 +17,7 @@ or a row links to no file. Summaries and statuses are curated by hand; the
 
 | # | Decision | Status |
 |---|---|---|
+| [1234](1234-violates-names-requires.md) | **`violates` names a function's `requires` clause** (v0.925) — Preconditions become claimable, matched on structured fault fields | Accepted (v0.925) |
 | [1233](1233-stub-seams-follow-the-tier.md) | **A stub accepts the seams observation accepts at unit, and reaches an adapter's binding at integration** (v0.922) — One seam set for stub and observe, and what a stub of an adapter's own dependency means at each tier | Accepted (v0.922) |
 | [1232](1232-request-input-question-lints.md) | **The `?` lint covers every raw request-input accessor, and `result.ok()?`, and not typed request records** (v0.916) — query.get, cookies.get and result.ok() under `?` in an HttpResult handler warn, as headers.get already does | Accepted (v0.916) |
 | [1231](1231-test-seeding-agent-state.md) | **A test case seeds an agent instance's stored record, which the real load chain then reads** (v0.914) — The `seed` statement: typed against the lock plus a raw form, per case, loading only through `loadState`, at unit, integration and system, refused under `--against` | Accepted (v0.914) |
