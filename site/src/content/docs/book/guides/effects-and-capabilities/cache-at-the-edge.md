@@ -142,6 +142,38 @@ Nothing is created on the account. Workers Cache has no namespace to allocate,
 so `bynk deploy` uploads the `[cache]` setting with the Worker, and nothing is
 added to `bynk.deploy.lock`.
 
+## Which cache do I want? {#which-cache}
+
+Bynk has four things that keep data for a while, and they are easy to mix up.
+`EdgeCache`, which this page is about, is the only one that serves a response
+without running your Worker.
+
+| | Where it lives | Consistency | Written by | Removed by |
+|---|---|---|---|---|
+| **`EdgeCache`** (Workers Cache) | in front of the Worker; a hit skips it | the same everywhere, until `max-age` runs out or a purge | the edge, from the `Cache-Control` of a `@cache` route | `Edge.purge(prefixes)`, everywhere |
+| **The Cloudflare Cache API** (`caches.default`) | inside a handler | one data centre only | your code, explicitly | `delete` in that data centre only |
+| **`Kv`** | a global store | eventually consistent: a write can take time to appear elsewhere | your code | `Kv.delete`, everywhere in time |
+| **An agent's `store Cache[K, V]`** | one agent instance | strong within that instance | the agent, with a `@ttl` | the `ttl`, or `remove` |
+
+- **Bynk has no Cache API capability yet.** The Cache API is a different
+  Cloudflare feature from the Workers Cache that `EdgeCache` uses. A Worker
+  reaches it through `caches.default`, and Bynk offers no way to call it, so it
+  is not an option today. Whether to add one waits for a user who needs it.
+- **The Cache API is per data centre.** What one data centre stores or deletes
+  is not seen by another, so it is only ever a speed-up, never a place to keep
+  something that must be right everywhere.
+- **The Cache API does nothing on `workers.dev`.** On a `*.workers.dev` address
+  its operations have no effect, so a cache that only works on a custom domain
+  or route looks, elsewhere, like a cache that never hits.
+- **`Edge.purge` does not remove Cache API entries**, and nothing you do to the
+  Cache API affects `EdgeCache`. They are separate caches.
+- **`Kv` is the nearest alternative** for a computed result you want to keep
+  across Workers and data centres, at the price of its eventual consistency.
+
+If you need a whole response served without running the Worker, use
+`EdgeCache`. If you need a value kept for one agent instance, use its
+`store Cache[K, V]`.
+
 ## Related
 
 - [`EdgeCache` reference](/reference/bynk-capabilities/#edge-caching-edgecache)
