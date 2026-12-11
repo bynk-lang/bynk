@@ -2044,3 +2044,22 @@ claude-l43-5287-tail-bynk-frames f3eacd2e8e1259f6 0.924.1
 claude-l45-5286-split-output e496d910c99750eb 0.924.2
 claude-l43-5267-against-no-redirect 8816db492eb2cdf0 0.924.3
 l47-5284-split-contract-changed 111e87cf3fa8f22f 0.924.4
+claude-l46-5285 841d70d7516aeeed 0.924.5
+claude-l41-5283-injected-helpers-unmapped fe2ee848913d7bcf 0.924.6
+l42-5282-smoke-actor-identity 93388b8e173cdd6f 0.924.7
+claude-l41-5264-tier-refused-gate a9ee130409a36dc6 0.924.8
+claude-l41-5292-unknown-variant-no-calloutcome-hint 814dc3ced388107b 0.924.9
+claude-l46-5281 b314473ba7375eba 0.924.10
+claude-l43-5297-with-secret-refused fc52288634e7d67d 0.924.11
+l42-2534-capability-paths-cross-unit c6af1dc641515370 0.924.12
+l47-5310-unused-capability-named-in-body 6ea14d347b96999a 0.924.13
+l47-5307-given-fixes-rename-uses 1b773b87183da27c 0.924.14
+claude-l43-5308-select-fix-alias 4299e5c2c699052f 0.924.15
+claude-l46-5309 f35c43bdb61247ce 0.924.16
+claude-l43-5321-httpoutcome-note-match d1bd761f1cc67838 0.924.17
+claude-l46-5319-event-seq-per-case 2f70b26fe776bb07 0.924.18
+l47-5302-mutate-timing-native-tsc e85aade49b13a6d3 0.924.19
+claude-l41-5320-method-contracts-enforced 9e08331fb6fbab0c 0.924.20
+l42-5274-violates-requires ccc108b83f0d0989 0.925.0 adr:1234
+claude-l48-5315 02f99ffee7de3aad 0.925.1
+claude-l48-5316 05d0eb785db1a9de 0.925.2
