@@ -1,0 +1,7 @@
+context ops.logs
+
+consumes bynk.cloudflare { TraceEvent }
+
+service ship from tail {
+    on trace(events: List[TraceEvent]) -> Effect[Int] { Effect.pure(1) }
+}
