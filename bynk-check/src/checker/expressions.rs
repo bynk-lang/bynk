@@ -4116,6 +4116,7 @@ pub(crate) fn check_record_construction(
     span: Span,
     ctx: &mut Ctx,
 ) -> Option<TyId> {
+    super::tcp_calls::allow_construction(type_name, fields, span, ctx)?;
     let tys = ctx.tys;
     // The resolver reports an unknown type, an opaque type and a type that is not a record for
     // an `fn` or method body and the check only runs once it passed, so those cases reach here

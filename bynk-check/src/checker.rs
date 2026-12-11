@@ -6554,7 +6554,6 @@ pub(crate) fn type_of(expr: &Expr, expected: Option<TyId>, ctx: &mut Ctx) -> Opt
         ExprKind::RecordConstruction {
             type_name, fields, ..
         } => {
-            tcp_calls::allow_construction(type_name, fields, expr.span, ctx)?;
             let ty = check_record_construction(type_name, fields, expected, expr.span, ctx)?;
             // P4c (#2628): a `SqlStatement`'s `sql` is a literal.
             d1::check_statement_fields(ty, fields, ctx);

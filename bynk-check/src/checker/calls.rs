@@ -4008,14 +4008,8 @@ fn check_method_call_inner(
     if let Some(r) = check_secret_call(recv_ty, method, args, span, expr_id, ctx) {
         return r;
     }
-    // #3752: an `InboundRequest`'s and a `Forwarded`'s reads.
-    if let Some(r) = check_pass_through_call(recv_ty, method, args, span, expr_id, ctx) {
-        return r;
-    }
-    // #3518: a `Tcp` connection's reads and writes.
-    if let Some(r) =
-        super::tcp_calls::check_tcp_conn_call(recv_ty, method, args, span, expr_id, ctx)
-    {
+    // #3752: an `InboundRequest`'s and a `Forwarded`'s reads; #3518: a `Tcp` connection's.
+    if let Some(r) = std_record_call(recv_ty, method, args, span, expr_id, ctx) {
         return r;
     }
     // Find a named type for the receiver, then look up its instance methods.
@@ -7940,6 +7934,20 @@ fn record_capability_wire(
         },
     );
     true
+}
+
+/// The methods of the standard library's records whose operations the checker types itself.
+fn std_record_call(
+    recv_ty: TyId,
+    method: &Ident,
+    args: &[Expr],
+    span: Span,
+    expr_id: ExprId,
+    ctx: &mut Ctx,
+) -> Option<Option<TyId>> {
+    check_pass_through_call(recv_ty, method, args, span, expr_id, ctx).or_else(|| {
+        super::tcp_calls::check_tcp_conn_call(recv_ty, method, args, span, expr_id, ctx)
+    })
 }
 
 /// Type-checks each argument of a capability call against its operation's parameters,
