@@ -153,6 +153,45 @@ are two promises, and a real upgrade needs both.
 recorded its live checks on Cloudflare on its spine, and retired. See its closing
 summary in [`archive/retired-tracks.md`](archive/retired-tracks.md).
 
+## The route to 1.0: a release-candidate series
+
+*Added 11 December 2026 (#5338), from the maintainer's ruling on
+[#3055](https://github.com/bynk-lang/bynk/issues/3055).*
+
+The three gates say what 1.0 *is*. The external bar (two production deployments,
+maintained by someone other than the Bynk maintainer, each carried through one
+breaking increment and one state migration) says how we would know the promise holds.
+Stable releases cannot meet that bar before 1.0, since a deployment that has to survive
+a breaking increment needs one to exist. So the bar is met on a **release-candidate
+series** rather than on stable releases.
+
+1. **Cut `1.0.0-rc.1`** once the pre-1.0 programme
+   ([#4093](https://github.com/bynk-lang/bynk/issues/4093)) and the three gates above
+   are done. The candidate is the 1.0 definition as built; it is not a feature
+   milestone.
+2. **External adopters deploy on the RC series.** An rc-to-rc breaking change,
+   upgraded through the published migration notes, plus one state migration against
+   stored data, is the increment the bar asks for. The series is expected to contain
+   both, so a breaking increment and a state migration between candidates are the
+   evidence being collected and not something to avoid.
+3. **The limit is 8 weeks from `rc.1`.** If two external deployments have not
+   completed by then, the maintainer decides whether the first-party evidence (item 4)
+   is enough to tag 1.0. The decision is the maintainer's and is recorded on #3055.
+4. **First-party runs start now, before `rc.1`.** A lane upgrades
+   `bynk-lang/github-hooks` and `bynk-lang/shop` across a breaking increment and a
+   state migration using **only** the published notes and codemods, and records what
+   they missed. These do not count as external deployments, but they find gaps in the
+   notes before outsiders rely on them. The maintainer's own TypeScript service on
+   Cloudflare, which they plan to rewrite in Bynk, is real production evidence
+   including a migration from TypeScript; it is maintained by the Bynk maintainer, so
+   it counts with this first-party evidence and not as one of the two external
+   deployments.
+5. **Each deployment is recorded on #3055**: the Bynk versions it ran, what broke, and
+   what the notes or codemods missed. Each gap found becomes its own issue.
+
+How an RC is versioned, published and noted, what may change between RCs, and what
+freezes at 1.0 is in [`bynk-release-discipline.md`](bynk-release-discipline.md), Part 4.
+
 ## What is explicitly post-1.0 (additive)
 
 **1.0 is a stability milestone, not a feature-completeness milestone** — the single
@@ -198,7 +237,8 @@ reason 1.x keeps moving; they are not a reason to delay 1.0.
   breaking increment and one state migration — as *evidence the promise actually
   holds*. That is a **validation** bar layered on top of this **definition** bar:
   this record says what 1.0 *is*; §7(5) says how you'd know it's real. §7(5)
-  is tracked on [#3055](https://github.com/bynk-lang/bynk/issues/3055).
+  is tracked on [#3055](https://github.com/bynk-lang/bynk/issues/3055), and is met on
+  the release-candidate series described above.
 
 ## Out of scope here
 
