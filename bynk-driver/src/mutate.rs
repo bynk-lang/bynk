@@ -1191,6 +1191,35 @@ fn describe_failure(doc: Option<&Value>, raw: &str) -> String {
     }
 }
 
+/// The `mutation.mutants` array: one object per site, in report order.
+fn mutants_json(results: &[(Site, Status, Vec<String>)]) -> Vec<Value> {
+    results
+        .iter()
+        .map(|(s, st, suites)| {
+            json!({
+                "id": s.id(),
+                "file": s.path,
+                "line": s.line,
+                "column": s.column,
+                "end_line": s.end_line,
+                "end_column": s.end_column,
+                "unit": s.unit,
+                "decl": s.decl,
+                "from": s.from,
+                "to": s.to,
+                "status": st.word(),
+                "suites": suites,
+            })
+        })
+        .collect()
+}
+
+/// #5302: `mutation.timing`. Wall-clock, so different on every run: a comparison of two reports
+/// leaves it out.
+fn timing_json(baseline: PhaseTimes, mutants: &[Option<PhaseTimes>]) -> Value {
+    serde_json::to_value(MutationTiming::of(baseline, mutants)).unwrap_or(Value::Null)
+}
+
 /// Run `bynk test --mutate`.
 pub fn run(program: &str, args: MutateArgs) -> ExitCode {
     let MutateArgs {
@@ -1395,10 +1424,8 @@ pub fn run(program: &str, args: MutateArgs) -> ExitCode {
         .cloned()
         .zip(slots)
         .map(|(site, slot)| {
-            let (status, shown, phases) = slot
-                .into_inner()
-                .unwrap_or_else(|e| e.into_inner())
-                .unwrap_or((Status::Invalid, Vec::new(), None));
+            let slot = slot.into_inner().unwrap_or_else(|e| e.into_inner());
+            let (status, shown, phases) = slot.unwrap_or((Status::Invalid, Vec::new(), None));
             mutant_phases.push(phases);
             (site, status, shown)
         })
@@ -1415,25 +1442,7 @@ pub fn run(program: &str, args: MutateArgs) -> ExitCode {
     let score = crate::coverage::percent((killed + timed_out) as u32, ran as u32);
 
     if json {
-        let mutants: Vec<Value> = results
-            .iter()
-            .map(|(s, st, suites)| {
-                json!({
-                    "id": s.id(),
-                    "file": s.path,
-                    "line": s.line,
-                    "column": s.column,
-                    "end_line": s.end_line,
-                    "end_column": s.end_column,
-                    "unit": s.unit,
-                    "decl": s.decl,
-                    "from": s.from,
-                    "to": s.to,
-                    "status": st.word(),
-                    "suites": suites,
-                })
-            })
-            .collect();
+        let mutants = mutants_json(&results);
         baseline["mutation"] = json!({
             "total": total,
             "killed": killed,
@@ -1443,12 +1452,7 @@ pub fn run(program: &str, args: MutateArgs) -> ExitCode {
             "invalid": invalid,
             "score": score,
             "mutants": mutants,
-            // #5302: wall-clock, so different on every run: a comparison of two reports leaves it out.
-            "timing": serde_json::to_value(MutationTiming::of(
-                baseline_phases,
-                &mutant_phases,
-            ))
-            .unwrap_or(Value::Null),
+            "timing": timing_json(baseline_phases, &mutant_phases),
         });
         if let (Some(rev), Some(files)) = (&changed, &changed_set) {
             baseline["mutation"]["changed"] = json!({ "ref": rev, "files": files });

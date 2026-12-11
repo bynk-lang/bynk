@@ -2,17 +2,18 @@
 //! `mutation.timing`.
 //!
 //! One run is three phases: **compile** (the project to emitted TypeScript, written to the output
-//! directory), **tsc** (the type-check and emit of that TypeScript to JavaScript), and **node** (running
-//! the emitted test entry). `run_test` records each as it finishes, into a slot that is only there when
-//! the caller asked ([`begin`]); an ordinary `bynk test` never begins one, so it pays an `Instant`
-//! read per phase and nothing else. The slot is per thread, which is what a mutant's in-process run
+//! directory: everything from [`begin`] to the first `tsc`), **tsc** (the type-check and emit of that
+//! TypeScript to JavaScript), and **node** (running the emitted test entry). They are recorded at the
+//! points that run them ([`time_tsc`], [`node_timer`]), into a slot that is only there when the
+//! caller asked ([`begin`]); an ordinary `bynk test` never begins one, so it pays an `Instant` read
+//! per phase and nothing else. The slot is per thread, which is what a mutant's in-process run
 //! needs: each `--mutate-jobs` worker runs its `bynk test` on its own thread.
 //!
 //! The figures vary from run to run, so nothing that compares two reports (the `--mutate-jobs 4` equals
 //! `--mutate-jobs 1` invariant, #3134) may include them.
 
 use std::cell::Cell;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The three phases of one run. A phase that did not run (`tsc` after a compile error) is zero.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -22,68 +23,110 @@ pub struct Phases {
     pub node: Duration,
 }
 
+/// A run being recorded: when it began, and what it has recorded.
+#[derive(Clone, Copy)]
+struct Recording {
+    began: Instant,
+    compiled: bool,
+    phases: Phases,
+}
+
 thread_local! {
-    static CURRENT: Cell<Option<Phases>> = const { Cell::new(None) };
+    static CURRENT: Cell<Option<Recording>> = const { Cell::new(None) };
 }
 
 /// Start recording this thread's next run, discarding what an earlier one left.
 pub fn begin() {
-    CURRENT.with(|c| c.set(Some(Phases::default())));
+    CURRENT.with(|c| {
+        c.set(Some(Recording {
+            began: Instant::now(),
+            compiled: false,
+            phases: Phases::default(),
+        }));
+    });
 }
 
 /// What the run since [`begin`] recorded; `None` when none was begun. Stops recording.
 pub fn take() -> Option<Phases> {
-    CURRENT.with(Cell::take)
+    CURRENT.with(Cell::take).map(|r| r.phases)
 }
 
-fn add(change: impl FnOnce(&mut Phases)) {
+fn add(change: impl FnOnce(&mut Recording)) {
     CURRENT.with(|c| {
-        if let Some(mut phases) = c.get() {
-            change(&mut phases);
-            c.set(Some(phases));
+        if let Some(mut recording) = c.get() {
+            change(&mut recording);
+            c.set(Some(recording));
         }
     });
 }
 
-/// The time up to the run's compile finishing (everything before it hands to `tsc`).
-pub fn record_compile(elapsed: Duration) {
-    add(|p| p.compile += elapsed);
+/// Run one `tsc` invocation, timing it. The first one of a run also ends the compile phase: it is
+/// everything since [`begin`].
+pub fn time_tsc(cmd: &mut std::process::Command) -> std::io::Result<std::process::Output> {
+    let started = Instant::now();
+    add(|r| {
+        if !r.compiled {
+            r.compiled = true;
+            r.phases.compile = started.duration_since(r.began);
+        }
+    });
+    let output = cmd.output();
+    let elapsed = started.elapsed();
+    add(|r| r.phases.tsc += elapsed);
+    output
 }
 
-/// One `tsc` invocation.
-pub fn record_tsc(elapsed: Duration) {
-    add(|p| p.tsc += elapsed);
+/// Times the run of the emitted test entry under `node`, until it is dropped.
+pub struct NodeTimer(Instant);
+
+/// Start timing the `node` phase.
+pub fn node_timer() -> NodeTimer {
+    NodeTimer(Instant::now())
 }
 
-/// The run of the emitted test entry under `node`.
-pub fn record_node(elapsed: Duration) {
-    add(|p| p.node += elapsed);
+impl Drop for NodeTimer {
+    fn drop(&mut self) {
+        let elapsed = self.0.elapsed();
+        add(|r| r.phases.node += elapsed);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn sleep_command(ms: u64) -> std::process::Command {
+        let mut cmd = std::process::Command::new("sh");
+        cmd.args(["-c", &format!("sleep {}", ms as f64 / 1000.0)]);
+        cmd
+    }
+
     /// Nothing is recorded unless a run was begun, and `take` ends the recording.
+    #[cfg(unix)]
     #[test]
     fn a_run_records_only_when_begun() {
         let _ = take();
-        record_tsc(Duration::from_millis(5));
+        time_tsc(&mut sleep_command(1)).unwrap();
         assert_eq!(take(), None, "nothing begun, nothing recorded");
         begin();
-        record_compile(Duration::from_millis(1));
-        record_tsc(Duration::from_millis(2));
-        record_tsc(Duration::from_millis(3));
-        record_node(Duration::from_millis(4));
-        assert_eq!(
-            take(),
-            Some(Phases {
-                compile: Duration::from_millis(1),
-                tsc: Duration::from_millis(5),
-                node: Duration::from_millis(4),
-            })
+        std::thread::sleep(Duration::from_millis(20));
+        time_tsc(&mut sleep_command(30)).unwrap();
+        time_tsc(&mut sleep_command(30)).unwrap();
+        {
+            let _node = node_timer();
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        let phases = take().expect("a run was begun");
+        assert!(phases.compile >= Duration::from_millis(20), "{phases:?}");
+        assert!(
+            phases.compile < Duration::from_millis(20 + 25),
+            "the second `tsc` does not move the end of compile: {phases:?}"
         );
-        record_node(Duration::from_millis(9));
+        assert!(
+            phases.tsc >= Duration::from_millis(60),
+            "both invocations: {phases:?}"
+        );
+        assert!(phases.node >= Duration::from_millis(15), "{phases:?}");
         assert_eq!(take(), None, "take ended it");
     }
 
@@ -91,15 +134,17 @@ mod tests {
     #[test]
     fn each_thread_records_its_own_run() {
         begin();
-        record_node(Duration::from_millis(7));
+        {
+            let _node = node_timer();
+            std::thread::sleep(Duration::from_millis(30));
+        }
         let other = std::thread::spawn(|| {
             begin();
-            record_node(Duration::from_millis(1));
             take()
         })
         .join()
         .unwrap();
-        assert_eq!(other.map(|p| p.node), Some(Duration::from_millis(1)));
-        assert_eq!(take().map(|p| p.node), Some(Duration::from_millis(7)));
+        assert_eq!(other.map(|p| p.node), Some(Duration::ZERO));
+        assert!(take().unwrap().node >= Duration::from_millis(30));
     }
 }
