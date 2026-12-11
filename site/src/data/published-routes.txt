@@ -885,6 +885,7 @@
 /book/reference/diagnostics/bynk.revert.move_open/
 /book/reference/diagnostics/bynk.revert.move_version/
 /book/reference/diagnostics/bynk.revert.secret_changed/
+/book/reference/diagnostics/bynk.secret.literal_in_source/
 /book/reference/diagnostics/bynk.secrets.computed_name/
 /book/reference/diagnostics/bynk.service.duplicate_call_handler/
 /book/reference/diagnostics/bynk.service.missing_from/
@@ -2230,6 +2231,7 @@
 /reference/diagnostics/bynk.revert.move_version/
 /reference/diagnostics/bynk.revert.secret_changed/
 /reference/diagnostics/bynk.revert.split_pinned/
+/reference/diagnostics/bynk.secret.literal_in_source/
 /reference/diagnostics/bynk.secrets.computed_name/
 /reference/diagnostics/bynk.service.duplicate_call_handler/
 /reference/diagnostics/bynk.service.missing_from/

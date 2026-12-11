@@ -159,8 +159,8 @@ surface.
   new list, none mutates. Kernel operations and the eager method vocabulary
   (`map`/`filter`/`flatMap`/`sortBy`/`sortByDescending`/… builders, `count`/`sum`/`first`/…
   terminals; v0.88, ADR 0116): [§5.10](/reference/spec/static-semantics/#510-collections).
-  The predecessor `bynk.list` free functions (each now has a method form) are
-  **deprecated** (`bynk.list.deprecated_function`, v0.91) — they still work.
+  The predecessor `bynk.list` free functions (each has a method form) were
+  deprecated in v0.91 and are **removed**; `uses bynk.list` is now an unknown commons.
 - **`Map[K, V]`** (v0.20b) — an **immutable**, insertion-ordered key→value
   map, constructed by `Map.empty()` and grown with `insert`; updating an
   existing key keeps its position. The key type is

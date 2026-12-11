@@ -33,7 +33,7 @@ use crate::kernel_op::{
 /// `List[T]` (v0.20b; v0.88 adds the ADR 0116 query/collection vocabulary).
 pub const LIST_METHODS: &[KernelMethod] = ListOp::TABLE;
 /// The `Set` kernel (K6a, #2596): what Bynk cannot write over a list. The
-/// combinators (`union`, `intersect`, …) are the `bynk.set` commons.
+/// combinators (`union`, `intersect`, …) are Set methods too.
 pub const SET_METHODS: &[KernelMethod] = SetOp::TABLE;
 /// `Map[K, V]` (v0.20b).
 pub const MAP_METHODS: &[KernelMethod] = MapOp::TABLE;

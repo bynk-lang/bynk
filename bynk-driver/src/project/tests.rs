@@ -298,47 +298,43 @@ fn compile_options_split_with_sources(
 /// fresh for every project. Two in-memory projects that gate in
 /// *different* first-party units, compiled back-to-back in the same
 /// process (so both share the same cache), must each see exactly their
-/// own gated-in set: `bynk.map` for the
-/// first, `bynk.string` alone for the second — never the other's.
+/// own gated-in set: `bynk.url` for the
+/// first, `bynk.locale` alone for the second — never the other's.
 #[test]
 fn firstparty_cache_does_not_leak_gating_across_projects() {
     let out = compile_in_memory(
-        "commons app.only_map\n\nuses bynk.map\n\nfn f() -> Int { 1 }\n",
+        "commons app.only_url\n\nuses bynk.url\n\nfn f() -> Int { 1 }\n",
         BuildTarget::Bundle,
         Default::default(),
     )
-    .unwrap_or_else(|_| panic!("`uses bynk.map` should compile"));
+    .unwrap_or_else(|_| panic!("`uses bynk.url` should compile"));
     let paths: Vec<String> = out
         .artefacts
         .docs
         .keys()
         .map(|p| p.to_string_lossy().replace('\\', "/"))
         .collect();
-    assert!(paths.iter().any(|p| p == "bynk/map.ts"), "{paths:?}");
+    assert!(paths.iter().any(|p| p == "bynk/url.ts"), "{paths:?}");
     assert!(
-        !paths.iter().any(|p| p == "bynk/list.ts"),
-        "bynk.map no longer uses bynk.list (#3962), so list is not injected: {paths:?}"
-    );
-    assert!(
-        !paths.iter().any(|p| p.starts_with("bynk/string")),
-        "a project that never uses bynk.string must not gain it: {paths:?}"
+        !paths.iter().any(|p| p.starts_with("bynk/locale")),
+        "a project that never uses bynk.locale must not gain it: {paths:?}"
     );
 
     let out2 = compile_in_memory(
-        "commons app.only_string\n\nuses bynk.string\n\nfn f() -> String { \"x\" }\n",
+        "commons app.only_locale\n\nuses bynk.locale\n\nfn f() -> String { \"x\" }\n",
         BuildTarget::Bundle,
         Default::default(),
     )
-    .unwrap_or_else(|_| panic!("`uses bynk.string` should compile"));
+    .unwrap_or_else(|_| panic!("`uses bynk.locale` should compile"));
     let paths2: Vec<String> = out2
         .artefacts
         .docs
         .keys()
         .map(|p| p.to_string_lossy().replace('\\', "/"))
         .collect();
-    assert!(paths2.iter().any(|p| p == "bynk/string.ts"), "{paths2:?}");
+    assert!(paths2.iter().any(|p| p == "bynk/locale.ts"), "{paths2:?}");
     assert!(
-        !paths2.iter().any(|p| p.starts_with("bynk/map")),
+        !paths2.iter().any(|p| p.starts_with("bynk/url")),
         "the shared first-party parse cache must not leak the first \
          project's gating into this one: {paths2:?}"
     );

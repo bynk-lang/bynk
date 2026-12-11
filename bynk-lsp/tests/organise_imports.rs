@@ -239,10 +239,10 @@ fn a_use_in_a_sibling_file_of_the_unit_keeps_the_clause() {
 #[test]
 fn a_first_party_selection_is_pruned_but_a_first_party_unit_is_kept() {
     // `bynk` is not a project unit: its `Fetch` is pruned against the
-    // first-party capability references, and the whole-unit `uses bynk.list`
+    // first-party capability references, and the whole-unit `uses bynk.url`
     // (nothing in the index can show it unused) stays.
     let src = canon(
-        "context app.relay\n\nuses bynk.list\nconsumes bynk { Logger, Fetch }\n\nservice relay {\n  on call() -> Effect[Int] by Caller given Logger {\n    let _ <- Logger.info(\"hi\")\n    1\n  }\n}\n",
+        "context app.relay\n\nuses bynk.url\nconsumes bynk { Logger, Fetch }\n\nservice relay {\n  on call() -> Effect[Int] by Caller given Logger {\n    let _ <- Logger.info(\"hi\")\n    1\n  }\n}\n",
     );
     let run = Run::new("firstparty", &[("app/relay.bynk", src.as_str())]);
     let organised = run.organise("app/relay.bynk", Mode::Full).expect("an edit");

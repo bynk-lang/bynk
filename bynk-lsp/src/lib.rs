@@ -4783,7 +4783,7 @@ impl LanguageServer for Backend {
                             crate::symbols::describe_symbol_cross_file(&files, &uri, &label)
                         })
                         .map(|(_uri, md)| md)
-                        // Slice 9: stdlib/surface symbols (e.g. a `uses bynk.list`
+                        // Slice 9: stdlib/surface symbols (e.g. a `uses bynk.url`
                         // combinator) live in the embedded first-party sources,
                         // not the project's files.
                         .or_else(|| crate::symbols::describe_firstparty_symbol(&label))

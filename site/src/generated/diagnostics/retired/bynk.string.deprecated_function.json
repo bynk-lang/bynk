@@ -1,0 +1,6 @@
+{
+  "code": "bynk.string.deprecated_function",
+  "lastRelease": "0.923.1",
+  "replacement": "the `List[String]` method form, such as `parts.join(sep)`; on the release before this one, `bynk check --fix=bynk.string.deprecated_function` rewrites every call site",
+  "why": "The `bynk.string` commons is removed, so its free functions are no longer a deprecated spelling: `uses bynk.string` is now an unknown unit."
+}

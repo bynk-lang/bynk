@@ -6,3 +6,9 @@ type Holder = {
     name: String,
     key: Secret,
 }
+
+service use {
+    on call(h: Holder) -> Effect[Int] by Caller {
+        1
+    }
+}

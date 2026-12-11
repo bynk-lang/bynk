@@ -1,5 +1,5 @@
 {
-  "blurb": "`uses` brings a commons' types, functions and constants into scope, so it must name a commons in the project, and no unit of that name exists. Check the spelling against the `commons` line of the unit you mean. If the unit is a context, `uses` is the wrong clause: that is `bynk.uses.target_is_context`.",
+  "blurb": "`uses` brings a commons' types, functions and constants into scope, so it must name a commons in the project, and no unit of that name exists. Check the spelling against the `commons` line of the unit you mean. If the unit is a context, `uses` is the wrong clause: that is `bynk.uses.target_is_context`. A first-party commons that has been removed (`bynk.list`, `bynk.map`, `bynk.set` and `bynk.string`) is reported here too, with a note naming what replaced it.",
   "category": "Uses",
   "categoryAnchor": "uses",
   "code": "bynk.uses.unknown_commons",

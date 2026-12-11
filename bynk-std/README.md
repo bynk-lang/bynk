@@ -14,7 +14,7 @@ It holds:
 - the `bynk` surface adapter (`Clock`, `Random`, `Logger`, `Fetch`, `Secrets`,
   `Locale`, `Idempotency`, `Events`) and its per-platform bindings for
   Cloudflare, Node and the browser;
-- the Bynk-written commons: `bynk.list`, `bynk.map`, `bynk.string`,
+- the Bynk-written commons: `bynk.url`, `bynk.ordering`,
   `bynk.locale` and `bynk.locale.types`;
 - the `bynk.cloudflare` platform adapter (`Kv`, and the experimental `Service`)
   and its binding;

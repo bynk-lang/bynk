@@ -1,0 +1,7 @@
+context shop.web
+
+consumes shop.auth { InstallationToken }
+
+fn write(t: InstallationToken) -> String {
+    Json.encode(t)
+}

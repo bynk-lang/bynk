@@ -52,8 +52,8 @@ const NON_DIAGNOSTIC_LOOKALIKES: &[&str] = &[
     "bynk.check.something",
     // Standard-library item paths (S3, #1963): `[unstable] allow` entries and
     // stability lookups in the `bynk-std`/`bynk-check` tests, not codes.
-    "bynk.list.reverse",
-    "bynk.string.join",
+    "bynk.url.isScheme",
+    "bynk.url.parse",
     "bynk.text.shout",
     // #3752: the rest segment's `[unstable] allow` entry, a route form's item path.
     "bynk.http.rest",

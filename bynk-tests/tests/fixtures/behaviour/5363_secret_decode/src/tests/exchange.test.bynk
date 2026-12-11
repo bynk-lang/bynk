@@ -1,0 +1,26 @@
+suite demo.exchange {
+  case "a reply's token decodes as a secret" {
+    let r = read("{\"token\":\"ghs_live_abc123\",\"expires\":9}")
+    match r {
+      Ok(t) => {
+        expect matches(t, "ghs_live_abc123")
+        expect matches(t, "ghs_live_abc12") == false
+      },
+      Err(_) => expect false,
+    }
+  }
+
+  case "a token that is not a string does not decode" {
+    expect read("{\"token\":7,\"expires\":9}") is Err(_)
+  }
+
+  case "a secret computed at run time is made with Secret.of" {
+    expect mint("ghs_\("computed")").matches("ghs_computed")
+  }
+
+  case "a decoded secret held inside an argument is not listed when an observation fails" {
+    let ok <- exchange.call("{\"token\":\"ghs_live_abc123\",\"expires\":9}")
+    expect ok == true
+    expect Vault.open called once with cred.expires == 1
+  }
+}

@@ -1,0 +1,2 @@
+bynk.secret.literal_in_source
+`Secret.of` is given the constant `TOKEN`: a secret is never written in source

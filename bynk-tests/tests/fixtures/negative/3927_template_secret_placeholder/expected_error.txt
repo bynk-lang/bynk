@@ -1,3 +1,2 @@
-bynk.types.secret_at_boundary a `Secret` cannot appear in a record field
-bynk.template.secret_placeholder a secret can never reach a page
+bynk.template.secret_placeholder template `shell`'s fields `F` carry a secret, which can never reach a page
 # exact

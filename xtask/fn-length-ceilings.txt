@@ -5,10 +5,10 @@
 # ceiling; a raise needs its justification in review. `cargo xtask fn-lengths --apply`
 # rewrites this file from the tree (lowering ceilings after a function shrinks).
 bynk-emit/src/testgen/system_support.rs::emit_system_http_support = 992
-bynk-driver/src/project/pipeline.rs::run_checks = 929
-bynk-emit/src/testgen/test_module.rs::emit_test_module = 921
+bynk-driver/src/project/pipeline.rs::run_checks = 936
+bynk-emit/src/testgen/test_module.rs::emit_test_module = 923
 bynk-check/src/checker/calls.rs::check_method_call_inner = 852
-bynk-emit/src/testgen/integration_module.rs::emit_integration_module = 768
+bynk-emit/src/testgen/integration_module.rs::emit_integration_module = 774
 bynk-driver/src/test_runner.rs::run_test = 757
 bynk-emit/src/emitter/workers_entry/http.rs::emit_http_route_dispatch = 741
 bynk-check/src/analysis.rs::analyse_project_inner = 643

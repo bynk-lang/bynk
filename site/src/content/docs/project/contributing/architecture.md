@@ -36,7 +36,7 @@ formatter), `diagnostics.rs` (the diagnostic-code registry), `cli.rs` (the clap
 CLI), and `keywords.rs` (the keyword registry).
 
 **First-party sources** (the `bynk` surface + platform adapters, the Bynk-written
-`bynk.list`/`bynk.map`/`bynk.string`/`bynk.locale` commons, and the per-platform
+`bynk.url`/`bynk.locale`/… commons, and the per-platform
 TypeScript bindings) live as real `.bynk`/`.ts` files in the data-only
 `bynk-std` crate, under `bynk-std/lib/` (`lib/core/` for the portable layers,
 `lib/cloudflare/` for the platform adapter), and are embedded at compile time via

@@ -643,6 +643,8 @@ mod system {
     mod schema_lock_check_and_test_cli;
     #[path = "schema_lock_paths_note_behaviour.rs"]
     mod schema_lock_paths_note_behaviour;
+    #[path = "secret_decode_behaviour.rs"]
+    mod secret_decode_behaviour;
     #[path = "set_native_form_behaviour.rs"]
     mod set_native_form_behaviour;
     #[path = "signature_auth.rs"]
@@ -705,6 +707,8 @@ mod system {
     mod worker_group_dispatch;
     #[path = "worker_group_events.rs"]
     mod worker_group_events;
+    #[path = "worker_group_system_suite_behaviour.rs"]
+    mod worker_group_system_suite_behaviour;
     #[path = "workers_fault_log.rs"]
     mod workers_fault_log;
     #[path = "workers_runtime_smoke.rs"]

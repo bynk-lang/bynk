@@ -1,0 +1,2 @@
+bynk.types.secret_at_boundary
+`Creds` cannot appear in a sum-variant payload — it holds a `Secret`
