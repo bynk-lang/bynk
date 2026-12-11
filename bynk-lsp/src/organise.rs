@@ -17,7 +17,7 @@
 //! just the one being organised. A reference inside a `uses`/`consumes`
 //! clause is not a use — the braced form records one for every name it
 //! selects. A target that is not a project unit (the
-//! first-party `bynk` surface, a `bynk.list`-style commons) has no index
+//! first-party `bynk` surface, a `bynk.url`-style commons) has no index
 //! symbols to test against, so a whole-unit clause naming one is never
 //! dropped; a braced selection from one is pruned against the index's
 //! first-party capability references, matched on their source text.

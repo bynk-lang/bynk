@@ -3765,7 +3765,7 @@ agent Cart {
     },
     Explain {
         code: "bynk.namespace.reserved",
-        blurb: "The `bynk` root belongs to the toolchain: its own libraries, such as `bynk.list`, and the platform adapters live there and are added to a build when a unit consumes them. A unit of yours named `bynk` or `bynk.<anything>` could collide with one of them, so the name is refused for every kind of unit. Rename the unit so its first segment is not `bynk`, and move its file to match.",
+        blurb: "The `bynk` root belongs to the toolchain: its own libraries, such as `bynk.url`, and the platform adapters live there and are added to a build when a unit consumes them. A unit of yours named `bynk` or `bynk.<anything>` could collide with one of them, so the name is refused for every kind of unit. Rename the unit so its first segment is not `bynk`, and move its file to match.",
         example: "// bynk/foo.bynk\ncommons bynk.foo    // ✗ `bynk` is the toolchain's namespace\n\n// shop/foo.bynk\ncommons shop.foo    // ✓",
     },
     Explain {
@@ -8226,7 +8226,7 @@ npm install --save-dev wrangler@latest",
     },
     Explain {
         code: "bynk.uses.unknown_commons",
-        blurb: "`uses` brings a commons' types, functions and constants into scope, so it must name a commons in the project, and no unit of that name exists. Check the spelling against the `commons` line of the unit you mean. If the unit is a context, `uses` is the wrong clause: that is `bynk.uses.target_is_context`.",
+        blurb: "`uses` brings a commons' types, functions and constants into scope, so it must name a commons in the project, and no unit of that name exists. Check the spelling against the `commons` line of the unit you mean. If the unit is a context, `uses` is the wrong clause: that is `bynk.uses.target_is_context`. A first-party commons that has been removed (`bynk.list`, `bynk.map`, `bynk.set` and `bynk.string`) is reported here too, with a note naming what replaced it.",
         example: "// money.bynk\ncommons money\n\ntype Amount = Int where NonNegative\n\n// shop.bynk\ncontext shop\n\nuses mony                        // ✗ no commons `mony`\nuses money                       // ✓ the commons' declared name",
     },
     Explain {
@@ -8592,11 +8592,43 @@ pub const RETIRED: &[Retired] = &[
         ),
     },
     Retired {
+        code: "bynk.list.deprecated_function",
+        last_release: "0.923.1",
+        why: "The `bynk.list` commons is removed, so its free functions are no longer a deprecated spelling: `uses bynk.list` is now an unknown unit.",
+        replacement: Some(
+            "the `List` method form, such as `xs.map(f)`; on the release before this one, `bynk check --fix=bynk.list.deprecated_function` rewrites every call site",
+        ),
+    },
+    Retired {
+        code: "bynk.map.deprecated_function",
+        last_release: "0.923.1",
+        why: "The `bynk.map` commons is removed, so its free functions are no longer a deprecated spelling: `uses bynk.map` is now an unknown unit.",
+        replacement: Some(
+            "the `Map` method form, such as `m.getOrElse(k, d)`; on the release before this one, `bynk check --fix=bynk.map.deprecated_function` rewrites every call site",
+        ),
+    },
+    Retired {
+        code: "bynk.set.deprecated_function",
+        last_release: "0.923.1",
+        why: "The `bynk.set` commons is removed, so its free functions are no longer a deprecated spelling: `uses bynk.set` is now an unknown unit.",
+        replacement: Some(
+            "the `Set` method form, such as `a.union(b)`; on the release before this one, `bynk check --fix=bynk.set.deprecated_function` rewrites every call site",
+        ),
+    },
+    Retired {
         code: "bynk.split.not_yet",
         last_release: "0.915.0",
         why: "`bynk deploy --percentage` and `--promote` now apply a gradual deployment, so a real run is no longer refused for being planned but not applied.",
         replacement: Some(
             "`bynk deploy --percentage N`, which starts, adjusts and resumes a split, and `bynk deploy --promote`, which promotes it",
+        ),
+    },
+    Retired {
+        code: "bynk.string.deprecated_function",
+        last_release: "0.923.1",
+        why: "The `bynk.string` commons is removed, so its free functions are no longer a deprecated spelling: `uses bynk.string` is now an unknown unit.",
+        replacement: Some(
+            "the `List[String]` method form, such as `parts.join(sep)`; on the release before this one, `bynk check --fix=bynk.string.deprecated_function` rewrites every call site",
         ),
     },
     Retired {
@@ -11110,10 +11142,6 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         &["string_literal"],
     ),
     warn(d(
-        "bynk.list.deprecated_function",
-        "A `bynk.list` free function is deprecated in favour of the `List` method form (warning; auto-fixable).",
-    )),
-    warn(d(
         "bynk.list.par_limit_one",
         "A `limit` of 1 runs the `…With` call one step at a time; the sequential `forEach`, `traverse`, `traverseAll` or `traverseTry` says so directly (warning).",
     )),
@@ -11132,10 +11160,6 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     warn(d(
         "bynk.locale.render_shadows_bundle",
         "A unit that `uses bynk.locale` and also `uses` a unit that declares a message bundle calls a bare `render`, which is `bynk.locale`'s: it reads no bundle and returns the code (warning).",
-    )),
-    warn(d(
-        "bynk.map.deprecated_function",
-        "A `bynk.map` free function is deprecated in favour of the `Map` method form (warning; auto-fixable).",
     )),
     warn(dg(
         "bynk.match.as_on_wildcard",
@@ -12289,10 +12313,6 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A `from websocket` service's `on open` parameter has a type not constructible from `String`; it arrives as a query-string value (#1657).",
     ),
     warn(d(
-        "bynk.set.deprecated_function",
-        "A `bynk.set` free function is deprecated in favour of the `Set` method form (warning; auto-fixable).",
-    )),
-    warn(d(
         "bynk.split.accept_schema_ahead_unused",
         "`--accept-schema-ahead` names a D1 binding that no Worker in the gradual deployment declares, so it asserts nothing (warning).",
     )),
@@ -12472,10 +12492,6 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.store.unknown_op",
         "A method called on a `store` field (`Map`, `Cache`, `Set`, `Cell` or `Log`) is not one of that kind's storage operations.",
     ),
-    warn(d(
-        "bynk.string.deprecated_function",
-        "A `bynk.string` free function is deprecated in favour of the `List[String]` method form (warning; auto-fixable).",
-    )),
     d(
         "bynk.string.empty_pad_fill",
         "The `fill` of `String.padStart` or `String.padEnd` is an empty literal, so there is nothing to pad with.",

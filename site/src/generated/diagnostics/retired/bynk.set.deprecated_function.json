@@ -1,0 +1,6 @@
+{
+  "code": "bynk.set.deprecated_function",
+  "lastRelease": "0.923.1",
+  "replacement": "the `Set` method form, such as `a.union(b)`; on the release before this one, `bynk check --fix=bynk.set.deprecated_function` rewrites every call site",
+  "why": "The `bynk.set` commons is removed, so its free functions are no longer a deprecated spelling: `uses bynk.set` is now an unknown unit."
+}

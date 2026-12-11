@@ -1,0 +1,6 @@
+{
+  "code": "bynk.list.deprecated_function",
+  "lastRelease": "0.923.1",
+  "replacement": "the `List` method form, such as `xs.map(f)`; on the release before this one, `bynk check --fix=bynk.list.deprecated_function` rewrites every call site",
+  "why": "The `bynk.list` commons is removed, so its free functions are no longer a deprecated spelling: `uses bynk.list` is now an unknown unit."
+}

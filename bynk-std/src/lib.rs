@@ -1,7 +1,7 @@
 //! The Bynk standard library's first-party sources, as data.
 //!
-//! The `bynk` conformance surface, the Bynk-written commons (`bynk.list`,
-//! `bynk.map`, `bynk.string`, `bynk.locale`, `bynk.locale.types`) and the
+//! The `bynk` conformance surface, the Bynk-written commons (`bynk.url`,
+//! `bynk.ordering`, `bynk.locale`, `bynk.locale.types`, …) and the
 //! `bynk.cloudflare` platform adapter ship with the compiler rather than being
 //! authored by the user. This crate holds their `.bynk` sources, their
 //! per-platform TypeScript bindings and the metadata the toolchain reads about
@@ -238,36 +238,33 @@ pub fn platform_of(unit: &str) -> Option<Platform> {
     self::unit(unit).and_then(|u| u.platform)
 }
 
-/// The unit names of the first-party collection commons (v0.20b): the
-/// Bynk-written combinator stdlib over the built-in `List`/`Map` kernel.
-/// Inside the reserved `bynk.*` prefix; injected when `uses`-imported.
-pub const LIST_UNIT: &str = "bynk.list";
-pub const MAP_UNIT: &str = "bynk.map";
+/// First-party commons that existed and were removed, each with what replaced it.
+/// Read only to say so when a `uses` names one, so the compiler itself never names a
+/// removed unit. A removed unit's `id_block` is never reused.
+pub const REMOVED_UNITS: &[(&str, &str)] = &[
+    (
+        "bynk.list",
+        "the `List` methods, such as `xs.map(f)`, `xs.filter(p)` and `xs.reverse()`",
+    ),
+    (
+        "bynk.map",
+        "the `Map` methods, such as `m.getOrElse(k, d)`, `m.contains(k)` and `m.values()`",
+    ),
+    (
+        "bynk.set",
+        "the `Set` methods, such as `a.union(b)`, `a.filter(p)` and `a.map(f)`",
+    ),
+    ("bynk.string", "`List[String]`'s `parts.join(sep)`"),
+];
 
-/// `bynk.list` — combinators over the `List` kernel (`fold`, `prepend`,
-/// `length`, `get`, `foldEff`), written in ordinary Bynk (decision 0034):
-/// the first real consumer of v0.20a generics, lambdas, and effectful
-/// traversal. Order-preserving combinators build with `fold` + `prepend`
-/// and a final `reverse` — O(n) builds, never `append` (which would be
-/// O(n²) over the array lowering).
-pub const BYNK_LIST_SRC: &str = include_str!("../lib/core/bynk.list.bynk");
-
-/// `bynk.map` — combinators over the `Map` kernel (`empty`, `insert`, `get`,
-/// `keys`, `length`). `fromList` is deliberately absent: Bynk has no pair
-/// type to spell a `List[(K, V)]` with, so map construction is `Map.empty()`
-/// + `insert` (revisit with tuples or generic records).
-pub const BYNK_MAP_SRC: &str = include_str!("../lib/core/bynk.map.bynk");
-
-/// Inside the reserved `bynk.*` prefix; injected when `uses`-imported.
-pub const STRING_UNIT: &str = "bynk.string";
-
-/// `bynk.string` — Bynk-written helpers over the v0.22a string kernel
-/// (`concat`, the `List` `fold`, and the `Option` kernel methods). The
-/// kernel itself is compiler built-in (ADR 0046); only derived helpers
-/// live here. `join` folds to `Option[String]` so empty-string *elements*
-/// are joined faithfully (a bare `""` accumulator could not tell "nothing
-/// yet" from "first element was empty").
-pub const BYNK_STRING_SRC: &str = include_str!("../lib/core/bynk.string.bynk");
+/// A note for a `uses` of a removed first-party commons: what replaced it, and the fix that
+/// rewrote its call sites on the last release that still had it.
+pub fn removed_unit_note(name: &str) -> Option<String> {
+    let (_, replacement) = REMOVED_UNITS.iter().find(|(n, _)| *n == name)?;
+    Some(format!(
+        "`{name}` was removed; use {replacement}. On the last release that still had it, `bynk check --fix={name}.deprecated_function` rewrites every call"
+    ))
+}
 
 /// Inside the reserved `bynk.*` prefix; injected when `uses`-imported.
 pub const URL_UNIT: &str = "bynk.url";
@@ -279,14 +276,6 @@ pub const URL_UNIT: &str = "bynk.url";
 /// not a base type, because a base type's name is a lexer token, and `Url`
 /// as a keyword would break every user `type Url`.
 pub const BYNK_URL_SRC: &str = include_str!("../lib/core/bynk.url.bynk");
-
-pub const SET_UNIT: &str = "bynk.set";
-
-/// `bynk.set` (standard-library K6a, #2596) — Bynk-written combinators over
-/// the built-in `Set` kernel (`length`, `contains`, `insert`, `remove`,
-/// `toList`, `Set.of`): `union`, `intersect`, `difference`, `isSubsetOf`,
-/// `filter`, `map`.
-pub const BYNK_SET_SRC: &str = include_str!("../lib/core/bynk.set.bynk");
 
 /// Inside the reserved `bynk.*` prefix; injected when `uses`-imported by
 /// application code (a message-bundle commons, ADR 0272) — never directly by
@@ -1367,51 +1356,6 @@ pub const UNITS: &[Unit] = &[
         ],
     },
     Unit {
-        name: LIST_UNIT,
-        kind: UnitKind::Commons,
-        identity_path: "bynk/list.bynk",
-        source: BYNK_LIST_SRC,
-        binding: Binding::None,
-        id_block: 3,
-        platform: None,
-        env_providers: &[],
-        stability: Stability::Stable,
-        experimental: &[],
-        extensible: &[],
-        instantiable: &[],
-        singletons: &[],
-    },
-    Unit {
-        name: MAP_UNIT,
-        kind: UnitKind::Commons,
-        identity_path: "bynk/map.bynk",
-        source: BYNK_MAP_SRC,
-        binding: Binding::None,
-        id_block: 2,
-        platform: None,
-        env_providers: &[],
-        stability: Stability::Stable,
-        experimental: &[],
-        extensible: &[],
-        instantiable: &[],
-        singletons: &[],
-    },
-    Unit {
-        name: STRING_UNIT,
-        kind: UnitKind::Commons,
-        identity_path: "bynk/string.bynk",
-        source: BYNK_STRING_SRC,
-        binding: Binding::None,
-        id_block: 4,
-        platform: None,
-        env_providers: &[],
-        stability: Stability::Stable,
-        experimental: &[],
-        extensible: &[],
-        instantiable: &[],
-        singletons: &[],
-    },
-    Unit {
         name: LOCALE_UNIT,
         kind: UnitKind::Commons,
         identity_path: "bynk/locale.bynk",
@@ -1472,22 +1416,6 @@ pub const UNITS: &[Unit] = &[
         source: BYNK_URL_SRC,
         binding: Binding::None,
         id_block: 8,
-        platform: None,
-        env_providers: &[],
-        stability: Stability::Stable,
-        experimental: &[],
-        extensible: &[],
-        instantiable: &[],
-        singletons: &[],
-    },
-    Unit {
-        name: SET_UNIT,
-        kind: UnitKind::Commons,
-        identity_path: "bynk/set.bynk",
-        source: BYNK_SET_SRC,
-        binding: Binding::None,
-        // 9, not 8: K2's `bynk.url` (#2594) takes 8 in parallel.
-        id_block: 9,
         platform: None,
         env_providers: &[],
         stability: Stability::Stable,
@@ -1801,7 +1729,7 @@ pub fn exported_names(unit: &Unit) -> Vec<&'static str> {
             );
         } else if unit.kind == UnitKind::Commons
             // A commons' own declarations: at column 0 in the flat form, one tab
-            // in the braced `commons bynk.list { … }` form the first-party
+            // in the braced `commons bynk.url { … }` form the first-party
             // sources use. Nothing deeper is a declaration.
             && (line == trimmed || line.strip_prefix('\t') == Some(trimmed))
         {
@@ -2440,7 +2368,7 @@ mod tests {
             );
         }
         assert!(names_first_party_item("bynk.cloudflare.Kv.list"));
-        assert!(names_first_party_item("bynk.list.reverse"));
+        assert!(names_first_party_item("bynk.url.parse"));
         assert!(!names_first_party_item("bynk.cloudflare.Kvv"));
     }
 
@@ -2502,14 +2430,10 @@ mod tests {
             [
                 ("bynk", 0),
                 ("bynk.cloudflare", 1),
-                ("bynk.list", 3),
-                ("bynk.map", 2),
-                ("bynk.string", 4),
                 ("bynk.locale", 6),
                 ("bynk.locale.types", 5),
                 ("bynk.crypto", 7),
                 ("bynk.url", 8),
-                ("bynk.set", 9),
                 ("bynk.ordering", 11),
                 ("bynk.validation", 12),
                 ("bynk.html", 13),
@@ -2538,14 +2462,10 @@ mod tests {
             [
                 "bynk",
                 "bynk.cloudflare",
-                "bynk.list",
-                "bynk.map",
-                "bynk.string",
                 "bynk.locale",
                 "bynk.locale.types",
                 "bynk.crypto",
                 "bynk.url",
-                "bynk.set",
                 "bynk.ordering",
                 "bynk.validation",
                 "bynk.html",
@@ -2562,14 +2482,7 @@ mod tests {
     #[test]
     fn metadata_views_match_the_previous_answers() {
         assert_eq!(platform_of("bynk.cloudflare"), Some(Platform::Cloudflare));
-        for name in [
-            "bynk",
-            "bynk.list",
-            "bynk.map",
-            "bynk.string",
-            "bynk.locale",
-            "user.unit",
-        ] {
+        for name in ["bynk", "bynk.url", "bynk.locale", "user.unit"] {
             assert_eq!(platform_of(name), None, "{name}");
         }
         assert!(provider_takes_env("bynk", "SecretsProvider"));
@@ -2624,7 +2537,7 @@ mod tests {
             Some(("bynk-browser.ts", BYNK_BROWSER_BINDING))
         );
         assert_eq!(
-            unit("bynk.list").and_then(|u| u.binding_for(Platform::Node)),
+            unit("bynk.url").and_then(|u| u.binding_for(Platform::Node)),
             None
         );
     }

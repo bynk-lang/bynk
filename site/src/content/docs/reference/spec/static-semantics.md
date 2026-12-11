@@ -362,7 +362,7 @@ follows:
 - `Float` orders as a **total order**: `NaN` sorts after every other value and
   equals itself, and `-0.0` equals `0.0`. This applies wherever the order is
   used as an order, that is the ordering kernels (`sortBy`, `min`, `max`),
-  `bynk.list.sort`/`min`/`max`, and every `T: Ord` witness. The operators
+  the `List` methods `sort`/`min`/`max`, and every `T: Ord` witness. The operators
   `< <= > >=` on `Float` keep the IEEE meaning (`NaN < x` is `false`), and
   `==` is unchanged.
 - `Option` orders `None` before every `Some`, and `Some` by payload.
@@ -3913,29 +3913,18 @@ state, and capability signatures. The function-type confinement of
 `bynk.types.function_at_boundary`. The wire forms are
 [§7.3.7](/reference/spec/emission/#737-collections).
 
-**The combinator stdlib.** Everything derivable from the kernel is ordinary
-Bynk in the first-party `bynk.list` / `bynk.map` commons
-([§8.4](/reference/spec/compilation-model/#84-build-pipeline--conformance-to-typescript)),
-imported with `uses bynk.list` like any commons: `map`, `filter`, `find`,
-`any`, `all`, `reverse`, `traverse`, `sort`, `min`, `max` (all now `List` methods, and deprecated here); `values`, `contains`,
-`getOr`. Since #3961 `Map` and `Set` carry the same vocabulary as methods
-(`Map.remove`, `contains`, `getOrElse`, `isEmpty`, `entries`, `filter`,
-`mapValues`, `fold` and the static `Map.of(entries)`; `Set.union`, `intersect`,
-`difference`, `isSubsetOf`, `isEmpty`, `filter`, `map` and `fold`), and the `bynk.map` and
-`bynk.set` functions are deprecated in favour of them, with the warnings
-`bynk.map.deprecated_function` and `bynk.set.deprecated_function`. There is no
-literal for a `MapEntry`, so `Map.of` takes the entries of another map.
-
-> **Deprecated (v0.91, ADR 0116 D6; completed by #3962).** Every free function has a
-> `List` method form, and each emits a non-failing
-> `bynk.list.deprecated_function` warning at each call site (the build still
-> succeeds; [§9](/reference/spec/diagnostics/)), with a machine-applicable fix to the method
-> form. They still work.
+**The combinator vocabulary.** The collection combinators are methods on `List`, `Map` and
+`Set` ([§5.10](/reference/spec/static-semantics/#510-collections)): `map`, `filter`, `find`,
+`any`, `all`, `reverse`, `traverse`, `sort`, `min` and `max` on `List`, and, since #3961, the
+`Map` methods `remove`, `contains`, `getOrElse`, `isEmpty`, `entries`, `filter`, `mapValues`,
+`fold` and the static `Map.of(entries)`, and the `Set` methods `union`, `intersect`,
+`difference`, `isSubsetOf`, `isEmpty`, `filter`, `map` and `fold`. They replace the first-party
+`bynk.list`, `bynk.map` and `bynk.set` commons, which were deprecated (v0.91 for `bynk.list`,
+ADR 0116 D6) and are **removed**: `uses bynk.list` is now `bynk.uses.unknown_commons`. There
+is no literal for a `MapEntry`, so `Map.of` takes the entries of another map.
 
 ```bynk
 context jobs
-
-uses bynk.list
 
 capability Clock {
 	fn now() -> Effect[Int]
@@ -3949,7 +3938,7 @@ provides Clock = FixedClock {
 
 service stamps {
 	on call(names: List[String]) -> Effect[Result[List[Int], ()]] by Caller given Clock {
-		let stamped <- traverse(names, (name) => Clock.now())
+		let stamped <- names.traverse((name) => Clock.now())
 		Ok(stamped)
 	}
 }

@@ -40,7 +40,7 @@ this specification associates with its code, and MUST NOT fail compilation on a
 
 Warning-severity codes are marked **(warning)** in the
 [diagnostic index](/reference/diagnostics/); examples are
-`bynk.given.unused_capability`, `bynk.list.deprecated_function`, and the
+`bynk.given.unused_capability`, `bynk.list.par_traverse_unit`, and the
 `@indexed` hygiene codes (`bynk.index.missing` / `bynk.index.unused`). This
-severity split is what lets a *deprecation* (`bynk.list.deprecated_function`) warn
+severity split is what lets a *deprecation* warn
 rather than break a build. See [CLI exit codes](/reference/tooling/bynk-cli/).

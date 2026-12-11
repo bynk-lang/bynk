@@ -573,7 +573,7 @@ position now offers the value constructors and in-scope type names (the
 `complete()` arm), with locals/params still appended handler-side. **Slice 3
 closed G5** — expression position also offers in-scope free functions: the current
 unit's own `fn`s and the combinators of every `uses`-imported module (project +
-the embedded first-party commons — `bynk.list`/`bynk.map`/`bynk.string` and the
+the embedded first-party commons — `bynk.url`, … and the
 locale API `bynk.locale`, all from `firstparty::FIRSTPARTY_SOURCES`), gated on the
 `uses` set. (Those sources joined `for_each_unit`, so signature help resolves their
 labels too.) **Slice 4 closed G6** — the value-receiver clean-file ceiling: Analyse

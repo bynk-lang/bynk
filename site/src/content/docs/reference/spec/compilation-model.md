@@ -136,22 +136,16 @@ build the output as ES modules.
 **First-party commons** (v0.20b). Alongside the injected first-party
 *adapters* (the `bynk` surface and platform adapters,
 [§7.3.6](/reference/spec/emission/#736-adapters)), the toolchain ships first-party
-*library* units inside the reserved `bynk.*` prefix: `bynk.list` and
-`bynk.map`, ordinary commons **written in Bynk** over the collection kernel
-([§5.10](/reference/spec/static-semantics/#510-collections)). A project that
-`uses bynk.list` (or `bynk.map` or `bynk.set`; all three are deprecated, #3962 and #3961)
-has the unit injected as a synthetic source file ahead of grouping; it then flows through
-the ordinary commons pipeline — tables, `uses` resolution, type-checking,
-and emission to `bynk/list.ts` / `bynk/map.ts` beside the other modules.
-Unconsumed, nothing is injected and the output is unchanged.
+*library* units inside the reserved `bynk.*` prefix, ordinary commons **written in Bynk**
+(`bynk.url`, `bynk.html`, `bynk.locale`, …). A project that `uses` one has the unit injected
+as a synthetic source file ahead of grouping; it then flows through the ordinary commons
+pipeline — tables, `uses` resolution, type-checking, and emission to `bynk/<unit>.ts`
+beside the other modules. Unconsumed, nothing is injected and the output is unchanged.
 
-v0.22a adds `bynk.string` on the same path (`uses bynk.string` →
-`bynk/string.ts`): derived helpers **written in Bynk over the string
-kernel** ([§5.2](/reference/spec/static-semantics/#52-well-typedness)) — currently
-`join(parts: List[String], sep: String) -> String`. The kernel operations
-themselves are compiler built-ins, not commons functions. Since #3978 `join` is the
-method `xs.join(sep)` on a `List[String]`, and `bynk.string.join` is deprecated
-(`bynk.string.deprecated_function`).
+The first collection commons, `bynk.list`, `bynk.map`, `bynk.set` and `bynk.string`, are
+**removed**. Their functions are methods on `List`, `Map`, `Set` and `List[String]`
+([§5.10](/reference/spec/static-semantics/#510-collections)), and `uses` of any of them is
+`bynk.uses.unknown_commons`.
 
 A successful Bynk build emits TypeScript that is **type-correct end to end**: it
 compiles under `tsc --strict` with no errors. This is the final gate of the

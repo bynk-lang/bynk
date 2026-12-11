@@ -166,20 +166,6 @@ fn range_away_from_the_diagnostic_offers_nothing() {
     assert!(actions.is_empty());
 }
 
-const BYNK_LIST_DEPRECATED: &str = "\
-commons demo
-
-uses bynk.list
-
-fn doubled(xs: List[Int]) -> List[Int] {
-  map(xs, (x) => x * 2)
-}
-
-fn firstBig(xs: List[Int]) -> Option[Int] {
-  find(xs, (x) => x > 10)
-}
-";
-
 // -- #852: capability-aware header quick-fixes --
 
 /// The `(title, first-edit-text, versioned document edits)` for a CodeAction.
@@ -519,83 +505,6 @@ fn add_consumes_into_an_empty_braced_clause_is_canonical() {
     assert!(
         fixed.contains("consumes bynk { Logger }") && !fixed.contains("{  }"),
         "empty braces rebuilt canonically:\n{fixed}"
-    );
-}
-
-#[test]
-fn bynk_list_deprecation_quick_fix_rewrites_to_method() {
-    // ADR 0116 D6 / v0.91: the `bynk.list` free functions are deprecated with a
-    // machine-applicable rewrite to the method form. Project mode (the only
-    // place `uses bynk.list` resolves).
-    let root = setup_project("bynklist", &[("demo/demo.bynk", BYNK_LIST_DEPRECATED)]);
-    // Content-ownership track (#1086) slice 4: bynk-testkit's complete
-    // sources map instead of relying on bynk-emit's disk fallback.
-    let sources =
-        bynk_testkit::read_project_sources(&bynk_ide::AnalysisRoots::SingleTree(root.clone()));
-    let result = bynk_ide::diagnose_project(&root, &sources);
-    let file = result
-        .files
-        .iter()
-        .find(|f| f.source_path == Path::new("demo/demo.bynk"))
-        .expect("commons file analysed");
-    let uri = Url::from_file_path(root.join("demo/demo.bynk")).unwrap();
-
-    // Every deprecated call is a (non-failing) warning.
-    let depr: Vec<_> = file
-        .diagnostics
-        .iter()
-        .filter(|d| d.error.category == "bynk.list.deprecated_function")
-        .collect();
-    assert_eq!(depr.len(), 2, "map + find both flagged");
-
-    // The `map(xs, f)` fix rewrites to `xs.map(f)`.
-    let map_diag = depr
-        .iter()
-        .find(|d| d.error.message.contains("bynk.list.map"))
-        .expect("map deprecation");
-    let actions = code_actions::quick_fixes(
-        &file.text,
-        &file.diagnostics,
-        map_diag.error.span,
-        &uri,
-        Some(1),
-    );
-    let CodeActionOrCommand::CodeAction(action) = &actions[0] else {
-        panic!("expected a CodeAction");
-    };
-    let Some(DocumentChanges::Edits(doc_edits)) = &action.edit.as_ref().unwrap().document_changes
-    else {
-        panic!("expected versioned document edits");
-    };
-    let fixed = apply_text_edits(&file.text, &doc_edits[0].edits);
-    assert!(
-        fixed.contains("xs.map((x) => x * 2)"),
-        "map fix yields the method form; got:\n{fixed}"
-    );
-
-    // The `find(xs, p)` fix rewrites to `xs.find(p)`.
-    let find_diag = depr
-        .iter()
-        .find(|d| d.error.message.contains("bynk.list.find"))
-        .expect("find deprecation");
-    let actions = code_actions::quick_fixes(
-        &file.text,
-        &file.diagnostics,
-        find_diag.error.span,
-        &uri,
-        Some(1),
-    );
-    let CodeActionOrCommand::CodeAction(action) = &actions[0] else {
-        panic!("expected a CodeAction");
-    };
-    let Some(DocumentChanges::Edits(doc_edits)) = &action.edit.as_ref().unwrap().document_changes
-    else {
-        panic!("expected versioned document edits");
-    };
-    let fixed = apply_text_edits(&file.text, &doc_edits[0].edits);
-    assert!(
-        fixed.contains("xs.find((x) => x > 10)"),
-        "find fix yields find(...); got:\n{fixed}"
     );
 }
 
