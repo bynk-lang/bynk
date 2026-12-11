@@ -27,6 +27,8 @@ pub(super) fn is_codecable(t: &TypeRef) -> bool {
             | TypeRef::List(..)
             | TypeRef::Result(..)
             | TypeRef::Map(..)
+            // #5332: an applied generic (`Box[Int]`) has a boundary codec like a plain record.
+            | TypeRef::App { .. }
     )
 }
 

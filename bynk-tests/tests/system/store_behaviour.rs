@@ -1514,6 +1514,91 @@ fn per_entry_storage_runtime_semantics() {
     verify("per_entry", PER_ENTRY_SOURCE, PER_ENTRY_DRIVER_TS);
 }
 
+// #5332: a generic application stored as a `Cell` or `Map` value goes through the same boundary
+// codec a plain record does, so a `Set` inside it persists as an array (not the `{}` a raw `Set`
+// JSON-stringifies to) and a second instance over the same storage reads it back whole.
+const GENERIC_STORE_SOURCE: &str = "context shop\n\
+\n\
+type Colour = enum { Red, Green }\n\
+type Box[T] = { item: T, tags: Set[String] }\n\
+\n\
+agent Shelf {\n\
+\x20 key id: String\n\
+\x20 store one: Cell[Box[Colour]] = Box { item: Colour.Red, tags: Set.empty() }\n\
+\x20 store many: Map[String, Box[Int]] = Map.empty()\n\
+\n\
+\x20 on call put(b: Box[Colour]) -> Effect[()] {\n\
+\x20   one := b\n\
+\x20 }\n\
+\x20 on call get() -> Effect[Box[Colour]] {\n\
+\x20   one\n\
+\x20 }\n\
+\x20 on call fetch(k: String) -> Effect[Option[Box[Int]]] {\n\
+\x20   many.get(k)\n\
+\x20 }\n\
+\x20 on call stash(k: String, b: Box[Int]) -> Effect[()] {\n\
+\x20   let _ <- many.put(k, b)\n\
+\x20   Effect.pure(())\n\
+\x20 }\n\
+}\n";
+
+const GENERIC_STORE_DRIVER_TS: &str = r#"
+import { Shelf } from "./shop.js";
+
+function assert(cond: boolean, msg: string): void {
+  if (!cond) {
+    throw new Error(`assertion failed: ${msg}`);
+  }
+}
+
+// A storage whose values go through JSON, as the durable store's wire does: a raw `Set` becomes `{}`.
+function fakeStorage() {
+  const m = new Map<string, unknown>();
+  const j = (v: unknown) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+  return {
+    m,
+    storage: {
+      async get(key: any): Promise<any> { if (typeof key === "string") return j(m.get(key)); const out = new Map<string, unknown>(); for (const k of key as string[]) if (m.has(k)) out.set(k, j(m.get(k))); return out; },
+      async put(a: any, v?: unknown): Promise<void> { if (typeof a === "string") m.set(a, j(v)); else for (const [k, x] of Object.entries(a)) m.set(k, j(x)); },
+      async delete(a: any): Promise<any> { if (typeof a === "string") return m.delete(a); let n = 0; for (const k of a as string[]) if (m.delete(k)) n++; return n; },
+      async list(o: any = {}): Promise<Map<string, unknown>> { const keys = [...m.keys()].filter((k) => (o.prefix === undefined || k.startsWith(o.prefix)) && (o.start === undefined || k >= o.start) && (o.end === undefined || k < o.end)).sort(); if (o.reverse) keys.reverse(); const out = new Map<string, unknown>(); for (const k of keys.slice(0, o.limit ?? keys.length)) out.set(k, j(m.get(k))); return out; },
+      async transaction(f: (txn: unknown) => Promise<unknown>): Promise<unknown> { const before = new Map(m); try { return await f(this); } catch (e) { m.clear(); for (const [k, x] of before) m.set(k, x); throw e; } },
+    },
+  };
+}
+
+const fake = fakeStorage();
+const a = new Shelf(fake as never);
+await a.put({ item: { tag: "Green" }, tags: new globalThis.Set(["x", "y"]) } as never, {});
+await a.stash("k", { item: 7, tags: new globalThis.Set(["z"]) } as never, {});
+
+// A second instance over the same storage rehydrates through the codec.
+const b = new Shelf(fake as never);
+const got = (await b.get({})) as unknown as { item: unknown; tags: Set<string> };
+assert((got.item as { tag: string }).tag === "Green", "the enum survives a round trip");
+assert(got.tags instanceof globalThis.Set, "the Set is a Set again");
+assert(got.tags.size === 2 && got.tags.has("x") && got.tags.has("y"), "the Set members survive");
+
+const m = (await b.fetch("k", {})) as unknown as { tag: string; value: { item: number; tags: Set<string> } };
+assert(m.value.item === 7, "the map value's item survives");
+assert(m.value.tags instanceof globalThis.Set && m.value.tags.has("z"), "the map value's Set survives");
+
+// The stored form is JSON-native: the Set is an array.
+const stored = JSON.stringify([...fake.m.values()]);
+assert(stored.includes('"tags":["x","y"]'), `the Set is stored as an array: ${stored}`);
+
+console.log("ALL OK");
+"#;
+
+#[test]
+fn a_generic_application_in_a_store_round_trips_runtime_semantics() {
+    verify(
+        "generic_store",
+        GENERIC_STORE_SOURCE,
+        GENERIC_STORE_DRIVER_TS,
+    );
+}
+
 #[test]
 fn store_set_agent_runtime_semantics() {
     verify("set", SET_SOURCE, SET_DRIVER_TS);
