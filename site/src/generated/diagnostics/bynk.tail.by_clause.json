@@ -1,0 +1,10 @@
+{
+  "blurb": "A `from tail` handler runs because the platform delivers events to the Worker's `tail` export, as a cron tick runs a `from cron` handler: there is no caller to authenticate, so there is no actor to name. A `by` clause on the handler, or on the service header, is refused. Remove it.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.tail.by_clause",
+  "constructs": [],
+  "example": "service ship from tail {\n    on trace(events: List[TraceEvent]) -> Effect[()] by Scheduler { … }   // ✗ there is no caller\n}\n\nservice ship from tail {\n    on trace(events: List[TraceEvent]) -> Effect[()] { … }   // ✓",
+  "severity": "error",
+  "summary": "A `from tail` handler, or its service header, names an actor; the platform is the origin, so there is none."
+}

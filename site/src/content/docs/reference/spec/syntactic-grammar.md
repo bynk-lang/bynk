@@ -791,6 +791,16 @@ optional `given` clause, and a block body. `batch` is matched by identifier text
 right after `on`, as `message` is, and stays an ordinary identifier elsewhere.
 This slice defines the syntax only: checking and code generation follow.
 
+### §4.4.7d trace_handler
+
+{{#grammar trace_handler}}
+
+`on trace(events)` (#3517) — a `from tail` service's one handler. Parameters,
+`->` `Effect[()]`, an optional `given` clause, and a block body; a `by` clause
+parses and is refused by the checker (`bynk.tail.by_clause`). `trace` is matched
+by identifier text right after `on`, as `batch` is, and stays an ordinary
+identifier elsewhere.
+
 ### §4.4.7a WebSocket handlers (v0.103)
 
 A `from websocket(in: I, out: O)` service declares the connection-lifecycle

@@ -1,0 +1,10 @@
+{
+  "blurb": "A context becomes one Worker, and a Worker has one `tail` export, so a context holds at most one `from tail` service. To send events to two sinks, put the second in its own context and name both under `[deploy] tail_consumers` in `bynk.toml`.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.tail.duplicate_service",
+  "constructs": [],
+  "example": "service shipA from tail { … }\nservice shipB from tail { … }   // ✗ a second `from tail` service in the context\n\nservice ship from tail { … }    // ✓ one per context",
+  "severity": "error",
+  "summary": "A context declares more than one `from tail` service; a Worker has one `tail` export."
+}

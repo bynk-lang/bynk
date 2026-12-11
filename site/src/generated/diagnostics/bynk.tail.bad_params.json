@@ -1,0 +1,10 @@
+{
+  "blurb": "A `from tail` service's `on trace` handler receives the whole batch the platform delivers: a list of `TraceEvent`, one per invocation of a producer Worker. So it takes exactly one parameter, of type `List[TraceEvent]`. Import `TraceEvent` from `bynk.cloudflare`; a type of that name declared in this context is not the first-party one. A tail handler runs under the experimental gate `bynk.tail`.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.tail.bad_params",
+  "constructs": [],
+  "example": "service ship from tail {\n    on trace(events: List[Int]) -> Effect[()] { … }   // ✗ not a list of `TraceEvent`\n}\n\nservice ship from tail {\n    on trace(events: List[TraceEvent]) -> Effect[()] { … }   // ✓",
+  "severity": "error",
+  "summary": "A `from tail` handler does not take exactly one `List[TraceEvent]` parameter."
+}
