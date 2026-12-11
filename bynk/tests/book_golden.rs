@@ -195,3 +195,93 @@ fn a_title_s_id_fetches_its_section() {
     }
     assert!(tier("https://bynk-lang.org/reference/releases/v0-1-0/") == Tier::Excluded);
 }
+
+/// The committed alias table (`site/src/data/book-aliases.json`, track D2).
+fn alias_table() -> Vec<bynk::book::Alias> {
+    let text = std::fs::read_to_string(repo().join("site/src/data/book-aliases.json"))
+        .expect("the alias table");
+    bynk::book::parse_aliases(&text).expect("the alias table is a JSON array of entries")
+}
+
+/// Every alias pins a section the bundle has, under the id the table spells (an alias that rots when a
+/// heading is renamed fails here, not silently in a search).
+#[test]
+fn every_alias_pins_a_section_of_the_bundle() {
+    let Some(book) = book() else { return };
+    let missing: Vec<String> = alias_table()
+        .iter()
+        .filter(|a| section(book, &a.section).is_none())
+        .map(|a| format!("{:?} pins {}", a.phrases, a.section))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "no such section id:\n{}",
+        missing.join("\n")
+    );
+}
+
+/// The phrases are lower-case words, and none is claimed by two entries (one question, one answer).
+#[test]
+fn the_alias_table_is_plain_lower_case_words_with_no_phrase_twice() {
+    let mut seen = std::collections::BTreeSet::new();
+    for a in alias_table() {
+        assert!(!a.phrases.is_empty(), "{} has no phrase", a.section);
+        for p in &a.phrases {
+            assert!(
+                !p.is_empty()
+                    && p.chars().all(|c| c.is_ascii_lowercase()
+                        || c.is_ascii_digit()
+                        || c == ' '
+                        || c == '-'),
+                "{p:?} is not lower-case plain words"
+            );
+            assert!(seen.insert(p.clone()), "the phrase {p:?} is claimed twice");
+        }
+    }
+}
+
+/// An alias phrase, searched for, leads with the section it pins.
+#[test]
+fn an_alias_phrase_finds_its_section_first() {
+    let Some(book) = book() else { return };
+    for a in alias_table() {
+        for p in &a.phrases {
+            let first = &search(book, p, 5, false)[0];
+            assert_eq!(first.id, a.section, "{p:?} should lead with {}", a.section);
+        }
+    }
+}
+
+/// Each recipe's task phrases, asked as a plain-word query, find that recipe in the top three: the
+/// point of a recipe is that a question in an agent's words reaches it.
+#[test]
+fn a_recipes_task_phrases_find_the_recipe() {
+    let Some(book) = book() else { return };
+    let dir = repo().join("site/src/content/docs/by-example/recipes");
+    for entry in std::fs::read_dir(dir).expect("the recipes directory") {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "md") {
+            continue;
+        }
+        let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let tasks: Vec<String> = text
+            .lines()
+            .skip_while(|l| l.trim_end() != "tasks:")
+            .skip(1)
+            .map_while(|l| l.strip_prefix("  - "))
+            .map(|t| t.trim().to_string())
+            .collect();
+        let recipe_page = format!("by-example/recipes/{stem}#");
+        for task in tasks {
+            let top: Vec<String> = search(book, &task, 3, false)
+                .iter()
+                .map(|s| s.id.clone())
+                .collect();
+            assert!(
+                top.iter().any(|id| id.starts_with(&recipe_page)),
+                "{task:?} should reach the recipe {stem} in the top three, got {top:?}"
+            );
+        }
+    }
+}

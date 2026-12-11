@@ -370,6 +370,26 @@ already compiled each fixture: only a fixture with a fix is compiled again. Of ~
   "this commons" and added the `self.<key>` note for an agent's `key`. Store fields are bare names in a
   handler, so there is nothing to add for them.
 
+**S4 outcome (#5334).** What shipped differs from the text above in three places, each for a reason the
+build found:
+
+- **The recipe weight is 1.2, not 1.5.** With the first real recipe in the bundle, `Time an operation
+  with Clock` outranked `Types › Instant` for "Instant now", the golden set's known-good vocabulary
+  query (the exact case D1 warns of: a recipe stuffed with a term beating the page that defines it). At
+  1.2 every golden answer holds and every recipe task phrase still reaches its recipe in the top three
+  (`book_golden`). The weight stays a starting value to re-tune as recipes accumulate; the golden set is what
+  catches a regression.
+- **The alias table is checked in Rust, not in `check-book-aliases.mjs`.** `bynk/tests/book_golden.rs`
+  already builds the bundle with `node` and `BYNK_REQUIRE_BOOK=1` makes a missing build a failure in the
+  system-tier job, and it uses `book.rs`'s own id rule, so the check cannot disagree with `bynk book
+  --section` about what an id is (a Node copy of the slug rule could). It fails an entry whose section is not in
+  the bundle, a phrase claimed twice, a phrase that is not lower-case plain words, and an alias phrase that
+  does not lead with its section. The recipe checks (a phrase claimed by two recipes or by an alias; the
+  front matter; an anchored recipe's test code appearing in its suite) are in
+  `bynk-tests/tests/integration/recipes.rs`, which needs neither `node` nor the bundle.
+- **`doc_surfaces()` scans `by-example/recipes/`**, as D4 said, so each recipe's blocks compile like the
+  Book's; a "don't write this" half is a `bynk,fail=<code>` block.
+
 ### 4.5 Verification (N5)
 
 Fix this with content, not new tools. Add a recipe for each kind of entry point,
@@ -470,7 +490,7 @@ changes for tiers.
 
 | Tier | URL prefix | Rule |
 |---|---|---|
-| Recipes | `/by-example/recipes/` | score × 1.5 |
+| Recipes | `/by-example/recipes/` | score × 1.2 |
 | Everything else in the Book and Reference | `/book/`, `/reference/`, `/by-example/` (guides, tutorials, concepts, reference, tooling, the rest of by-example; the longest matching prefix wins, so the rows around it override it) | score × 1.0 |
 | Specification and diagnostic index | `/reference/spec/`, `/reference/diagnostics/` | score × 0.7 |
 | Release notes | `/reference/releases/` | excluded, unless `releases: true` |
@@ -515,7 +535,7 @@ normative prose: 408 sections, and they surface for "loop repeat n times" and
 Top three, as `Page › Heading` (a port of `bynk::book::search` on the release-shaped
 bundle; the "before" rows match the binary's own output):
 
-| Query | Before (today) | After (releases off, recipes ×1.5, spec ×0.7) |
+| Query | Before (today) | After (releases off, recipes ×1.5 as first drawn, spec ×0.7) |
 |---|---|---|
 | "current time" | 1. release note v0.97.0 · 2. Bynk compared to the alternatives › What Bynk costs at run time · 3. release note v0.492.1 | 1. Bynk compared… › What Bynk costs at run time · 2. `vscode-bynk` › Features · 3. Run independent calls… › Keep the calls independent. No release note, but no answer either |
 | "Kv list keys" | 1. release note v0.884.5 · 2. First-party `bynk` capabilities › Metadata, expiry and binary values · 3. release note v0.492.1 | 1. First-party `bynk` capabilities › Metadata, expiry and binary values · 2. Capabilities & providers › Capability parameters in a commons · 3. spec §7.3.6 Adapters |
@@ -528,7 +548,7 @@ answers to "current time" and "agent key self" have to be *added*: that is what
 the recipes (D4) and aliases (D2) are for. The tiers are the plumbing that lets
 them win.
 
-**The numbers are starting values.** The 1.5 and 0.7 are fixed in S1 against a
+**The numbers are starting values.** The 1.2 (1.5 as first drawn; see the S4 outcome) and 0.7 are fixed in S1 against a
 golden query set drawn from S0's task set, and re-tuned there if S0's baseline
 says so; the structure (a recipe band, a spec band, an exclusion, pins) is what
 is settled.
@@ -863,7 +883,7 @@ repository, not a slice here.
 - **Over-fitting to the benchmark.** Use varied tasks, rotate some each release,
   and read the friction logs, not only the counts.
 - **Alias rot.** The `site` CI check pins every alias to a real section (D2).
-- **Weight tuning.** 1.5 and 0.7 are starting values (D1); the golden set (§9)
+- **Weight tuning.** 1.2 and 0.7 are starting values (D1); the golden set (§9)
   is what stops a later change regressing a good answer.
 - **`AGENTS.md` drift.** It's generated, version-stamped, length-tested and
   command-tested (D3), and `bynk ai setup --force` refreshes it.

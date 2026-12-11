@@ -305,7 +305,7 @@ const TIERS: [(&str, Tier); 7] = [
     ("/reference/", Tier::Weight(1.0)),
     ("/by-example/", Tier::Weight(1.0)),
     // The compiled, task-shaped answer: it should win a near-tie.
-    ("/by-example/recipes/", Tier::Weight(1.5)),
+    ("/by-example/recipes/", Tier::Weight(1.2)),
     // They restate the Reference in normative prose, and should lose a near-tie.
     ("/reference/spec/", Tier::Weight(0.7)),
     ("/reference/diagnostics/", Tier::Weight(0.7)),
@@ -925,10 +925,7 @@ mod tests {
             .map(|s| s.id.clone())
             .collect();
         // Pinned sections come first, in the order given, though the plain ranking puts them elsewhere.
-        let pinned_ids = [
-            "reference/types#aliases",
-            "book/guides/agents#handlers",
-        ];
+        let pinned_ids = ["reference/types#aliases", "book/guides/agents#handlers"];
         let got: Vec<String> = search_pinning(&book, "refined types", 5, false, &pinned_ids)
             .iter()
             .map(|s| s.id.clone())
@@ -1115,7 +1112,7 @@ mod tests {
         assert_eq!(at("/book/guides/x/"), Tier::Weight(1.0));
         assert_eq!(at("/reference/agents/"), Tier::Weight(1.0));
         assert_eq!(at("/by-example/snippets/refined-type/"), Tier::Weight(1.0));
-        assert_eq!(at("/by-example/recipes/clock/"), Tier::Weight(1.5));
+        assert_eq!(at("/by-example/recipes/clock/"), Tier::Weight(1.2));
         assert_eq!(at("/reference/spec/scope/"), Tier::Weight(0.7));
         assert_eq!(at("/reference/diagnostics/"), Tier::Weight(0.7));
         assert_eq!(at("/reference/releases/v0-1-0/"), Tier::Excluded);
