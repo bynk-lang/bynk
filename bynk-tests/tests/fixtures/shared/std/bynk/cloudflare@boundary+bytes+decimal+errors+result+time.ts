@@ -1814,12 +1814,9 @@ export const TcpError = {
  * `readAll`, `stream`, `sendStream`, `peer`). `sendSecret` is the only way to
  * write a `Secret`, and it exists only on a TLS connection.
  */
-export interface TlsConn {
-  readonly held: AsyncIterable<globalThis.Uint8Array>;
-}
+export type TlsConn = { send(data: globalThis.Uint8Array): globalThis.Promise<Result<void, TcpError>>; sendSecret(secret: Secret): globalThis.Promise<Result<void, TcpError>>; readLine(): globalThis.Promise<Result<string, TcpError>>; readExactly(n: number): globalThis.Promise<Result<globalThis.Uint8Array, TcpError>>; readUntil(delimiter: globalThis.Uint8Array): globalThis.Promise<Result<globalThis.Uint8Array, TcpError>>; readAll(max: number): globalThis.Promise<Result<globalThis.Uint8Array, TcpError>>; stream(): AsyncIterable<globalThis.Uint8Array>; sendStream(body: AsyncIterable<globalThis.Uint8Array>): globalThis.Promise<Result<void, TcpError>>; peer(): Option<string> };
 
-export const TlsConn = {
-};
+export const TlsConn = {};
 
 /**
  * An open plaintext connection, from `Tcp.withConnection` on an instance declared
@@ -1828,12 +1825,9 @@ export const TlsConn = {
  * instance it has `startTls()`, which gives the `TlsConn` to carry on with. The
  * `TcpConn` is dead once it has been upgraded.
  */
-export interface TcpConn {
-  readonly held: AsyncIterable<globalThis.Uint8Array>;
-}
+export type TcpConn = { send(data: globalThis.Uint8Array): globalThis.Promise<Result<void, TcpError>>; readLine(): globalThis.Promise<Result<string, TcpError>>; readExactly(n: number): globalThis.Promise<Result<globalThis.Uint8Array, TcpError>>; readUntil(delimiter: globalThis.Uint8Array): globalThis.Promise<Result<globalThis.Uint8Array, TcpError>>; readAll(max: number): globalThis.Promise<Result<globalThis.Uint8Array, TcpError>>; stream(): AsyncIterable<globalThis.Uint8Array>; sendStream(body: AsyncIterable<globalThis.Uint8Array>): globalThis.Promise<Result<void, TcpError>>; peer(): Option<string>; startTls(): globalThis.Promise<Result<TlsConn, TcpError>> };
 
-export const TcpConn = {
-};
+export const TcpConn = {};
 
 /**
  * A Cloudflare Workers KV namespace: a key/value store with optional per-entry
