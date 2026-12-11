@@ -921,8 +921,10 @@ pub(super) fn emit_test_module(
     // `svc.event(e)`. Appended after every body has lowered, like the codec
     // closure above; a plain `function` declaration hoists.
     let event_services = runtime_use.test_event_services();
+    // #5319: whether the module declares the default event id counter, reset at each case.
+    let mut event_seq = false;
     if !event_services.is_empty() {
-        stmts.extend(event_delivery_helpers(
+        let (helpers, counts) = event_delivery_helpers(
             target_name,
             &event_services,
             unit_tables,
@@ -930,7 +932,9 @@ pub(super) fn emit_test_module(
             schema_versions,
             event_shapes,
             runtime_use,
-        ));
+        );
+        stmts.extend(helpers);
+        event_seq = counts;
     }
 
     // Module-level runner. v0.127: `only` filters to a single case/property by
@@ -968,7 +972,7 @@ pub(super) fn emit_test_module(
         run_entries.push((contract_case_name(&fname.name), runner_name.clone()));
         prop_index += 1;
     }
-    stmts.extend(build_run_function(&run_entries));
+    stmts.extend(build_run_function(&run_entries, event_seq));
 
     // The runtime import is what the finished tree uses (1B.5e, #4054 Decision E): every body
     // above is a node, or text that names the runtime names it spells (`raw_using`), so the
@@ -1170,7 +1174,7 @@ pub(super) fn event_delivery_helpers(
     schema_versions: &HashMap<String, i64>,
     event_shapes: Option<&HashMap<String, bynk_model::EventSubscriberShape>>,
     runtime_use: &RuntimeUse,
-) -> Vec<TsStmt> {
+) -> (Vec<TsStmt>, bool) {
     use crate::ts_build::{as_expr, const_, ident, member, method_call, ret};
     use bynk_syntax::ast::ServiceProtocol;
     let ns = test_ns(target_name);
@@ -1308,7 +1312,7 @@ pub(super) fn event_delivery_helpers(
     for stmt in out.iter_mut().skip(1) {
         stmt.no_blank_before = true;
     }
-    out
+    (out, counts)
 }
 
 /// #2138: whether a case body reads `run.id` anywhere — the signal to emit the module's
