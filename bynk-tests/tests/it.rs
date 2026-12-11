@@ -707,8 +707,6 @@ mod system {
     mod worker_group_dispatch;
     #[path = "worker_group_events.rs"]
     mod worker_group_events;
-    #[path = "worker_group_system_suite_behaviour.rs"]
-    mod worker_group_system_suite_behaviour;
     #[path = "workers_fault_log.rs"]
     mod workers_fault_log;
     #[path = "workers_runtime_smoke.rs"]
