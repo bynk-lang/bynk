@@ -33,7 +33,12 @@ fn lede(doc: Option<&str>) -> String {
     let Some(doc) = doc else {
         return String::new();
     };
-    let para = doc.trim().split("\n\n").next().unwrap_or("").replace('\n', " ");
+    let para = doc
+        .trim()
+        .split("\n\n")
+        .next()
+        .unwrap_or("")
+        .replace('\n', " ");
     match para.find(". ") {
         Some(i) => para[..=i].to_string(),
         None => para,
@@ -44,7 +49,6 @@ fn unit_json(unit: &Unit) -> String {
     let kind = match unit.kind {
         bynk_std::UnitKind::Commons => "commons",
         bynk_std::UnitKind::Adapter => "adapter",
-        _ => "unit",
     };
     let mut out = serde_json::to_string_pretty(&serde_json::json!({
         "unit": unit.name,
@@ -81,7 +85,11 @@ fn unit_page(unit: &Unit) -> String {
     }
     for entry in &model.entries {
         let level = if entry.depth == 0 { "###" } else { "####" };
-        page.push_str(&format!("{level} `{}`\n\n{}\n\n", entry.name, entry.markdown.trim()));
+        page.push_str(&format!(
+            "{level} `{}`\n\n{}\n\n",
+            entry.name,
+            entry.markdown.trim()
+        ));
     }
     page.push_str(&format!(
         "## Source\n\n`{}`, as the toolchain embeds it:\n\n{{{{#stdlib-source {}}}}}\n",
@@ -112,13 +120,19 @@ fn index_page() -> String {
 fn generated() -> BTreeMap<String, String> {
     let mut files = BTreeMap::new();
     for unit in UNITS {
-        files.insert(format!("generated/stdlib/{}.json", unit.name), unit_json(unit));
+        files.insert(
+            format!("generated/stdlib/{}.json", unit.name),
+            unit_json(unit),
+        );
         files.insert(
             format!("content/docs/reference/stdlib/{}.md", slug(unit)),
             unit_page(unit),
         );
     }
-    files.insert("content/docs/reference/stdlib/index.md".into(), index_page());
+    files.insert(
+        "content/docs/reference/stdlib/index.md".into(),
+        index_page(),
+    );
     files
 }
 
@@ -187,7 +201,10 @@ fn every_unit_has_a_page_with_its_declarations() {
         assert!(page.contains(&format!("{{{{#stdlib-source {}}}}}", unit.name)));
     }
     let url = &pages["content/docs/reference/stdlib/bynk-url.md"];
-    assert!(url.contains("### `parse`") && url.contains("fn parse("), "{url}");
+    assert!(
+        url.contains("### `parse`") && url.contains("fn parse("),
+        "{url}"
+    );
     let html = &pages["content/docs/reference/stdlib/bynk-html.md"];
     assert!(html.contains("### `escapeText`"), "{html}");
 }

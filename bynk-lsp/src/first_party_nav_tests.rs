@@ -340,3 +340,53 @@ async fn without_a_store_behaviour_is_as_before() {
     };
     assert!(!m.value.contains("View source"), "{}", m.value);
 }
+
+/// A diagnostic label in a first-party unit is `relatedInformation` pointing at the unit's
+/// materialised source once the file exists, and a note (as before) when the unit is unknown.
+#[tokio::test]
+async fn a_label_in_a_first_party_unit_points_at_its_source() {
+    let _guard = ENV.lock().await;
+    let home = store();
+    let url = bynk_check::firstparty::UNITS
+        .iter()
+        .find(|u| u.name == "bynk.url")
+        .unwrap();
+    let declared = url.source.find("fn parse(").unwrap() + 3;
+    let span = bynk_syntax::span::Span::new(declared, declared + "parse".len());
+    let text = "context app\n";
+    let positions = crate::position::PositionMap::new(text);
+    let uri = Url::parse("file:///z.bynk").unwrap();
+    let diagnostic = |identity_path: &'static str| {
+        let d = bynk_ide::Diagnostic {
+            severity: bynk_syntax::Severity::Error,
+            error: bynk_syntax::CompileError::new(
+                "bynk.test",
+                bynk_syntax::span::Span::new(0, 7),
+                "msg",
+            )
+            .with_label(span, "declared here"),
+            label_files: vec![bynk_ide::LabelFile::FirstParty {
+                identity_path,
+                source: url.source,
+            }],
+        };
+        make_diagnostic(&d, &positions, &uri, &ProjectFiles::new())
+    };
+
+    let related = diagnostic("bynk/url.bynk")
+        .related_information
+        .expect("a related location");
+    assert_eq!(related.len(), 1);
+    assert_eq!(related[0].message, "declared here");
+    let path = related[0].location.uri.to_file_path().unwrap();
+    assert!(path.starts_with(home.join("std")) && path.ends_with("bynk/url.bynk"));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), url.source);
+    let at = &related[0].location.range;
+    let line = url.source.lines().nth(at.start.line as usize).unwrap();
+    assert!(line.contains("fn parse("), "{line}");
+
+    // An unknown unit has nothing to open: a note, as before.
+    let unknown = diagnostic("bynk/nope.bynk");
+    assert!(unknown.related_information.is_none());
+    assert_eq!(unknown.message, "msg\n\nnote: declared here");
+}
