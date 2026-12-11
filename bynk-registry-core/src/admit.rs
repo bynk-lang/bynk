@@ -46,6 +46,9 @@ pub struct Admitted {
     pub deps: Vec<Requirement>,
     /// The npm packages its adapters require.
     pub npm: Vec<Requirement>,
+    /// The oldest `bynk` it compiles with (`[package] toolchain`), a bare
+    /// strict-semver version, written into the index line's `toolchain`.
+    pub toolchain: Option<String>,
 }
 
 fn refuse(message: impl Into<String>) -> Refusal {
@@ -78,6 +81,13 @@ pub fn admit(upload: &[u8], expected: Option<(&str, &str)>) -> Result<Admitted, 
         .clone()
         .ok_or_else(|| refuse("its `[package]` has no `version`, which a registry needs"))?;
     let name = format!("{}/{}", package.org, package.package);
+    if let Some(min) = &package.toolchain
+        && !bynk_project::manifest::is_semver(min)
+    {
+        return Err(refuse(format!(
+            "its `[package] toolchain` is `{min}`, which isn't a bare semver version like `0.925.0`"
+        )));
+    }
     if let Some((want_name, want_version)) = expected
         && (want_name != name || want_version != version)
     {
@@ -110,6 +120,7 @@ pub fn admit(upload: &[u8], expected: Option<(&str, &str)>) -> Result<Admitted, 
         checksum,
         deps: deps.into_iter().collect(),
         npm: npm_of(&tree, &doc),
+        toolchain: package.toolchain,
     })
 }
 
@@ -235,6 +246,19 @@ mod tests {
         );
         assert_eq!(got.archive, up);
         assert!(got.deps.is_empty() && got.npm.is_empty());
+    }
+
+    #[test]
+    fn the_toolchain_minimum_is_carried_and_must_be_a_bare_version() {
+        let with = |t: &str| upload(&[("bynk.toml", &format!("{MANIFEST}toolchain = \"{t}\"\n"))]);
+        let got = admit(&with("0.925.0"), None).unwrap();
+        assert_eq!(got.toolchain.as_deref(), Some("0.925.0"));
+        let none = admit(&upload(&[("bynk.toml", MANIFEST)]), None).unwrap();
+        assert_eq!(none.toolchain, None);
+        for bad in [">=0.9", "0.925", "latest"] {
+            let r = admit(&with(bad), None).unwrap_err();
+            assert_eq!(r.code, "invalid_package", "{bad}");
+        }
     }
 
     #[test]

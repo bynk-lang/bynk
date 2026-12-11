@@ -3765,7 +3765,7 @@ agent Cart {
     },
     Explain {
         code: "bynk.namespace.reserved",
-        blurb: "The `bynk` root belongs to the toolchain: its own libraries, such as `bynk.list`, and the platform adapters live there and are added to a build when a unit consumes them. A unit of yours named `bynk` or `bynk.<anything>` could collide with one of them, so the name is refused for every kind of unit. Rename the unit so its first segment is not `bynk`, and move its file to match.",
+        blurb: "The `bynk` root belongs to the toolchain: its own libraries, such as `bynk.url`, and the platform adapters live there and are added to a build when a unit consumes them. A unit of yours named `bynk` or `bynk.<anything>` could collide with one of them, so the name is refused for every kind of unit. Rename the unit so its first segment is not `bynk`, and move its file to match.",
         example: "// bynk/foo.bynk\ncommons bynk.foo    // ✗ `bynk` is the toolchain's namespace\n\n// shop/foo.bynk\ncommons shop.foo    // ✓",
     },
     Explain {
@@ -3841,6 +3841,11 @@ agent Cart {
         code: "bynk.package.name_mismatch",
         blurb: "A path dependency gives the package's name twice: `package = \"acme/lib\"` in your `[dependencies]`, and `name` under `[package]` in the manifest at that path. They must agree, so that what you asked for is what you get. A mismatch usually means the path is the wrong directory, or the package was renamed. Correct whichever is wrong.",
         example: "[dependencies]\nmoney = { package = \"acme/money\", path = \"pkg/lib\" }   // ✗ `pkg/lib` is the package `acme/lib`\n\nmoney = { package = \"acme/lib\", path = \"pkg/lib\" }     // ✓ the name it declares",
+    },
+    Explain {
+        code: "bynk.package.toolchain_too_old",
+        blurb: "A package can state the oldest `bynk` it compiles with, as `toolchain` under `[package]`: a released version with nothing around it, not a range. When the `bynk` running is older, the package is refused here, naming both versions, and not later with an error about a method this `bynk` does not have. The same check covers a path, a git and a registry dependency, whether or not it is locked, and the project's own package. A registry also skips a version for a `bynk` that is too old when it can choose another, and says so when it cannot. Upgrade `bynk`, or depend on an older version of the package. As the author, name a version you have tested against: that is the oldest `bynk` the package supports. A `bynk` that predates the key reads it as an unknown key in `[package]`, which means the same thing.",
+        example: "[package]\nname = \"acme/money\"\nversion = \"1.4.0\"\ntoolchain = \"0.930.0\"   // the oldest bynk this package compiles with\n\n// bynk 0.925.2, consuming it:\n// ✗ error[bynk.package.toolchain_too_old]: `acme/money` 1.4.0 needs bynk 0.930.0 or newer; this is bynk 0.925.2\n\n[dependencies]\nmoney = { package = \"acme/money\", version = \"^1.3\" }   // ✓ or take an older 1.x that this bynk supports",
     },
     Explain {
         code: "bynk.package.unit_not_exported",
@@ -5300,7 +5305,7 @@ agent Cart {
                 An unknown name is typically a typo, a missing declaration, or a \
                 reference to something defined in a module that has not been \
                 brought into scope. In an agent's handler the agent's `key` is not a \
-                bare name: read it as `self.<key>`.",
+                bare name: read it as `self.<key>`. In an observation predicate (`expect Cap.op called with …`) a name close to one of the operation's parameters is suggested, since the predicate sees the parameters by their names.",
         example: "let greeting = \"hi\"\n\
                   greetng          // ✗ no name `greetng` in scope\n\
                   greeting         // ✓ the bound name",
@@ -5429,6 +5434,11 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
 \n\
 bynk revert --worker shop-web\n\
 bynk revert --worker shop-orders",
+    },
+    Explain {
+        code: "bynk.secret.literal_in_source",
+        blurb: "A `Secret` is made at run time, from text the program did not write: decoded from a token exchange's reply (a record field typed `Secret`, filled by `Json.decode`), read from the platform with `Secrets.get`, or computed and wrapped with `Secret.of(expr)`, such as a JWT the program signed. `Secret.of` given a string literal or a `const` would put the secret in source, where it is committed and read by anyone who can read the code, so it is refused outside a test case. The check is syntactic: it sees a literal, a `const`, or text built only of those, written as the argument, and does not follow a value bound first (`let t = \"…\"` then `Secret.of(t)`), so it guards against writing a secret in source by accident and is not a proof that none is. A test case may write one: `Secret.of(\"…\")` is how a case builds the credential it expects.",
+        example: "// demo/vault.bynk\nSecret.of(\"ghs_live_token\")   // ✗ a literal: the secret is in source\nSecret.of(raw)   // ✓ computed, or decoded, at run time",
     },
     Explain {
         code: "bynk.service.duplicate_call_handler",
@@ -7393,7 +7403,7 @@ npm install --save-dev wrangler@latest",
     },
     Explain {
         code: "bynk.types.field_access_on_non_record",
-        blurb: "`.name` reads a field, and only a record has fields. A `String`, an `Int` or a `List` has methods instead, called with parentheses, so `name.length` is not a field read but `name.length()` is a call. A refined type is already its base type, so there is nothing to unwrap. To get at a sum type's payload, use `match`. A field a record lacks is `bynk.types.unknown_field`.",
+        blurb: "`.name` reads a field, and only a record has fields. A `String`, an `Int` or a `List` has methods instead, called with parentheses, so `name.length` is not a field read but `name.length()` is a call. A refined type is already its base type, so there is nothing to unwrap. To get at a sum type's payload, use `match`. A field a record lacks is `bynk.types.unknown_field`. A `Duration` unit after an `Int` that is not a literal (`COUNT.seconds`) is the same mistake: only an integer literal followed by a unit is a `Duration`, and a count becomes one by scaling a unit, `COUNT * 1.second`, which the fix applies.",
         example: "fn size(name: String) -> Int {\n    name.length    // ✗ `String` is not a record; `length` is a method\n}\n\nfn size(name: String) -> Int {\n    name.length()    // ✓\n}",
     },
     Explain {
@@ -7987,16 +7997,18 @@ npm install --save-dev wrangler@latest",
     },
     Explain {
         code: "bynk.types.secret_at_boundary",
-        blurb: "A `bynk` `Secret` is a value read from the platform's secret store, and it has no \
-                stored, sent or encoded form (nor has the `Authorization` made from one): putting one in a record, event or `store` field, \
+        blurb: "A `bynk` `Secret` is a value read from the platform's secret store or decoded from a token exchange's reply, and it has no \
+                stored, sent or encoded form (nor has the `Authorization` made from one): putting one in a `store` field, a sum-variant payload, an event, \
                 or passing one into or out of a handler, would write the secret into data that \
-                is persisted, logged or shown to a caller. Keep a `Secret` in a local binding \
+                is persisted, logged or shown to a caller. A record may hold a `Secret` field (it is filled by `Json.decode`), \
+                but then the record itself is refused wherever it would cross a boundary. Keep a `Secret` in a local binding \
                 or a function parameter and use it where it is read, with `matches(candidate)` \
                 to compare or `reveal()` to hand its text to the one call that needs it. A \
                 capability operation may take or return one: that is how `Secrets.get` and \
                 `StoredSecret.get` produce it.",
-        example: "type Credentials = {\n    owner: String,\n    token: Secret,     // ✗ a secret cannot be held in a type\n}\n\n\
-                  type Credentials = {\n    owner: String,     // ✓ read the secret where it is used\n}",
+        example: "type Credentials = {\n    owner: String,\n    token: Secret,\n}\n\n\
+                  on call(c: Credentials) -> Effect[Int] by Caller {   // ✗ a record that holds a secret crosses a handler\n\n\
+                  on call(owner: String) -> Effect[Int] by Caller {   // ✓ take only what may cross",
     },
     Explain {
         code: "bynk.types.secret_not_comparable",
@@ -8227,7 +8239,7 @@ npm install --save-dev wrangler@latest",
     },
     Explain {
         code: "bynk.uses.unknown_commons",
-        blurb: "`uses` brings a commons' types, functions and constants into scope, so it must name a commons in the project, and no unit of that name exists. Check the spelling against the `commons` line of the unit you mean. If the unit is a context, `uses` is the wrong clause: that is `bynk.uses.target_is_context`.",
+        blurb: "`uses` brings a commons' types, functions and constants into scope, so it must name a commons in the project, and no unit of that name exists. Check the spelling against the `commons` line of the unit you mean. If the unit is a context, `uses` is the wrong clause: that is `bynk.uses.target_is_context`. A first-party commons that has been removed (`bynk.list`, `bynk.map`, `bynk.set` and `bynk.string`) is reported here too, with a note naming what replaced it.",
         example: "// money.bynk\ncommons money\n\ntype Amount = Int where NonNegative\n\n// shop.bynk\ncontext shop\n\nuses mony                        // ✗ no commons `mony`\nuses money                       // ✓ the commons' declared name",
     },
     Explain {
@@ -8593,11 +8605,43 @@ pub const RETIRED: &[Retired] = &[
         ),
     },
     Retired {
+        code: "bynk.list.deprecated_function",
+        last_release: "0.923.1",
+        why: "The `bynk.list` commons is removed, so its free functions are no longer a deprecated spelling: `uses bynk.list` is now an unknown unit.",
+        replacement: Some(
+            "the `List` method form, such as `xs.map(f)`; on the release before this one, `bynk check --fix=bynk.list.deprecated_function` rewrites every call site",
+        ),
+    },
+    Retired {
+        code: "bynk.map.deprecated_function",
+        last_release: "0.923.1",
+        why: "The `bynk.map` commons is removed, so its free functions are no longer a deprecated spelling: `uses bynk.map` is now an unknown unit.",
+        replacement: Some(
+            "the `Map` method form, such as `m.getOrElse(k, d)`; on the release before this one, `bynk check --fix=bynk.map.deprecated_function` rewrites every call site",
+        ),
+    },
+    Retired {
+        code: "bynk.set.deprecated_function",
+        last_release: "0.923.1",
+        why: "The `bynk.set` commons is removed, so its free functions are no longer a deprecated spelling: `uses bynk.set` is now an unknown unit.",
+        replacement: Some(
+            "the `Set` method form, such as `a.union(b)`; on the release before this one, `bynk check --fix=bynk.set.deprecated_function` rewrites every call site",
+        ),
+    },
+    Retired {
         code: "bynk.split.not_yet",
         last_release: "0.915.0",
         why: "`bynk deploy --percentage` and `--promote` now apply a gradual deployment, so a real run is no longer refused for being planned but not applied.",
         replacement: Some(
             "`bynk deploy --percentage N`, which starts, adjusts and resumes a split, and `bynk deploy --promote`, which promotes it",
+        ),
+    },
+    Retired {
+        code: "bynk.string.deprecated_function",
+        last_release: "0.923.1",
+        why: "The `bynk.string` commons is removed, so its free functions are no longer a deprecated spelling: `uses bynk.string` is now an unknown unit.",
+        replacement: Some(
+            "the `List[String]` method form, such as `parts.join(sep)`; on the release before this one, `bynk check --fix=bynk.string.deprecated_function` rewrites every call site",
         ),
     },
     Retired {
@@ -11111,10 +11155,6 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         &["string_literal"],
     ),
     warn(d(
-        "bynk.list.deprecated_function",
-        "A `bynk.list` free function is deprecated in favour of the `List` method form (warning; auto-fixable).",
-    )),
-    warn(d(
         "bynk.list.par_limit_one",
         "A `limit` of 1 runs the `…With` call one step at a time; the sequential `forEach`, `traverse`, `traverseAll` or `traverseTry` says so directly (warning).",
     )),
@@ -11133,10 +11173,6 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     warn(d(
         "bynk.locale.render_shadows_bundle",
         "A unit that `uses bynk.locale` and also `uses` a unit that declares a message bundle calls a bare `render`, which is `bynk.locale`'s: it reads no bundle and returns the code (warning).",
-    )),
-    warn(d(
-        "bynk.map.deprecated_function",
-        "A `bynk.map` free function is deprecated in favour of the `Map` method form (warning; auto-fixable).",
     )),
     warn(dg(
         "bynk.match.as_on_wildcard",
@@ -11275,6 +11311,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.package.not_fetched",
         "A git dependency has no `bynk.lock` entry, or its store entry is missing; `bynk fetch` fetches it (refused under `--offline`).",
+    ),
+    d(
+        "bynk.package.toolchain_too_old",
+        "A package states, in `[package] toolchain`, a minimum `bynk` newer than the one running: a dependency (path, git or registry, locked or not) or the project's own package.",
     ),
     d(
         "bynk.package.unit_not_exported",
@@ -12235,6 +12275,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.revert.split_pinned",
         "`bynk revert` refused because a split candidate caller is pinned to this Worker's candidate, so reverting the callee first would leave the caller's calls reaching its stable, which cannot answer them; revert the caller first.",
     ),
+    d(
+        "bynk.secret.literal_in_source",
+        "`Secret.of` is given a string literal or a `const` outside a test case: a secret is never written in source.",
+    ),
     warn(d(
         "bynk.secrets.computed_name",
         "A `bynk.Secrets` read names its secret with a computed expression rather than a literal, so `bynk deploy` cannot plan it (warning).",
@@ -12289,10 +12333,6 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.service.websocket_param_not_stringy",
         "A `from websocket` service's `on open` parameter has a type not constructible from `String`; it arrives as a query-string value (#1657).",
     ),
-    warn(d(
-        "bynk.set.deprecated_function",
-        "A `bynk.set` free function is deprecated in favour of the `Set` method form (warning; auto-fixable).",
-    )),
     warn(d(
         "bynk.split.accept_schema_ahead_unused",
         "`--accept-schema-ahead` names a D1 binding that no Worker in the gradual deployment declares, so it asserts nothing (warning).",
@@ -12473,10 +12513,6 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.store.unknown_op",
         "A method called on a `store` field (`Map`, `Cache`, `Set`, `Cell` or `Log`) is not one of that kind's storage operations.",
     ),
-    warn(d(
-        "bynk.string.deprecated_function",
-        "A `bynk.string` free function is deprecated in favour of the `List[String]` method form (warning; auto-fixable).",
-    )),
     d(
         "bynk.string.empty_pad_fill",
         "The `fill` of `String.padStart` or `String.padEnd` is an empty literal, so there is nothing to pad with.",

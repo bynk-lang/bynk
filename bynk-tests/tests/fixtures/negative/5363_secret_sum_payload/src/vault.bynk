@@ -1,0 +1,7 @@
+context vault
+
+consumes bynk { Secret }
+
+type Credential =
+    | Token(value: Secret)
+    | Anonymous

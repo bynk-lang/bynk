@@ -159,6 +159,8 @@ mod integration {
     mod multi_file_commons_barrel;
     #[path = "observe_generic_note.rs"]
     mod observe_generic_note;
+    #[path = "observe_param_hint.rs"]
+    mod observe_param_hint;
     #[path = "ord_bound_fixes.rs"]
     mod ord_bound_fixes;
     #[path = "par_pool_lowering.rs"]
@@ -175,6 +177,8 @@ mod integration {
     mod query_pipeline;
     #[path = "queue_batch_group.rs"]
     mod queue_batch_group;
+    #[path = "recipes.rs"]
+    mod recipes;
     #[path = "record_default_nodes.rs"]
     mod record_default_nodes;
     #[path = "recursive_codec_depth_agreement.rs"]
@@ -641,6 +645,8 @@ mod system {
     mod schema_lock_check_and_test_cli;
     #[path = "schema_lock_paths_note_behaviour.rs"]
     mod schema_lock_paths_note_behaviour;
+    #[path = "secret_decode_behaviour.rs"]
+    mod secret_decode_behaviour;
     #[path = "set_native_form_behaviour.rs"]
     mod set_native_form_behaviour;
     #[path = "signature_auth.rs"]
@@ -703,6 +709,8 @@ mod system {
     mod worker_group_dispatch;
     #[path = "worker_group_events.rs"]
     mod worker_group_events;
+    #[path = "worker_group_system_suite_behaviour.rs"]
+    mod worker_group_system_suite_behaviour;
     #[path = "workers_fault_log.rs"]
     mod workers_fault_log;
     #[path = "workers_runtime_smoke.rs"]

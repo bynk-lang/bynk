@@ -1,0 +1,2 @@
+bynk.types.json_uncodable
+`List[Token]` cannot be encoded as JSON

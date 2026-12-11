@@ -403,7 +403,19 @@ pub(super) fn emit_refined(
             Some(TsType::named(ty.clone())),
         )],
         return_type: Some(TsType::named("__JsonValue")),
-        body: vec![ret(serialised_scalar(decl, prim))],
+        body: if bynk_check::context_checks::is_secret_decl(decl) {
+            // #5363: a `Secret` is decoded from the wire and never encoded. The checker refuses
+            // every encode; this is the one line that keeps the text from a path it missed.
+            vec![bynk_ts::TsStmt::throw_stmt(
+                TsExpr::New {
+                    callee: Box::new(member(ident("globalThis"), "Error")),
+                    args: vec![str_lit("bynk: a Secret is never encoded")],
+                },
+                None,
+            )]
+        } else {
+            vec![ret(serialised_scalar(decl, prim))]
+        },
         is_async: false,
         inline: false,
     }));

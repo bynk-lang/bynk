@@ -7,8 +7,9 @@
 //! (`is_crypto_key_type`). Each such file is listed in `ALLOWED` against the tier it names. The list
 //! is a ratchet: a file that starts naming a non-core unit fails until someone decides it (and the
 //! decision is a diff to this file), and a listed file that has stopped naming it fails too, so the
-//! list can only shrink. Slices 4 (the retired tier), 7a (`bynk.crypto`) and 7b (`bynk.cloudflare`)
-//! empty it. `bynk.range` has no entry because no compiler file names it.
+//! list can only shrink. Slice 4 emptied the retired tier (its units are removed, so no file may name
+//! them again); slices 7a (`bynk.crypto`) and 7b (`bynk.cloudflare`) empty the package tier.
+//! `bynk.range` has no entry because no compiler file names it.
 //!
 //! The scan reads each product crate's `src/`, drops comment lines and test code (an inline test
 //! module ends the scan of its file; any other `#[cfg(test)]` item is skipped alone), and does not read
@@ -80,9 +81,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
     ("bynk-check/src/annotation_consts.rs", &["package"]),
     ("bynk-check/src/checker/ai.rs", &["package"]),
     ("bynk-check/src/checker/analytics.rs", &["package"]),
-    ("bynk-check/src/checker/calls.rs", &["retired"]),
     ("bynk-check/src/checker/codable.rs", &["package"]),
-    ("bynk-check/src/checker/collections.rs", &["retired"]),
     ("bynk-check/src/checker/d1.rs", &["package"]),
     ("bynk-check/src/checker/peek.rs", &["package"]),
     ("bynk-check/src/checker/vector.rs", &["package"]),
@@ -107,7 +106,6 @@ const ALLOWED: &[(&str, &[&str])] = &[
     ("bynk-emit/src/testgen/test_module.rs", &["package"]),
     ("bynk-ide/src/first_party_docs.rs", &["package"]),
     ("bynk-syntax/src/diagnostics.rs", &["package"]),
-    ("bynk-wasm/src/reference.rs", &["retired"]),
     ("bynk/src/cloudflare/rest.rs", &["package"]),
 ];
 
@@ -391,7 +389,7 @@ fn every_unit_constant_in_bynk_std_has_a_tier() {
         );
     }
     assert!(
-        seen >= 15,
+        seen >= 10,
         "the scan must find bynk-std's unit constants ({seen})"
     );
     // Every package and retired unit must be one the token table can detect.

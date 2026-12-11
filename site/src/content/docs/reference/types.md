@@ -203,7 +203,7 @@ every other number, `0` included (`0.seconds`). `1.hours` and `5.hour` are
 literal (`5.hr`, `1.week`) is `bynk.duration.unknown_unit`. A negative duration is
 the negation of a literal (`-1.hour`). The operator surface is
 `Duration ± Duration`, `Duration * Int` / `Int * Duration` (scalar scaling), and
-`Duration` comparison (subtraction is unclamped — may go negative). Convert
+`Duration` comparison (subtraction is unclamped — may go negative). An `Int` count becomes a `Duration` by scaling a unit: `n * 1.second`. Convert
 explicitly: `d.toMillis() -> Int` and the static `Duration.millis(n: Int) ->
 Duration`. The whole-unit conversions `d.toSeconds()`, `d.toMinutes()`,
 `d.toHours()` and `d.toDays()` return an `Int` and **round towards zero**:
@@ -325,7 +325,7 @@ which work on the UTF-8 bytes.
 `Int.parse(s)` and `Float.parse(s)` turn a string into a number (see above), and
 `toString()` on `Int`, `Float`, `Decimal`, `Duration` and `Instant` goes the other
 way. Joining a list is `xs.join(sep)` on a `List[String]` (see [List methods](#list-methods)); the `bynk.string` commons
-is deprecated for it. URLs and query strings are in `bynk.url`, written over `percentEncode` and `percentDecode` (see
+it replaced is removed. URLs and query strings are in `bynk.url`, written over `percentEncode` and `percentDecode` (see
 [Related first-party modules](/reference/bynk-capabilities/#related-first-party-modules)).
 A method not in this table is `bynk.types.method_not_found`.
 
@@ -1126,8 +1126,8 @@ scale and rounding mode). `average -> Float` (`Duration` for a `Duration` key). 
 `sum` the zero. The keyless `sort()`, `min()` and `max()` order the elements themselves,
 so the element type must be `Ord` (`bynk.types.not_orderable` otherwise). `contains` compares
 by `==`, so the element type must support equality (`T: Eq` on a type parameter,
-`bynk.generics.missing_eq_bound` otherwise). Every first-party `bynk.list` free function now has a
-method, and each is the deprecated predecessor of it (see [Operators & built-ins](/reference/operators/) and
+`bynk.generics.missing_eq_bound` otherwise). Every function of the removed `bynk.list` commons is now a
+method (see [Operators & built-ins](/reference/operators/) and
 [First-party `bynk` capabilities](/reference/bynk-capabilities/)).
 
 ## Map methods {#map-methods}
@@ -1165,9 +1165,8 @@ ordinary type of your own. A `MapEntry` is built and used in place, so it is not
 boundary type: a handler projects entries into a named type before returning them,
 and the error `bynk.types.map_entry_at_boundary` refuses one in a record field, a
 store field or a handler signature, even in a record that never leaves memory. The
-`bynk.map` commons is deprecated: `values`, `contains` and `getOr` are the methods
-`m.values()`, `m.contains(key)` and `m.getOrElse(key, default)`, and each call warns
-with `bynk.map.deprecated_function` and a fix. A
+`bynk.map` commons is removed: `values`, `contains` and `getOr` are the methods
+`m.values()`, `m.contains(key)` and `m.getOrElse(key, default)`. A
 `store … : Map[K, V]` field is a different thing: an agent's storage map, read
 through [Query](#query) and the [map key accessors](#map-key-accessors).
 
@@ -2220,8 +2219,7 @@ let none: Set[Int] = Set.empty()
     one value merge at the first position.
   - `fold(init: U, step: (U, T) -> U)`: `step` applied from `init` across the elements.
 
-  The `bynk.set` commons is deprecated: its functions are these methods, and each call warns
-  with `bynk.set.deprecated_function` and a fix.
+  The `bynk.set` commons is removed: its functions are these methods.
 - **Equality** is membership: `Set.of([1, 2]) == Set.of([2, 1])`.
 - **On the wire** a set is a JSON array in insertion order. Decoding one with a
   repeated element fails, since a Bynk sender never writes one.

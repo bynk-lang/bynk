@@ -783,92 +783,6 @@ pub(crate) fn refuse_experimental_import(name: &Ident, ctx: &mut Ctx) {
     }
 }
 
-/// The deprecated `bynk.list` free functions and the `List` method form each
-/// rewrites to. One table, read by the warning below and by the wasm
-/// `bynk_reference` catalogue so the two cannot drift. Since #3962 every
-/// function has a method form.
-pub const BYNK_LIST_DEPRECATED: &[(&str, &str)] = &[
-    ("reverse", "xs.reverse()"),
-    ("map", "xs.map(f)"),
-    ("filter", "xs.filter(p)"),
-    ("find", "xs.find(p)"),
-    ("any", "xs.any(p)"),
-    ("all", "xs.all(p)"),
-    ("traverse", "xs.traverse(f)"),
-    ("sort", "xs.sort()"),
-    ("min", "xs.min()"),
-    ("max", "xs.max()"),
-];
-
-/// v0.91 (ADR 0116 D6, completed by #3962): every `bynk.list` free function is
-/// **deprecated** in favour of the method-chain vocabulary. Emits a non-failing
-/// warning (ADR 0117) with a machine-applicable rewrite to the method form —
-/// `map(xs, f)` → `xs.map(f)`, `reverse(xs)` → `xs.reverse()`.
-fn warn_bynk_list_deprecation(name: &Ident, args: &[Expr], call_span: Span, ctx: &mut Ctx) {
-    let module = ctx.input.imported_from.get(&name.name).map(String::as_str);
-    // #3961: `bynk.map` and `bynk.set` are deprecated the same way.
-    if matches!(module, Some("bynk.map" | "bynk.set" | "bynk.string")) {
-        return super::collections::warn_deprecated_collection_fn(name, args, call_span, ctx);
-    }
-    if module != Some("bynk.list") {
-        return;
-    }
-    // The method-form spelling each free function rewrites to.
-    let Some(&(_, method_form)) = BYNK_LIST_DEPRECATED
-        .iter()
-        .find(|(f, _)| *f == name.name.as_str())
-    else {
-        return;
-    };
-    let mut err = CompileError::new(
-        "bynk.list.deprecated_function",
-        name.span,
-        format!(
-            "`bynk.list.{}` is deprecated — use the `List` method form `{method_form}`",
-            name.name
-        ),
-    )
-    .with_note(
-        "the `bynk.list.*` free functions are superseded by the method-chain vocabulary (ADR 0116); the method form reads left-to-right and chains",
-    );
-    // The auto-fix needs the (list) or (list, fn) shape — a wrong-arity call is
-    // reported elsewhere; only offer the rewrite when it is well-formed.
-    let keyless = matches!(name.name.as_str(), "reverse" | "sort" | "min" | "max");
-    let edits = match (keyless, args.len()) {
-        // delete `name(` — the receiver becomes the first argument.
-        (true, 1) => Some(vec![
-            (
-                Span::new(name.span.start, args[0].span.start),
-                String::new(),
-            ),
-            (
-                Span::new(args[0].span.end, call_span.end),
-                format!(".{}()", name.name),
-            ),
-        ]),
-        // the `, ` between the two args becomes `.<method>(`.
-        (false, 2) => Some(vec![
-            (
-                Span::new(name.span.start, args[0].span.start),
-                String::new(),
-            ),
-            (
-                Span::new(args[0].span.end, args[1].span.start),
-                format!(".{}(", name.name),
-            ),
-        ]),
-        _ => None,
-    };
-    if let Some(edits) = edits {
-        err = err.with_suggestion(
-            format!("rewrite to the `List` method form `{method_form}`"),
-            edits,
-            Applicability::MachineApplicable,
-        );
-    }
-    ctx.errors.push(err);
-}
-
 /// #2868: a call to (or reference to) a function that declares `given` is legal
 /// only where the caller has those capabilities itself. Checked at each call, so
 /// the rule is transitive without a graph walk: `f` calls `g`, so `f` declares
@@ -1072,7 +986,6 @@ pub(crate) fn check_call(
         let fn_decl = Arc::clone(fn_decl);
         ctx.callees
             .insert(expr_id, Callee::Fn(Arc::clone(&fn_decl), Vec::new()));
-        warn_bynk_list_deprecation(name, args, span, ctx);
         refuse_experimental_import(name, ctx);
         check_message_literal(&fn_decl, args, ctx);
         warn_render_shadows_bundle(name, &fn_decl, ctx);
@@ -1746,7 +1659,7 @@ fn check_generic_call(
         ctx.last_witness = Some(witnesses);
     }
     // v0.20b: the return is ground *up to the caller's rigid type
-    // parameters* — a generic fn calling another generic fn (bynk.list's
+    // parameters* — a generic fn calling another generic fn (a commons
     // `map` calling `reverse`) legitimately instantiates the callee at its
     // own rigid vars, which flow through `compatible` by name-equality.
     super::nested_effect::instantiated(ret_pattern, &subst, args, &var_params, name.span, ctx)

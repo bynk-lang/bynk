@@ -1,0 +1,11 @@
+context shop.vault
+
+consumes bynk { Secret }
+
+type Creds = {
+    token: Secret,
+}
+
+type Reply =
+    | Granted(creds: Creds)
+    | Failed(reason: String)

@@ -12,14 +12,10 @@ The first-party units ship with the toolchain, and each page below shows a unit'
 |---|---|---|
 | [`bynk`](/reference/stdlib/bynk/) | adapter |  |
 | [`bynk.cloudflare`](/reference/stdlib/bynk-cloudflare/) | adapter |  |
-| [`bynk.list`](/reference/stdlib/bynk-list/) | commons |  |
-| [`bynk.map`](/reference/stdlib/bynk-map/) | commons |  |
-| [`bynk.string`](/reference/stdlib/bynk-string/) | commons |  |
 | [`bynk.locale`](/reference/stdlib/bynk-locale/) | commons |  |
 | [`bynk.locale.types`](/reference/stdlib/bynk-locale-types/) | commons |  |
 | [`bynk.crypto`](/reference/stdlib/bynk-crypto/) | adapter |  |
 | [`bynk.url`](/reference/stdlib/bynk-url/) | commons |  |
-| [`bynk.set`](/reference/stdlib/bynk-set/) | commons |  |
 | [`bynk.ordering`](/reference/stdlib/bynk-ordering/) | commons |  |
 | [`bynk.validation`](/reference/stdlib/bynk-validation/) | commons |  |
 | [`bynk.html`](/reference/stdlib/bynk-html/) | commons |  |

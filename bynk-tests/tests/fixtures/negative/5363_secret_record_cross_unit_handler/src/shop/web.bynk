@@ -1,0 +1,9 @@
+context shop.web
+
+consumes shop.auth { InstallationToken }
+
+service open {
+    on call(t: InstallationToken) -> Effect[Int] by Caller {
+        1
+    }
+}

@@ -123,8 +123,7 @@ fn bigger[T](a: T, b: T) -> Bool {
 ```
 
 `List` has `sort()`, `min()` and `max()` for an `Ord` element type; they replace
-the deprecated `bynk.list` functions
-([`bynk.list`](/reference/bynk-capabilities/#related-first-party-modules)).
+the functions of the removed `bynk.list` commons.
 
 ### Ord at run time
 

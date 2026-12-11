@@ -59,7 +59,7 @@ is `ed25519-fp:<base64 of sha256(public key)>`.
 | `checksum` | `sha256-<base64>` of the package's **canonical tree** (below). |
 | `deps` | Its dependencies, each `{ "package", "range" }`. A registry package depends only on registry packages. |
 | `npm` | The npm packages its adapters' `requires` name, each `{ "package", "range" }`. |
-| `toolchain` | The minimum `bynk` version it needs, or `null`. |
+| `toolchain` | The minimum `bynk` version it needs, as a bare semver version like `0.925.0` (never a range), or `null`. `bynk publish` writes it from the package's `[package] toolchain`, and a registry's admission refuses a value that is not a bare version. A client skips a version whose minimum is newer than itself, and also one whose `toolchain` it cannot read as a version, naming the value. |
 | `yanked` | Kept for locked builds; never newly chosen. It may change. |
 | `withdrawn` | Optional: why the registry [withdrew](#withdrawals) the version, at most 500 characters. A withdrawn line is also `yanked`, and its archive is gone. Absent unless set. |
 | `sig` | base64 ed25519 signature over the line's **canonical payload**. It may be replaced, but only by another valid signature over the same payload: a registry [re-signs](#delegation-and-revocation) its lines when it replaces a signing key. |

@@ -770,7 +770,7 @@ pub fn check_file_core(
         HashMap::new(),
         local_events,
         cross_context_for_file.clone(),
-        // ADR 0116 D6: provenance for the `bynk.list` deprecation lint.
+        // Which unit each imported name came from.
         imported_from.clone(),
         kind == UnitKind::Context,
         ctx.uses_commons_type_names.clone(),

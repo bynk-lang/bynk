@@ -87,17 +87,61 @@ a value read from the platform's secret store, built so it cannot leak by accide
 
 - **It has no string form.** `"{token}"` is refused, and a `Secret` is not `Codable`, so
   `Json.encode` refuses it, and it is not a `Key`, so it cannot key a `Map` or a `Set`.
-- **It cannot be stored, sent or returned.** A `Secret` is refused as a record, event or
-  `store` field and as a handler parameter or result
-  (`bynk.types.secret_at_boundary`). Keep it in a local binding and use it where it is read.
-  A capability operation may take or return one, which is how `Secrets.get` produces it.
+- **It cannot be stored, sent or returned.** A `Secret` is refused as an event or `store`
+  field, as a sum-variant payload and as a handler parameter or result
+  (`bynk.types.secret_at_boundary`). A record may have a `Secret` field, which `Json.decode`
+  fills (below), directly or through a record or a `List` or `Option` of one; the record is then
+  refused wherever it would cross a boundary, and a sum-variant payload that holds one is refused. Keep a
+  `Secret` in a local binding and use it where it is read. A capability operation may take or
+  return one, which is how `Secrets.get` produces it.
 - **It cannot be compared with `==`.** Text comparison stops at the first differing
   character, so how long it takes tells a caller how much of a guess was right.
   `==` and `!=` on a `Secret`, or on a type that holds one, is
   `bynk.types.secret_not_comparable`.
-- **It is never written in source.** `Secret.of("…")` is valid only inside a test case
-  body (`bynk.context.external_construction` in a context), where it stands in for a secret the
-  platform would supply. Its `of` returns the `Secret` directly: there is no predicate to fail.
+- **It is never written in source.** `Secret.of("…")` with a string literal or a `const`
+  is valid only inside a test case body, where it stands in for a secret the platform
+  would supply; anywhere else it is `bynk.secret.literal_in_source`. Its `of` returns the
+  `Secret` directly: there is no predicate to fail.
+
+#### A credential obtained at run time {#a-credential-obtained-at-run-time}
+
+An OAuth, GitHub App or JWT flow produces a credential the program did not write and the
+platform did not supply. There are two ways to keep it a `Secret`, and neither makes it a
+`String`.
+
+A token exchange's reply is **decoded** into a record with a `Secret` field. `Json.decode`
+(of a `Fetch` response's body, say) fills the field from the JSON string, and nothing
+encodes one back: `Json.encode` of the record is `bynk.types.json_uncodable`.
+
+```bynk,fragment
+type InstallationToken = {
+	token: Secret,
+	expires_at: Int,
+}
+
+fn authorise(body: String) -> Option[Authorization] {
+	match Json.decode[InstallationToken](body) {
+		Ok(t) => Some(t.token.bearer()),
+		Err(_) => None,
+	}
+}
+```
+
+A credential the program **computes**, such as a JWT it signed with `Crypto.sign`, is made
+a `Secret` with `Secret.of(expr)`, in a context as well as in a test case, when `expr` is
+not a compile-time constant:
+
+```bynk,fragment
+fn bearer_for(jwt: String) -> Authorization {
+	Secret.of(jwt).bearer()
+}
+```
+
+A string literal or a `const` argument outside a test case is refused,
+`bynk.secret.literal_in_source`, so a secret is never written in source. The check is syntactic: it
+sees a literal, a `const`, or text built only of those, written as the argument, and does not
+follow a value bound first (`let t = "…"` then `Secret.of(t)`), so it guards against writing a
+secret in source by accident and is not a proof that none is.
 
 Four methods use one:
 
@@ -3285,20 +3329,15 @@ first-party enum, not the name.
 ## Related first-party modules
 
 Beyond capabilities, the `bynk` namespace also ships pure **commons** you bring
-in with `uses` (not `consumes`) — `bynk.list`, `bynk.map` and `bynk.set`
-(deprecated: every function is now a `List`, `Map` or `Set` method, and each call warns with a
-fix to it; `bynk.set` has `union`,
-`intersect`, `difference`, `isSubsetOf`, `filterSet` and `mapSet`),
-`bynk.string` (deprecated: its one function, `join`, is now `xs.join(sep)` on a `List[String]`, and a call warns with a fix to it)
-`bynk.url` (URLs and query strings, below), `bynk.html` (HTML escaping, below) and `bynk.range`
+in with `uses` (not `consumes`) — `bynk.url` (URLs and query strings, below), `bynk.html` (HTML escaping, below) and `bynk.range`
 (`If-Range`, below).
 These are ordinary functions with no effects; see the
 [type system reference](/reference/types/).
 
 Each first-party unit has a page under the [Standard library](/reference/stdlib/), with its declarations, their doc comments and its Bynk source.
 
-`bynk.list` is deprecated (see below). Its three `Ord`-bounded free functions are the
-`List` methods `sort()`, `min()` and `max()`, which sit beside `xs.sortBy(key)` and `xs.min(key)`:
+The `bynk.list`, `bynk.map`, `bynk.set` and `bynk.string` commons are removed (see below). The
+`Ord`-bounded `List` methods `sort()`, `min()` and `max()` sit beside `xs.sortBy(key)` and `xs.min(key)`:
 
 | Function | Returns | Notes |
 |---|---|---|
@@ -3530,13 +3569,14 @@ consuming that bundle should `uses` only `bynk.locale.types`, since
 `bynk.locale` and every message-bundle commons both export a `render`. See
 [Localisation](/book/guides/localisation/).
 
-> **Deprecated (v0.91, ADR 0116 D6; completed by #3962):** every `bynk.list` free function
-> has a `List` method — `reverse`, `map`, `filter`, `find`, `any`, `all`, `traverse`,
-> `sort`, `min`, `max` — and emits a non-failing
-> `bynk.list.deprecated_function` warning at each call site (the build still
-> succeeds) with a machine-applicable fix to the method form: `map(xs, f)` →
-> `xs.map(f)`, `reverse(xs)` → `xs.reverse()`, and so on. Prefer the
-> [`List` methods](/reference/types/#list-methods); `bynk.list` will be removed in a later release.
+> **Removed.** The `bynk.list`, `bynk.map`, `bynk.set` and `bynk.string` commons were deprecated
+> in favour of the `List`, `Map`, `Set` and `List[String]` methods (v0.91 for `bynk.list`, ADR 0116
+> D6; #3961 and #3978 for the rest) and are gone: `uses bynk.list` is
+> `bynk.uses.unknown_commons`, with a note naming the replacement. On the last release that still
+> had them, `bynk check --fix=bynk.list.deprecated_function` (and the `map`, `set` and `string`
+> equivalents) rewrites every call: `map(xs, f)` → `xs.map(f)`, `reverse(xs)` → `xs.reverse()`,
+> and so on. See [Upgrading](/reference/upgrading/) and the
+> [`List` methods](/reference/types/#list-methods).
 
 **See also:** [Capabilities & providers](/reference/capabilities/),
 [Adapters](/reference/adapters/),

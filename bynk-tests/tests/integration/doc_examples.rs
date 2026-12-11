@@ -1,8 +1,9 @@
 //! The example-compilation gate.
 //!
 //! Extracts every fenced ```bynk block from the Book
-//! (`site/src/content/docs/book/**`) and the Reference
-//! (`site/src/content/docs/reference/**`) plus the landing page
+//! (`site/src/content/docs/book/**`), the Reference
+//! (`site/src/content/docs/reference/**`) and the recipes
+//! (`site/src/content/docs/by-example/recipes/**`) plus the landing page
 //! (`site/src/content/docs/index.mdx`, which ships the most visible example), the
 //! repository README and the LLM primer (`site/public/llms.txt`), and compiles
 //! each, so a doc example can never fall out of step with the compiler.
@@ -62,10 +63,17 @@ fn docs_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../site/src/content/docs")
 }
 
-/// The prose surfaces whose ```bynk blocks are gated: the Book and the Developer
-/// Documentation surface. (By Example is `.mdx` and has its own extraction gate.)
-fn doc_surfaces() -> [PathBuf; 2] {
-    [docs_root().join("book"), docs_root().join("reference")]
+/// The prose surfaces whose ```bynk blocks are gated: the Book, the Developer Documentation
+/// surface and the recipes (`by-example/recipes/`, plain `.md` pages, so this gate reads them: the rest
+/// of By Example is `.mdx` and has its own extraction gate). A recipe's blocks compile exactly as the
+/// Book's do, for the default Workers platform, so a recipe may use `Kv`, an agent or an event
+/// (agent-onboarding track, D4).
+fn doc_surfaces() -> [PathBuf; 3] {
+    [
+        docs_root().join("book"),
+        docs_root().join("reference"),
+        docs_root().join("by-example/recipes"),
+    ]
 }
 
 fn landing_page() -> PathBuf {

@@ -93,10 +93,6 @@
             "link": "/reference/stdlib/bynk-html/"
           },
           {
-            "label": "bynk.list",
-            "link": "/reference/stdlib/bynk-list/"
-          },
-          {
             "label": "bynk.locale",
             "link": "/reference/stdlib/bynk-locale/"
           },
@@ -105,24 +101,12 @@
             "link": "/reference/stdlib/bynk-locale-types/"
           },
           {
-            "label": "bynk.map",
-            "link": "/reference/stdlib/bynk-map/"
-          },
-          {
             "label": "bynk.ordering",
             "link": "/reference/stdlib/bynk-ordering/"
           },
           {
             "label": "bynk.range",
             "link": "/reference/stdlib/bynk-range/"
-          },
-          {
-            "label": "bynk.set",
-            "link": "/reference/stdlib/bynk-set/"
-          },
-          {
-            "label": "bynk.string",
-            "link": "/reference/stdlib/bynk-string/"
           },
           {
             "label": "bynk.testing",
