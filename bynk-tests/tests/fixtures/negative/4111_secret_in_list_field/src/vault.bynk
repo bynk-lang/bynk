@@ -5,3 +5,9 @@ consumes bynk { Secret }
 type Ring = {
     keys: List[Secret],
 }
+
+service use {
+    on call(h: Ring) -> Effect[Int] by Caller {
+        1
+    }
+}

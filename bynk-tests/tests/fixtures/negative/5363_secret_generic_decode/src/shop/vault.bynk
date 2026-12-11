@@ -1,0 +1,11 @@
+context shop.vault
+
+consumes bynk { Secret }
+
+type Either[A, B] =
+    | Left(value: A)
+    | Right(value: B)
+
+fn read(text: String) -> Result[Either[Secret, Int], DecodeError] {
+    Json.decode[Either[Secret, Int]](text)
+}

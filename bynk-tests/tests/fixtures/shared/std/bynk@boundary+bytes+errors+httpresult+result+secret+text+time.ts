@@ -1936,7 +1936,7 @@ export function __deserialise_SameSite(json: __JsonValue, path: string = "$"): R
 }
 
 export function __serialise_Secret(value: Secret): __JsonValue {
-  return value as unknown as string;
+  throw new globalThis.Error("bynk: a Secret is never encoded");
 }
 
 export function __deserialise_Secret(json: __JsonValue, path: string = "$"): Result<Secret, __BoundaryError> {

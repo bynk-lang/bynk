@@ -1,0 +1,7 @@
+context demo.vault
+
+consumes bynk { Secret }
+
+fn token(raw: String) -> Secret {
+  Secret.of(raw)
+}

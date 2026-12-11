@@ -5436,6 +5436,11 @@ bynk revert --worker shop-web\n\
 bynk revert --worker shop-orders",
     },
     Explain {
+        code: "bynk.secret.literal_in_source",
+        blurb: "A `Secret` is made at run time, from text the program did not write: decoded from a token exchange's reply (a record field typed `Secret`, filled by `Json.decode`), read from the platform with `Secrets.get`, or computed and wrapped with `Secret.of(expr)`, such as a JWT the program signed. `Secret.of` given a string literal or a `const` would put the secret in source, where it is committed and read by anyone who can read the code, so it is refused outside a test case. The check is syntactic: it sees a literal, a `const`, or text built only of those, written as the argument, and does not follow a value bound first (`let t = \"…\"` then `Secret.of(t)`), so it guards against writing a secret in source by accident and is not a proof that none is. A test case may write one: `Secret.of(\"…\")` is how a case builds the credential it expects.",
+        example: "// demo/vault.bynk\nSecret.of(\"ghs_live_token\")   // ✗ a literal: the secret is in source\nSecret.of(raw)   // ✓ computed, or decoded, at run time",
+    },
+    Explain {
         code: "bynk.service.duplicate_call_handler",
         blurb: "A service with no `from` clause is a call service with one entry: exactly one `on call` handler, which another context calls by the service's name (`payment.authorise(…)`) and a test addresses as `svc.call(…)`. A second would never run, since only one of the two can answer the call. To offer a second operation, declare a second service.",
         example: "service greet {\n    on call(name: String) -> Effect[String] by Caller { … }\n    on call(name: String) -> Effect[String] by Caller { … }   // ✗ a second `on call`\n}\n\nservice greet {\n    on call(name: String) -> Effect[String] by Caller { … }   // ✓ one handler\n}\n\nservice farewell {                                  // ✓ a second operation is a second service\n    on call(name: String) -> Effect[String] by Caller { … }\n}",
@@ -7992,16 +7997,18 @@ npm install --save-dev wrangler@latest",
     },
     Explain {
         code: "bynk.types.secret_at_boundary",
-        blurb: "A `bynk` `Secret` is a value read from the platform's secret store, and it has no \
-                stored, sent or encoded form (nor has the `Authorization` made from one): putting one in a record, event or `store` field, \
+        blurb: "A `bynk` `Secret` is a value read from the platform's secret store or decoded from a token exchange's reply, and it has no \
+                stored, sent or encoded form (nor has the `Authorization` made from one): putting one in a `store` field, a sum-variant payload, an event, \
                 or passing one into or out of a handler, would write the secret into data that \
-                is persisted, logged or shown to a caller. Keep a `Secret` in a local binding \
+                is persisted, logged or shown to a caller. A record may hold a `Secret` field (it is filled by `Json.decode`), \
+                but then the record itself is refused wherever it would cross a boundary. Keep a `Secret` in a local binding \
                 or a function parameter and use it where it is read, with `matches(candidate)` \
                 to compare or `reveal()` to hand its text to the one call that needs it. A \
                 capability operation may take or return one: that is how `Secrets.get` and \
                 `StoredSecret.get` produce it.",
-        example: "type Credentials = {\n    owner: String,\n    token: Secret,     // ✗ a secret cannot be held in a type\n}\n\n\
-                  type Credentials = {\n    owner: String,     // ✓ read the secret where it is used\n}",
+        example: "type Credentials = {\n    owner: String,\n    token: Secret,\n}\n\n\
+                  on call(c: Credentials) -> Effect[Int] by Caller {   // ✗ a record that holds a secret crosses a handler\n\n\
+                  on call(owner: String) -> Effect[Int] by Caller {   // ✓ take only what may cross",
     },
     Explain {
         code: "bynk.types.secret_not_comparable",
@@ -12243,6 +12250,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.revert.split_pinned",
         "`bynk revert` refused because a split candidate caller is pinned to this Worker's candidate, so reverting the callee first would leave the caller's calls reaching its stable, which cannot answer them; revert the caller first.",
+    ),
+    d(
+        "bynk.secret.literal_in_source",
+        "`Secret.of` is given a string literal or a `const` outside a test case: a secret is never written in source.",
     ),
     warn(d(
         "bynk.secrets.computed_name",

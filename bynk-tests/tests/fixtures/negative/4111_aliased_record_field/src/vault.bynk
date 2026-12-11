@@ -5,3 +5,9 @@ consumes bynk { Secret as Token }
 type Holder = {
     key: Token,
 }
+
+service use {
+    on call(h: Holder) -> Effect[Int] by Caller {
+        1
+    }
+}

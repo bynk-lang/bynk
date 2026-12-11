@@ -1,0 +1,13 @@
+context vault
+
+consumes bynk { Secret }
+
+type Holder = {
+    key: Secret,
+}
+
+service open {
+    on call(n: Int) -> Effect[Holder] by Caller {
+        Effect.pure(Holder { key: Secret.of("\(n)") })
+    }
+}
