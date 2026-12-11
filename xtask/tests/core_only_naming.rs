@@ -91,6 +91,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
     ("bynk-check/src/project_model.rs", &["package"]),
     ("bynk-check/src/queue_batch.rs", &["package"]),
     ("bynk-check/src/symbols.rs", &["package"]),
+    ("bynk-check/src/tcp_options.rs", &["package"]),
     ("bynk-check/src/test_suites.rs", &["package"]),
     ("bynk-check/src/templates.rs", &["package"]),
     ("bynk-check/src/worker_bindings.rs", &["package"]),
