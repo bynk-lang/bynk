@@ -5881,6 +5881,19 @@ pub(super) fn check_effect_let(l: &LetStmt, check_context: bool, ctx: &mut Ctx) 
 
 /// Bind a checked `let x <- e`'s name in the innermost scope and record its inlay
 /// hint and local, visible from `scope_start` to `scope_end`.
+/// What a pure `let`, just bound in the innermost frame, tells later checks: the length of a list
+/// literal it holds (#3108), and a constant credential it names (#5399).
+fn record_let_facts(l: &LetStmt, ctx: &mut Ctx) {
+    if l.let_else.is_none()
+        && let ExprKind::ListLit(items, ..) = &l.value.kind
+    {
+        let depth = ctx.scopes.len() - 1;
+        ctx.list_lens
+            .insert((depth, l.name.name.clone()), items.len());
+    }
+    secret_literal::record(l, ctx);
+}
+
 pub(super) fn bind_effect_let(
     l: &LetStmt,
     final_ty: TyId,
@@ -6028,14 +6041,7 @@ pub(crate) fn type_of_block(block: &Block, expected: Option<TyId>, ctx: &mut Ctx
                         );
                     }
                     ctx.bind(l.name.name.clone(), final_ty);
-                    if l.let_else.is_none()
-                        && let ExprKind::ListLit(items, ..) = &l.value.kind
-                    {
-                        let depth = ctx.scopes.len() - 1;
-                        ctx.list_lens
-                            .insert((depth, l.name.name.clone()), items.len());
-                    }
-                    secret_literal::record(l, ctx);
+                    record_let_facts(l, ctx);
                 }
             }
             Statement::EffectLet(l) => {
