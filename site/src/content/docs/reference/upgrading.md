@@ -219,7 +219,7 @@ a `Producer` refinement that names a context declaring no `Queue @name(...)` for
 
 ## v0.784.0
 
-`Request.authorization` is now `Option[Authorization]`, not `Option[String]`. Build one from a `Secret`: `authorization: Some(token.bearer())`, or `Some(password.basic("alice"))` for HTTP Basic; a string such as `Some("Bearer …")` no longer type-checks, and a credential that must be text goes in `headers` with a visible `reveal()`. A request is no longer `Codable` or comparable with `==`, because it holds a secret; to assert on the credential a request carries, a test compares it with `authorization.map((a) => a.matches(Secret.of("…").bearer())).getOrElse(false)` (constant-time `Authorization.matches`, available everywhere), and reads it with `reveal()` inside a test case only. A hand-written `Fetch` binding reads `req.authorization.value.reveal()`.
+`Request.authorization` is now `Option[Authorization]`, not `Option[String]`. Build one from a `Secret`: `authorization: Some(token.bearer())`, or `Some(password.basic("alice"))` for HTTP Basic; a string such as `Some("Bearer …")` no longer type-checks, and a credential that must be text goes in `headers` with a visible `reveal()`. A request is no longer `Codable` or comparable with `==`, because it holds a secret. A hand-written `Fetch` binding reads `req.authorization.value.reveal()`.
 
 ## v0.781.0
 
