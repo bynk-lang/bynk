@@ -41,12 +41,14 @@ pub(super) fn member_specifier(
     context: &str,
     name: &str,
 ) -> String {
-    let own = layout.own_module_specifier(context, &format!("{name}.ts"));
-    format!(
-        "../workers/{}/{}",
-        layout.dir(context),
-        own.trim_start_matches("./")
-    )
+    let own = layout.own_module_specifier(context, &[name, ".ts"].concat());
+    [
+        "../workers/",
+        &layout.dir(context),
+        "/",
+        own.trim_start_matches("./"),
+    ]
+    .concat()
 }
 
 /// A module beside the importing test module: `./<path>.<ext>`.
