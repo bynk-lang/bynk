@@ -1,6 +1,6 @@
 # The standard library: a bundled core and independent packages
 
-- **Status:** Settled (11 December 2026, §4); re-settled the same day for slice 3a's findings (§4 Q10). Spine: [#5340](https://github.com/bynk-lang/bynk/issues/5340). Slice proposals: S1 #5349, S3a #5350, S5 #5351.
+- **Status:** Settled (11 December 2026, §4); re-settling for slice 3a's findings (§4 Q10), in effect when #5350 is accepted. Spine: [#5340](https://github.com/bynk-lang/bynk/issues/5340). Slice proposals: S1 #5349, S3a #5350, S5 #5351.
 - **Theme:** Split the standard library into two tiers:
   - **the core:** ships with the toolchain, and is the only library code the compiler may name;
   - **packages:** versioned on their own and distributed through the registry.
@@ -102,7 +102,7 @@ per packaging D10).
 - **The first-party lift is gated.** Packaging D9 says "ambient and stdlib publish after the ABI
   freeze"; slice 7 is "gated on the ABI freeze (≈1.0)".
 - **No manifest field states a minimum toolchain.** `bynk-project/src/manifest.rs` has none.
-  The registry side half exists, unused: every index line has a signed `toolchain` field
+  The registry-side half exists, unused: every index line has a signed `toolchain` field
   (`bynk-registry-core/src/protocol.rs:266-267`), and selection already skips a version that needs
   a newer `bynk` (`bynk/src/registry/select.rs:57-62`). Nothing fills the field in: the reference
   registry writes `toolchain: None` (`bynk/src/registry/commands.rs:189`).
@@ -284,7 +284,7 @@ planned packages: it hard-codes `bynk.crypto`'s key types as never `Codable` (`C
   - exempting L3 adapters from the rule.
 - The vocabulary of markers is for the ADR.
 
-**Q10. Slice 3a's findings (re-settled 11 December 2026).** Researching slice 3a's proposal
+**Q10. Slice 3a's findings (re-settling, 11 December 2026; in effect when #5350 is accepted).** Researching slice 3a's proposal
 (#5350) found three things the track had assumed away:
 - **The message is part of the wire contract.** `wireRefusal` sends
   `violation: { field, message, rule }` (`bynk-emit/runtime/src/boundary.ts:73-78`), and OpenAPI
