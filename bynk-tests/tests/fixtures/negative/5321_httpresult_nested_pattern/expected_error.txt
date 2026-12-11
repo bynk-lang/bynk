@@ -1,0 +1,3 @@
+# exact
+# #5321: a pattern nested in an `is` raises `unknown_variant_in_pattern`, with the same `HttpOutcome` note as the `match` form.
+bynk.types.unknown_variant_in_pattern type `HttpResult[String]` has no variant `Handled`

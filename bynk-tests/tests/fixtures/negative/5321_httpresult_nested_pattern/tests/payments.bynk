@@ -1,0 +1,7 @@
+suite shop.payments
+
+case "a hook's notice is nested" {
+	let r <- webhooks.POST("/webhooks/processor", "x") by ProcessorHook("h")
+	let w: Result[HttpResult[String], String] = Ok(r)
+	expect w is Ok(Handled(_))
+}
