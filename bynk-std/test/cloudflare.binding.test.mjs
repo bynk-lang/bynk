@@ -3721,3 +3721,14 @@ t("WorkersTcp.withConnection: a loopback server answering one byte at a time rea
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+t("WorkersTcp.withConnection: a test double on globalThis.__bynkTcpConnect stands in for cloudflare:sockets", async () => {
+  const sock = scriptedSocket(["+PONG\r\n"]);
+  globalThis.__bynkTcpConnect = () => sock;
+  try {
+    const r = await new WorkersTcp("TCP_CACHE", tcpCfg()).withConnection(async (c) => tcpOk(await c.readLine()));
+    assert.deepEqual(r, { tag: "Ok", value: "+PONG" });
+  } finally {
+    delete globalThis.__bynkTcpConnect;
+  }
+});
