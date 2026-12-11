@@ -30,6 +30,14 @@ pub fn write(project_root: &Path, content: &str) -> io::Result<()> {
     crate::schema_lock::write_named(project_root, LOCK_FILE, content)
 }
 
+/// Delete the lock file; absent already is not an error. For a lock a revert has emptied (#5393).
+pub fn remove(project_root: &Path) -> io::Result<()> {
+    match std::fs::remove_file(lock_path(project_root)) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1061,7 +1061,7 @@ when the change is compatible: they are added to `bynk.contracts.lock` (a file y
 says `bynk.contracts.lock changed: <n> accepted contract(s) added for <worker>; commit it`, and the
 plan's JSON carries `lock_changed`), and the ledger's split entry records exactly which it added. A
 promote leaves the lock alone (it says so, and the plan's JSON carries `lock_missing`, if the lock on disk lacks them; an unreadable lock is `bynk.split.lock_unreadable`). A split that stopped before it uploaded anything is settled by `bynk revert`, which changes nothing on the account, and `bynk revert` removes
-exactly what the split added. So `--percentage` of a callee alone (`--worker` or `--context`) goes
+exactly what the split added (and deletes the file when that leaves it with nothing in it). So `--percentage` of a callee alone (`--worker` or `--context`) goes
 ahead when its contract changed compatibly. A project-wide `--percentage` also splits the caller, whose
 **candidate is pinned** to the callee's candidate: it is uploaded with a `BYNK_SPLIT_PINS` variable
 (callee script → candidate version id), the emitted runtime sets `Cloudflare-Workers-Version-Overrides`
