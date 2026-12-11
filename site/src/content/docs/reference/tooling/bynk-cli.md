@@ -1079,8 +1079,11 @@ ledger records them on the Worker): a later split of the callee warns, `bynk.spl
 a pin names the version the callee serves, and says to redeploy the caller. `bynk revert --worker` of
 a callee a split candidate caller is pinned to is refused, `bynk.revert.split_pinned`, naming the
 caller. A candidate callee built before a stable caller expected a contract is refused for that
-caller, `bynk.split.contract_not_accepted`. The plan's JSON carries `effective_share` (`N(2 − N)`,
-labelled `calculated`) on a pinned callee's entry. A split reads the account even for `--dry-run`, so it needs
+caller, `bynk.split.contract_not_accepted`. A different Worker deployed with `--context` while a split
+is open is held to both versions of the callee and is reported as `bynk.deploy.contract_skew`, not as
+`contract_not_accepted`. The plan's JSON carries `effective_share` (`(100 − M)·N/100 + M` for the callee
+routed `N`% and its pinned caller `M`%, which is `N(2 − N)` when equal; labelled `calculated`) on a
+pinned callee's entry. A split reads the account even for `--dry-run`, so it needs
 `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (`bynk.split.credentials_missing`).
 
 **A plain deploy while a Worker is split.** A deploy without `--percentage` or `--promote` would

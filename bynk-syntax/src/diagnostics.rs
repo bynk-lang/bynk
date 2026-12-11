@@ -5543,7 +5543,7 @@ bynk deploy --percentage 10   # both, the callee first: the caller's candidate i
     },
     Explain {
         code: "bynk.split.contract_not_accepted",
-        blurb: "A candidate caller and the candidate callee it is pinned to must agree on a contract: the callee's candidate provides its own hash and accepts the hashes its stable callers send, and nothing else. A candidate caller built against another contract (the callee changed after its split began, so its candidate was built earlier) would be answered with a contract mismatch on every call. Revert the callee's split and split both again, so the two are built together.",
+        blurb: "A candidate callee accepts exactly what it provides and what it was built to accept: the hashes its stable callers sent when its split began, and what the contracts lock already held. Two pairs fail that check at run time with a contract mismatch, so the plan refuses them. A **candidate caller** built against another contract (the callee changed after its split began, so its candidate was built earlier), and a **stable caller** that expects a contract the already-built candidate was not built to accept (the caller was deployed since). Revert the callee's split and split both again, so the two are built together. A different Worker deployed with `--context` while a split is open is judged by the skew gate against both versions of the callee, and is reported as `bynk.deploy.contract_skew`, not as this code.",
         example: "bynk deploy --percentage 10 --dry-run\n\
 \x20\x20shop-web candidate against shop-orders candidate: `price` is not provided or accepted by the callee's candidate\n\
 \n\
