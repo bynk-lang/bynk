@@ -127,7 +127,7 @@ fn write_if_changed(target: &Path, text: &str) -> std::io::Result<()> {
         let mut permissions = std::fs::metadata(&temp)?.permissions();
         permissions.set_readonly(true);
         std::fs::set_permissions(&temp, permissions)?;
-        replace(&temp, target)
+        replace(&temp, target, text)
     });
     if written.is_err() {
         let _ = std::fs::remove_file(&temp);
@@ -135,16 +135,38 @@ fn write_if_changed(target: &Path, text: &str) -> std::io::Result<()> {
     written
 }
 
-/// Rename `temp` over `target`. A read-only target cannot be replaced on Windows, so it is
-/// removed first when the rename is refused.
-fn replace(temp: &Path, target: &Path) -> std::io::Result<()> {
+/// Whether `target` already holds exactly `text`.
+fn holds(target: &Path, text: &str) -> bool {
+    std::fs::read_to_string(target).is_ok_and(|current| current == text)
+}
+
+/// Rename `temp` over `target`. A read-only target cannot be replaced on Windows, and a target
+/// another request is replacing at the same moment may refuse the rename for a while, so a
+/// refusal is met in order: if the target already holds `text` another writer won and this one
+/// is done; else the target is made writable and removed, and the rename tried again; and if
+/// that is refused too, the answer is whether the target holds `text` by now.
+fn replace(temp: &Path, target: &Path, text: &str) -> std::io::Result<()> {
+    let Err(first) = std::fs::rename(temp, target) else {
+        return Ok(());
+    };
+    if holds(target, text) {
+        let _ = std::fs::remove_file(temp);
+        return Ok(());
+    }
+    if let Ok(metadata) = std::fs::metadata(target) {
+        let mut permissions = metadata.permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        let _ = std::fs::set_permissions(target, permissions);
+    }
+    let _ = std::fs::remove_file(target);
     match std::fs::rename(temp, target) {
         Ok(()) => Ok(()),
-        Err(_) if target.exists() => {
-            std::fs::remove_file(target)?;
-            std::fs::rename(temp, target)
+        Err(_) if holds(target, text) => {
+            let _ = std::fs::remove_file(temp);
+            Ok(())
         }
-        Err(e) => Err(e),
+        Err(_) => Err(first),
     }
 }
 
