@@ -1047,7 +1047,7 @@ export class WorkersTcp implements Tcp {
     this.name = name;
   }
 
-  withConnection<T>(_f: (conn: TlsConn | TcpConn) => Promise<T>): Promise<Result<T, TcpError>> {
+  withConnection<T>(_f: (conn: TlsConn & TcpConn) => Promise<T>): Promise<Result<T, TcpError>> {
     throw new Error(`bynk.cloudflare.Tcp ${this.name} is declared but its runtime is not built yet (#3518)`);
   }
 }

@@ -2714,7 +2714,7 @@ export const __MtlsCertificateToken: symbol = globalThis.Symbol("MtlsCertificate
  * 25 is refused (`bynk.tcp.port_25`).
  */
 export interface Tcp {
-  withConnection<T>(f: (a0: TlsConn) => globalThis.Promise<T>): globalThis.Promise<Result<T, TcpError>>;
+  withConnection<T>(f: (a0: TlsConn & TcpConn) => globalThis.Promise<T>): globalThis.Promise<Result<T, TcpError>>;
 }
 
 export const __TcpToken: symbol = globalThis.Symbol("Tcp");
