@@ -44,6 +44,10 @@ pub(crate) struct Version<'a> {
     pub(crate) provides: &'a std::collections::BTreeMap<String, String>,
     /// Dependency → service → hash it was compiled against.
     pub(crate) expects: &'a Expects,
+    /// What a candidate was **built** to accept beyond what it provides, as its split recorded it
+    /// (context → service → hashes), for a candidate already built; `None` for one a run is about to
+    /// build (the apply adds what its stable callers need) and for a stable version.
+    pub(crate) accepts: Option<&'a crate::deploy::ledger::Accepts>,
 }
 
 /// The two sides of one service-binding edge, by Worker name, with the callee's qualified
@@ -122,7 +126,10 @@ pub(crate) fn check_pair(
                                     verdict.lines().join("; ")
                                 ),
                             ));
-                        } else if caller.label == "stable" && callee.label == "candidate" {
+                        } else if caller.label == "stable"
+                            && callee.label == "candidate"
+                            && !built_without(callee, edge.dependency, service, expected)
+                        {
                             // D11(a): the candidate callee is built accepting what its stable
                             // callers were compiled against (`split_accepts`), so this pair passes
                             // the callee's run-time check. The invariant that keeps the two in step:
@@ -134,6 +141,21 @@ pub(crate) fn check_pair(
                             // is refused above as `contract_unknown`. A disagreement would surface
                             // at the apply as a candidate built without the accept, and the
                             // `gates.rs` skew filter would then refuse the split's skew.
+                        } else if caller.label == "stable"
+                            && callee.label == "candidate"
+                            && live_pair(stable_caller, stable_callee, edge.dependency, service)
+                                != Some((expected.as_str(), provided.as_str()))
+                        {
+                            // The candidate callee was built before this stable caller expected
+                            // `expected` (it was deployed since): it does not accept it, so every call
+                            // from the caller that reaches the candidate fails at run time.
+                            findings.refuse(entry(
+                                code::CONTRACT_NOT_ACCEPTED,
+                                format!(
+                                    "is not accepted by the callee's candidate ({}): it was built before this caller expected that contract, so the stable caller's calls that reach it would fail with a contract mismatch even though the change is compatible. Revert the callee's split and split it again, so its candidate is built accepting the caller",
+                                    verdict.lines().join("; ")
+                                ),
+                            ));
                         } else if caller.label == "candidate" && callee.label == "candidate" {
                             // The candidate callee accepts what its candidate caller expects only
                             // when that is what a stable caller expects (the hash the candidate was
@@ -173,6 +195,17 @@ pub(crate) fn check_pair(
         }
     }
     findings
+}
+
+/// Whether `callee`, a candidate already built, was built **without** accepting `expected` for
+/// `service` of `dependency`: its recorded accepts are known and do not name it.
+fn built_without(callee: &Version<'_>, dependency: &str, service: &str, expected: &str) -> bool {
+    callee.accepts.is_some_and(|accepts| {
+        !accepts
+            .get(dependency)
+            .and_then(|services| services.get(service))
+            .is_some_and(|hashes| hashes.iter().any(|h| h == expected))
+    })
 }
 
 /// The hashes the stable caller and the stable callee meet at for `service`: what the account

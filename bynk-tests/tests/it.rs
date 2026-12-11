@@ -159,6 +159,8 @@ mod integration {
     mod observe_generic_note;
     #[path = "ord_bound_fixes.rs"]
     mod ord_bound_fixes;
+    #[path = "par_pool_lowering.rs"]
+    mod par_pool_lowering;
     #[path = "platform_nodes.rs"]
     mod platform_nodes;
     #[path = "platform_pipeline.rs"]
@@ -635,6 +637,8 @@ mod system {
     mod schema_lock_check_and_test_cli;
     #[path = "schema_lock_paths_note_behaviour.rs"]
     mod schema_lock_paths_note_behaviour;
+    #[path = "set_native_form_behaviour.rs"]
+    mod set_native_form_behaviour;
     #[path = "signature_auth.rs"]
     mod signature_auth;
     #[path = "signed_cookie_loop_workerd.rs"]

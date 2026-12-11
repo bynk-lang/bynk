@@ -747,4 +747,53 @@ mod tests {
         let plan = ComposePlan::decide(&facts(vec![("shop", ctx(&[]))]));
         plan.units["shop"].hosted_wants_envelope("shop", "On");
     }
+
+    /// #5335 (3.1). Two consumers of one context compose it once, before both. Duplicates the
+    /// order of `positive/102_full_orders_payment_integration/expected/compose.ts`, where the
+    /// consumed `payment` is built before the `orders` that takes its surface.
+    #[test]
+    fn a_context_two_units_consume_is_composed_once_before_both() {
+        let plan = ComposePlan::decide(&facts(vec![
+            ("a", ctx(&["shared"])),
+            ("b", ctx(&["shared"])),
+            ("shared", ctx(&[])),
+        ]));
+        assert_eq!(plan.bundle_order, ["shared", "a", "b"]);
+    }
+
+    /// A context without services is walked for its own dependencies but not composed: what it
+    /// consumes still comes before the consumer that reached it through it. The names sort
+    /// against the dependency order (`a` consumes `b` consumes `c`), so only the walk through the
+    /// serviceless `b` can put `c` first.
+    #[test]
+    fn a_serviceless_middle_unit_is_walked_but_not_composed() {
+        let mut middle = ctx(&["c"]);
+        middle.has_services = false;
+        let plan = ComposePlan::decide(&facts(vec![
+            ("a", ctx(&["b"])),
+            ("b", middle),
+            ("c", ctx(&[])),
+        ]));
+        assert_eq!(plan.bundle_order, ["c", "a"]);
+    }
+
+    /// A cycle in `consumes` (the checker refuses it earlier) still terminates the walk, each unit
+    /// once, rather than looping.
+    #[test]
+    fn a_consumes_cycle_does_not_loop_the_order_walk() {
+        let plan = ComposePlan::decide(&facts(vec![("a", ctx(&["b"])), ("b", ctx(&["a"]))]));
+        let mut order = plan.bundle_order.clone();
+        order.sort();
+        assert_eq!(order, ["a", "b"]);
+    }
+
+    /// The root flag rides through unchanged: a Workers build has no composition root.
+    #[test]
+    fn the_plan_carries_whether_a_bundle_has_a_root() {
+        let mut f = facts(vec![("app", ctx(&[]))]);
+        f.bundle_root = false;
+        assert!(!ComposePlan::decide(&f).bundle_root);
+        f.bundle_root = true;
+        assert!(ComposePlan::decide(&f).bundle_root);
+    }
 }

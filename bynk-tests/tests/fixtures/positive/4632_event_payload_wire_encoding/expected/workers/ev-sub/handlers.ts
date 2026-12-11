@@ -280,6 +280,13 @@ export function __serialise_Set_String(value: ReadonlySet<string>): __JsonValue 
 }
 
 export function __deserialise_Set_String(json: __JsonValue, path: string = "$"): Result<ReadonlySet<string>, __BoundaryError> {
+  if (json instanceof globalThis.Set) {
+    try {
+      return __deserialise_Set_String(__serialise_Set_String(json as never), path);
+    } catch {
+      return Err({ kind: "StructuralMismatch", path: path, expected: "a stored set of values of the declared type", actual: "a value the codec cannot write" });
+    }
+  }
   if (!globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "array", actual: typeof json });
   }

@@ -3,7 +3,7 @@ version = 2
 [events]
 
 [agents."shop.Cart"]
-version = 1
+version = 2
 floor = 1
 
 [[agents."shop.Cart".shapes]]
@@ -22,4 +22,22 @@ type = "Set"
 
 [[agents."shop.Cart".shapes.fields.paths]]
 path = "tags[]"
+type = "String"
+
+[[agents."shop.Cart".shapes]]
+version = 2
+additive = false
+
+[[agents."shop.Cart".shapes.fields]]
+name = "names"
+kind = "Cell"
+type = "Set[String]"
+refinement = "Set[String]"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "names"
+type = "Set"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "names[]"
 type = "String"

@@ -632,6 +632,11 @@ struct WorkerRecord {
     /// recorded it. `None` is no sampling, or no record of it. Additive and `default`ed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     trace_sample: Option<u32>,
+    /// D11(c), #5317: the version overrides a **promoted** candidate caller still carries (callee
+    /// Worker key → version id), moved here from its split entry by a promote, which does not
+    /// re-upload. A later split of that callee warns (`bynk.split.pin_baked`); a push clears it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pins: BTreeMap<String, String>,
 }
 
 /// #3565 (D5): the ledger is written with the version its content needs, never the one it
@@ -1054,6 +1059,7 @@ impl DeployLock {
                     consumes: None,
                     build: None,
                     trace_sample: None,
+                    pins: BTreeMap::new(),
                 },
             );
     }
@@ -2291,6 +2297,7 @@ pub(crate) mod tests {
                             consumes: None,
                             build: None,
                             trace_sample: None,
+                            pins: BTreeMap::new(),
                         },
                     )]),
                     queues: BTreeSet::from(["intake".to_string()]),

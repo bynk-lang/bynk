@@ -1104,7 +1104,8 @@ reach only `S'`:
    candidate's version id (as built in #5316; one header value carries every pin, P17). No rebuild
    is needed: the id is a variable at upload, not code. It is set **only when a candidate is uploaded**,
    so a stable version uploaded by an ordinary deploy never pins; a promote does not re-upload, so a
-   **promoted caller keeps its pins** (the stale-pin case below, and D11-3's `pin_baked`).
+   **promoted caller keeps its pins** (the stale-pin case below; `pin_baked` warns at the callee's
+   next split, as built in #5317).
 3. **The emitter change.** `callServiceCore` (and the `Outcome` path that shares it) in
    `bynk-emit/runtime/src/boundary.ts` adds the header when `env.BYNK_SPLIT_PINS` names the callee's
    context, and does nothing otherwise, so every build without a pin is unchanged in behaviour (its
