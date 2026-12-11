@@ -7,7 +7,8 @@ milestone cadence** (from 1.0; Part 1 records the pre-1.0 trigger, #1673) and
 records. A strategy record, not a language-defining call. With this, §7(4) is
 closed. Part 3, the Workers compatibility-date policy, was added later for
 [#1677](https://github.com/accuser/bynk/issues/1677), because it rides on the
-same releases.*
+same releases. Part 4, the release-candidate phase, was added for
+[#5338](https://github.com/bynk-lang/bynk/issues/5338).*
 
 ---
 
@@ -323,6 +324,118 @@ nobody outside reads. The smokes are the gate because they are the only tests
 that run the generated Workers on the real runtime. A golden can't see a
 runtime behaviour change, since the emitted `wrangler.toml` differs only in the
 date.
+
+## Part 4 — The release-candidate phase
+
+*Added 11 December 2026 (#5338), from the maintainer's ruling on
+[#3055](https://github.com/bynk-lang/bynk/issues/3055). The route itself, and why the
+external bar is met on a series of candidates, is in
+[`bynk-1.0-definition.md`](bynk-1.0-definition.md).*
+
+The phase starts at `1.0.0-rc.1`, which is cut once the pre-1.0 programme
+([#4093](https://github.com/bynk-lang/bynk/issues/4093)) and the three gates are done,
+and ends only when 1.0.0 is tagged. At the 8-week limit the maintainer rules. If the first-party evidence is accepted, 1.0.0 is cut. If not, the candidate series continues, and the maintainer records what is still required and sets the next review date. It sits
+between Part 1's pre-1.0 releases and its monthly cadence from 1.0.
+
+### Versioning and publication
+
+**These are requirements on the release tooling, not a description of it.** The release
+workflow and scripts do not yet do what follows: they were written for stable `X.Y.Z`
+releases, and followed as they stand a candidate either fails the tag check or publishes as
+a stable release that cannot be unpublished. The gaps are tracked in
+[#5346](https://github.com/bynk-lang/bynk/issues/5346). **`1.0.0-rc.1` is not cut until
+#5346 is closed.**
+
+A candidate is `1.0.0-rc.N`, N counting from 1. That is an ordinary semver pre-release,
+and each channel must carry it as that channel's own prerelease, with none of them
+presenting it as the current stable release:
+
+- **The version.** The workspace version in `Cargo.toml`, the in-workspace dependency
+  requirements and `tree-sitter-bynk/package.json` all read `1.0.0-rc.N`, the same
+  string, as they do for a stable release, and the tag check compares that whole string
+  with the tag `v1.0.0-rc.N`. A manifest kept at `1.0.0` under an `-rc` tag is not
+  acceptable: it would publish the crates and the grammar as stable `1.0.0`. The tag is
+  on a commit whose CI is green, cut as in Part 1 (the Book's release page, sidebar entry
+  and route first).
+- **crates.io.** The crates publish as `1.0.0-rc.N`. Cargo does not select a
+  pre-release unless it is asked for, so `cargo install bynk` and a plain
+  `bynk = "0.x"` requirement keep resolving to the last stable release; an adopter
+  opts in with `--version 1.0.0-rc.N` or a requirement that names the pre-release.
+- **npm.** `tree-sitter-bynk` publishes with `--tag next`, so `latest` stays on the
+  last stable version. An adopter installs `tree-sitter-bynk@next`.
+- **GitHub.** The Release carries the **prerelease** flag and is not marked latest, so
+  the installers (`releases/latest/download/install.sh`) keep to the last stable release
+  until an adopter names a candidate on purpose.
+- **The editor extension's server pin** names the last stable release, not a candidate:
+  the release workflow's canary dispatch is sent for pre-release tags too, and the
+  extension's pin-bump follows that dispatch, so the pin must be made to skip a
+  pre-release.
+
+A candidate is not cut daily. As in Part 1, a release is cut when the work it ships is
+whole: a breaking increment, or a batch that an adopter needs together, at the
+maintainer's call. The toolchain-dependency review and the compatibility-date review
+(Part 3) still apply at each candidate, and "Dependencies until v1.0.0" still holds
+until 1.0.0 itself.
+
+### Notes
+
+Each release body carries the cumulative migration note (Part 1) for the **net** change
+over a range, and the range depends on the release:
+
+- `rc.1` covers the increments since the **last stable release**.
+- Each later candidate covers the increments since the **previous candidate**.
+- `1.0.0` covers the net change since the **last stable release**, not since the last
+  candidate: an upgrader who skipped the series and moves straight from the last 0.x
+  release to 1.0.0 needs that delta.
+
+`cargo xtask release-notes` must pick those bases: the last stable release for `rc.1` and
+for `1.0.0`, and the previous candidate for each later candidate. That is a requirement on
+the tool, in #5346, like the ones above. A breaking change between candidates is recorded as a `breaking:`
+line in its increment's pending file, as it is today, and that line is what the note is
+built from.
+
+### What may change between candidates
+
+**Breaking changes are allowed**, to the Foundations layer, the stable kernel and
+commons, the published wire format and the stored-state encoding alike: the series
+exists to find out whether an upgrader can follow one. Each breaking change needs:
+
+1. **A migration note**: what breaks, the diagnostic a user will see, and the fix.
+2. **A codemod, where the change is mechanical.** Pre-1.0 a codemod would parse a
+   retired surface for no caller (ADR 0123); once an adopter is on the series that
+   calculus has flipped, so a mechanical change ships its codemod. `bynk check --fix`
+   is the vehicle where the change fits it.
+3. **For a change to stored state, the compiler-generated step that re-encodes it**
+   (Gate 3). A change that cannot ship one is not made.
+
+A change that is not breaking, such as a bug fix or an additive item, needs only its
+changelog row. What the candidates do not do is break an adopter silently: a breaking
+change with no note is a defect in the release, and is fixed in the next candidate.
+
+The first-party runs and each adopter's record (the Bynk versions it ran, what broke,
+what the notes or codemods missed) are kept on #3055, and each gap in a note or a
+codemod is filed as its own issue and fixed before the next candidate where it can be.
+
+### What freezes at 1.0
+
+At 1.0.0 the stability promise of the [1.0 definition](bynk-1.0-definition.md) starts,
+and the freedom above ends:
+
+- **The Foundations layer**: source that compiles keeps compiling, with its documented
+  static and runtime semantics, across 1.x. A breaking change is a 2.0 event.
+- **The stable kernel and commons items** of the standard library, on the same terms.
+  Stable capabilities and platform adapters become additive-only.
+- **The stored-state encoding**: changed in a 1.x release only by shipping the
+  generated step that re-encodes stored data.
+- **The monthly milestone cadence** (Part 1) replaces release-when-whole, with its
+  cumulative migration note and, for a mechanical Foundations change, a codemod.
+- **"Dependencies until v1.0.0"** gives way to the milestone's stability promise, as
+  Part 3 says.
+
+The published cross-context wire format keeps following its own version, and the
+emitted TypeScript and the tooling surface are not frozen, as the 1.0 definition says.
+A change to any surface frozen above after the last candidate, before 1.0.0 is tagged,
+means another candidate: 1.0.0 is cut from a tree that has already been a candidate.
 
 ## Interlocks
 
