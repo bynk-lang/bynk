@@ -3081,9 +3081,23 @@ pub fn check_unselected_type_names(
         .filter(|(_, owner)| file.consumed.contains(*owner))
         .map(|(n, o)| (n.clone(), o.clone()))
         .collect();
-    unselected_gate(Names::Types, &owners, &resolved.types, file, |g| {
-        gate_items(g, items)
-    })
+    let declared_here: std::collections::HashSet<String> = items
+        .iter()
+        .filter_map(|i| match i {
+            CommonsItem::Capability(c) => Some(c.name.name.clone()),
+            CommonsItem::Fn(f) => Some(f.name.ident().name.clone()),
+            CommonsItem::Agent(a) => Some(a.name.name.clone()),
+            _ => None,
+        })
+        .collect();
+    unselected_gate(
+        Names::Types,
+        &owners,
+        &resolved.types,
+        file,
+        &declared_here,
+        |g| gate_items(g, items),
+    )
 }
 
 /// #3536: `bynk.consumes.capability_not_selected`, the same rule for the
@@ -3100,9 +3114,14 @@ pub fn check_unselected_capabilities(
         .iter()
         .map(|(n, o)| (n.clone(), o.clone()))
         .collect();
-    unselected_gate(Names::Capabilities, &owners, &HashMap::new(), file, |g| {
-        gate_items(g, items)
-    })
+    unselected_gate(
+        Names::Capabilities,
+        &owners,
+        &HashMap::new(),
+        file,
+        &Default::default(),
+        |g| gate_items(g, items),
+    )
 }
 
 /// #3536: [`check_unselected_capabilities`] for a unit suite, whose `stub`
@@ -3112,9 +3131,14 @@ pub fn check_unselected_capabilities_in_suite(
     owners: &std::collections::BTreeMap<String, String>,
     file: &FileConsumes<'_>,
 ) -> Vec<CompileError> {
-    unselected_gate(Names::Capabilities, owners, &HashMap::new(), file, |g| {
-        gate_suite(g, suite, false)
-    })
+    unselected_gate(
+        Names::Capabilities,
+        owners,
+        &HashMap::new(),
+        file,
+        &Default::default(),
+        |g| gate_suite(g, suite, false),
+    )
 }
 
 /// The dotted path an expression of identifiers and field accesses writes
@@ -3211,9 +3235,14 @@ pub fn check_unselected_type_names_in_suite(
     types: &HashMap<String, Arc<TypeDecl>>,
     file: &FileConsumes<'_>,
 ) -> Vec<CompileError> {
-    unselected_gate(Names::Types, owners, types, file, |g| {
-        gate_suite(g, suite, true)
-    })
+    unselected_gate(
+        Names::Types,
+        owners,
+        types,
+        file,
+        &Default::default(),
+        |g| gate_suite(g, suite, true),
+    )
 }
 
 /// The gate both walk through: every name in `owners` this file's own clauses
@@ -3224,6 +3253,7 @@ fn unselected_gate(
     owners: &std::collections::BTreeMap<String, String>,
     types: &HashMap<String, Arc<TypeDecl>>,
     file: &FileConsumes<'_>,
+    declared_here: &std::collections::HashSet<String>,
     walk: impl FnOnce(&mut Gate<'_>),
 ) -> Vec<CompileError> {
     let mut gated = std::collections::BTreeMap::new();
@@ -3238,6 +3268,9 @@ fn unselected_gate(
             );
         }
     }
+    // A name this file declares itself (a capability, a function, an agent) is that, not a bare
+    // variant of a sum the file leaves out: `capability Refused = …` beside a `TcpError.Refused`.
+    variants.retain(|v, _| !declared_here.contains(v));
     // A variant another sum in scope declares is that sum's, not this one's.
     variants.retain(|v, sum| {
         !types.iter().any(|(n, t)| {

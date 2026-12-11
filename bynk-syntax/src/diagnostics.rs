@@ -6070,9 +6070,9 @@ npm install --save-dev wrangler@latest",
     Explain {
         code: "bynk.tcp.cleartext",
         blurb: "A `Tcp` instance declared `@tls(off)` with its reason is plaintext: whatever a program sends on it, a password or a token included, travels in the clear and can be read or changed on the way. The warning is the reminder, and the reason (`@cleartext(\"private network\")`) is the record of why it is acceptable. A `Secret` cannot be written to a plaintext connection at all: `sendSecret` is on a `TlsConn` only. If the server speaks STARTTLS, declare `@tls(starttls)` and call `startTls()` before sending a credential; otherwise use `@tls(on)`.",
-        example: "capability Plain = Tcp @host(\"10.0.0.5\") @port(6379) @tls(off) @cleartext(\"private network\")   // ⚠ plaintext
+        example: "capability Plain = Tcp @host(\"cache.example\") @port(6379) @tls(off) @cleartext(\"private network\")    // ⚠ plaintext
 
-capability Cache = Tcp @host(CACHE_HOST) @port(6379) @tls(on)    // ✓",
+capability Cache = Tcp @host(\"cache.example\") @port(6379)    // ✓ TLS",
     },
     Explain {
         code: "bynk.tcp.cleartext_reason",
@@ -6084,16 +6084,16 @@ capability Plain = Tcp @host(\"cache.example\") @port(6379) @tls(off) @cleartext
     Explain {
         code: "bynk.tcp.connection_constructed",
         blurb: "A `TlsConn` or `TcpConn` is given to the closure `Tcp.withConnection` runs, and exists nowhere else: there is a socket behind it. Writing one as a record literal would make a value with nothing behind it, so it is refused. Open a connection with `withConnection` and use the one it hands you.",
-        example: "let c = TlsConn { held: Stream.of([]) }    // ✗ no socket behind it
+        example: "TlsConn { held: s }    // ✗ no socket behind it
 
-Cache.withConnection((c: TlsConn) => { … })    // ✓ the one it hands you",
+let r <- Cache.withConnection((c: TlsConn) => c.readLine())    // ✓ the one it hands you",
     },
     Explain {
         code: "bynk.tcp.connection_escapes",
         blurb: "A `Tcp` connection lives for the one closure `withConnection` runs, and is closed when that closure finishes. A `TlsConn` or `TcpConn` that is in the closure's result (anywhere in it: in an `Option`, a `Result`, a `List`, a record, a sum payload) would be a closed socket by the time anything used it, so the result may not contain one. Read what you need inside the closure and return that.",
-        example: "Cache.withConnection((c: TlsConn) => Effect.pure(c))    // ✗ the connection leaves
+        example: "let r <- Cache.withConnection((c: TlsConn) => Effect.pure(Some(c)))    // ✗ the connection leaves
 
-Cache.withConnection((c: TlsConn) => c.readLine())    // ✓ what was read leaves",
+let r <- Cache.withConnection((c: TlsConn) => c.readLine())    // ✓ what was read leaves",
     },
     Explain {
         code: "bynk.tcp.disallowed_address",
@@ -6105,9 +6105,9 @@ capability Cache = Tcp @host(\"cache.example\") @port(6379)    // ✓",
     Explain {
         code: "bynk.tcp.in_agent",
         blurb: "An open socket keeps a Durable Object in memory and bills its duration for up to 15 minutes per connection, so `Tcp` is refused in an agent for now. Open the connection in a service handler, a queue consumer or a scheduled run instead, and pass the agent what was read.",
-        example: "agent Session {
-    on call touch() -> Effect[()] given Cache { … }    // ✗ `Cache` is a `Tcp`
-}",
+        example: "on call touch() -> Effect[()] given Cache {    // ✗ `Cache` is a `Tcp`
+
+on GET(\"/read\") () -> Effect[HttpResult[String]] by Visitor given Cache {    // ✓ a service handler",
     },
     Explain {
         code: "bynk.tcp.port_25",
@@ -6119,17 +6119,16 @@ capability Smtp = Tcp @host(\"mail.example\") @port(587) @tls(starttls)    // �
     Explain {
         code: "bynk.tcp.starttls_unsupported",
         blurb: "`startTls()` upgrades a plaintext connection in place, so it exists only on a `TcpConn` from an instance declared `@tls(starttls)`. On a `@tls(on)` instance the connection is TLS already, and on a `@tls(off)` one the plaintext is the point. Declare the instance `@tls(starttls)`, or drop the call.",
-        example: "capability Cache = Tcp @host(\"cache.example\") @port(6379) @tls(on)
-// … c.startTls()    // ✗ already TLS
+        example: "let up <- c.startTls()    // ✗ on a `@tls(on)` instance, already TLS
 
-capability Smtp = Tcp @host(\"mail.example\") @port(587) @tls(starttls)    // ✓ then `c.startTls()`",
+capability Smtp = Tcp @host(\"mail.example\") @port(587) @tls(starttls)    // ✓ declared to upgrade",
     },
     Explain {
         code: "bynk.tcp.starttls_unused",
         blurb: "An instance declared `@tls(starttls)` begins in plaintext and is meant to be upgraded; one whose closure never calls `startTls()` sends everything it sends in the clear, which is exactly what `@tls(off)` says and what a downgrade attack hopes for. Call `startTls()` before sending anything private, and check the server's reply first, so that a server that does not offer it fails the call and does not fall back to plaintext.",
-        example: "Smtp.withConnection((c: TcpConn) => c.send(…))    // ✗ never upgraded
+        example: "let r <- Smtp.withConnection((c: TcpConn) => c.readLine())    // ✗ never upgraded
 
-Smtp.withConnection((c: TcpConn) => { …; c.startTls() })    // ✓",
+let up <- c.startTls()    // ✓ upgraded before anything is sent",
     },
     Explain {
         code: "bynk.template.ambiguous_placeholder",

@@ -2263,7 +2263,6 @@ adapter bynk.cloudflare {
 		fn sendBytes(req: Request, body: Bytes) -> Effect[Result[BytesResponse, FetchError]]
 	}
 
-
 	---
 	Why a `Tcp` call did not complete. Cloudflare's runtime reports a connect that
 	fails with one message whatever the cause (a closed port, a refused address, a
@@ -2340,7 +2339,7 @@ adapter bynk.cloudflare {
 	25 is refused (`bynk.tcp.port_25`).
 	---
 	capability Tcp {
-		fn withConnection[T](f: (TlsConn) -> Effect[T]) -> Effect[Result[T, TcpError]]
+		fn withConnection[T](f: TlsConn -> Effect[T]) -> Effect[Result[T, TcpError]]
 	}
 
 	provides Kv = WorkersKv

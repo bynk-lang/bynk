@@ -18,7 +18,7 @@ at once, and `startTls()` against a server that does not speak TLS stalls withou
 
 **Decision.**
 
-- **One scoped closure operation.** `bynk.cloudflare.Tcp.withConnection[T](f: (TlsConn) ->
+- **One scoped closure operation.** `bynk.cloudflare.Tcp.withConnection[T](f: TlsConn ->
   Effect[T]) -> Effect[Result[T, TcpError]]` is declared as an ordinary operation, and
   `bynk_std::SCOPED_CLOSURE_OPS` names it as the only place a closure crosses a capability
   boundary. The exemption applies only to a declaration that comes from the `bynk.cloudflare`

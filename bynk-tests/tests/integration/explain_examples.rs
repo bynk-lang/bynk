@@ -108,6 +108,10 @@ use bynk_syntax::diagnostics::EXPLANATIONS;
 /// with an `expected_warnings.txt` instead (`fixtures/positive/`), named here.
 const WARNING_ONLY: &[(&str, &str)] = &[
     (
+        "bynk.tcp.cleartext",
+        "a warning; `positive/3518_tcp_surface` holds it with `expected_warnings.txt`, beside the TLS and STARTTLS instances it leaves alone",
+    ),
+    (
         "bynk.option.error_discarded",
         "a warning; `positive/5178_option_error_discarded` holds every warned shape and the forms it leaves alone, with `expected_warnings.txt`",
     ),

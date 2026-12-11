@@ -1,0 +1,12 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn, TcpConn }
+
+capability Cache = Tcp @host("cache.example") @port(6379)
+
+service api from http {
+    on GET("/read") () -> Effect[HttpResult[String]] by Visitor given Cache {
+        let r <- Cache.withConnection((c: TlsConn) => c.readLine())
+        Ok("done")
+    }
+}
