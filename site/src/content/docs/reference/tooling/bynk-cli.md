@@ -1685,7 +1685,7 @@ bynk test [INPUT] [--each] [--env NAME] [-o OUTPUT] [--no-run] [--require-tests]
 | `--mutate-fail-under PERCENT` | — | With `--mutate`, exit non-zero when fewer than `PERCENT` of the mutants that ran were killed, or when no mutant reached a suite. |
 | `--changed GIT_REF` | — | With `--mutate`, mutate only declarations in `.bynk` files that differ from `GIT_REF` (a ref, not an option; what `git diff GIT_REF` names, plus files git doesn't track yet). An unknown ref is an error. When nothing changed, `--mutate-fail-under` passes. |
 | `--mutate-jobs N` | 1 | With `--mutate`, run `N` mutants at once (1–256), each in its own scratch output directory. The report doesn't depend on it. |
-| `--mutate-fast` | off | With `--mutate`, run each mutant without `tsc`, which is most of what a mutant costs, and check again with `tsc` what that could have got wrong. Faster, and the report differs from a default run in one stated case: [Fast mode](#fast-mode-mutate-fast). |
+| `--mutate-fast` | off | With `--mutate`, run each mutant without `tsc`, which is most of what a mutant costs, and check again with `tsc` what that could have got wrong. Faster, and the report differs from a default run in one stated case: [Fast mode](#fast-mode---mutate-fast). |
 
 **Exit code** — follows the runner's own process status: `0` when every case
 passed, non-zero on a failing case, a `--case` or `--suite` value that selected
