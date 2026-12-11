@@ -68,14 +68,34 @@ pub(crate) fn event_delivery_row() -> Row {
     }
 }
 
-/// #3517: whether `bynk.toml` names Tail Worker consumers (`tail_consumers = […]` under `[deploy]`
-/// or a worker group). A text scan of the manifest: a commented line does not count.
+/// #3517: whether `bynk.toml` names any Tail Worker consumer: a non-empty `tail_consumers` list under
+/// `[deploy]` or in a worker group. An empty list names none (a group's turns the project's off).
 pub(crate) fn names_tail_consumers(root: &std::path::Path) -> bool {
-    std::fs::read_to_string(root.join("bynk.toml")).is_ok_and(|text| {
-        text.lines()
-            .map(str::trim_start)
-            .any(|line| line.starts_with("tail_consumers") && line.contains('='))
-    })
+    let key = bynk_project::tail_consumers::KEY;
+    let non_empty = |t: &toml::Table| {
+        t.get(key)
+            .and_then(toml::Value::as_array)
+            .is_some_and(|list| !list.is_empty())
+    };
+    let Ok(text) = std::fs::read_to_string(root.join("bynk.toml")) else {
+        return false;
+    };
+    let Ok(doc) = text.parse::<toml::Table>() else {
+        return false;
+    };
+    let Some(deploy) = doc.get("deploy").and_then(toml::Value::as_table) else {
+        return false;
+    };
+    non_empty(deploy)
+        || deploy
+            .get("workers")
+            .and_then(toml::Value::as_table)
+            .is_some_and(|groups| {
+                groups
+                    .values()
+                    .filter_map(toml::Value::as_table)
+                    .any(non_empty)
+            })
 }
 
 /// #3517: the Tail Workers row, a `warn` for any project whose manifest names consumers. Cloudflare
@@ -147,7 +167,12 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         for (manifest, names) in [
             ("[deploy]\ntail_consumers = [\"ops.logs\"]\n", true),
-            ("[deploy.workers.core]\n  tail_consumers = []\n", true),
+            (
+                "[deploy.workers.core]\n  tail_consumers = [\"ops.logs\"]\n",
+                true,
+            ),
+            ("[deploy.workers.core]\n  tail_consumers = []\n", false),
+            ("[deploy]\ntail_consumers = []\n", false),
             ("[deploy]\n# tail_consumers = [\"ops.logs\"]\n", false),
             ("[project]\nname = \"p\"\n", false),
         ] {

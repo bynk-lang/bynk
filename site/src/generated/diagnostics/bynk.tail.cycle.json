@@ -1,5 +1,5 @@
 {
-  "blurb": "Each Tail Worker consumer receives the trace events of the Workers that name it, and a consumer's own invocations are traced like any other. Two Workers that name each other would each feed the other events about handling events, without end. The note names the Workers in the loop. Remove one of the two entries. A cycle through a `foreign(\"…\")` consumer cannot be seen, since Bynk has no view of that Worker's configuration.",
+  "blurb": "Each Tail Worker consumer receives the trace events of the Workers that name it, and a consumer's own invocations are traced like any other. Two Workers that name each other would each feed the other events about handling events, without end, and so would a consumer that calls (`consumes`) a Worker it observes: that Worker's invocation is traced back to the consumer, which calls it again. The message names the Workers in the loop. Remove one of the entries, or have the consumer write somewhere its own Worker is not observed. A `consumes` counts as a call whether or not the code uses it. A cycle through a `foreign(\"…\")` consumer cannot be seen, since Bynk has no view of that Worker's configuration.",
   "category": "Other",
   "categoryAnchor": "other",
   "code": "bynk.tail.cycle",

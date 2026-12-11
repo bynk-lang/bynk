@@ -258,7 +258,10 @@ fn a_tail_consumer_receives_a_producers_events_on_workerd() {
     // Delivery is asynchronous, so the consumer's own log is awaited for the line the platform
     // owes it: the `500` as outcome `ok` with status `500` (the script name is null locally, so
     // it reads `none`; production sets it).
-    let want = ["tail event ok status 500 script none"];
+    let want = [
+        "tail event ok status 200 script none",
+        "tail event ok status 500 script none",
+    ];
     let deadline = Instant::now() + Duration::from_secs(60);
     let consumer_log = loop {
         let log = read_log(&logs_paths[0]);

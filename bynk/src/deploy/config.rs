@@ -1324,6 +1324,11 @@ pub(crate) mod tests {
             self.needs_kv = true;
             self
         }
+        /// #3517: the Tail Workers of the build this one names as consumers.
+        pub(crate) fn tails_to(mut self, workers: &[&str]) -> Self {
+            self.tails_to = names(workers);
+            self
+        }
         /// Derived KV instances, by binding (S4b, #1967).
         pub(crate) fn kv_instances(mut self, bindings: &[&str]) -> Self {
             self.kv_instances = names(bindings);

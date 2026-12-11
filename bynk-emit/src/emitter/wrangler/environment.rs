@@ -315,6 +315,46 @@ mod tests {
             .clone()
     }
 
+    /// #3517: a named environment sends a Worker's trace events to its own consumer
+    /// (`<script>-<env>`, a group's `name` being the script), and keeps a consumer outside the
+    /// build as declared. Qualifying the wrong one would point staging at a missing consumer, or
+    /// at production's.
+    #[test]
+    fn a_project_tail_consumer_is_qualified_and_a_foreign_one_is_kept() {
+        let config = "name = \"shop-orders\"\n\n[[tail_consumers]]\nservice = \"acme-obs\"\n\n[[tail_consumers]]\nservice = \"audit-sink\"\n";
+        let foreign: BTreeSet<String> = ["audit-sink".to_string()].into();
+        let out = render(
+            config,
+            "staging",
+            &Resolved {
+                kv_ids: &BTreeMap::new(),
+                foreign_bindings: &BTreeSet::new(),
+                foreign_tail_consumers: &foreign,
+            },
+        )
+        .expect("renders");
+        let parsed: toml::Table = out.parse().expect("valid TOML out");
+        let consumers = parsed["env"]["staging"]["tail_consumers"]
+            .as_array()
+            .expect("the environment restates its consumers");
+        let services: Vec<&str> = consumers
+            .iter()
+            .map(|c| c["service"].as_str().expect("a service"))
+            .collect();
+        assert_eq!(services, ["acme-obs-staging", "audit-sink"]);
+        // The default environment is the top level, untouched.
+        let default = render(
+            config,
+            "default",
+            &Resolved {
+                kv_ids: &BTreeMap::new(),
+                foreign_bindings: &BTreeSet::new(),
+                foreign_tail_consumers: &foreign,
+            },
+        );
+        assert!(default.is_ok());
+    }
+
     #[test]
     fn the_name_is_the_deployed_name() {
         let b = block("name = \"shop\"\n", "staging", &[], &[]);

@@ -88,7 +88,9 @@ The wiring is checked at the level of Workers, not contexts, and attributed to
 - `bynk.tail.no_handler`: the context has no `from tail` service.
 - `bynk.tail.self_consumer`: a Worker would consume itself, as when a group holds
   a consumer beside a context it observes.
-- `bynk.tail.cycle`: two Workers each name the other.
+- `bynk.tail.cycle`: two Workers each name the other, or a consumer `consumes`
+  (calls) a Worker it observes, so that Worker's traced invocation reaches the
+  consumer again. A `consumes` counts whether or not the code uses it.
 - `bynk.tail.duplicate_service`: a group holds two `from tail` services, but a
   Worker has one `tail` export.
 

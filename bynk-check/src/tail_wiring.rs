@@ -39,6 +39,7 @@ pub fn diagnostics(
     layout: &WorkerLayout,
     kinds: &BTreeMap<String, UnitKind>,
     unit_tables: &HashMap<String, UnitTable>,
+    consumes: &crate::symbols::ConsumeSelections,
 ) -> Vec<CompileError> {
     let contexts: BTreeSet<&str> = kinds
         .iter()
@@ -80,6 +81,7 @@ pub fn diagnostics(
     }
     // Worker → the Workers of the project it names as consumers.
     let mut edges: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut tail_edges: Vec<(String, String)> = Vec::new();
     for producer in &contexts {
         let from = layout.dir(producer);
         for consumer in layout.tail_consumers(producer) {
@@ -129,10 +131,27 @@ pub fn diagnostics(
                 );
                 continue;
             }
+            tail_edges.push((from.clone(), to.clone()));
             edges.entry(from.clone()).or_default().insert(to);
         }
     }
-    if let Some(cycle) = find_cycle(&edges) {
+    // A consumer that calls a Worker it observes closes the loop the other way: that Worker's
+    // invocation is traced back to the consumer, which calls it again. So the Service Binding
+    // edges between the project's Workers join the tail edges the cycle is searched in.
+    for (caller, clauses) in consumes {
+        if !contexts.contains(caller.as_str()) {
+            continue;
+        }
+        for (target, _) in clauses {
+            if contexts.contains(target.as_str()) && layout.dir(target) != layout.dir(caller) {
+                edges
+                    .entry(layout.dir(caller))
+                    .or_default()
+                    .insert(layout.dir(target));
+            }
+        }
+    }
+    if let Some(cycle) = find_cycle_through_tail(&tail_edges, &edges) {
         once(
             &mut out,
             "bynk.tail.cycle",
@@ -140,7 +159,7 @@ pub fn diagnostics(
             error(
                 "bynk.tail.cycle",
                 format!(
-                    "Tail Worker consumers form a cycle ({}): each Worker's trace events would be delivered to the other, and each delivery produces more",
+                    "Tail Worker consumers form a cycle ({}), through tail delivery and calls between the Workers: each Worker's trace events would reach the next, and each delivery produces more events",
                     cycle.join(" → ")
                 ),
             ),
@@ -149,35 +168,40 @@ pub fn diagnostics(
     out
 }
 
-/// The first cycle in `edges`, closed onto its first Worker (`a → b → a`), in Worker order.
-fn find_cycle(edges: &BTreeMap<String, BTreeSet<String>>) -> Option<Vec<String>> {
-    fn visit(
+/// The first cycle that uses a tail edge: for each tail edge `from → to`, a path back from `to` to
+/// `from` over `edges` (tail and call edges both), closed onto `from`. A cycle of calls alone is
+/// the group and `consumes` checks' to report, not this one's.
+fn find_cycle_through_tail(
+    tail_edges: &[(String, String)],
+    edges: &BTreeMap<String, BTreeSet<String>>,
+) -> Option<Vec<String>> {
+    fn path_to(
         node: &str,
+        goal: &str,
         edges: &BTreeMap<String, BTreeSet<String>>,
-        done: &mut BTreeSet<String>,
+        seen: &mut BTreeSet<String>,
         path: &mut Vec<String>,
-    ) -> Option<Vec<String>> {
-        if let Some(at) = path.iter().position(|p| p == node) {
-            let mut cycle = path[at..].to_vec();
-            cycle.push(node.to_string());
-            return Some(cycle);
-        }
-        if !done.insert(node.to_string()) {
-            return None;
-        }
+    ) -> bool {
         path.push(node.to_string());
-        for next in edges.get(node).into_iter().flatten() {
-            if let Some(cycle) = visit(next, edges, done, path) {
-                return Some(cycle);
+        if node == goal {
+            return true;
+        }
+        if seen.insert(node.to_string()) {
+            for next in edges.get(node).into_iter().flatten() {
+                if path_to(next, goal, edges, seen, path) {
+                    return true;
+                }
             }
         }
         path.pop();
-        None
+        false
     }
-    let mut done = BTreeSet::new();
-    for node in edges.keys() {
-        if let Some(cycle) = visit(node, edges, &mut done, &mut Vec::new()) {
-            return Some(cycle);
+    let mut sorted = tail_edges.to_vec();
+    sorted.sort();
+    for (from, to) in sorted {
+        let mut path = vec![from.clone()];
+        if path_to(&to, &from, edges, &mut BTreeSet::new(), &mut path) {
+            return Some(path);
         }
     }
     None
@@ -198,21 +222,39 @@ mod tests {
             .collect()
     }
 
+    fn tails(list: &[(&str, &str)]) -> Vec<(String, String)> {
+        list.iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect()
+    }
+
     #[test]
-    fn a_two_worker_cycle_is_found_and_closed() {
+    fn two_workers_naming_each_other_are_a_cycle_closed_onto_the_first() {
         let e = edges(&[("a", &["b"]), ("b", &["a"])]);
-        assert_eq!(find_cycle(&e).unwrap(), ["a", "b", "a"]);
+        let cycle = find_cycle_through_tail(&tails(&[("a", "b"), ("b", "a")]), &e);
+        assert_eq!(cycle.unwrap(), ["a", "b", "a"]);
+    }
+
+    /// A consumer that calls a Worker it observes: `shop` tails to `logs`, and `logs` calls `shop`.
+    #[test]
+    fn a_consumer_that_calls_a_worker_it_observes_is_a_cycle() {
+        let e = edges(&[("shop", &["logs"]), ("logs", &["shop"])]);
+        let cycle = find_cycle_through_tail(&tails(&[("shop", "logs")]), &e);
+        assert_eq!(cycle.unwrap(), ["shop", "logs", "shop"]);
     }
 
     #[test]
-    fn a_chain_is_not_a_cycle() {
-        let e = edges(&[("a", &["b"]), ("b", &["c"])]);
-        assert!(find_cycle(&e).is_none());
+    fn a_chain_and_a_fan_in_are_not_cycles() {
+        let chain = edges(&[("a", &["b"]), ("b", &["c"])]);
+        assert!(find_cycle_through_tail(&tails(&[("a", "b")]), &chain).is_none());
+        let fan = edges(&[("a", &["c"]), ("b", &["c"])]);
+        assert!(find_cycle_through_tail(&tails(&[("a", "c"), ("b", "c")]), &fan).is_none());
     }
 
+    /// Calls alone that loop are the group and `consumes` checks' to report, not this one's.
     #[test]
-    fn a_fan_in_is_not_a_cycle() {
-        let e = edges(&[("a", &["c"]), ("b", &["c"])]);
-        assert!(find_cycle(&e).is_none());
+    fn a_cycle_of_calls_alone_is_not_this_checks() {
+        let e = edges(&[("a", &["b"]), ("b", &["a"]), ("c", &["d"])]);
+        assert!(find_cycle_through_tail(&tails(&[("c", "d")]), &e).is_none());
     }
 }
