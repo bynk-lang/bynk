@@ -857,6 +857,53 @@ deployed with `bynk deploy --env split --yes`; the edit for `v2` adds an `Option
 response (compatible in both directions: a caller that expects it can be served by a callee that
 does not send it, and the reverse) and changes the route's body marker.
 
+**The project's sources.** `splitprobe` is two files and a manifest; the live check had to reconstruct
+them, so they are here, and both versions below build with `bynk build` (checked on 11 December 2026).
+
+`bynk.toml`:
+
+```toml
+[project]
+name = "splitprobe"
+version = "0.1.0"
+```
+
+`src/splitprobe/pricing.bynk`, `v1`:
+
+```bynk
+context splitprobe.pricing
+
+exports transparent { Quote }
+
+type Quote = { amount: Int, marker: String }
+
+service price {
+	on call(sku: String) -> Effect[Quote] by Caller {
+		Quote { amount: 100, marker: "v1" }
+	}
+}
+```
+
+`src/splitprobe/orders.bynk`, `v1`:
+
+```bynk
+context splitprobe.orders
+
+consumes splitprobe.pricing as Pricing
+
+service api from http {
+	on GET("/") () -> Effect[HttpResult[String]] by v: Visitor {
+		let q <- Pricing.price("widget")
+		Ok("pricing_version=\(q.marker) orders_version=v1")
+	}
+}
+```
+
+**The edit for `v2` (E1)** gives `Quote` a `note: Option[String]` (compatible both ways), and changes
+the markers: in `pricing.bynk`, `type Quote = { amount: Int, marker: String, note: Option[String] }`
+and `Quote { amount: 100, marker: "v2", note: None }`; in `orders.bynk`, `orders_version=v2`. §11.4 uses
+the same edit. A later `v3` edit changes the two markers again (`"v3"`, `orders_version=v3`).
+
 | # | Command | Expected |
 |---|---|---|
 | L1 | `bynk deploy --env split --percentage 10 --dry-run --format json` | exit 0; `splits` has two entries, state `would_start`, callee first; `refusals` empty |
