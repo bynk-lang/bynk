@@ -471,10 +471,7 @@ fn walk_expr_for_constraints(
         }
         // `T.method(...)` written as MethodCall with receiver Ident(T).
         ExprKind::MethodCall {
-            receiver,
-            method,
-            args,
-            ..
+            receiver, method, ..
         } => {
             if let ExprKind::Ident(id) = &receiver.kind
                 && let Some(ct) = consumed.get(&id.name)
