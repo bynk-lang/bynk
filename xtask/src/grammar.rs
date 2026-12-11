@@ -605,7 +605,8 @@ mod tests {
         // Collection length refinements (#3806) added: refined_collection_type. Net +1.
         // #5157 (agent seeding) added: seed_stmt (`seed <instance> raw <json>`). Net +1.
         // #5191 (structural seeds) added: anon_record, anon_field. Net +2.
-        assert_eq!(rules.len(), 220);
+        // Tail Workers (#3517, slice 1a) added: trace_handler. Net +1.
+        assert_eq!(rules.len(), 221);
         assert!(rules.iter().any(|r| r == "http_handler"));
         assert!(rules.iter().any(|r| r == "_type_ref"));
         // The two trivial wrappers the display layer collapses are excluded.
