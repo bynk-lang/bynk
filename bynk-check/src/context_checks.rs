@@ -1950,93 +1950,7 @@ pub(crate) fn check_service_protocols(
                 if let ServiceProtocol::Events { event_type, .. } = &service.protocol
                     && handler.kind == HandlerKind::Event
                 {
-                    // #1781: emission is fire-and-forget, so a subscriber's
-                    // result has nowhere to go; it returns `Effect[()]`. A
-                    // non-`Effect` return is `bynk.service.return_not_effect`'s.
-                    if let TypeRef::Effect(inner, _) = &handler.return_type
-                        && !matches!(inner.as_ref(), TypeRef::Unit(_))
-                    {
-                        errors.push(
-                            CompileError::new(
-                                "bynk.event.return_not_effect_unit",
-                                handler.return_type.span(),
-                                format!(
-                                    "an `on event` handler must return `Effect[()]`, but got `{}`",
-                                    ts_type_ref_display(&handler.return_type)
-                                ),
-                            )
-                            .with_note(
-                                "emission is fire-and-forget: nothing receives a subscriber's result",
-                            ),
-                        );
-                    }
-                    if let Some(param) = handler.params.first() {
-                        let header_name = type_ref_named(event_type);
-                        let param_name = type_ref_named(&param.type_ref);
-                        if header_name.is_none() || header_name != param_name {
-                            errors.push(
-                                CompileError::new(
-                                    "bynk.event.handler_param_type_mismatch",
-                                    param.type_ref.span(),
-                                    format!(
-                                        "this handler's parameter type does not match the header's event type `{}`",
-                                        type_ref_to_display(event_type)
-                                    ),
-                                )
-                                .with_note(
-                                    "an `on event(e: E)` handler's parameter must be the same event type its `from Events(E)` header names",
-                                ),
-                            );
-                        }
-                    }
-                    // Events track, slice 2 (spine #936): the arity/type
-                    // check for the optional `env: EventEnvelope` second
-                    // parameter — a latent gap independent of whether this
-                    // slice's envelope machinery is ever used. Before this,
-                    // `on event(e: E, extra: Whatever)` parsed and passed
-                    // every existing check (the type-mismatch check above
-                    // only ever inspected `params.first()`), then failed as
-                    // a raw `tsc` argument-count error at the generated
-                    // call site rather than a bynk diagnostic. A malformed
-                    // *first* parameter is caught above already
-                    // (`handler_param_type_mismatch` fires when position 0
-                    // isn't the header's event type, including when it's
-                    // `EventEnvelope` written in the wrong slot) — this
-                    // check only adds the arity bound and the second
-                    // parameter's required type.
-                    match handler.params.len() {
-                        0 => errors.push(
-                            CompileError::new(
-                                "bynk.event.bad_params",
-                                handler.span,
-                                "`on event` handlers take at least one parameter (the event payload)",
-                            )
-                            .with_note("add the payload parameter — e.g. `on event(e: E)`"),
-                        ),
-                        1 => {}
-                        2 => {
-                            let env_param = &handler.params[1];
-                            if type_ref_named(&env_param.type_ref) != Some("EventEnvelope") {
-                                errors.push(
-                                    CompileError::new(
-                                        "bynk.event.bad_params",
-                                        env_param.type_ref.span(),
-                                        "an `on event` handler's second parameter must be `EventEnvelope`",
-                                    )
-                                    .with_note(
-                                        "the payload comes first; `EventEnvelope` carries runtime metadata about the emission (eventId, publisherId, emittedAt, schemaVersion)",
-                                    ),
-                                );
-                            }
-                        }
-                        n => errors.push(CompileError::new(
-                            "bynk.event.bad_params",
-                            handler.params[2].span,
-                            format!(
-                                "`on event` handlers take at most two parameters (the event payload and, optionally, `EventEnvelope`), got {n}"
-                            ),
-                        )),
-                    }
+                    check_event_handler(event_type, handler, errors);
                 }
                 continue;
             }
@@ -2168,6 +2082,97 @@ fn batch_wrong_protocol(handler: &Handler, protocol: &ServiceProtocol) -> Compil
             "a batch is what a queue consumer receives; to handle one message at a time use `on message`, and other protocols have their own handlers",
         )
     }
+}
+
+/// Events track (#936, #1781): the checks of a `from Events(E)` service's `on event` handler
+/// beyond its protocol match: the return type, the payload type against the header's `E`, and
+/// the arity and type of the optional envelope parameter.
+fn check_event_handler(event_type: &TypeRef, handler: &Handler, errors: &mut Vec<CompileError>) {
+    // #1781: emission is fire-and-forget, so a subscriber's
+    // result has nowhere to go; it returns `Effect[()]`. A
+    // non-`Effect` return is `bynk.service.return_not_effect`'s.
+    if let TypeRef::Effect(inner, _) = &handler.return_type
+        && !matches!(inner.as_ref(), TypeRef::Unit(_))
+    {
+        errors.push(
+            CompileError::new(
+                "bynk.event.return_not_effect_unit",
+                handler.return_type.span(),
+                format!(
+                    "an `on event` handler must return `Effect[()]`, but got `{}`",
+                    ts_type_ref_display(&handler.return_type)
+                ),
+            )
+            .with_note("emission is fire-and-forget: nothing receives a subscriber's result"),
+        );
+    }
+    if let Some(param) = handler.params.first() {
+        let header_name = type_ref_named(event_type);
+        let param_name = type_ref_named(&param.type_ref);
+        if header_name.is_none() || header_name != param_name {
+            errors.push(
+                        CompileError::new(
+                            "bynk.event.handler_param_type_mismatch",
+                            param.type_ref.span(),
+                            format!(
+                                "this handler's parameter type does not match the header's event type `{}`",
+                                type_ref_to_display(event_type)
+                            ),
+                        )
+                        .with_note(
+                            "an `on event(e: E)` handler's parameter must be the same event type its `from Events(E)` header names",
+                        ),
+                    );
+        }
+    }
+    // Events track, slice 2 (spine #936): the arity/type
+    // check for the optional `env: EventEnvelope` second
+    // parameter — a latent gap independent of whether this
+    // slice's envelope machinery is ever used. Before this,
+    // `on event(e: E, extra: Whatever)` parsed and passed
+    // every existing check (the type-mismatch check above
+    // only ever inspected `params.first()`), then failed as
+    // a raw `tsc` argument-count error at the generated
+    // call site rather than a bynk diagnostic. A malformed
+    // *first* parameter is caught above already
+    // (`handler_param_type_mismatch` fires when position 0
+    // isn't the header's event type, including when it's
+    // `EventEnvelope` written in the wrong slot) — this
+    // check only adds the arity bound and the second
+    // parameter's required type.
+    match handler.params.len() {
+                0 => errors.push(
+                    CompileError::new(
+                        "bynk.event.bad_params",
+                        handler.span,
+                        "`on event` handlers take at least one parameter (the event payload)",
+                    )
+                    .with_note("add the payload parameter — e.g. `on event(e: E)`"),
+                ),
+                1 => {}
+                2 => {
+                    let env_param = &handler.params[1];
+                    if type_ref_named(&env_param.type_ref) != Some("EventEnvelope") {
+                        errors.push(
+                            CompileError::new(
+                                "bynk.event.bad_params",
+                                env_param.type_ref.span(),
+                                "an `on event` handler's second parameter must be `EventEnvelope`",
+                            )
+                            .with_note(
+                                "the payload comes first; `EventEnvelope` carries runtime metadata about the emission (eventId, publisherId, emittedAt, schemaVersion)",
+                            ),
+                        );
+                    }
+                }
+                n => errors.push(CompileError::new(
+                    "bynk.event.bad_params",
+                    handler.params[2].span,
+                    format!(
+                        "`on event` handlers take at most two parameters (the event payload and, optionally, `EventEnvelope`), got {n}"
+                    ),
+                )),
+            }
 }
 
 fn protocol_label(p: &ServiceProtocol) -> &'static str {

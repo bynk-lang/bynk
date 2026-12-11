@@ -1,6 +1,6 @@
 ---
 level: patch
-changelog: "Tail Workers (#3517) slice 1a, behind `bynk.tail`: the `from tail` service with `on trace(events: List[TraceEvent]) -> Effect[()]`, the first-party `TraceEvent` family in `bynk.cloudflare`, and six `bynk.tail.*` diagnostics; checked only, no Worker `tail` export yet"
+changelog: Tail Workers (#3517) slice 1a, behind `bynk.tail`: the `from tail` service with `on trace(events: List[TraceEvent]) -> Effect[()]`, the first-party `TraceEvent` family in `bynk.cloudflare`, and six `bynk.tail.*` diagnostics; checked only, no Worker `tail` export yet
 ---
 
 ## ADR: tail-slice1a-surface
