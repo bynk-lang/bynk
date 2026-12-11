@@ -1363,11 +1363,13 @@ bynk check --fix=bynk.given.unused_capability
   that calls it short of the same capability), so each round re-checks the
   edited text and takes what is now fixable, up to ten rounds.
 - **It writes nothing unless the whole run is sound.** Every round runs in
-  memory and the files are written once it settles. If a round would introduce a
-  diagnostic that has no single machine-applicable fix, or the fixes are still
+  memory and the files are written once it settles. If a round would introduce an
+  *error* that has no single machine-applicable fix, or the fixes are still
   being applied after ten rounds (two fixes undoing each other), the run names
-  the problem, writes nothing, and exits non-zero. The report of the diagnostics
-  that remain follows as usual.
+  the problem, writes nothing, and exits non-zero. A warning or a hint never
+  stops a run, including one the fix reveals (a file that did not parse had its
+  later lints held back until a fix made it parse): it is reported as `check`
+  reports it. The report of the diagnostics that remain follows as usual.
 - **It writes only files that change, in place, and does not format.** A file
   with nothing to fix keeps its modification time. Run [`bynk fmt`](#bynk-fmt)
   afterwards if you want both. One line per file written precedes the report:

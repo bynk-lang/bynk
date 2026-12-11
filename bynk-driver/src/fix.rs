@@ -9,10 +9,12 @@
 //! - **A fixpoint** (DECISION C). Re-check the edited text and re-apply until a
 //!   pass takes no edits, capped at [`PASS_CAP`] passes. Past the cap two fixes
 //!   are undoing each other: the run is refused.
-//! - **A gate** (DECISION D). A pass is accepted only if every diagnostic it
+//! - **A gate** (DECISION D). A pass is accepted only if every *error* it
 //!   introduces carries a single machine-applicable fix, so the next pass can
-//!   resolve it. Any other new diagnostic needs a human, and the run is
-//!   refused. The editor's gate is stricter (no new diagnostic at all) because
+//!   resolve it. Any other new error needs a human, and the run is refused.
+//!   A warning or a hint never refuses (#5361): it is reported as `check`
+//!   reports it, and it is often only newly *visible*, since a file that did
+//!   not parse had its later lints held back until a fix made it parse. The editor's gate is stricter (no new diagnostic at all) because
 //!   it applies once; a fixpoint has to allow the cascade it exists for.
 //! - **Nothing written until the end** (DECISION D/E). Every pass runs in
 //!   memory over the source texts; only files whose text changed are written,
@@ -268,18 +270,21 @@ fn found_clone(found: &[Found]) -> Vec<Found> {
         .collect()
 }
 
-/// DECISION D: a pass may add diagnostics only if each carries a single
-/// machine-applicable fix. Diagnostics are matched across the edit by
-/// (file, category, message), since their spans move; a key with more fixless
-/// diagnostics after the pass than before has gained one. With
-/// `fixless_only` false every diagnostic counts, which is how the final state
-/// is held against the input.
+/// DECISION D: a pass may add *errors* only if each carries a single
+/// machine-applicable fix. Warnings and hints are not counted (#5361): they do
+/// not fail a build, and a lint a parse error was hiding appears the moment a
+/// fix makes the file parse, which is the fix working, not breaking. Errors
+/// are matched across the edit by (file, category, message), since their spans
+/// move; a key with more fixless errors after the pass than before has gained
+/// one. With `fixless_only` false every error counts, which is how the final
+/// state is held against the input.
 fn gate(before: &[Found], after: &[Found], fixless_only: bool) -> Result<(), Refusal> {
     type Key<'a> = (&'a Option<PathBuf>, &'static str, &'a str);
     fn counted<'a>(found: &'a [Found], fixless_only: bool) -> HashMap<Key<'a>, usize> {
         let mut counts = HashMap::new();
         for f in found
             .iter()
+            .filter(|f| Severity::for_error(&f.error) == Severity::Error)
             .filter(|f| !fixless_only || lone_fix(&f.error).is_none())
         {
             *counts
@@ -563,6 +568,57 @@ mod tests {
         })
         .expect("accepted");
         assert_eq!(plan.files[0].fixed, "y");
+    }
+
+    /// A registered warning code, so `Severity::for_error` reads it as one.
+    const WARNING: &str = "bynk.option.error_discarded";
+
+    #[test]
+    fn a_pass_that_surfaces_a_warning_is_accepted_and_the_fix_is_written() {
+        // The #5339 case: the file's `1.days` hid a later lint; the fix makes the
+        // file parse and the lint appears, with no fix of its own.
+        let plan = run("x", |text| match text {
+            "x" => vec![rewrite("t.one", "x", "y")],
+            _ => vec![CompileError::new(WARNING, Span::new(0, 1), "newly visible")],
+        })
+        .expect("a warning does not refuse");
+        assert_eq!(plan.files[0].fixed, "y");
+    }
+
+    #[test]
+    fn a_pass_that_surfaces_a_warning_and_no_error_is_still_clean_of_new_errors() {
+        // Fixless warnings in the final state, too: the end-of-run gate is errors only.
+        let plan = run("x", |text| {
+            let mut found = vec![CompileError::new(WARNING, Span::new(0, 1), "w")];
+            if text == "x" {
+                found.push(rewrite("t.one", "x", "y"));
+            }
+            found
+        })
+        .expect("accepted");
+        assert_eq!(plan.files[0].fixed, "y");
+    }
+
+    #[test]
+    fn a_pass_that_introduces_an_error_alongside_a_warning_is_still_refused() {
+        let refusal = run("x", |text| match text {
+            "x" => vec![rewrite("t.one", "x", "y")],
+            _ => vec![
+                CompileError::new(WARNING, Span::new(0, 1), "w"),
+                CompileError::new("t.stuck", Span::new(0, 1), "needs a human"),
+            ],
+        })
+        .expect_err("the new error refuses");
+        assert!(
+            matches!(
+                refusal,
+                Refusal::NewUnfixable {
+                    category: "t.stuck",
+                    ..
+                }
+            ),
+            "{refusal:?}"
+        );
     }
 
     #[test]
