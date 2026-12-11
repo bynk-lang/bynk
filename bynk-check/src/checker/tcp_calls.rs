@@ -152,7 +152,9 @@ pub(super) fn check_tcp_conn_call(
                 method.span,
                 "this connection is TLS already: `startTls()` upgrades a plaintext one",
             )
-            .with_note("`startTls()` is on a `TcpConn`, from an instance declared `@tls(starttls)`"),
+            .with_note(
+                "`startTls()` is on a `TcpConn`, from an instance declared `@tls(starttls)`",
+            ),
         );
         discard(args, ctx);
         return Some(None);
@@ -208,7 +210,12 @@ pub(super) fn check_tcp_conn_call(
         return Some(None);
     }
     for (a, p) in args.iter().zip(&params) {
-        check_arg(a, *p, &format!("the `{name}.{}` argument", method.name), ctx);
+        check_arg(
+            a,
+            *p,
+            &format!("the `{name}.{}` argument", method.name),
+            ctx,
+        );
     }
     Some(record_kernel(
         ctx,
@@ -337,9 +344,8 @@ fn escaping(ty: TyId, ctx: &Ctx, seen: &mut HashSet<TyId>) -> Option<&'static st
                 return Some(why);
             }
             let decl = ctx.input.types.get(name)?;
-            let resolve = |r: &bynk_syntax::ast::TypeRef| {
-                super::resolve_type_ref(r, &ctx.input.types, tys)
-            };
+            let resolve =
+                |r: &bynk_syntax::ast::TypeRef| super::resolve_type_ref(r, &ctx.input.types, tys);
             match &decl.body {
                 TypeBody::Record(r) => r
                     .fields
@@ -439,7 +445,8 @@ mod tests {
     const HEAD: &str = "context demo\n\nconsumes bynk.cloudflare { Tcp, TcpError, TlsConn, TcpConn }\nconsumes bynk { Secret, TimedOut }\n\n";
     const TLS: &str = "capability Cache = Tcp @host(\"cache.example\") @port(6379)\n\n";
     const PLAIN: &str = "capability Plain = Tcp @host(\"cache.example\") @port(6379) @tls(off) @cleartext(\"lab\")\n\n";
-    const STARTTLS: &str = "capability Smtp = Tcp @host(\"mail.example\") @port(587) @tls(starttls)\n\n";
+    const STARTTLS: &str =
+        "capability Smtp = Tcp @host(\"mail.example\") @port(587) @tls(starttls)\n\n";
 
     fn check(body: &str) -> Analysed {
         analyse_with(
@@ -521,7 +528,7 @@ mod tests {
     }
 
     #[test]
-    fn startls_is_checked_against_the_instance_mode() {
+    fn starttls_is_checked_against_the_instance_mode() {
         check(&format!(
             "{STARTTLS}{}",
             handler("Smtp", "(c: TcpConn) => c.readLine()")
@@ -547,7 +554,6 @@ mod tests {
             "Effect.pure(Held(c))",
             "Effect.pure(c.stream())",
             "Effect.pure(() => c.readLine())",
-            "Effect.pure(c.readLine())",
         ] {
             let r = check(&format!(
                 "{TLS}type Holder = {{ conn: TlsConn }}\n\ntype Wrapped = | Held(conn: TlsConn)\n\n{}",

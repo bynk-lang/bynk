@@ -80,7 +80,10 @@ pub fn tls_option(kind: &ExprKind, span: Span) -> Result<OptionValue, CompileErr
 /// `@port(n)`: a TCP port, not 25.
 pub fn port_option(value: i64, span: Span) -> Result<OptionValue, CompileError> {
     if !(1..=65535).contains(&value) {
-        return Err(invalid(span, "`@port` is a TCP port, 1 to 65535".to_string()));
+        return Err(invalid(
+            span,
+            "`@port` is a TCP port, 1 to 65535".to_string(),
+        ));
     }
     if value == 25 {
         return Err(CompileError::new(
@@ -121,7 +124,9 @@ pub fn timeout_option(kind: &ExprKind, span: Span) -> Result<OptionValue, Compil
             span,
             "`@timeout` takes a positive whole number of seconds".to_string(),
         )
-        .with_note("write `@timeout(2.seconds)`, for example: it bounds the connect and each read")),
+        .with_note(
+            "write `@timeout(2.seconds)`, for example: it bounds the connect and each read",
+        )),
     }
 }
 
@@ -349,7 +354,13 @@ mod tests {
 
     #[test]
     fn public_addresses_and_names_are_not_refused() {
-        for host in ["8.8.8.8", "93.184.216.34", "cache.example", "localhost", "2001:4860:4860::8888"] {
+        for host in [
+            "8.8.8.8",
+            "93.184.216.34",
+            "cache.example",
+            "localhost",
+            "2001:4860:4860::8888",
+        ] {
             assert!(refused_address(host).is_none(), "{host}");
         }
     }
@@ -367,7 +378,10 @@ mod tests {
     #[test]
     fn port_25_has_its_own_code() {
         let span = Span::new(0, 1);
-        assert_eq!(port_option(25, span).unwrap_err().category, "bynk.tcp.port_25");
+        assert_eq!(
+            port_option(25, span).unwrap_err().category,
+            "bynk.tcp.port_25"
+        );
         assert!(port_option(587, span).is_ok());
         assert!(port_option(0, span).is_err());
         assert!(port_option(65536, span).is_err());

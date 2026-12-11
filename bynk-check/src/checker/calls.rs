@@ -4099,7 +4099,8 @@ fn check_method_call_inner(
         return r;
     }
     // #3518: a `Tcp` connection's reads and writes.
-    if let Some(r) = super::tcp_calls::check_tcp_conn_call(recv_ty, method, args, span, expr_id, ctx)
+    if let Some(r) =
+        super::tcp_calls::check_tcp_conn_call(recv_ty, method, args, span, expr_id, ctx)
     {
         return r;
     }
