@@ -1,6 +1,6 @@
 # The standard library: a bundled core and independent packages
 
-- **Status:** Settled with the maintainer on 11 December 2026 (§4); awaiting review. Spine: [#5340](https://github.com/bynk-lang/bynk/issues/5340).
+- **Status:** Settled (11 December 2026, §4); re-settling for slice 3a's findings (§4 Q10), in effect when #5350 is accepted. Spine: [#5340](https://github.com/bynk-lang/bynk/issues/5340). Slice proposals: S1 #5349, S3a #5350, S5 #5351.
 - **Theme:** Split the standard library into two tiers:
   - **the core:** ships with the toolchain, and is the only library code the compiler may name;
   - **packages:** versioned on their own and distributed through the registry.
@@ -102,6 +102,10 @@ per packaging D10).
 - **The first-party lift is gated.** Packaging D9 says "ambient and stdlib publish after the ABI
   freeze"; slice 7 is "gated on the ABI freeze (≈1.0)".
 - **No manifest field states a minimum toolchain.** `bynk-project/src/manifest.rs` has none.
+  The registry-side half exists, unused: every index line has a signed `toolchain` field
+  (`bynk-registry-core/src/protocol.rs:266-267`), and selection already skips a version that needs
+  a newer `bynk` (`bynk/src/registry/select.rs:57-62`). Nothing fills the field in: the reference
+  registry writes `toolchain: None` (`bynk/src/registry/commands.rs:189`).
 - **Rough coupling today.** The count of `bynk-check`/`bynk-emit` source files that name each unit
   or its constant:
   - none for `bynk.url`, `bynk.range` and `bynk.validation` (the last is reached through the
@@ -136,11 +140,13 @@ what it happens to name today. Either of two reasons:
 
 The order follows the earlier survey: exact derivations that stay O(n) come first. A family moves
 only if its Bynk body is exact (the same results, faults and evaluation order) and benchmarks
-show no regression on the paths it is called from.
+show no regression on the paths it is called from. The one allowance is human-readable message
+text (Q10): a slice may normalise it if its proposal lists every change and the release note
+carries them.
 
 | Family | Today | In the core |
 |---|---|---|
-| Refinement-violation messages | Rust strings, pre-escaped, at six or more emitter sites (`predicate.rs:77–450`) | `ValidationRule.message()` in `bynk.validation`; `rule` is already emitted as data (`predicate_rule.rs:61`) |
+| Refinement-violation messages | Rust strings, pre-escaped, at about ten emitter sites (`predicate.rs:77–450`); 831 literals across 411 golden files | `ValidationRule.message(subject)` in `bynk.validation`, called only on the failure path; `rule` is already emitted as data (`predicate_rule.rs:61`). See Q10 |
 | `Set` algebra | `runtime/keys.ts:323–359` | Over `toList`, `Set.of` and `contains`. `kernel_op.rs:155` already says these "are the `bynk.set` commons" |
 | `Map` `getOrElse`/`filter`/`mapValues`/`fold` | `kernel_collections.rs:61–102`, `keys.ts:296–321` | Over `entries`, `Map.of` and `get` |
 | `List` `sequenceAll`/`sequenceTry`, `filterMap`, `count`, `zipWith`, `join(other, on, into)` | Inline blocks and IIFEs in `lower_list*.rs` | `filterMap`, `flatMap` and `match` |
@@ -186,7 +192,8 @@ A package function may carry a binding that the emitter calls instead of its Byn
 
 Q1–Q8 were settled together before the settling PR opened, each on the recommended option. Q9
 was raised by review of the settling PR and settled with the maintainer later the same day, also
-on the recommended option.
+on the recommended option. Q10 re-settles direction after slice 3a's research (#5350): it records
+what that slice found, and its points take effect when #5350 is accepted.
 
 **Q1. The ABI-freeze gate stands for publishing.** Packaging D9 is unchanged: no first-party
 package publishes before the ABI freeze and the registry's go-live (R6.2). Everything else in
@@ -217,6 +224,8 @@ it only consumes core types.
   injection rule like the `PRELUDE_TYPES` spelling table (§2). The ADR also says how such a
   method relates to the kernel-table entry the emitter lowers from (§3.2). Slice 3d depends on
   both.
+- Slice 3a lands the first compiler-driven injection, of `bynk.validation` (Q10). The Q3 ADR
+  generalises that rule rather than inventing a second one.
 
 **Q4. Irreducible built-ins are declared in source with `@builtin`.**
 - A bodiless, documented declaration in a core unit, for example
@@ -275,20 +284,45 @@ planned packages: it hard-codes `bynk.crypto`'s key types as never `Codable` (`C
   - exempting L3 adapters from the rule.
 - The vocabulary of markers is for the ADR.
 
+**Q10. Slice 3a's findings (re-settling, 11 December 2026; in effect when #5350 is accepted).** Researching slice 3a's proposal
+(#5350) found three things the track had assumed away:
+- **The message is part of the wire contract.** `wireRefusal` sends
+  `violation: { field, message, rule }` (`bynk-emit/runtime/src/boundary.ts:73-78`), and OpenAPI
+  marks `message` required.
+- **`ValidationRule` can't reproduce every message on its own.**
+  - Float and Duration bounds reach the runtime as values, so their source spelling (`1.50`,
+    `60.seconds`) is lost.
+  - Length rules don't say whether they count text, elements, entries or octets.
+  - `WellFormed` carries nothing.
+- **Nothing injects `bynk.validation` where its function is called.** The emitted rule is a plain
+  tagged literal precisely so that it needs no import (`bynk-ts/src/predicate_rule.rs:7-9`).
+  `implicit_uses.rs` injects the unit only when the source spells `.rule`.
+
+The direction, as proposed in #5350 (acceptance of that issue is the sign-off):
+- **The exactness rule (§3.2) allows one exception:** human-readable message text may be
+  normalised. Each change must be listed in its slice's proposal and in the release note.
+  Results, faults, evaluation order and machine-readable data (`rule`) stay exact.
+- **Information the rule lacks comes from an emitter-supplied argument**
+  (`ValidationRule.message(subject: Subject)`), never from new fields on a Stable type.
+- **A unit whose emission calls a core function gets that unit injected by the compiler.**
+  Slice 3a is the first case. The Q3 ADR's injection rule generalises it.
+- **Compile-time surfaces keep a single Rust renderer**, pinned to the Bynk method by an agreement
+  test, because they cannot run Bynk.
+
 ## 5. Candidate slice decomposition
 
 | Slice | Content | Gate |
 |---|---|---|
 | 0 | Front-loaded ADRs (§6), and the structural test that the compiler names only core units. Its allow-list starts with the retired tier (removed by slice 4) and `bynk.crypto` and `bynk.cloudflare` (removed by slices 7a and 7b), and may only shrink | Track settled |
-| 1 | Readable sources: first-party go-to-definition, document links and hover links; book pages render core sources | None |
+| 1 | Readable sources ([#5349](https://github.com/bynk-lang/bynk/issues/5349)): first-party go-to-definition, document links and hover links, through read-only files under the toolchain cache; generated Book pages. Amends ADR 0057 and ADR 0095 for definition and links only. The web extension and the playground are a follow-up | None |
 | 2 | Core units flagged in `UNITS`; methods on built-in types for core units (Q3); built-in declarations (Q4) | Slice 0 |
-| 3a | Refinement messages as `ValidationRule.message()`. `ValidationRule` is declared in `bynk.validation`, so the method is allowed under today's same-commons rule and needs no Q3. The JSON Schema prose is generated at compile time and can't call Bynk, so a test pins it to the same wording. The codec's form (`must match /re/`) is canonical, because it is what a caller sees | None |
+| 3a | Refinement messages as `ValidationRule.message(subject)` ([#5350](https://github.com/bynk-lang/bynk/issues/5350)). `ValidationRule` is declared in `bynk.validation`, so the method needs no Q3. It brings the first compiler-driven injection (Q10). The compile-time surfaces (JSON Schema prose, the LSP refined-type panel) keep one Rust renderer, pinned to the Bynk method by an agreement test. The codec's form (`must match /re/`) is canonical, because it is what a caller sees | None |
 | 3b | `Set` and `Map` algebra | Slice 2 |
 | 3c | `List` helpers (`sequenceAll`, `sequenceTry`, `filterMap`, `count`, `zipWith`, `join`) | Slice 2 |
 | 3d | `Option`, `Result` and `Effect[Result]` combinators | Slice 2 (Q3) |
 | 3e | `Duration` text, `lines`, padding, `jsonForHtml` | Slice 2 |
 | 4 | Remove the deprecated wrapper commons (Q6) | Their deprecation window |
-| 5 | Minimum toolchain version in `[package]` (Q5) | None |
+| 5 | Minimum toolchain version in `[package]` (Q5; [#5351](https://github.com/bynk-lang/bynk/issues/5351)): the `toolchain` key, written into the existing index field, and checked in the dependency graph for every source kind | None |
 | 6 | Binding-backed pure functions with a reference body and a conformance test (§3.4) | Slice 5 |
 | 7a | Declared markers (Q9) for `bynk.crypto`: its key types say in source that they are not `Codable`, and the hard-coded `CRYPTO_KEY_TYPES` goes | Slice 0 |
 | 7b | Declared markers for `bynk.cloudflare`: the compiler's knowledge of KV, D1 and the Worker bindings (23 source files today) moves behind markers. Large; may split further when cut | Slice 7a |
