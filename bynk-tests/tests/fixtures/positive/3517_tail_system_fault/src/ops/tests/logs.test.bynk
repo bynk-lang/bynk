@@ -1,0 +1,10 @@
+// #3517 slice 1b review: the Worker's `tail()` entry never throws, so a handler that faults reaches
+// the case only as the fault the entry logs. The system driver reads it back and fails the case,
+// so this one fails; a case cannot pass over a handler that does not run.
+suite ops.logs as system {
+  consumes bynk.cloudflare { TraceEvent, TraceOutcome }
+  case "a handler that faults fails the case" {
+    let r <- ship.trace([TraceEvent { outcome: OutcomeOk }])
+    expect r == ()
+  }
+}

@@ -143,6 +143,14 @@ fn sum_handler_key(address: Option<&HandlerAddress>, service: &str) -> Option<St
     }
 }
 
+/// #3517: the `__sysdrive_trace_<svc>` driver for a `svc.trace(events)` address in a `system` case,
+/// when `service` is a `from tail` service of the target.
+fn system_trace_driver(cx: &LowerCtx, service: &str) -> Option<String> {
+    let in_system_target = matches!(&cx.mode, crate::emitter::ctx::BodyMode::IntegrationCase { system_jobs, .. }
+        if system_jobs.tail.contains(service));
+    in_system_target.then(|| ["__sysdrive_trace_", service].concat())
+}
+
 /// The address the checker resolved for the test-service call `e`, if it recorded one.
 fn test_address(cx: &LowerCtx, e: &Expr) -> Option<HandlerAddress> {
     match cx.commons().callee(e.id) {
@@ -225,6 +233,7 @@ struct HandlerFacts {
     has_message: bool,
     has_batch: bool,
     has_event: bool,
+    has_trace: bool,
 }
 
 fn handler_facts(cx: &LowerCtx, service: &str) -> Option<HandlerFacts> {
@@ -250,6 +259,9 @@ fn handler_facts(cx: &LowerCtx, service: &str) -> Option<HandlerFacts> {
             has_event: handlers
                 .iter()
                 .any(|h| matches!(h, bynk_model::IrHandlerKind::Event)),
+            has_trace: handlers
+                .iter()
+                .any(|h| matches!(h, bynk_model::IrHandlerKind::Trace)),
         })
 }
 
@@ -341,6 +353,8 @@ pub(in crate::emitter) fn lower_system_schedule_call(
                 expr: Some(expr), ..
             }) => cx.system_schedule_driver(&id.name, expr),
             Some(HandlerAddress::Message { .. }) => cx.system_message_driver(&id.name),
+            // #3517: a tail service's events go through the Worker's `tail()` entry.
+            Some(HandlerAddress::Trace) => system_trace_driver(cx, &id.name),
             // Queue-batch-handler track, slice 5: the batch double's driver.
             Some(HandlerAddress::Batch) if is_system_batch_service(cx, &id.name) => {
                 Some(["__sysdrive_message_", id.name.as_str()].concat())
@@ -979,6 +993,12 @@ pub(in crate::emitter) fn lower_test_service_call(
         if let Some(HandlerAddress::Ws(shape)) = &address {
             let built = websocket_lifecycle_call(shape, &svc.name, args, e.span, &deps, cx, pre);
             return settle(built);
+        }
+        // #3517: a `from tail` service's one `on trace` is keyed like a queue consumer.
+        if matches!(address, Some(HandlerAddress::Trace)) && facts.has_trace {
+            let key = crate::emitter::queue_handler_method_name(&svc.name, 0);
+            let lowered = lower_args(args, cx, pre);
+            return settle(address_call(&svc.name, &key, lowered, deps));
         }
         if matches!(address, Some(HandlerAddress::Message { .. })) && facts.has_message {
             // A `from queue` service binds exactly one queue and declares one `on message`

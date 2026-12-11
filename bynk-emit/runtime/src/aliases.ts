@@ -19,6 +19,7 @@ import { admitQueueBody, batchOutcome, batchRetries, deliverEventMessage, delive
 import { measureEvent } from "./queue_signing.ts";
 import { sendEvents, sendEventsAfterCommit } from "./event_send.ts";
 import { agentAlarm, commitOutbox, flushAfterReply, flushAgentOutbox, outboxStage, type OutboxStage } from "./outbox.ts";
+import { handleTail } from "./tail.ts";
 import { dmarcVerdictOf, handleEmail, type InboundMessage, type SenderIdentity } from "./email.ts";
 import { checkUnique, commitStored, committedSize, eraseStored, markErased, newErasure, moveRenamedEntries, noteClock, readStored, readsLazily, storeKey, then } from "./entries.ts";
 import { attachLazy } from "./lazy.ts";
@@ -55,6 +56,7 @@ export {
   WorkersConnection as __WorkersConnection,
   dmarcVerdictOf as __dmarcVerdictOf,
   handleEmail as __handleEmail,
+  handleTail as __handleTail,
   admitQueueBody as __bynkQueueAdmit,
   batchRetries as __bynkBatchRetries,
   batchOutcome as __bynkBatchOutcome,

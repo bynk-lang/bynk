@@ -532,6 +532,9 @@ pub struct SystemJobServices {
     /// #3328: the email services, driven as raw MIME through the Worker's
     /// `email()` entry (`__sysdrive_message_<svc>(mail)`).
     pub email: HashSet<String>,
+    /// #3517: the `from tail` services, driven through the Worker's `tail` entry
+    /// (`__sysdrive_trace_<svc>(events)`).
+    pub tail: HashSet<String>,
     /// #3898 (3b): the `from Events` services, driven through the Worker's `queue` entry on their
     /// event queue (`__sysdrive_event_<svc>(payload, envelope?)`).
     pub event: HashSet<String>,

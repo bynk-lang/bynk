@@ -227,6 +227,7 @@ const WORKER_ORDER: &[&str] = &[
     "__bynkQueueAdmit",
     "__dmarcVerdictOf",
     "__handleEmail",
+    "__handleTail",
     "__matchPath",
     "__mysqlExecute",
     "__pgExecute",

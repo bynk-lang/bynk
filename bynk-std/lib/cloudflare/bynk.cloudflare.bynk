@@ -867,7 +867,7 @@ adapter bynk.cloudflare {
 	---
 	type TraceLog = {
 		level: TraceLevel,
-		at: Option[Instant],
+		at: Option[Instant] = None,
 		message: String,
 	}
 
@@ -878,7 +878,7 @@ adapter bynk.cloudflare {
 	type TraceException = {
 		name: String,
 		message: String,
-		at: Option[Instant],
+		at: Option[Instant] = None,
 	}
 
 	---

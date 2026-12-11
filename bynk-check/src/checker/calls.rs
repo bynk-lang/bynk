@@ -5062,25 +5062,19 @@ fn check_test_service_address(
         return check_batch_address(sig, id, method, args, expr_id, ctx);
     }
 
-    // #2052: `svc.event(payload)` / `svc.event(payload, envelope)` — one
-    // delivery to a `from Events(E)` service's `on event` handler.
-    if method.name == "event"
-        && let Some(handler) = sig
-            .handlers
-            .iter()
-            .find(|h| matches!(&h.kind, HandlerKind::Event))
+    // #3517: `svc.trace(events)` — one batch delivered to a `from tail` service's `on trace`.
+    if method.name == "trace"
+        && let Some(outcome) = check_trace_address(sig, id, method, args, expr_id, ctx)
     {
-        ctx.callees.insert(
-            expr_id,
-            Callee::TestService {
-                service: id.name.clone(),
-                address: HandlerAddress::Event,
-                extra_headers: false,
-            },
-        );
-        let handler = handler.clone();
-        check_event_address(sig, id, &handler, args, method.span, ctx);
-        return handler_outcome(&handler, ctx);
+        return outcome;
+    }
+
+    // #2052: `svc.event(payload)` / `svc.event(payload, envelope)` — one delivery to a
+    // `from Events(E)` service's `on event` handler.
+    if method.name == "event"
+        && let Some(outcome) = check_event_delivery(sig, id, method, args, expr_id, ctx)
+    {
+        return outcome;
     }
 
     // Not a recognised address form for this service.
@@ -5587,6 +5581,60 @@ fn is_asset_value(e: &Expr, ctx: &Ctx) -> bool {
             .unwrap_or_else(|| ctx.input.assets.contains_key(&id.name)),
         _ => false,
     }
+}
+
+/// #2052: `svc.event(payload[, envelope])` on a `from Events` service. `None` when the service has
+/// no `on event` handler, so the generic refusal applies.
+fn check_event_delivery(
+    sig: &TestServiceSig,
+    id: &Ident,
+    method: &Ident,
+    args: &[Expr],
+    expr_id: bynk_syntax::ast::ExprId,
+    ctx: &mut Ctx,
+) -> Option<Option<TyId>> {
+    let handler = sig
+        .handlers
+        .iter()
+        .find(|h| matches!(&h.kind, HandlerKind::Event))?
+        .clone();
+    ctx.callees.insert(
+        expr_id,
+        Callee::TestService {
+            service: id.name.clone(),
+            address: HandlerAddress::Event,
+            extra_headers: false,
+        },
+    );
+    check_event_address(sig, id, &handler, args, method.span, ctx);
+    Some(handler_outcome(&handler, ctx))
+}
+
+/// #3517: `svc.trace(events)` on a `from tail` service. `None` when the service has no `on trace`
+/// handler, so the generic "not a way to address" refusal applies.
+fn check_trace_address(
+    sig: &TestServiceSig,
+    id: &Ident,
+    method: &Ident,
+    args: &[Expr],
+    expr_id: bynk_syntax::ast::ExprId,
+    ctx: &mut Ctx,
+) -> Option<Option<TyId>> {
+    let handler = sig
+        .handlers
+        .iter()
+        .find(|h| matches!(&h.kind, HandlerKind::Trace))?;
+    ctx.callees.insert(
+        expr_id,
+        Callee::TestService {
+            service: id.name.clone(),
+            address: HandlerAddress::Trace,
+            extra_headers: false,
+        },
+    );
+    let params = handler.params.clone();
+    check_address_args(&id.name, "trace", &params, args, method.span, ctx);
+    Some(handler_outcome(handler, ctx))
 }
 
 /// `svc.message(msg)` / `svc.message(msg, delivery)` (#3880): the queue consumer's address.
