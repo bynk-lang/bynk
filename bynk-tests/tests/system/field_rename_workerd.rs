@@ -25,7 +25,8 @@ use std::time::Duration;
 
 const REQUIRE_ENV: &str = "BYNK_REQUIRE_WORKERD";
 
-/// `Prefs` with `field`, in a `Cell` and a `Map` value, behind a plain HTTP service.
+/// `Prefs` with `field`, in a `Cell`, a `Map` value, a `Cache` value and a `Log` entry, behind a plain
+/// HTTP service.
 fn source(field: &str, value: &str) -> String {
     format!(
         "context shop\n\nconsumes bynk {{ Clock }}\n\ntype Prefs = {{ {field} }}\n\nagent Cart {{\n\tkey id: String\n\n\tstore prefs: Cell[Prefs] = Prefs {{ {value} }}\n\tstore named: Map[String, Prefs]\n\tstore sessions: Cache[String, Prefs] @ttl(1.hour)\n\tstore trail: Log[Prefs]\n\n\ton call seed() -> Effect[()] given Clock {{\n\t\tprefs := Prefs {{ {value} }}\n\t\tlet _ <- named.put(\"a\", Prefs {{ {value} }})\n\t\tlet _ <- sessions.put(\"a\", Prefs {{ {value} }})\n\t\tlet _ <- trail.append(Prefs {{ {value} }})\n\t\tEffect.pure(())\n\t}}\n\n\ton call cell() -> Effect[Prefs] {{\n\t\tprefs\n\t}}\n\n\ton call mapped() -> Effect[Option[Prefs]] {{\n\t\tnamed.get(\"a\")\n\t}}\n\n\ton call cached() -> Effect[Option[Prefs]] given Clock {{\n\t\tsessions.get(\"a\")\n\t}}\n\n\ton call logged() -> Effect[List[Prefs]] {{\n\t\ttrail.since(Instant.fromEpochMillis(0)).collect()\n\t}}\n}}\n\nservice api from http {{\n\ton GET(\"/seed/:id\") (id: String) -> Effect[HttpResult[String]] by Visitor given Clock {{\n\t\tlet _ <- Cart(id).seed()\n\t\tOk(\"seeded\")\n\t}}\n\n\ton GET(\"/cell/:id\") (id: String) -> Effect[HttpResult[Prefs]] by Visitor {{\n\t\tlet p <- Cart(id).cell()\n\t\tOk(p)\n\t}}\n\n\ton GET(\"/mapped/:id\") (id: String) -> Effect[HttpResult[Option[Prefs]]] by Visitor {{\n\t\tlet p <- Cart(id).mapped()\n\t\tOk(p)\n\t}}\n\ton GET(\"/cached/:id\") (id: String) -> Effect[HttpResult[Option[Prefs]]] by Visitor given Clock {{\n\t\tlet p <- Cart(id).cached()\n\t\tOk(p)\n\t}}\n\n\ton GET(\"/logged/:id\") (id: String) -> Effect[HttpResult[List[Prefs]]] by Visitor {{\n\t\tlet p <- Cart(id).logged()\n\t\tOk(p)\n\t}}\n}}\n"
@@ -169,9 +170,13 @@ fn a_record_field_renamed_in_a_stored_value_reads_back_on_workerd() {
             Ok((200, _)) => {}
             other => failures.push(format!("seeding version 1: {other:?}")),
         }
-        match get(port, "/cell/ada") {
-            Ok((200, body)) if body.contains("\"width\"") && body.contains('7') => {}
-            other => failures.push(format!("version 1 reads its own value: {other:?}")),
+        for path in ["/cell/ada", "/mapped/ada", "/cached/ada", "/logged/ada"] {
+            match get(port, path) {
+                Ok((200, body)) if body.contains("\"width\"") && body.contains('7') => {}
+                other => failures.push(format!(
+                    "version 1 reads its own value at {path}: {other:?}"
+                )),
+            }
         }
         drop(server);
     }
