@@ -76,3 +76,14 @@ test("without a context the handler is awaited", async () => {
   await handleTail([], async () => void (ran = true));
   assert.equal(ran, true);
 });
+
+test("a log with no message reads empty, and a capped message never ends mid surrogate pair", () => {
+  for (const message of [undefined, null]) {
+    const e = decodeTraceEvent({ outcome: "ok", logs: [{ level: "log", message }] });
+    assert.equal(e.logs[0]!.message, "");
+  }
+  // 4095 units, then a pair that straddles the 4096 cap: the high half must not be left alone.
+  const long = "a".repeat(4095) + "\u{1F600}";
+  const text = decodeTraceEvent({ outcome: "ok", logs: [{ level: "log", message: long }] }).logs[0]!.message;
+  assert.equal(text, "a".repeat(4095));
+});

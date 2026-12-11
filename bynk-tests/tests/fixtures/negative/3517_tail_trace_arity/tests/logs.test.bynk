@@ -1,0 +1,7 @@
+suite ops.logs {
+  consumes bynk.cloudflare { TraceEvent, TraceOutcome }
+  case "x" {
+    let r <- ship.trace([TraceEvent { outcome: OutcomeOk }], 1)
+    expect r == ()
+  }
+}

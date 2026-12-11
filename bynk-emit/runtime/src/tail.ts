@@ -95,9 +95,15 @@ function instant(v: unknown): Option<number> {
 }
 
 function messageText(v: unknown): string {
+  // A log item with no message has none to show, not the text `undefined` or `null`.
+  if (v === undefined || v === null) return "";
   const parts = Array.isArray(v) ? v : [v];
   const s = parts.map((p) => (typeof p === "string" ? p : safeJson(p))).join(" ");
-  return s.length > MAX_MESSAGE ? s.slice(0, MAX_MESSAGE) : s;
+  if (s.length <= MAX_MESSAGE) return s;
+  // The cap counts UTF-16 units, so a cut can land between the halves of a surrogate pair.
+  const cut = s.slice(0, MAX_MESSAGE);
+  const last = cut.charCodeAt(cut.length - 1);
+  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
 }
 
 function safeJson(v: unknown): string {
