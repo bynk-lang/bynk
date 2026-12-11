@@ -102,6 +102,10 @@ pub enum Reach {
     /// (`[test] postgres = "pglite"`, #3321). Decided on the manifest, not on
     /// any source: nothing in a program names a test double.
     TestPostgresDouble,
+    /// A source unit `uses` this first-party unit (`uses bynk.html.rewriter`,
+    /// #3519), named by its dotted name. Decided on the parsed `uses` clauses,
+    /// so a comment or a string that spells the name reaches nothing.
+    UsesUnit(&'static str),
 }
 
 /// A first-party npm dependency (ADR 0799 C, #3328): an npm package the
@@ -168,6 +172,21 @@ pub const FIRST_PARTY_NPM: &[FirstPartyNpm] = &[
         version: "3.26.1",
         runtime_module: "mysql",
         reached_by: Reach::CapabilityInstance("MySql"),
+    },
+    // HTMLRewriter (#3519, slice 1b, ADR 0808): `testing/htmlrewriter.ts` is the
+    // engine a `bynk test` run rewrites with, since Node has no `HTMLRewriter`.
+    // It is lol-html, the parser workerd runs, compiled to WASM. A Worker uses
+    // workerd's own global, so only a test build emits the module, and only a
+    // project that `uses bynk.html.rewriter` carries the package. The package is
+    // old (2022) and has one maintainer; it is pinned exactly and never takes a
+    // Dependabot update, and `html_rewriter_corpus.json`, run through this engine
+    // and through workerd, is what keeps the two in agreement (ADR 0808 and the
+    // slice 0 decision's probe).
+    FirstPartyNpm {
+        package: "html-rewriter-wasm",
+        version: "0.4.1",
+        runtime_module: "testing/htmlrewriter",
+        reached_by: Reach::UsesUnit("bynk.html.rewriter"),
     },
     // Hyperdrive H4 (#3321): `pglite.ts` is the opt-in `Postgres` test double
     // (`[test] postgres = "pglite"`), so only a project that opts in carries

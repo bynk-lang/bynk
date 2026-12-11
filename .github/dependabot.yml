@@ -50,6 +50,12 @@ updates:
     directory: "/bynk-emit/runtime"
     schedule:
       interval: weekly
+    # html-rewriter-wasm is the test engine of `bynk.html.rewriter` (#3519): lol-html built to WASM
+    # in 2022 by one maintainer, pinned exactly in bynk-std's FIRST_PARTY_NPM. A version bump would
+    # say nothing about whether it still matches workerd's lol-html, which the conformance corpus
+    # (html_rewriter_workerd.rs) is what checks, so it is changed by hand, with that run as evidence.
+    ignore:
+      - dependency-name: "html-rewriter-wasm"
 
   # Playwright for the system tier's browser test (sse_browser.rs); nothing in it ships.
   - package-ecosystem: npm

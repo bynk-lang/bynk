@@ -74,7 +74,8 @@ that `bynk dev` and `bynk tail` start, as `NO_COLOR=1` under `never` and
 ## Installing npm packages
 
 A generated build can depend on npm packages: `postal-mime` for inbound email,
-`postgres` or `mysql2` for a database, an approved adapter's own. `bynk test`,
+`postgres` or `mysql2` for a database, `html-rewriter-wasm` for testing a
+rewriter that `uses bynk.html.rewriter`, an approved adapter's own. `bynk test`,
 `bynk dev` and `bynk deploy` install them into the directory they generate
 (`out`, `.bynk/dev`, `.bynk/deploy`), before wrangler runs, and only when a listed
 package is missing. A warm re-run installs nothing and needs no network. Lifecycle
