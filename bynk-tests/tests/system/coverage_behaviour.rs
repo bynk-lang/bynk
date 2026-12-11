@@ -184,65 +184,54 @@ fn a_contracts_injected_helpers_do_not_uncover_the_declaration_above_them() {
     );
 }
 
-/// #5281: lines reached only through a `system` case's in-process Workers are not counted, so a
-/// run that includes a `system` case says so (a route tested only at `system` would otherwise read as
-/// never run); a run of unit cases alone says nothing. Text and `--format json` both.
+/// #5281: a route reached only by a `system` case counts as covered. The case runs the Worker in
+/// process, so the lines it reaches through the route's handler are attributed to the `.bynk` source,
+/// and the route no case reaches stays uncovered. Text and `--format json` both.
 #[test]
-fn a_run_with_a_system_case_says_that_system_cases_are_not_measured() {
+fn a_route_reached_only_by_a_system_case_is_covered() {
     if skip_or_fail() {
         return;
     }
-    let rich = run_coverage("coverage_integration", "cov-system-note-rich", false);
+    let rich = run_coverage("coverage_system_route", "cov-system-route-rich", false);
     assert!(
-        rich.contains("note: 1 `system` case ran")
-            && rich.contains("not counted")
-            && rich.contains("shows as uncovered"),
-        "the text report carries the note, got:\n{rich}"
+        rich.contains("1 passed") && rich.contains("src/shop/stock.bynk"),
+        "the case runs and the context is listed, got:\n{rich}"
     );
-    let json = run_coverage("coverage_integration", "cov-system-note-json", true);
-    let doc: serde_json::Value = serde_json::from_str(&json)
-        .unwrap_or_else(|e| panic!("a JSON document ({e}), got:\n{json}"));
-    let unmeasured = &doc["coverage"]["unmeasured"];
-    assert_eq!(unmeasured["system_cases"], 1, "{doc}");
     assert!(
-        unmeasured["note"]
-            .as_str()
-            .is_some_and(|n| n.contains("`system` case") && n.contains("not counted")),
+        rich.contains("(4/7 lines)") && rich.contains("uncovered: 9-11"),
+        "`GET /stock` (lines 4-6) is covered by the system case, `GET /never` (9-11) is not, got:\n{rich}"
+    );
+    assert!(
+        !rich.contains("note:") && !rich.contains("workers"),
+        "the report carries no caveat and no scaffold, got:\n{rich}"
+    );
+    let json = run_coverage("coverage_system_route", "cov-system-route-json", true);
+    let start = json.find('{').expect("a JSON document");
+    let doc: serde_json::Value = serde_json::Deserializer::from_str(&json[start..])
+        .into_iter::<serde_json::Value>()
+        .next()
+        .expect("one document")
+        .expect("valid JSON");
+    let file = &doc["coverage"]["files"][0];
+    assert_eq!(file["path"], "src/shop/stock.bynk", "{doc}");
+    assert_eq!(file["uncovered"], serde_json::json!([9, 10, 11]), "{doc}");
+    assert_eq!(
+        file["covered_lines"],
+        serde_json::json!([3, 4, 5, 6]),
         "{doc}"
     );
-    // Selecting only the unit case leaves no `system` case in the run, so no note.
-    let unit_only = run_coverage_case(
-        "coverage_integration",
-        "cov-system-note-unit-case",
-        false,
-        Some("ten percent"),
-    );
-    assert!(
-        unit_only.contains("Coverage") && !unit_only.contains("note:"),
-        "a run that selected no `system` case prints no note, got:\n{unit_only}"
-    );
-    let plain = run_coverage("coverage_full", "cov-system-note-none-rich", false);
-    assert!(
-        !plain.contains("`system`") && !plain.contains("note:"),
-        "a unit-only run prints no note, got:\n{plain}"
-    );
-    let plain_json = run_coverage("coverage_full", "cov-system-note-none-json", true);
-    let doc: serde_json::Value = serde_json::from_str(&plain_json)
-        .unwrap_or_else(|e| panic!("a JSON document ({e}), got:\n{plain_json}"));
-    assert!(doc["coverage"].is_object(), "{doc}");
     assert!(doc["coverage"].get("unmeasured").is_none(), "{doc}");
 }
 
+/// #5281, DECISION D: the project runs a `system` suite across the real Worker boundary *and* a
+/// plain unit suite over the `shop.util` commons. Coverage is attributed to `.bynk` source only: the
+/// workers scaffold (`index.js`, `compose.js`) and the generated `.ts`/`.js` never appear, but the
+/// contexts the system case runs through their Workers do, since their handler code is the project's own.
 #[test]
-fn integration_suite_attributes_only_to_source() {
+fn integration_suite_attributes_to_source_including_its_workers() {
     if skip_or_fail() {
         return;
     }
-    // The project runs an integration (`system`) suite across the real Worker
-    // boundary *and* a plain unit suite over the `shop.util` commons. DECISION D:
-    // coverage is attributed to `.bynk` source only — the workers scaffold the
-    // integration suite executes is filtered out, and no generated `.ts`/`.js`
-    // appears. So the sole measured file is the unit-tested commons.
     let rich = run_coverage("coverage_integration", "cov-integration-rich", false);
     assert!(
         rich.contains("2 passed"),
@@ -252,14 +241,64 @@ fn integration_suite_attributes_only_to_source() {
         rich.contains("src/shop/util.bynk") && rich.contains("uncovered: 7-9"),
         "coverage lands on the unit-tested commons, got:\n{rich}"
     );
-    // Source-only: nothing from the workers scaffold, the contexts' generated
-    // code, or the test tree is attributed.
-    for forbidden in ["workers", "shop/orders.bynk", "shop/payment.bynk", ".ts"] {
+    // The system case places an order and authorises the payment through the Workers: both
+    // contexts are counted as run, in full.
+    for context in ["src/shop/orders.bynk", "src/shop/payment.bynk"] {
+        let row = rich
+            .lines()
+            .find(|l| l.contains(context))
+            .unwrap_or_else(|| panic!("`{context}` is measured, got:\n{rich}"));
+        assert!(row.contains("100%"), "{context} is fully covered: {row}");
+    }
+    // Source-only: nothing from the workers scaffold or the generated code is attributed.
+    for forbidden in ["workers", ".ts", ".js"] {
         assert!(
             !rich.contains(forbidden),
             "coverage must not attribute to `{forbidden}`, got:\n{rich}"
         );
     }
+}
+
+/// #5281, the control: a project of unit cases alone reports what it did before, and a run that
+/// selects only the unit case leaves the contexts' handlers, which it never runs, uncovered.
+#[test]
+fn unit_coverage_is_unchanged_by_counting_system_cases() {
+    if skip_or_fail() {
+        return;
+    }
+    let plain = run_coverage("coverage_full", "cov-system-control-full", false);
+    assert!(
+        plain.contains("src/calc/pure.bynk") && plain.contains("(5/5 lines)"),
+        "a unit-only project reports as before, got:\n{plain}"
+    );
+    assert!(
+        !plain.contains("note:") && !plain.contains("workers"),
+        "{plain}"
+    );
+    let partial = run_coverage("coverage_partial", "cov-system-control-partial", false);
+    assert!(
+        partial.contains("(2/5 lines)") && partial.contains("uncovered: 7-9"),
+        "{partial}"
+    );
+    let unit_only = run_coverage_case(
+        "coverage_integration",
+        "cov-system-control-unit-case",
+        false,
+        Some("ten percent"),
+    );
+    let util = unit_only
+        .lines()
+        .find(|l| l.contains("src/shop/util.bynk"))
+        .unwrap_or_else(|| panic!("util is measured, got:\n{unit_only}"));
+    assert!(util.contains("(2/5 lines)"), "{util}");
+    let orders = unit_only
+        .lines()
+        .find(|l| l.contains("src/shop/orders.bynk"))
+        .unwrap_or_else(|| panic!("orders is listed, got:\n{unit_only}"));
+    assert!(
+        !orders.contains("100%"),
+        "the system case did not run, so the handler is not covered: {orders}"
+    );
 }
 
 #[test]
