@@ -704,11 +704,11 @@ pub fn add_dependency(
     let chosen =
         super::select::choose(&lines, &ranges, None, &toolchain).map_err(|why| match why {
             super::select::NoVersion::Toolchain(min) => format!(
-                "every usable version of `{package}`{} needs bynk {min} or newer; this is bynk {toolchain} (bynk.package.toolchain_too_old)",
+                "every usable version of `{package}`{} needs bynk {min} or newer; this is bynk {toolchain}: upgrade bynk, or choose an older version (bynk.package.toolchain_too_old)",
                 range.as_ref().map_or(String::new(), |r| format!(" matching `{r}`")),
             ),
             super::select::NoVersion::UnreadableToolchain(raw) => format!(
-                "a version of `{package}` states the minimum bynk `{raw}`, which isn't a version this bynk can read, so it is not chosen (bynk.package.toolchain_too_old)"
+                "a version of `{package}` states the minimum bynk `{raw}`, which isn't a version this bynk can read, so it is not chosen: upgrade bynk, or choose a version whose minimum this bynk can read (bynk.package.toolchain_too_old)"
             ),
             _ => match &range {
                 Some(r) => format!("registry `{registry}` has no `{package}` matching `{r}`"),

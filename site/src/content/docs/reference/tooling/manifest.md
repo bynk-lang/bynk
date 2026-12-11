@@ -273,8 +273,13 @@ when a change merges, so you cannot name the next one in advance.
 - **Older toolchains.** A `bynk` released before this key refuses it as an unknown
   key in `[package]`. For a path or git dependency that reads
   `` `[package]` has no key named `toolchain` ``, which has the same meaning: upgrade.
-  A registry consumer on an older `bynk` is unaffected, because selection reads
-  the index line first.
+  A registry consumer on an older `bynk` is unaffected only when the stated
+  minimum is at least the release that introduced the key: selection reads the
+  index line first, and skips the version. A lower value, or none because the
+  registry has not yet been updated to write the field, lets a `bynk` from before
+  the key select the version and then refuse its manifest. So the release that
+  introduced `toolchain` is the effective floor for a package that uses it, and a
+  lower value is a promise the package cannot keep.
 
 **What a package shares.** A package shares **commons** and **adapters**, and
 never a **context**: a context is a deployment unit, and its Worker, secrets

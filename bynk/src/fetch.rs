@@ -558,7 +558,7 @@ impl Walk<'_> {
                     crate::registry::select::NoVersion::UnreadableToolchain(raw) => fail(
                         TOOLCHAIN_TOO_OLD,
                         format!(
-                            "a version of `{}` matching {} states the minimum bynk `{raw}`, which isn't a version this bynk can read, so it is not chosen",
+                            "a version of `{}` matching {} states the minimum bynk `{raw}`, which isn't a version this bynk can read, so it is not chosen: upgrade bynk, or pin a version of it whose minimum this bynk can read",
                             spec.package,
                             all.join(", ")
                         ),

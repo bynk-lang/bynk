@@ -20,7 +20,7 @@ summary: The key's name and form, where it is checked, what it covers, and what 
 
 *D. The root package is checked too.* A root `[package]` that states `toolchain` is checked on every command, so its author learns at once. A `[project]` root has no such key, because it is not a package.
 
-*E. An older toolchain is not changed.* A `bynk` released before the key reads it as an unknown key in `[package]`, which for a path or git dependency surfaces as `bynk.package.dependency_not_found` naming that key. The documentation says that an unknown `toolchain` key means upgrade. A registry consumer on an older `bynk` is unaffected, because selection reads the index line first.
+*E. An older toolchain is not changed.* A `bynk` released before the key reads it as an unknown key in `[package]`, which for a path or git dependency surfaces as `bynk.package.dependency_not_found` naming that key. The documentation says that an unknown `toolchain` key means upgrade. A registry consumer on an older `bynk` is unaffected only when the line's `toolchain` is at least the release that introduces the key, because selection reads the index line first and skips the version. A lower value, or `null` from a registry not yet updated to write the field, lets a `bynk` from before the key select the version and then refuse its manifest. So the release that introduces the key is the effective floor for a package that uses it. Refusing a lower value at admission is possible once that release number is known, and is not decided here.
 
 **Consequences.**
 - The key is additive and ships before 1.0, so every 1.0 toolchain understands it. Shipped later, every 1.0.x toolchain would refuse it.

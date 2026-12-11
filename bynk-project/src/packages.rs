@@ -402,6 +402,8 @@ pub fn resolve_graph(
     };
     // Directory (real) of each package, for duplicate and cycle detection.
     let mut dirs: Vec<PathBuf> = Vec::new();
+    // Directories refused for a too-new toolchain, so reaching one again says nothing twice.
+    let mut too_new_dirs: BTreeSet<PathBuf> = BTreeSet::new();
     // (declaring package or `None` for the root, its directory, spec, dev-only)
     let mut queue: Vec<(Option<usize>, PathBuf, DependencySpec, bool)> = root_specs
         .into_iter()
@@ -556,6 +558,9 @@ pub fn resolve_graph(
             }
             existing
         } else {
+            if too_new_dirs.contains(&dir_real) {
+                continue;
+            }
             let Some(doc) = read_manifest(&dir, overlay) else {
                 problems.push(GraphProblem::new(
                     DEPENDENCY_NOT_FOUND,
@@ -617,6 +622,7 @@ pub fn resolve_graph(
                 // Not loaded: its source is written for a newer `bynk`, so
                 // compiling it would only add errors about what this one lacks.
                 problems.push(p);
+                too_new_dirs.insert(dir_real.clone());
                 continue;
             }
             if let Some(other) = graph.by_id(&id)
