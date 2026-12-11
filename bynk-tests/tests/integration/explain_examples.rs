@@ -433,7 +433,11 @@ const NOT_BYNK_SOURCE: &[(&str, &str)] = &[
         "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
     ),
     (
-        "bynk.split.contract_changed",
+        "bynk.split.contract_callee_fixed",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.split.contract_not_accepted",
         "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
     ),
     (
@@ -478,6 +482,14 @@ const NOT_BYNK_SOURCE: &[(&str, &str)] = &[
     ),
     (
         "bynk.split.partial",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.split.pin_stale",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.split.pins_too_large",
         "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
     ),
     (

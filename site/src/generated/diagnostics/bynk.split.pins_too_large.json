@@ -1,0 +1,10 @@
+{
+  "blurb": "A candidate caller pinned to its split callees carries their candidates' version ids in one variable, and Cloudflare caps a variable at 5,120 bytes (about forty callees). Nothing was uploaded. Split fewer of its callees in one run.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.pins_too_large",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10\n  shop-hub would pin 61 split callees, and the pins (5400 bytes) do not fit a variable\n\nbynk deploy --percentage 10 --worker shop-orders   # fewer callees per run",
+  "severity": "error",
+  "summary": "`bynk deploy --percentage` refused because the pins of a candidate caller to its split callees do not fit in one variable."
+}

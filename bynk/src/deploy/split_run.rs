@@ -18,12 +18,12 @@ use crate::deploy::facts::{self, Built};
 use crate::deploy::ledger::SplitRecord;
 use crate::deploy::plan::{Entry, hosted_contexts, rebuild, record_accepted, secrets_missing};
 use crate::deploy::secrets::Secrets;
-use crate::deploy::split_accepts;
 use crate::deploy::split_apply::{
     Applied, Outcome, Recorded, Request, Step, Stopped, WriterLedger, apply_promote, apply_start,
 };
 use crate::deploy::split_checks::code;
 use crate::deploy::{deployed_worker_name, parse_secret_list};
+use crate::deploy::{split_accepts, split_pins};
 
 /// How far a run got, for `bynk.split.partial`.
 #[derive(Debug, Default)]
@@ -465,6 +465,19 @@ fn one(
         "bynk split".to_string(),
     ];
     upload_args.extend(facts::var_args(&prepared.facts));
+    // D11(b): a candidate caller is pinned to each split callee's candidate on a changed edge.
+    let pins = split_pins::needed(
+        worker,
+        apply.resources,
+        &recorded.expects,
+        writer.lock(),
+        environment,
+    )
+    .map_err(|entry| Failed(vec![entry], String::new(), false))?;
+    upload_args.extend(
+        split_pins::var_args(worker, environment, &pins)
+            .map_err(|entry| Failed(vec![entry], String::new(), false))?,
+    );
     let mut ledger = WriterLedger::new(writer, environment);
     apply_start(
         apply.tools.api,
@@ -478,6 +491,7 @@ fn one(
             stable,
             upload_args: &upload_args,
             candidate: &recorded,
+            pins: &pins,
         },
     )
     .map_err(Failed::of)

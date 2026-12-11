@@ -1,0 +1,10 @@
+{
+  "blurb": "A candidate caller is uploaded pinned to its callee's candidate (the version-override header, from the `BYNK_SPLIT_PINS` variable). If that callee's candidate is another version now (it was reverted and split again, or promoted), routing or adjusting the caller would send its calls to the callee's stable. Nothing is changed. `bynk revert` the caller and split it again.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.pin_stale",
+  "constructs": [],
+  "example": "bynk deploy --percentage 50\n  shop-web: uploaded pinned to `shop-orders` at `3f1c…`; its callees' candidates are now `shop-orders` at `9a22…`\n\nbynk revert --worker shop-web\nbynk deploy --percentage 50",
+  "severity": "error",
+  "summary": "`bynk deploy --percentage` refused because a candidate caller was uploaded pinned to a callee candidate that is not the callee's candidate now."
+}

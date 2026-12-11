@@ -662,8 +662,9 @@ fn the_four_way_check_passes_its_table_of_eight_cases() {
             "both split, breaking",
             vec![version("stable", &int), version("candidate", &boolean)],
             vec![version("stable", &int), version("candidate", &boolean)],
-            // stable x candidate and candidate x stable; the matched pairs agree.
-            2,
+            // stable x candidate is breaking; candidate x stable is pinned away (the candidate
+            // caller is pinned to the candidate callee); the matched pairs agree.
+            1,
         ),
     ];
     assert_eq!(table.len(), 8);
@@ -758,7 +759,8 @@ fn a_compatible_but_changed_contract_is_refused_and_an_identical_one_is_allowed(
             vec![version("stable", &old), version("candidate", &new)],
             0,
         ),
-        // Only the caller splits: the candidate caller meets the stable callee.
+        // Only the caller splits: the candidate caller meets the stable callee, which cannot learn
+        // its hash and has no candidate to pin the caller to (`contract_callee_fixed`).
         (
             "caller splits, changed",
             vec![version("stable", &old), version("candidate", &new)],
@@ -766,12 +768,13 @@ fn a_compatible_but_changed_contract_is_refused_and_an_identical_one_is_allowed(
             1,
         ),
         // Both split: of the two cross pairs, the stable caller against the candidate callee
-        // passes (D11(a)) and the candidate caller against the stable callee is refused.
+        // passes (D11(a)) and the candidate caller against the stable callee is pinned away
+        // (D11(b)); the matched pairs agree.
         (
             "both split, changed",
             vec![version("stable", &old), version("candidate", &new)],
             vec![version("stable", &old), version("candidate", &new)],
-            1,
+            0,
         ),
         // Both split and the candidates change nothing: every pair is identical.
         (
@@ -793,7 +796,7 @@ fn a_compatible_but_changed_contract_is_refused_and_an_identical_one_is_allowed(
             found
                 .refusals
                 .iter()
-                .all(|e| e.code == "bynk.split.contract_changed"),
+                .all(|e| e.code == "bynk.split.contract_callee_fixed"),
             "{name}: {:?}",
             found.refusal_codes()
         );
@@ -870,8 +873,8 @@ fn a_lagging_caller_the_callee_accepts_does_not_make_a_split_refused() {
         &with_third,
     );
     assert!(found.refusals.is_empty(), "{:?}", found.refusals);
-    // A candidate caller meeting it is not covered by that accept, and its hash is not the live
-    // pair's, so it is refused.
+    // A candidate caller that keeps expecting the old hash meets the candidate callee, which
+    // accepts it (a stable caller expects it too); the stable pair is pinned away.
     let found = check_pair(
         edge,
         &[
@@ -884,11 +887,26 @@ fn a_lagging_caller_the_callee_accepts_does_not_make_a_split_refused() {
         ],
         &with_third,
     );
-    assert_eq!(found.refusal_codes(), ["bynk.split.contract_changed"]);
+    assert!(found.refusals.is_empty(), "{:?}", found.refusals);
+    // A candidate caller built against a contract no stable caller expects, meeting a candidate
+    // callee that provides another: the callee does not accept it.
+    let found = check_pair(
+        edge,
+        &[
+            version("stable", &lagging_caller),
+            version("candidate", &new),
+        ],
+        &[
+            version("stable", &callee),
+            version("candidate", &changed_again),
+        ],
+        &with_third,
+    );
+    assert_eq!(found.refusal_codes(), ["bynk.split.contract_not_accepted"]);
 }
 
-/// The refusal of a pair the candidate callee does not cover says why (the run-time check is exact)
-/// and what to do, and points at the pin that would cover it (D11-2, #5316).
+/// The refusal of a candidate caller whose callee is not split says why (the run-time check is
+/// exact) and what to do.
 #[test]
 fn a_changed_contract_refusal_says_why_and_what_to_do() {
     let (old, new) = (quote_contract(false), quote_contract(true));
@@ -903,17 +921,18 @@ fn a_changed_contract_refusal_says_why_and_what_to_do() {
         &[version("stable", &new)],
         &quote_lookup,
     );
+    assert_eq!(found.refusal_codes(), ["bynk.split.contract_callee_fixed"]);
     let message = &found.refusals[0].message;
     assert!(
         message.contains("shop-orders candidate against shop-pricing stable"),
         "{message}"
     );
     assert!(message.contains("`price` differs"), "{message}");
+    assert!(message.contains("the callee is not split"), "{message}");
     assert!(message.contains("run time is exact"), "{message}");
     assert!(message.contains("contract mismatch"), "{message}");
     assert!(message.contains("ordinary `bynk deploy`"), "{message}");
     assert!(message.contains("--accept-compatible-skew"), "{message}");
-    assert!(message.contains("#5316"), "{message}");
     assert_eq!(found.refusals[0].subject["service"], "price");
 }
 
@@ -935,19 +954,15 @@ fn breaking_and_unknown_keep_their_codes_beside_a_changed_one() {
     let both = |hash: &str| quote_lookup(hash).or_else(|| lookup(hash));
     let found = check_pair(
         edge,
-        &[version("candidate", &old)],
+        &[version("stable", &old)],
         &[version("candidate", &new), version("stable", &boolean)],
         &both,
     );
     let mut codes = found.refusal_codes();
     codes.sort_unstable();
-    assert_eq!(
-        codes,
-        [
-            "bynk.split.contract_breaking",
-            "bynk.split.contract_changed"
-        ]
-    );
+    // The stable caller meets the candidate callee, which accepts it (D11(a)): only the breaking
+    // pair is refused.
+    assert_eq!(codes, ["bynk.split.contract_breaking"]);
     let none = |_: &str| None;
     let found = check_pair(
         edge,
@@ -1009,12 +1024,12 @@ fn a_foreign_caller_is_checked_against_both_callee_versions() {
 }
 
 /// A pair whose hashes differ but whose shapes are compatible (a response gains a field the caller
-/// does not read) is refused as `contract_changed` (#5284), unless it is a stable caller against the
-/// candidate callee (D11(a)): the callee's run-time check is exact, so the pair would fail every
-/// call, whatever the classification, but the candidate callee is built accepting the stable
-/// caller's hash.
+/// does not read) is judged by who covers it (#5284, D11): a stable caller against the candidate
+/// callee passes (the candidate is built accepting its hash), a candidate caller against the
+/// candidate callee is `contract_not_accepted` and one against a stable callee with no candidate
+/// to pin it to is `contract_callee_fixed`, since the callee's run-time check is exact.
 #[test]
-fn a_differing_but_compatible_pair_is_allowed_only_for_a_stable_caller_and_a_candidate_callee() {
+fn a_differing_but_compatible_pair_is_judged_by_who_covers_it() {
     use bynk_check::contract_compat::Field;
     let field = |name: &str, ty: Shape| Field {
         name: name.into(),
@@ -1071,14 +1086,14 @@ fn a_differing_but_compatible_pair_is_allowed_only_for_a_stable_caller_and_a_can
         &[version("candidate", &callee)],
         &lookup,
     );
-    assert_eq!(found.refusal_codes(), ["bynk.split.contract_changed"]);
+    assert_eq!(found.refusal_codes(), ["bynk.split.contract_not_accepted"]);
     let found = check_pair(
         edge,
         &[version("candidate", &caller)],
         &[version("stable", &callee)],
         &lookup,
     );
-    assert_eq!(found.refusal_codes(), ["bynk.split.contract_changed"]);
+    assert_eq!(found.refusal_codes(), ["bynk.split.contract_callee_fixed"]);
 }
 
 // ---- promote (§8.1) ----------------------------------------------------------------------------

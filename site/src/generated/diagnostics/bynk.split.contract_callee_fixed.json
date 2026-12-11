@@ -1,0 +1,10 @@
+{
+  "blurb": "A candidate caller whose service contract changed would meet its callee's stable version, which cannot answer it. A callee accepts a caller's contract only when it provides it or its build recorded it as accepted, and a callee already serving cannot learn a hash it was built without. A split of the callee in the same run makes this work: the callee's candidate is built accepting what its stable callers send, and the caller's candidate is pinned to it (the version-override header, set from the `BYNK_SPLIT_PINS` variable it is uploaded with), so a project-wide `bynk deploy --percentage` goes ahead, callee first. It is also refused when the caller is pinned to a callee candidate that is not routed yet. Split the callee in the same run, or ship the contract change with an ordinary `bynk deploy` (`--accept-compatible-skew` if callers lag behind).",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.contract_callee_fixed",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10 --worker shop-web --dry-run\n  shop-web candidate against shop-orders stable: `price` differs between these versions, and the callee is not split\n\nbynk deploy --percentage 10   # both, the callee first: the caller's candidate is pinned to the callee's",
+  "severity": "error",
+  "summary": "`bynk deploy --percentage` refused because a candidate caller's contract differs from its callee's and the callee is not split (or its candidate is not routed), so the caller cannot be pinned to a version that answers it."
+}

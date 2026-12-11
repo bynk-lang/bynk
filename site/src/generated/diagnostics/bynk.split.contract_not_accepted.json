@@ -1,0 +1,10 @@
+{
+  "blurb": "A candidate caller and the candidate callee it is pinned to must agree on a contract: the callee's candidate provides its own hash and accepts the hashes its stable callers send, and nothing else. A candidate caller built against another contract (the callee changed after its split began, so its candidate was built earlier) would be answered with a contract mismatch on every call. Revert the callee's split and split both again, so the two are built together.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.contract_not_accepted",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10 --dry-run\n  shop-web candidate against shop-orders candidate: `price` is not provided or accepted by the callee's candidate\n\nbynk revert --worker shop-orders\nbynk deploy --percentage 10   # built together",
+  "severity": "error",
+  "summary": "`bynk deploy --percentage` refused because a candidate caller's contract is neither provided nor accepted by the callee's candidate it is pinned to, so every call between them would fail at run time."
+}

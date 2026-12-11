@@ -1025,57 +1025,69 @@ impl Fixture {
     }
 }
 
-/// #5284: a project-wide split that changes a contract is still refused for the pair D11-1 does not
-/// cover: the candidate caller against the stable callee (D11-2, #5316, pins it). The callee accepts
-/// a caller's contract only when it is its own or recorded as accepted, and the stable callee cannot
-/// learn a hash. The stable caller against the candidate callee, which is built accepting the
-/// caller's hash (D11(a)), is not refused. Nothing is uploaded or routed, a dry run says the same,
-/// and a split that leaves the contracts alone still goes ahead.
+/// D11(a) and (b), #5316: a project-wide split that changes a contract goes ahead. The callee
+/// goes first and its candidate is built accepting the stable caller's hash; the caller's candidate
+/// is uploaded with `BYNK_SPLIT_PINS` naming the callee's candidate, which the ledger records beside
+/// the callee's `accepts`. A caller that is split alone against the same change is refused, and a
+/// split that changes no contract pins nothing.
 #[test]
-fn a_project_wide_split_that_changes_a_contract_is_refused_for_the_candidate_caller() {
-    let fx = Fixture::new("contract-changed");
+fn a_project_wide_split_that_changes_a_contract_pins_the_candidate_caller() {
+    let fx = Fixture::new("contract-pins");
     fx.quote_sources(false);
     assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
     // The candidate gives `Quote` an optional `note`: a compatible change that changes the hash.
-    // A dry run refuses it too.
     fx.quote_sources(true);
     std::fs::write(fx.state.join("log"), "").unwrap();
+    // The caller alone: its stable callee cannot learn the hash, so the plan refuses it, naming the
+    // remedy, before anything is uploaded (a dry run says the same).
     assert_eq!(
-        fx.run(|o| {
+        fx.run_context("shop.web", |o| {
             o.percentage = Some(10);
             o.dry_run = true
         }),
         ExitCode::FAILURE
     );
+    assert_eq!(refused(), ["bynk.split.contract_callee_fixed"]);
     assert_eq!(
-        refused(),
-        ["bynk.split.contract_changed"],
-        "the dry run refuses the candidate caller's pair, not the stable caller's"
+        fx.run_context("shop.web", |o| o.percentage = Some(10)),
+        ExitCode::FAILURE
     );
-    assert_eq!(fx.split(10), ExitCode::FAILURE, "{:?}", fx.log());
-    // The pair checks run in the plan, which stops the run before anything is uploaded.
-    let codes = refused();
-    assert!(
-        !codes.is_empty() && codes.iter().all(|c| c == "bynk.split.contract_changed"),
-        "{codes:?}"
-    );
-    assert!(
-        fx.calls("versions upload").is_empty(),
-        "nothing is uploaded: {:?}",
-        fx.log()
+    assert!(fx.calls("versions upload").is_empty(), "{:?}", fx.log());
+    assert!(fx.lock().splits("default").is_empty());
+    // Both together: the callee first.
+    assert_eq!(fx.split(10), ExitCode::SUCCESS, "{:?}", fx.log());
+    let lock = fx.lock();
+    let (orders, web) = (
+        &lock.splits("default")["shop-orders"],
+        &lock.splits("default")["shop-web"],
     );
     assert!(
-        fx.calls("versions deploy").is_empty(),
-        "nothing is routed: {:?}",
-        fx.log()
+        orders.pins.is_empty() && !orders.accepts.is_empty(),
+        "{orders:?}"
     );
+    assert_eq!(
+        web.pins,
+        BTreeMap::from([("shop-orders".to_string(), orders.candidate.clone())]),
+        "the caller is pinned to the callee's candidate, and the record says so"
+    );
+    let uploads: Vec<String> = fx
+        .log()
+        .into_iter()
+        .filter(|l| l.contains(": versions upload"))
+        .collect();
+    assert_eq!(uploads.len(), 2, "{uploads:?}");
+    assert!(uploads[0].starts_with("shop-orders:") && !uploads[0].contains("BYNK_SPLIT_PINS"));
     assert!(
-        fx.lock().splits("default").is_empty(),
-        "no split is recorded"
+        uploads[1].starts_with("shop-web:")
+            && uploads[1].contains(&format!(
+                "BYNK_SPLIT_PINS:{{\"shop-orders\":\"{}\"}}",
+                orders.candidate
+            )),
+        "{uploads:?}"
     );
-    // The contract change goes out as an ordinary deploy, and a later split that leaves every
-    // contract the same is allowed.
-    assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+    // A stable shop-web version carries no pins: its upload (the first deploy) had none.
+    // A split that changes no contract pins nothing.
+    assert_eq!(fx.promote(), ExitCode::SUCCESS, "{:?}", fx.log());
     std::fs::write(
         fx.proj.join("src/shop/web.bynk"),
         QUOTE_WEB.replace("q.cents", "q.cents + 1"),
@@ -1083,7 +1095,12 @@ fn a_project_wide_split_that_changes_a_contract_is_refused_for_the_candidate_cal
     .unwrap();
     std::fs::write(fx.state.join("log"), "").unwrap();
     assert_eq!(fx.split(10), ExitCode::SUCCESS, "{:?}", fx.log());
-    assert_eq!(fx.lock().splits("default").len(), 1);
+    assert!(
+        fx.log().iter().all(|l| !l.contains("BYNK_SPLIT_PINS")),
+        "an unchanged edge is not pinned: {:?}",
+        fx.log()
+    );
+    assert!(fx.lock().splits("default")["shop-web"].pins.is_empty());
 }
 
 /// #5133: `bynk revert` on split Workers, through the real account seam (REST reads and wrangler
