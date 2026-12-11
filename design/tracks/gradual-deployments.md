@@ -1005,9 +1005,9 @@ changes a contract, `bynk.split.contract_changed`) and that option 2 is the real
 **ruled D11 as proposed**, with the answers recorded under "Rulings on the open questions" below.
 Nothing here is built.
 
-**Staging.** D11-1 (the callee accepts, slice (a)) may start now. D11-2 (the pins, (b)) **waits**
-for probes P14, P15, P17 and P18. P13 and P16 go with the L3 re-run. The coordinator runs P13 to
-P18 on Scratch; their result rows below read "pending" until they are in. A statement is marked
+**Staging.** D11-1 (the callee accepts, slice (a)) and D11-2 (the pins, (b)) are unblocked: the
+coordinator ran probes P13 to P18 on Scratch on 10 December 2026 and their results are in the
+table at the end of D11. The live L3 re-run still follows the last slice. A statement is marked
 **(docs)** when it comes from the Cloudflare pages read on 10 December 2026, **(code)** when it
 comes from the Bynk source named, **(measured)** only when a probe in §11.2 measured it, and
 **(not measured)** when it is a design claim or a calculation that no probe has checked. The
@@ -1100,7 +1100,8 @@ reach only `S'`:
    (§5.2 step 3, recorded in the ledger as `splits.<callee>.candidate`) and the callee goes first
    (H8). `C'`'s `versions upload` therefore sets one more plain-text variable beside
    `BYNK_DEPLOY_FACTS` (same channel: `--var NAME:value`, P10), **`BYNK_SPLIT_PINS`**, a JSON object
-   from the callee's *context* name to `{ "worker": "<script name>", "version": "<id>" }`. No rebuild
+   from each pinned callee's **script name** (the structured-header key Cloudflare matches) to its
+   candidate's version id (as built in #5316; one header value carries every pin, P17). No rebuild
    is needed: the id is a variable at upload, not code. It is set **only on a candidate** (a stable
    version has no such variable), so a stable caller never pins.
 3. **The emitter change.** `callServiceCore` (and the `Outcome` path that shares it) in
@@ -1125,9 +1126,9 @@ reach only `S'`:
    its own. **A client that sends its own override** (P9 measured a client override naming two Workers
    pinning both, 20 of 20) could name the caller's candidate and the callee's stable; whether the
    header Bynk sets on the subrequest replaces or is merged with one that arrived on the client's
-   request is **not documented and not measured** (P18). Until P18 runs, the invariant is stated for
-   requests without a client override, and the worst case for a client that sends one is a 409 on
-   that client's own request.
+   request is **measured** (P18): a caller that sets the header wins and the client's is gone from the
+   subrequest, so the runtime **sets** it on its own fresh request and never forwards one; the
+   invariant holds for a client that sends its own override.
 
 *Rejected for (b):* **the candidate caller claims the stable hash** (option 3 of the issue): it
 weakens what `X-Bynk-Contract` says (#1826) and is not undone by a promote that does not rebuild
@@ -1145,7 +1146,7 @@ run, D4).
 | **Caller-only split, `C'` expects a different hash than the live `S` provides** | `(C', S)` would fail, and `S` cannot change | **Refused**: a new `bynk.split.contract_callee_fixed` ("split the callee in the same run, or deploy it first with `--accept-compatible-skew`") |
 | **Both split, edge changed** | All four pairs meet in principle | (a) for `S'`, (b) for `C'` (pinned, per the pin rule), callee first |
 | **Both split, edge unchanged** | All four pairs carry the same hash | Nothing: no accept, no pin, `S'` serves `N` |
-| **A caller that binds two split callees** | `C'` pins each | `BYNK_SPLIT_PINS` has one entry per split callee; a multi-key header is the documented dictionary form, with no example on the page **(not measured**: P17) |
+| **A caller that binds two split callees** | `C'` pins each | `BYNK_SPLIT_PINS` has one entry per split callee, in one header value (**measured**, P17: two keys both hold) |
 | **Foreign callers** (I4) | They are not split and cannot be pinned; they meet `S` and `S'` by percentage | Their recorded hashes are accepted by `S'` in (a); one with no recorded shape stays `contract_unknown` |
 | **A group** (one script, several contexts) | A group splits as one script; calls between its members are not service-binding calls | Pins and accepts are per *service of the callee's contexts*; the header names the script. Contract skew between members is never counted (§6.5) |
 | **Resume after a half-failed split (D8)** | Callee uploaded but not routed (`percentage = 0`), callee routed and caller untouched, or caller uploaded but not routed | The callee is always routed before the caller uploads, so a caller's pin names a version already in the deployment. A resume that finds the caller's candidate uploaded reads `BYNK_SPLIT_PINS` back from the version (as the facts are, P10) and refuses, `bynk.split.pin_stale`, if it names a callee candidate other than the recorded one. A callee routed with the caller untouched is a **safe** state: `(C, S')` is covered by (a) |
@@ -1156,7 +1157,7 @@ run, D4).
 
 #### (d) The traffic-share consequence, and what the docs must say
 
-*(Calculated from the routing rule; **not measured**. A probe is listed, P16.)* With every pair of
+*(Calculated from the routing rule and **measured** in P16: 17.3% at N = 10%, 75.8% at 50%.)* With every pair of
 the split at `N`%, on a **changed edge** (an unchanged edge is not pinned and `S'` serves `N`), the callee's candidate `S'` serves, of the calls that come from the project's own
 callers, `N` (from candidate callers on a changed edge, which always pin) `+ (1 − N)·N` (from stable callers, which meet
 `S'` at `N`) `= N(2 − N)`: about **19% at 10%** and **75% at 50%**, not `N`. A stable caller's
@@ -1243,16 +1244,16 @@ revert rules**: `pin_baked`, `split_pinned`, `contract_not_accepted`, and the `e
 6. **The split entry is written before the lock**, with `accepts` and no `candidate`. `candidate`
    is optional and defaulted, so there is **no ledger version bump** (consistent with D3).
 
-#### Probes D11 needs (the coordinator, §11.2's kit, running on Scratch)
+#### Probes D11 needed (the coordinator, §11.2's kit; run on Scratch on 10 December 2026, wrangler 4.173.1)
 
 | # | Probe | Settles | Result |
 |---|---|---|---|
-| P13 | Does the override header reach the callee's `request.headers`? (log it) | Whether the callee could ever see or log it; nothing in D11 depends on it | pending |
-| P14 | An override naming a version **outside** the deployment, after a promote, a revert and a redeploy, on a service-binding `fetch`: ignored, as the page says? | The stale baked pin (c, promote), and L3e | pending |
-| P15 | **Propagation.** Right after the callee's `versions deploy`, route the caller's candidate and send traffic: does any request reach the stable callee? The page says a location "ignores an override if its deployment does not yet include the requested version" | Whether a short window of `(C', S)` 409s exists, and so whether Bynk must wait between routing the callee and the caller | pending |
-| P16 | The callee candidate's share and the stable caller's share under pins at 10% and 50% | (d) | pending |
-| P17 | Two override keys in one header; a second plain-text variable's size | The caller of two split callees; `BYNK_SPLIT_PINS` | pending |
-| P18 | A client request carrying an override that names the caller's candidate and the callee's stable: does the header the caller sets on the subrequest replace the client's, merge with it, or lose to it? | The invariant in (b)6 for a client that sends overrides | pending |
+| P13 | Does the override header reach the callee's `request.headers`? (log it) | Whether the callee could ever see or log it; nothing in D11 depends on it | The override header reaches the callee's `request.headers`, verbatim. Nothing in D11 depends on it. |
+| P14 | An override naming a version **outside** the deployment, after a promote, a revert and a redeploy, on a service-binding `fetch`: ignored, as the page says? | The stale baked pin (c, promote), and L3e | **Ignored**, with HTTP 200, when the version is outside the callee's deployment: 20/20 after a promote, 20/20 after a revert-style deploy, 15/15 and 15/15 after a fresh `wrangler deploy`; routed by percentage during a split. A stale baked pin errors nowhere; `pin_baked` stays a warning. |
+| P15 | **Propagation.** Right after the callee's `versions deploy`, route the caller's candidate and send traffic: does any request reach the stable callee? The page says a location "ignores an override if its deployment does not yet include the requested version" | Whether a short window of `(C', S)` 409s exists, and so whether Bynk must wait between routing the callee and the caller | **No pinned call reached the stable callee**: 617 candidate-caller requests in 7 runs (2,700 in all), 0 non-200, both when the callee was routed first and back to back with load running (tightest gap about 3 s). No wait between routing the callee and the caller is required. |
+| P16 | The callee candidate's share and the stable caller's share under pins at 10% and 50% | (d) | The callee candidate's share was 17.3% at N = 10% (predicted 19.0%) and 75.8% at 50% (predicted 75.0%); pinned calls went 100% to the candidate. (d) is confirmed. |
+| P17 | Two override keys in one header; a second plain-text variable's size | The caller of two split callees; `BYNK_SPLIT_PINS` | Two keys in one header (`a="…", b="…"`, with or without a space) both hold; a callee with no key stays routed by percentage. The text-binding limit is **5,120 bytes per variable** (Cloudflare error 10054), no total limit seen across 14 × 5,000-byte variables. |
+| P18 | A client request carrying an override that names the caller's candidate and the callee's stable: does the header the caller sets on the subrequest replace the client's, merge with it, or lose to it? | The invariant in (b)6 for a client that sends overrides | When the caller **sets** the header (`headers.set` or a fresh `Headers`) its value wins and the client's is gone from the subrequest; with `append` a duplicate key resolves to the last value; a caller that forwards the incoming headers passes the client's override through. So `callServiceCore` sets it on its own fresh request and never forwards one. |
 
 Nothing here is a claim about behaviour no probe has seen: the pin working on a `fetch` is P9, the
 rest is **(docs)**, **(code)** or marked **(not measured)**.
