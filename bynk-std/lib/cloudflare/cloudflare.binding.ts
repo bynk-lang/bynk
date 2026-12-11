@@ -1029,20 +1029,316 @@ interface EdgeCachePurger {
   purge(options: { pathPrefixes: string[] }): Promise<{ success: boolean }>;
 }
 
-// #3518: outbound TCP to a destination fixed at its declaration. This slice declares the
-// surface and its checks; the runtime (`connect()` from `cloudflare:sockets`, the buffered reads,
-// `startTls()` and the timeouts) is the next one, so until then a call faults rather than
-// pretends.
+// #3518: outbound TCP to a destination fixed at its declaration. `withConnection` connects with
+// `connect()` from `cloudflare:sockets`, runs the closure with a buffered connection and closes the
+// socket when the closure finishes or faults.
+//
+// What the platform reports is little, and the mapping to `TcpError` follows the probes in
+// `design/probes/tcp-3518/`: `connect()` throws synchronously for a destination it refuses (port
+// 25, Cloudflare's own addresses), and every other connect failure is an `opened` rejection with one
+// message whatever the cause. A read that rejects on an open socket is a reset; EOF before a frame
+// is complete is `Closed`. `closed` resolves on a reset, so it is never read as a failure signal.
+// A server that does not speak TLS gives nothing to report, so every read, and the handshake
+// after `startTls()`, runs under the instance's `@timeout`.
+
+/** An instance's declared destination and limits, as the compose step passes them. */
+export interface TcpConfig {
+  readonly host: string;
+  readonly port: number;
+  readonly tls: "on" | "off" | "starttls";
+  readonly timeoutMs: number;
+}
+
+/** The part of a `cloudflare:sockets` `Socket` the runtime uses. */
+export interface TcpSocket {
+  readonly readable: ReadableStream<Uint8Array>;
+  readonly writable: WritableStream<Uint8Array>;
+  readonly opened: Promise<{ readonly remoteAddress?: string } | undefined>;
+  close(): Promise<void>;
+  startTls(): TcpSocket;
+}
+
+/** `connect()` from `cloudflare:sockets`; a test hands in its own. */
+export type TcpConnect = (
+  address: { hostname: string; port: number },
+  options: { secureTransport: "on" | "off" | "starttls"; allowHalfOpen: boolean },
+) => TcpSocket;
+
+// `cloudflare:sockets` exists only on Workers, so it is loaded when a connection is first opened
+// (never by a Node, browser or test build), under a name its resolution does not check, as
+// `cloudflare:workers` is in the trace-id reader.
+let platformSockets: Promise<TcpConnect> | undefined;
+
+function platformConnect(): Promise<TcpConnect> {
+  const specifier = "cloudflare:sockets";
+  platformSockets ??= import(specifier).then((m: { connect: TcpConnect }) => m.connect);
+  return platformSockets;
+}
+
+/** A line (`readLine`, `readUntil`) is refused past this many bytes, so a peer cannot grow it. */
+const TCP_LINE_LIMIT = 64 * 1024;
+
+const TCP_TIMED_OUT = Symbol("tcp timed out");
+
+function tcpWithin<T>(work: Promise<T>, ms: number): Promise<T | typeof TCP_TIMED_OUT> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expiry = new Promise<typeof TCP_TIMED_OUT>((resolve) => {
+    timer = setTimeout(() => resolve(TCP_TIMED_OUT), ms);
+  });
+  // The work that loses the race must not become an unhandled rejection.
+  work.catch(() => undefined);
+  return Promise.race([work, expiry]).finally(() => clearTimeout(timer));
+}
+
+function tcpMessage(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+/** A write that failed: the peer ending its side is `Closed`, anything else on a live socket `Reset`. */
+function tcpWriteError(e: unknown): TcpError {
+  rethrowNotStubbed(e);
+  const message = tcpMessage(e);
+  return e instanceof TypeError || /closed/i.test(message) ? { tag: "Closed" } : { tag: "Reset" };
+}
+
+class WorkersTcpConn {
+  private buffer: Uint8Array = new Uint8Array(0);
+  private reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  private writer: WritableStreamDefaultWriter<Uint8Array> | undefined;
+  private eof = false;
+  // Set when the closure finishes, and on a `TcpConn` once `startTls()` has taken its socket, so a
+  // call that outlives either finds the connection closed and touches no socket.
+  closed = false;
+  remote: string | undefined;
+
+  private holder: { socket: TcpSocket };
+  private config: TcpConfig;
+  private socket: TcpSocket;
+
+  // Declared fields, not parameter properties: the binding stays strip-removable (ADR 0136).
+  constructor(holder: { socket: TcpSocket }, config: TcpConfig, socket: TcpSocket) {
+    this.holder = holder;
+    this.config = config;
+    this.socket = socket;
+  }
+
+  private readerOf(): ReadableStreamDefaultReader<Uint8Array> {
+    this.reader ??= this.socket.readable.getReader();
+    return this.reader;
+  }
+
+  private writerOf(): WritableStreamDefaultWriter<Uint8Array> {
+    this.writer ??= this.socket.writable.getWriter();
+    return this.writer;
+  }
+
+  /** Reads one more chunk into the buffer, or says why it could not. */
+  private async fill(): Promise<TcpError | undefined> {
+    if (this.eof) return { tag: "Closed" };
+    let outcome: ReadableStreamReadResult<Uint8Array> | typeof TCP_TIMED_OUT;
+    try {
+      outcome = await tcpWithin(this.readerOf().read(), this.config.timeoutMs);
+    } catch (e) {
+      rethrowNotStubbed(e);
+      return { tag: "Reset" };
+    }
+    if (outcome === TCP_TIMED_OUT) return { tag: "Timeout" };
+    if (outcome.done) {
+      this.eof = true;
+      return { tag: "Closed" };
+    }
+    const grown = new Uint8Array(this.buffer.length + outcome.value.length);
+    grown.set(this.buffer);
+    grown.set(outcome.value, this.buffer.length);
+    this.buffer = grown;
+    return undefined;
+  }
+
+  private take(n: number): Uint8Array {
+    const out = this.buffer.slice(0, n);
+    this.buffer = this.buffer.slice(n);
+    return out;
+  }
+
+  private static indexOf(haystack: Uint8Array, needle: Uint8Array, from: number): number {
+    outer: for (let i = from; i + needle.length <= haystack.length; i++) {
+      for (let j = 0; j < needle.length; j++) if (haystack[i + j] !== needle[j]) continue outer;
+      return i;
+    }
+    return -1;
+  }
+
+  async readExactly(n: number): Promise<Result<Uint8Array, TcpError>> {
+    if (this.closed) return Err({ tag: "Closed" });
+    while (this.buffer.length < n) {
+      const failed = await this.fill();
+      if (failed !== undefined) return Err(failed);
+    }
+    return Ok(this.take(Math.max(n, 0)));
+  }
+
+  async readUntil(delimiter: Uint8Array): Promise<Result<Uint8Array, TcpError>> {
+    if (this.closed) return Err({ tag: "Closed" });
+    if (delimiter.length === 0) return Ok(new Uint8Array(0));
+    let from = 0;
+    for (;;) {
+      const at = WorkersTcpConn.indexOf(this.buffer, delimiter, from);
+      if (at >= 0) {
+        const found = this.take(at);
+        this.take(delimiter.length);
+        return Ok(found);
+      }
+      if (this.buffer.length > TCP_LINE_LIMIT) return Err({ tag: "LimitExceeded" });
+      // A match may straddle the next chunk: look again from the last `delimiter.length - 1` bytes.
+      from = Math.max(this.buffer.length - delimiter.length + 1, 0);
+      const failed = await this.fill();
+      if (failed !== undefined) return Err(failed);
+    }
+  }
+
+  async readLine(): Promise<Result<string, TcpError>> {
+    const line = await this.readUntil(new Uint8Array([0x0a]));
+    if (line.tag === "Err") return line;
+    const raw = line.value;
+    const end = raw.length > 0 && raw[raw.length - 1] === 0x0d ? raw.length - 1 : raw.length;
+    return Ok(new TextDecoder().decode(raw.subarray(0, end)));
+  }
+
+  async readAll(max: number): Promise<Result<Uint8Array, TcpError>> {
+    if (this.closed) return Err({ tag: "Closed" });
+    for (;;) {
+      if (this.buffer.length > max) return Err({ tag: "LimitExceeded" });
+      const failed = await this.fill();
+      if (failed === undefined) continue;
+      // The peer ending its side is how `readAll` finishes, not a failure.
+      if (failed.tag === "Closed" && this.eof) return Ok(this.take(this.buffer.length));
+      return Err(failed);
+    }
+  }
+
+  async send(data: Uint8Array): Promise<Result<undefined, TcpError>> {
+    if (this.closed) return Err({ tag: "Closed" });
+    try {
+      const sent = await tcpWithin(this.writerOf().write(data), this.config.timeoutMs);
+      if (sent === TCP_TIMED_OUT) return Err({ tag: "Timeout" });
+      return Ok(undefined);
+    } catch (e) {
+      return Err(tcpWriteError(e));
+    }
+  }
+
+  sendSecret(secret: Secret): Promise<Result<undefined, TcpError>> {
+    return this.send(new TextEncoder().encode(secret.reveal()));
+  }
+
+  async sendStream(body: AsyncIterable<Uint8Array>): Promise<Result<undefined, TcpError>> {
+    for await (const chunk of body) {
+      const sent = await this.send(chunk);
+      if (sent.tag === "Err") return sent;
+    }
+    return Ok(undefined);
+  }
+
+  /** What is buffered, then what the peer sends, until it ends its side. */
+  async *stream(): AsyncGenerator<Uint8Array> {
+    if (this.closed) throw new Error("bynk.cloudflare.Tcp: the connection is closed");
+    if (this.buffer.length > 0) yield this.take(this.buffer.length);
+    while (!this.eof) {
+      const next = await this.readerOf().read();
+      if (next.done) {
+        this.eof = true;
+        return;
+      }
+      yield next.value;
+    }
+  }
+
+  peer(): Option<string> {
+    return this.remote === undefined ? None : Some(this.remote);
+  }
+
+  /** Upgrades in place. Fails closed: bytes buffered before the handshake are never trusted. */
+  async startTls(): Promise<Result<WorkersTcpConn, TcpError>> {
+    if (this.closed) return Err({ tag: "Closed" });
+    if (this.config.tls !== "starttls") return Err({ tag: "Other", message: "startTls() on a connection that is not a STARTTLS one" });
+    // A reply a server (or something in the path) slipped in ahead of the handshake would be read
+    // as if it came over TLS.
+    if (this.buffer.length > 0) return Err({ tag: "TlsFailed" });
+    this.reader?.releaseLock();
+    this.writer?.releaseLock();
+    this.reader = undefined;
+    this.writer = undefined;
+    let upgraded: TcpSocket;
+    try {
+      upgraded = this.socket.startTls();
+    } catch (e) {
+      rethrowNotStubbed(e);
+      return Err({ tag: "TlsFailed" });
+    }
+    try {
+      const opened = await tcpWithin(upgraded.opened, this.config.timeoutMs);
+      if (opened === TCP_TIMED_OUT) return Err({ tag: "TlsFailed" });
+    } catch (e) {
+      rethrowNotStubbed(e);
+      return Err({ tag: "TlsFailed" });
+    }
+    this.closed = true;
+    this.holder.socket = upgraded;
+    const next = new WorkersTcpConn(this.holder, this.config, upgraded);
+    next.remote = this.remote;
+    return Ok(next);
+  }
+}
+
 export class WorkersTcp implements Tcp {
   // A declared field + assigning constructor, not a parameter property: the binding stays
   // strip-removable (ADR 0136). The name is the instance's, as the compose step passes it.
   private name: string;
-  constructor(name: string) {
+  private config: TcpConfig;
+  private connectFn: TcpConnect | undefined;
+  constructor(name: string, config: TcpConfig, connect?: TcpConnect) {
     this.name = name;
+    this.config = config;
+    this.connectFn = connect;
   }
 
-  withConnection<T>(_f: (conn: TlsConn & TcpConn) => Promise<T>): Promise<Result<T, TcpError>> {
-    throw new Error(`bynk.cloudflare.Tcp ${this.name} is declared but its runtime is not built yet (#3518)`);
+  async withConnection<T>(f: (conn: TlsConn & TcpConn) => Promise<T>): Promise<Result<T, TcpError>> {
+    const cfg = this.config;
+    const connect = this.connectFn ?? (await platformConnect());
+    let socket: TcpSocket;
+    try {
+      socket = connect({ hostname: cfg.host, port: cfg.port }, { secureTransport: cfg.tls, allowHalfOpen: false });
+    } catch (e) {
+      rethrowNotStubbed(e);
+      // `connect()` refuses a destination it will not reach by throwing at once; a malformed
+      // address is a different throw.
+      const message = tcpMessage(e);
+      return Err(/parse|missing port/i.test(message) ? { tag: "Other", message } : { tag: "Disallowed" });
+    }
+    const holder = { socket };
+    let conn: WorkersTcpConn | undefined;
+    try {
+      let info: { readonly remoteAddress?: string } | undefined;
+      try {
+        const opened = await tcpWithin(socket.opened, cfg.timeoutMs);
+        if (opened === TCP_TIMED_OUT) return Err({ tag: "Timeout" });
+        info = opened;
+      } catch (e) {
+        rethrowNotStubbed(e);
+        // One message whatever the cause (a closed port, a certificate that does not verify).
+        return Err({ tag: "Other", message: tcpMessage(e) });
+      }
+      conn = new WorkersTcpConn(holder, cfg, socket);
+      conn.remote = info?.remoteAddress;
+      return Ok(await f(conn as unknown as TlsConn & TcpConn));
+    } finally {
+      if (conn !== undefined) conn.closed = true;
+      try {
+        await holder.socket.close();
+      } catch (e) {
+        rethrowNotStubbed(e);
+      }
+    }
   }
 }
 
