@@ -232,7 +232,10 @@ pub(crate) fn forwarded_ts_type() -> TsType {
 /// or a `TcpConn` (`bynk_check::kernel_op::TcpConnOp`), each over the types the checker typed it
 /// with, so the runtime object that stands for the socket and the program that calls it agree.
 /// `sendSecret` is on a `TlsConn` only and `startTls` on a `TcpConn` only.
-pub(crate) fn tcp_conn_ts_type(kind: bynk_check::tcp_options::ConnKind, tys: TyRender<'_>) -> TsType {
+pub(crate) fn tcp_conn_ts_type(
+    kind: bynk_check::tcp_options::ConnKind,
+    tys: TyRender<'_>,
+) -> TsType {
     use bynk_check::checker::NamedKind;
     use bynk_check::kernel_op::TcpConnOp;
     use bynk_check::tcp_options::ConnKind;
