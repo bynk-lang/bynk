@@ -5431,6 +5431,11 @@ bynk revert --worker shop-web\n\
 bynk revert --worker shop-orders",
     },
     Explain {
+        code: "bynk.secret.authorization_reveal_outside_test",
+        blurb: "An `Authorization` carries a credential into `Fetch` and is never text in the program: `Fetch.send` is the one place it is revealed. A test case may read one with `reveal()`, for a structured check such as decoding a JWT's claims, because a test is where a credential is asserted on. Anywhere else, compare it with `matches(other)`, which is constant-time and available everywhere, or keep it a `Secret` until `bearer()` or `basic(user)` makes the `Authorization`.",
+        example: "a.reveal()        // ✗ outside a test case: the credential's text is read\na.matches(other)  // ✓ constant-time, available everywhere",
+    },
+    Explain {
         code: "bynk.service.duplicate_call_handler",
         blurb: "A service with no `from` clause is a call service with one entry: exactly one `on call` handler, which another context calls by the service's name (`payment.authorise(…)`) and a test addresses as `svc.call(…)`. A second would never run, since only one of the two can answer the call. To offer a second operation, declare a second service.",
         example: "service greet {\n    on call(name: String) -> Effect[String] by Caller { … }\n    on call(name: String) -> Effect[String] by Caller { … }   // ✗ a second `on call`\n}\n\nservice greet {\n    on call(name: String) -> Effect[String] by Caller { … }   // ✓ one handler\n}\n\nservice farewell {                                  // ✓ a second operation is a second service\n    on call(name: String) -> Effect[String] by Caller { … }\n}",
@@ -12233,6 +12238,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.revert.split_pinned",
         "`bynk revert` refused because a split candidate caller is pinned to this Worker's candidate, so reverting the callee first would leave the caller's calls reaching its stable, which cannot answer them; revert the caller first.",
+    ),
+    d(
+        "bynk.secret.authorization_reveal_outside_test",
+        "`Authorization.reveal()` is written outside a test case: a program never reads an `Authorization`'s text.",
     ),
     warn(d(
         "bynk.secrets.computed_name",

@@ -81,3 +81,15 @@ test("a Basic user with a colon or a control character faults without naming the
     );
   }
 });
+
+// #5365: an `Authorization` is compared with another by the same constant-time path as a text candidate.
+test("matches takes another secret: true only for the same text, in the same way as a string", () => {
+  const bearer = new BynkSecret("Bearer ghs_test");
+  assert.equal(bearer.matches(new BynkSecret("Bearer ghs_test")), true);
+  assert.equal(bearer.matches(new BynkSecret("Bearer ghs_tesu")), false);
+  assert.equal(bearer.matches(new BynkSecret("Bearer ghs_tes")), false, "a length mismatch is not equal");
+  assert.equal(bearer.matches(new BynkSecret("")), false);
+  assert.equal(bearer.matches("Bearer ghs_test"), true, "text still works");
+  assert.equal(new BynkSecret(TEXT).bearer<BynkSecret>().matches(new BynkSecret(TEXT).bearer<BynkSecret>()), true);
+  assert.ok(!String(bearer.matches(new BynkSecret("x"))).includes("ghs_test"));
+});

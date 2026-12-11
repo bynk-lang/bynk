@@ -1,0 +1,2 @@
+bynk.types.type_mismatch
+the `Authorization.matches` argument has type `String`, but `Authorization` is required

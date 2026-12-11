@@ -357,6 +357,8 @@ mod system {
     mod api_key_seam;
     #[path = "asset_check_behaviour.rs"]
     mod asset_check_behaviour;
+    #[path = "authorization_matches_behaviour.rs"]
+    mod authorization_matches_behaviour;
     #[path = "bearer_auth.rs"]
     mod bearer_auth;
     #[path = "bearer_claims_seam.rs"]
