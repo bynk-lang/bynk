@@ -60,8 +60,9 @@ fn skip(reason: &str) -> bool {
     true
 }
 
-/// `GET path` on `port`, as `(status, body)`.
-fn get(port: u16, path: &str) -> Result<(u16, String), String> {
+/// `GET path` on `port`, as `(status, body bytes)`. The body is kept as bytes until it is whole: a
+/// chunk boundary may fall inside a multi-byte character, so nothing is decoded piece by piece.
+fn get(port: u16, path: &str) -> Result<(u16, Vec<u8>), String> {
     let addr = format!("127.0.0.1:{port}");
     let mut stream = std::net::TcpStream::connect_timeout(
         &addr.parse().map_err(|e| format!("{e}"))?,
@@ -79,36 +80,47 @@ fn get(port: u16, path: &str) -> Result<(u16, String), String> {
         .map_err(|e| e.to_string())?;
     let mut bytes = Vec::new();
     stream.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-    let response = String::from_utf8_lossy(&bytes).into_owned();
-    let status = response
+    let split = bytes
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .ok_or_else(|| {
+            format!(
+                "unparseable response: {:?}",
+                String::from_utf8_lossy(&bytes)
+            )
+        })?;
+    let head = String::from_utf8_lossy(&bytes[..split]).into_owned();
+    let status = head
         .lines()
         .next()
         .and_then(|l| l.split_whitespace().nth(1))
         .and_then(|s| s.parse().ok())
-        .ok_or_else(|| format!("unparseable response: {response:?}"))?;
-    let body = response
-        .split_once("\r\n\r\n")
-        .map(|(_, b)| b.to_string())
-        .unwrap_or_default();
-    Ok((status, body))
+        .ok_or_else(|| format!("unparseable response: {head:?}"))?;
+    let body = bytes[split + 4..].to_vec();
+    let chunked = head
+        .to_ascii_lowercase()
+        .contains("transfer-encoding: chunked");
+    Ok((status, if chunked { dechunk(&body) } else { body }))
 }
 
-/// The body of a chunked response, joined; a body that is not chunked is returned as it is.
-fn dechunk(body: &str) -> String {
-    let mut out = String::new();
+/// The body of a chunked response, joined, on raw bytes.
+fn dechunk(body: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
     let mut rest = body;
-    while let Some((size, tail)) = rest.split_once("\r\n") {
+    while let Some(eol) = rest.windows(2).position(|w| w == b"\r\n") {
+        let size = String::from_utf8_lossy(&rest[..eol]);
         let Ok(n) = usize::from_str_radix(size.trim(), 16) else {
-            return body.to_string();
+            return body.to_vec();
         };
         if n == 0 {
             return out;
         }
+        let tail = &rest[eol + 2..];
         let (chunk, after) = tail.split_at(n.min(tail.len()));
-        out.push_str(chunk);
-        rest = after.strip_prefix("\r\n").unwrap_or(after);
+        out.extend_from_slice(chunk);
+        rest = after.strip_prefix(b"\r\n").unwrap_or(after);
     }
-    body.to_string()
+    body.to_vec()
 }
 
 fn corpus_path() -> std::path::PathBuf {
@@ -174,9 +186,14 @@ fn the_corpus_rewrites_byte_for_byte_on_workerd() {
     let _ = fs::remove_dir_all(&tmp);
 
     let (status, body) = got.expect("the worker answers");
-    assert_eq!(status, 200, "{body}\n--- wrangler log ---\n{log}");
-    let results: Vec<serde_json::Value> =
-        serde_json::from_str(&dechunk(&body)).unwrap_or_else(|e| panic!("{e}: {body}"));
+    assert_eq!(
+        status,
+        200,
+        "{}\n--- wrangler log ---\n{log}",
+        String::from_utf8_lossy(&body)
+    );
+    let results: Vec<serde_json::Value> = serde_json::from_slice(&body)
+        .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&body)));
     let corpus: Vec<serde_json::Value> =
         serde_json::from_str(&fs::read_to_string(corpus_path()).unwrap()).unwrap();
     assert_eq!(corpus.len(), 24, "the corpus is 24 cases");

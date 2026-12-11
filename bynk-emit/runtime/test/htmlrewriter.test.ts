@@ -98,10 +98,22 @@ test("throwing: a handler's error rejects the rewrite", async () => {
   }
 });
 
-test("throwing: wasmRewrite frees the engine and rethrows when a step cannot apply", async () => {
-  const bad = [{ tag: "OnElement", selector: "p", edits: [{ tag: "Nonsense" }] }] as unknown as RewriteStep[];
-  // An edit the adapter does not know applies nothing (the checker never lets one in), so it must not hang or leak.
-  assert.equal(dec.decode(await wasmRewrite(bad, enc.encode("<p>x</p>"))), "<p>x</p>");
+test("throwing: wasmRewrite rejects with the engine's own error, and the next rewrite still works", async () => {
+  // An attribute name the engine refuses makes `setAttribute` throw inside the element handler.
+  const bad: RewriteStep[] = [{ tag: "OnElement", selector: "p", edits: [{ tag: "SetAttr", name: "a b", value: "v" }] }];
+  await assert.rejects(wasmRewrite(bad, enc.encode("<p>x</p>")), (e: Error) => e instanceof Error && !/recursive use/.test(e.message));
+  // The engine was freed on the way out (a second failure would say it was still in use).
+  assert.equal(dec.decode(await wasmRewrite([], enc.encode("<p>x</p>"))), "<p>x</p>");
+});
+
+test("throwing: an edit the adapter does not know rejects instead of applying nothing", async () => {
+  const unknown = [{ tag: "OnElement", selector: "p", edits: [{ tag: "Nonsense" }] }] as unknown as RewriteStep[];
+  await assert.rejects(wasmRewrite(unknown, enc.encode("<p>x</p>")), /unknown rewriter edit/);
+});
+
+test("throwing: an OnEnd edit other than an append rejects", async () => {
+  const bad: RewriteStep[] = [{ tag: "OnEnd", edits: [{ tag: "Remove" }] }];
+  await assert.rejects(wasmRewrite(bad, enc.encode("<p>x</p>")), /can only be appended to/);
 });
 
 test("registerSteps registers one end handler for all OnEnd steps", () => {

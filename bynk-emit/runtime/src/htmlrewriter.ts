@@ -106,6 +106,12 @@ export function applyEdit(el: EngineElement, edit: RewriteEdit): void {
     case "KeepContent":
       el.removeAndKeepContent();
       return;
+    default: {
+      // The checker and the emitted `Edit` agree on these names; if they ever drift, skipping an
+      // edit silently would be the worse failure, so say so.
+      const unknown: never = edit;
+      throw new Error(`bynk: unknown rewriter edit ${JSON.stringify(unknown)}`);
+    }
   }
 }
 
@@ -133,6 +139,7 @@ export function registerSteps(registry: HandlerRegistry, steps: readonly Rewrite
         for (const edit of ends) {
           if (edit.tag === "Append") end.append(edit.markup, AS_HTML);
           else if (edit.tag === "AppendText") end.append(edit.text);
+          else throw new Error(`bynk: a document end can only be appended to, not ${edit.tag}`);
         }
       },
     });
