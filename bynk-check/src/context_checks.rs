@@ -8092,7 +8092,7 @@ fn constant_credential(arg: &Expr, typed: &checker::TypedCommons) -> Option<Stri
 
 /// #5363: `bynk.secret.literal_in_source`, `Secret.of` given a literal or a `const` outside a
 /// test case: a secret is never written in source.
-fn literal_secret_error(span: Span, what: &str) -> CompileError {
+pub(crate) fn literal_secret_error(span: Span, what: &str) -> CompileError {
     CompileError::new(
         "bynk.secret.literal_in_source",
         span,

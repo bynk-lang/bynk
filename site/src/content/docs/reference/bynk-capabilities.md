@@ -138,10 +138,12 @@ fn bearer_for(jwt: String) -> Authorization {
 ```
 
 A string literal or a `const` argument outside a test case is refused,
-`bynk.secret.literal_in_source`, so a secret is never written in source. The check is syntactic: it
-sees a literal, a `const`, or text built only of those, written as the argument, and does not
-follow a value bound first (`let t = "…"` then `Secret.of(t)`), so it guards against writing a
-secret in source by accident and is not a proof that none is.
+`bynk.secret.literal_in_source`, so a secret is never written in source. The check also follows an
+immutable `let` in the same body back to a string literal, a `const`, or text built only of those
+(`let t = "…"` then `Secret.of(t)`, a chain of such `let`s, or one in an interpolation hole). It
+does not follow a call, a parameter, a value decoded or read at run time, a field, or a value that
+only some branch makes, and a later `let` or a parameter of the same name ends the trail, so it
+guards against writing a secret in source by accident and is not a proof that none is.
 
 Four methods use one:
 

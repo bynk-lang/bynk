@@ -331,6 +331,7 @@ pub(crate) fn check_fn_in(
         callees,
         scopes: vec![param_scope],
         list_lens: HashMap::new(),
+        const_creds: HashMap::new(),
         row_links: HashMap::new(),
         is_binding_cache: HashMap::new(),
         admitted_literals: HashMap::new(),
@@ -551,6 +552,7 @@ fn type_static_initialiser(
             callees,
             scopes: vec![HashMap::new()],
             list_lens: HashMap::new(),
+            const_creds: HashMap::new(),
             row_links: HashMap::new(),
             is_binding_cache: HashMap::new(),
             admitted_literals: HashMap::new(),
@@ -2572,6 +2574,10 @@ fn check_of_constructor(
             ),
         ));
         return None;
+    }
+    // #5399: a `Secret` made of a name that a `let` bound to a literal or a `const`.
+    if crate::context_checks::is_secret_decl(decl) {
+        super::secret_literal::check_of(arg, ctx);
     }
     Some(of_result_ty(decl, base, tys))
 }
