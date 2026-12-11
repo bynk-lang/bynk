@@ -3573,13 +3573,25 @@ pub(crate) fn check_option_kernel_method(
             );
             Some(tys.intern(Ty::Option(inner)))
         }
+        // #5408: `Option.any(p)`, as `List.any(p)` over zero or one element.
+        Some(OptionOp::Any) => {
+            if !arity(1, ctx) {
+                return None;
+            }
+            let p = Ty::Fn {
+                params: vec![inner],
+                ret: tys.intern(Ty::Base(BaseType::Bool)),
+            };
+            check_arg(&args[0], tys.intern(p), "the `Option.any` predicate", ctx);
+            Some(tys.intern(Ty::Base(BaseType::Bool)))
+        }
         None => {
             ctx.errors.push(CompileError::new(
                 "bynk.types.method_not_found",
                 method.span,
                 format!(
                     "the built-in `Option[{}]` type has no method `{}` — the kernel is \
-                     `map`, `andThen`, `getOrElse`, `isSome`, `isNone`, `orElse`, `filter`, `okOr`",
+                     `map`, `andThen`, `getOrElse`, `isSome`, `isNone`, `orElse`, `filter`, `any`, `okOr`",
                     inner.display(tys),
                     method.name
                 ),
@@ -3590,6 +3602,14 @@ pub(crate) fn check_option_kernel_method(
                     *last = last
                         .clone()
                         .with_note("`flatMap` is spelled `andThen` on `Option`");
+                }
+            }
+            // #5408: the name `Option` shares with `List` for this question is `any`.
+            if matches!(method.name.as_str(), "exists" | "isSomeAnd") {
+                if let Some(last) = ctx.errors.last_mut() {
+                    *last = last
+                        .clone()
+                        .with_note("this is spelled `any` on `Option`, as it is on `List`: `opt.any((x) => …)`");
                 }
             }
             for a in args {

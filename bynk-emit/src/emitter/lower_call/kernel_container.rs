@@ -245,6 +245,23 @@ pub(in crate::emitter) fn lower_option_kernel(
                 iife(params, body, n)
             })
         }
+        // #5408: `Some(v)` and `p(v)`, else `false`.
+        (OptionOp::Any, [p]) => {
+            let kids = operands(&mut pre, cx, &[receiver, p]);
+            Some({
+                let n = kids;
+                let params = vec![
+                    TsParam::new("__o", Some(opt.clone())),
+                    TsParam::new("__p", Some(fn_type(&[("x", &t)], TsType::named("boolean")))),
+                ];
+                let body = binary(
+                    TsBinaryOp::And,
+                    tag_is("__o", "Some"),
+                    call(ident("__p"), vec![field("__o", "value")]),
+                );
+                iife(params, body, n)
+            })
+        }
         _ => None,
     };
     finish(pre, built)
