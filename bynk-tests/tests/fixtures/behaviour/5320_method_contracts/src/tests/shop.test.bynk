@@ -1,0 +1,9 @@
+suite demo.shop {
+	case "a method declared in a context with a satisfied precondition" {
+		expect Qty { n: 5 }.take(2) == 3
+	}
+
+	case "a method declared in a context fails on a breach" {
+		expect Qty { n: 5 }.take(9) == -4
+	}
+}

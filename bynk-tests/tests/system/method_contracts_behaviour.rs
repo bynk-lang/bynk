@@ -84,6 +84,10 @@ fn a_methods_contracts_are_enforced_as_a_free_functions_are() {
             "precondition `distinct` of Box.larger (self={\"value\":7}, a=3, b=3)",
         ),
         (
+            "a method declared in a context fails on a breach",
+            "precondition `k_fits` of Qty.take (self={\"n\":5}, k=9)",
+        ),
+        (
             "an effectful method postcondition breach fails",
             "postcondition `stays_positive` of Money.later (self={\"cents\":100}, by=500, result=-400)",
         ),
@@ -107,6 +111,7 @@ fn a_methods_contracts_are_enforced_as_a_free_functions_are() {
         "a method on a refined type",
         "a method on a generic type",
         "a generic method with an ordered type parameter",
+        "a method declared in a context with a satisfied precondition",
         "an effectful method with a satisfied postcondition",
     ] {
         assert!(
@@ -114,7 +119,7 @@ fn a_methods_contracts_are_enforced_as_a_free_functions_are() {
             "`{case}` passes:\n{text}"
         );
     }
-    assert!(text.contains("9 passed, 9 failed"), "{text}");
+    assert!(text.contains("10 passed, 10 failed"), "{text}");
 }
 
 /// The deploy build strips every guard (DECISION J): `bynk compile` emits the methods bare.

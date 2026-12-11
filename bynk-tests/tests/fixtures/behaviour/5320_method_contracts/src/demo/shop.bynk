@@ -1,0 +1,13 @@
+context demo.shop
+
+// #5320: a method declared in a context is guarded as one in a commons is.
+
+type Qty = {
+	n: Int,
+}
+
+fn Qty.take(self, k: Int) -> Int
+	requires k_fits: k <= self.n
+{
+	self.n - k
+}
