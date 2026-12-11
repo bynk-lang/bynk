@@ -325,6 +325,10 @@ const NOT_BYNK_SOURCE: &[(&str, &str)] = &[
         "a deploy-time refusal of `bynk revert`, shown as a command line and its plan; there is no Bynk program to compile",
     ),
     (
+        "bynk.revert.split_pinned",
+        "a deploy-time refusal of `bynk revert`, shown as a command line and its plan; there is no Bynk program to compile",
+    ),
+    (
         "bynk.revert.history_unplaceable",
         "a deploy-time refusal of `bynk revert`, shown as a command line and its plan; there is no Bynk program to compile",
     ),
@@ -486,6 +490,10 @@ const NOT_BYNK_SOURCE: &[(&str, &str)] = &[
     ),
     (
         "bynk.split.partial",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.split.pin_baked",
         "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
     ),
     (
