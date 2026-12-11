@@ -162,3 +162,21 @@ fn a_literal_let_in_a_test_case_is_allowed() {
         );
     }
 }
+
+#[test]
+fn a_let_that_shadows_a_const_is_the_local() {
+    // The local is a literal: one refusal, naming the binding and not the constant.
+    let said = refused("fn token() -> Secret {\n  let TOKEN = \"ghp\"\n  Secret.of(TOKEN)\n}");
+    assert!(
+        said.contains("`TOKEN`, which is bound to a string literal"),
+        "{said}"
+    );
+    // The local is computed: the name is no longer the constant, so it is allowed.
+    accepted("fn token(raw: String) -> Secret {\n  let TOKEN = raw\n  Secret.of(TOKEN)\n}");
+}
+
+#[test]
+fn a_const_and_a_direct_literal_are_still_refused() {
+    refused("fn token() -> Secret {\n  Secret.of(TOKEN)\n}");
+    refused("fn token() -> Secret {\n  Secret.of(\"ghp\")\n}");
+}
