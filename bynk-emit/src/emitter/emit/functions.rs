@@ -808,7 +808,7 @@ fn contract_subject(f: &FnDecl) -> String {
         FnName::Method {
             type_name,
             method_name,
-        } => format!("{}.{}", type_name.name, method_name.name),
+        } => [type_name.name.as_str(), ".", method_name.name.as_str()].concat(),
     }
 }
 
