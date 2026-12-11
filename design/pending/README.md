@@ -133,7 +133,9 @@ summary: How a case addresses a handler and names its principal
 
 - **`breaking`** — a one-line Markdown note for an increment that breaks
   existing programs: what breaks, the diagnostic a user will see, and the fix
-  (`bynk check --fix` where it is machine-applicable). Omit it when nothing
+  (`bynk check --fix` where it is machine-applicable). A change to the layout `bynk fmt` writes breaks
+  `bynk fmt --check` on unchanged source, so it needs a `breaking:` note that says to run `bynk fmt`
+  (#5358). Omit it when nothing
   breaks. The stamp writes it under the increment's version into the Book's
   `reference/upgrading.md` (the canonical record, newest first), and the release
   workflow assembles each release's **Upgrading from vX** section from that page

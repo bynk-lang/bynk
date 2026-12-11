@@ -10,7 +10,7 @@ versions. Each [GitHub release](https://github.com/bynk-lang/bynk/releases)
 repeats the entries since the previous release under **Upgrading from vX**, so
 the release you are moving to tells you what to change.
 
-A change to the layout `bynk fmt` writes counts as one, because it turns
+A change to the layout `bynk fmt` writes counts as a breaking change here, because it turns
 `bynk fmt --check` red on a project that changed no source. Its entry says so;
 the fix is to run `bynk fmt` (not only `--check`) once after upgrading, and to
 commit the result.
