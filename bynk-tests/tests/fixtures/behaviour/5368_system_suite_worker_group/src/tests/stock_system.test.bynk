@@ -1,6 +1,10 @@
 suite shop.stock as system {
-  case "a system suite reaches a member of a Worker group" {
-    let r <- api.GET("/count") by Visitor
-    expect r is Ok(3)
+  case "the first member keeps its own KV namespace" {
+    let r <- api.GET("/remember") by Visitor
+    expect r is Ok("v")
+  }
+  case "the first member calls the second, which uses its own KV namespace" {
+    let r <- api.GET("/total") by Visitor
+    expect r is Ok(11)
   }
 }

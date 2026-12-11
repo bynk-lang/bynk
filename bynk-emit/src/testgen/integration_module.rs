@@ -384,7 +384,7 @@ pub(super) fn emit_integration_module(
             || unit_tables
                 .get(p)
                 .is_some_and(|t| t.derived.values().any(|d| d.is_edge_cache()))
-            || layout.group_members(&layout.dir(p)).is_some()
+            || layout.is_member(p)
     };
     if harness_participants.iter().any(sends) {
         stmts.push(TestRuntimeModule::Send.splice());

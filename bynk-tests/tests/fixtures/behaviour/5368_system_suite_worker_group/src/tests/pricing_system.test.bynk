@@ -1,0 +1,6 @@
+suite shop.pricing as system {
+  case "a system suite over the second-listed member" {
+    let r <- rates.GET("/rate") by Visitor
+    expect r is Ok("7")
+  }
+}

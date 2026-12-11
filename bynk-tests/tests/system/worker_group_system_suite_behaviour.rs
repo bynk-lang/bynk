@@ -83,9 +83,20 @@ fn a_system_suite_over_a_worker_group_member_compiles_and_passes() {
         doc.get("error").is_none(),
         "the suite compiles (no TS2307 on a per-context Worker directory):\n{doc:#}"
     );
-    assert_eq!(doc["passed"], 1, "{doc:#}");
+    assert_eq!(doc["passed"], 3, "{doc:#}");
     assert_eq!(doc["failed"], 0, "{doc:#}");
-    let case = &doc["suites"][0]["cases"][0];
-    assert_eq!(case["tier"], "system", "{doc:#}");
-    assert_eq!(case["outcome"], "pass", "{doc:#}");
+    // Every case of both suites runs at the system tier and passes: the first-listed member,
+    // the first calling the second (which runs with its own KV namespace, not the caller's), and
+    // the second-listed member.
+    let cases: Vec<&serde_json::Value> = doc["suites"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|s| s["cases"].as_array().unwrap())
+        .collect();
+    assert_eq!(cases.len(), 3, "{doc:#}");
+    for case in cases {
+        assert_eq!(case["tier"], "system", "{doc:#}");
+        assert_eq!(case["outcome"], "pass", "{doc:#}");
+    }
 }

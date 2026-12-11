@@ -602,7 +602,7 @@ pub(super) fn emit_test_module(
         let database = unit_tables
             .get(target_name)
             .and_then(|t| t.derived.get(name))
-            .map(|d| d1_database_name(&layout.dir(target_name), &d.binding));
+            .map(|d| d1_database_name(&bynk_project::worker_dir_name(target_name), &d.binding));
         let migrations = double_files(d1_migrations, cap, database);
         let def = if with_env {
             env_secrets_double(owner, cap, &test_ns(owner), name).or_else(|| {

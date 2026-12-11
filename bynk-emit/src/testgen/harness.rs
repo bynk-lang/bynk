@@ -163,7 +163,7 @@ pub(super) fn emit_integration_harness<'a>(
                     ident("__makeIntegrationD1"),
                     d1_migrations_args(Some(&bynk_check::d1_migrations::migrations_of(
                         d1_migrations,
-                        &d1_database_name(&layout.dir(p), &binding.name),
+                        &d1_database_name(&bynk_project::worker_dir_name(p), &binding.name),
                         binding,
                     ))),
                 ),
@@ -190,7 +190,11 @@ pub(super) fn emit_integration_harness<'a>(
                         Some(schema) => call(
                             ident("__makeIntegrationPgliteBinding"),
                             vec![
-                                str_lit(format!("{}-{}", layout.dir(p), binding.name)),
+                                str_lit(format!(
+                                    "{}-{}",
+                                    bynk_project::worker_dir_name(p),
+                                    binding.name
+                                )),
                                 str_lit(schema.iter().map(|f| f.sql.as_str()).collect::<String>()),
                             ],
                         ),
@@ -255,9 +259,10 @@ pub(super) fn emit_integration_harness<'a>(
                 value,
                 None,
             ));
-            push_dataset_var(&mut body, &env, binding, (p, layout));
+            push_dataset_var(&mut body, &env, binding, p);
         }
     }
+    body.extend(group_env_merges(participants, layout));
     // Root env binds to every participant.
     // P7.2: deferred, same reason as `env_{ns}` above.
     body.push(TsStmt::const_stmt(
@@ -476,10 +481,7 @@ pub(super) fn emit_remote_harness(
         let binding = crate::emitter::bindings::service_binding(p).name;
         body.push(assign(
             member(ident("rootEnv"), binding),
-            crate::ts_build::call(
-                ident("__bynkRemoteBinding"),
-                vec![str_lit(layout.script_name(p))],
-            ),
+            crate::ts_build::call(ident("__bynkRemoteBinding"), vec![str_lit(layout.dir(p))]),
         ));
     }
     body.push(ret(TsExpr::object(vec![(
@@ -998,17 +1000,57 @@ pub(super) fn json_codec_qual_for_target(
     qual
 }
 
+/// #5368: a `[deploy.workers]` group is one Worker, so its members share one `env` holding every
+/// member's bindings, and the group's `__loopback` hands the *caller's* `env` to the member it
+/// forwards to. The harness builds each participant's `env` from that context's own bindings, so a
+/// member reached through a sibling would run without its own (a KV namespace, a Durable Object
+/// namespace). Merge each group's participant envs into one object every member's `env` takes a
+/// copy of, an earlier member's binding standing where two share a name, as a deploy's merged list
+/// has each name once.
+fn group_env_merges(
+    participants: &[String],
+    layout: &bynk_project::worker_layout::WorkerLayout,
+) -> Vec<TsStmt> {
+    let mut out = Vec::new();
+    for (dir, members) in layout.groups() {
+        let here: Vec<&String> = members
+            .iter()
+            .filter_map(|m| participants.iter().find(|p| *p == m))
+            .collect();
+        if here.len() < 2 {
+            continue;
+        }
+        let envs: Vec<TsExpr> = here
+            .iter()
+            .map(|m| ident(env_binding(&test_ns(m))))
+            .collect();
+        let merged = ["__group_", &dir.replace('-', "_")].concat();
+        // `Object.assign({}, <last>, ..., <first>)`: a later argument overrides, so the first
+        // member's binding stands.
+        let mut args = vec![TsExpr::object(vec![])];
+        args.extend(envs.iter().rev().cloned());
+        out.push(TsStmt::const_stmt(
+            TsBindingName::Ident(merged.clone()),
+            Some(TsType::named("any")),
+            call(ident("globalThis.Object.assign"), args),
+            None,
+        ));
+        for env in envs {
+            out.push(expr_stmt(call(
+                ident("globalThis.Object.assign"),
+                vec![env, ident(merged.clone())],
+            )));
+        }
+    }
+    out
+}
+
 /// The integration double of a one-per-Worker binding, as the participant's
 /// `env` holds it: the same for every participant, or faulting until the case
 /// stubs the operation.
 /// #3513 B: `Analytics.dataset()` reads the dataset's name from the variable the deployed
 /// Worker's `[vars]` carries, so the harness sets it beside an `Analytics` binding.
-fn push_dataset_var(
-    body: &mut Vec<TsStmt>,
-    env: &str,
-    binding: &WorkerBinding,
-    (context, layout): (&str, &bynk_project::worker_layout::WorkerLayout),
-) {
+fn push_dataset_var(body: &mut Vec<TsStmt>, env: &str, binding: &WorkerBinding, context: &str) {
     if !matches!(binding.source, BindingSource::AnalyticsDataset { .. }) {
         return;
     }
@@ -1018,7 +1060,7 @@ fn push_dataset_var(
             crate::emitter::wrangler::dataset_var_name(&binding.name),
         ),
         str_lit(crate::emitter::wrangler::analytics_dataset_name(
-            &layout.dir(context),
+            &bynk_project::worker_dir_name(context),
             &binding.name,
         )),
         None,
