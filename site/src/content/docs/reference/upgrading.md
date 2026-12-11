@@ -10,6 +10,11 @@ versions. Each [GitHub release](https://github.com/bynk-lang/bynk/releases)
 repeats the entries since the previous release under **Upgrading from vX**, so
 the release you are moving to tells you what to change.
 
+A change to the layout `bynk fmt` writes counts as a breaking change here, because it turns
+`bynk fmt --check` red on a project that changed no source. Its entry says so;
+the fix is to run `bynk fmt` (not only `--check`) once after upgrading, and to
+commit the result.
+
 The [releases](/reference/releases/) are the history of *every* increment;
 this page is only the ones that break something. An increment that is missing
 here broke nothing, or its author did not say so: please
@@ -53,9 +58,17 @@ A `bynk deploy --percentage` that changes a contract, even a compatible one such
 
 **A `Result`'s error dropped into `None`.** `bynk.option.error_discarded` is a new warning, so a build that was clean can now print it. It fires where a `Result`'s error is thrown away with `_` and the answer is a literal `None`: a `match` arm `Err(_) => None`, `if r.isErr() { None } else { … }` (or the `isOk` form), and `let Ok(p) = r else { None }`. `Option` means "legitimately absent", and this turns a failure into an absence. Keep the `Result` (propagate it with `?`, or map the error to what the caller should see), or write `.ok()` when the discard is deliberate. `bynk check --fix=bynk.option.error_discarded` rewrites exactly `match r { Ok(v) => Some(v), Err(_) => None }` to `r.ok()`; every other shape needs a hand edit.
 
+## v0.908.8
+
+**`bynk fmt` lays out long signatures differently.** A handler or function signature that does not fit the line width is now broken by clause (`->`, `by`, `given`, `where`) before its parameter list is wrapped, so a file formatted by an earlier release is no longer canonical and `bynk fmt --check` fails on it (`not canonically formatted`), with no source change. Run `bynk fmt` once; the source's meaning is unchanged.
+
 ## v0.907.0
 
 **Claim predicates.** `hasClaim` and `claimEquals` are retired, in any form, and a refinement actor's `where` is an ordinary expression over `claims`; a project that still calls either name no longer builds (`bynk.actor.claim_predicate_retired`, an error). Run `bynk check --fix=bynk.actor.claim_predicate_retired`, or accept the editor quick-fix, to rewrite `claimEquals`: `claimEquals("role", "ops")` becomes `claims.get("role") == Some("ops")` and admits exactly the same tokens. `hasClaim("n")` is not rewritten for you: it admitted a boolean `true`, a non-empty string, a non-zero number and every array or object (an empty `groups: []` included), and no single replacement matches that. Write the test for the claim's actual type: `claims.getBool("n") == Some(true)` for a boolean, `claims.getList("n") is Some(_)` for an array of strings, `claims.has("n")` for presence alone (which also admits `false`, `0`, `""` and `null`). Check the tokens your identity provider issues, in particular array-valued `groups`, `roles` and `amr` claims. A `hasClaim` inside `!(…)` needs the same decision, and a wrong guess there widens admission; `!claims.has("n")` refuses more than `!hasClaim("n")` did. A project upgrading from before the deprecation warning never saw it, and uses the same fix. An `Oidc` actor can be refined in the same way.
+
+## v0.902.7
+
+**`bynk fmt` keeps a suite's `uses` lines together.** A suite with two or more `uses` lines used to get a blank line between each; it now has none, as in a commons or context header, so `bynk fmt --check` fails on such a suite until you run `bynk fmt` once. A comment above a `uses` keeps the blank line the source had before it. The source's meaning is unchanged.
 
 ## v0.897.0
 
@@ -84,6 +97,10 @@ An emitting agent's Durable Object gains outbox rows (`o/…` keys, part of its 
 ## v0.858.1
 
 **A `let` that takes the name of a declared function or type.** In a service or agent handler, `let ended <- …` where `ended` is a declared function is now the error `bynk.resolve.let_shadows_fn`, and a `let` named after a declared type is `bynk.resolve.let_shadows_type`, as in a `fn`. Both were accepted before, so a project that has one stops building. Rename the binding; there is no `--fix` for it, since the new name is yours to choose. The same release makes a call to a method that a built-in type's statics lack (`List.range(0, 3)`) the error `bynk.resolve.unknown_static_member`; it used to pass the checker and stop the build with `bynk.internal.missing_checker_fact`.
+
+## v0.857.4
+
+**`bynk fmt` formats the expressions inside an `html"…"` fragment's holes.** A hole's expression is now written as the formatter writes it anywhere else, and the markup is left exactly as written, so a fragment with a hole written another way fails `bynk fmt --check` until you run `bynk fmt` once. The source's meaning is unchanged.
 
 ## v0.857.0
 
