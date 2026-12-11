@@ -31,6 +31,7 @@ fn bynk(root: &Path, args: &[&str], env: &[(&str, &str)]) -> (i32, String, Strin
         .current_dir(root.join("project"))
         .env("BYNK_HOME", root.join("home"))
         .env("XDG_CONFIG_HOME", root.join("config"))
+        .env_remove("BYNK_TEST_FIRST_PARTY")
         .env_remove("BYNK_ACCOUNT_ACME_INTERNAL_TOKEN")
         .env_remove("BYNK_REGISTRY_ACME_INTERNAL_TOKEN")
         .stdout(Stdio::piped())
@@ -68,21 +69,34 @@ const TOKEN_ID: &str = "7f3a0c1d9e2b4a5f6c7d8e9f0a1b2c3d4e5f60718293a4b5c6d7e8f9
 /// A registry at `root/registry` with an `api`, served with a fake account
 /// API on a loopback port; answers the port and what the fake saw.
 fn serve(root: &Path) -> (u16, Seen) {
+    let (port, seen, _key) = serve_as(root, "acme");
+    (port, seen)
+}
+
+/// [`serve`] for a registry with the id `id`; also answers its `ed25519:` key.
+fn serve_as(root: &Path, id: &str) -> (u16, Seen, String) {
     let dir = root.join("registry");
-    let (code, _, err) = bynk(
+    let (code, out, err) = bynk(
         root,
         &[
             "registry",
             "init",
             dir.to_str().unwrap(),
             "--id",
-            "acme",
+            id,
             "--key-out",
             root.join("acme.key").to_str().unwrap(),
         ],
         &[],
     );
     assert_eq!(code, 0, "{err}");
+    let key = out
+        .lines()
+        .chain(err.lines())
+        .find_map(|l| l.strip_prefix("key = \""))
+        .and_then(|l| l.strip_suffix('"'))
+        .expect("init prints the key")
+        .to_string();
     let config = std::fs::read_to_string(dir.join("config.json")).unwrap();
     std::fs::write(
         dir.join("config.json"),
@@ -151,7 +165,7 @@ fn serve(root: &Path) -> (u16, Seen) {
             let _ = std::io::copy(&mut reader, &mut std::io::sink());
         }
     });
-    (port, seen)
+    (port, seen, key)
 }
 
 fn problem(code: &str) -> Value {
@@ -572,4 +586,80 @@ fn the_first_party_default_suggests_a_registry() {
             && !err.contains("isn't live yet"),
         "{err}"
     );
+}
+
+/// R6.2a (#5322, Decision E): with the first-party pin pointed at the fake, an unrouted `bynk login`
+/// defaults to the registry `bynk`: it talks to the pinned index and keeps the session under `bynk`.
+#[test]
+fn login_defaults_to_the_first_party_registry() {
+    let root = scratch("first-party-login");
+    let (port, seen, key) = serve_as(&root, "bynk");
+    std::fs::write(
+        root.join("project/bynk.toml"),
+        "[project]\nname = \"app\"\n",
+    )
+    .unwrap();
+    let pin = format!("http://localhost:{port} {key}");
+    let (code, _, err) = bynk(&root, &["login"], &[("BYNK_TEST_FIRST_PARTY", &pin)]);
+    assert_eq!(code, 0, "{err}");
+    assert!(err.contains("as ann"), "{err}");
+    let saved = credentials(&root);
+    assert!(
+        saved.contains("[accounts.bynk]\ntoken = \"bynka_test\"\nlogin = \"ann\""),
+        "{saved}"
+    );
+    assert!(
+        seen.lock()
+            .unwrap()
+            .iter()
+            .any(|(m, p, _, _)| m == "POST" && p == "/account/login"),
+        "the device flow reached the pinned registry"
+    );
+}
+
+/// Run an unrouted `bynk login` against a fake whose id is `id`, with the pin's key `pin_key` (the
+/// registry's own when `None`).
+fn first_party_login(name: &str, id: &str, pin_key: Option<&str>) -> (i32, String, String) {
+    let root = scratch(name);
+    let (port, seen, key) = serve_as(&root, id);
+    std::fs::write(
+        root.join("project/bynk.toml"),
+        "[project]\nname = \"app\"\n",
+    )
+    .unwrap();
+    let pin = format!("http://localhost:{port} {}", pin_key.unwrap_or(&key));
+    let (code, out, err) = bynk(&root, &["login"], &[("BYNK_TEST_FIRST_PARTY", &pin)]);
+    // A refused registry is never asked to sign anyone in, and keeps no session.
+    assert!(
+        !seen
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(_, p, _, _)| p == "/account/login"),
+        "the device flow reached a refused registry"
+    );
+    assert!(
+        !credentials(&root).contains("[accounts"),
+        "{}",
+        credentials(&root)
+    );
+    (code, out, err)
+}
+
+/// The account path goes through `Client::account_call`, not the resolver: the pin's id check holds there too.
+#[test]
+fn login_refuses_a_first_party_registry_that_says_another_id() {
+    let (code, _, err) = first_party_login("first-party-wrong-id", "acme", None);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("bynk.registry.key_mismatch"), "{err}");
+    assert!(err.contains("says its id is `acme`, not `bynk`"), "{err}");
+}
+
+#[test]
+fn login_refuses_a_first_party_registry_whose_key_is_not_the_pin() {
+    let other = scratch("first-party-other-key");
+    let (_, _, other_key) = serve_as(&other, "bynk");
+    let (code, _, err) = first_party_login("first-party-wrong-key", "bynk", Some(&other_key));
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("bynk.registry.key_mismatch"), "{err}");
 }
