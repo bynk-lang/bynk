@@ -14,8 +14,9 @@
 //!   resolve it. Any other new error needs a human, and the run is refused.
 //!   A warning or a hint never refuses (#5361): it is reported as `check`
 //!   reports it, and it is often only newly *visible*, since a file that did
-//!   not parse had its later lints held back until a fix made it parse. The editor's gate is stricter (no new diagnostic at all) because
-//!   it applies once; a fixpoint has to allow the cascade it exists for.
+//!   not parse had its later lints held back until a fix made it parse.
+//!   The editor's gate is stricter (no new diagnostic at all) because it
+//!   applies once; a fixpoint has to allow the cascade it exists for.
 //! - **Nothing written until the end** (DECISION D/E). Every pass runs in
 //!   memory over the source texts; only files whose text changed are written,
 //!   in place, with no formatter pass.
