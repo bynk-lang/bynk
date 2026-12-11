@@ -253,6 +253,15 @@ pub struct TestArgs {
         value_parser = clap::value_parser!(u64).range(1..=256)
     )]
     pub mutate_jobs: Option<u64>,
+    /// With `--mutate`, run each mutant without `tsc` (its TypeScript stripped of types in process
+    /// and run), then re-verify with `tsc` every mutant the faster run could have got wrong
+    /// (#5302). Faster, and the same statuses, but for one case the report states.
+    #[arg(long, requires = "mutate")]
+    pub mutate_fast: bool,
+    /// Not a flag. This build is one `--mutate-fast` mutant's first run: no `tsc`, the `.ts` run
+    /// by Node's type-stripping (the `--inspect` mechanism).
+    #[arg(skip)]
+    pub mutant_fast: bool,
     /// Not a flag. One source file's text, replacing what is on disk for this
     /// build: the mutant `--mutate` is running. The path is the key the
     /// project's source map holds the file under.
@@ -305,6 +314,8 @@ impl TestArgs {
             mutate_fail_under: None,
             changed: None,
             mutate_jobs: None,
+            mutate_fast: false,
+            mutant_fast: false,
             mutant_overlay: None,
             run_timeout: None,
             overlay: None,
@@ -400,6 +411,8 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
         mutate_fail_under,
         changed,
         mutate_jobs,
+        mutate_fast,
+        mutant_fast,
         mutant_overlay,
         run_timeout,
         overlay,
@@ -465,6 +478,7 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
                 fail_under: mutate_fail_under,
                 changed,
                 jobs: mutate_jobs.map_or(1, |n| n as usize),
+                fast: mutate_fast,
             },
         );
     }
@@ -951,6 +965,9 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
         return fail_run(program, json, stream, msg);
     }
 
+    if mutant_fast && let Err(e) = crate::fast_strip::strip_emitted(&output_root, &out_js_root) {
+        return fail_run(program, json, stream, e);
+    }
     // Try a sequence of (program, prefix args) tsc invocations. In JSON mode the
     // tsc step is captured so its output never reaches stdout (the document is
     // the only thing on stdout); a tsc failure on the emitted TS is a
@@ -967,54 +984,26 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
         cmd.arg("-p").arg(&tsconfig).args(["--pretty", "false"]);
         // Captured in both modes (#3068): a failure is reported as a Bynk
         // diagnostic where the output parses, else as the raw text, as before.
-        let tsc_ok = match crate::phase_timing::time_tsc(
-            cmd.stdout(Stdio::piped()).stderr(Stdio::piped()),
-        ) {
-            Ok(o) if o.status.success() => true,
-            Ok(o) => {
-                // tsc writes its diagnostics to *stdout*.
-                let mut detail = String::from_utf8_lossy(&o.stdout).into_owned();
-                let err_text = String::from_utf8_lossy(&o.stderr);
-                if !err_text.trim().is_empty() {
-                    if !detail.is_empty() {
-                        detail.push('\n');
-                    }
-                    detail.push_str(&err_text);
-                }
-                let failure = crate::tsc_report::diagnose(
-                    &detail,
-                    &output_root,
-                    &out.snapshots,
-                    &out.display_root,
-                );
-                if json {
-                    let run = match &failure {
-                        Some(f) => {
-                            TestRun::codegen_error(crate::project_failure_short_lines(f), detail)
-                        }
-                        None => TestRun::runtime_error(
-                            "tsc rejected the generated TypeScript",
-                            Some(detail),
-                        ),
-                    };
-                    crate::test_stream::print_run(stream, &run);
-                } else {
-                    match &failure {
-                        Some(f) => crate::print_project_failure(f),
-                        None => eprint!("{detail}"),
-                    }
-                    emsg!(
-                        "{program} test: error: tsc reported errors against {}",
-                        tsconfig.display()
+        let tsc_ok = mutant_fast
+            || match crate::phase_timing::time_tsc(
+                cmd.stdout(Stdio::piped()).stderr(Stdio::piped()),
+            ) {
+                Ok(o) if o.status.success() => true,
+                Ok(o) => {
+                    crate::tsc_report::report_failure(
+                        program,
+                        (json, stream),
+                        &o,
+                        (&output_root, &tsconfig),
+                        (&out.snapshots, &out.display_root),
                     );
+                    return ExitCode::FAILURE;
                 }
-                return ExitCode::FAILURE;
-            }
-            Err(e) => {
-                start_failures.push(rung.start_failure(&e));
-                continue;
-            }
-        };
+                Err(e) => {
+                    start_failures.push(rung.start_failure(&e));
+                    continue;
+                }
+            };
         if tsc_ok {
             let mut node_cmd = crate::tools::node_command();
             node_cmd.arg(&main_js);

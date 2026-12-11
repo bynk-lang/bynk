@@ -64,6 +64,9 @@ pub struct MutateArgs {
     pub changed: Option<String>,
     /// `--mutate-jobs`: how many mutants run at once (at least 1).
     pub jobs: usize,
+    /// `--mutate-fast`: run each mutant without `tsc`, re-verifying with it what that could
+    /// have got wrong (#5302).
+    pub fast: bool,
 }
 
 /// The project-relative, forward-slashed `.bynk` paths that differ from `rev`
@@ -1214,6 +1217,149 @@ fn mutants_json(results: &[(Site, Status, Vec<String>)]) -> Vec<Value> {
         .collect()
 }
 
+/// What one mutant's run came to.
+struct MutantRun {
+    /// The status the report carries.
+    status: Status,
+    phases: PhaseTimes,
+    /// `--mutate-fast` only: the status the run without `tsc` gave, when the mutant was then
+    /// re-verified with it (so `status` is the verified one).
+    reverified_from: Option<Status>,
+}
+
+/// Run one mutant. With `fast`, first without `tsc`; the result stands unless that run could have
+/// got the mutant wrong, when it is run again as a normal run and that run's status is the one
+/// reported (see [`needs_tsc`]).
+fn run_mutant(fast: bool, args: impl Fn(bool) -> TestArgs) -> MutantRun {
+    let (_, _, doc, phases) = run_once(args(fast));
+    let status = doc.as_ref().map_or(Status::Invalid, classify);
+    if !fast || !needs_tsc(status, doc.as_ref()) {
+        return MutantRun {
+            status,
+            phases,
+            reverified_from: None,
+        };
+    }
+    let (_, _, again, more) = run_once(args(false));
+    MutantRun {
+        status: again.as_ref().map_or(Status::Invalid, classify),
+        phases: phases.plus(more),
+        reverified_from: Some(status),
+    }
+}
+
+/// Whether a `--mutate-fast` result must be checked by `tsc` before it is reported.
+///
+/// `tsc` is what makes a mutant `invalid` when Bynk's own checker accepted it, so a run without it
+/// can only be wrong about mutants `tsc` would have rejected. Those run, and then:
+/// - **survive** (a run no case fails): a false survivor, so every survivor is re-verified;
+/// - **crash** at run time (not a compile error, which is final): re-verified;
+/// - are **killed** by a native error (a case that threw a `TypeError` or `ReferenceError`, which
+///   is how a call or name `tsc` would have refused shows at run time): re-verified. A case that
+///   failed an assertion, a contract or a property is a kill Bynk's own checks made, and is kept.
+///
+/// A timeout is kept: it is not re-run, since a second run would wait out the same deadline.
+fn needs_tsc(status: Status, doc: Option<&Value>) -> bool {
+    match status {
+        Status::Survived => true,
+        Status::Invalid => {
+            doc.and_then(|d| d.get("error"))
+                .and_then(|e| e.get("kind"))
+                .and_then(Value::as_str)
+                != Some("compile")
+        }
+        Status::Killed => doc.is_some_and(failed_by_native_error),
+        Status::Timeout | Status::NoSuite => false,
+    }
+}
+
+/// Whether the message of some failed case names a `TypeError` or a `ReferenceError`: the runner
+/// writes a thrown error as `String(e)`, so the class name leads, and a property's counterexample
+/// report carries it too.
+fn failed_by_native_error(doc: &Value) -> bool {
+    doc.get("suites")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .flat_map(|s| {
+            s.get("cases")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+        })
+        .filter(|c| c.get("outcome").and_then(Value::as_str) == Some("fail"))
+        .filter_map(|c| c.get("message").and_then(Value::as_str))
+        .any(|m| m.contains("TypeError") || m.contains("ReferenceError"))
+}
+
+/// `--mutate-fast` needs a baseline that passes the same way without `tsc`: a Node that cannot
+/// strip types, or a project the stripped run cannot load, would otherwise turn every mutant into
+/// a crash. When it does not, the run continues as a normal one, and says so.
+fn fast_baseline_passes(
+    program: &str,
+    json: bool,
+    baseline: &Value,
+    run: impl FnOnce() -> (bool, String, Option<Value>, PhaseTimes),
+) -> bool {
+    let (ok, _, doc, _) = run();
+    let counts = |d: &Value| (d.get("passed").cloned(), d.get("failed").cloned());
+    let same = ok && doc.as_ref().map(counts) == Some(counts(baseline));
+    if !same && !json {
+        emsg!(
+            "{program} test: warning: `--mutate-fast` needs Node to run the project's TypeScript directly, and the unmutated project did not pass that way; running every mutant with `tsc`"
+        );
+    }
+    same
+}
+
+/// How many `--mutate-fast` mutants were re-verified with `tsc`, and how many of those reported a
+/// different status for it.
+#[derive(Default)]
+struct Verified {
+    reverified: std::sync::atomic::AtomicUsize,
+    changed: std::sync::atomic::AtomicUsize,
+}
+
+impl Verified {
+    fn record(&self, run: &MutantRun) {
+        use std::sync::atomic::Ordering::SeqCst;
+        if let Some(first) = run.reverified_from {
+            self.reverified.fetch_add(1, SeqCst);
+            if first != run.status {
+                self.changed.fetch_add(1, SeqCst);
+            }
+        }
+    }
+
+    fn counts(&self) -> (usize, usize) {
+        use std::sync::atomic::Ordering::SeqCst;
+        (self.reverified.load(SeqCst), self.changed.load(SeqCst))
+    }
+
+    /// `mutation.fast`: present only in a fast run.
+    fn json(&self) -> Value {
+        let (reverified, changed) = self.counts();
+        json!({ "reverified": reverified, "changed": changed })
+    }
+
+    fn line(&self) -> String {
+        let (reverified, changed) = self.counts();
+        format!(
+            "fast mode: {reverified} mutants re-verified with tsc ({changed} reported a different status for it)"
+        )
+    }
+}
+
+/// The names of the suites the unmutated run ran.
+fn suite_names_of(baseline: &Value) -> Vec<String> {
+    let suites = baseline.get("suites").and_then(Value::as_array);
+    suites
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s.get("name").and_then(Value::as_str).map(str::to_string))
+        .collect()
+}
+
 /// #5302: `mutation.timing`. Wall-clock, so different on every run: a comparison of two reports
 /// leaves it out.
 fn timing_json(baseline: PhaseTimes, mutants: &[Option<PhaseTimes>]) -> Value {
@@ -1234,6 +1380,7 @@ pub fn run(program: &str, args: MutateArgs) -> ExitCode {
         fail_under,
         changed,
         jobs,
+        fast,
     } = args;
     if !input.is_dir() {
         return fail(
@@ -1329,17 +1476,15 @@ pub fn run(program: &str, args: MutateArgs) -> ExitCode {
         );
         return ExitCode::FAILURE;
     };
-    let suite_names: Vec<String> = baseline
-        .get("suites")
-        .and_then(Value::as_array)
-        .map(|suites| {
-            suites
-                .iter()
-                .filter_map(|s| s.get("name").and_then(Value::as_str).map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default();
+    let suite_names = suite_names_of(&baseline);
     let timeout = timeout.unwrap_or_else(|| (baseline_time * 3).max(Duration::from_secs(10)));
+    let fast = fast
+        && fast_baseline_passes(program, json, &baseline, || {
+            run_once(TestArgs {
+                mutant_fast: true,
+                ..base_args("fast-out", suite.clone())
+            })
+        });
 
     if let Some(max) = max_mutants {
         model.sites.truncate(max);
@@ -1352,6 +1497,7 @@ pub fn run(program: &str, args: MutateArgs) -> ExitCode {
     let slots: Vec<Slot> = (0..total).map(|_| std::sync::Mutex::new(None)).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
     let finished = std::sync::atomic::AtomicUsize::new(0);
+    let verified = Verified::default();
     let worker = |w: usize| {
         // `bynk test` puts its compiled JavaScript inside the output directory
         // (`<out>/out-js`), so each job needs an output directory of its own.
@@ -1379,12 +1525,15 @@ pub fn run(program: &str, args: MutateArgs) -> ExitCode {
                 (Status::NoSuite, None)
             } else {
                 let text = apply(&sources[&site.key], site);
-                let (_, _, doc, phases) = run_once(TestArgs {
-                    mutant_overlay: Some((site.key.clone(), text)),
+                let args = |fast| TestArgs {
+                    mutant_overlay: Some((site.key.clone(), text.clone())),
                     run_timeout: Some(timeout),
+                    mutant_fast: fast,
                     ..base_args(&dir, selected.clone())
-                });
-                (doc.as_ref().map_or(Status::Invalid, classify), Some(phases))
+                };
+                let run = run_mutant(fast, args);
+                verified.record(&run);
+                (run.status, Some(run.phases))
             };
             if !json {
                 let n = finished.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
@@ -1454,6 +1603,9 @@ pub fn run(program: &str, args: MutateArgs) -> ExitCode {
             "mutants": mutants,
             "timing": timing_json(baseline_phases, &mutant_phases),
         });
+        if fast {
+            baseline["mutation"]["fast"] = verified.json();
+        }
         if let (Some(rev), Some(files)) = (&changed, &changed_set) {
             baseline["mutation"]["changed"] = json!({ "ref": rev, "files": files });
         }
@@ -1476,6 +1628,9 @@ pub fn run(program: &str, args: MutateArgs) -> ExitCode {
         );
         if ran == 0 && total > 0 {
             println!("no mutant reached a suite — nothing was scored");
+        }
+        if fast {
+            println!("{}", verified.line());
         }
     }
     match fail_under {
@@ -2113,5 +2268,50 @@ mod tests {
             classify(&json!({"error": {"kind": "timeout", "message": "timed out after 10s"}})),
             Status::Timeout
         );
+    }
+    fn doc_with(cases: Value, error: Option<Value>) -> Value {
+        match error {
+            Some(e) => json!({ "error": e }),
+            None => json!({ "failed": 1, "suites": [{ "name": "s", "cases": cases }] }),
+        }
+    }
+
+    /// #5302: which `--mutate-fast` results are run again under `tsc`: a survivor, a crash that
+    /// is not a compile error, and a kill by a native `TypeError` or `ReferenceError`; not a kill by
+    /// an assertion or a contract, a compile error, a timeout or a mutant no suite reaches.
+    #[test]
+    fn fast_results_are_rechecked_where_a_run_without_tsc_could_be_wrong() {
+        use super::{Status, needs_tsc};
+        let assertion = doc_with(
+            json!([{ "name": "a", "outcome": "fail", "message": "expected 1, got 2", "location": "x" }]),
+            None,
+        );
+        let contract = doc_with(
+            json!([{ "name": "a", "outcome": "fail", "message": "BynkContractError: contract violated: ..." }]),
+            None,
+        );
+        let thrown = doc_with(
+            json!([
+                { "name": "a", "outcome": "fail", "message": "expected 1, got 2", "location": "x" },
+                { "name": "b", "outcome": "fail", "message": "TypeError: x is not a function" }
+            ]),
+            None,
+        );
+        let property = doc_with(
+            json!([{ "name": "p", "outcome": "fail", "message": "property failed after 2 cases\n  ReferenceError: y is not defined" }]),
+            None,
+        );
+        let compile = doc_with(json!([]), Some(json!({ "kind": "compile" })));
+        let runtime = doc_with(json!([]), Some(json!({ "kind": "runtime" })));
+        assert!(needs_tsc(Status::Survived, None));
+        assert!(needs_tsc(Status::Invalid, Some(&runtime)));
+        assert!(needs_tsc(Status::Invalid, None));
+        assert!(needs_tsc(Status::Killed, Some(&thrown)));
+        assert!(needs_tsc(Status::Killed, Some(&property)));
+        assert!(!needs_tsc(Status::Killed, Some(&assertion)));
+        assert!(!needs_tsc(Status::Killed, Some(&contract)));
+        assert!(!needs_tsc(Status::Invalid, Some(&compile)));
+        assert!(!needs_tsc(Status::Timeout, None));
+        assert!(!needs_tsc(Status::NoSuite, None));
     }
 }

@@ -1651,7 +1651,7 @@ Discover and run a project's test declarations, **in-process**. It still starts 
 Node.js) or `tsx` on `PATH`.
 
 ```text
-bynk test [INPUT] [--each] [--env NAME] [-o OUTPUT] [--no-run] [--require-tests] [--format rich|json|ndjson] [--inspect] [--seed HEX] [--case NAME]... [--suite NAME]... [--coverage] [--against TARGET [--skip-unsupported] [--settle DURATION]] [--smoke [--print] [--smoke-unsafe]] [--no-install] [--update-snapshots] [--mutate [--only DECL] [--max-mutants N] [--mutate-timeout SECONDS] [--mutate-all-suites] [--mutate-fail-under PERCENT] [--changed GIT_REF] [--mutate-jobs N]]
+bynk test [INPUT] [--each] [--env NAME] [-o OUTPUT] [--no-run] [--require-tests] [--format rich|json|ndjson] [--inspect] [--seed HEX] [--case NAME]... [--suite NAME]... [--coverage] [--against TARGET [--skip-unsupported] [--settle DURATION]] [--smoke [--print] [--smoke-unsafe]] [--no-install] [--update-snapshots] [--mutate [--only DECL] [--max-mutants N] [--mutate-timeout SECONDS] [--mutate-all-suites] [--mutate-fail-under PERCENT] [--changed GIT_REF] [--mutate-jobs N] [--mutate-fast]]
 ```
 
 | Argument | Default | Meaning |
@@ -1685,6 +1685,7 @@ bynk test [INPUT] [--each] [--env NAME] [-o OUTPUT] [--no-run] [--require-tests]
 | `--mutate-fail-under PERCENT` | — | With `--mutate`, exit non-zero when fewer than `PERCENT` of the mutants that ran were killed, or when no mutant reached a suite. |
 | `--changed GIT_REF` | — | With `--mutate`, mutate only declarations in `.bynk` files that differ from `GIT_REF` (a ref, not an option; what `git diff GIT_REF` names, plus files git doesn't track yet). An unknown ref is an error. When nothing changed, `--mutate-fail-under` passes. |
 | `--mutate-jobs N` | 1 | With `--mutate`, run `N` mutants at once (1–256), each in its own scratch output directory. The report doesn't depend on it. |
+| `--mutate-fast` | off | With `--mutate`, run each mutant without `tsc`, which is most of what a mutant costs, and check again with `tsc` what that could have got wrong. Faster, and the report differs from a default run in one stated case: [Fast mode](#fast-mode-mutate-fast). |
 
 **Exit code** — follows the runner's own process status: `0` when every case
 passed, non-zero on a failing case, a `--case` or `--suite` value that selected
@@ -1852,6 +1853,39 @@ tenth, so a project's own figures can be taken from any `--mutate --format json`
   mutant's whole run in the order of `mutants[]`, `null` for one that ran nothing.
 - The figures differ on every run. No comparison of two reports includes `timing`: the
   `--mutate-jobs 4` report is the `--mutate-jobs 1` report in everything but it.
+
+#### Fast mode: `--mutate-fast`
+
+`tsc` is the largest part of a mutant's cost and, for a mutant Bynk's own checker accepts, the
+arbiter of whether it is `invalid`: some mutants type-check in Bynk and not in the TypeScript it
+emits (an `if` condition forced to `true` leaves the `else` branch's `match` narrowed to one arm, and
+`tsc` refuses the other). With `--mutate-fast` each mutant is compiled, its TypeScript has its types
+stripped in process (the emitter's output is strip-only), and it is run with `node`, with no `tsc`.
+A default run is unchanged.
+
+A run without `tsc` can only be wrong about a mutant `tsc` would have rejected, so the mutants
+whose result it could change are run again as a normal run, and that run's status is the one
+reported:
+
+- **`survived`**: every survivor. A survivor is always a mutant `tsc` accepts.
+- **A crash at run time** that is not a compile error (a compile error is final).
+- **`killed` by a native error**: a case whose failure names a `TypeError` or a `ReferenceError`,
+  which is how a call or a name `tsc` would have refused shows at run time. A case that failed an
+  assertion, a contract or a property is a kill Bynk's own checks made, and is kept.
+
+**What can differ from a default run.** A mutant `tsc` rejects, that a case then fails by an
+assertion or a contract, is `killed` in a fast run where a default run reports `invalid`. It was run, and a case did
+fail it, but the mutant is not valid TypeScript. That counts toward `killed` and the score, and the
+mutant is not left out of it as an `invalid` one is, so a fast score can be higher than a default
+one. Every other status is the one a default run reports. A `timeout` is kept as it was, not run
+again under `tsc`. If the unmutated project does not pass without `tsc` (a project the stripped
+run cannot load), `bynk` says so and runs every mutant as a default run does.
+
+`--format json` marks a fast run with `mutation.fast`, `{ "reverified": N, "changed": M }`: how
+many mutants were run again with `tsc`, and how many of those reported a different status for it
+(the survivors that `tsc` rejects, which are `invalid`). A default report has no `fast` entry. The
+rich report ends with the same two numbers. In a fast run `compile_ms` of `mutation.timing`
+includes the stripping of types and `tsc_ms` is the re-verification only.
 
 ### Snapshots
 

@@ -179,7 +179,9 @@ fail it. Your files are never touched, and the unmutated suites must pass first.
 On a large project, keep a CI run proportional to the diff and spread it over the
 machine's cores: `bynk test --mutate --changed origin/main --mutate-jobs 4` mutates
 only the declarations in files that differ from `origin/main`, four at a time. The
-report is the same whatever the job count. See
+report is the same whatever the job count. `--mutate-fast` skips the `tsc` run of each mutant and
+checks again with it the results that could be wrong, for a run that is faster by a third or more
+(it can report a mutant `tsc` would reject as killed rather than invalid; the reference says when). See
 [Mutation testing](/reference/tooling/bynk-cli/#mutation-testing) for the flags, the exit code and
 the JSON shape.
 

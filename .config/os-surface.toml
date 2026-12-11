@@ -36,6 +36,9 @@ triage = true
 [files."bynk-driver/src/eval.rs"]
 triage = true
 
+[files."bynk-driver/src/fast_strip.rs"]
+exempt = "walks the emitted output tree and writes the stripped copies with `Path::join` and `with_extension`; no separator logic, process, signal or `cfg` on the platform, and the files it writes are the ones the emitter wrote"
+
 [files."bynk-driver/src/fix.rs"]
 triage = true
 
