@@ -209,7 +209,11 @@ export function __serialise_Set_Status(value: ReadonlySet<Status>): __JsonValue 
 
 export function __deserialise_Set_Status(json: __JsonValue, path: string = "$"): Result<ReadonlySet<Status>, __BoundaryError> {
   if (json instanceof globalThis.Set) {
-    return Ok(new __BynkKeySet<Status>(json as unknown as Iterable<Status>));
+    try {
+      return __deserialise_Set_Status(__serialise_Set_Status(json as never), path);
+    } catch {
+      return Err({ kind: "StructuralMismatch", path: path, expected: "a stored set of values of the declared type", actual: "a value the codec cannot write" });
+    }
   }
   if (!globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "array", actual: typeof json });

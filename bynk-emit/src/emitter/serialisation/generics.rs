@@ -859,6 +859,10 @@ pub fn emit_generic_helpers_qualified(
                 let elem_ts = inner_ts_name(elem);
                 let elem_ty = qualified_ts_type(elem, qual);
                 let set_ty = TsType::named_with_args("ReadonlySet", vec![elem_ty.clone()]);
+                let (ser_name, de_name) = (
+                    format!("__serialise_Set_{elem_ts}"),
+                    format!("__deserialise_Set_{elem_ts}"),
+                );
                 // Slice 2 (DECISION H): a composite element decodes into the keyed
                 // set, whose `has` is value equality, so a wire duplicate is
                 // rejected whatever the element's shape.
@@ -874,7 +878,7 @@ pub fn emit_generic_helpers_qualified(
                 };
 
                 let serialise = TsDecl::Export(Box::new(TsDecl::Function {
-                    name: format!("__serialise_Set_{elem_ts}"),
+                    name: ser_name.clone(),
                     generics: Vec::new(),
                     params: serialise_params(set_ty.clone(), depth),
                     return_type: Some(TsType::named("__JsonValue")),
@@ -918,7 +922,7 @@ pub fn emit_generic_helpers_qualified(
                 ));
 
                 let deserialise = TsDecl::Export(Box::new(TsDecl::Function {
-                    name: format!("__deserialise_Set_{elem_ts}"),
+                    name: de_name.clone(),
                     generics: Vec::new(),
                     params: deserialise_params(depth),
                     return_type: Some(TsType::named_with_args(
@@ -926,7 +930,7 @@ pub fn emit_generic_helpers_qualified(
                         vec![set_ty, TsType::named("__BoundaryError")],
                     )),
                     body: vec![
-                        native_set_form(&set_ctor, &elem_ty),
+                        legacy_native_set_form((&ser_name, &de_name), depth),
                         array_shape_guard(),
                         const_(
                             "out",
@@ -1197,33 +1201,38 @@ fn plain_map_object(
     )
 }
 
-/// #5230: the native form of a `Set` decoder: state a `Cell[Set[T]]` stored before a stored `Set` was
-/// written as an array holds a native `Set` of values already decoded, so it is rebuilt as the keyed (or
-/// plain) set, element for element, with no second decode. Anything else goes on to the array form.
-///
-/// **This branch trusts its input**: it checks no element's type or refinement and a keyed set merges
-/// duplicates silently. Only storage hands a decoder a native `Set` (`JSON.parse` never produces one, so a
-/// wire boundary never reaches it), and what storage holds is what an earlier build of this agent wrote.
-/// A boundary that ever decodes structured-clone data must not rely on this decoder.
-fn native_set_form(set_ctor: &TsExpr, elem_ty: &TsType) -> TsStmt {
+/// #5230: the legacy form of a `Set` decoder. State a `Cell[Set[T]]` stored before a stored `Set` was
+/// written as an array holds a native `Set` of values already decoded. It is written as the array the wire
+/// form is (the set's own encoder) and read by this same decoder, so each element gets the checks the wire
+/// form gets: its type, its refinement, a duplicate, the keyed set. The cost is one copy on a legacy load
+/// only. An element the encoder cannot write (a stored value of the wrong type) is the decoder's mismatch,
+/// like any other, not a throw. Anything that is not a native `Set` goes on to the array form.
+fn legacy_native_set_form(names: (&str, &str), depth: Option<Depth<'_>>) -> TsStmt {
+    let (serialise, deserialise) = names;
     let is_native = binary(
         TsBinaryOp::InstanceOf,
         ident("json"),
         ident("globalThis.Set"),
     );
-    let native = as_expr(
-        as_expr(ident("json"), TsType::named("unknown")),
-        TsType::named_with_args("Iterable", vec![elem_ty.clone()]),
-    );
+    let mut write_args = vec![as_expr(ident("json"), TsType::named("never"))];
+    let mut read_args = vec![ident("path")];
+    if depth.is_some() {
+        write_args.push(ident("depth"));
+        read_args.push(ident("depth"));
+    }
+    read_args.insert(0, call(ident(serialise), write_args));
     if_(
         is_native,
-        block(vec![ret(call(
-            ident("Ok"),
-            vec![TsExpr::New {
-                callee: Box::new(set_ctor.clone()),
-                args: vec![native],
-            }],
-        ))]),
+        block(vec![TsStmt::try_catch(
+            block(vec![ret(call(ident(deserialise), read_args))]),
+            None::<String>,
+            block(vec![ret(err_structural_mismatch(
+                &ident("path"),
+                "a stored set of values of the declared type",
+                str_lit("a value the codec cannot write"),
+            ))]),
+            None,
+        )]),
     )
 }
 

@@ -1,8 +1,10 @@
 //! #5230: a `Set` decoder also reads the native `Set` an agent stored before a stored `Set` was written as an
-//! array, so state already in the old form still loads. Compiles the `5230_set_in_state` fixture in-process,
-//! then drives its `__deserialise_Set_*` decoders with `tsc` + `node`: a native `Set` of values rebuilds as
-//! the set (a keyed set for records, whose `has` is value equality), an array still decodes, and a repeated
-//! array element is still refused.
+//! array, so state already in the old form still loads, through the same checks as the array form. Compiles
+//! the `5230_set_in_state` fixture in-process, then drives its `__deserialise_Set_*` decoders with `tsc` +
+//! `node`: a native `Set` of strings, enum variants and records decodes (records to a keyed set, whose `has`
+//! is value equality); an element that fails its check (a wrong type, a variant that no longer exists, a
+//! record of the wrong shape, a null) is an `Err`, which rehydration reports as a `RehydrationViolation`; an
+//! array still decodes and a repeated array element is still refused.
 //!
 //! Like the tsc-verification stage, this skips loudly when no TypeScript
 //! toolchain is available; `BYNK_REQUIRE_TSC=1` turns the skip into a
@@ -75,7 +77,12 @@ fn run(program: &str, prefix: &[String], args: &[&str], cwd: &Path) -> (bool, St
 }
 
 const DRIVER_TS: &str = r#"
-import { __deserialise_Set_String, __deserialise_Set_Item, __serialise_Set_String } from "./shop.js";
+import {
+  __deserialise_Set_String,
+  __deserialise_Set_Colour,
+  __deserialise_Set_Item,
+  __serialise_Set_String,
+} from "./shop.js";
 
 function assert(cond: boolean, msg: string): void {
   if (!cond) {
@@ -83,7 +90,10 @@ function assert(cond: boolean, msg: string): void {
   }
 }
 
-// 1) A native `Set` of strings, as an old build stored a `Cell[Set[String]]`.
+// The legacy form: what a `Cell[Set[T]]` held before a stored `Set` was written as an array is a native `Set`
+// of values already decoded. It is read through the same checks as the array form.
+
+// 1) Strings.
 const native = __deserialise_Set_String(new Set(["a", "b"]) as never);
 assert(native.tag === "Ok", "a native Set of strings decodes");
 if (native.tag === "Ok") {
@@ -91,7 +101,14 @@ if (native.tag === "Ok") {
   assert(JSON.stringify(__serialise_Set_String(native.value)) === '["a","b"]', "it is then written as an array");
 }
 
-// 2) A native `Set` of records decodes to a keyed set: `has` is value equality.
+// 2) Enum variants, which are not their wire form (`{ tag: "Red" }` against `"Red"`).
+const colours = __deserialise_Set_Colour(new Set([{ tag: "Red" }, { tag: "Green" }]) as never);
+assert(colours.tag === "Ok" && colours.value.size === 2, "a native Set of enum variants decodes");
+if (colours.tag === "Ok") {
+  assert(colours.value.has({ tag: "Red" } as never), "a variant equal by value is found");
+}
+
+// 3) Records decode to a keyed set: `has` is value equality.
 const items = __deserialise_Set_Item(new Set([{ sku: "x", qty: 1 }]) as never);
 assert(items.tag === "Ok", "a native Set of records decodes");
 if (items.tag === "Ok") {
@@ -99,7 +116,14 @@ if (items.tag === "Ok") {
   assert(!items.value.has({ sku: "x", qty: 2 } as never), "a record differing by value is not");
 }
 
-// 3) The array form still decodes, and a repeated element is still refused.
+// 4) An element that fails its check is refused, not loaded: a wrong type, a variant that no longer exists, a
+//    record of the wrong shape, and a value the encoder cannot read at all.
+assert(__deserialise_Set_String(new Set(["a", 1]) as never).tag === "Err", "a wrong-type element is refused");
+assert(__deserialise_Set_Colour(new Set([{ tag: "Gone" }]) as never).tag === "Err", "a variant that no longer exists is refused");
+assert(__deserialise_Set_Item(new Set([{ sku: "x", qty: "many" }]) as never).tag === "Err", "a record of the wrong shape is refused");
+assert(__deserialise_Set_Colour(new Set([null]) as never).tag === "Err", "a null element is refused, not thrown");
+
+// 5) The array form still decodes, and a repeated element is still refused.
 const array = __deserialise_Set_String(["a", "b"]);
 assert(array.tag === "Ok" && array.value.size === 2, "an array still decodes");
 const repeated = __deserialise_Set_String(["a", "a"]);

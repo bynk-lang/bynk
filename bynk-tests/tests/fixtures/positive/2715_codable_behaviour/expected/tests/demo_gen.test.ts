@@ -837,7 +837,11 @@ export function __serialise_Set_P(value: ReadonlySet<__ns_demo_gen.P>): __JsonVa
 
 export function __deserialise_Set_P(json: __JsonValue, path: string = "$"): Result<ReadonlySet<__ns_demo_gen.P>, __BoundaryError> {
   if (json instanceof globalThis.Set) {
-    return Ok(new __BynkKeySet<__ns_demo_gen.P>(json as unknown as Iterable<__ns_demo_gen.P>));
+    try {
+      return __deserialise_Set_P(__serialise_Set_P(json as never), path);
+    } catch {
+      return Err({ kind: "StructuralMismatch", path: path, expected: "a stored set of values of the declared type", actual: "a value the codec cannot write" });
+    }
   }
   if (!globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "array", actual: typeof json });
@@ -862,7 +866,11 @@ export function __serialise_Set_Int(value: ReadonlySet<number>): __JsonValue {
 
 export function __deserialise_Set_Int(json: __JsonValue, path: string = "$"): Result<ReadonlySet<number>, __BoundaryError> {
   if (json instanceof globalThis.Set) {
-    return Ok(new globalThis.Set<number>(json as unknown as Iterable<number>));
+    try {
+      return __deserialise_Set_Int(__serialise_Set_Int(json as never), path);
+    } catch {
+      return Err({ kind: "StructuralMismatch", path: path, expected: "a stored set of values of the declared type", actual: "a value the codec cannot write" });
+    }
   }
   if (!globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "array", actual: typeof json });
@@ -891,7 +899,11 @@ export function __serialise_Set_Tagged(value: ReadonlySet<__ns_demo_gen.Tagged>)
 
 export function __deserialise_Set_Tagged(json: __JsonValue, path: string = "$"): Result<ReadonlySet<__ns_demo_gen.Tagged>, __BoundaryError> {
   if (json instanceof globalThis.Set) {
-    return Ok(new __BynkKeySet<__ns_demo_gen.Tagged>(json as unknown as Iterable<__ns_demo_gen.Tagged>));
+    try {
+      return __deserialise_Set_Tagged(__serialise_Set_Tagged(json as never), path);
+    } catch {
+      return Err({ kind: "StructuralMismatch", path: path, expected: "a stored set of values of the declared type", actual: "a value the codec cannot write" });
+    }
   }
   if (!globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "array", actual: typeof json });

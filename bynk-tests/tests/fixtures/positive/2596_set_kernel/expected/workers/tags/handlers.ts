@@ -97,7 +97,11 @@ export function __serialise_Set_Int(value: ReadonlySet<number>): __JsonValue {
 
 export function __deserialise_Set_Int(json: __JsonValue, path: string = "$"): Result<ReadonlySet<number>, __BoundaryError> {
   if (json instanceof globalThis.Set) {
-    return Ok(new globalThis.Set<number>(json as unknown as Iterable<number>));
+    try {
+      return __deserialise_Set_Int(__serialise_Set_Int(json as never), path);
+    } catch {
+      return Err({ kind: "StructuralMismatch", path: path, expected: "a stored set of values of the declared type", actual: "a value the codec cannot write" });
+    }
   }
   if (!globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "array", actual: typeof json });
