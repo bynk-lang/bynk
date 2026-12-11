@@ -44,6 +44,32 @@ pub(crate) fn json_codable(
     tys: &Types,
     vars: &HashSet<String>,
 ) -> bool {
+    codable_in(t, types, tys, vars, false)
+}
+
+/// #5363: whether `t` can be **decoded** from JSON: [`json_codable`], except that a `Secret`, or a
+/// record that holds one, is allowed. A token exchange's reply keeps its token a `Secret`, so it is
+/// never a `String` in the program; encoding one stays refused.
+pub(crate) fn json_decodable(
+    t: TyId,
+    types: &HashMap<String, Arc<TypeDecl>>,
+    tys: &Types,
+    vars: &HashSet<String>,
+) -> bool {
+    codable_in(t, types, tys, vars, true)
+}
+
+fn codable_in(
+    t: TyId,
+    types: &HashMap<String, Arc<TypeDecl>>,
+    tys: &Types,
+    vars: &HashSet<String>,
+    decoding: bool,
+) -> bool {
+    let json_codable =
+        |t: TyId, types: &HashMap<String, Arc<TypeDecl>>, tys: &Types, vars: &HashSet<String>| {
+            codable_in(t, types, tys, vars, decoding)
+        };
     match &*tys.get(t) {
         // R4.3: an already-diagnosed type doesn't also earn a
         // `bynk.types.json_uncodable` diagnostic — the resolution failure was
@@ -56,8 +82,15 @@ pub(crate) fn json_codable(
         Ty::Named { name, .. } if crate::queue_batch::type_name_carries_handle(name, types) => {
             false
         }
-        // #4111: a `Secret` is never encoded, stored, sent or returned across a boundary.
-        Ty::Named { name, .. } if crate::context_checks::type_carries_secret(name, types) => false,
+        // #4111: a `Secret` is never encoded, stored, sent or returned across a boundary. #5363: it
+        // is decoded from the wire (a `Secret`, or a record whose carried secrets are all `Secret`s).
+        Ty::Named { name, .. }
+            if crate::context_checks::type_carries_secret(name, types)
+                && !(decoding
+                    && crate::context_checks::carries_only_plain_secrets(name, types)) =>
+        {
+            false
+        }
         // #3927: nor `Html`, or a type that holds one: markup from outside would skip the
         // compiler's escaping.
         Ty::Named { name, .. } if crate::templates::type_carries_html(name, types) => false,
@@ -160,6 +193,25 @@ pub(crate) fn require_codable_rigid(ctx: &mut Ctx, ty: TyId, span: Span, clause:
     require_codable_vars(ctx, ty, span, clause)
 }
 
+/// #5363: the note on a refusal to encode (or require `Codable` of) a type that holds a `Secret`:
+/// the wire fills a `Secret` field, and nothing writes one back.
+pub(crate) fn secret_note(
+    t: TyId,
+    types: &HashMap<String, Arc<TypeDecl>>,
+    tys: &Types,
+) -> Option<String> {
+    let Ty::Named { name, .. } = &*tys.get(t) else {
+        return None;
+    };
+    (crate::context_checks::type_carries_secret(name, types)
+        && crate::context_checks::carries_only_plain_secrets(name, types))
+    .then(|| {
+        format!(
+            "`{name}` holds a `Secret`, which `Json.decode` fills from a JSON string but nothing encodes: a secret is never written to the wire, a log or storage"
+        )
+    })
+}
+
 /// What a use of `Codable` is for, which decides the diagnostic's wording.
 pub(crate) enum CodableSite<'a> {
     /// A call to a `Codable`-bounded callee: `callee` requires `param: Codable`.
@@ -198,7 +250,8 @@ pub(crate) fn check_codable(ctx: &mut Ctx, ty: TyId, span: Span, site: &CodableS
     }
     if !json_codable(ty, &ctx.input.types, tys, &ctx.type_vars) || ty == tys.intern(Ty::Unit) {
         let shown = tys.display(ty);
-        let key_note = key_note(ty, &ctx.input.types, tys);
+        let key_note =
+            key_note(ty, &ctx.input.types, tys).or_else(|| secret_note(ty, &ctx.input.types, tys));
         let mut err = CompileError::new(
             "bynk.types.not_codable",
             span,

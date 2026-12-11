@@ -87,17 +87,57 @@ a value read from the platform's secret store, built so it cannot leak by accide
 
 - **It has no string form.** `"{token}"` is refused, and a `Secret` is not `Codable`, so
   `Json.encode` refuses it, and it is not a `Key`, so it cannot key a `Map` or a `Set`.
-- **It cannot be stored, sent or returned.** A `Secret` is refused as a record, event or
-  `store` field and as a handler parameter or result
-  (`bynk.types.secret_at_boundary`). Keep it in a local binding and use it where it is read.
-  A capability operation may take or return one, which is how `Secrets.get` produces it.
+- **It cannot be stored, sent or returned.** A `Secret` is refused as an event or `store`
+  field, as a sum-variant payload and as a handler parameter or result
+  (`bynk.types.secret_at_boundary`). A record may have a `Secret` field, which `Json.decode`
+  fills (below); the record is then refused wherever it would cross a boundary. Keep a
+  `Secret` in a local binding and use it where it is read. A capability operation may take or
+  return one, which is how `Secrets.get` produces it.
 - **It cannot be compared with `==`.** Text comparison stops at the first differing
   character, so how long it takes tells a caller how much of a guess was right.
   `==` and `!=` on a `Secret`, or on a type that holds one, is
   `bynk.types.secret_not_comparable`.
-- **It is never written in source.** `Secret.of("…")` is valid only inside a test case
-  body (`bynk.context.external_construction` in a context), where it stands in for a secret the
-  platform would supply. Its `of` returns the `Secret` directly: there is no predicate to fail.
+- **It is never written in source.** `Secret.of("…")` with a string literal or a `const`
+  is valid only inside a test case body, where it stands in for a secret the platform
+  would supply; anywhere else it is `bynk.secret.literal_in_source`. Its `of` returns the
+  `Secret` directly: there is no predicate to fail.
+
+#### A credential obtained at run time {#a-credential-obtained-at-run-time}
+
+An OAuth, GitHub App or JWT flow produces a credential the program did not write and the
+platform did not supply. There are two ways to keep it a `Secret`, and neither makes it a
+`String`.
+
+A token exchange's reply is **decoded** into a record with a `Secret` field. `Json.decode`
+(of a `Fetch` response's body, say) fills the field from the JSON string, and nothing
+encodes one back: `Json.encode` of the record is `bynk.types.json_uncodable`.
+
+```bynk,fragment
+type InstallationToken = {
+	token: Secret,
+	expires_at: Int,
+}
+
+fn authorise(body: String) -> Option[Authorization] {
+	match Json.decode[InstallationToken](body) {
+		Ok(t) => Some(t.token.bearer()),
+		Err(_) => None,
+	}
+}
+```
+
+A credential the program **computes**, such as a JWT it signed with `Crypto.sign`, is made
+a `Secret` with `Secret.of(expr)`, in a context as well as in a test case, when `expr` is
+not a compile-time constant:
+
+```bynk,fragment
+fn bearer_for(jwt: String) -> Authorization {
+	Secret.of(jwt).bearer()
+}
+```
+
+A string literal or a `const` argument outside a test case is refused,
+`bynk.secret.literal_in_source`, so a secret is never written in source.
 
 Four methods use one:
 

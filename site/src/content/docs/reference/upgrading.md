@@ -211,7 +211,7 @@ a `Producer` refinement that names a context declaring no `Queue @name(...)` for
 
 ## v0.784.0
 
-`Request.authorization` is now `Option[Authorization]`, not `Option[String]`. Build one from a `Secret`: `authorization: Some(token.bearer())`, or `Some(password.basic("alice"))` for HTTP Basic; a string such as `Some("Bearer …")` no longer type-checks, and a credential that must be text goes in `headers` with a visible `reveal()`. A request is no longer `Codable` or comparable with `==`, because it holds a secret. A hand-written `Fetch` binding reads `req.authorization.value.reveal()`.
+`Request.authorization` is now `Option[Authorization]`, not `Option[String]`. Build one from a `Secret`: `authorization: Some(token.bearer())`, or `Some(password.basic("alice"))` for HTTP Basic; a string such as `Some("Bearer …")` no longer type-checks. A credential the program obtains at run time stays a `Secret` two ways: decode a token exchange's reply into a record with a `Secret` field (`type InstallationToken = { token: Secret, … }`, filled by `Json.decode`; a `Secret` is never encoded), or wrap a credential it computes, such as a JWT it signed, with `Secret.of(jwt)` (a string literal or a `const` there is `bynk.secret.literal_in_source`, outside a test case). A credential that must be text still goes in `headers` with a visible `reveal()`. A request is no longer `Codable` or comparable with `==`, because it holds a secret. A hand-written `Fetch` binding reads `req.authorization.value.reveal()`.
 
 ## v0.781.0
 

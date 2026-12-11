@@ -235,7 +235,9 @@ fn external_opaque_in(
     }
     let mut stack = Vec::new();
     names(t, tys, &mut stack);
-    external_opaque_reaching(stack, typed, consumed)
+    // #5363: `Json.decode` may fill a `Secret`: it is built by the runtime's own wrapper, and the
+    // text it holds is the wire's, which no owner's predicate bounds.
+    external_opaque_reaching(stack, typed, consumed, true)
 }
 
 /// As [`external_opaque_in`], from the type names a position mentions.
@@ -243,6 +245,7 @@ fn external_opaque_reaching(
     mut stack: Vec<String>,
     typed: &checker::TypedCommons,
     consumed: &HashMap<String, ConsumedType>,
+    secrets_decode: bool,
 ) -> Option<(String, String)> {
     let mut seen: HashSet<String> = HashSet::new();
     while let Some(n) = stack.pop() {
@@ -250,6 +253,9 @@ fn external_opaque_reaching(
             continue;
         }
         let decl = typed.types.get(&n);
+        if secrets_decode && decl.is_some_and(|d| is_secret_decl(d)) {
+            continue;
+        }
         if let Some(ct) = consumed.get(&n)
             && (ct.visibility == Visibility::Opaque
                 || decl.is_some_and(|d| matches!(d.body, TypeBody::Opaque { .. })))
@@ -343,7 +349,7 @@ fn check_handler_inputs_not_external_opaque(
     if let ServiceProtocol::WebSocket { in_type, .. } = &s.protocol {
         let mut names = Vec::new();
         crate::project_model::type_ref_names(in_type, &HashSet::new(), &mut names);
-        if let Some((name, owner)) = external_opaque_reaching(names, typed, consumed) {
+        if let Some((name, owner)) = external_opaque_reaching(names, typed, consumed, false) {
             errors.push(
                 CompileError::new(
                     "bynk.context.external_decode",
@@ -377,7 +383,7 @@ fn check_handler_inputs_not_external_opaque(
             };
             let mut names = Vec::new();
             crate::project_model::type_ref_names(input, &HashSet::new(), &mut names);
-            if let Some((name, owner)) = external_opaque_reaching(names, typed, consumed) {
+            if let Some((name, owner)) = external_opaque_reaching(names, typed, consumed, false) {
                 errors.push(
                     CompileError::new(
                         "bynk.context.external_decode",
@@ -465,7 +471,10 @@ fn walk_expr_for_constraints(
         }
         // `T.method(...)` written as MethodCall with receiver Ident(T).
         ExprKind::MethodCall {
-            receiver, method, ..
+            receiver,
+            method,
+            args,
+            ..
         } => {
             if let ExprKind::Ident(id) = &receiver.kind
                 && let Some(ct) = consumed.get(&id.name)
@@ -487,7 +496,18 @@ fn walk_expr_for_constraints(
                                 typed.types.get(&id.name).map(|d| &d.body),
                                 Some(TypeBody::Sum(s)) if s.variants.iter().any(|v| v.name.name == method.name),
                             )));
-                if is_construct {
+                // #5363: `Secret.of(expr)` is how a program makes a `Secret` of a credential it
+                // computes (a JWT it signed, say). Only a literal or a `const` is refused, with a
+                // rule of its own: a secret is never written in source.
+                let secret_of = method.name == OF
+                    && typed.types.get(&id.name).is_some_and(|d| is_secret_decl(d));
+                if secret_of && is_construct {
+                    if let Some(arg) = args.first()
+                        && let Some(what) = constant_credential(arg, typed)
+                    {
+                        errors.push(literal_secret_error(arg.span, &what));
+                    }
+                } else if is_construct {
                     errors.push(
                         CompileError::new(
                             "bynk.context.external_construction",
@@ -8036,6 +8056,53 @@ pub fn close_route_params<'a>(
     }
 }
 
+/// #5363: what makes `arg` a compile-time constant credential, for `Secret.of`: a string
+/// literal, a `const` of this unit, or text built only of those. `None` when it is computed.
+fn constant_credential(arg: &Expr, typed: &checker::TypedCommons) -> Option<String> {
+    let consts: HashSet<&str> = typed
+        .commons
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            CommonsItem::Const(c) => Some(c.name.name.as_str()),
+            _ => None,
+        })
+        .collect();
+    fn walk(e: &Expr, consts: &HashSet<&str>) -> Option<String> {
+        match &e.kind {
+            ExprKind::StrLit(_) => Some("a string literal".to_string()),
+            ExprKind::Ident(id) if consts.contains(id.name.as_str()) => {
+                Some(format!("the constant `{}`", id.name))
+            }
+            ExprKind::Paren(inner) => walk(inner, consts),
+            ExprKind::InterpStr(parts) => {
+                let mut first = None;
+                for p in parts {
+                    if let InterpPart::Hole(h) = p {
+                        first = first.or(Some(walk(h, consts)?));
+                    }
+                }
+                Some(first.unwrap_or_else(|| "a string literal".to_string()))
+            }
+            _ => None,
+        }
+    }
+    walk(arg, &consts)
+}
+
+/// #5363: `bynk.secret.literal_in_source`, `Secret.of` given a literal or a `const` outside a
+/// test case: a secret is never written in source.
+fn literal_secret_error(span: Span, what: &str) -> CompileError {
+    CompileError::new(
+        "bynk.secret.literal_in_source",
+        span,
+        format!("`Secret.of` is given {what}: a secret is never written in source"),
+    )
+    .with_note(
+        "read the credential from `Secrets` (`Secrets.get(\"NAME\")`), decode it from a token exchange's reply (`Json.decode` into a record with a `Secret` field), or compute it at run time; a test case may write one with `Secret.of(\"…\")`",
+    )
+}
+
 /// #4111: `bynk.types.secret_at_boundary` for a `Secret` or `Authorization` (as `name` spells it) written at `span` in `what`.
 fn secret_at_boundary_error(span: Span, name: &str, what: &str) -> CompileError {
     CompileError::new(
@@ -8048,6 +8115,30 @@ fn secret_at_boundary_error(span: Span, name: &str, what: &str) -> CompileError 
     .with_note(
         "read the text with `reveal()` where it is used, or keep it in `Secrets` and read it again where it is needed",
     )
+}
+
+/// #5363: `bynk.types.secret_at_boundary` for a record or sum that holds a `Secret`, written at
+/// `span` in `what`.
+fn secret_held_at_boundary_error(span: Span, name: &str, what: &str) -> CompileError {
+    CompileError::new(
+        "bynk.types.secret_at_boundary",
+        span,
+        format!(
+            "`{name}` cannot appear in {what} — it holds a `Secret`, which is never stored, sent, encoded or returned across a boundary"
+        ),
+    )
+    .with_note(
+        "a `Secret` decoded from a token exchange lives in the program that decoded it: read the text with `reveal()` where it is used, or keep the token out of the type that crosses",
+    )
+}
+
+/// #5363: whether the named type is `Secret` itself, as opposed to an `Authorization` or an
+/// `ApiKeyValue`: the one a record may hold.
+pub fn is_plain_secret_type(
+    name: &str,
+    types: &std::collections::HashMap<String, Arc<TypeDecl>>,
+) -> bool {
+    types.get(name).is_some_and(|decl| is_secret_decl(decl))
 }
 
 /// #4111: which of `bynk`'s secret-carrying opaque types a declaration is (#3939 adds the third).
@@ -8130,6 +8221,45 @@ pub fn type_carries_secret(
             bynk_syntax::ast::type_ref_heads(f)
                 .iter()
                 .any(|h| walk(h, types, seen))
+        })
+    }
+    walk(name, types, &mut HashSet::new())
+}
+
+/// #5363: whether every secret `name` holds is a plain `Secret`: a type that holds an
+/// `Authorization` or an `ApiKeyValue` is never decoded either, since the wire carries none of
+/// them.
+pub fn carries_only_plain_secrets(
+    name: &str,
+    types: &std::collections::HashMap<String, Arc<TypeDecl>>,
+) -> bool {
+    fn walk(
+        name: &str,
+        types: &std::collections::HashMap<String, Arc<TypeDecl>>,
+        seen: &mut HashSet<String>,
+    ) -> bool {
+        let Some(decl) = types.get(name) else {
+            return true;
+        };
+        if is_secret_carrier(decl) {
+            return is_secret_decl(decl);
+        }
+        if !seen.insert(name.to_string()) {
+            return true;
+        }
+        let fields: Vec<&TypeRef> = match &decl.body {
+            bynk_syntax::ast::TypeBody::Record(r) => r.fields.iter().map(|f| &f.type_ref).collect(),
+            bynk_syntax::ast::TypeBody::Sum(s) => s
+                .variants
+                .iter()
+                .flat_map(|v| v.payload.iter().map(|f| &f.type_ref))
+                .collect(),
+            _ => Vec::new(),
+        };
+        fields.into_iter().all(|f| {
+            bynk_syntax::ast::type_ref_heads(f)
+                .iter()
+                .all(|h| walk(h, types, seen))
         })
     }
     walk(name, types, &mut HashSet::new())
@@ -9293,8 +9423,24 @@ pub fn reject_fn_types(
                 id.span, &id.name, what,
             ));
         }
-        TypeRef::Named(id) if what != CAPABILITY_SIGNATURE && is_secret_type(&id.name, types) => {
+        // #5363: a record field may be a `Secret` (decoded from the wire, never encoded), so a
+        // token exchange's reply keeps the token a `Secret`. The record that holds it is the
+        // boundary-crossing type, and is refused where it is used.
+        TypeRef::Named(id)
+            if what != CAPABILITY_SIGNATURE
+                && is_secret_type(&id.name, types)
+                && !(what == RECORD_FIELD && is_plain_secret_type(&id.name, types)) =>
+        {
             errors.push(secret_at_boundary_error(id.span, &id.name, what));
+        }
+        // #5363: a record or sum that holds a `Secret` is never stored, sent or returned across a
+        // boundary either; it lives in the program that decoded it.
+        TypeRef::Named(id)
+            if !matches!(what, CAPABILITY_SIGNATURE | RECORD_FIELD | SUM_PAYLOAD)
+                && type_carries_secret(&id.name, types)
+                && !types.get(&id.name).is_some_and(|d| is_firstparty_decl(d)) =>
+        {
+            errors.push(secret_held_at_boundary_error(id.span, &id.name, what));
         }
         // #3752 (D11): an `InboundRequest` is the request a pass-through route is
         // answering, and a `Forwarded` an upstream's answer streaming through it:

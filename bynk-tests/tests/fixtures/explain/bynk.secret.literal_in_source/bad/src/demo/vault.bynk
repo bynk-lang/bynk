@@ -1,0 +1,7 @@
+context demo.vault
+
+consumes bynk { Secret }
+
+fn token() -> Secret {
+  Secret.of("ghs_live_token")
+}
