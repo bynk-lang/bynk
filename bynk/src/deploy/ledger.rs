@@ -632,13 +632,9 @@ struct WorkerRecord {
     /// recorded it. `None` is no sampling, or no record of it. Additive and `default`ed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     trace_sample: Option<u32>,
-    /// D11(c), #5317: the version overrides a **promoted** candidate caller still carries: each callee
-    /// Worker's key to the version id its `BYNK_SPLIT_PINS` names, moved here from the split entry
-    /// by a promote (which does not re-upload, so the variable stays on the version). Harmless while
-    /// the callee serves that version alone, and ignored once the callee is redeployed (P14), but a
-    /// later split of the callee whose stable is that very version would route every call from this
-    /// Worker to the stable: `bynk.split.pin_baked` warns. An ordinary push builds a new record and
-    /// so clears it. Empty (and omitted) for a Worker that pins nothing; additive and `default`ed.
+    /// D11(c), #5317: the version overrides a **promoted** candidate caller still carries (callee
+    /// Worker key → version id), moved here from its split entry by a promote, which does not
+    /// re-upload. A later split of that callee warns (`bynk.split.pin_baked`); a push clears it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pins: BTreeMap<String, String>,
 }
