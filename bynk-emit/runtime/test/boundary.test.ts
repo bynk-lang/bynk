@@ -614,6 +614,18 @@ test("verifyCall: accepts a call signed under either slot of a rotation, the ret
   assert.equal(await verifyCall(await signedRequest({ env: { BYNK_CALL_TO_SHOP__PAYMENT: "new-key" } }), past, "shop.payment"), "{}");
 });
 
+// #4696: a moved context's old script is given the new key beside the one it holds, with no marker on
+// either: a call signed under either is accepted, for as long as both are there.
+test("verifyCall: accepts a call signed under either of two live keys, with no marker on either", async () => {
+  const both = { BYNK_CALL_FROM_SHOP__ORDERS: "old-key", BYNK_CALL_FROM2_SHOP__ORDERS: "new-key" };
+  for (const signer of ["old-key", "new-key"]) {
+    const req = await signedRequest({ env: { BYNK_CALL_TO_SHOP__PAYMENT: signer }, body: "[9]" });
+    assert.equal(await verifyCall(req, both, "shop.payment"), "[9]", signer);
+  }
+  const unrelated = await signedRequest({ env: { BYNK_CALL_TO_SHOP__PAYMENT: "other-key" } });
+  assert.ok((await verifyCall(unrelated, both, "shop.payment")) instanceof Response);
+});
+
 test("verifyCall: refuses a request with any signed field changed", async () => {
   const tamper: Record<string, (h: Record<string, string>) => void> = {
     caller: (h) => (h[CALLER_HEADER] = "shop.payment"),
