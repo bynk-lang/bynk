@@ -770,7 +770,7 @@ pub type InjectedUnits = Vec<&'static firstparty::Unit>;
 /// unit `consumes` it (an adapter) or `uses` it (a commons). The units it reaches
 /// in turn are its own source's `uses`/`consumes` lines, so injection repeats
 /// until nothing new is reached: the dependencies between first-party units
-/// (`bynk.map` uses `bynk.list`; the `bynk` adapter uses `bynk.locale.types`)
+/// (`bynk.html` uses `bynk.url`; the `bynk` adapter uses `bynk.locale.types`)
 /// come from their sources, never a hand-kept list. Each injected unit flows
 /// through the normal pipeline (tables, exports, emission, compose), and an
 /// adapter's binding is supplied by the toolchain (§4.2). Units are pushed in
@@ -3371,7 +3371,10 @@ pub fn phase_resolve_uses(
                             format!("unknown commons `{target}`"),
                         )
                         .with_note(
-                            "the target of a `uses` clause must be a commons in the project",
+                            bynk_std::removed_unit_note(&target).unwrap_or_else(|| {
+                                "the target of a `uses` clause must be a commons in the project"
+                                    .to_string()
+                            }),
                         ),
                     );
                     continue;
@@ -9167,14 +9170,11 @@ mod firstparty_injection_tests {
     use std::collections::BTreeSet;
     use std::path::PathBuf;
 
-    /// The seven references a project can make to a first-party unit, in a
-    /// fixed order: `consumes` for the two adapters, `uses` for the commons.
-    const REFS: [&str; 7] = [
+    /// The references these tests make to a first-party unit, in a fixed
+    /// order: `consumes` for the two adapters, `uses` for the commons.
+    const REFS: [&str; 4] = [
         "consumes bynk { Clock }",
         "consumes bynk.cloudflare { Kv }",
-        "uses bynk.map",
-        "uses bynk.list",
-        "uses bynk.string",
         "uses bynk.locale",
         "uses bynk.locale.types",
     ];
@@ -9237,7 +9237,7 @@ mod firstparty_injection_tests {
     fn previous_injection(mask: u32) -> BTreeSet<&'static str> {
         let has = |bit: u32| mask & (1 << bit) != 0;
         let (bynk, cloudflare) = (has(0), has(1));
-        let (map, list, string, locale, locale_types) = (has(2), has(3), has(4), has(5), has(6));
+        let (locale, locale_types) = (has(2), has(3));
         let mut out = BTreeSet::new();
         let mut add = |cond: bool, name: &'static str| {
             if cond {
@@ -9250,9 +9250,6 @@ mod firstparty_injection_tests {
         let bynk = bynk || cloudflare;
         add(bynk, "bynk");
         add(cloudflare, "bynk.cloudflare");
-        add(map, "bynk.map");
-        add(list, "bynk.list");
-        add(string, "bynk.string");
         // The `bynk` adapter's own `uses bynk.locale.types`, seen because the
         // adapter was injected before the scan ran.
         add(locale || locale_types || bynk, "bynk.locale.types");
@@ -9270,10 +9267,10 @@ mod firstparty_injection_tests {
             let injected = inject_firstparty(&mut parsed, &mut errors);
             assert!(
                 errors.is_empty(),
-                "mask {mask:#09b}: a first-party source failed to parse"
+                "mask {mask:#06b}: a first-party source failed to parse"
             );
             let names: BTreeSet<&str> = injected.iter().map(|u| u.name).collect();
-            assert_eq!(names, previous_injection(mask), "mask {mask:#09b}");
+            assert_eq!(names, previous_injection(mask), "mask {mask:#06b}");
         }
     }
 
@@ -9294,9 +9291,6 @@ mod firstparty_injection_tests {
             [
                 "bynk",
                 "bynk.cloudflare",
-                "bynk.map",
-                "bynk.list",
-                "bynk.string",
                 "bynk.locale.types",
                 "bynk.locale",
             ]

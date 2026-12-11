@@ -748,7 +748,7 @@ values are not carried over, and the build is refused (`bynk.agent.non_additive_
 
 A rename carried by a `migrate from` step is unchanged: the step names the old shape's fields itself.
 A field of a record type that a `store` value holds is renamed the same way: `size: Int replaces width`
-inside the record, wherever a `Cell`, or the value of a `Map`, holds it. The lock reads
+inside the record, wherever a `Cell`, or the value of a `Map`, `Cache` or `Log`, holds it. The lock reads
 the recorded `width` as `size`, so the change is additive, needs no `migrate from` step, and a value stored
 under `width` reads back as `size`. A rename that also changes the field's type is still refused, as is a
 rename beneath a key (a `Set` element, a `Map` key or an `@indexed(by:)` composite), where the key's

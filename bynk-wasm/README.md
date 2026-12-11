@@ -128,8 +128,8 @@ completion probes and keeps no copy of the tables. It reads the same sources as
 completion and hover: the kernel method tables, the built-in statics and the
 embedded first-party `.bynk` surface (whose `---` doc blocks become `doc`).
 `experimental` marks items that need `[unstable] allow` (e.g. `bynk.crypto`);
-`deprecated` carries the replacement (the `bynk.list` free functions with a
-`List` method form). Kernel methods and statics carry a signature but no `doc`.
+`deprecated` carries the replacement for a deprecated item; none is deprecated at
+present. Kernel methods and statics carry a signature but no `doc`.
 TS:
 
 ```ts

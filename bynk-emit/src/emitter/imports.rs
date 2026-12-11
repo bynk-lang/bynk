@@ -696,7 +696,7 @@ pub(super) fn emit_project_imports(
             // For context units, aliase commons-source imports so we can emit
             // rebrand aliases of the same short name. Imports from consumed
             // contexts keep their original name. v0.20b: the rebrand applies
-            // to *types* only — a `uses`-imported function (bynk.list's
+            // to *types* only — a `uses`-imported function (a commons'
             // `traverse`) is a value, imports plainly, and is never branded.
             let mut parts: Vec<String> = Vec::new();
             for n in &name_list {

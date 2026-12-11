@@ -6,3 +6,9 @@ type Credentials = {
     owner: String,
     token: Secret,
 }
+
+service open {
+    on call(c: Credentials) -> Effect[Int] by Caller {
+        1
+    }
+}

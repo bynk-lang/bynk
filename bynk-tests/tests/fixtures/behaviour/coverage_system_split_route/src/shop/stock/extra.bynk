@@ -1,0 +1,8 @@
+context shop.stock
+
+service extra from http {
+  on GET("/never") () -> Effect[HttpResult[Int]] by Visitor {
+    let n = 4
+    Ok(n)
+  }
+}

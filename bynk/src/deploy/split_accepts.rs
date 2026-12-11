@@ -172,11 +172,17 @@ pub(crate) fn remove_from_lock(
         }
     }
     if done.removed > 0 {
-        bynk_driver::contracts_lock::write(
-            project_root,
-            &bynk_project::contracts_lock::serialize(&lock),
-        )
-        .map_err(|e| e.to_string())?;
+        // A lock with nothing left in it is a file that says nothing: it is deleted, not left as a
+        // `version = 1` (#5393). One that still holds an entry is written back, with no empty table.
+        let written = if lock.is_empty() {
+            bynk_driver::contracts_lock::remove(project_root)
+        } else {
+            bynk_driver::contracts_lock::write(
+                project_root,
+                &bynk_project::contracts_lock::serialize(&lock),
+            )
+        };
+        written.map_err(|e| e.to_string())?;
     }
     Ok(done)
 }
@@ -412,6 +418,38 @@ mod tests {
             "{again:?}"
         );
         assert_eq!(held(&root), [OLDER]);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// #5393: removing the last accepted contract deletes `bynk.contracts.lock` (a file holding
+    /// nothing is a diff for nothing); removing one of two leaves the other, with no empty table.
+    #[test]
+    fn removing_the_last_accepted_contract_deletes_the_lock_file() {
+        let (root, _lock, accepts) = project("last");
+        let path = root.join("bynk.contracts.lock");
+        // `OLDER` stays beside what the split added: the file stays, tidy.
+        let done = remove_from_lock(&root, &hashes(&accepts)).unwrap();
+        assert_eq!(done.removed, 1);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("older") || text.contains("Bool"), "{text}");
+        assert!(!text.contains("Int"), "{text}");
+        // Remove what remains: the file goes.
+        let older = Accepts::from([(
+            "shop.orders".to_string(),
+            BTreeMap::from([(
+                "price".to_string(),
+                vec![
+                    bynk_check::contract_compat::ServiceShape::from_text(OLDER)
+                        .unwrap()
+                        .hash(),
+                ],
+            )]),
+        )]);
+        let done = remove_from_lock(&root, &hashes(&older)).unwrap();
+        assert_eq!(done.removed, 1);
+        assert!(!path.exists(), "an emptied lock is deleted, not left empty");
+        // Removing from a project with no lock at all is not an error.
+        assert_eq!(remove_from_lock(&root, &hashes(&older)).unwrap().removed, 0);
         let _ = std::fs::remove_dir_all(root);
     }
 

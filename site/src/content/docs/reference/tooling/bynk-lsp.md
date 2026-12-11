@@ -100,7 +100,7 @@ is saved, and apply its auto-fixable problems, opt in from VS Code's `settings.j
 Organise reads "unused" from the binding index, across every file of the unit
 and the suites on it. A reference inside a `uses`/`consumes` clause doesn't
 count as a use. A whole-unit clause on a target outside the project (such as
-`uses bynk.list`) is never dropped. It is kept because the index can't show
+`uses bynk.url`) is never dropped. It is kept because the index can't show
 it unused. A clause moves with its own comments, and a clause carrying a
 comment is never dropped. A `bynk-fmt`-canonical file stays canonical. If a
 drop would break the project, the action falls back to sorting and

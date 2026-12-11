@@ -6,8 +6,6 @@ predicate counts an emoji once.
 ---
 commons demo.order
 
-uses bynk.list
-
 type Pair = String where MaxLength(2)
 
 type Pairs = { name: String } derives Ord

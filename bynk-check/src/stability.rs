@@ -217,7 +217,7 @@ mod tests {
             &[
                 "bynk.cloudflare.Kv.putTtl",
                 "bynk.cloudflare",
-                "bynk.list",
+                "bynk.url",
                 "bynk.cloudflare.Kvv",
                 "user.thing",
             ],
@@ -230,7 +230,7 @@ mod tests {
             .collect();
         let codes: Vec<&str> = found.iter().map(|(c, _)| c.as_str()).collect();
         assert_eq!(codes, [NOT_EXPERIMENTAL, UNKNOWN_ITEM, UNKNOWN_ITEM]);
-        assert!(found[0].1.contains("`bynk.list`"), "stale: {found:?}");
+        assert!(found[0].1.contains("`bynk.url`"), "stale: {found:?}");
         assert!(found[1].1.contains("`bynk.cloudflare.Kvv`"));
         assert!(found[2].1.contains("`user.thing`"));
     }
@@ -238,18 +238,18 @@ mod tests {
     #[test]
     fn blocked_imports_are_first_party_experimental_and_unallowed() {
         let imported = HashMap::from([
-            ("join".to_string(), "bynk.string".to_string()),
-            ("reverse".to_string(), "bynk.list".to_string()),
+            ("isScheme".to_string(), "bynk.url".to_string()),
+            ("format".to_string(), "bynk.url".to_string()),
             ("Money".to_string(), "app.money".to_string()),
         ]);
-        let p = policy(&[], &["bynk.string.join", "app.money"]);
+        let p = policy(&[], &["bynk.url.isScheme", "app.money"]);
         assert_eq!(
             p.blocked_imports(&imported),
-            HashMap::from([("join".to_string(), "bynk.string.join".to_string())]),
+            HashMap::from([("isScheme".to_string(), "bynk.url.isScheme".to_string())]),
             "a user unit is never experimental, whatever the list says"
         );
         assert!(
-            policy(&["bynk.string"], &["bynk.string.join"])
+            policy(&["bynk.url"], &["bynk.url.isScheme"])
                 .blocked_imports(&imported)
                 .is_empty()
         );
@@ -270,7 +270,7 @@ mod tests {
         ),
         (
             "app/probe.bynk",
-            "context app.probe\n\nuses bynk.string\nuses bynk.locale.types\nconsumes bynk { Random }\nconsumes bynk.cloudflare { Kv }\n\nservice probe {\n\ton call(xs: List[String]) -> Effect[String] by Caller given Kv {\n\t\tlet _ <- Kv.putTtl(\"k\", \"v\", 120)\n\t\tlet joiner: (List[String], String) -> String = join\n\t\tEffect.pure(join(xs, \",\"))\n\t}\n}\n",
+            "context app.probe\n\nuses bynk.url\nuses bynk.locale.types\nconsumes bynk { Random }\nconsumes bynk.cloudflare { Kv }\n\nservice probe {\n\ton call(raw: String) -> Effect[Bool] by Caller given Kv {\n\t\tlet _ <- Kv.putTtl(\"k\", \"v\", 120)\n\t\tlet check: (String) -> Bool = isScheme\n\t\tEffect.pure(isScheme(raw))\n\t}\n}\n",
         ),
     ];
 
@@ -307,7 +307,7 @@ mod tests {
             "bynk.Clock.now",
             "bynk.Random",
             "bynk.locale.types",
-            "bynk.string.join",
+            "bynk.url.isScheme",
             "bynk.cloudflare.Kv.putTtl",
         ];
         assert_eq!(
@@ -323,8 +323,8 @@ mod tests {
                     "bynk.locale.types".to_string(),
                     "bynk.locale.types".to_string()
                 ),
-                ("bynk.string.join".to_string(), "join".to_string()),
-                ("bynk.string.join".to_string(), "join".to_string()),
+                ("bynk.url.isScheme".to_string(), "isScheme".to_string()),
+                ("bynk.url.isScheme".to_string(), "isScheme".to_string()),
             ],
             "a consumes selection, a uses, a capability operation (flattened and qualified), and a function called and passed as a value in a handler; never in a suite case"
         );
@@ -334,7 +334,7 @@ mod tests {
                     "bynk.Clock",
                     "bynk.Random",
                     "bynk.locale",
-                    "bynk.string",
+                    "bynk.url",
                     "bynk.cloudflare.Kv"
                 ],
                 experimental

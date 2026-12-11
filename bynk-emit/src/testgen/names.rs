@@ -33,6 +33,24 @@ pub(super) fn worker_specifier(dir: &str, file: &str) -> String {
     format!("../workers/{dir}/{file}.js")
 }
 
+/// #5368: the specifier, from `tests/`, of `context`'s own module `name` (`handlers`): its
+/// directory under `workers/` and its member prefix come from the layout, so a member of a
+/// `[deploy.workers]` group imports `../workers/<group>/<member>.handlers.js`.
+pub(super) fn member_specifier(
+    layout: &bynk_project::worker_layout::WorkerLayout,
+    context: &str,
+    name: &str,
+) -> String {
+    let own = layout.own_module_specifier(context, &[name, ".ts"].concat());
+    [
+        "../workers/",
+        &layout.dir(context),
+        "/",
+        own.trim_start_matches("./"),
+    ]
+    .concat()
+}
+
 /// A module beside the importing test module: `./<path>.<ext>`.
 pub(super) fn sibling_specifier(path: &str, ext: &str) -> String {
     format!("./{path}.{ext}")
@@ -81,6 +99,30 @@ mod tests {
         assert_eq!(
             worker_specifier("shop", "handlers"),
             "../workers/shop/handlers.js"
+        );
+        let identity = bynk_project::worker_layout::WorkerLayout::identity();
+        assert_eq!(
+            member_specifier(&identity, "shop", "handlers"),
+            "../workers/shop/handlers.js"
+        );
+        // #5368: a member of a `[deploy.workers]` group is under its group's directory, behind
+        // its own prefix; the Worker's `index` is the group's one.
+        let groups = bynk_project::worker_groups::WorkerGroups::from([(
+            "core".to_string(),
+            bynk_project::worker_groups::WorkerGroup {
+                contexts: vec!["shop.stock".to_string(), "shop.pricing".to_string()],
+                ..Default::default()
+            },
+        )]);
+        let grouped = bynk_project::worker_layout::WorkerLayout::from_groups(&groups);
+        assert_eq!(
+            member_specifier(&grouped, "shop.stock", "handlers"),
+            "../workers/core/shop-stock.handlers.js"
+        );
+        assert_eq!(grouped.dir("shop.stock"), "core");
+        assert_eq!(
+            member_specifier(&grouped, "shop.other", "handlers"),
+            "../workers/shop-other/handlers.js"
         );
         assert_eq!(sibling_specifier("a/b", "ts"), "./a/b.ts");
         assert_eq!(parent_specifier("m", "js"), "../m.js");

@@ -1,4 +1,4 @@
-//! #3962: the `List` methods `bynk.list` used to be the only home of
+//! #3962: the `List` methods the removed `bynk.list` commons used to be the only home of
 //! (`reverse`, `find`, `traverse`, keyless `sort`/`min`/`max`) and the three
 //! everyday ones that existed nowhere (`contains`, `last`/`lastOrElse`,
 //! `isEmpty`). Kept apart from `kernels.rs` so that file does not grow.

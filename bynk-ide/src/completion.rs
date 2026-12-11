@@ -3894,7 +3894,7 @@ pub(crate) fn parse_source_unit(src: &str) -> Option<SourceUnit> {
 /// These are compile-time `include_str!` constants, so their parse is fixed;
 /// re-lexing and re-parsing all five on every keystroke-driven request was
 /// pure waste (#733). The `bynk` surface, the `bynk.cloudflare` platform
-/// adapter, and the stdlib commons (`bynk.list`/`bynk.map`/`bynk.string`) whose
+/// adapter, and the stdlib commons (`bynk.url`, `bynk.locale`, …) whose
 /// free fns are enumerable for `uses`-imported completion (G5) and signature
 /// help. Harmless to the other contexts — the commons declare only `fn`s (no
 /// types/capabilities) and are never a `consumes` target.
@@ -4563,7 +4563,7 @@ mod tests {
     }
 
     use super::*;
-    use bynk_check::firstparty::BYNK_LIST_SRC;
+    use bynk_check::firstparty::BYNK_URL_SRC;
 
     /// #3875: inside `on schedule(` the `String` and `CronSchedule` constants in
     /// scope are offered, and no other constant.
@@ -4906,7 +4906,7 @@ mod tests {
     fn free_functions_offered_for_own_unit_and_used_modules() {
         // ADR 0093 D3/G5: expression position offers the current unit's own
         // free `fn`s and the combinators of every `uses`-imported module.
-        let doc = "commons app {\n  uses bynk.list\n  fn helper(x: Int) -> Int { x }\n}\n";
+        let doc = "commons app {\n  uses bynk.url\n  fn helper(x: Int) -> Int { x }\n}\n";
         let items = complete("  let y = ", doc, None);
         // The current unit's own function.
         assert!(
@@ -4914,19 +4914,19 @@ mod tests {
             "own fn: {:?}",
             items.iter().map(|i| &i.label).collect::<Vec<_>>()
         );
-        // Every combinator of the imported `bynk.list` — registry-driven over the
+        // Every function of the imported `bynk.url` — registry-driven over the
         // embedded source, so a new stdlib combinator must surface or this fails.
-        for name in free_fn_names(BYNK_LIST_SRC) {
+        for name in free_fn_names(BYNK_URL_SRC) {
             assert!(
                 find(&items, &name, CompletionKind::Function).is_some(),
-                "bynk.list.{name}: {:?}",
+                "bynk.url.{name}: {:?}",
                 items.iter().map(|i| &i.label).collect::<Vec<_>>()
             );
         }
         // A module that is not imported does not leak its fns.
         assert!(
-            find(&items, "values", CompletionKind::Function).is_none(),
-            "bynk.map.values leaked without `uses bynk.map`"
+            find(&items, "withMoment", CompletionKind::Function).is_none(),
+            "bynk.locale.withMoment leaked without `uses bynk.locale`"
         );
     }
 
@@ -4960,10 +4960,10 @@ mod tests {
         let doc = "commons app {\n  fn helper(x: Int) -> Int { x }\n}\n";
         let items = complete("  let y = ", doc, None);
         assert!(find(&items, "helper", CompletionKind::Function).is_some());
-        for name in ["map", "filter", "reverse"] {
+        for name in ["parse", "isScheme", "parseQuery"] {
             assert!(
                 find(&items, name, CompletionKind::Function).is_none(),
-                "bynk.list.{name} offered without `uses bynk.list`"
+                "bynk.url.{name} offered without `uses bynk.url`"
             );
         }
     }

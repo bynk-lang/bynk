@@ -122,7 +122,7 @@ kernel_ops! {
         All = "all", "all(p: T -> Bool) -> Bool";
         First = "first", "first() -> Option[T]";
         FirstOrElse = "firstOrElse", "firstOrElse(default: T) -> T";
-        // #3962 (with #3828): the rest of `bynk.list`'s vocabulary, and the three
+        // #3962 (with #3828): the rest of the old `bynk.list` vocabulary, and the three
         // everyday methods that existed nowhere.
         Reverse = "reverse", "reverse() -> List[T]";
         Find = "find", "find(p: T -> Bool) -> Option[T]";
@@ -153,7 +153,7 @@ kernel_ops! {
         UpTo = "upTo";
     }
 /// The `Set` kernel (K6a, #2596): what Bynk cannot write over a list. The
-/// combinators (`union`, `intersect`, …) are the `bynk.set` commons.
+/// combinators (`union`, `intersect`, …) are Set methods too.
     SetOp {
         Length = "length", "length() -> Int";
         Contains = "contains", "contains(item: T) -> Bool";

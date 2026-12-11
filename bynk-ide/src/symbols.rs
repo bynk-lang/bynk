@@ -2685,7 +2685,7 @@ pub fn qualified_callee_at(text: &str, ident_span: Span) -> Option<String> {
 }
 
 /// Describe a symbol declared in the embedded first-party sources — the `bynk`
-/// and `bynk.cloudflare` adapters and the `bynk.list`/`bynk.map`/`bynk.string`
+/// and `bynk.cloudflare` adapters and the `bynk.url`/`bynk.locale`
 /// stdlib. Hover and completion-doc resolution otherwise walk only the project's
 /// files (`walk_bynk_files`), so stdlib/surface symbols had no surfaced signature
 /// or doc; this is the fallback after the project scan. Any `---` doc block on a
@@ -4992,15 +4992,9 @@ mod tests {
         // Slice 9: stdlib/surface symbols live in the embedded sources, not the
         // project — the hover/completion-doc fallback finds them there, signature
         // and `---` doc block alike.
-        let reverse = describe_firstparty_symbol("reverse").expect("`bynk.list.reverse` described");
-        assert!(
-            reverse.contains("reverse") && reverse.contains("List"),
-            "{reverse}"
-        );
-        assert!(
-            reverse.contains("reverse order"),
-            "doc block surfaced: {reverse}"
-        );
+        let parse = describe_firstparty_symbol("parse").expect("`bynk.url.parse` described");
+        assert!(parse.contains("parse") && parse.contains("Url"), "{parse}");
+        assert!(parse.contains("RFC 3986"), "doc block surfaced: {parse}");
         // The `bynk` adapter surface too (a capability, exercising the adapter path).
         let clock = describe_firstparty_symbol("Clock").expect("`bynk`-surface `Clock`");
         assert!(

@@ -1019,6 +1019,12 @@ impl RevertPlan {
                     Some(rest) => format!("{}{rest}", paint(colour, Style::Amber, "warning:")),
                     None => f.detail.clone(),
                 };
+                // A refusal names its registered code, as the JSON does and as other refusals print
+                // theirs (`bynk.split.open: …`), so the docs and a script can match on it (#5393).
+                let detail = match f.code {
+                    Some(code) if f.is_refusal() => format!("{code}: {detail}"),
+                    _ => detail,
+                };
                 out.push_str(&format!(
                     "  {:<9} {:<14} {mark}: {detail}\n",
                     f.check, f.subject
@@ -2810,6 +2816,50 @@ mod tests {
             );
         }
         lock
+    }
+
+    /// #5393: a refusal prints its registered code in the short form, as it does in the JSON (the
+    /// docs and the live-check script cite it); an `ok` check prints no code, and colouring does not
+    /// change where the code is.
+    #[test]
+    fn a_refusal_prints_its_code_in_the_short_output() {
+        let plan = RevertPlan {
+            version: 1,
+            environment: "split".to_string(),
+            workers: vec![WorkerPlan {
+                worker: "shop-orders".to_string(),
+                script: "shop-orders".to_string(),
+                live_version: "v2".to_string(),
+                target_version: "v1".to_string(),
+                checks: vec![
+                    Finding::ok("facts", "shop-orders", "recorded"),
+                    Finding::refused(
+                        "split",
+                        code::SPLIT_PINNED,
+                        "shop-orders",
+                        "`shop-web` is split and pinned",
+                    ),
+                ],
+                ok: false,
+                lock_changes: false,
+            }],
+            ok: false,
+            notes: Vec::new(),
+            splits: Vec::new(),
+        };
+        let short = plan.render_short();
+        assert!(
+            short.contains("refused: bynk.revert.split_pinned: `shop-web` is split and pinned"),
+            "{short}"
+        );
+        assert!(
+            short.contains("ok: recorded"),
+            "an ok check has no code: {short}"
+        );
+        assert!(
+            plan.render(true)
+                .contains("bynk.revert.split_pinned: `shop-web`")
+        );
     }
 
     /// D11(c): a callee a caller is pinned to is refused for revert, naming the caller: a split

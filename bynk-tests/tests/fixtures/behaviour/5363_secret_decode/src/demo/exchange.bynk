@@ -1,0 +1,43 @@
+context demo.exchange
+
+consumes bynk { Secret }
+
+---
+A token exchange's reply: the token stays a `Secret`, never a `String` in the program.
+---
+type InstallationToken = {
+  token: Secret,
+  expires: Int,
+}
+
+capability Vault {
+  fn open(cred: InstallationToken) -> Effect[()]
+}
+
+provides Vault = NoOpVault {
+  fn open(cred: InstallationToken) -> Effect[()] { () }
+}
+
+fn read(text: String) -> Result[InstallationToken, DecodeError] {
+  Json.decode[InstallationToken](text)
+}
+
+fn matches(t: InstallationToken, candidate: String) -> Bool {
+  t.token.matches(candidate)
+}
+
+fn mint(raw: String) -> Secret {
+  Secret.of(raw)
+}
+
+service exchange {
+  on call(reply: String) -> Effect[Bool] by Caller given Vault {
+    match read(reply) {
+      Ok(t) => {
+        let _ <- Vault.open(t)
+        Effect.pure(true)
+      },
+      Err(_) => Effect.pure(false),
+    }
+  }
+}

@@ -1,0 +1,11 @@
+context demo
+
+// The deprecated `bynk.list` commons is removed (standard-library slice 4):
+// its functions are the `List` methods.
+uses bynk.list
+
+service probe {
+  on call() -> Effect[Int] by Caller {
+    Effect.pure(0)
+  }
+}

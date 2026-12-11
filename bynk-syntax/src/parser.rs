@@ -3334,7 +3334,7 @@ mod tests {
     /// Fragment-form commons: `uses` must precede every `type`/`fn`.
     #[test]
     fn commons_fragment_rejects_uses_after_a_decl() {
-        let src = "commons x\n\ntype T = Int where Positive\nuses bynk.list\n";
+        let src = "commons x\n\ntype T = Int where Positive\nuses bynk.url\n";
         let errs = parse_str(src).unwrap_err();
         assert!(
             errs.iter()
@@ -3347,7 +3347,7 @@ mod tests {
     /// anywhere in the body.
     #[test]
     fn commons_brace_allows_uses_after_a_decl() {
-        let src = "commons x {\n  type T = Int where Positive\n  uses bynk.list\n}\n";
+        let src = "commons x {\n  type T = Int where Positive\n  uses bynk.url\n}\n";
         parse_str(src).expect("brace form must not enforce fragment's uses-ordering rule");
     }
 
@@ -3386,7 +3386,7 @@ mod tests {
     /// Fragment-form suite/test: `uses` must precede every `stub`/`case`/`property`.
     #[test]
     fn test_fragment_rejects_uses_after_a_decl() {
-        let src = "suite m\n\ncase \"c\" {\n  expect true\n}\nuses bynk.list\n";
+        let src = "suite m\n\ncase \"c\" {\n  expect true\n}\nuses bynk.url\n";
         let errs = parse_unit_str(src).unwrap_err();
         assert!(
             errs.iter()
@@ -3398,7 +3398,7 @@ mod tests {
     /// Brace-form suite/test allows `uses` anywhere.
     #[test]
     fn test_brace_allows_uses_after_a_decl() {
-        let src = "suite m {\n  case \"c\" {\n    expect true\n  }\n  uses bynk.list\n}\n";
+        let src = "suite m {\n  case \"c\" {\n    expect true\n  }\n  uses bynk.url\n}\n";
         parse_unit_str(src).expect("brace form must not enforce fragment's uses-ordering rule");
     }
 

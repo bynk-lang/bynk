@@ -218,10 +218,10 @@ pub struct ResolvedCommons {
     /// construction shape and the `agent_instance.handler(args)` method-call
     /// shape in handler bodies that mention other agents.
     pub agents: HashMap<String, Arc<AgentDecl>>,
-    /// v0.91 (ADR 0116 D6): for each imported function name, the qualified unit
-    /// it came from (`map` → `bynk.list`). Lets the checker flag deprecated
-    /// first-party free functions at their call sites. Empty in single-file
-    /// mode and in synthetic handler-validation resolveds.
+    /// For each imported function name, the qualified unit it came from
+    /// (`isScheme` → `bynk.url`). Lets the checker attribute a call to its
+    /// providing unit. Empty in single-file mode and in synthetic
+    /// handler-validation resolveds.
     pub imported_from: HashMap<String, String>,
     /// True iff this unit is a `context` (as opposed to a commons, adapter, or
     /// test/integration scaffold). `bynk-check` has no dependency on

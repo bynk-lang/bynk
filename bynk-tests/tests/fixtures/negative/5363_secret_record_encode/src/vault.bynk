@@ -1,0 +1,12 @@
+context vault
+
+consumes bynk { Secret }
+
+type InstallationToken = {
+    token: Secret,
+    expires: Int,
+}
+
+fn write(t: InstallationToken) -> String {
+    Json.encode(t)
+}

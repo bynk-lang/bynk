@@ -9,3 +9,9 @@ type Inner = {
 type Outer = {
     inner: Inner,
 }
+
+service use {
+    on call(h: Outer) -> Effect[Int] by Caller {
+        1
+    }
+}
