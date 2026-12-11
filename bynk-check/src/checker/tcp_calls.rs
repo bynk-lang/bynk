@@ -508,9 +508,9 @@ mod tests {
             "{TLS}fn auth(c: TlsConn, key: Secret) -> Effect[Result[(), TcpError]] {{\n  c.sendSecret(key)\n}}\n"
         ))
         .assert_clean();
-        let r = check(&format!(
-            "fn auth(c: TcpConn, key: Secret) -> Effect[Result[(), TcpError]] {{\n  c.sendSecret(key)\n}}\n"
-        ));
+        let r = check(
+            "fn auth(c: TcpConn, key: Secret) -> Effect[Result[(), TcpError]] {\n  c.sendSecret(key)\n}\n",
+        );
         r.assert_reports("bynk.types.method_not_found");
         assert!(r.notes().iter().any(|n| n.contains("`startTls()`")));
     }
