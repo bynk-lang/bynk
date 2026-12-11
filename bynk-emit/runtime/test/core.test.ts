@@ -32,6 +32,23 @@ test("InMemoryStorage: get/put/delete and prefix list", async () => {
 // #1660: storage clones on the way in and out, as workerd's V8-serialised
 // storage does. Mutating a value after `put`, or a value returned by `get`,
 // must never reach what is stored.
+// #5230: a stored `Set` is copied as a native `Set`, as workerd hands one back, so a value held as a set
+// rather than written as an array shows in a test instead of being passed by reference.
+test("InMemoryStorage: a stored Set is copied, not aliased", async () => {
+  const s = new InMemoryStorage();
+  const written = new Set(["a", "b"]);
+  await s.put("tags", written);
+  written.add("c");
+
+  const read = await s.get<Set<string>>("tags");
+  assert.ok(read instanceof Set);
+  assert.notEqual(read, written);
+  assert.deepEqual([...read], ["a", "b"]);
+
+  read.add("z");
+  assert.deepEqual([...(await s.get<Set<string>>("tags"))!], ["a", "b"]);
+});
+
 test("InMemoryStorage: put and get clone, so stored state is never aliased", async () => {
   const s = new InMemoryStorage();
   const written = { items: { a: 1 }, bytes: new Uint8Array([1, 2]) };

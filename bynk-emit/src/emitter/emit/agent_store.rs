@@ -27,6 +27,7 @@ pub(super) fn is_codecable(t: &TypeRef) -> bool {
             | TypeRef::List(..)
             | TypeRef::Result(..)
             | TypeRef::Map(..)
+            | TypeRef::Set(..)
     )
 }
 
