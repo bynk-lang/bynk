@@ -7,7 +7,7 @@ changelog: The standard-library boundary is recorded: a bundled core the compile
 title: The standard library has a bundled core and independent packages, and package units keep resolving without new manifest lines
 summary: The three tiers and which units are core, that the compiler names only the core, that the core never depends on a package, and how package-tier units keep resolving after the registry lift
 
-**Status.** Accepted. Slice 0 of the standard-library track
+**Provenance.** Slice 0 of the standard-library track
 ([#5340](https://github.com/bynk-lang/bynk/issues/5340),
 `design/tracks/stdlib-core-and-packages.md`). It records the track's Q2 and Q9 as a
 1.0-facing commitment. It builds on ADR 0463 (the first-party sources are data in
@@ -54,14 +54,17 @@ the compiler *must* name, not what it names today.
 package item special treatment only through a marker the package declares in its own source,
 never through a hard-coded unit or item name (the track's Q9). Until slices 7a and 7b land,
 `bynk.crypto` and `bynk.cloudflare` remain a recorded exception, and the retired tier remains one
-until slice 4. The exceptions may only shrink. A structural test that enforces D3 is a later
-slice and is not part of this record.
+until slice 4. The exceptions may only shrink. A structural test enforces D3: the compiler's
+sources may name only core units, with an allow-list that starts with the retired tier,
+`bynk.crypto` and `bynk.cloudflare`, and may only shrink. It is part of slice 0 and lands as the
+second pull request of that slice, directly after this record. It is not part of this record.
 
-*D4. The core never depends on a package.* A core unit may `uses` only core units. The tiers
+*D4. The core never depends on a package.* A core unit may `uses` or `consumes` only core units. The tiers
 meet it as they stand: `bynk.html` `uses bynk.url`, and both are core.
 
 *D5. A package-tier unit resolves with no new manifest lines when it moves to the registry.*
-This is the commitment that has to exist before 1.0.
+This is the commitment that has to exist before 1.0. It holds in every mode: the lift needs no
+network, no lock change and no new approval for a 1.0 program.
 - The name stays. A program writes `uses bynk.crypto` before the lift and after it
   (packaging D2, P-3). Nothing in a consumer's source or manifest names a tier.
 - First-party units are not an alias and not an entry in the consumer's `[dependencies]`
@@ -69,15 +72,22 @@ This is the commitment that has to exist before 1.0.
   names").
 - The first-party surface is an **implicit dependency**. Today it is an implicit dependency on
   the toolchain itself: the units are embedded and injected (ADR 0465 D5). After the lift it is
-  an implicit dependency on the reserved `bynk` org, which the toolchain supplies as a first
-  dependency of every project and records in `bynk.lock` like any other. The manifest is
-  unchanged either way.
-- The toolchain pins that implicit dependency's version range itself, so a project's resolution
-  stays deterministic. The exact range, how a project overrides it and how the lock records it
-  are for slice 8's proposal. They are not decided here.
-- A unit's binding, if it has one, is subject to the same approval as any package binding
-  (packaging slice 5) once it arrives through the registry. Embedding stops being the trust
-  basis at that point, and the registry's signed index takes its place.
+  an implicit dependency on the reserved `bynk` org, pinned by the toolchain version.
+- The toolchain carries the pinned, signed first-party package archives for its own version and
+  seeds the store from them. Nothing is fetched.
+- Implicit first-party dependencies are **not written to `bynk.lock`**. So a project's committed
+  lock does not change, and `--locked`, `--offline`, `bynkc` and the language server behave
+  exactly as before.
+- Only a project that actually reaches a package-tier unit gets the implicit dependency. A
+  project that uses none gets none.
+- First-party packages signed by the pinned root are exempt from approval of their npm
+  requirements (packaging slice 5). That keeps the trust equivalent to embedding, and a 1.0
+  program using `bynk.cloudflare` or `bynk.crypto` needs no `bynk approve`.
+- A project may take an explicit `[dependencies]` entry on a first-party package, to pick a newer
+  version than the toolchain's. That is when the lock and approval apply as they do for any
+  package.
+- Slice 8 implements this. Anything it cannot meet is a breaking change, which 1.0 forbids. The
+  exact version pin, and how the seeded store is laid out, are slice 8's proposal.
 
 *D6. What the commitment does not cover.* It does not say when the lift happens: that stays
 gated on the ABI freeze, the registry's go-live and slices 7b and 7c (Q1). It does not make the
@@ -87,12 +97,14 @@ package-tier units' stability tiers any different from ADR 0468's, which stay pe
 - A program that `uses bynk.crypto`, `bynk.cloudflare` or `bynk.range` under 1.0 keeps
   compiling when slice 8 lifts those units to the registry, with no change to its source or its
   manifest.
-- Slice 8 must ship the implicit first-party dependency, and its tests must hold a program
-  written against the embedded units to the same result against the registry's. That is a gate
-  on the lift, not on 1.0.
+- Slice 8 must ship the implicit first-party dependency as D5 states it, and its tests must hold
+  a program written against the embedded units to the same result against the seeded archives,
+  including under `--locked` and `--offline`. That is a gate on the lift, not on 1.0.
 - A later slice that touches a first-party unit asks which tier it is in. A unit that needs a
   hard-coded name in the compiler is in the wrong tier, or is debt that D3 lists.
-- The registry's `bynk` org, which only the pinned first-party registry may hold (ADR 1213),
-  is what stops a project from supplying its own `bynk.crypto`.
+- The reserved `bynk` org, which cannot be rebound to another registry (`bynk.registry.reserved_org`,
+  packaging §6.2) and which only the pinned first-party registry serves (ADR 1213), together with
+  packaging D2's rule that no alias may be `bynk` and the reserved `bynk` unit root
+  (`bynk.namespace.reserved`), is what stops a project from supplying its own `bynk.crypto`.
 - Slices 2, 6 and 7 build on this record. The ADRs for methods on built-in types, `@builtin`
   declarations, declared markers and binding-backed functions are separate.
