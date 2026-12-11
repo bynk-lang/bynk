@@ -1223,7 +1223,7 @@ pub(crate) fn check_faults(faults: &FaultsExpr, span: Span, ctx: &mut Ctx) -> Op
         Some(Ty::Effect(_)) | None => {}
         // #5274: `violates` may name a function's `requires`, which a pure call raises: the
         // name check (`violates.rs`) refuses a name only an effectful call could mean.
-        Some(_) if violates.is_some() => {}
+        Some(_) if violates.is_some() && matches!(call.kind, ExprKind::Call { .. }) => {}
         Some(other) => {
             ctx.errors.push(
                 CompileError::new(

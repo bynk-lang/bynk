@@ -1,0 +1,1 @@
+bynk.expect.faults_not_effect `Account.non_negative` is an agent's refusal

@@ -109,8 +109,10 @@ fn reachable_fns<'a>(
         .flat_map(|t| t.fns.values().map(|f| f.as_ref()))
         .filter(|f| matches!(f.name, FnName::Free(_)))
         .collect();
-    fns.sort_by_key(|a| a.name.display());
-    fns.dedup_by(|a, b| a.name.display() == b.name.display());
+    // Two free functions may share a name (the target's and a commons it `uses`), and each keeps
+    // its clauses; only the same declaration reached twice is collapsed.
+    fns.sort_by_key(|a| (a.name.display(), std::ptr::from_ref(*a) as usize));
+    fns.dedup_by(|a, b| std::ptr::eq(*a, *b));
     fns
 }
 
@@ -217,6 +219,27 @@ pub(crate) fn check_violates_names(
                 .iter()
                 .map(|(f, c)| format!("`requires {c}` of function {f}")),
         );
+        // A pure call can only raise a precondition: an agent's refusal needs an effectful call,
+        // as `faults` always did, so the claim could never hold.
+        if let (true, true, Some(callee)) =
+            (by_precondition.is_empty(), by_agent.len() == 1, direct)
+        {
+            let pure_fn = fns.iter().find(|f| {
+                matches!(&f.name, FnName::Free(n) if n.name == callee)
+                    && !matches!(f.return_type, bynk_syntax::ast::TypeRef::Effect(..))
+            });
+            if pure_fn.is_some() {
+                errors.push(
+                    CompileError::new(
+                        "bynk.expect.faults_not_effect",
+                        claim.call.span,
+                        format!("`{shown}` is an agent's refusal, which only an effectful call can raise, but `{callee}` is a pure function"),
+                    )
+                    .with_note("a pure call can only violate one of its own `requires` clauses; `violates` on an agent rule needs a call to the agent or a service that commits"),
+                );
+                continue;
+            }
+        }
         match matches.len() {
             1 => {}
             0 => {

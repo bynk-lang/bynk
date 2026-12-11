@@ -290,6 +290,11 @@ a list or an `Option` included; one it cannot (an effectful return, a method, a 
 or `Cron` parameter) is listed in the run as `guard only` and is checked only at the
 calls your tests make. See the [testing reference](/reference/testing/#contracts).
 
+To prove that a function *refuses* a call, a case can claim the refused precondition by
+name: `expect charge(-1) violates a_charge_is_positive`. The claim holds only when that
+`requires` clause refused the call, not when something else faulted. See
+[Claiming a refused precondition](/reference/testing/#violates-requires).
+
 ## Constrain a state change with `transition`
 
 Where an `ensures` constrains one function call and an `invariant` constrains one
