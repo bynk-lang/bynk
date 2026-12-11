@@ -31,6 +31,9 @@ pub struct Resolved<'a> {
     /// Interop I5 (#1972): the bindings of Service Bindings to foreign Workers, whose targets
     /// are copied as declared.
     pub foreign_bindings: &'a BTreeSet<String>,
+    /// #3517: the script names of the Tail Worker consumers that are not the build's own, which
+    /// an environment keeps as declared.
+    pub foreign_tail_consumers: &'a BTreeSet<String>,
 }
 
 /// `config_text` with the `[env.<environment>]` block appended, or unchanged when the block
@@ -221,6 +224,21 @@ fn apply(
             }
             Some(queues)
         }
+        // #3517: a Tail Worker consumer that is a project Worker is deployed under its environment
+        // name, so a staging Worker's events reach staging's consumer; a foreign one is copied.
+        EnvironmentRule::QualifiedTailConsumers => {
+            let mut consumers = array_of(value)?;
+            for consumer in &mut consumers {
+                let foreign = matches!(consumer, toml::Value::Table(t)
+                    if t.get("service").and_then(toml::Value::as_str).is_some_and(|s| resolved.foreign_tail_consumers.contains(s)));
+                if !foreign {
+                    qualify_field(consumer, "service", |target| {
+                        deployed_worker_name(environment, target)
+                    });
+                }
+            }
+            Some(toml::Value::Array(consumers))
+        }
         // A Service Binding to a project Worker names the Worker's deployed name; one to a
         // foreign Worker, which Bynk did not name, is copied as declared (interop I5, #1972).
         EnvironmentRule::QualifiedServices => {
@@ -286,6 +304,7 @@ mod tests {
             &Resolved {
                 kv_ids: &kv_ids,
                 foreign_bindings: &foreign_bindings,
+                foreign_tail_consumers: &BTreeSet::new(),
             },
         )
         .expect("renders");
@@ -400,6 +419,7 @@ mod tests {
             &Resolved {
                 kv_ids: &BTreeMap::new(),
                 foreign_bindings: &BTreeSet::new(),
+                foreign_tail_consumers: &BTreeSet::new(),
             },
         );
         assert_eq!(out.as_deref(), Ok(nameless));
@@ -409,6 +429,7 @@ mod tests {
             &Resolved {
                 kv_ids: &BTreeMap::new(),
                 foreign_bindings: &BTreeSet::new(),
+                foreign_tail_consumers: &BTreeSet::new(),
             },
         );
         assert!(bad.is_err());

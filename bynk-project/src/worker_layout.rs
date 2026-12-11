@@ -43,6 +43,10 @@ pub struct WorkerLayout {
     /// #3883: the `[deploy.email]` mapping, so a Worker's `email()` accepts the address each
     /// environment claims in place of a `from email` service's own.
     email: crate::email_deploy::EmailDeployConfig,
+    /// #3517: the project's `[deploy] tail_consumers`, before a group's override.
+    tail_consumers: Vec<crate::tail_consumers::TailConsumer>,
+    /// #3517: each group's own `tail_consumers`, by the group's directory; they replace the project's.
+    group_tail_consumers: BTreeMap<String, Vec<crate::tail_consumers::TailConsumer>>,
     /// #3565: the agent-move phase variants the build writes; empty but mid-move.
     moves: crate::worker_moves::MoveVariants,
     /// #3790: the fraction of requests a traced deploy build records, in parts per million
@@ -94,6 +98,9 @@ impl WorkerLayout {
             };
         layout.email = crate::email_deploy::try_read_email_deploy_with(project_root, overlay)
             .unwrap_or_default();
+        layout.tail_consumers =
+            crate::tail_consumers::try_read_tail_consumers_with(project_root, overlay)
+                .unwrap_or_default();
         layout
     }
 
@@ -138,15 +145,51 @@ impl WorkerLayout {
             .iter()
             .filter_map(|(key, group)| group.tuning.map(|t| (key.clone(), t)))
             .collect();
+        let group_tail_consumers = groups
+            .iter()
+            .filter_map(|(key, group)| group.tail_consumers.clone().map(|t| (key.clone(), t)))
+            .collect();
         Self {
             members,
             order,
             observability,
             tuning,
+            tail_consumers: Vec::new(),
+            group_tail_consumers,
             email: Default::default(),
             moves: Default::default(),
             trace_sample: None,
         }
+    }
+
+    /// #3517: the Tail Worker consumers of the Worker `context` belongs to: its group's list
+    /// when the group sets one, otherwise the project's.
+    ///
+    /// A Worker the project's list names is itself an observer, so the project's list gives it no
+    /// consumers (or it would consume its own events, or two consumers each other's). A group's
+    /// list is explicit and applies as written; the checker refuses it when it loops.
+    pub fn tail_consumers(&self, context: &str) -> &[crate::tail_consumers::TailConsumer] {
+        if let Some(own) = self.group_tail_consumers.get(&self.dir(context)) {
+            return own;
+        }
+        let observes = self.tail_consumers.iter().any(|c| {
+            matches!(c, crate::tail_consumers::TailConsumer::Context(name)
+                if self.dir(name) == self.dir(context))
+        });
+        if observes { &[] } else { &self.tail_consumers }
+    }
+
+    /// #3517: the script names the Worker `context` belongs to names as its Tail Worker
+    /// consumers: a context's Worker by its script name (a group's `name`, or the dashed
+    /// context name), a foreign Worker as written.
+    pub fn tail_consumer_scripts(&self, context: &str) -> Vec<String> {
+        self.tail_consumers(context)
+            .iter()
+            .map(|c| match c {
+                crate::tail_consumers::TailConsumer::Context(name) => self.script_name(name),
+                crate::tail_consumers::TailConsumer::Foreign(script) => script.clone(),
+            })
+            .collect()
     }
 
     /// #4128: the CPU limit and placement of the Worker `context` belongs to:
@@ -544,5 +587,64 @@ mod email_alias_tests {
             ["support@staging.shop.example"]
         );
         assert!(layout.email_aliases("sales@shop.example").is_empty());
+    }
+}
+
+#[cfg(test)]
+mod tail_consumer_tests {
+    use super::*;
+
+    fn layout(manifest: &str) -> WorkerLayout {
+        let root = std::path::Path::new("/project");
+        let overlay =
+            std::collections::HashMap::from([(root.join("bynk.toml"), manifest.to_string())]);
+        WorkerLayout::for_project(root, &overlay)
+    }
+
+    const HEAD: &str = "[project]\nname = \"p\"\nversion = \"0.1.0\"\n\n";
+
+    /// #3517: a project's `[deploy] tail_consumers` reaches every Worker, a context by its Worker's
+    /// script name, a foreign Worker as written.
+    #[test]
+    fn the_project_list_names_each_workers_consumers_by_script() {
+        let l = layout(&format!(
+            "{HEAD}[deploy]\ntail_consumers = [\"ops.logs\", \"foreign(\\\"audit-sink\\\")\"]\n"
+        ));
+        assert_eq!(
+            l.tail_consumer_scripts("shop.orders"),
+            ["ops-logs", "audit-sink"]
+        );
+    }
+
+    /// #3517: a group's list replaces the project's for its Worker, an empty list turns them off,
+    /// and a consumer that is a group's member is named by the group's script name.
+    #[test]
+    fn a_groups_list_replaces_the_projects() {
+        let l = layout(&format!(
+            "{HEAD}[deploy]\ntail_consumers = [\"ops.logs\"]\n\n\
+             [deploy.workers.core]\ncontexts = [\"shop.orders\"]\ntail_consumers = [\"ops.audit\"]\n\n\
+             [deploy.workers.quiet]\ncontexts = [\"shop.pricing\"]\ntail_consumers = []\n\n\
+             [deploy.workers.obs]\ncontexts = [\"ops.audit\"]\nname = \"acme-obs\"\n"
+        ));
+        // `shop.orders` is in `core`, which names `ops.audit`, a member of the group named `acme-obs`.
+        assert_eq!(l.tail_consumer_scripts("shop.orders"), ["acme-obs"]);
+        assert!(l.tail_consumer_scripts("shop.pricing").is_empty());
+        // An ungrouped context takes the project's.
+        assert_eq!(l.tail_consumer_scripts("shop.other"), ["ops-logs"]);
+    }
+
+    /// #3517: the consumer the project's list names does not consume its own (or the other
+    /// consumers') events.
+    #[test]
+    fn a_project_listed_consumer_has_no_consumers_of_its_own() {
+        let l = layout(&format!(
+            "{HEAD}[deploy]\ntail_consumers = [\"ops.logs\", \"ops.audit\"]\n"
+        ));
+        assert!(l.tail_consumer_scripts("ops.logs").is_empty());
+        assert!(l.tail_consumer_scripts("ops.audit").is_empty());
+        assert_eq!(
+            l.tail_consumer_scripts("shop.orders"),
+            ["ops-logs", "ops-audit"]
+        );
     }
 }

@@ -1,12 +1,17 @@
 use super::*;
 
-/// The project's binding graph: worker → the workers it binds to.
+/// The project's binding graph: worker → the workers it binds to, and (#3517) the Tail Workers
+/// it names as consumers, which Cloudflare also needs to exist when the Worker is uploaded.
 pub(crate) fn service_graph(
     resources: &BTreeMap<String, Resources>,
 ) -> BTreeMap<String, Vec<String>> {
     resources
         .iter()
-        .map(|(worker, r)| (worker.clone(), r.binds_to.clone()))
+        .map(|(worker, r)| {
+            let mut edges = r.binds_to.clone();
+            edges.extend(r.tails_to.iter().cloned());
+            (worker.clone(), edges)
+        })
         .collect()
 }
 

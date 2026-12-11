@@ -35,6 +35,15 @@ struct WorkerSettings {
     /// #5130: the `[assets]` table, which is there exactly when the Worker serves static assets.
     #[serde(default)]
     assets: Option<toml::Value>,
+    /// #3517: the `[[tail_consumers]]` of the Worker, each naming a Worker by its script name.
+    #[serde(default)]
+    tail_consumers: Vec<TailConsumerEntry>,
+}
+
+/// #3517: one `[[tail_consumers]]` entry of an emitted config.
+#[derive(Debug, Default, Deserialize)]
+struct TailConsumerEntry {
+    service: String,
 }
 
 /// #3786: the `[triggers]` table of an emitted config.
@@ -426,6 +435,14 @@ pub(crate) struct Resources {
     /// binding order. Only checked (each domain must be enabled for Email
     /// Sending on the account); nothing is created, recorded or deleted.
     pub(crate) email_senders: Vec<EmailSendersDecl>,
+    /// #3517: the Workers of the build that receive this Worker's trace events, by directory.
+    /// Each is uploaded before this Worker (Cloudflare refuses a `tail_consumers` entry naming a
+    /// Worker that does not exist), so it orders the deploy, though no Service Binding joins the
+    /// two and no edge key is minted for it.
+    pub(crate) tails_to: Vec<String>,
+    /// #3517: its Tail Worker consumers outside the build, by script name. Never ordered against
+    /// or environment-qualified: the Worker is not Bynk's.
+    pub(crate) foreign_tail_consumers: Vec<String>,
     /// #3328: the addresses of the context's `from email` services, in address
     /// order: the Email Routing rules `wrangler deploy` reconciles to this list.
     /// Advisory in the plan, like a Durable Object export: Cloudflare owns the
@@ -561,6 +578,8 @@ impl Default for Resources {
             ai_search: Vec::new(),
             mtls_certificates: Vec::new(),
             email_senders: Vec::new(),
+            tails_to: Vec::new(),
+            foreign_tail_consumers: Vec::new(),
             email_addresses: Vec::new(),
             email_source: Vec::new(),
             declared_secrets: Vec::new(),
@@ -795,6 +814,13 @@ fn read_worker(config: &Path, declared: DeclaredBindings) -> Result<Resources, S
         ai_search: declared.ai_search,
         mtls_certificates: declared.mtls_certificates,
         email_senders: declared.email_senders,
+        // Told apart by `project_resources`, which knows the build's script names.
+        tails_to: Vec::new(),
+        foreign_tail_consumers: parsed
+            .tail_consumers
+            .iter()
+            .map(|c| c.service.clone())
+            .collect(),
         email_addresses: addresses,
         email_source: Vec::new(),
         declared_secrets: secrets.declared,
@@ -836,6 +862,14 @@ pub(crate) fn project_resources(
         .map_err(|e| format!("could not read the bindings of `{worker}`: {e}"))?;
         let mut resources = read_worker(&workers_dir.join(worker).join("wrangler.toml"), declared)
             .map_err(|e| format!("could not read the configuration for `{worker}`: {e}"))?;
+        // #3517: a Tail Worker consumer that is a Worker of the build is an edge that orders the
+        // deploy; any other is foreign.
+        for script in std::mem::take(&mut resources.foreign_tail_consumers) {
+            match scripts.get(&script) {
+                Some(dir) => resources.tails_to.push(dir.clone()),
+                None => resources.foreign_tail_consumers.push(script),
+            }
+        }
         resources.agent_contexts =
             read_agent_contexts(&workers_dir.join(worker), worker, &resources)
                 .map_err(|e| format!("could not read the agent classes of `{worker}`: {e}"))?;
@@ -1237,6 +1271,7 @@ pub(crate) fn environment_block(
         &bynk_emit::emitter::wrangler::environment::Resolved {
             kv_ids,
             foreign_bindings,
+            foreign_tail_consumers: &BTreeSet::new(),
         },
     )
 }
