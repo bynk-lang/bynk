@@ -4004,12 +4004,7 @@ fn check_method_call_inner(
     if let Some(r) = check_pass_through_call(recv_ty, method, args, span, expr_id, ctx) {
         return r;
     }
-    // #3519: an `HtmlRewriter`'s `on` and `onEnd`.
-    if let Some(r) =
-        super::html_rewriter_calls::check_rewriter_method(recv_ty, method, args, span, expr_id, ctx)
-    {
-        return r;
-    }
+
     // Find a named type for the receiver, then look up its instance methods.
     let type_name = match &*tys.get(recv_ty) {
         Ty::Named { name, .. } => name.clone(),

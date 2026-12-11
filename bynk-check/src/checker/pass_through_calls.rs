@@ -11,8 +11,8 @@ use bynk_syntax::ast::{BaseType, Expr, Ident};
 use bynk_syntax::error::CompileError;
 use bynk_syntax::span::Span;
 
-/// A method call on an `InboundRequest` or a `Forwarded`, or `None` when the
-/// receiver is neither.
+/// A method call on an `InboundRequest`, a `Forwarded` or an `HtmlRewriter`, or `None` when the
+/// receiver is none of them.
 pub(super) fn check_pass_through_call(
     recv_ty: TyId,
     method: &Ident,
@@ -21,6 +21,12 @@ pub(super) fn check_pass_through_call(
     expr_id: ExprId,
     ctx: &mut Ctx,
 ) -> Option<Option<TyId>> {
+    // #3519: an `HtmlRewriter`'s `on` and `onEnd`, found the same way as a pass-through type.
+    if let Some(r) =
+        super::html_rewriter_calls::check_rewriter_method(recv_ty, method, args, span, expr_id, ctx)
+    {
+        return Some(r);
+    }
     let Ty::Named { name, .. } = &*ctx.tys.get(recv_ty) else {
         return None;
     };
