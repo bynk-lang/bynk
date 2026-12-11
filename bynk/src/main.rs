@@ -1165,6 +1165,7 @@ fn tail_options(
                     bynk::cli::TailEventArg::Exception => bynk::tail::TailEventKind::Exception,
                     bynk::cli::TailEventArg::Request => bynk::tail::TailEventKind::Request,
                     bynk::cli::TailEventArg::TailInfo => bynk::tail::TailEventKind::TailInfo,
+                    bynk::cli::TailEventArg::Invocation => bynk::tail::TailEventKind::Invocation,
                 })
                 .collect(),
             omit_text,

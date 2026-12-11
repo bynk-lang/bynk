@@ -24,14 +24,17 @@ export class BynkSecret {
   }
 
   /**
-   * Whether `candidate` is this secret, in time that depends on the longer of the two
+   * Whether `candidate` (text, or another secret such as an `Authorization`) is this secret, in time that depends on the longer of the two
    * lengths and never on where they first differ. Both are compared as UTF-8 octets, and
    * a length mismatch does not return early: it is folded into the result, so a caller
    * cannot learn the secret's length or prefix from how quickly this answers.
    */
-  matches(candidate: string): boolean {
+  matches(candidate: string | BynkSecret): boolean {
+    // #5365: an `Authorization` is compared with another `Authorization` by this same method, so the
+    // comparison below is the one constant-time path for both: the other's text is read here, never
+    // handed back to the caller.
     const a = encoder.encode(this.#value);
-    const b = encoder.encode(candidate);
+    const b = encoder.encode(candidate instanceof BynkSecret ? candidate.#value : candidate);
     const longest = Math.max(a.length, b.length);
     let diff = a.length ^ b.length;
     for (let i = 0; i < longest; i++) {

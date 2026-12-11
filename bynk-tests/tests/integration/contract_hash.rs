@@ -221,7 +221,14 @@ fn manifest_provides_equals_the_hash_the_entry_enforces() {
             let Some(provides) = manifest["provides"].as_object() else {
                 continue;
             };
-            let entry = std::fs::read_to_string(d.path().join("index.ts")).unwrap_or_default();
+            // #5368: a `[deploy.workers]` group's hash is enforced by its members' own entries
+            // (`<member>.index.ts`), which the group's `index.ts` routes to.
+            let mut entry = std::fs::read_to_string(d.path().join("index.ts")).unwrap_or_default();
+            for member in std::fs::read_dir(d.path()).unwrap().flatten() {
+                if member.file_name().to_string_lossy().ends_with(".index.ts") {
+                    entry.push_str(&std::fs::read_to_string(member.path()).unwrap_or_default());
+                }
+            }
             let enforced: HashMap<String, String> = expect
                 .captures_iter(&entry)
                 .map(|c| (c[1].to_string(), c[2].to_string()))

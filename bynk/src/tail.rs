@@ -66,6 +66,8 @@ pub enum TailEventKind {
     Exception,
     Request,
     TailInfo,
+    /// #5392: one per invocation Wrangler reports.
+    Invocation,
 }
 
 /// A request's fault as `bynk tail` writes it: [`crate::trace::TraceFault`] whose `message` can be
@@ -229,6 +231,23 @@ pub enum TailEvent {
         /// The message's `eventTimestamp`, epoch milliseconds; `null` when absent.
         at: Option<i64>,
     },
+    /// #5392: one invocation Wrangler reported (a request, a queue batch, a cron firing), written
+    /// for every one whether or not it logged or threw, so that counting requests per `version`
+    /// does not depend on whether a handler logged. Its `log` and `exception` events follow it.
+    Invocation {
+        worker: String,
+        context: String,
+        outcome: Option<String>,
+        method: Option<String>,
+        route: Option<String>,
+        status: Option<u16>,
+        /// The message's `eventTimestamp`, epoch milliseconds; `null` when absent.
+        at: Option<i64>,
+        /// #5049: the deployed version that served it (`scriptVersion.id`), when Wrangler
+        /// reports one; absent otherwise.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        version: Option<String>,
+    },
     /// One uncaught or reported exception.
     Exception {
         worker: String,
@@ -275,6 +294,7 @@ impl TailEvent {
             TailEvent::Exception { .. } => Some(TailEventKind::Exception),
             TailEvent::Request { .. } => Some(TailEventKind::Request),
             TailEvent::TailInfo { .. } => Some(TailEventKind::TailInfo),
+            TailEvent::Invocation { .. } => Some(TailEventKind::Invocation),
             TailEvent::TailStarted { .. } | TailEvent::TailEnded { .. } => None,
         };
         if kind.is_some_and(|k| !opts.events.is_empty() && !opts.events.contains(&k)) {
@@ -723,6 +743,27 @@ fn parse_tail_json(
         .filter(|id| !id.is_empty())
         .map(str::to_string);
     let mut events = Vec::new();
+
+    // #5392: one `invocation` for every invocation Wrangler reports, whether or not it logged or
+    // threw: a count of requests per `version` must not depend on whether a handler logged. A
+    // tail-info message is about the tail, not an invocation.
+    let is_tail_info = raw
+        .get("event")
+        .and_then(|e| e.get("type"))
+        .and_then(|v| v.as_str())
+        .is_some();
+    if raw.get("outcome").is_some() && !is_tail_info {
+        events.push(TailEvent::Invocation {
+            worker: worker.to_string(),
+            context: fallback_context.to_string(),
+            outcome: outcome.clone(),
+            method: method.clone(),
+            route: route.clone(),
+            status,
+            at: event_time,
+            version: version.clone(),
+        });
+    }
 
     // #5046: a tail-info message (`{"type": "overload", "message": ...}`) is about the tail, not a
     // request: it has no logs or exceptions, and says where Cloudflare dropped messages.
@@ -1727,7 +1768,24 @@ mod tests {
         )
     }
 
+    /// The recorded messages as events, without their `invocation` (#5392): most tests read the log,
+    /// exception and request events of a message by position.
     fn fixture_events(dir: &std::path::Path, context: &str) -> Vec<Vec<TailEvent>> {
+        fixture_events_with_invocations(dir, context)
+            .into_iter()
+            .map(|events| {
+                events
+                    .into_iter()
+                    .filter(|e| !matches!(e, TailEvent::Invocation { .. }))
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn fixture_events_with_invocations(
+        dir: &std::path::Path,
+        context: &str,
+    ) -> Vec<Vec<TailEvent>> {
         std::fs::write(
             dir.join("workers/shop-orders/handlers.ts.map"),
             r#"{"version":3,"file":"h.ts","sources":["/p/src/a.bynk"],"mappings":";AASA"}"#,
@@ -2323,6 +2381,126 @@ mod tests {
             old.contains(r#""worker":"shop-orders","member_context":"shop.orders""#),
             "{old}"
         );
+    }
+
+    /// #5392: a message with no log, no exception and no tail-info (a healthy request from a Worker
+    /// that logs nothing) used to produce no event at all, so a split's traffic was invisible to
+    /// `bynk tail --format json`. Every invocation is now an `invocation` event, carrying the
+    /// version that served it. This parses one recorded-shape message into its JSON lines.
+    fn invocation_lines(raw: &str, tag: &str) -> Vec<String> {
+        let dir = scratch(tag);
+        let value: serde_json::Value = serde_json::from_str(raw).unwrap();
+        let events = parse_tail_json(
+            &value,
+            "shop-orders",
+            "shop.orders",
+            &Rewriter::new(&dir),
+            &shapes(),
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        events.iter().map(tail_event_line).collect()
+    }
+
+    #[test]
+    fn a_request_with_no_logs_or_exceptions_is_an_invocation_event() {
+        let lines = invocation_lines(
+            r#"{"outcome":"ok","scriptName":"shop-orders","scriptVersion":{"id":"0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"},"eventTimestamp":1788000009000,"event":{"request":{"url":"https://shop.example.com/orders/42?private=1","method":"POST","headers":{}},"response":{"status":201}},"logs":[],"exceptions":[],"diagnosticsChannelEvents":[]}"#,
+            "bare-request",
+        );
+        assert_eq!(
+            lines,
+            [
+                r#"{"event":"invocation","worker":"shop-orders","context":"shop.orders","outcome":"ok","method":"POST","route":"/orders/:id","status":201,"at":1788000009000,"version":"0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"}"#
+            ]
+        );
+    }
+
+    #[test]
+    fn a_non_http_invocation_with_nothing_logged_is_an_invocation_event() {
+        let lines = invocation_lines(
+            r#"{"outcome":"ok","scriptName":"shop-orders","eventTimestamp":1788000010000,"event":{"queue":"shop-intake","batchSize":3},"logs":[],"exceptions":[]}"#,
+            "bare-queue",
+        );
+        assert_eq!(
+            lines,
+            [
+                r#"{"event":"invocation","worker":"shop-orders","context":"shop.orders","outcome":"ok","method":null,"route":null,"status":null,"at":1788000010000}"#
+            ]
+        );
+    }
+
+    #[test]
+    fn an_invocation_with_logs_or_exceptions_yields_the_invocation_and_those_events() {
+        for (raw, tag, kinds) in [
+            (
+                r#"{"outcome":"ok","eventTimestamp":1,"event":{"request":{"url":"https://x/","method":"GET"},"response":{"status":200}},"logs":[{"timestamp":2,"level":"info","message":["hi"]}],"exceptions":[]}"#,
+                "with-log",
+                vec!["invocation", "log"],
+            ),
+            (
+                r#"{"outcome":"exception","eventTimestamp":1,"event":{"request":{"url":"https://x/","method":"GET"}},"logs":[],"exceptions":[{"name":"Error","message":"boom","timestamp":2}]}"#,
+                "with-exception",
+                vec!["invocation", "exception"],
+            ),
+            (
+                r#"{"outcome":"unknown","eventTimestamp":1,"event":{"type":"overload","message":"Tail is overloaded"},"logs":[],"exceptions":[]}"#,
+                "tail-info",
+                vec!["tail_info"],
+            ),
+        ] {
+            let lines = invocation_lines(raw, tag);
+            let found: Vec<&str> = lines
+                .iter()
+                .map(|l| l.split('"').nth(3).unwrap_or(""))
+                .collect();
+            assert_eq!(found, kinds, "{tag}: {lines:?}");
+        }
+    }
+
+    /// #5392: every recorded message that is an invocation yields exactly one `invocation`, first;
+    /// the tail-info message, which is about the tail, yields none.
+    #[test]
+    fn every_recorded_invocation_yields_exactly_one_invocation_event() {
+        let dir = scratch("every-invocation");
+        let events = fixture_events_with_invocations(&dir, "shop.orders");
+        let _ = std::fs::remove_dir_all(&dir);
+        for (i, message) in events.iter().enumerate() {
+            let count = message
+                .iter()
+                .filter(|e| matches!(e, TailEvent::Invocation { .. }))
+                .count();
+            let tail_info = message
+                .iter()
+                .any(|e| matches!(e, TailEvent::TailInfo { .. }));
+            assert_eq!(count, usize::from(!tail_info), "message {i}: {message:?}");
+            if count == 1 {
+                assert!(matches!(message[0], TailEvent::Invocation { .. }), "{i}");
+            }
+        }
+    }
+
+    #[test]
+    fn events_can_select_the_invocation_kind() {
+        let only = TailShape {
+            events: vec![TailEventKind::Invocation],
+            ..TailShape::default()
+        };
+        let bare = TailEvent::Invocation {
+            worker: "w".into(),
+            context: "c".into(),
+            outcome: None,
+            method: None,
+            route: None,
+            status: None,
+            at: None,
+            version: None,
+        };
+        assert!(bare.clone().shaped(&only).is_some());
+        let log_only = TailShape {
+            events: vec![TailEventKind::Log],
+            ..TailShape::default()
+        };
+        assert!(bare.shaped(&log_only).is_none());
     }
 
     /// #5049: the deployed version, when the message carries `scriptVersion`, is on its log,

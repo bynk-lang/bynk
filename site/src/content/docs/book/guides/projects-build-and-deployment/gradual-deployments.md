@@ -61,7 +61,9 @@ were uploaded and not routed, and which were not touched, and running the same c
 again carries on from there.
 
 **Watching it.** Each `bynk tail --format json` event carries the `version` that
-handled it, so the stable's and the candidate's errors can be told apart. A
+handled it, so the stable's and the candidate's errors can be told apart. Every
+invocation also writes an `invocation` event, whether or not it logged, so counting
+them by `version` shows the split's actual share. A
 `bynk deploy --plan --format json` lists the open splits under `splits`, with the
 state of each.
 

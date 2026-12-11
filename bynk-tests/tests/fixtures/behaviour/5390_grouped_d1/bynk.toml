@@ -1,0 +1,9 @@
+[project]
+name = "grouped-d1"
+version = "0.1.0"
+
+# #5390: two contexts share one Worker, `core`; `shop.pricing` has a D1 database. It is `core-notes`
+# for `bynk build --target workers`, `bynk deploy`, `bynk check` and `bynk test` alike, so one
+# migrations directory serves all of them.
+[deploy.workers.core]
+contexts = ["shop.stock", "shop.pricing"]

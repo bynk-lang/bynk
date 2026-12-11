@@ -1,0 +1,20 @@
+commons t.page
+
+uses bynk.html
+uses bynk.html.rewriter
+
+const SEL: String = "head"
+
+---
+Constant edits only: every edit is written out here, and the rewriter is a plain value.
+---
+fn branding() -> HtmlRewriter {
+	HtmlRewriter.empty()
+		.on(SEL, [Edit.Append(html"<link rel=\"stylesheet\" href=\"/theme.css\">")])
+		.on("a[href^=\"http://\"]", [Edit.SetAttr("rel", "noopener"), Edit.RemoveAttr("onclick")])
+		.on("img:not([alt])", [Edit.SetAttr("alt", "")])
+		.on("nav > a:first-child, li:nth-child(2n+1)", [Edit.PrependText("> ")])
+		.on("#banner", [Edit.Replace(Html.text("Welcome")), Edit.SetUrlAttr("href", Href.root())])
+		.on("footer", [KeepContent, Remove])
+		.onEnd([Edit.Append(html"<!-- served by bynk -->")])
+}

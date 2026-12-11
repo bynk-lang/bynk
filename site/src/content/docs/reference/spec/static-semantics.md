@@ -4300,6 +4300,28 @@ computed policy blocks: a `style` attribute, an event handler attribute, a `<bas
 column (the tag of a construct in a template, the literal of one in a fragment). `Html.text(s)` is `s` escaped as element text, `Html.join(xs)` the markup of
 each of `xs: List[Html]` in order, and `Html.empty()` no markup.
 
+**The HTML rewriter** (#3519, experimental: `uses bynk.html.rewriter` needs `bynk.html.rewriter` and
+`bynk.html.typed` in `[unstable] allow`). `HtmlRewriter.empty()`, `.on(selector, edits)` and `.onEnd(edits)`
+build a rewriter, a value that holds steps in the order they were added; nothing applies it yet. An
+`Edit` is one of `SetAttr(name, value)`, `SetUrlAttr(name, url: Href)`, `RemoveAttr(name)`, `Before`,
+`After`, `Prepend`, `Append`, `Replace` and `SetInner` (each over `Html`), their `…Text` forms (over
+`String`, escaped as element text), `Remove` and `KeepContent`. The checker enforces:
+
+- a selector is a string literal or a constant, in the selector grammar the engine takes
+  (`bynk.html.selector_invalid`);
+- the edits of `.on` and `.onEnd` are constants: a list literal of `Edit` constructions over string
+  literals, constants and `html"…"` fragments with no holes, `Html.text`, `Html.join` and `Html.empty`
+  of constants, `Href.root()` and `Href.asset(asset)`, and a bare or qualified payload-free variant
+  (`bynk.html.edit_not_constant`);
+- `.onEnd` takes only `Append` and `AppendText`, the one edit meaningful at the end of a document
+  (`bynk.html.end_edit_unsupported`);
+- an attribute name of `SetAttr`, `SetUrlAttr` or `RemoveAttr` is a string literal or a constant and
+  an attribute name; `SetAttr` MUST NOT name an event handler (`on…`), `srcdoc`, `style`, `srcset`,
+  `imagesrcset` or a URL attribute, and `SetUrlAttr` MUST name a URL attribute, all compared without
+  regard to case (`bynk.html.rewrite_unsafe_attribute`);
+- a `Rule` or an `HtmlRewriter` MUST NOT be written out outside `bynk.html.rewriter`
+  (`bynk.html.rewriter_construction`).
+
 ## §5.12b Named constants {#constants}
 
 A **constant** declaration, `const Name: T = e`

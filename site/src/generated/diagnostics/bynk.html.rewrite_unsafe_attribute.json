@@ -1,0 +1,10 @@
+{
+  "blurb": "A rewriter sets an attribute from a string only where that cannot start script or load an unchecked URL. An attribute name is a string literal, so it is checked here, and `Edit.SetAttr` refuses `on…` handlers, `srcdoc`, `style`, `srcset` and every attribute that carries a URL (`href`, `src`, `action`, `formaction`, `poster`, …), in any letter case. A URL goes in with `Edit.SetUrlAttr`, which takes an `Href`, so a `javascript:` URL cannot arrive as text. `Edit.SetUrlAttr` takes only a URL attribute. `Edit.RemoveAttr` removes any attribute. A name that is computed, or is not an attribute name, is refused too.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.html.rewrite_unsafe_attribute",
+  "constructs": [],
+  "example": "// t/page.bynk\nfn edits() -> List[Edit] {\n    [Edit.SetAttr(\"href\", \"https://example.com\")]   // ✗ a URL is set with `SetUrlAttr`\n}\n\nfn edits() -> List[Edit] {\n    [Edit.SetUrlAttr(\"href\", Href.root())]   // ✓ an `Href`\n}",
+  "severity": "error",
+  "summary": "A rewriter edit sets or removes an attribute it may not, or names one that is not a string literal: `on…`, `srcdoc`, `style` and a URL-bearing name cannot be set from a string (#3519)."
+}
