@@ -991,6 +991,31 @@ struct Found {
     settled: bool,
 }
 
+/// D11(a): an entry made before any candidate was uploaded (it records the stable and what the
+/// split adds to `bynk.contracts.lock`) changed nothing on the account, so there is nothing to put
+/// back: only the record goes, and the lock entries with it. It is settled like a revert that
+/// already landed, never a rollback of the stable. `None` for any other record.
+fn pending_split_found(
+    recorded: Option<&crate::deploy::ledger::SplitRecord>,
+    newest: Option<&Deployment>,
+) -> Option<Found> {
+    let (record, newest) = (recorded?, newest?);
+    record.is_pending().then(|| Found {
+        located: Located {
+            live_version: record.stable.clone(),
+            live_deployment: newest.id.clone(),
+            live_code_created: newest.created_on.clone(),
+            target_version: record.stable.clone(),
+            secret_changes: 0,
+        },
+        live: None,
+        target: None,
+        split: None,
+        stale: false,
+        settled: true,
+    })
+}
+
 /// Build the plan: locate, read facts, gather what the checks need, evaluate.
 pub(crate) fn plan(
     api: &dyn Account,
@@ -1023,27 +1048,8 @@ pub(crate) fn plan(
                 .map_err(|e| format!("could not read the deployments: {e}"))?;
             // #5133: a split on the account goes back to its stable.
             let recorded = lock.splits(environment).get(worker);
-            // D11(a): an entry made before any candidate was uploaded (it records what the split
-            // adds to `bynk.contracts.lock`, and the stable) changed nothing on the account, so
-            // there is nothing to put back: only the record goes, and the lock entries with it.
-            // Never a rollback of the stable.
-            if let (Some(record), Some(newest)) = (recorded, deployments.first())
-                && record.is_pending()
-            {
-                return Ok(Found {
-                    located: Located {
-                        live_version: record.stable.clone(),
-                        live_deployment: newest.id.clone(),
-                        live_code_created: newest.created_on.clone(),
-                        target_version: record.stable.clone(),
-                        secret_changes: 0,
-                    },
-                    live: None,
-                    target: None,
-                    split: None,
-                    stale: false,
-                    settled: true,
-                });
+            if let Some(found) = pending_split_found(recorded, deployments.first()) {
+                return Ok(found);
             }
             let split = split::locate_split(&deployments, recorded, worker, environment)?;
             // A secret change after the revert's own `versions deploy` does not hide it: the
