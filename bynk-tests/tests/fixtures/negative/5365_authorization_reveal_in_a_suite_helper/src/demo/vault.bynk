@@ -1,0 +1,7 @@
+context demo.vault
+
+consumes bynk { Secret }
+
+fn id(s: Secret) -> Secret {
+  s
+}

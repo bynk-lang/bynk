@@ -154,8 +154,11 @@ Four methods use one:
 
 An `Authorization` carries a secret into `Fetch` without ever being text. It has every
 restriction a `Secret` has (no string form, not `Eq`, a `Key` or `Codable`, never stored,
-sent or returned) and no reader at all: `Fetch.send` is the one place it is revealed.
-Set it as `authorization: Some(token.bearer())`:
+sent or returned) and a program has no reader of it: `Fetch.send` is the one place it is revealed.
+It has `matches(other: Authorization)`, which compares in constant time and is available everywhere, so a
+suite can assert on the credential a request carries (see [Assert on a
+credential](/reference/testing/#assert-on-a-credential)), and `reveal()` inside a test case only
+(`bynk.secret.authorization_reveal_outside_test` elsewhere). Set it as `authorization: Some(token.bearer())`:
 
 ```bynk,fragment
 let res <- Fetch.send(Request {
