@@ -12,7 +12,7 @@ This is the commons `bynk.url`, shipped with the toolchain. In an editor, go-to-
 
 ### `QueryParam`
 
-```bynk
+```bynk,ignore
 type QueryParam = {
 	name: String,
 	value: String,
@@ -23,7 +23,7 @@ One `name=value` pair of a query string, decoded.
 
 ### `Url`
 
-```bynk
+```bynk,ignore
 type Url = {
 	scheme: String,
 	host: String,
@@ -40,7 +40,7 @@ in lower case, `path` as written (percent-encoded, `""` or starting with
 
 ### `parse`
 
-```bynk
+```bynk,ignore
 fn parse(s: String) -> Option[Url]
 ```
 
@@ -54,7 +54,7 @@ malformed escape included, is `None`.
 
 ### `format`
 
-```bynk
+```bynk,ignore
 fn format(u: Url) -> String
 ```
 
@@ -65,7 +65,7 @@ written as given, so it should already be encoded. An empty query writes no
 
 ### `isScheme`
 
-```bynk
+```bynk,ignore
 fn isScheme(s: String) -> Bool
 ```
 
@@ -74,7 +74,7 @@ Whether `s` is a URL scheme: a letter, then letters, digits, `+`, `-` or
 
 ### `isHost`
 
-```bynk
+```bynk,ignore
 fn isHost(s: String) -> Bool
 ```
 
@@ -83,7 +83,7 @@ no `@`, `[`, `]`, `:`, `/`, `?`, `#`, space or `%`.
 
 ### `isPath`
 
-```bynk
+```bynk,ignore
 fn isPath(s: String) -> Bool
 ```
 
@@ -94,7 +94,7 @@ character must be percent-encoded.
 
 ### `parsePort`
 
-```bynk
+```bynk,ignore
 fn parsePort(s: String) -> Option[Int]
 ```
 
@@ -102,7 +102,7 @@ Reads a port: 1 to 5 digits, at most 65535.
 
 ### `decodeQuery`
 
-```bynk
+```bynk,ignore
 fn decodeQuery(raw: String) -> Option[List[QueryParam]]
 ```
 
@@ -113,7 +113,7 @@ is part of the first name; `parseQuery` drops it.
 
 ### `decodePair`
 
-```bynk
+```bynk,ignore
 fn decodePair(pair: String) -> Option[QueryParam]
 ```
 
@@ -121,7 +121,7 @@ Reads one `name=value` pair as `decodeQuery` does.
 
 ### `parseQuery`
 
-```bynk
+```bynk,ignore
 fn parseQuery(s: String) -> List[QueryParam]
 ```
 
@@ -131,7 +131,7 @@ skipped rather than failing the whole string.
 
 ### `formatQuery`
 
-```bynk
+```bynk,ignore
 fn formatQuery(params: List[QueryParam]) -> String
 ```
 
@@ -140,7 +140,7 @@ percent-encoded, pairs joined with `&`, in order.
 
 ### `param`
 
-```bynk
+```bynk,ignore
 fn param(u: Url, name: String) -> Option[String]
 ```
 
@@ -148,7 +148,7 @@ The first value of the query parameter `name`, if there is one.
 
 ### `params`
 
-```bynk
+```bynk,ignore
 fn params(u: Url, name: String) -> List[String]
 ```
 
@@ -156,7 +156,7 @@ Every value of the query parameter `name`, in order.
 
 ### `withParam`
 
-```bynk
+```bynk,ignore
 fn withParam(u: Url, name: String, value: String) -> Url
 ```
 
@@ -164,7 +164,7 @@ fn withParam(u: Url, name: String, value: String) -> Url
 
 ### `withoutParam`
 
-```bynk
+```bynk,ignore
 fn withoutParam(u: Url, name: String) -> Url
 ```
 
@@ -172,7 +172,7 @@ fn withoutParam(u: Url, name: String) -> Url
 
 ### `segments`
 
-```bynk
+```bynk,ignore
 fn segments(u: Url) -> List[String]
 ```
 

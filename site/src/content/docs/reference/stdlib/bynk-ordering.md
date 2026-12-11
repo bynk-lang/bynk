@@ -12,7 +12,7 @@ This is the commons `bynk.ordering`, shipped with the toolchain. In an editor, g
 
 ### `Ordering`
 
-```bynk
+```bynk,ignore
 type Ordering = enum {
 	Less,
 	Equal,
@@ -34,7 +34,7 @@ own with a `Less` variant is unaffected. `Ordering.Less` always works.
 
 ### `Ordering.then`
 
-```bynk
+```bynk,ignore
 fn Ordering.then(self, next: Ordering) -> Ordering
 ```
 
@@ -44,7 +44,7 @@ fn Ordering.then(self, next: Ordering) -> Ordering
 
 ### `Ordering.reverse`
 
-```bynk
+```bynk,ignore
 fn Ordering.reverse(self) -> Ordering
 ```
 

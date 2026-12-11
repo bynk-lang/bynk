@@ -17,7 +17,7 @@ This is the adapter `bynk.testing`, shipped with the toolchain. In an editor, go
 
 ### `TypedReads`
 
-```bynk
+```bynk,ignore
 capability TypedReads {
 	fn put(key: String, json: String) -> Effect[()]
 	fn write[T](key: String, value: T) -> Effect[()]
@@ -32,7 +32,7 @@ stored as one type and read as another does not decode.
 
 #### `TypedReads.put`
 
-```bynk
+```bynk,ignore
 fn put(key: String, json: String) -> Effect[()]
 ```
 
@@ -43,7 +43,7 @@ value no type would have written.
 
 #### `TypedReads.write`
 
-```bynk
+```bynk,ignore
 fn write[T](key: String, value: T) -> Effect[()]
 ```
 
@@ -53,7 +53,7 @@ Store the encoding of `value` under `key`.
 
 #### `TypedReads.read`
 
-```bynk
+```bynk,ignore
 fn read[T](key: String) -> Effect[T]
 ```
 
@@ -66,7 +66,7 @@ does not decode as `T`, fault.
 
 #### `TypedReads.readOpt`
 
-```bynk
+```bynk,ignore
 fn readOpt[T](key: String) -> Effect[Option[T]]
 ```
 
@@ -80,7 +80,7 @@ warning goes to the runtime console.
 
 ### `TypedReads = MemoryTypedReads`
 
-```bynk
+```bynk,ignore
 provides TypedReads = MemoryTypedReads
 ```
 

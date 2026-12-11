@@ -12,7 +12,7 @@ This is the adapter `bynk.cloudflare`, shipped with the toolchain. In an editor,
 
 ### `KvTtl`
 
-```bynk
+```bynk,ignore
 type KvTtl = Duration where AtLeast(60.seconds)
 ```
 
@@ -24,7 +24,7 @@ Whole seconds are taken, rounding towards zero, as `Duration.toSeconds` does.
 
 ### `KvCacheTtl`
 
-```bynk
+```bynk,ignore
 type KvCacheTtl = Duration where AtLeast(30.seconds)
 ```
 
@@ -34,7 +34,7 @@ of at least 30 seconds, the shortest the platform accepts. Checked as
 
 ### `KvExpiration`
 
-```bynk
+```bynk,ignore
 type KvExpiration = enum {
 	Never,
 	After(ttl: KvTtl),
@@ -50,7 +50,7 @@ wildcard.
 
 ### `KvPut`
 
-```bynk
+```bynk,ignore
 type KvPut = {
 	expiration: KvExpiration = KvExpiration.Never,
 	metadata: Map[String, String] = Map.empty(),
@@ -64,7 +64,7 @@ no metadata.
 
 ### `KvGet`
 
-```bynk
+```bynk,ignore
 type KvGet = {
 	cacheTtl: Option[KvCacheTtl] = None,
 }
@@ -76,7 +76,7 @@ served from Cloudflare's edge cache (a `KvCacheTtl`, at least 30 seconds);
 
 ### `KvEntry`
 
-```bynk
+```bynk,ignore
 type KvEntry = {
 	value: String,
 	metadata: Map[String, String],
@@ -87,7 +87,7 @@ A value read by `Kv.getWith`, with the metadata written beside it.
 
 ### `KvKey`
 
-```bynk
+```bynk,ignore
 type KvKey = {
 	name: String,
 	expiration: Option[Instant],
@@ -100,7 +100,7 @@ and its metadata.
 
 ### `KvList`
 
-```bynk
+```bynk,ignore
 type KvList = {
 	prefix: Option[String],
 	cursor: Option[String],
@@ -114,7 +114,7 @@ previous page's; `None` for the first), at most `limit` of them (1 to 1000;
 
 ### `KvListing`
 
-```bynk
+```bynk,ignore
 type KvListing = {
 	keys: List[KvKey],
 	cursor: Option[String],
@@ -127,7 +127,7 @@ cursor, so loop until the cursor is `None`, not until a page is short.
 
 ### `Kv`
 
-```bynk
+```bynk,ignore
 capability Kv {
 	fn get(key: String) -> Effect[Option[String]]
 	fn put(key: String, value: String) -> Effect[()]
@@ -173,7 +173,7 @@ never reached: `KvTtl` and `KvCacheTtl` refuse it first.
 
 #### `Kv.get`
 
-```bynk
+```bynk,ignore
 fn get(key: String) -> Effect[Option[String]]
 ```
 
@@ -181,7 +181,7 @@ An operation of capability `Kv`.
 
 #### `Kv.put`
 
-```bynk
+```bynk,ignore
 fn put(key: String, value: String) -> Effect[()]
 ```
 
@@ -189,7 +189,7 @@ An operation of capability `Kv`.
 
 #### `Kv.putTtl`
 
-```bynk
+```bynk,ignore
 fn putTtl(key: String, value: String, ttl: KvTtl) -> Effect[()]
 ```
 
@@ -197,7 +197,7 @@ An operation of capability `Kv`.
 
 #### `Kv.delete`
 
-```bynk
+```bynk,ignore
 fn delete(key: String) -> Effect[()]
 ```
 
@@ -205,7 +205,7 @@ An operation of capability `Kv`.
 
 #### `Kv.list`
 
-```bynk
+```bynk,ignore
 fn list(prefix: Option[String]) -> Effect[List[String]]
 ```
 
@@ -213,7 +213,7 @@ An operation of capability `Kv`.
 
 #### `Kv.getWith`
 
-```bynk
+```bynk,ignore
 fn getWith(key: String, options: KvGet) -> Effect[Option[KvEntry]]
 ```
 
@@ -221,7 +221,7 @@ An operation of capability `Kv`.
 
 #### `Kv.putWith`
 
-```bynk
+```bynk,ignore
 fn putWith(key: String, value: String, options: KvPut) -> Effect[()]
 ```
 
@@ -229,7 +229,7 @@ An operation of capability `Kv`.
 
 #### `Kv.getBytes`
 
-```bynk
+```bynk,ignore
 fn getBytes(key: String) -> Effect[Option[Bytes]]
 ```
 
@@ -237,7 +237,7 @@ An operation of capability `Kv`.
 
 #### `Kv.putBytes`
 
-```bynk
+```bynk,ignore
 fn putBytes(key: String, value: Bytes, options: KvPut) -> Effect[()]
 ```
 
@@ -245,7 +245,7 @@ An operation of capability `Kv`.
 
 #### `Kv.listPage`
 
-```bynk
+```bynk,ignore
 fn listPage(options: KvList) -> Effect[KvListing]
 ```
 
@@ -253,7 +253,7 @@ An operation of capability `Kv`.
 
 #### `Kv.getValue`
 
-```bynk
+```bynk,ignore
 fn getValue[T](key: String) -> Effect[Option[T]]
 ```
 
@@ -263,7 +263,7 @@ A typed read: the type argument is explicit, and a reply that does not decode fa
 
 #### `Kv.putValue`
 
-```bynk
+```bynk,ignore
 fn putValue[T](key: String, value: T, options: KvPut) -> Effect[()]
 ```
 
@@ -271,7 +271,7 @@ An operation of capability `Kv`.
 
 ### `Service`
 
-```bynk
+```bynk,ignore
 capability Service {
 	fn send(req: Request) -> Effect[Result[Response, FetchError]]
 }
@@ -302,7 +302,7 @@ that calls `send` also writes `consumes bynk` to name them.
 
 #### `Service.send`
 
-```bynk
+```bynk,ignore
 fn send(req: Request) -> Effect[Result[Response, FetchError]]
 ```
 
@@ -310,7 +310,7 @@ An operation of capability `Service`.
 
 ### `R2Object`
 
-```bynk
+```bynk,ignore
 type R2Object = {
 	key: String,
 	size: Int,
@@ -329,7 +329,7 @@ with the object.
 
 ### `R2Condition`
 
-```bynk
+```bynk,ignore
 type R2Condition = enum {
 	Always,
 	Absent,
@@ -345,7 +345,7 @@ conditions, so a `match` over this type needs a wildcard.
 
 ### `R2Put`
 
-```bynk
+```bynk,ignore
 type R2Put = {
 	contentType: Option[String] = None,
 	metadata: Map[String, String] = Map.empty(),
@@ -360,7 +360,7 @@ written.
 
 ### `R2Listing`
 
-```bynk
+```bynk,ignore
 type R2Listing = {
 	keys: List[R2Object],
 	cursor: Option[String],
@@ -374,7 +374,7 @@ of a delimited listing (see `R2List`): empty unless a delimiter was given.
 
 ### `R2List`
 
-```bynk
+```bynk,ignore
 type R2List = {
 	prefix: Option[String] = None,
 	cursor: Option[String] = None,
@@ -392,7 +392,7 @@ delimiter. Leave a field out for `None`.
 
 ### `R2Range`
 
-```bynk
+```bynk,ignore
 type R2Range = enum {
 	Span(offset: Int, length: Option[Int]),
 	Suffix(length: Int),
@@ -407,7 +407,7 @@ R2 refuses it, and the read faults.
 
 ### `R2GetIf`
 
-```bynk
+```bynk,ignore
 type R2GetIf = enum {
 	Unconditional,
 	IfEtagMatches(etag: String),
@@ -423,7 +423,7 @@ is not (revalidating a cached copy). R2 has further conditions, so a
 
 ### `R2Partial`
 
-```bynk
+```bynk,ignore
 type R2Partial = {
 	object: R2Object,
 	offset: Int,
@@ -440,7 +440,7 @@ HTTP `206` response's `Content-Range` is
 
 ### `R2Read`
 
-```bynk
+```bynk,ignore
 type R2Read = enum {
 	Present(body: R2Body),
 	Missing,
@@ -456,7 +456,7 @@ which the name fits less well.
 
 ### `R2Body`
 
-```bynk
+```bynk,ignore
 type R2Body = {
 	object: R2Object,
 	body: Stream[Bytes],
@@ -470,7 +470,7 @@ record carrying a stream is not data: it can't be stored, sent or encoded.
 
 ### `R2Upload`
 
-```bynk
+```bynk,ignore
 type R2Upload = {
 	key: String,
 	uploadId: String,
@@ -484,7 +484,7 @@ incomplete for 7 days.
 
 ### `R2UploadOptions`
 
-```bynk
+```bynk,ignore
 type R2UploadOptions = {
 	contentType: Option[String],
 	metadata: Map[String, String],
@@ -496,7 +496,7 @@ of the object the upload completes.
 
 ### `R2Part`
 
-```bynk
+```bynk,ignore
 type R2Part = {
 	partNumber: Int,
 	etag: String,
@@ -508,7 +508,7 @@ One uploaded part of a multipart upload, as `R2.uploadPart` reports it.
 
 ### `QueueDelivery`
 
-```bynk
+```bynk,ignore
 type QueueDelivery = {
 	attempts: Int,
 	sentAt: Instant,
@@ -525,7 +525,7 @@ once, and only a key the producer writes into the message deduplicates.
 
 ### `QueueDelay`
 
-```bynk
+```bynk,ignore
 type QueueDelay = Duration where InRange(0.seconds, 24.hours)
 ```
 
@@ -539,7 +539,7 @@ is never delivered early.
 
 ### `QueueSend`
 
-```bynk
+```bynk,ignore
 type QueueSend = {
 	delay: Option[QueueDelay] = None,
 }
@@ -552,7 +552,7 @@ queue can.
 
 ### `Queued`
 
-```bynk
+```bynk,ignore
 type Queued[T] = {
 	message: T,
 	delivery: QueueDelivery,
@@ -570,7 +570,7 @@ handler runs and is not in it.
 
 ### `Handle`
 
-```bynk
+```bynk,ignore
 type Handle = opaque Int
 ```
 
@@ -584,7 +584,7 @@ handles by predicate.
 
 ### `BatchResult`
 
-```bynk
+```bynk,ignore
 type BatchResult = {
 	retry: List[Handle] = [],
 }
@@ -598,7 +598,7 @@ named more than once is retried once. A retry honours the consumer's
 
 ### `BatchOutcome`
 
-```bynk
+```bynk,ignore
 type BatchOutcome = {
 	acked: List[Int],
 	retried: List[Int],
@@ -616,7 +616,7 @@ faults retries every message it was given.
 
 ### `RequestCf`
 
-```bynk
+```bynk,ignore
 type RequestCf = {
 	country: Option[String] = None,
 	continent: Option[String] = None,
@@ -653,7 +653,7 @@ numeric strings on the platform and are read as `Float`; `isEuCountry` is
 
 ### `DataPoint`
 
-```bynk
+```bynk,ignore
 type DataPoint = {
 	index: Option[String],
 	blobs: List[String],
@@ -669,7 +669,7 @@ columns `index1`, `blob1`…`blob20` and `double1`…`double20`, in order.
 
 ### `SqlValue`
 
-```bynk
+```bynk,ignore
 type SqlValue = enum {
 	Null,
 	Integer(value: Int),
@@ -690,7 +690,7 @@ milliseconds, an enum as `Text` of its variant's name).
 
 ### `SqlStatement`
 
-```bynk
+```bynk,ignore
 type SqlStatement = {
 	sql: String,
 	params: List[SqlValue],
@@ -704,7 +704,7 @@ literal.
 
 ### `SqlRun`
 
-```bynk
+```bynk,ignore
 type SqlRun = {
 	changes: Int,
 	lastRowId: Int,
@@ -716,7 +716,7 @@ wrote, and the rowid of the last row it inserted.
 
 ### `SqlError`
 
-```bynk
+```bynk,ignore
 type SqlError = enum {
 	Constraint(message: String),
 	Failed(message: String),
@@ -730,7 +730,7 @@ failure kinds, so a `match` over this type needs a wildcard.
 
 ### `SqlReadError`
 
-```bynk
+```bynk,ignore
 type SqlReadError = enum {
 	Sql(error: SqlError),
 	Decode(error: DecodeError),
@@ -743,7 +743,7 @@ whose stored value disagrees with its field's type).
 
 ### `EmailAttachment`
 
-```bynk
+```bynk,ignore
 type EmailAttachment = {
 	filename: String,
 	contentType: String,
@@ -760,7 +760,7 @@ filename) rather than as a download.
 
 ### `EmailMessage`
 
-```bynk
+```bynk,ignore
 type EmailMessage = {
 	from: String,
 	to: List[String],
@@ -785,7 +785,7 @@ let data inject a header.
 
 ### `EmailError`
 
-```bynk
+```bynk,ignore
 type EmailError = enum {
 	SenderNotVerified,
 	RecipientNotAllowed,
@@ -806,7 +806,7 @@ needs a wildcard.
 
 ### `InboundAttachment`
 
-```bynk
+```bynk,ignore
 type InboundAttachment = {
 	filename: String,
 	contentType: String,
@@ -821,7 +821,7 @@ refers to by content id (an embedded image) rather than a download.
 
 ### `EmailHeader`
 
-```bynk
+```bynk,ignore
 type EmailHeader = {
 	name: String,
 	value: String,
@@ -833,7 +833,7 @@ decoded `value`.
 
 ### `InboundEmail`
 
-```bynk
+```bynk,ignore
 type InboundEmail = {
 	from: String,
 	to: String,
@@ -878,7 +878,7 @@ field after `to` has a default, so a test writes only what it cares about.
 
 ### `EmailReply`
 
-```bynk
+```bynk,ignore
 type EmailReply = {
 	subject: Option[String] = None,
 	text: Option[String] = None,
@@ -894,7 +894,7 @@ defaults to the incoming subject prefixed `Re: `.
 
 ### `EmailActions`
 
-```bynk
+```bynk,ignore
 type EmailActions = {
 	forward: List[String] = [],
 	reply: Option[EmailReply] = None,
@@ -914,7 +914,7 @@ headers are the runtime's.
 
 ### `EmailVerdict`
 
-```bynk
+```bynk,ignore
 type EmailVerdict = enum {
 	Accept,
 	Reject(reason: String),
@@ -939,7 +939,7 @@ because a forward cannot be taken back.
 
 ### `DmarcVerdict`
 
-```bynk
+```bynk,ignore
 type DmarcVerdict = enum {
 	DmarcPass,
 	DmarcFail,
@@ -955,7 +955,7 @@ prefix because a bare `None` would resolve to `Option`'s.
 
 ### `SenderIdentity`
 
-```bynk
+```bynk,ignore
 type SenderIdentity = {
 	address: String,
 	dmarc: DmarcVerdict,
@@ -970,7 +970,7 @@ minted identity today, so `s.identity` reads as `()` until that lands.
 
 ### `PgValue`
 
-```bynk
+```bynk,ignore
 type PgValue = enum {
 	PgNull,
 	PgInteger(value: Int),
@@ -995,7 +995,7 @@ would resolve to `SqlValue`'s, and `Json` and `Timestamp` to a built-in.
 
 ### `PgRun`
 
-```bynk
+```bynk,ignore
 type PgRun = {
 	rowCount: Int,
 }
@@ -1006,7 +1006,7 @@ deleted (or, for a `SELECT`, returned).
 
 ### `PgError`
 
-```bynk
+```bynk,ignore
 type PgError = enum {
 	PgConstraint(sqlstate: String, message: String),
 	PgSerialization(message: String),
@@ -1028,7 +1028,7 @@ kinds, so a `match` over this type needs a wildcard. The variants carry the
 
 ### `PgStatement`
 
-```bynk
+```bynk,ignore
 type PgStatement = {
 	sql: String,
 	params: List[PgValue],
@@ -1042,7 +1042,7 @@ was never a literal.
 
 ### `PgReadError`
 
-```bynk
+```bynk,ignore
 type PgReadError = enum {
 	PgSql(error: PgError),
 	PgDecode(error: DecodeError),
@@ -1056,7 +1056,7 @@ column whose value disagrees with its field's type). The variants carry the
 
 ### `MySqlValue`
 
-```bynk
+```bynk,ignore
 type MySqlValue = enum {
 	MySqlNull,
 	MySqlInteger(value: Int),
@@ -1096,7 +1096,7 @@ The variants carry the `MySql` prefix so nothing collides with `PgValue`'s or
 
 ### `MySqlRun`
 
-```bynk
+```bynk,ignore
 type MySqlRun = {
 	rowCount: Int,
 	insertId: Int,
@@ -1114,7 +1114,7 @@ blindly; inside one, the failure rolls the transaction back.
 
 ### `MySqlError`
 
-```bynk
+```bynk,ignore
 type MySqlError = enum {
 	MySqlConstraint(code: Int, message: String),
 	MySqlSerialization(code: Int, message: String),
@@ -1137,7 +1137,7 @@ kinds, so a `match` over this type needs a wildcard. The variants carry the
 
 ### `MySqlStatement`
 
-```bynk
+```bynk,ignore
 type MySqlStatement = {
 	sql: String,
 	params: List[MySqlValue],
@@ -1151,7 +1151,7 @@ literal.
 
 ### `MySqlReadError`
 
-```bynk
+```bynk,ignore
 type MySqlReadError = enum {
 	MySqlSql(error: MySqlError),
 	MySqlDecode(error: DecodeError),
@@ -1165,7 +1165,7 @@ column whose value disagrees with its field's type). The variants carry the
 
 ### `R2`
 
-```bynk
+```bynk,ignore
 capability R2 {
 	fn get(key: String) -> Effect[Option[Bytes]]
 	fn head(key: String) -> Effect[Option[R2Object]]
@@ -1221,7 +1221,7 @@ each `<worker>-<capability, kebab>`, environment-qualified.
 
 #### `R2.get`
 
-```bynk
+```bynk,ignore
 fn get(key: String) -> Effect[Option[Bytes]]
 ```
 
@@ -1229,7 +1229,7 @@ An operation of capability `R2`.
 
 #### `R2.head`
 
-```bynk
+```bynk,ignore
 fn head(key: String) -> Effect[Option[R2Object]]
 ```
 
@@ -1237,7 +1237,7 @@ An operation of capability `R2`.
 
 #### `R2.put`
 
-```bynk
+```bynk,ignore
 fn put(key: String, body: Bytes) -> Effect[R2Object]
 ```
 
@@ -1245,7 +1245,7 @@ An operation of capability `R2`.
 
 #### `R2.putWith`
 
-```bynk
+```bynk,ignore
 fn putWith(key: String, body: Bytes, options: R2Put) -> Effect[Option[R2Object]]
 ```
 
@@ -1253,7 +1253,7 @@ An operation of capability `R2`.
 
 #### `R2.delete`
 
-```bynk
+```bynk,ignore
 fn delete(key: String) -> Effect[()]
 ```
 
@@ -1261,7 +1261,7 @@ An operation of capability `R2`.
 
 #### `R2.list`
 
-```bynk
+```bynk,ignore
 fn list(prefix: Option[String], cursor: Option[String]) -> Effect[R2Listing]
 ```
 
@@ -1269,7 +1269,7 @@ An operation of capability `R2`.
 
 #### `R2.getStream`
 
-```bynk
+```bynk,ignore
 fn getStream(key: String) -> Effect[Option[R2Body]]
 ```
 
@@ -1277,7 +1277,7 @@ An operation of capability `R2`.
 
 #### `R2.getRange`
 
-```bynk
+```bynk,ignore
 fn getRange(key: String, range: R2Range) -> Effect[Option[R2Partial]]
 ```
 
@@ -1285,7 +1285,7 @@ An operation of capability `R2`.
 
 #### `R2.getStreamIf`
 
-```bynk
+```bynk,ignore
 fn getStreamIf(key: String, onlyIf: R2GetIf) -> Effect[R2Read]
 ```
 
@@ -1293,7 +1293,7 @@ An operation of capability `R2`.
 
 #### `R2.listWith`
 
-```bynk
+```bynk,ignore
 fn listWith(options: R2List) -> Effect[R2Listing]
 ```
 
@@ -1301,7 +1301,7 @@ An operation of capability `R2`.
 
 #### `R2.putStream`
 
-```bynk
+```bynk,ignore
 fn putStream(key: String, body: Stream[Bytes], size: Int) -> Effect[R2Object]
 ```
 
@@ -1309,7 +1309,7 @@ An operation of capability `R2`.
 
 #### `R2.putStreamWith`
 
-```bynk
+```bynk,ignore
 fn putStreamWith(key: String, body: Stream[Bytes], size: Int, options: R2Put) -> Effect[Option[R2Object]]
 ```
 
@@ -1317,7 +1317,7 @@ An operation of capability `R2`.
 
 #### `R2.createUpload`
 
-```bynk
+```bynk,ignore
 fn createUpload(key: String, options: R2UploadOptions) -> Effect[R2Upload]
 ```
 
@@ -1325,7 +1325,7 @@ An operation of capability `R2`.
 
 #### `R2.uploadPart`
 
-```bynk
+```bynk,ignore
 fn uploadPart(upload: R2Upload, partNumber: Int, body: Bytes) -> Effect[R2Part]
 ```
 
@@ -1333,7 +1333,7 @@ An operation of capability `R2`.
 
 #### `R2.completeUpload`
 
-```bynk
+```bynk,ignore
 fn completeUpload(upload: R2Upload, parts: List[R2Part]) -> Effect[R2Object]
 ```
 
@@ -1341,7 +1341,7 @@ An operation of capability `R2`.
 
 #### `R2.abortUpload`
 
-```bynk
+```bynk,ignore
 fn abortUpload(upload: R2Upload) -> Effect[()]
 ```
 
@@ -1349,7 +1349,7 @@ An operation of capability `R2`.
 
 ### `RateLimit`
 
-```bynk
+```bynk,ignore
 capability RateLimit {
 	fn allow(key: String) -> Effect[Bool]
 }
@@ -1371,7 +1371,7 @@ on its own: `bynk deploy` gives it its own `namespace_id`.
 
 #### `RateLimit.allow`
 
-```bynk
+```bynk,ignore
 fn allow(key: String) -> Effect[Bool]
 ```
 
@@ -1379,7 +1379,7 @@ An operation of capability `RateLimit`.
 
 ### `Queue`
 
-```bynk
+```bynk,ignore
 capability Queue {
 	fn send(body: String) -> Effect[()]
 	fn sendWith(body: String, options: QueueSend) -> Effect[()]
@@ -1413,7 +1413,7 @@ platform, so make consumers idempotent and keep secrets out of bodies.
 
 #### `Queue.send`
 
-```bynk
+```bynk,ignore
 fn send(body: String) -> Effect[()]
 ```
 
@@ -1421,7 +1421,7 @@ An operation of capability `Queue`.
 
 #### `Queue.sendWith`
 
-```bynk
+```bynk,ignore
 fn sendWith(body: String, options: QueueSend) -> Effect[()]
 ```
 
@@ -1429,7 +1429,7 @@ An operation of capability `Queue`.
 
 #### `Queue.sendBatch`
 
-```bynk
+```bynk,ignore
 fn sendBatch(bodies: List[String]) -> Effect[()]
 ```
 
@@ -1437,7 +1437,7 @@ An operation of capability `Queue`.
 
 #### `Queue.sendValue`
 
-```bynk
+```bynk,ignore
 fn sendValue[T](message: T) -> Effect[()]
 ```
 
@@ -1445,7 +1445,7 @@ An operation of capability `Queue`.
 
 #### `Queue.sendValueWith`
 
-```bynk
+```bynk,ignore
 fn sendValueWith[T](message: T, options: QueueSend) -> Effect[()]
 ```
 
@@ -1453,7 +1453,7 @@ An operation of capability `Queue`.
 
 #### `Queue.sendValueBatch`
 
-```bynk
+```bynk,ignore
 fn sendValueBatch[T](messages: List[T]) -> Effect[()]
 ```
 
@@ -1461,7 +1461,7 @@ An operation of capability `Queue`.
 
 ### `AnalyticsSqlStatistics`
 
-```bynk
+```bynk,ignore
 type AnalyticsSqlStatistics = {
 	elapsedMs: Int,
 	rowsRead: Int,
@@ -1474,7 +1474,7 @@ the time it took, `rowsRead` and `bytesRead` what it scanned.
 
 ### `AnalyticsSqlResult`
 
-```bynk
+```bynk,ignore
 type AnalyticsSqlResult = {
 	data: String,
 	rows: Int,
@@ -1489,7 +1489,7 @@ model's); `rows` is how many there are, and `statistics` what the query cost.
 
 ### `AnalyticsSqlError`
 
-```bynk
+```bynk,ignore
 type AnalyticsSqlError = enum {
 	SqlRetryable(message: String),
 	SqlRejected(message: String),
@@ -1507,7 +1507,7 @@ over this type needs a wildcard.
 
 ### `AnalyticsReadError`
 
-```bynk
+```bynk,ignore
 type AnalyticsReadError = enum {
 	AnalyticsQuery(error: AnalyticsSqlError),
 	AnalyticsDecode(error: DecodeError),
@@ -1520,7 +1520,7 @@ query's own failure, `AnalyticsDecode` a row that did not fit `T`. The names car
 
 ### `Analytics`
 
-```bynk
+```bynk,ignore
 capability Analytics {
 	fn write(point: DataPoint) -> Effect[()]
 	fn dataset() -> Effect[String]
@@ -1545,7 +1545,7 @@ data out of it.
 
 #### `Analytics.write`
 
-```bynk
+```bynk,ignore
 fn write(point: DataPoint) -> Effect[()]
 ```
 
@@ -1553,7 +1553,7 @@ An operation of capability `Analytics`.
 
 #### `Analytics.dataset`
 
-```bynk
+```bynk,ignore
 fn dataset() -> Effect[String]
 ```
 
@@ -1561,7 +1561,7 @@ An operation of capability `Analytics`.
 
 ### `AnalyticsSql`
 
-```bynk
+```bynk,ignore
 capability AnalyticsSql {
 	fn query(dataset: String, sql: String, params: List[SqlValue]) -> Effect[Result[AnalyticsSqlResult, AnalyticsSqlError]]
 }
@@ -1615,7 +1615,7 @@ reaches Cloudflare.
 
 #### `AnalyticsSql.query`
 
-```bynk
+```bynk,ignore
 fn query(dataset: String, sql: String, params: List[SqlValue]) -> Effect[Result[AnalyticsSqlResult, AnalyticsSqlError]]
 ```
 
@@ -1623,7 +1623,7 @@ An operation of capability `AnalyticsSql`.
 
 ### `EdgeCache`
 
-```bynk
+```bynk,ignore
 capability EdgeCache {
 	fn purge(prefixes: List[String]) -> Effect[Bool]
 }
@@ -1659,7 +1659,7 @@ the Worker, and `purge` gives `true` after logging that it did nothing.
 
 #### `EdgeCache.purge`
 
-```bynk
+```bynk,ignore
 fn purge(prefixes: List[String]) -> Effect[Bool]
 ```
 
@@ -1667,7 +1667,7 @@ An operation of capability `EdgeCache`.
 
 ### `D1`
 
-```bynk
+```bynk,ignore
 capability D1 {
 	fn all(sql: String, params: List[SqlValue]) -> Effect[Result[String, SqlError]]
 	fn first(sql: String, params: List[SqlValue]) -> Effect[Result[Option[String], SqlError]]
@@ -1706,7 +1706,7 @@ result is the failing statement's error. Every operation gives a
 
 #### `D1.all`
 
-```bynk
+```bynk,ignore
 fn all(sql: String, params: List[SqlValue]) -> Effect[Result[String, SqlError]]
 ```
 
@@ -1714,7 +1714,7 @@ An operation of capability `D1`.
 
 #### `D1.first`
 
-```bynk
+```bynk,ignore
 fn first(sql: String, params: List[SqlValue]) -> Effect[Result[Option[String], SqlError]]
 ```
 
@@ -1722,7 +1722,7 @@ An operation of capability `D1`.
 
 #### `D1.run`
 
-```bynk
+```bynk,ignore
 fn run(sql: String, params: List[SqlValue]) -> Effect[Result[SqlRun, SqlError]]
 ```
 
@@ -1730,7 +1730,7 @@ An operation of capability `D1`.
 
 #### `D1.batch`
 
-```bynk
+```bynk,ignore
 fn batch(statements: List[SqlStatement]) -> Effect[Result[List[SqlRun], SqlError]]
 ```
 
@@ -1738,7 +1738,7 @@ An operation of capability `D1`.
 
 ### `WorkerVersion`
 
-```bynk
+```bynk,ignore
 type WorkerVersion = {
 	id: String,
 	tag: Option[String],
@@ -1753,7 +1753,7 @@ created.
 
 ### `Version`
 
-```bynk
+```bynk,ignore
 capability Version {
 	fn current() -> Effect[WorkerVersion]
 }
@@ -1770,7 +1770,7 @@ test the value is fixed (id `"test"`, no tag, `deployed` at the epoch) and
 
 #### `Version.current`
 
-```bynk
+```bynk,ignore
 fn current() -> Effect[WorkerVersion]
 ```
 
@@ -1778,7 +1778,7 @@ An operation of capability `Version`.
 
 ### `ChatRole`
 
-```bynk
+```bynk,ignore
 type ChatRole = enum {
 	System,
 	User,
@@ -1793,7 +1793,7 @@ time, so a `match` over this type needs a wildcard.
 
 ### `ChatMessage`
 
-```bynk
+```bynk,ignore
 type ChatMessage = {
 	role: ChatRole,
 	content: String,
@@ -1804,7 +1804,7 @@ One message of a conversation for `Ai.generate`.
 
 ### `GenerateRequest`
 
-```bynk
+```bynk,ignore
 type GenerateRequest = {
 	messages: List[ChatMessage],
 	maxTokens: Option[Int] = None,
@@ -1822,7 +1822,7 @@ makes a run repeatable where the model supports it.
 
 ### `TokenUsage`
 
-```bynk
+```bynk,ignore
 type TokenUsage = {
 	promptTokens: Int,
 	completionTokens: Int,
@@ -1834,7 +1834,7 @@ written.
 
 ### `Generation`
 
-```bynk
+```bynk,ignore
 type Generation = {
 	text: String,
 	usage: Option[TokenUsage],
@@ -1846,7 +1846,7 @@ and `usage` when the platform reported it (`None` when it did not).
 
 ### `AiError`
 
-```bynk
+```bynk,ignore
 type AiError = enum {
 	ModelNotFound,
 	InvalidInput(message: String),
@@ -1870,7 +1870,7 @@ time, so a `match` over this type needs a wildcard.
 
 ### `Ai`
 
-```bynk
+```bynk,ignore
 capability Ai {
 	fn run(model: String, input: String) -> Effect[Result[String, AiError]]
 	fn generate(model: String, request: GenerateRequest) -> Effect[Result[Generation, AiError]]
@@ -1938,7 +1938,7 @@ test never reaches Workers AI.
 
 #### `Ai.run`
 
-```bynk
+```bynk,ignore
 fn run(model: String, input: String) -> Effect[Result[String, AiError]]
 ```
 
@@ -1946,7 +1946,7 @@ An operation of capability `Ai`.
 
 #### `Ai.generate`
 
-```bynk
+```bynk,ignore
 fn generate(model: String, request: GenerateRequest) -> Effect[Result[Generation, AiError]]
 ```
 
@@ -1954,7 +1954,7 @@ An operation of capability `Ai`.
 
 #### `Ai.embed`
 
-```bynk
+```bynk,ignore
 fn embed(model: String, texts: List[String]) -> Effect[Result[List[List[Float]], AiError]]
 ```
 
@@ -1962,7 +1962,7 @@ An operation of capability `Ai`.
 
 #### `Ai.runStream`
 
-```bynk
+```bynk,ignore
 fn runStream(model: String, input: String) -> Effect[Result[Stream[String], AiError]]
 ```
 
@@ -1970,7 +1970,7 @@ An operation of capability `Ai`.
 
 #### `Ai.generateStream`
 
-```bynk
+```bynk,ignore
 fn generateStream(model: String, request: GenerateRequest) -> Effect[Result[Stream[String], AiError]]
 ```
 
@@ -1978,7 +1978,7 @@ An operation of capability `Ai`.
 
 ### `ImageFormat`
 
-```bynk
+```bynk,ignore
 type ImageFormat = enum {
 	Jpeg,
 	Png,
@@ -1996,7 +1996,7 @@ a `match` over this type needs a wildcard.
 
 ### `ImageFit`
 
-```bynk
+```bynk,ignore
 type ImageFit = enum {
 	ScaleDown,
 	Contain,
@@ -2016,7 +2016,7 @@ a `match` over this type needs a wildcard.
 
 ### `ImageInfo`
 
-```bynk
+```bynk,ignore
 type ImageInfo = enum {
 	Raster(format: ImageFormat, width: Int, height: Int, size: Int),
 	Svg,
@@ -2029,7 +2029,7 @@ platform reports without dimensions because it is not a grid of pixels.
 
 ### `Overlay`
 
-```bynk
+```bynk,ignore
 type Overlay = {
 	image: Bytes,
 	opacity: Option[Float] = None,
@@ -2051,7 +2051,7 @@ with `Images.transform`.
 
 ### `TransformOptions`
 
-```bynk
+```bynk,ignore
 type TransformOptions = {
 	width: Option[Int] = None,
 	height: Option[Int] = None,
@@ -2072,7 +2072,7 @@ reported by the platform as `InvalidImage`, not checked here.
 
 ### `OutputOptions`
 
-```bynk
+```bynk,ignore
 type OutputOptions = {
 	format: ImageFormat,
 	quality: Option[Int] = None,
@@ -2085,7 +2085,7 @@ that take one (`None` is the platform's default).
 
 ### `ImageResult`
 
-```bynk
+```bynk,ignore
 type ImageResult = {
 	body: Bytes,
 	contentType: String,
@@ -2097,7 +2097,7 @@ A transformed image: its `body` (buffered whole in the Worker) and the
 
 ### `ImageStream`
 
-```bynk
+```bynk,ignore
 type ImageStream = {
 	body: Stream[Bytes],
 	contentType: String,
@@ -2112,7 +2112,7 @@ data: it can't be stored, sent or encoded.
 
 ### `ImagesError`
 
-```bynk
+```bynk,ignore
 type ImagesError = enum {
 	InvalidImage(message: String),
 	UnsupportedImage,
@@ -2133,7 +2133,7 @@ type needs a wildcard.
 
 ### `Images`
 
-```bynk
+```bynk,ignore
 capability Images {
 	fn info(image: Bytes) -> Effect[Result[ImageInfo, ImagesError]]
 	fn transform(image: Bytes, options: TransformOptions, output: OutputOptions) -> Effect[Result[ImageResult, ImagesError]]
@@ -2186,7 +2186,7 @@ returns …` replaces it, so a test never reaches the platform.
 
 #### `Images.info`
 
-```bynk
+```bynk,ignore
 fn info(image: Bytes) -> Effect[Result[ImageInfo, ImagesError]]
 ```
 
@@ -2194,7 +2194,7 @@ An operation of capability `Images`.
 
 #### `Images.transform`
 
-```bynk
+```bynk,ignore
 fn transform(image: Bytes, options: TransformOptions, output: OutputOptions) -> Effect[Result[ImageResult, ImagesError]]
 ```
 
@@ -2202,7 +2202,7 @@ An operation of capability `Images`.
 
 #### `Images.transformStream`
 
-```bynk
+```bynk,ignore
 fn transformStream(image: Stream[Bytes], options: TransformOptions, output: OutputOptions) -> Effect[Result[ImageStream, ImagesError]]
 ```
 
@@ -2210,7 +2210,7 @@ An operation of capability `Images`.
 
 ### `StoredSecret`
 
-```bynk
+```bynk,ignore
 capability StoredSecret {
 	fn get() -> Effect[Secret]
 }
@@ -2240,7 +2240,7 @@ the secret is read from the local store, and a test faults until
 
 #### `StoredSecret.get`
 
-```bynk
+```bynk,ignore
 fn get() -> Effect[Secret]
 ```
 
@@ -2248,7 +2248,7 @@ An operation of capability `StoredSecret`.
 
 ### `Email`
 
-```bynk
+```bynk,ignore
 capability Email {
 	fn send(message: EmailMessage) -> Effect[Result[String, EmailError]]
 }
@@ -2289,7 +2289,7 @@ attachment the local simulator cannot serialise should be tried with
 
 #### `Email.send`
 
-```bynk
+```bynk,ignore
 fn send(message: EmailMessage) -> Effect[Result[String, EmailError]]
 ```
 
@@ -2297,7 +2297,7 @@ An operation of capability `Email`.
 
 ### `Postgres`
 
-```bynk
+```bynk,ignore
 capability Postgres {
 	fn all(sql: String, params: List[PgValue]) -> Effect[Result[String, PgError]]
 	fn first(sql: String, params: List[PgValue]) -> Effect[Result[Option[String], PgError]]
@@ -2354,7 +2354,7 @@ six queries waits for its turn.
 
 #### `Postgres.all`
 
-```bynk
+```bynk,ignore
 fn all(sql: String, params: List[PgValue]) -> Effect[Result[String, PgError]]
 ```
 
@@ -2362,7 +2362,7 @@ An operation of capability `Postgres`.
 
 #### `Postgres.first`
 
-```bynk
+```bynk,ignore
 fn first(sql: String, params: List[PgValue]) -> Effect[Result[Option[String], PgError]]
 ```
 
@@ -2370,7 +2370,7 @@ An operation of capability `Postgres`.
 
 #### `Postgres.run`
 
-```bynk
+```bynk,ignore
 fn run(sql: String, params: List[PgValue]) -> Effect[Result[PgRun, PgError]]
 ```
 
@@ -2378,7 +2378,7 @@ An operation of capability `Postgres`.
 
 #### `Postgres.transaction`
 
-```bynk
+```bynk,ignore
 fn transaction(statements: List[PgStatement]) -> Effect[Result[List[PgRun], PgError]]
 ```
 
@@ -2386,7 +2386,7 @@ An operation of capability `Postgres`.
 
 ### `MySql`
 
-```bynk
+```bynk,ignore
 capability MySql {
 	fn all(sql: String, params: List[MySqlValue]) -> Effect[Result[String, MySqlError]]
 	fn first(sql: String, params: List[MySqlValue]) -> Effect[Result[Option[String], MySqlError]]
@@ -2446,7 +2446,7 @@ per Worker invocation.
 
 #### `MySql.all`
 
-```bynk
+```bynk,ignore
 fn all(sql: String, params: List[MySqlValue]) -> Effect[Result[String, MySqlError]]
 ```
 
@@ -2454,7 +2454,7 @@ An operation of capability `MySql`.
 
 #### `MySql.first`
 
-```bynk
+```bynk,ignore
 fn first(sql: String, params: List[MySqlValue]) -> Effect[Result[Option[String], MySqlError]]
 ```
 
@@ -2462,7 +2462,7 @@ An operation of capability `MySql`.
 
 #### `MySql.run`
 
-```bynk
+```bynk,ignore
 fn run(sql: String, params: List[MySqlValue]) -> Effect[Result[MySqlRun, MySqlError]]
 ```
 
@@ -2470,7 +2470,7 @@ An operation of capability `MySql`.
 
 #### `MySql.transaction`
 
-```bynk
+```bynk,ignore
 fn transaction(statements: List[MySqlStatement]) -> Effect[Result[List[MySqlRun], MySqlError]]
 ```
 
@@ -2478,7 +2478,7 @@ An operation of capability `MySql`.
 
 ### `Vector`
 
-```bynk
+```bynk,ignore
 type Vector = {
 	id: String,
 	values: List[Float],
@@ -2495,7 +2495,7 @@ the index declares it in `@indexed`.
 
 ### `VectorOf`
 
-```bynk
+```bynk,ignore
 type VectorOf[M] = {
 	id: String,
 	values: List[Float],
@@ -2515,7 +2515,7 @@ would never match.
 
 ### `MetaValue`
 
-```bynk
+```bynk,ignore
 type MetaValue = enum {
 	MetaText(value: String),
 	MetaNumber(value: Float),
@@ -2528,7 +2528,7 @@ a flag.
 
 ### `FilterOp`
 
-```bynk
+```bynk,ignore
 type FilterOp = enum {
 	FilterEq(value: MetaValue),
 	FilterNe(value: MetaValue),
@@ -2549,7 +2549,7 @@ rest as `VectorInvalidInput`.
 
 ### `Condition`
 
-```bynk
+```bynk,ignore
 type Condition = {
 	field: String,
 	op: FilterOp,
@@ -2564,7 +2564,7 @@ is indexed by its first 64 bytes only.
 
 ### `MetadataScope`
 
-```bynk
+```bynk,ignore
 type MetadataScope = enum {
 	Omit,
 	Indexed,
@@ -2578,7 +2578,7 @@ the platform more work and lowers how many matches one query may return.
 
 ### `QueryOptions`
 
-```bynk
+```bynk,ignore
 type QueryOptions = {
 	topK: Int = 5,
 	returnValues: Bool = false,
@@ -2596,7 +2596,7 @@ conditions that must all hold.
 
 ### `VectorMatch`
 
-```bynk
+```bynk,ignore
 type VectorMatch = {
 	id: String,
 	score: Float,
@@ -2614,7 +2614,7 @@ vector has them.
 
 ### `VectorMatchOf`
 
-```bynk
+```bynk,ignore
 type VectorMatchOf[M] = {
 	id: String,
 	score: Float,
@@ -2633,7 +2633,7 @@ JSON kind found, never the stored value, so it is safe to log.
 
 ### `VectorReadOf`
 
-```bynk
+```bynk,ignore
 type VectorReadOf[M] = {
 	id: String,
 	values: List[Float],
@@ -2647,7 +2647,7 @@ read as `M`, on its own, as in `VectorMatchOf[M]`.
 
 ### `Mutation`
 
-```bynk
+```bynk,ignore
 type Mutation = {
 	id: String,
 }
@@ -2659,7 +2659,7 @@ that writes and then queries in the same request will not see its own write.
 
 ### `IndexInfo`
 
-```bynk
+```bynk,ignore
 type IndexInfo = {
 	dimensions: Int,
 	metric: Option[String],
@@ -2672,7 +2672,7 @@ An index's configuration, as `Vectorize.describe` reports it: its
 
 ### `VectorError`
 
-```bynk
+```bynk,ignore
 type VectorError = enum {
 	DimensionMismatch(message: String),
 	VectorInvalidInput(message: String),
@@ -2693,7 +2693,7 @@ time, so a `match` over this type needs a wildcard.
 
 ### `Vectorize`
 
-```bynk
+```bynk,ignore
 capability Vectorize {
 	fn upsert(vectors: List[Vector]) -> Effect[Result[Mutation, VectorError]]
 	fn insert(vectors: List[Vector]) -> Effect[Result[Mutation, VectorError]]
@@ -2760,7 +2760,7 @@ still replaces any operation.
 
 #### `Vectorize.upsert`
 
-```bynk
+```bynk,ignore
 fn upsert(vectors: List[Vector]) -> Effect[Result[Mutation, VectorError]]
 ```
 
@@ -2768,7 +2768,7 @@ An operation of capability `Vectorize`.
 
 #### `Vectorize.insert`
 
-```bynk
+```bynk,ignore
 fn insert(vectors: List[Vector]) -> Effect[Result[Mutation, VectorError]]
 ```
 
@@ -2776,7 +2776,7 @@ An operation of capability `Vectorize`.
 
 #### `Vectorize.upsertValue`
 
-```bynk
+```bynk,ignore
 fn upsertValue[M](vectors: List[VectorOf[M]]) -> Effect[Result[Mutation, VectorError]]
 ```
 
@@ -2784,7 +2784,7 @@ An operation of capability `Vectorize`.
 
 #### `Vectorize.query`
 
-```bynk
+```bynk,ignore
 fn query(vector: List[Float], options: QueryOptions) -> Effect[Result[List[VectorMatch], VectorError]]
 ```
 
@@ -2792,7 +2792,7 @@ An operation of capability `Vectorize`.
 
 #### `Vectorize.getByIds`
 
-```bynk
+```bynk,ignore
 fn getByIds(ids: List[String]) -> Effect[Result[List[Vector], VectorError]]
 ```
 
@@ -2800,7 +2800,7 @@ An operation of capability `Vectorize`.
 
 #### `Vectorize.deleteByIds`
 
-```bynk
+```bynk,ignore
 fn deleteByIds(ids: List[String]) -> Effect[Result[Mutation, VectorError]]
 ```
 
@@ -2808,7 +2808,7 @@ An operation of capability `Vectorize`.
 
 #### `Vectorize.describe`
 
-```bynk
+```bynk,ignore
 fn describe() -> Effect[Result[IndexInfo, VectorError]]
 ```
 
@@ -2816,7 +2816,7 @@ An operation of capability `Vectorize`.
 
 ### `SearchHit`
 
-```bynk
+```bynk,ignore
 type SearchHit = {
 	id: String,
 	score: Float,
@@ -2837,7 +2837,7 @@ indexed content, so treat it as untrusted input.
 
 ### `RetrievalType`
 
-```bynk
+```bynk,ignore
 type RetrievalType = enum {
 	Vector,
 	Keyword,
@@ -2850,7 +2850,7 @@ How an `AiSearch` query finds chunks: by `Vector` (meaning), by `Keyword`
 
 ### `SearchOptions`
 
-```bynk
+```bynk,ignore
 type SearchOptions = {
 	maxResults: Option[Int] = None,
 	matchThreshold: Option[Float] = None,
@@ -2876,7 +2876,7 @@ matched on its first 64 bytes only. Out-of-range values are refused as
 
 ### `SearchAnswer`
 
-```bynk
+```bynk,ignore
 type SearchAnswer = {
 	text: String,
 	hits: List[SearchHit],
@@ -2890,7 +2890,7 @@ the platform reported it.
 
 ### `SearchError`
 
-```bynk
+```bynk,ignore
 type SearchError = enum {
 	SearchInvalidInput(message: String),
 	SearchRateLimited,
@@ -2911,7 +2911,7 @@ so a `match` over this type needs a wildcard.
 
 ### `AiSearch`
 
-```bynk
+```bynk,ignore
 capability AiSearch {
 	fn search(query: String, options: SearchOptions) -> Effect[Result[List[SearchHit], SearchError]]
 	fn answer(messages: List[ChatMessage], options: SearchOptions) -> Effect[Result[SearchAnswer, SearchError]]
@@ -2953,7 +2953,7 @@ has an in-memory double.
 
 #### `AiSearch.search`
 
-```bynk
+```bynk,ignore
 fn search(query: String, options: SearchOptions) -> Effect[Result[List[SearchHit], SearchError]]
 ```
 
@@ -2961,7 +2961,7 @@ An operation of capability `AiSearch`.
 
 #### `AiSearch.answer`
 
-```bynk
+```bynk,ignore
 fn answer(messages: List[ChatMessage], options: SearchOptions) -> Effect[Result[SearchAnswer, SearchError]]
 ```
 
@@ -2969,7 +2969,7 @@ An operation of capability `AiSearch`.
 
 ### `ContainerError`
 
-```bynk
+```bynk,ignore
 type ContainerError = enum {
 	StartFailed(message: String),
 	Unavailable,
@@ -2987,7 +2987,7 @@ over this type needs a wildcard.
 
 ### `Container`
 
-```bynk
+```bynk,ignore
 capability Container {
 	fn send(instance: String, req: Request) -> Effect[Result[Response, ContainerError]]
 	fn receiveBytes(instance: String, req: Request) -> Effect[Result[BytesResponse, ContainerError]]
@@ -3041,7 +3041,7 @@ replaces it, so a test never starts a container.
 
 #### `Container.send`
 
-```bynk
+```bynk,ignore
 fn send(instance: String, req: Request) -> Effect[Result[Response, ContainerError]]
 ```
 
@@ -3049,7 +3049,7 @@ An operation of capability `Container`.
 
 #### `Container.receiveBytes`
 
-```bynk
+```bynk,ignore
 fn receiveBytes(instance: String, req: Request) -> Effect[Result[BytesResponse, ContainerError]]
 ```
 
@@ -3057,7 +3057,7 @@ An operation of capability `Container`.
 
 #### `Container.sendBytes`
 
-```bynk
+```bynk,ignore
 fn sendBytes(instance: String, req: Request, body: Bytes) -> Effect[Result[BytesResponse, ContainerError]]
 ```
 
@@ -3065,7 +3065,7 @@ An operation of capability `Container`.
 
 ### `MtlsCertificate`
 
-```bynk
+```bynk,ignore
 capability MtlsCertificate {
 	fn send(req: Request) -> Effect[Result[Response, FetchError]]
 	fn receiveBytes(req: Request) -> Effect[Result[BytesResponse, FetchError]]
@@ -3113,7 +3113,7 @@ a context that calls them also writes `consumes bynk` to name them.
 
 #### `MtlsCertificate.send`
 
-```bynk
+```bynk,ignore
 fn send(req: Request) -> Effect[Result[Response, FetchError]]
 ```
 
@@ -3121,7 +3121,7 @@ An operation of capability `MtlsCertificate`.
 
 #### `MtlsCertificate.receiveBytes`
 
-```bynk
+```bynk,ignore
 fn receiveBytes(req: Request) -> Effect[Result[BytesResponse, FetchError]]
 ```
 
@@ -3129,7 +3129,7 @@ An operation of capability `MtlsCertificate`.
 
 #### `MtlsCertificate.sendBytes`
 
-```bynk
+```bynk,ignore
 fn sendBytes(req: Request, body: Bytes) -> Effect[Result[BytesResponse, FetchError]]
 ```
 
@@ -3137,121 +3137,121 @@ An operation of capability `MtlsCertificate`.
 
 ### `Kv = WorkersKv`
 
-```bynk
+```bynk,ignore
 provides Kv = WorkersKv
 ```
 
 ### `Service = WorkersService`
 
-```bynk
+```bynk,ignore
 provides Service = WorkersService
 ```
 
 ### `R2 = WorkersR2`
 
-```bynk
+```bynk,ignore
 provides R2 = WorkersR2
 ```
 
 ### `RateLimit = WorkersRateLimit`
 
-```bynk
+```bynk,ignore
 provides RateLimit = WorkersRateLimit
 ```
 
 ### `Queue = WorkersQueue`
 
-```bynk
+```bynk,ignore
 provides Queue = WorkersQueue
 ```
 
 ### `Analytics = WorkersAnalytics`
 
-```bynk
+```bynk,ignore
 provides Analytics = WorkersAnalytics
 ```
 
 ### `EdgeCache = WorkersEdgeCache`
 
-```bynk
+```bynk,ignore
 provides EdgeCache = WorkersEdgeCache
 ```
 
 ### `D1 = WorkersD1`
 
-```bynk
+```bynk,ignore
 provides D1 = WorkersD1
 ```
 
 ### `Version = WorkersVersion`
 
-```bynk
+```bynk,ignore
 provides Version = WorkersVersion
 ```
 
 ### `Ai = WorkersAi`
 
-```bynk
+```bynk,ignore
 provides Ai = WorkersAi
 ```
 
 ### `Images = WorkersImages`
 
-```bynk
+```bynk,ignore
 provides Images = WorkersImages
 ```
 
 ### `StoredSecret = WorkersStoredSecret`
 
-```bynk
+```bynk,ignore
 provides StoredSecret = WorkersStoredSecret
 ```
 
 ### `Email = WorkersEmail`
 
-```bynk
+```bynk,ignore
 provides Email = WorkersEmail
 ```
 
 ### `Postgres = WorkersPostgres`
 
-```bynk
+```bynk,ignore
 provides Postgres = WorkersPostgres
 ```
 
 ### `MySql = WorkersMySql`
 
-```bynk
+```bynk,ignore
 provides MySql = WorkersMySql
 ```
 
 ### `Vectorize = WorkersVectorize`
 
-```bynk
+```bynk,ignore
 provides Vectorize = WorkersVectorize
 ```
 
 ### `Container = WorkersContainer`
 
-```bynk
+```bynk,ignore
 provides Container = WorkersContainer
 ```
 
 ### `AiSearch = WorkersAiSearch`
 
-```bynk
+```bynk,ignore
 provides AiSearch = WorkersAiSearch
 ```
 
 ### `MtlsCertificate = WorkersMtls`
 
-```bynk
+```bynk,ignore
 provides MtlsCertificate = WorkersMtls
 ```
 
 ### `AnalyticsSql = WorkersAnalyticsSql`
 
-```bynk
+```bynk,ignore
 provides AnalyticsSql = WorkersAnalyticsSql
 ```
 

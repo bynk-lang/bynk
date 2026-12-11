@@ -12,7 +12,7 @@ This is the commons `bynk.range`, shipped with the toolchain. In an editor, go-t
 
 ### `ifRangeHolds`
 
-```bynk
+```bynk,ignore
 fn ifRangeHolds(ifRange: Option[String], etag: String) -> Bool
 ```
 

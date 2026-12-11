@@ -12,7 +12,7 @@ This is the commons `bynk.locale`, shipped with the toolchain. In an editor, go-
 
 ### `render`
 
-```bynk
+```bynk,ignore
 fn render(tag: LocaleTag, msg: Message) -> String
 ```
 
@@ -23,13 +23,13 @@ slice — it is not yet consulted.
 
 ### `renderArg`
 
-```bynk
+```bynk,ignore
 fn renderArg(arg: MessageArg) -> String
 ```
 
 ### `message`
 
-```bynk
+```bynk,ignore
 fn message(code: String) -> Message
 ```
 
@@ -44,25 +44,25 @@ sidestepping the rebrand entirely.
 
 ### `withText`
 
-```bynk
+```bynk,ignore
 fn withText(msg: Message, key: String, value: String) -> Message
 ```
 
 ### `withWhole`
 
-```bynk
+```bynk,ignore
 fn withWhole(msg: Message, key: String, value: Int) -> Message
 ```
 
 ### `withNum`
 
-```bynk
+```bynk,ignore
 fn withNum(msg: Message, key: String, value: Float) -> Message
 ```
 
 ### `withMoment`
 
-```bynk
+```bynk,ignore
 fn withMoment(msg: Message, key: String, value: Instant) -> Message
 ```
 

@@ -12,7 +12,7 @@ This is the commons `bynk.validation`, shipped with the toolchain. In an editor,
 
 ### `ValidationRule`
 
-```bynk
+```bynk,ignore
 type ValidationRule = enum {
 	NonNegative,
 	Positive,
@@ -47,7 +47,7 @@ always works.
 
 ### `Bound`
 
-```bynk
+```bynk,ignore
 type Bound = enum {
 	IntBound(value: Int),
 	FloatBound(value: Float),

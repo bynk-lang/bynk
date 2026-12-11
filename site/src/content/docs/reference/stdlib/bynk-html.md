@@ -12,7 +12,7 @@ This is the commons `bynk.html`, shipped with the toolchain. In an editor, go-to
 
 ### `Html`
 
-```bynk
+```bynk,ignore
 type Html = opaque String
 ```
 
@@ -30,7 +30,7 @@ dependencies too. Experimental, behind `bynk.html.typed` in `[unstable] allow`.
 
 ### `Html.toString`
 
-```bynk
+```bynk,ignore
 fn Html.toString(self) -> String
 ```
 
@@ -39,7 +39,7 @@ body that is not a page.
 
 ### `Html.empty`
 
-```bynk
+```bynk,ignore
 fn Html.empty() -> Html
 ```
 
@@ -47,7 +47,7 @@ No markup at all: the `else` of an `if` that shows nothing, and the start of a f
 
 ### `Html.text`
 
-```bynk
+```bynk,ignore
 fn Html.text(s: String) -> Html
 ```
 
@@ -56,7 +56,7 @@ whatever `s` holds. `Html.text("<b>")` shows the characters `<b>`.
 
 ### `Html.join`
 
-```bynk
+```bynk,ignore
 fn Html.join(xs: List[Html]) -> Html
 ```
 
@@ -65,7 +65,7 @@ is already `Html`, and a fragment ends in element text, so the join is as safe a
 
 ### `Href`
 
-```bynk
+```bynk,ignore
 type Href = opaque String
 ```
 
@@ -80,7 +80,7 @@ the `String` and call `Href.of` on it when it is read back. Experimental, behind
 
 ### `Href.of`
 
-```bynk
+```bynk,ignore
 fn Href.of(s: String) -> Option[Href]
 ```
 
@@ -100,7 +100,7 @@ origin, as the browser reads it.
 
 ### `Href.asset`
 
-```bynk
+```bynk,ignore
 fn Href.asset(a: Asset) -> Href
 ```
 
@@ -108,7 +108,7 @@ The URL of asset `a`, which the service ships and serves itself.
 
 ### `Href.fromUrl`
 
-```bynk
+```bynk,ignore
 fn Href.fromUrl(u: Url) -> Option[Href]
 ```
 
@@ -116,7 +116,7 @@ fn Href.fromUrl(u: Url) -> Option[Href]
 
 ### `Href.root`
 
-```bynk
+```bynk,ignore
 fn Href.root() -> Href
 ```
 
@@ -124,7 +124,7 @@ The site's root, `/`.
 
 ### `Href.toString`
 
-```bynk
+```bynk,ignore
 fn Href.toString(self) -> String
 ```
 
@@ -132,7 +132,7 @@ The URL, as text: for a test, a log line or a field of another kind of body.
 
 ### `escapeText`
 
-```bynk
+```bynk,ignore
 fn escapeText(s: String) -> String
 ```
 
@@ -147,7 +147,7 @@ its context instead.
 
 ### `escapeAttr`
 
-```bynk
+```bynk,ignore
 fn escapeAttr(s: String) -> String
 ```
 

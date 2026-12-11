@@ -12,7 +12,7 @@ This is the commons `bynk.set`, shipped with the toolchain. In an editor, go-to-
 
 ### `union`
 
-```bynk
+```bynk,ignore
 fn union[T: Key](a: Set[T], b: Set[T]) -> Set[T]
 ```
 
@@ -21,7 +21,7 @@ Deprecated: use `a.union(b)`. Every element of `a`, then every element of
 
 ### `intersect`
 
-```bynk
+```bynk,ignore
 fn intersect[T: Key](a: Set[T], b: Set[T]) -> Set[T]
 ```
 
@@ -30,7 +30,7 @@ in `a`'s order.
 
 ### `difference`
 
-```bynk
+```bynk,ignore
 fn difference[T: Key](a: Set[T], b: Set[T]) -> Set[T]
 ```
 
@@ -39,7 +39,7 @@ in `a`'s order.
 
 ### `isSubsetOf`
 
-```bynk
+```bynk,ignore
 fn isSubsetOf[T: Key](a: Set[T], b: Set[T]) -> Bool
 ```
 
@@ -47,7 +47,7 @@ Deprecated: use `a.isSubsetOf(b)`. Whether every element of `a` is in `b`.
 
 ### `filterSet`
 
-```bynk
+```bynk,ignore
 fn filterSet[T: Key](s: Set[T], p: T -> Bool) -> Set[T]
 ```
 
@@ -57,7 +57,7 @@ commons.
 
 ### `mapSet`
 
-```bynk
+```bynk,ignore
 fn mapSet[A: Key, B: Key](s: Set[A], f: A -> B) -> Set[B]
 ```
 

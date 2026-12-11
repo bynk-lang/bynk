@@ -12,7 +12,7 @@ This is the commons `bynk.list`, shipped with the toolchain. In an editor, go-to
 
 ### `reverse`
 
-```bynk
+```bynk,ignore
 fn reverse[A](xs: List[A]) -> List[A]
 ```
 
@@ -20,7 +20,7 @@ Deprecated: use `xs.reverse()`. Returns the elements of `xs` in reverse order.
 
 ### `map`
 
-```bynk
+```bynk,ignore
 fn map[A, B](xs: List[A], f: A -> B) -> List[B]
 ```
 
@@ -29,7 +29,7 @@ results in the same order.
 
 ### `filter`
 
-```bynk
+```bynk,ignore
 fn filter[A](xs: List[A], p: A -> Bool) -> List[A]
 ```
 
@@ -38,7 +38,7 @@ predicate `p`, in order.
 
 ### `find`
 
-```bynk
+```bynk,ignore
 fn find[A](xs: List[A], p: A -> Bool) -> Option[A]
 ```
 
@@ -47,7 +47,7 @@ or `None` if none does.
 
 ### `any`
 
-```bynk
+```bynk,ignore
 fn any[A](xs: List[A], p: A -> Bool) -> Bool
 ```
 
@@ -56,7 +56,7 @@ Deprecated: use `xs.any(p)`. True if at least one element of `xs` satisfies
 
 ### `all`
 
-```bynk
+```bynk,ignore
 fn all[A](xs: List[A], p: A -> Bool) -> Bool
 ```
 
@@ -65,7 +65,7 @@ for an empty list.
 
 ### `traverse`
 
-```bynk
+```bynk,ignore
 fn traverse[A, B](xs: List[A], f: A -> Effect[B]) -> Effect[List[B]]
 ```
 
@@ -75,7 +75,7 @@ list of outputs.
 
 ### `sort`
 
-```bynk
+```bynk,ignore
 fn sort[T: Ord](xs: List[T]) -> List[T]
 ```
 
@@ -85,7 +85,7 @@ type that `derives Ord` orders by declaration order.
 
 ### `min`
 
-```bynk
+```bynk,ignore
 fn min[T: Ord](xs: List[T]) -> Option[T]
 ```
 
@@ -94,7 +94,7 @@ for an empty list.
 
 ### `max`
 
-```bynk
+```bynk,ignore
 fn max[T: Ord](xs: List[T]) -> Option[T]
 ```
 

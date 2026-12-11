@@ -85,11 +85,14 @@ fn unit_page(unit: &Unit) -> String {
     }
     for entry in &model.entries {
         let level = if entry.depth == 0 { "###" } else { "####" };
-        page.push_str(&format!(
-            "{level} `{}`\n\n{}\n\n",
-            entry.name,
-            entry.markdown.trim()
-        ));
+        // A signature is a declaration without its body (`fn parse(s: String) -> Option[Url]`), or a
+        // type that names its neighbours: not a program the doc-example gate can compile, so its
+        // fence is marked `ignore`, as the Book marks any block that is not a whole program.
+        let markdown = entry
+            .markdown
+            .trim()
+            .replace("```bynk\n", "```bynk,ignore\n");
+        page.push_str(&format!("{level} `{}`\n\n{markdown}\n\n", entry.name));
     }
     page.push_str(&format!(
         "## Source\n\n`{}`, as the toolchain embeds it:\n\n{{{{#stdlib-source {}}}}}\n",

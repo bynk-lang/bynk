@@ -12,7 +12,7 @@ This is the adapter `bynk.crypto`, shipped with the toolchain. In an editor, go-
 
 ### `Digest`
 
-```bynk
+```bynk,ignore
 type Digest = enum {
 	Sha256,
 	Sha384,
@@ -26,7 +26,7 @@ members in a minor release, so a `match` over it needs a wildcard.
 
 ### `Signature`
 
-```bynk
+```bynk,ignore
 type Signature = enum {
 	Ed25519,
 	EcdsaP256Sha256,
@@ -43,7 +43,7 @@ so a `match` over it needs a wildcard.
 
 ### `CryptoError`
 
-```bynk
+```bynk,ignore
 type CryptoError = enum {
 	InvalidKey(reason: String),
 	UnsupportedAlgorithm(name: String),
@@ -61,7 +61,7 @@ wildcard.
 
 ### `SigningKey`
 
-```bynk
+```bynk,ignore
 type SigningKey = opaque Bytes
 ```
 
@@ -75,7 +75,7 @@ field, a handler parameter or result, and a wire type
 
 ### `VerifyKey`
 
-```bynk
+```bynk,ignore
 type VerifyKey = opaque Bytes
 ```
 
@@ -84,7 +84,7 @@ A key that verifies, imported by `Crypto.importVerifyKey` or
 
 ### `CipherKey`
 
-```bynk
+```bynk,ignore
 type CipherKey = opaque Bytes
 ```
 
@@ -94,7 +94,7 @@ and unstorable exactly as `SigningKey` is.
 
 ### `Crypto`
 
-```bynk
+```bynk,ignore
 capability Crypto {
 	fn digest(algorithm: Digest, data: Bytes) -> Effect[Bytes]
 	fn hmac(algorithm: Digest, key: Bytes, data: Bytes) -> Effect[Bytes]
@@ -149,7 +149,7 @@ use an identity provider.
 
 #### `Crypto.digest`
 
-```bynk
+```bynk,ignore
 fn digest(algorithm: Digest, data: Bytes) -> Effect[Bytes]
 ```
 
@@ -157,7 +157,7 @@ An operation of capability `Crypto`.
 
 #### `Crypto.hmac`
 
-```bynk
+```bynk,ignore
 fn hmac(algorithm: Digest, key: Bytes, data: Bytes) -> Effect[Bytes]
 ```
 
@@ -165,7 +165,7 @@ An operation of capability `Crypto`.
 
 #### `Crypto.verifyHmac`
 
-```bynk
+```bynk,ignore
 fn verifyHmac(algorithm: Digest, key: Bytes, data: Bytes, mac: Bytes) -> Effect[Bool]
 ```
 
@@ -173,7 +173,7 @@ An operation of capability `Crypto`.
 
 #### `Crypto.equal`
 
-```bynk
+```bynk,ignore
 fn equal(a: Bytes, b: Bytes) -> Effect[Bool]
 ```
 
@@ -181,7 +181,7 @@ An operation of capability `Crypto`.
 
 #### `Crypto.importSigningKey`
 
-```bynk
+```bynk,ignore
 fn importSigningKey(algorithm: Signature, pkcs8: Bytes) -> Effect[Result[SigningKey, CryptoError]]
 ```
 
@@ -189,7 +189,7 @@ An operation of capability `Crypto`.
 
 #### `Crypto.importSigningKeyFromSecret`
 
-```bynk
+```bynk,ignore
 fn importSigningKeyFromSecret(algorithm: Signature, secret: Secret) -> Effect[Result[SigningKey, CryptoError]]
 ```
 
@@ -197,7 +197,7 @@ An operation of capability `Crypto`.
 
 #### `Crypto.importVerifyKey`
 
-```bynk
+```bynk,ignore
 fn importVerifyKey(algorithm: Signature, key: Bytes) -> Effect[Result[VerifyKey, CryptoError]]
 ```
 
@@ -205,7 +205,7 @@ An operation of capability `Crypto`.
 
 #### `Crypto.importVerifyJwk`
 
-```bynk
+```bynk,ignore
 fn importVerifyJwk(jwk: String) -> Effect[Result[VerifyKey, CryptoError]]
 ```
 
@@ -213,7 +213,7 @@ An operation of capability `Crypto`.
 
 #### `Crypto.importCipherKey`
 
-```bynk
+```bynk,ignore
 fn importCipherKey(key: Bytes) -> Effect[Result[CipherKey, CryptoError]]
 ```
 
@@ -221,7 +221,7 @@ An operation of capability `Crypto`.
 
 #### `Crypto.importCipherKeyFromSecret`
 
-```bynk
+```bynk,ignore
 fn importCipherKeyFromSecret(secret: Secret) -> Effect[Result[CipherKey, CryptoError]]
 ```
 
@@ -229,7 +229,7 @@ An operation of capability `Crypto`.
 
 #### `Crypto.seal`
 
-```bynk
+```bynk,ignore
 fn seal(key: CipherKey, plaintext: Bytes, scope: Bytes) -> Effect[Bytes]
 ```
 
@@ -237,7 +237,7 @@ An operation of capability `Crypto`.
 
 #### `Crypto.open`
 
-```bynk
+```bynk,ignore
 fn open(key: CipherKey, sealed: Bytes, scope: Bytes) -> Effect[Result[Bytes, CryptoError]]
 ```
 
@@ -245,7 +245,7 @@ An operation of capability `Crypto`.
 
 #### `Crypto.deriveKey`
 
-```bynk
+```bynk,ignore
 fn deriveKey(secret: Bytes, salt: Bytes, info: Bytes, length: Int) -> Effect[Bytes]
 ```
 
@@ -253,7 +253,7 @@ An operation of capability `Crypto`.
 
 #### `Crypto.hashPassword`
 
-```bynk
+```bynk,ignore
 fn hashPassword(password: String) -> Effect[String]
 ```
 
@@ -261,7 +261,7 @@ An operation of capability `Crypto`.
 
 #### `Crypto.verifyPassword`
 
-```bynk
+```bynk,ignore
 fn verifyPassword(password: String, stored: String) -> Effect[Bool]
 ```
 
@@ -269,7 +269,7 @@ An operation of capability `Crypto`.
 
 #### `Crypto.needsRehash`
 
-```bynk
+```bynk,ignore
 fn needsRehash(stored: String) -> Effect[Bool]
 ```
 
@@ -277,7 +277,7 @@ An operation of capability `Crypto`.
 
 #### `Crypto.sign`
 
-```bynk
+```bynk,ignore
 fn sign(key: SigningKey, data: Bytes) -> Effect[Bytes]
 ```
 
@@ -285,7 +285,7 @@ An operation of capability `Crypto`.
 
 #### `Crypto.verify`
 
-```bynk
+```bynk,ignore
 fn verify(key: VerifyKey, data: Bytes, signature: Bytes) -> Effect[Bool]
 ```
 
@@ -293,7 +293,7 @@ An operation of capability `Crypto`.
 
 ### `Crypto = CryptoProvider`
 
-```bynk
+```bynk,ignore
 provides Crypto = CryptoProvider
 ```
 

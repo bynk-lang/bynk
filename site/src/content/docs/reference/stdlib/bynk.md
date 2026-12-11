@@ -12,7 +12,7 @@ This is the adapter `bynk`, shipped with the toolchain. In an editor, go-to-defi
 
 ### `Secret`
 
-```bynk
+```bynk,ignore
 type Secret = opaque String
 ```
 
@@ -25,7 +25,7 @@ text, and `matches(candidate)` the constant-time comparison.
 
 ### `Authorization`
 
-```bynk
+```bynk,ignore
 type Authorization = opaque String
 ```
 
@@ -39,7 +39,7 @@ because `Fetch` is the only place it is revealed. It is set on a request as
 
 ### `ApiKeyValue`
 
-```bynk
+```bynk,ignore
 type ApiKeyValue = opaque String
 ```
 
@@ -52,7 +52,7 @@ string. Anywhere else it renders as `<secret>`.
 
 ### `ApiKeyId`
 
-```bynk
+```bynk,ignore
 type ApiKeyId = String where Matches("[a-z][a-z0-9]{1,15}_[0-9A-Za-z]{33}")
 ```
 
@@ -62,7 +62,7 @@ without being it, so it is safe to log, to show in a console and to pass to
 
 ### `ApiKeyLabel`
 
-```bynk
+```bynk,ignore
 type ApiKeyLabel = String where Matches("[^\\x00-\\x1F\\x7F]{1,64}")
 ```
 
@@ -71,7 +71,7 @@ control character.
 
 ### `ApiKeySecret`
 
-```bynk
+```bynk,ignore
 type ApiKeySecret = {
 	id: ApiKeyId,
 	key: ApiKeyValue,
@@ -88,7 +88,7 @@ from now on. `expires` is when it stops working (the actor's `ttl` after
 
 ### `ApiKeyInfo`
 
-```bynk
+```bynk,ignore
 type ApiKeyInfo = {
 	id: ApiKeyId,
 	label: ApiKeyLabel,
@@ -111,7 +111,7 @@ rotation an agent's view can lag; a service handler's is current.
 
 ### `ApiKeyPepper`
 
-```bynk
+```bynk,ignore
 type ApiKeyPepper = enum {
 	Current,
 	Previous,
@@ -127,7 +127,7 @@ refused, and `mint` or `sweep` removes it.
 
 ### `ApiKeySweep`
 
-```bynk
+```bynk,ignore
 type ApiKeySweep = {
 	expired: Int,
 	retired: Int,
@@ -141,7 +141,7 @@ many keys are still under `previous`, which dropping it now would end.
 
 ### `TooManyKeys`
 
-```bynk
+```bynk,ignore
 type TooManyKeys = {
 	limit: Int,
 }
@@ -152,7 +152,7 @@ may (`limit`, 100).
 
 ### `Uuid`
 
-```bynk
+```bynk,ignore
 type Uuid = String where Matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 ```
 
@@ -160,7 +160,7 @@ A UUID in canonical 8-4-4-4-12 lowercase-hex form.
 
 ### `CronSchedule`
 
-```bynk
+```bynk,ignore
 type CronSchedule = String where Cron
 ```
 
@@ -170,7 +170,7 @@ at compile time; `CronSchedule.of`, decoding and a boundary check at run time.
 
 ### `Method`
 
-```bynk
+```bynk,ignore
 type Method = enum {
 	Get,
 	Post,
@@ -186,7 +186,7 @@ An HTTP request method. A `Head` response's `body` is `""`.
 
 ### `FetchError`
 
-```bynk
+```bynk,ignore
 type FetchError = enum {
 	Network,
 	Timeout,
@@ -211,7 +211,7 @@ was also `Some`. Retrying cannot fix either.
 
 ### `Request`
 
-```bynk
+```bynk,ignore
 type Request = {
 	method: Method,
 	url: String,
@@ -235,7 +235,7 @@ way, as is a duplicate name differing only in case.
 
 ### `Redirect`
 
-```bynk
+```bynk,ignore
 type Redirect = enum {
 	Follow,
 	Manual,
@@ -248,7 +248,7 @@ caller decides where to go.
 
 ### `FetchOptions`
 
-```bynk
+```bynk,ignore
 type FetchOptions = {
 	timeout: Option[Duration] = None,
 	redirect: Redirect = Redirect.Follow,
@@ -267,7 +267,7 @@ long as the platform does. Each field defaults to what `send` does, so
 
 ### `ParOptions`
 
-```bynk
+```bynk,ignore
 type ParOptions = {
 	limit: Int,
 }
@@ -281,7 +281,7 @@ always states it. A literal or constant outside that range is the error
 
 ### `TimedOut`
 
-```bynk
+```bynk,ignore
 type TimedOut = {
 	after: Duration,
 }
@@ -295,7 +295,7 @@ side effects (a write, a commit in another agent) can still happen. Use
 
 ### `CallOutcome`
 
-```bynk
+```bynk,ignore
 type CallOutcome[R] = enum {
 	Handled(result: R),
 	Rejected(reason: Refusal),
@@ -313,7 +313,7 @@ when there was a response. Only `.outcome(…)` and a test `stub` make one.
 
 ### `CallOutcome.handled`
 
-```bynk
+```bynk,ignore
 fn CallOutcome.handled(self) -> Result[R, CallFailure]
 ```
 
@@ -323,7 +323,7 @@ and `embeds`.
 
 ### `CallFailure`
 
-```bynk
+```bynk,ignore
 type CallFailure = enum {
 	Rejected(reason: Refusal),
 	Faulted,
@@ -337,7 +337,7 @@ ordinary sum, so `embeds` can wrap it into a caller's own error type.
 
 ### `Refusal`
 
-```bynk
+```bynk,ignore
 type Refusal = enum {
 	TooLarge,
 	NotAuthenticated,
@@ -356,7 +356,7 @@ wire makes: `TooLarge` (413), `NotAuthenticated` (401), `UnsupportedWire`
 
 ### `LogLevel`
 
-```bynk
+```bynk,ignore
 type LogLevel = enum {
 	Debug,
 	Info,
@@ -369,7 +369,7 @@ The level of a `Logger.log` record.
 
 ### `Response`
 
-```bynk
+```bynk,ignore
 type Response = {
 	status: Int,
 	headers: Map[String, String],
@@ -389,7 +389,7 @@ compatibility. A value is not parsed: it is the header text.
 
 ### `BytesResponse`
 
-```bynk
+```bynk,ignore
 type BytesResponse = {
 	status: Int,
 	headers: Map[String, String],
@@ -405,7 +405,7 @@ are as `Response`'s. `b.decodeUtf8()` reads a body that is really text.
 
 ### `File`
 
-```bynk
+```bynk,ignore
 type File = {
 	filename: Option[String],
 	contentType: String,
@@ -423,7 +423,7 @@ field of a `@multipart` body record, and is not a JSON boundary type.
 
 ### `SameSite`
 
-```bynk
+```bynk,ignore
 type SameSite = enum {
 	Strict,
 	Lax,
@@ -438,7 +438,7 @@ wire) on every request, which a browser accepts only for a `Secure` cookie.
 
 ### `Cookie`
 
-```bynk
+```bynk,ignore
 type Cookie = {
 	name: String,
 	value: String,
@@ -464,7 +464,7 @@ a name starting `__Host-` needs `secure`, `path: "/"` and no `domain`, and
 
 ### `SseEvent`
 
-```bynk
+```bynk,ignore
 type SseEvent = {
 	data: String,
 	event: Option[String] = None,
@@ -484,7 +484,7 @@ cannot hold NUL: an element that does faults the stream, in-band. A
 
 ### `CloseInfo`
 
-```bynk
+```bynk,ignore
 type CloseInfo = {
 	code: Int,
 	reason: String,
@@ -502,7 +502,7 @@ reason: "error", clean: false }`.
 
 ### `ContentRange`
 
-```bynk
+```bynk,ignore
 type ContentRange = {
 	start: Int,
 	end: Int,
@@ -519,7 +519,7 @@ never sent.
 
 ### `StreamResponse`
 
-```bynk
+```bynk,ignore
 type StreamResponse = {
 	status: Int,
 	headers: Map[String, String],
@@ -536,7 +536,7 @@ already `Ok`. An unread body holds its connection until the request ends.
 
 ### `InboundRequest`
 
-```bynk
+```bynk,ignore
 type InboundRequest = opaque String
 ```
 
@@ -552,7 +552,7 @@ takes one (`bynk.http.inbound_request_not_pass_through`).
 
 ### `Forwarded`
 
-```bynk
+```bynk,ignore
 type Forwarded = opaque String
 ```
 
@@ -564,7 +564,7 @@ header that didn't come from the declared origin. `status()` and
 
 ### `PassThrough`
 
-```bynk
+```bynk,ignore
 type PassThrough = enum {
 	Forward(response: Forwarded),
 	Respond(result: HttpResult[()]),
@@ -579,7 +579,7 @@ route.
 
 ### `UpstreamError`
 
-```bynk
+```bynk,ignore
 type UpstreamError = enum {
 	Timeout,
 	Unreachable,
@@ -596,7 +596,7 @@ needs a wildcard.
 
 ### `UpstreamRequest`
 
-```bynk
+```bynk,ignore
 type UpstreamRequest = {
 	method: String,
 	url: String,
@@ -612,7 +612,7 @@ policy: `expect Pages.exchange called once with sent.url == "https://…/x"`.
 
 ### `EventEnvelope`
 
-```bynk
+```bynk,ignore
 type EventEnvelope = {
 	eventId: String,
 	publisherId: String,
@@ -649,7 +649,7 @@ never changes whether an event is delivered.
 
 ### `Clock`
 
-```bynk
+```bynk,ignore
 capability Clock {
 	fn now() -> Effect[Instant]
 }
@@ -659,7 +659,7 @@ Reads the current wall-clock time, as Unix milliseconds.
 
 #### `Clock.now`
 
-```bynk
+```bynk,ignore
 fn now() -> Effect[Instant]
 ```
 
@@ -667,7 +667,7 @@ An operation of capability `Clock`.
 
 ### `Random`
 
-```bynk
+```bynk,ignore
 capability Random {
 	fn uuid() -> Effect[Uuid]
 	fn int(lo: Int, hi: Int) -> Effect[Int]
@@ -685,7 +685,7 @@ error naming the bound.
 
 #### `Random.uuid`
 
-```bynk
+```bynk,ignore
 fn uuid() -> Effect[Uuid]
 ```
 
@@ -693,7 +693,7 @@ An operation of capability `Random`.
 
 #### `Random.int`
 
-```bynk
+```bynk,ignore
 fn int(lo: Int, hi: Int) -> Effect[Int]
 ```
 
@@ -701,7 +701,7 @@ An operation of capability `Random`.
 
 #### `Random.bytes`
 
-```bynk
+```bynk,ignore
 fn bytes(n: Int) -> Effect[Bytes]
 ```
 
@@ -709,7 +709,7 @@ An operation of capability `Random`.
 
 ### `Logger`
 
-```bynk
+```bynk,ignore
 capability Logger {
 	fn info(msg: String) -> Effect[()]
 	fn error(msg: String) -> Effect[()]
@@ -729,7 +729,7 @@ can overwrite the record's own keys. Values are text: format a number with
 
 #### `Logger.info`
 
-```bynk
+```bynk,ignore
 fn info(msg: String) -> Effect[()]
 ```
 
@@ -737,7 +737,7 @@ An operation of capability `Logger`.
 
 #### `Logger.error`
 
-```bynk
+```bynk,ignore
 fn error(msg: String) -> Effect[()]
 ```
 
@@ -745,7 +745,7 @@ An operation of capability `Logger`.
 
 #### `Logger.warn`
 
-```bynk
+```bynk,ignore
 fn warn(msg: String) -> Effect[()]
 ```
 
@@ -753,7 +753,7 @@ An operation of capability `Logger`.
 
 #### `Logger.debug`
 
-```bynk
+```bynk,ignore
 fn debug(msg: String) -> Effect[()]
 ```
 
@@ -761,7 +761,7 @@ An operation of capability `Logger`.
 
 #### `Logger.log`
 
-```bynk
+```bynk,ignore
 fn log(level: LogLevel, msg: String, fields: Map[String, String]) -> Effect[()]
 ```
 
@@ -769,7 +769,7 @@ An operation of capability `Logger`.
 
 ### `Fetch`
 
-```bynk
+```bynk,ignore
 capability Fetch {
 	fn send(req: Request) -> Effect[Result[Response, FetchError]]
 	fn sendWith(req: Request, options: FetchOptions) -> Effect[Result[Response, FetchError]]
@@ -794,7 +794,7 @@ twice.
 
 #### `Fetch.send`
 
-```bynk
+```bynk,ignore
 fn send(req: Request) -> Effect[Result[Response, FetchError]]
 ```
 
@@ -802,7 +802,7 @@ An operation of capability `Fetch`.
 
 #### `Fetch.sendWith`
 
-```bynk
+```bynk,ignore
 fn sendWith(req: Request, options: FetchOptions) -> Effect[Result[Response, FetchError]]
 ```
 
@@ -810,7 +810,7 @@ An operation of capability `Fetch`.
 
 #### `Fetch.receiveBytes`
 
-```bynk
+```bynk,ignore
 fn receiveBytes(req: Request, options: FetchOptions) -> Effect[Result[BytesResponse, FetchError]]
 ```
 
@@ -818,7 +818,7 @@ An operation of capability `Fetch`.
 
 #### `Fetch.sendBytes`
 
-```bynk
+```bynk,ignore
 fn sendBytes(req: Request, body: Bytes, options: FetchOptions) -> Effect[Result[BytesResponse, FetchError]]
 ```
 
@@ -826,7 +826,7 @@ An operation of capability `Fetch`.
 
 #### `Fetch.receiveStream`
 
-```bynk
+```bynk,ignore
 fn receiveStream(req: Request, options: FetchOptions) -> Effect[Result[StreamResponse, FetchError]]
 ```
 
@@ -834,7 +834,7 @@ An operation of capability `Fetch`.
 
 #### `Fetch.sendStream`
 
-```bynk
+```bynk,ignore
 fn sendStream(req: Request, body: Stream[Bytes], options: FetchOptions) -> Effect[Result[StreamResponse, FetchError]]
 ```
 
@@ -842,7 +842,7 @@ An operation of capability `Fetch`.
 
 ### `Upstream`
 
-```bynk
+```bynk,ignore
 capability Upstream {
 	fn forward(request: InboundRequest, path: String) -> Effect[Result[Forwarded, UpstreamError]]
 	fn exchange(sent: UpstreamRequest) -> Effect[Result[Forwarded, UpstreamError]]
@@ -858,7 +858,7 @@ result's origin before sending; `path` must start with `/`.
 
 #### `Upstream.forward`
 
-```bynk
+```bynk,ignore
 fn forward(request: InboundRequest, path: String) -> Effect[Result[Forwarded, UpstreamError]]
 ```
 
@@ -866,7 +866,7 @@ An operation of capability `Upstream`.
 
 #### `Upstream.exchange`
 
-```bynk
+```bynk,ignore
 fn exchange(sent: UpstreamRequest) -> Effect[Result[Forwarded, UpstreamError]]
 ```
 
@@ -882,7 +882,7 @@ Calling it from a program is `bynk.test.upstream_exchange_outside_suite`.
 
 ### `Secrets`
 
-```bynk
+```bynk,ignore
 capability Secrets {
 	fn get(name: String) -> Effect[Option[Secret]]
 }
@@ -892,7 +892,7 @@ Reads named secrets from the platform's secret store.
 
 #### `Secrets.get`
 
-```bynk
+```bynk,ignore
 fn get(name: String) -> Effect[Option[Secret]]
 ```
 
@@ -900,7 +900,7 @@ An operation of capability `Secrets`.
 
 ### `Locale`
 
-```bynk
+```bynk,ignore
 capability Locale {
 	fn current() -> Effect[LocaleTag]
 }
@@ -911,7 +911,7 @@ returns a fixed reference tag (`"en"`) on every platform.
 
 #### `Locale.current`
 
-```bynk
+```bynk,ignore
 fn current() -> Effect[LocaleTag]
 ```
 
@@ -919,7 +919,7 @@ An operation of capability `Locale`.
 
 ### `Claim`
 
-```bynk
+```bynk,ignore
 type Claim = enum {
 	Claimed,
 	AlreadyClaimed,
@@ -931,7 +931,7 @@ claim a key, `AlreadyClaimed` for every later one while the claim lasts.
 
 ### `Idempotency`
 
-```bynk
+```bynk,ignore
 capability Idempotency {
 	fn dedup[T, K](key: K) -> Effect[Option[T]]
 	fn remember[T, K](key: K, value: T, expiresAfter: Duration) -> Effect[()]
@@ -966,7 +966,7 @@ lapses. `claim` records no outcome and is separate from `dedup`/`remember`.
 
 #### `Idempotency.dedup`
 
-```bynk
+```bynk,ignore
 fn dedup[T, K](key: K) -> Effect[Option[T]]
 ```
 
@@ -982,7 +982,7 @@ database), in-memory on Node and in the browser (lost on restart).
 
 #### `Idempotency.remember`
 
-```bynk
+```bynk,ignore
 fn remember[T, K](key: K, value: T, expiresAfter: Duration) -> Effect[()]
 ```
 
@@ -996,7 +996,7 @@ database), in-memory on Node and in the browser (lost on restart).
 
 #### `Idempotency.claim`
 
-```bynk
+```bynk,ignore
 fn claim[K](key: K, expiresAfter: Duration) -> Effect[Claim]
 ```
 
@@ -1010,7 +1010,7 @@ database), in-memory on Node and in the browser (lost on restart).
 
 ### `Events`
 
-```bynk
+```bynk,ignore
 capability Events {
 	fn emit[E](event: E) -> Effect[()]
 }
@@ -1028,7 +1028,7 @@ the argument, as for `Idempotency.remember[T]`: `Events.emit(e)` and
 
 #### `Events.emit`
 
-```bynk
+```bynk,ignore
 fn emit[E](event: E) -> Effect[()]
 ```
 
@@ -1036,55 +1036,55 @@ An operation of capability `Events`.
 
 ### `Clock = ClockProvider`
 
-```bynk
+```bynk,ignore
 provides Clock = ClockProvider
 ```
 
 ### `Random = RandomProvider`
 
-```bynk
+```bynk,ignore
 provides Random = RandomProvider
 ```
 
 ### `Logger = LoggerProvider`
 
-```bynk
+```bynk,ignore
 provides Logger = LoggerProvider
 ```
 
 ### `Fetch = FetchProvider`
 
-```bynk
+```bynk,ignore
 provides Fetch = FetchProvider
 ```
 
 ### `Secrets = SecretsProvider`
 
-```bynk
+```bynk,ignore
 provides Secrets = SecretsProvider
 ```
 
 ### `Locale = LocaleProvider`
 
-```bynk
+```bynk,ignore
 provides Locale = LocaleProvider
 ```
 
 ### `Idempotency = IdempotencyProvider`
 
-```bynk
+```bynk,ignore
 provides Idempotency = IdempotencyProvider
 ```
 
 ### `Events = EventsProvider`
 
-```bynk
+```bynk,ignore
 provides Events = EventsProvider
 ```
 
 ### `Upstream = UpstreamProvider`
 
-```bynk
+```bynk,ignore
 provides Upstream = UpstreamProvider
 ```
 

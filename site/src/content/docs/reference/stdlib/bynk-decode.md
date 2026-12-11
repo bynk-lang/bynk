@@ -12,7 +12,7 @@ This is the commons `bynk.decode`, shipped with the toolchain. In an editor, go-
 
 ### `DecodeErrorKind`
 
-```bynk
+```bynk,ignore
 type DecodeErrorKind = enum {
 	Malformed,
 	StructuralMismatch,

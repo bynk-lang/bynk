@@ -12,7 +12,7 @@ This is the commons `bynk.map`, shipped with the toolchain. In an editor, go-to-
 
 ### `values`
 
-```bynk
+```bynk,ignore
 fn values[K: Key, V](m: Map[K, V]) -> List[V]
 ```
 
@@ -21,7 +21,7 @@ follows `m.keys()`).
 
 ### `contains`
 
-```bynk
+```bynk,ignore
 fn contains[K: Key, V](m: Map[K, V], key: K) -> Bool
 ```
 
@@ -29,7 +29,7 @@ Deprecated: use `m.contains(key)`. True if `m` has an entry for `key`.
 
 ### `getOr`
 
-```bynk
+```bynk,ignore
 fn getOr[K: Key, V](m: Map[K, V], key: K, fallback: V) -> V
 ```
 

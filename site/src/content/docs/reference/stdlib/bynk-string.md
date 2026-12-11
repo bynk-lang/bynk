@@ -12,7 +12,7 @@ This is the commons `bynk.string`, shipped with the toolchain. In an editor, go-
 
 ### `join`
 
-```bynk
+```bynk,ignore
 fn join(parts: List[String], sep: String) -> String
 ```
 
