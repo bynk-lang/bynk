@@ -30,19 +30,22 @@ export interface RewriterValue {
   readonly steps: readonly RewriteStep[];
 }
 
+/** The emitted `HtmlRewriter` type: the steps under the brand `bynk.html.rewriter` gives it. */
+export type BrandedRewriter = RewriterValue & { readonly __brand: "HtmlRewriter" };
+
 /** `HtmlRewriter.empty()`: no steps, so a page is left as it is. */
-export function __bynkRewriterEmpty(): RewriterValue {
-  return { steps: [] };
+export function __bynkRewriterEmpty(): BrandedRewriter {
+  return { steps: [] } as unknown as BrandedRewriter;
 }
 
 /** `rewriter.on(selector, edits)`: a new rewriter with the step added; the receiver is not changed. */
-export function __bynkRewriterOn(rewriter: RewriterValue, selector: string, edits: readonly RewriteEdit[]): RewriterValue {
-  return { steps: [...rewriter.steps, { tag: "OnElement", selector, edits }] };
+export function __bynkRewriterOn<R extends RewriterValue>(rewriter: R, selector: string, edits: readonly RewriteEdit[]): R {
+  return { steps: [...rewriter.steps, { tag: "OnElement", selector, edits }] } as unknown as R;
 }
 
 /** `rewriter.onEnd(edits)`: a new rewriter with the document-end step added. */
-export function __bynkRewriterOnEnd(rewriter: RewriterValue, edits: readonly RewriteEdit[]): RewriterValue {
-  return { steps: [...rewriter.steps, { tag: "OnEnd", edits }] };
+export function __bynkRewriterOnEnd<R extends RewriterValue>(rewriter: R, edits: readonly RewriteEdit[]): R {
+  return { steps: [...rewriter.steps, { tag: "OnEnd", edits }] } as unknown as R;
 }
 
 /** The part of an engine's `Element` the edits use. */
