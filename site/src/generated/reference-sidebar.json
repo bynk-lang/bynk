@@ -65,6 +65,80 @@
         "link": "/reference/bynk-capabilities/"
       },
       {
+        "label": "Standard library",
+        "collapsed": true,
+        "items": [
+          {
+            "label": "Overview",
+            "link": "/reference/stdlib/"
+          },
+          {
+            "label": "bynk",
+            "link": "/reference/stdlib/bynk/"
+          },
+          {
+            "label": "bynk.cloudflare",
+            "link": "/reference/stdlib/bynk-cloudflare/"
+          },
+          {
+            "label": "bynk.crypto",
+            "link": "/reference/stdlib/bynk-crypto/"
+          },
+          {
+            "label": "bynk.decode",
+            "link": "/reference/stdlib/bynk-decode/"
+          },
+          {
+            "label": "bynk.html",
+            "link": "/reference/stdlib/bynk-html/"
+          },
+          {
+            "label": "bynk.list",
+            "link": "/reference/stdlib/bynk-list/"
+          },
+          {
+            "label": "bynk.locale",
+            "link": "/reference/stdlib/bynk-locale/"
+          },
+          {
+            "label": "bynk.locale.types",
+            "link": "/reference/stdlib/bynk-locale-types/"
+          },
+          {
+            "label": "bynk.map",
+            "link": "/reference/stdlib/bynk-map/"
+          },
+          {
+            "label": "bynk.ordering",
+            "link": "/reference/stdlib/bynk-ordering/"
+          },
+          {
+            "label": "bynk.range",
+            "link": "/reference/stdlib/bynk-range/"
+          },
+          {
+            "label": "bynk.set",
+            "link": "/reference/stdlib/bynk-set/"
+          },
+          {
+            "label": "bynk.string",
+            "link": "/reference/stdlib/bynk-string/"
+          },
+          {
+            "label": "bynk.testing",
+            "link": "/reference/stdlib/bynk-testing/"
+          },
+          {
+            "label": "bynk.url",
+            "link": "/reference/stdlib/bynk-url/"
+          },
+          {
+            "label": "bynk.validation",
+            "link": "/reference/stdlib/bynk-validation/"
+          }
+        ]
+      },
+      {
         "label": "Actors",
         "link": "/reference/actors/"
       },

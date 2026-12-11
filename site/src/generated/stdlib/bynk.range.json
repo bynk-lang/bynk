@@ -1,0 +1,6 @@
+{
+  "identity_path": "bynk/range.bynk",
+  "kind": "commons",
+  "source": "commons bynk.range {\n\t---\n\tWhether a `Range` request may be answered with the part (`PartialContent`) rather than the\n\twhole body, given the request's `If-Range` header and the entity tag of the representation\n\tas it is now (RFC 9110 §13.1.5).\n\n\tNo `If-Range` (`None`) means the range stands. An `If-Range` entity tag holds only when it is\n\texactly `etag` and neither is weak (`W/\"…\"`), the strong comparison `If-Range` requires. An\n\t`If-Range` that is a date never holds here, so the handler answers the whole body, which is\n\talways correct; compare a date with the object's `Last-Modified` yourself to honour it.\n\n\tWhen this is `false`, answer `200` with the full body (`RawStreamed`), not a `206`. The router\n\trefuses to send a `PartialContent` whose validator does not match the request's `If-Range`, so\n\ta handler that skips this check faults (`500`) instead of sending stale bytes.\n\t---\n\tfn ifRangeHolds(ifRange: Option[String], etag: String) -> Bool {\n\t\tmatch ifRange {\n\t\t\tNone => true,\n\t\t\tSome(held) => held == etag && !etag.startsWith(\"W/\"),\n\t\t}\n\t}\n}\n",
+  "unit": "bynk.range"
+}

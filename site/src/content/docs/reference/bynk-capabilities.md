@@ -3295,6 +3295,8 @@ fix to it; `bynk.set` has `union`,
 These are ordinary functions with no effects; see the
 [type system reference](/reference/types/).
 
+Each first-party unit has a page under the [Standard library](/reference/stdlib/), with its declarations, their doc comments and its Bynk source.
+
 `bynk.list` is deprecated (see below). Its three `Ord`-bounded free functions are the
 `List` methods `sort()`, `min()` and `max()`, which sit beside `xs.sortBy(key)` and `xs.min(key)`:
 

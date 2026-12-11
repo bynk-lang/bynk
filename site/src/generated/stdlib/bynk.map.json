@@ -1,0 +1,6 @@
+{
+  "identity_path": "bynk/map.bynk",
+  "kind": "commons",
+  "source": "commons bynk.map {\n\t---\n\tDeprecated: use `m.values()`. Returns the values of `m`, one per key (order\n\tfollows `m.keys()`).\n\t---\n\tfn values[K: Key, V](m: Map[K, V]) -> List[V] {\n\t\tm.values()\n\t}\n\n\t---\n\tDeprecated: use `m.contains(key)`. True if `m` has an entry for `key`.\n\t---\n\tfn contains[K: Key, V](m: Map[K, V], key: K) -> Bool {\n\t\tm.contains(key)\n\t}\n\n\t---\n\tDeprecated: use `m.getOrElse(key, fallback)`. Returns the value `m` holds for\n\t`key`, or `fallback` if there is none.\n\t---\n\tfn getOr[K: Key, V](m: Map[K, V], key: K, fallback: V) -> V {\n\t\tm.getOrElse(key, fallback)\n\t}\n}\n",
+  "unit": "bynk.map"
+}

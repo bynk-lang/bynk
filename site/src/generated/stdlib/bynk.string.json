@@ -1,0 +1,6 @@
+{
+  "identity_path": "bynk/string.bynk",
+  "kind": "commons",
+  "source": "commons bynk.string {\n\t---\n\tConcatenates `parts` into one string, inserting `sep` between adjacent\n\telements. Returns the empty string for an empty list.\n\t---\n\tfn join(parts: List[String], sep: String) -> String {\n\t\tlet init: Option[String] = None\n\t\tparts.fold(init, (acc, p) => match acc {\n\t\t\tSome(s) => Some(s.concat(sep).concat(p)),\n\t\t\tNone => Some(p),\n\t\t}).getOrElse(\"\")\n\t}\n}\n",
+  "unit": "bynk.string"
+}
