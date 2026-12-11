@@ -1,7 +1,7 @@
 ---
 level: patch
 changelog: Tail Workers (#3517) slice 1b, behind `bynk.tail`: a `from tail` service now emits the Worker `tail` export, decoding the platform's trace items leniently into `TraceEvent` and running `on trace` under `ctx.waitUntil`, and a case at the unit, integration or system tier drives it with `svc.trace(events)` (the system tier through the real `tail()` entry)
-probes: emit_diagnostics, diagnostic_coverage, explained_codes
+probes: emit_diagnostics, diagnostic_coverage, explained_codes, ast_importers
 ---
 
 ## ADR: tail-slice1b-emit

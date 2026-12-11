@@ -302,7 +302,7 @@ pub(super) fn emit_system_job_support(
                     ],
                 );
                 drivers.push(async_driver(
-                    format!("__sysdrive_trace_{sname}"),
+                    ["__sysdrive_trace_", sname.as_str()].concat(),
                     vec![TsParam::new("events", Some(any_type()))],
                     vec![harness_const(), expr_stmt(await_expr(delivered))],
                 ));

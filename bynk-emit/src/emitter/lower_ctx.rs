@@ -1198,7 +1198,7 @@ impl<'a> LowerCtx<'a> {
     pub(crate) fn system_trace_driver(&self, service: &str) -> Option<String> {
         match &self.mode {
             BodyMode::IntegrationCase { system_jobs, .. } if system_jobs.tail.contains(service) => {
-                Some(format!("__sysdrive_trace_{service}"))
+                Some(["__sysdrive_trace_", service].concat())
             }
             BodyMode::IntegrationCase { .. }
             | BodyMode::Method
