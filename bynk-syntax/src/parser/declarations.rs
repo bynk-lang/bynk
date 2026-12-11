@@ -3731,6 +3731,12 @@ impl<'a> Parser<'a> {
                     address_const,
                 })
             }
+            // #3517: `from tail` — the Worker's `tail` export. `tail` is a contextual identifier, like
+            // `email`: no lexer reservation, so `tail` stays an ordinary identifier elsewhere.
+            Some(TokenKind::Ident) if self.peek().is_some_and(|t| self.slice(t.span) == "tail") => {
+                self.bump();
+                Ok(ServiceProtocol::Tail)
+            }
             _ => {
                 let (span, found) = match self.peek() {
                     Some(t) => (t.span, t.kind.describe()),
@@ -3740,7 +3746,7 @@ impl<'a> Parser<'a> {
                     "bynk.service.unknown_protocol",
                     span,
                     format!(
-                        "unknown protocol after `from` — found {found}, expected `http`, `cron`, `queue`, `websocket`, `email`, or `Events`"
+                        "unknown protocol after `from` — found {found}, expected `http`, `cron`, `queue`, `websocket`, `email`, `tail`, or `Events`"
                     ),
                 )
                 .with_note(
@@ -4793,6 +4799,8 @@ impl<'a> Parser<'a> {
             // Queue-batch-handler track (#3882): a `from queue` consumer taking its
             // whole batch. Matched by ident text, no lexer reservation.
             "batch" => HandlerKind::Batch,
+            // #3517: a `from tail` service's one handler.
+            "trace" => HandlerKind::Trace,
             "schedule" => {
                 let (expr, named) = self.parse_schedule_header()?;
                 schedule_const = named;
@@ -4814,7 +4822,7 @@ impl<'a> Parser<'a> {
                     "bynk.parse.unknown_handler_kind",
                     kind_ident.span,
                     format!(
-                        "unknown handler form `{other}` — expected `call`, an HTTP method (`GET`/`POST`/`PUT`/`PATCH`/`DELETE`), `rejected`, `schedule`, `message`, or `batch`"
+                        "unknown handler form `{other}` — expected `call`, an HTTP method (`GET`/`POST`/`PUT`/`PATCH`/`DELETE`), `rejected`, `schedule`, `message`, `batch`, or `trace`"
                     ),
                 )
                 .with_note(

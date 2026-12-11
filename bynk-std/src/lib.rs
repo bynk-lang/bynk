@@ -1163,6 +1163,10 @@ pub const UNITS: &[Unit] = &[
             "VectorError",
             "ContainerError",
             "SearchError",
+            // #3517: the platform may add an outcome or a level; an unknown one decodes to the
+            // `Unknown` / `Other` variant, and a `match` needs a wildcard.
+            "TraceOutcome",
+            "TraceLevel",
         ],
         instantiable: &[
             Instantiable {
@@ -1659,6 +1663,8 @@ pub const BUILTIN_EXPERIMENTAL: &[&str] = &[
     "bynk.html.typed",
     "bynk.http.ANY",
     "bynk.http.rest",
+    // #3517 (Tail Workers): the `from tail` service and the trace event types are one feature.
+    "bynk.tail",
 ];
 
 /// #3939 (the API keys track, §17): first-party items admitted by another item's gate, as
@@ -1683,6 +1689,15 @@ pub const BUILTIN_GATED: &[(&str, &str)] = &[
     ("bynk.html.typed.literal", "bynk.html.typed"),
     ("bynk.html.typed.page", "bynk.html.typed"),
     ("bynk.html.typed.template", "bynk.html.typed"),
+    // #3517: `from tail` and the types its handler takes are one feature behind `bynk.tail`,
+    // promoted as a unit. The service header is checked under the synthetic path `bynk.tail.service`.
+    ("bynk.tail.service", "bynk.tail"),
+    ("bynk.cloudflare.TraceEvent", "bynk.tail"),
+    ("bynk.cloudflare.TraceRequest", "bynk.tail"),
+    ("bynk.cloudflare.TraceLog", "bynk.tail"),
+    ("bynk.cloudflare.TraceException", "bynk.tail"),
+    ("bynk.cloudflare.TraceOutcome", "bynk.tail"),
+    ("bynk.cloudflare.TraceLevel", "bynk.tail"),
 ];
 
 /// The `[unstable] allow` name that admits `path`: its gate, when [`BUILTIN_GATED`] gives one, else
@@ -2398,7 +2413,9 @@ mod tests {
                 // #3752 (D7): the pass-through route form.
                 "bynk.http.ANY",
                 // #3752 (D2): the rest segment, a route form.
-                "bynk.http.rest"
+                "bynk.http.rest",
+                // #3517: `from tail` and its trace event types.
+                "bynk.tail"
             ]
         );
         let extensible: Vec<(&str, &str)> = UNITS
@@ -2428,6 +2445,8 @@ mod tests {
                 ("bynk.cloudflare", "VectorError"),
                 ("bynk.cloudflare", "ContainerError"),
                 ("bynk.cloudflare", "SearchError"),
+                ("bynk.cloudflare", "TraceOutcome"),
+                ("bynk.cloudflare", "TraceLevel"),
                 ("bynk.crypto", "Digest"),
                 ("bynk.crypto", "Signature"),
                 ("bynk.crypto", "CryptoError"),

@@ -6058,6 +6058,36 @@ npm install --save-dev wrangler@latest",
                   suite demo.ledger { … }    // ✓",
     },
     Explain {
+        code: "bynk.tail.bad_params",
+        blurb: "A `from tail` service's `on trace` handler receives the whole batch the platform delivers: a list of `TraceEvent`, one per invocation of a producer Worker. So it takes exactly one parameter, of type `List[TraceEvent]`. Import `TraceEvent` from `bynk.cloudflare`; a type of that name declared in this context is not the first-party one. A tail handler runs under the experimental gate `bynk.tail`.",
+        example: "service ship from tail {\n    on trace(events: List[Int]) -> Effect[()] { … }   // ✗ not a list of `TraceEvent`\n}\n\nservice ship from tail {\n    on trace(events: List[TraceEvent]) -> Effect[()] { … }   // ✓",
+    },
+    Explain {
+        code: "bynk.tail.by_clause",
+        blurb: "A `from tail` handler runs because the platform delivers events to the Worker's `tail` export, as a cron tick runs a `from cron` handler: there is no caller to authenticate, so there is no actor to name. A `by` clause on the handler, or on the service header, is refused. Remove it.",
+        example: "service ship from tail {\n    on trace(events: List[TraceEvent]) -> Effect[()] by Scheduler { … }   // ✗ there is no caller\n}\n\nservice ship from tail {\n    on trace(events: List[TraceEvent]) -> Effect[()] { … }   // ✓",
+    },
+    Explain {
+        code: "bynk.tail.duplicate_handler",
+        blurb: "A `from tail` service has exactly one `on trace` handler: a Worker has one `tail` export, and it is handed the whole batch. To process the batch two ways, call two functions from the one handler.",
+        example: "service ship from tail {\n    on trace(events: List[TraceEvent]) -> Effect[()] { … }\n    on trace(events: List[TraceEvent]) -> Effect[()] { … }   // ✗ a second handler\n}\n\nservice ship from tail {\n    on trace(events: List[TraceEvent]) -> Effect[()] { … }   // ✓ one handler\n}",
+    },
+    Explain {
+        code: "bynk.tail.duplicate_service",
+        blurb: "A context becomes one Worker, and a Worker has one `tail` export, so a context holds at most one `from tail` service. To send events to two sinks, put the second in its own context and name both under `[deploy] tail_consumers` in `bynk.toml`.",
+        example: "service shipA from tail { … }\nservice shipB from tail { … }   // ✗ a second `from tail` service in the context\n\nservice ship from tail { … }    // ✓ one per context",
+    },
+    Explain {
+        code: "bynk.tail.return_not_effect_unit",
+        blurb: "The platform ignores what a tail handler returns, so an `on trace` handler returns `Effect[()]`: it does its work (a write, a send) and has no result to give back.",
+        example: "service ship from tail {\n    on trace(events: List[TraceEvent]) -> Effect[Int] { … }   // ✗ the platform ignores a result\n}\n\nservice ship from tail {\n    on trace(events: List[TraceEvent]) -> Effect[()] { … }   // ✓",
+    },
+    Explain {
+        code: "bynk.tail.wrong_protocol",
+        blurb: "`on trace` is the handler of a `from tail` service: the batch of events the platform delivers to a Worker's `tail` export. On a service of another protocol it has nothing to receive. Declare the service `from tail`.",
+        example: "service web from http {\n    on trace(events: List[TraceEvent]) -> Effect[()] { … }   // ✗ not a tail service\n}\n\nservice ship from tail {\n    on trace(events: List[TraceEvent]) -> Effect[()] { … }   // ✓",
+    },
+    Explain {
         code: "bynk.target.browser_bundle_only",
         blurb: "The `browser` platform builds a module that runs in a web page: one in-process bundle, with nothing to deploy. The `workers` target lays a project out as one Cloudflare Worker per context, joined by Service Bindings, which a browser cannot run. So the two do not combine. Build for the browser with the `bundle` target, which is the default, or build Workers for the `cloudflare` platform.",
         example: "bynk build --target workers --platform browser   // ✗ Workers are not a browser build\n\nbynk build --target bundle --platform browser    // ✓",
@@ -12598,6 +12628,30 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.suite.unknown_target",
         "A `suite` targets a unit that does not exist.",
         &["suite_decl"],
+    ),
+    d(
+        "bynk.tail.bad_params",
+        "A `from tail` handler does not take exactly one `List[TraceEvent]` parameter.",
+    ),
+    d(
+        "bynk.tail.by_clause",
+        "A `from tail` handler, or its service header, names an actor; the platform is the origin, so there is none.",
+    ),
+    d(
+        "bynk.tail.duplicate_handler",
+        "A `from tail` service declares more than one `on trace` handler; it has exactly one.",
+    ),
+    d(
+        "bynk.tail.duplicate_service",
+        "A context declares more than one `from tail` service; a Worker has one `tail` export.",
+    ),
+    d(
+        "bynk.tail.return_not_effect_unit",
+        "An `on trace` handler does not return `Effect[()]`.",
+    ),
+    d(
+        "bynk.tail.wrong_protocol",
+        "`on trace` is used in a service that is not `from tail`.",
     ),
     d(
         "bynk.target.browser_bundle_only",

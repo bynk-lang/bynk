@@ -2004,6 +2004,13 @@ pub enum ServiceProtocol {
         address: String,
         address_const: Option<AddressConst>,
     },
+    /// `from tail` — the Worker's `tail` export (Tail Workers, #3517 slice 1): the platform hands the
+    /// service the outcome, logs and exceptions of the producer Workers that name its Worker as a tail
+    /// consumer (`[deploy] tail_consumers`). `tail` is a contextual identifier, matched as plain `Ident`
+    /// text the way `email` is, so no lexer reservation. The service's one handler is
+    /// `on trace(events: List[TraceEvent]) -> Effect[()]`, with no `by` clause (the platform is the origin,
+    /// as for `from cron`). A context holds at most one `from tail` service.
+    Tail,
 }
 
 /// An agent declaration (v0.5 §3.6). Agents are state-bearing entities
@@ -2691,6 +2698,10 @@ pub enum HandlerKind {
     /// text right after `on`, with no lexer reservation. Syntax and model only:
     /// the checker (slice 2) and the emitter (slice 3) come later.
     Batch,
+    /// `on trace(events: List[TraceEvent]) -> Effect[()]` — the one handler of a `from tail` service
+    /// (#3517). Like `batch`, `trace` is matched by plain ident text right after `on`, with no lexer
+    /// reservation.
+    Trace,
 }
 
 /// HTTP methods supported by `on http` handlers (v0.9).

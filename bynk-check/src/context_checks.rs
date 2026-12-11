@@ -1927,6 +1927,8 @@ pub(crate) fn check_service_protocols(
                     // whole batch, on a `from queue` service only.
                     | (ServiceProtocol::Queue { .. }, HandlerKind::Batch)
                     | (ServiceProtocol::Email { .. }, HandlerKind::Message)
+                    // #3517: a `from tail` service's one handler.
+                    | (ServiceProtocol::Tail, HandlerKind::Trace)
                     // v0.103/v0.106: a `from websocket` admits `on open` (the
                     // upgrade), and the inbound/close lifecycle `on message`/`on
                     // close` (slice 3b-iii).
@@ -2044,6 +2046,16 @@ pub(crate) fn check_service_protocols(
                 errors.push(batch_wrong_protocol(handler, &service.protocol));
                 continue;
             }
+            // #3517: `on trace` is a `from tail` service's handler, and refused anywhere else with its own code.
+            if handler.kind == HandlerKind::Trace
+                && !matches!(service.protocol, ServiceProtocol::Tail)
+            {
+                errors.push(crate::tail::trace_wrong_protocol(
+                    handler,
+                    protocol_label(&service.protocol),
+                ));
+                continue;
+            }
             match &service.protocol {
                 ServiceProtocol::Call => {
                     let suggested = match &handler.kind {
@@ -2052,6 +2064,7 @@ pub(crate) fn check_service_protocols(
                         HandlerKind::Message | HandlerKind::Batch => "from queue(\"…\")",
                         HandlerKind::Open | HandlerKind::Close => "from websocket(in: …, out: …)",
                         HandlerKind::Event => "from Events(EventType)",
+                        HandlerKind::Trace => "from tail",
                         HandlerKind::Call => continue,
                     };
                     errors.push(
@@ -2166,6 +2179,7 @@ fn protocol_label(p: &ServiceProtocol) -> &'static str {
         ServiceProtocol::WebSocket { .. } => "from websocket",
         ServiceProtocol::Events { .. } => "from Events",
         ServiceProtocol::Email { .. } => "from email",
+        ServiceProtocol::Tail => "from tail",
     }
 }
 
@@ -4049,6 +4063,8 @@ fn check_service_decls(
     // v0.44: a service is one protocol adapter — every handler's form must
     // match the service's `from <protocol>` header.
     crate::email::check_service_protocols_and_email(table, &typed.types, errors, tys);
+    // #3517: the `from tail` services' gate, one-per-context rule and handler shape.
+    crate::tail::check_tail_services(table, &resolved.stability.policy, errors);
 
     // v0.45: actor-contract well-formedness and the handler `by`-clause checks.
     check_actor_contracts(table, resolved, refs, errors);

@@ -142,6 +142,7 @@ fn protocol_name(p: &ServiceProtocol) -> &'static str {
         ServiceProtocol::WebSocket { .. } => "websocket",
         ServiceProtocol::Events { .. } => "events",
         ServiceProtocol::Email { .. } => "email",
+        ServiceProtocol::Tail => "tail",
     }
 }
 
