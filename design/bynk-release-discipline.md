@@ -334,20 +334,29 @@ external bar is met on a series of candidates, is in
 
 The phase starts at `1.0.0-rc.1`, which is cut once the pre-1.0 programme
 ([#4093](https://github.com/bynk-lang/bynk/issues/4093)) and the three gates are done,
-and ends when 1.0.0 is tagged or the maintainer rules at the 8-week limit. It sits
+and ends only when 1.0.0 is tagged. At the 8-week limit the maintainer rules. If the first-party evidence is accepted, 1.0.0 is cut. If not, the candidate series continues, and the maintainer records what is still required and sets the next review date. It sits
 between Part 1's pre-1.0 releases and its monthly cadence from 1.0.
 
 ### Versioning and publication
 
-A candidate is `1.0.0-rc.N`, N counting from 1. That is an ordinary semver
-pre-release, so each channel carries it as that channel's own prerelease, and none of
-them presents it as the current stable release:
+**These are requirements on the release tooling, not a description of it.** The release
+workflow and scripts do not yet do what follows: they were written for stable `X.Y.Z`
+releases, and followed as they stand a candidate either fails the tag check or publishes as
+a stable release that cannot be unpublished. The gaps are tracked in
+[#5346](https://github.com/bynk-lang/bynk/issues/5346). **`1.0.0-rc.1` is not cut until
+#5346 is closed.**
+
+A candidate is `1.0.0-rc.N`, N counting from 1. That is an ordinary semver pre-release,
+and each channel must carry it as that channel's own prerelease, with none of them
+presenting it as the current stable release:
 
 - **The version.** The workspace version in `Cargo.toml`, the in-workspace dependency
   requirements and `tree-sitter-bynk/package.json` all read `1.0.0-rc.N`, the same
-  string, as they do for a stable release. The tag is `v1.0.0-rc.N`, on a commit whose
-  CI is green, cut as in Part 1 (the Book's release page, sidebar entry and route
-  first).
+  string, as they do for a stable release, and the tag check compares that whole string
+  with the tag `v1.0.0-rc.N`. A manifest kept at `1.0.0` under an `-rc` tag is not
+  acceptable: it would publish the crates and the grammar as stable `1.0.0`. The tag is
+  on a commit whose CI is green, cut as in Part 1 (the Book's release page, sidebar entry
+  and route first).
 - **crates.io.** The crates publish as `1.0.0-rc.N`. Cargo does not select a
   pre-release unless it is asked for, so `cargo install bynk` and a plain
   `bynk = "0.x"` requirement keep resolving to the last stable release; an adopter
@@ -355,9 +364,12 @@ them presents it as the current stable release:
 - **npm.** `tree-sitter-bynk` publishes with `--tag next`, so `latest` stays on the
   last stable version. An adopter installs `tree-sitter-bynk@next`.
 - **GitHub.** The Release carries the **prerelease** flag and is not marked latest, so
-  the installers and the editor extension's server pin, which follow the last
-  non-prerelease release, keep to the last stable one until an adopter names a
-  candidate on purpose.
+  the installers (`releases/latest/download/install.sh`) keep to the last stable release
+  until an adopter names a candidate on purpose.
+- **The editor extension's server pin** names the last stable release, not a candidate:
+  the release workflow's canary dispatch is sent for pre-release tags too, and the
+  extension's pin-bump follows that dispatch, so the pin must be made to skip a
+  pre-release.
 
 A candidate is not cut daily. As in Part 1, a release is cut when the work it ships is
 whole: a breaking increment, or a batch that an adopter needs together, at the
@@ -367,9 +379,18 @@ until 1.0.0 itself.
 
 ### Notes
 
-Each candidate's release body carries the cumulative migration note (Part 1) for the
-increments **since the previous candidate**; `rc.1`'s covers the increments since the
-last stable release. A breaking change between candidates is recorded as a `breaking:`
+Each release body carries the cumulative migration note (Part 1) for the **net** change
+over a range, and the range depends on the release:
+
+- `rc.1` covers the increments since the **last stable release**.
+- Each later candidate covers the increments since the **previous candidate**.
+- `1.0.0` covers the net change since the **last stable release**, not since the last
+  candidate: an upgrader who skipped the series and moves straight from the last 0.x
+  release to 1.0.0 needs that delta.
+
+`cargo xtask release-notes` must pick those bases: the last stable release for `rc.1` and
+for `1.0.0`, and the previous candidate for each later candidate. That is a requirement on
+the tool, in #5346, like the ones above. A breaking change between candidates is recorded as a `breaking:`
 line in its increment's pending file, as it is today, and that line is what the note is
 built from.
 

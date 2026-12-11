@@ -174,9 +174,7 @@ series** rather than on stable releases.
    stored data, is the increment the bar asks for. The series is expected to contain
    both, so a breaking increment and a state migration between candidates are the
    evidence being collected and not something to avoid.
-3. **The limit is 8 weeks from `rc.1`.** If two external deployments have not
-   completed by then, the maintainer decides whether the first-party evidence (item 4)
-   is enough to tag 1.0. The decision is the maintainer's and is recorded on #3055.
+3. **The limit is 8 weeks from `rc.1`.** At the 8-week limit the maintainer rules. If the first-party evidence is accepted, 1.0.0 is cut. If not, the candidate series continues, and the maintainer records what is still required and sets the next review date. The phase ends only when 1.0.0 is tagged. The decision and its record are on #3055.
 4. **First-party runs start now, before `rc.1`.** A lane upgrades
    `bynk-lang/github-hooks` and `bynk-lang/shop` across a breaking increment and a
    state migration using **only** the published notes and codemods, and records what
