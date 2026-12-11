@@ -857,6 +857,53 @@ deployed with `bynk deploy --env split --yes`; the edit for `v2` adds an `Option
 response (compatible in both directions: a caller that expects it can be served by a callee that
 does not send it, and the reverse) and changes the route's body marker.
 
+**The project's sources.** `splitprobe` is two files and a manifest; the live check had to reconstruct
+them, so they are here, and both versions below build with `bynk build` (checked on 11 December 2026).
+
+`bynk.toml`:
+
+```toml
+[project]
+name = "splitprobe"
+version = "0.1.0"
+```
+
+`src/splitprobe/pricing.bynk`, `v1`:
+
+```bynk
+context splitprobe.pricing
+
+exports transparent { Quote }
+
+type Quote = { amount: Int, marker: String }
+
+service price {
+	on call(sku: String) -> Effect[Quote] by Caller {
+		Quote { amount: 100, marker: "v1" }
+	}
+}
+```
+
+`src/splitprobe/orders.bynk`, `v1`:
+
+```bynk
+context splitprobe.orders
+
+consumes splitprobe.pricing as Pricing
+
+service api from http {
+	on GET("/") () -> Effect[HttpResult[String]] by v: Visitor {
+		let q <- Pricing.price("widget")
+		Ok("pricing_version=\(q.marker) orders_version=v1")
+	}
+}
+```
+
+**The edit for `v2` (E1)** gives `Quote` a `note: Option[String]` (compatible both ways), and changes
+the markers: in `pricing.bynk`, `type Quote = { amount: Int, marker: String, note: Option[String] }`
+and `Quote { amount: 100, marker: "v2", note: None }`; in `orders.bynk`, `orders_version=v2`. §11.4 uses
+the same edit. A later `v3` edit changes the two markers again (`"v3"`, `orders_version=v3`).
+
 | # | Command | Expected |
 |---|---|---|
 | L1 | `bynk deploy --env split --percentage 10 --dry-run --format json` | exit 0; `splits` has two entries, state `would_start`, callee first; `refusals` empty |
@@ -904,7 +951,7 @@ Each version's variables are read from the REST version record (`GET
 | C2 | **L2 re-run.** `bynk deploy --env split --percentage 10 --yes` | exit 0, pricing first; stderr says `bynk.contracts.lock changed: 1 accepted contract(s) added for …pricing; commit it`; the lock file now holds one entry under `[accepts."splitprobe.pricing"]`; `bynk.deploy.lock` has both `splits` entries at 10, pricing with `accepts` (one hash, the one orders' stable expects), orders with `pins` naming pricing's candidate version id; orders' **candidate** version carries `BYNK_SPLIT_PINS` = `{"<PRICING>":"<that id>"}` and orders' **stable** version carries none; commit the two files |
 | C3 | **L3 re-run, P16 at 10%, P13.** 200 requests twice at 10%, with the tails running | every response is 200; no 409 and no `ContractMismatch` in either tail; orders `v2` between 5% and 15%; the pricing candidate's marker between 10% and 30% (predicted 19%, measured 17.3% on 10 December); of the responses with `orders_version` = `v2` **all** have `pricing_version` = `v2` (the pin); `pricing-tail.json` shows the candidate-caller calls with a `cloudflare-workers-version-overrides` request header, or, if the tail redacts it, record that (P13: nothing depends on it) |
 | C4 | **P16 at 50%.** `bynk deploy --env split --percentage 50 --dry-run --format json`, then `bynk deploy --env split --percentage 50 --yes`, then 200 requests twice | the dry run's pricing entry carries `effective_share` `{percentage: 75, basis: "calculated"}` (both Workers at 50%); the deploy exits 0 with no upload (the candidates' version ids in `bynk.deploy.lock` unchanged); all responses 200; the pricing candidate's marker between 65% and 85% (predicted 75%, measured 75.8%) |
-| C5 | `bynk revert --env split --yes` | exit 0, callers first; no `splits`; the lock entry C2 added is gone and nothing else changed (`git diff bynk.contracts.lock` shows only that removal); commit |
+| C5 | `bynk revert --env split --yes` | exit 0, callers first; no `splits`; the lock entry C2 added is gone and nothing else changed (`git diff bynk.contracts.lock` shows only that removal, and because the lock held nothing else the file is **deleted**, not left with an empty `[accepts]` table, #5393); commit |
 | C6 | **L3a, a callee-only split.** `bynk deploy --env split --percentage 10 --worker splitprobe-pricing --yes` | exit 0; the lock entry is added and reported; orders is not uploaded or routed (`wrangler deployments status` for ORDERS unchanged); 200 requests twice: every response 200, no 409; the pricing candidate's marker between 5% and 15% (no pinned caller here, so about 10%, not 19%); `effective_share` was absent from the plan |
 | C7 | **L3b.** `bynk revert --env split --yes`, then `bynk deploy --env split --percentage 10 --worker splitprobe-orders --dry-run --format json` with E1 applied to orders only while pricing's live stable still provides the old contract | refused, `bynk.split.contract_callee_fixed`, naming the pair; nothing uploaded; revert the edit |
 | C8 | **L3c, both split.** E1 again; `bynk deploy --env split --percentage 10 --yes`; 200 requests twice | as C2 and C3; of the responses with `orders_version` = `v2` every one has `pricing_version` = `v2`; those with `orders_version` = `v1` have `pricing_version` = `v2` about 10% of the time |

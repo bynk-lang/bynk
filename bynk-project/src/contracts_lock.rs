@@ -42,7 +42,9 @@ pub struct ContractsLock {
     // a callee accepts (the argument `bynk.schema.lock` makes for the same
     // field).
     version: u32,
-    #[serde(default)]
+    // Omitted when empty (#5393): emptying a lock leaves `version = 1` and no empty `[accepts]`
+    // table to show as a diff.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     accepts: BTreeMap<String, BTreeMap<String, Vec<String>>>,
 }
 
@@ -280,6 +282,20 @@ mod tests {
         assert!(!lock.unaccept("shop.payment", "refund", "older"));
         assert!(lock.unaccept("shop.payment", "charge", "older"));
         assert!(lock.is_empty(), "an emptied context disappears");
+    }
+
+    /// #5393: a lock with nothing in it writes no empty `[accepts]` table, so emptying one leaves
+    /// `version = 1` and nothing a diff would show, and it reads back.
+    #[test]
+    fn an_empty_lock_writes_no_accepts_table() {
+        let mut lock = ContractsLock::new();
+        assert_eq!(serialize(&lock), "version = 1\n");
+        lock.accept("shop.payment", "charge", "one");
+        assert!(serialize(&lock).contains("[accepts.\"shop.payment\"]"));
+        assert!(lock.unaccept("shop.payment", "charge", "one"));
+        let text = serialize(&lock);
+        assert_eq!(text, "version = 1\n", "{text}");
+        assert!(parse(Some(&text), root()).unwrap().is_empty());
     }
 
     #[test]
