@@ -1,0 +1,6 @@
+[project]
+name = "5264-forged"
+version = "0.1.0"
+
+[paths]
+include = ["src", "tests"]

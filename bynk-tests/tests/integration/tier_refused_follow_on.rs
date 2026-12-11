@@ -145,3 +145,70 @@ fn a_match_arm_on_an_httpresult_is_not_told_to_consume_calloutcome() {
         vec!["bynk.types.unknown_variant_in_pattern".to_string()]
     );
 }
+
+/// The notes of the `category` errors reported for `suite` (#5321).
+fn notes(suite: &str, category: &str) -> Vec<Vec<String>> {
+    let files: HashMap<PathBuf, String> = [
+        ("bynk.toml", "[project]\nname = \"p\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\", \"tests\"]\n"),
+        ("src/shop/payments.bynk", CONTEXT),
+        ("tests/payments.bynk", suite),
+    ]
+    .into_iter()
+    .map(|(p, s)| (PathBuf::from(p), s.to_string()))
+    .collect();
+    bynk_driver::project::analyse_in_memory_project_tables(&files)
+        .errors
+        .iter()
+        .filter(|a| a.error.category == category)
+        .map(|a| a.error.notes.clone())
+        .collect()
+}
+
+const OUTCOME_NOTE: &str = "`Handled` here is `HttpOutcome`'s: a `system` case's address produces it, and below `system` the call returns the route's own `HttpResult`";
+const HOOK_NESTED: &str = "case \"hook\" {\n  let r <- webhooks.POST(\"/webhooks/processor\", \"x\") by ProcessorHook(\"h\")\n  let w: Result[HttpResult[String], String] = Ok(r)\n  expect w is Ok(Handled(_))\n}\n";
+
+/// #5299, #5321: `Handled` against a route's `HttpResult` in a test body is explained as
+/// `HttpOutcome`'s, in the `is` form, the `match` form and a pattern nested in an `is` alike.
+#[test]
+fn every_unknown_variant_form_carries_the_httpoutcome_note() {
+    for (form, case, code) in [
+        ("is", HOOK_HANDLED, "bynk.types.is_unknown_variant"),
+        ("match", HOOK_MATCH, "bynk.types.unknown_variant_in_pattern"),
+        (
+            "nested",
+            HOOK_NESTED,
+            "bynk.types.unknown_variant_in_pattern",
+        ),
+    ] {
+        assert_eq!(
+            notes(&format!("suite shop.payments\n\n{case}"), code),
+            vec![vec![OUTCOME_NOTE.to_string()]],
+            "{form}"
+        );
+    }
+}
+
+/// The note is for a test body only: the same arm in context code has none.
+#[test]
+fn context_code_matching_handled_gets_no_httpoutcome_note() {
+    let context = format!(
+        "{CONTEXT}\nfn describe(r: HttpResult[String]) -> String {{\n  match r {{\n    Handled(_) => \"handled\"\n    _ => \"other\"\n  }}\n}}\n"
+    );
+    let files: HashMap<PathBuf, String> = [
+        (
+            "bynk.toml",
+            "[project]\nname = \"p\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\"]\n",
+        ),
+        ("src/shop/payments.bynk", context.as_str()),
+    ]
+    .into_iter()
+    .map(|(p, s)| (PathBuf::from(p), s.to_string()))
+    .collect();
+    let got: Vec<_> = bynk_driver::project::analyse_in_memory_project_tables(&files)
+        .errors
+        .iter()
+        .filter(|a| a.error.category == "bynk.types.unknown_variant_in_pattern")
+        .map(|a| a.error.notes.clone())
+        .collect();
+    assert_eq!(got, vec![Vec::<String>::new()]);
+}
