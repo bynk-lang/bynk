@@ -1101,7 +1101,7 @@ function tcpWriteError(e: unknown): TcpError {
   return e instanceof TypeError || /closed/i.test(message) ? { tag: "Closed" } : { tag: "Reset" };
 }
 
-class WorkersTcpConn {
+export class WorkersTcpConn {
   private buffer: Uint8Array = new Uint8Array(0);
   private reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   private writer: WritableStreamDefaultWriter<Uint8Array> | undefined;
