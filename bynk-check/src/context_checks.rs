@@ -9241,6 +9241,36 @@ pub const SUM_PAYLOAD: &str = "a sum-variant payload";
 /// boundary check still applies to it.
 pub const REQUEST_RECORD_PARAM: &str = "a request record parameter";
 
+/// v0.91 (ADR 0115 D2): `bynk.types.query_at_boundary` for a `Query[T]` written in `what`.
+fn query_at_boundary(span: Span, what: &str) -> CompileError {
+    CompileError::new(
+        "bynk.types.query_at_boundary",
+        span,
+        format!(
+            "a `Query` type cannot appear in {what} — a query is built and executed in place, never persisted or sent across a boundary"
+        ),
+    )
+    .with_note(
+        "terminate the query (`.collect`/`.first`/…) and store or send the result instead",
+    )
+}
+
+/// #3519: `bynk.types.rewriter_at_boundary` for an `HtmlRewriter` written in `what`: it is built and
+/// run in place, its callbacks are closures over the program's own values, and nothing about it
+/// serialises.
+fn rewriter_at_boundary(span: Span, what: &str) -> CompileError {
+    CompileError::new(
+        "bynk.types.rewriter_at_boundary",
+        span,
+        format!(
+            "an `HtmlRewriter` cannot appear in {what} — a rewriter is built and run in place, its callbacks are closures, and nothing about it serialises"
+        ),
+    )
+    .with_note(
+        "keep the data the rewriter is built from (a banner's text, a nonce) and build the rewriter where it runs",
+    )
+}
+
 pub fn reject_fn_types(
     r: &TypeRef,
     what: &str,
@@ -9262,22 +9292,14 @@ pub fn reject_fn_types(
                 ),
             );
         }
+        // #3519: an `HtmlRewriter` is confined, as a function value is, to locals, parameters and
+        // returns, and refused in every position this walk judges.
+        TypeRef::Named(id) if crate::templates::is_rewriter_type(&id.name, types) => {
+            errors.push(rewriter_at_boundary(id.span, what));
+        }
         // v0.91 (ADR 0115 D2): a `Query[T]` is non-storable and non-boundary —
         // built, passed within an agent, and executed, never persisted or sent.
-        TypeRef::Query(_, span) => {
-            errors.push(
-                CompileError::new(
-                    "bynk.types.query_at_boundary",
-                    *span,
-                    format!(
-                        "a `Query` type cannot appear in {what} — a query is built and executed in place, never persisted or sent across a boundary"
-                    ),
-                )
-                .with_note(
-                    "terminate the query (`.collect`/`.first`/…) and store or send the result instead",
-                ),
-            );
-        }
+        TypeRef::Query(_, span) => errors.push(query_at_boundary(*span, what)),
         // #2380 (L5): `TokenClaims` are an `Oidc` actor's verified token, read
         // through its binder where the request arrives — never stored or sent.
         TypeRef::TokenClaims(span) => {

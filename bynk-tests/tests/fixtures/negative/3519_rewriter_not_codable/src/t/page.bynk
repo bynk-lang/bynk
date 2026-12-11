@@ -1,0 +1,20 @@
+commons t.page
+
+uses bynk.html
+uses bynk.html.rewriter
+
+fn encode(r: HtmlRewriter) -> String {
+	Json.encode(r)
+}
+
+fn decode(s: String) -> Result[HtmlRewriter, DecodeError] {
+	Json.decode[HtmlRewriter](s)
+}
+
+fn same(a: HtmlRewriter, b: HtmlRewriter) -> Bool {
+	a == b
+}
+
+fn before(a: HtmlRewriter, b: HtmlRewriter) -> Bool {
+	a.compare(b) < 0
+}

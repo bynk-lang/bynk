@@ -2745,11 +2745,6 @@ agent Cart {
         example: "// t/page.bynk\nfn edits() -> List[Edit] {\n    [Edit.SetAttr(\"href\", \"https://example.com\")]   // ✗ a URL is set with `SetUrlAttr`\n}\n\nfn edits() -> List[Edit] {\n    [Edit.SetUrlAttr(\"href\", Href.root())]   // ✓ an `Href`\n}",
     },
     Explain {
-        code: "bynk.html.rewriter_construction",
-        blurb: "A rewriter's selectors and edits are checked where they are added, by `.on` and `.onEnd`, so an `HtmlRewriter` (and the `Rule`s inside it) is made only by the rewriter unit itself: `HtmlRewriter.empty()` and the calls that add steps. Writing the record out would skip those checks. Build the rewriter with `HtmlRewriter.empty().on(…)`.",
-        example: "// t/page.bynk\nfn nothing() -> HtmlRewriter {\n    HtmlRewriter { rules: [] }   // ✗ written out by hand\n}\n\nfn nothing() -> HtmlRewriter {\n    HtmlRewriter.empty()   // ✓\n}",
-    },
-    Explain {
         code: "bynk.html.selector_invalid",
         blurb: "A rewriter's selector is checked at compile time, so it is a string literal or a constant, and it is in the grammar the engine takes: a comma-separated list of compound selectors joined by a space or `>`, each a type or `*` followed by `.class`, `#id`, `[attribute]` tests (with the operators `=`, `~=`, `|=`, `^=`, `$=`, `*=` and the `i` and `s` flags), `:first-child`, `:first-of-type`, `:nth-child(…)`, `:nth-of-type(…)` and `:not(…)`. The sibling combinators, pseudo-elements, every other pseudo-class and escapes are refused, since the engine would not take them and the stream would fail when it starts.",
         example: "// t/page.bynk\nfn links() -> HtmlRewriter {\n    HtmlRewriter.empty().on(\"a:hover\", [Edit.Remove])   // ✗ not a supported pseudo-class\n}\n\nfn links() -> HtmlRewriter {\n    HtmlRewriter.empty().on(\"a\", [Edit.Remove])   // ✓\n}",
@@ -8051,6 +8046,11 @@ npm install --save-dev wrangler@latest",
                   fn parse(n: Int) -> Result[Age, ValidationError] {      // ✓ checked by `.of`\n    Age.of(n)\n}",
     },
     Explain {
+        code: "bynk.types.rewriter_at_boundary",
+        blurb: "An `HtmlRewriter` is built and run in place: its callbacks are closures over the program's own values, and nothing about it has a wire form. So it can be a local, a parameter or a return, and is refused anywhere a value is serialised, stored or sent: a record field, a sum payload, an event field, an agent key or store field, a handler or agent signature, or a capability operation. Build the rewriter where it is used, from the data that varies (a banner's text, a nonce), and keep that data, not the rewriter, in the record.",
+        example: "// t/page.bynk\ntype Page = {\n    rewriter: HtmlRewriter,    // ✗ a rewriter is not data\n}\n\ntype Page = {\n    banner: String,            // ✓ keep the data, build the rewriter where it runs\n}",
+    },
+    Explain {
         code: "bynk.types.rounding_mode_position",
         blurb: "A rounding mode is written `RoundingMode.<mode>` where the rounding happens, as the mode argument of a `Decimal`'s `round` or `div`. It is not a value: it cannot be bound to a name, stored or passed around, so the rounding at each call is visible at that call. Write the mode at the call. A mode that is not a `RoundingMode.<mode>` at all is `bynk.types.unknown_rounding_mode`.",
         example: "let mode = RoundingMode.HalfUp         // ✗ a mode is not a value\n\nprice.round(2, RoundingMode.HalfUp)    // ✓ written where it rounds",
@@ -8654,6 +8654,14 @@ pub const RETIRED: &[Retired] = &[
         why: "A commons free function may now declare `given` (#3959): capability parameters, which every call binds, and shared capabilities; an adapter's helper that declares `given` is `bynk.given.fn_unsupported`.",
         replacement: Some(
             "`given Store: Kv, Logger` on a commons function, bound at each call with `given Store = Sessions`",
+        ),
+    },
+    Retired {
+        code: "bynk.html.rewriter_construction",
+        last_release: "0.923.1",
+        why: "`HtmlRewriter` is now a built-in type with no fields, so there is no record or `Rule` to write out by hand, and the checks on `.on` and `.onEnd` cannot be bypassed (it was added and replaced within the same experimental slice, #3519).",
+        replacement: Some(
+            "`HtmlRewriter.empty()` and the calls that add steps; a rewriter held in a record field, sum payload or any boundary position is `bynk.types.rewriter_at_boundary`",
         ),
     },
     Retired {
@@ -10555,10 +10563,6 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.html.rewrite_unsafe_attribute",
         "A rewriter edit sets or removes an attribute it may not, or names one that is not a string literal: `on…`, `srcdoc`, `style` and a URL-bearing name cannot be set from a string (#3519).",
-    ),
-    d(
-        "bynk.html.rewriter_construction",
-        "A `Rule` or an `HtmlRewriter` is written out by hand outside `bynk.html.rewriter`, which would bypass the checks `.on` and `.onEnd` make (#3519).",
     ),
     d(
         "bynk.html.selector_invalid",
@@ -13869,6 +13873,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.types.return_mismatch",
         "A returned value does not match the declared return type.",
+    ),
+    d(
+        "bynk.types.rewriter_at_boundary",
+        "An `HtmlRewriter` appears in a storable or boundary-crossing position — a rewriter is built and run in place, its callbacks are closures, and nothing about it serialises (#3519).",
     ),
     d(
         "bynk.types.rounding_mode_position",

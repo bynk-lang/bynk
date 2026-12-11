@@ -501,10 +501,18 @@ fn pass_through_carrier_type(
     brand_prefix: &str,
 ) -> Option<Vec<bynk_ts::TsStmt>> {
     use bynk_check::http_pass_through::{PassThroughType, pass_through_type_of};
-    let carrier = match pass_through_type_of(t).filter(|_| is_opaque)? {
-        PassThroughType::InboundRequest => crate::emitter::ts_types::inbound_request_ts_type(),
-        PassThroughType::Forwarded => crate::emitter::ts_types::forwarded_ts_type(),
-        PassThroughType::PassThrough | PassThroughType::UpstreamError => return None,
+    // #3519: an `HtmlRewriter` is the runtime's steps (closures among them, once callbacks arrive),
+    // not a string, so it is that structural type under the brand, as a pass-through type is.
+    let carrier = if is_opaque
+        && bynk_check::templates::rewriter_item(t) == Some(bynk_check::templates::REWRITER_ITEM)
+    {
+        crate::emitter::ts_types::html_rewriter_ts_type()
+    } else {
+        match pass_through_type_of(t).filter(|_| is_opaque)? {
+            PassThroughType::InboundRequest => crate::emitter::ts_types::inbound_request_ts_type(),
+            PassThroughType::Forwarded => crate::emitter::ts_types::forwarded_ts_type(),
+            PassThroughType::PassThrough | PassThroughType::UpstreamError => return None,
+        }
     };
     let name = t.name.name.clone();
     let brand_ty = brand_type(brand_prefix, &name);

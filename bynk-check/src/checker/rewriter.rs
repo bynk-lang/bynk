@@ -1,7 +1,8 @@
 //! #3519 (HTMLRewriter, slice 1a): the compile-time rules of `bynk.html.rewriter`.
 //!
-//! A rewriter is plain data: `HtmlRewriter.empty().on(selector, edits).onEnd(edits)`, whose edits are
-//! `Edit` values. The rules here are what make that safe and checkable before any markup runs
+//! A rewriter is `HtmlRewriter.empty().on(selector, edits).onEnd(edits)`, whose edits are `Edit`
+//! values. `HtmlRewriter` is a built-in type (its steps carry closures once callbacks arrive, which
+//! no Bynk record may hold, `bynk.types.function_at_boundary`), so it is never written out by hand. The rules here are what make that safe and checkable before any markup runs
 //! through it, so each is a check on a call or a construction, not a filter at run time.
 //!
 //! - **Attribute names are literals, and the unsafe ones are refused** (`Edit.SetAttr`,
@@ -15,11 +16,11 @@
 //! - **Slice 1a's edits are constants**: written out where `.on` is called, built from literals,
 //!   constants and fragments with no holes. An edit that depends on anything else needs a
 //!   callback, which the next slice adds (`bynk.html.edit_not_constant`).
-//! - **A `Rule` and an `HtmlRewriter` are built only by `bynk.html.rewriter`**, so the rules above cannot be
-//!   bypassed by writing the data out by hand.
+//! - **Nothing else makes a rewriter**: the type is opaque, so only `HtmlRewriter.empty()` and the
+//!   calls on it do, and the rules above cannot be bypassed by writing the data out by hand.
 
 use super::*;
-use crate::templates::{self, EDIT_ITEM, REWRITER_ITEM, RULE_ITEM};
+use crate::templates::{self, EDIT_ITEM};
 
 /// A selector is not in the grammar the engine takes.
 pub const SELECTOR_INVALID: &str = "bynk.html.selector_invalid";
@@ -27,8 +28,6 @@ pub const SELECTOR_INVALID: &str = "bynk.html.selector_invalid";
 pub const EDIT_NOT_CONSTANT: &str = "bynk.html.edit_not_constant";
 /// An attribute name an edit may not set, or one that is not a literal.
 pub const UNSAFE_ATTRIBUTE: &str = "bynk.html.rewrite_unsafe_attribute";
-/// A `Rule` or an `HtmlRewriter` written out outside `bynk.html.rewriter`.
-pub const REWRITER_CONSTRUCTION: &str = "bynk.html.rewriter_construction";
 /// An edit `.onEnd` takes that has no meaning at the end of a document.
 pub const END_EDIT_UNSUPPORTED: &str = "bynk.html.end_edit_unsupported";
 
@@ -166,46 +165,11 @@ pub(super) fn check_edit_variant(owner: &TypeDecl, variant: &str, args: &[Expr],
     }
 }
 
-/// A `Rule` variant or an `HtmlRewriter` record written out outside `bynk.html.rewriter`: refused, since
-/// the checks on `.on` and `.onEnd` would be bypassed. `true` when it was refused.
-pub(super) fn refuse_closed_construction(owner: &TypeDecl, span: Span, ctx: &mut Ctx) -> bool {
-    let item = templates::rewriter_item(owner);
-    if !matches!(item, Some(RULE_ITEM | REWRITER_ITEM)) || ctx.input.is_local_type(&owner.name.name)
-    {
-        return false;
-    }
-    ctx.errors.push(
-        CompileError::new(
-            REWRITER_CONSTRUCTION,
-            span,
-            format!(
-                "`{}` is built by `HtmlRewriter.empty()`, `.on` and `.onEnd`, not written out",
-                owner.name.name
-            ),
-        )
-        .with_note(
-            "a rewriter's selectors and edits are checked where they are added, so the data is not built by hand: `HtmlRewriter.empty().on(\"head\", [Edit.Append(html\"…\")])`",
-        ),
-    );
-    true
-}
-
-/// Whether `e` is an `HtmlRewriter` value, going by its type.
-fn is_rewriter_type(e: &Expr, ctx: &Ctx) -> bool {
-    ctx.expr_types.get(&e.id).is_some_and(|t| {
-        matches!(&*ctx.tys.get(t.ty), Ty::Named { name, .. }
-            if ctx.input.types.get(name).is_some_and(|d| templates::rewriter_item(d) == Some(REWRITER_ITEM)))
-    })
-}
-
 /// `.on(selector, edits)` and `.onEnd(edits)` on an `HtmlRewriter`: the selector is a literal or
 /// a constant in the engine's grammar, and the edits are a constant list. Checked after the call
 /// itself, so a type error in an argument is reported first and these rules only judge arguments
 /// that are well typed.
-pub(super) fn check_rewriter_call(receiver: &Expr, method: &Ident, args: &[Expr], ctx: &mut Ctx) {
-    if !matches!(method.name.as_str(), "on" | "onEnd") || !is_rewriter_type(receiver, ctx) {
-        return;
-    }
+pub(super) fn check_rewriter_call(method: &Ident, args: &[Expr], ctx: &mut Ctx) {
     let (selector, edits) = match (method.name.as_str(), args) {
         ("on", [selector, edits]) => (Some(selector), edits),
         ("onEnd", [edits]) => (None, edits),

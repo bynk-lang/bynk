@@ -1,0 +1,6 @@
+{
+  "code": "bynk.html.rewriter_construction",
+  "lastRelease": "0.923.1",
+  "replacement": "`HtmlRewriter.empty()` and the calls that add steps; a rewriter held in a record field, sum payload or any boundary position is `bynk.types.rewriter_at_boundary`",
+  "why": "`HtmlRewriter` is now a built-in type with no fields, so there is no record or `Rule` to write out by hand, and the checks on `.on` and `.onEnd` cannot be bypassed (it was added and replaced within the same experimental slice, #3519)."
+}

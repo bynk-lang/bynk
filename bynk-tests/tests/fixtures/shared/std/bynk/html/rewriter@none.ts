@@ -62,26 +62,18 @@ export const Edit = {
 };
 
 /**
- * One step of a rewriter, in the order it was added: the edits for every element a selector
- * matches, or the edits for the document's end. A rewriter keeps its steps, and `HtmlRewriter`
- * is how they are made.
- */
-export type Rule =
-    { readonly tag: "OnElement"; readonly selector: string; readonly edits: readonly Edit[] }
-  | { readonly tag: "OnEnd"; readonly edits: readonly Edit[] };
-
-export const Rule = {
-  OnElement: (selector: string, edits: readonly Edit[]): Rule => ({ tag: "OnElement", selector, edits }),
-  OnEnd: (edits: readonly Edit[]): Rule => ({ tag: "OnEnd", edits }),
-};
-
-/**
  * Transforms the HTML an upstream answers: a list of steps (`.on` for an element, `.onEnd` for the
  * document's end), each a list of edits. The selector is a literal or a constant, checked at
  * compile time against Cloudflare's selector grammar (`bynk.html.selector_invalid`), and the edits
  * are constants, written out where `.on` is called (`bynk.html.edit_not_constant`). A rewriter
  * is a value: it never reads or stores the page it will rewrite. Experimental, behind
  * `bynk.html.rewriter` and `bynk.html.typed` in `[unstable] allow`.
+ *
+ * A rewriter is a built-in type, not a record: the runtime holds its steps, and a later slice adds
+ * callbacks, which are closures, which no record or sum may hold (`bynk.types.function_at_boundary`).
+ * So it is built only by `HtmlRewriter.empty()` and the calls below, and, like a function value, it
+ * is a local, a parameter or a return, never a record field, a sum payload or anything stored or
+ * sent (`bynk.types.rewriter_at_boundary`).
  *
  * ```bynk,fragment
  * fn branding() -> HtmlRewriter {
@@ -90,31 +82,14 @@ export const Rule = {
  *     .onEnd([Edit.Append(html"<!-- served by bynk -->")])
  * }
  * ```
+ *
+ * `HtmlRewriter.empty()` is a rewriter with no steps, which leaves a page as it is. `.on(selector,
+ * edits)` is this rewriter, then `edits` applied to every element `selector` matches; steps run in
+ * the order they were added, and when several match one element their edits run in that order.
+ * `.onEnd(edits)` is this rewriter, then `edits` appended at the end of the document, after
+ * everything else: the end of a document can only be appended to, so `edits` are `Append` and
+ * `AppendText` (`bynk.html.end_edit_unsupported`).
  */
-export interface HtmlRewriter {
-  readonly rules: readonly Rule[];
-}
+export type HtmlRewriter = { readonly steps: readonly unknown[] } & { readonly __brand: "HtmlRewriter" };
 
-export const HtmlRewriter = {
-  /**
-   * A rewriter with no steps: it leaves a page as it is.
-   */
-  empty(): HtmlRewriter {
-    return { rules: [] };
-  },
-  /**
-   * This rewriter, then `edits` applied to every element `selector` matches. Steps run in the order they
-   * were added, and when several match one element their edits run in that order.
-   */
-  on(self: HtmlRewriter, selector: string, edits: readonly Edit[]): HtmlRewriter {
-    return { rules: [...self.rules, Rule.OnElement(selector, edits)] };
-  },
-  /**
-   * This rewriter, then `edits` applied at the end of the document, after everything else. The end
-   * of a document can only be appended to, so `edits` are `Append` and `AppendText`
-   * (`bynk.html.end_edit_unsupported`).
-   */
-  onEnd(self: HtmlRewriter, edits: readonly Edit[]): HtmlRewriter {
-    return { rules: [...self.rules, Rule.OnEnd(edits)] };
-  },
-};
+export const HtmlRewriter = {};

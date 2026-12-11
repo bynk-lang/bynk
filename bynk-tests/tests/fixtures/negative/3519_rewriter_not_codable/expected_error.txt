@@ -1,0 +1,4 @@
+bynk.types.json_uncodable `HtmlRewriter` cannot be encoded as JSON
+bynk.types.json_uncodable `HtmlRewriter` cannot be decoded from JSON
+bynk.types.not_comparable operator `==` cannot compare `HtmlRewriter`
+bynk.types.not_orderable `compare` needs an orderable receiver, but `HtmlRewriter` is not

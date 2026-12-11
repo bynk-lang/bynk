@@ -1,0 +1,10 @@
+{
+  "blurb": "An `HtmlRewriter` is built and run in place: its callbacks are closures over the program's own values, and nothing about it has a wire form. So it can be a local, a parameter or a return, and is refused anywhere a value is serialised, stored or sent: a record field, a sum payload, an event field, an agent key or store field, a handler or agent signature, or a capability operation. Build the rewriter where it is used, from the data that varies (a banner's text, a nonce), and keep that data, not the rewriter, in the record.",
+  "category": "Type checking",
+  "categoryAnchor": "type-checking",
+  "code": "bynk.types.rewriter_at_boundary",
+  "constructs": [],
+  "example": "// t/page.bynk\ntype Page = {\n    rewriter: HtmlRewriter,    // ✗ a rewriter is not data\n}\n\ntype Page = {\n    banner: String,            // ✓ keep the data, build the rewriter where it runs\n}",
+  "severity": "error",
+  "summary": "An `HtmlRewriter` appears in a storable or boundary-crossing position — a rewriter is built and run in place, its callbacks are closures, and nothing about it serialises (#3519)."
+}

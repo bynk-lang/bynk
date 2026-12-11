@@ -126,6 +126,7 @@ pub(in super::super) fn lower_json_codec_call(
         | StaticOp::RequestCookies(_)
         | StaticOp::Stream(_)
         | StaticOp::Forwarded(_)
+        | StaticOp::HtmlRewriter(_)
         | StaticOp::HttpResult(_)
         | StaticOp::QueueResult(_)
         | StaticOp::TestConnection(_)

@@ -3565,7 +3565,7 @@ compile-time checks.**
 Running a rewriter over a response stream, and applying it to a forwarded answer, come in the next
 slices of the track, so a rewriter built today is a checked value that nothing yet applies.
 
-A rewriter is plain data, built with `HtmlRewriter.empty()`, `.on(selector, edits)` for each element a
+A rewriter is a value of the built-in type `HtmlRewriter`, built with `HtmlRewriter.empty()`, `.on(selector, edits)` for each element a
 selector matches and `.onEnd(edits)` for the end of the document, in the order the steps are added:
 
 ```bynk,fragment
@@ -3598,8 +3598,12 @@ those six (each takes a `String` and escapes it as element text), `Remove` and `
   `javascript:` cannot arrive as a string. `RemoveAttr` removes any attribute.
 - **`.onEnd` appends.** The engine's document-end handler can only append, so `.onEnd` takes `Append` and
   `AppendText` and refuses every other edit (`bynk.html.end_edit_unsupported`).
-- **A rewriter is built only by `bynk.html.rewriter`.** Writing an `HtmlRewriter` or a `Rule` out by hand is
-  `bynk.html.rewriter_construction`, since it would skip the checks above.
+- **A rewriter is a built-in type, and stays where it is built.** `HtmlRewriter` is not a record: the
+  runtime holds its steps, and the callbacks a later slice adds are closures, which no record or sum may
+  hold (`bynk.types.function_at_boundary`). So it is made only by `HtmlRewriter.empty()` and the calls on
+  it, and, like a function value, it is a local, a parameter or a return: a record field, a sum payload,
+  an event field, an agent store field, a handler signature and a capability operation all refuse it
+  (`bynk.types.rewriter_at_boundary`). Keep the data a rewriter is built from, and build it where it runs.
 
 ### `If-Range`: `bynk.range`
 

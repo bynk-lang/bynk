@@ -473,6 +473,11 @@ kernel_ops! {
         Status = "status", "status() -> Int";
         Header = "header", "header(name: String) -> Option[String]";
     }
+/// `HtmlRewriter` (#3519, slice 1b): a rewriter, which a method adds a step to and answers.
+    HtmlRewriterOp {
+        On = "on", "on(selector: String, edits: List[Edit]) -> HtmlRewriter";
+        OnEnd = "onEnd", "onEnd(edits: List[Edit]) -> HtmlRewriter";
+    }
 /// `TestConnection[F]` (#3051): a case's recording handle for a `from
 /// websocket` connection; a test body only.
     TestConnectionOp {
@@ -553,6 +558,8 @@ pub enum KernelOp {
     InboundRequest(InboundRequestOp),
     /// #3752: `status` and `header` on a `Forwarded`.
     Forwarded(ForwardedOp),
+    /// #3519: `on` and `onEnd` on an `HtmlRewriter`.
+    HtmlRewriter(HtmlRewriterOp),
     Bytes(BytesOp),
     /// #3955: `compare` on any `Ord` value.
     Ord(OrdOp),
@@ -591,6 +598,7 @@ impl KernelOp {
             KernelOp::Secret(o) => o.name(),
             KernelOp::InboundRequest(o) => o.name(),
             KernelOp::Forwarded(o) => o.name(),
+            KernelOp::HtmlRewriter(o) => o.name(),
             KernelOp::Bytes(o) => o.name(),
             KernelOp::Ord(o) => o.name(),
             KernelOp::Enum(o) => o.name(),
@@ -703,6 +711,10 @@ kernel_ops! {
     ForwardedStatic {
         Of = "of", "Forwarded.of(status: Int, headerLines: List[String], body: Stream[Bytes]) -> Forwarded";
     }
+/// `HtmlRewriter.empty()` (#3519): a rewriter with no steps.
+    HtmlRewriterStatic {
+        Empty = "empty", "HtmlRewriter.empty() -> HtmlRewriter";
+    }
 /// The typed `Json` codec statics (v0.22b, ADR 0045).
     JsonStatic {
         Encode = "encode", "Json.encode(value: T) -> String";
@@ -754,6 +766,7 @@ pub enum IntrinsicNs {
     Stream,
     /// `bynk`'s `Forwarded` (#3752, D20), whose `of` only a suite calls.
     Forwarded,
+    HtmlRewriter,
     /// An `HttpResult` variant reference or construction (`NotFound`, `HttpResult.Ok(x)`).
     HttpResult,
     /// A `QueueResult` variant (`Ack`, `Retry(reason)`).
@@ -786,6 +799,7 @@ impl IntrinsicNs {
             IntrinsicNs::RequestCookies => t::REQUEST_COOKIES,
             IntrinsicNs::Stream => t::STREAM,
             IntrinsicNs::Forwarded => "Forwarded",
+            IntrinsicNs::HtmlRewriter => "HtmlRewriter",
             IntrinsicNs::HttpResult => t::HTTP_RESULT,
             IntrinsicNs::QueueResult => t::QUEUE_RESULT,
             IntrinsicNs::TestConnection => "TestConnection",
@@ -819,6 +833,7 @@ pub enum StaticOp {
     RequestCookies(RequestCookiesStatic),
     Stream(StreamStatic),
     Forwarded(ForwardedStatic),
+    HtmlRewriter(HtmlRewriterStatic),
     Json(JsonStatic),
     Yaml(YamlStatic),
     Form(FormStatic),
@@ -847,6 +862,7 @@ impl StaticOp {
             StaticOp::RequestCookies(_) => IntrinsicNs::RequestCookies,
             StaticOp::Stream(_) => IntrinsicNs::Stream,
             StaticOp::Forwarded(_) => IntrinsicNs::Forwarded,
+            StaticOp::HtmlRewriter(_) => IntrinsicNs::HtmlRewriter,
             StaticOp::Json(_) => IntrinsicNs::Json,
             StaticOp::Yaml(_) => IntrinsicNs::Yaml,
             StaticOp::Form(_) => IntrinsicNs::Form,
@@ -875,6 +891,7 @@ impl StaticOp {
             StaticOp::RequestCookies(o) => o.name(),
             StaticOp::Stream(o) => o.name(),
             StaticOp::Forwarded(o) => o.name(),
+            StaticOp::HtmlRewriter(o) => o.name(),
             StaticOp::Json(o) => o.name(),
             StaticOp::Yaml(o) => o.name(),
             StaticOp::Form(o) => o.name(),
@@ -909,6 +926,9 @@ impl StaticOp {
             }
             IntrinsicNs::Stream => StaticOp::Stream(StreamStatic::from_name(name)?),
             IntrinsicNs::Forwarded => StaticOp::Forwarded(ForwardedStatic::from_name(name)?),
+            IntrinsicNs::HtmlRewriter => {
+                StaticOp::HtmlRewriter(HtmlRewriterStatic::from_name(name)?)
+            }
             IntrinsicNs::Json => StaticOp::Json(JsonStatic::from_name(name)?),
             IntrinsicNs::Yaml => StaticOp::Yaml(YamlStatic::from_name(name)?),
             IntrinsicNs::Form => StaticOp::Form(FormStatic::from_name(name)?),
@@ -1063,6 +1083,7 @@ mod tests {
             RequestCookiesOp,
             TokenClaimsOp,
             SecretOp,
+            HtmlRewriterOp,
             BytesOp,
             OrdOp,
             EnumOp,
@@ -1087,6 +1108,7 @@ mod tests {
             RequestCookiesStatic,
             StreamStatic,
             ForwardedStatic,
+            HtmlRewriterStatic,
             JsonStatic,
             YamlStatic,
             FormStatic,

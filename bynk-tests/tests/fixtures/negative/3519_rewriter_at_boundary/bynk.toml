@@ -1,5 +1,5 @@
 [project]
-name = "3519-rewriter-construction"
+name = "3519-rewriter-selector-invalid"
 version = "0.1.0"
 
 [unstable]

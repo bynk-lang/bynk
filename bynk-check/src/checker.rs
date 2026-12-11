@@ -74,6 +74,7 @@ pub mod enum_wire;
 mod erase;
 mod expressions;
 mod fragments;
+mod html_rewriter_calls;
 mod rewriter;
 pub use fragments::{fragment_analysis, fragment_inline_code};
 mod kernel_hint;

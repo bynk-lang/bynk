@@ -18,3 +18,7 @@ fn branding() -> HtmlRewriter {
 		.on("footer", [KeepContent, Remove])
 		.onEnd([Edit.Append(html"<!-- served by bynk -->")])
 }
+
+fn with_nav(r: HtmlRewriter) -> HtmlRewriter {
+	r.on("nav", [Edit.AppendText("!")])
+}
