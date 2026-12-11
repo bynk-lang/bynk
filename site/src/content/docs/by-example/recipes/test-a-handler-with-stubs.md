@@ -87,7 +87,8 @@ case "a failed probe is recorded as code 0" {
 ```
 
 - `consumes` goes **after** the `suite` header, never before it (a file starts with its `suite` line), and
-  must name each capability and type the suite uses (`Fetch`, `FetchError`, `Response` above).
+  gives the suite the unit's own `consumes` as they stand, so `Fetch` needs no line of its own; add
+  `consumes` only for what the unit does not bring (`FetchError`, `Response` above).
 - A case that is not given a stub gets the double's default; `expect Fetch.send never called` checks a
   handler did not call out.
 - State persists across the calls of one case, and starts fresh in the next: the route above sees what

@@ -233,3 +233,27 @@ heading = "Change a stored or wire type safely"
 kind = "plain-words"
 baseline_rank = 0
 note = "N6."
+
+[[query]]
+q = "undefined"
+expect = "by-example/recipes/absence-versus-failure#absence-versus-failure-and-typing-none"
+heading = "Absence versus failure, and typing None"
+kind = "plain-words"
+baseline_rank = 0
+note = "N3. As for `null`."
+
+[[query]]
+q = "nullable"
+expect = "by-example/recipes/absence-versus-failure#absence-versus-failure-and-typing-none"
+heading = "Absence versus failure, and typing None"
+kind = "plain-words"
+baseline_rank = 0
+note = "N3. As for `undefined`."
+
+[[query]]
+q = "tagged union"
+expect = "by-example/recipes/model-states-as-a-sum-type#model-states-as-a-sum-type-not-option-fields"
+heading = "Model states as a sum type, not Option fields"
+kind = "plain-words"
+baseline_rank = 0
+note = "N3. Was an alias for the sum-type reference; the recipe now answers it."

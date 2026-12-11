@@ -235,10 +235,28 @@ fn a_recipes_suites_run_and_pass() {
         )
         .unwrap();
         let mut cases = 0;
+        let mut units: BTreeMap<String, Option<String>> = BTreeMap::new();
+        let groups: std::collections::BTreeSet<&str> = blocks
+            .iter()
+            .filter(|f| f.info.starts_with("bynk,project="))
+            .map(|f| f.info.as_str())
+            .collect();
+        assert!(
+            groups.len() <= 1,
+            "{}: a recipe with suites mixes project groups {groups:?}; its suites run against one project",
+            r.name
+        );
         for f in &blocks {
             let plain = f.info == "bynk" || f.info.starts_with("bynk,project=");
             match header(&f.body) {
                 Some((kind, name)) if plain && kind != "suite" => {
+                    let group = f.info.strip_prefix("bynk,project=").map(str::to_string);
+                    if let Some(prev) = units.insert(name.to_string(), group.clone()) {
+                        panic!(
+                            "{}: the unit {name} is shown twice (project groups {prev:?} and {group:?}); a recipe with suites shows each unit once, so the suites test the version the page means",
+                            r.name
+                        );
+                    }
                     let path = root
                         .join("src")
                         .join(name.replace('.', "/"))
@@ -247,7 +265,11 @@ fn a_recipes_suites_run_and_pass() {
                     fs::write(path, &f.body).unwrap();
                 }
                 Some(("suite", name)) if f.info == "bynk,fragment" => {
-                    cases += f.body.matches("\ncase \"").count();
+                    cases += f
+                        .body
+                        .lines()
+                        .filter(|l| l.trim_start().starts_with("case \""))
+                        .count();
                     fs::write(
                         root.join("src/tests").join(format!("{name}.test.bynk")),
                         &f.body,
@@ -270,8 +292,15 @@ fn a_recipes_suites_run_and_pass() {
             String::from_utf8_lossy(&out.stdout),
             String::from_utf8_lossy(&out.stderr)
         );
+        let tally = format!("{cases} passed, 0 failed");
+        let counted = text.match_indices(&tally).any(|(i, _)| {
+            !text[..i]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_ascii_digit())
+        });
         assert!(
-            out.status.success() && text.contains(&format!("{cases} passed, 0 failed")),
+            out.status.success() && counted,
             "{}: the suites on the page should pass all {cases} cases:\n{text}",
             r.name
         );

@@ -4,7 +4,7 @@
     "section": "reference/types#list-methods"
   },
   {
-    "phrases": ["try catch", "throw an exception"],
+    "phrases": ["null", "optional value", "try catch", "throw an exception"],
     "section": "reference/types#option-and-result-methods"
   },
   {
