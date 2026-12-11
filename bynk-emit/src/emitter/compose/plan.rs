@@ -747,4 +747,70 @@ mod tests {
         let plan = ComposePlan::decide(&facts(vec![("shop", ctx(&[]))]));
         plan.units["shop"].hosted_wants_envelope("shop", "On");
     }
+
+    /// #5335 (3.1). Two consumers of one context compose it once, before both. Duplicates the
+    /// order of `positive/102_full_orders_payment_integration/expected/compose.ts`, where the
+    /// consumed `payment` is built before the `orders` that takes its surface.
+    #[test]
+    fn a_context_two_units_consume_is_composed_once_before_both() {
+        let plan = ComposePlan::decide(&facts(vec![
+            ("a", ctx(&["shared"])),
+            ("b", ctx(&["shared"])),
+            ("shared", ctx(&[])),
+        ]));
+        assert_eq!(plan.bundle_order, ["shared", "a", "b"]);
+    }
+
+    /// A context without services is walked for its own dependencies but not composed: what it
+    /// consumes still comes before the consumer that reached it through it.
+    #[test]
+    fn a_serviceless_middle_unit_is_walked_but_not_composed() {
+        let mut middle = ctx(&["leaf"]);
+        middle.has_services = false;
+        let plan = ComposePlan::decide(&facts(vec![
+            ("top", ctx(&["middle"])),
+            ("middle", middle),
+            ("leaf", ctx(&[])),
+        ]));
+        assert_eq!(plan.bundle_order, ["leaf", "top"]);
+    }
+
+    /// A cycle in `consumes` (the checker refuses it earlier) still terminates the walk, each unit
+    /// once, rather than looping.
+    #[test]
+    fn a_consumes_cycle_does_not_loop_the_order_walk() {
+        let plan = ComposePlan::decide(&facts(vec![("a", ctx(&["b"])), ("b", ctx(&["a"]))]));
+        let mut order = plan.bundle_order.clone();
+        order.sort();
+        assert_eq!(order, ["a", "b"]);
+    }
+
+    /// A key both the handlers and a provider name keeps the handlers' source, and a key only a
+    /// provider names is added. No fixture asserts the precedence directly: it is read only
+    /// through the rendered `deps` of a Worker, so this adds an assertion no corpus fixture makes.
+    #[test]
+    fn a_handlers_cross_capability_wins_a_key_a_provider_also_names() {
+        let mut unit = ctx(&[]);
+        unit.handler_cross_caps
+            .insert("Payments".to_string(), "shop.pay".to_string());
+        unit.provider_cross_caps
+            .insert("Payments".to_string(), "shop.other".to_string());
+        unit.provider_cross_caps
+            .insert("Ledger".to_string(), "shop.ledger".to_string());
+        let plan = ComposePlan::decide(&facts(vec![("app", unit)]));
+        let caps = plan.units["app"].cross_caps();
+        assert_eq!(caps["Payments"], "shop.pay");
+        assert_eq!(caps["Ledger"], "shop.ledger");
+        assert_eq!(caps.len(), 2);
+    }
+
+    /// The root flag rides through unchanged: a Workers build has no composition root.
+    #[test]
+    fn the_plan_carries_whether_a_bundle_has_a_root() {
+        let mut f = facts(vec![("app", ctx(&[]))]);
+        f.bundle_root = false;
+        assert!(!ComposePlan::decide(&f).bundle_root);
+        f.bundle_root = true;
+        assert!(ComposePlan::decide(&f).bundle_root);
+    }
 }
