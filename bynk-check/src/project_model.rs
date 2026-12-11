@@ -1659,6 +1659,21 @@ fn bool_option_value(
     }
 }
 
+/// A `Tcp` option's checked value, or its refusal recorded and `None`.
+fn tcp_option_result(
+    checked: Result<crate::symbols::OptionValue, CompileError>,
+    path: &std::path::Path,
+    errors: &mut ErrorSink,
+) -> Option<crate::symbols::OptionValue> {
+    match checked {
+        Ok(value) => Some(value),
+        Err(e) => {
+            errors.push_for(Some(path), e);
+            None
+        }
+    }
+}
+
 /// Interop I5 (#1972): the value of one instance option: one positional
 /// literal of the option's kind (P3, #2342). `@worker("name")` names a Worker,
 /// so it must be a Worker name as Cloudflare takes one: lowercase letters,
@@ -1703,9 +1718,17 @@ fn instance_option_value(
         );
         return None;
     }
+    // #3518: a `Tcp` instance's `@tls` is a bare word, its `@port` a port other than 25, its
+    // `@timeout` a bounded number of seconds. Read here, so the checks of another capability's
+    // `@tls` below never see them.
+    if base == "Tcp"
+        && let Some(checked) = crate::tcp_options::value(kind, option, &arg.value.kind, arg.span)
+    {
+        return tcp_option_result(checked, path, errors);
+    }
     let value = match (kind, &arg.value.kind) {
         // Read above: a type option has its own shape.
-        (firstparty::OptionKind::Type, _) => return None,
+        (firstparty::OptionKind::Type | firstparty::OptionKind::Word, _) => return None,
         (firstparty::OptionKind::Str, ExprKind::StrLit(value)) => OptionValue::Str(value.clone()),
         (firstparty::OptionKind::Str, _) => {
             errors.push_for(
@@ -1774,38 +1797,6 @@ fn instance_option_value(
                 .with_note("Cloudflare creates an index only with a dimension count in its supported range, 32 to 1536"),
             );
             return None;
-        }
-        // #3518: a `Tcp` instance's `@tls` is a bare word, its `@port` a port other than 25, its
-        // `@timeout` a bounded number of seconds.
-        (firstparty::OptionKind::Word, kind) => {
-            match crate::tcp_options::tls_option(kind, arg.span) {
-                // Read here, so the checks of another capability's `@tls` below never see it.
-                Ok(value) => return Some(value),
-                Err(e) => {
-                    errors.push_for(Some(path), e);
-                    return None;
-                }
-            }
-        }
-        (firstparty::OptionKind::PositiveInt, ExprKind::IntLit { value, .. })
-            if base == "Tcp" && option == bynk_std::TCP_PORT_OPTION =>
-        {
-            match crate::tcp_options::port_option(*value, arg.span) {
-                Ok(value) => value,
-                Err(e) => {
-                    errors.push_for(Some(path), e);
-                    return None;
-                }
-            }
-        }
-        (firstparty::OptionKind::Duration, kind) if base == "Tcp" => {
-            match crate::tcp_options::timeout_option(kind, arg.span) {
-                Ok(value) => value,
-                Err(e) => {
-                    errors.push_for(Some(path), e);
-                    return None;
-                }
-            }
         }
         (firstparty::OptionKind::PositiveInt, ExprKind::IntLit { value, .. })
             if base == "Container"
@@ -1880,13 +1871,8 @@ fn instance_option_value(
     // #3518: a `Tcp` instance's `@host` is a host name or address, and a written one is not an
     // address the platform refuses.
     if base == "Tcp" && option == bynk_std::TCP_HOST_OPTION {
-        return match crate::tcp_options::host_option(text, arg.from_const.is_none(), arg.span) {
-            Ok(()) => Some(value),
-            Err(e) => {
-                errors.push_for(Some(path), e);
-                None
-            }
-        };
+        let checked = crate::tcp_options::host_option(text, arg.from_const.is_none(), arg.span);
+        return tcp_option_result(checked.map(|()| value.clone()), path, errors);
     }
     // #3752 (D13): an `Upstream`'s `@origin` is a serialised origin.
     if base == "Upstream" && option == "origin" {

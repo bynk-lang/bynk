@@ -95,6 +95,25 @@ pub fn tls_mode(options: &[(String, OptionValue)]) -> TlsMode {
         .unwrap_or(TlsMode::On)
 }
 
+/// A `Tcp` instance's `@tls`, `@port` or `@timeout`, checked; `None` for any other option.
+pub fn value(
+    kind: bynk_std::OptionKind,
+    option: &str,
+    expr: &ExprKind,
+    span: Span,
+) -> Option<Result<OptionValue, CompileError>> {
+    match (kind, expr) {
+        (bynk_std::OptionKind::Word, _) => Some(tls_option(expr, span)),
+        (bynk_std::OptionKind::PositiveInt, ExprKind::IntLit { value, .. })
+            if option == bynk_std::TCP_PORT_OPTION =>
+        {
+            Some(port_option(*value, span))
+        }
+        (bynk_std::OptionKind::Duration, _) => Some(timeout_option(expr, span)),
+        _ => None,
+    }
+}
+
 /// The value of `@tls(word)`: one of [`TCP_TLS_MODES`], written bare.
 pub fn tls_option(kind: &ExprKind, span: Span) -> Result<OptionValue, CompileError> {
     if let ExprKind::Ident(id) = kind

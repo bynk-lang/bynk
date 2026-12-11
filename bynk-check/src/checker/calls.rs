@@ -2364,31 +2364,15 @@ pub(crate) fn check_static_call(
         ) {
             return None;
         }
-        for (i, (param_ty, arg)) in op_clone.params.iter().zip(args.iter()).enumerate() {
-            let param_ty = substitute(*param_ty, &subst, tys);
-            let arg_ty = match &arg_tys {
-                Some(cached) => cached[i],
-                // #4104: the instance was checked above and is no value to type.
-                None if analytics_query && i == 0 => Some(param_ty),
-                None => type_of(arg, Some(param_ty), ctx),
-            };
-            if let Some(actual) = arg_ty
-                && !compatible(actual, param_ty, tys)
-            {
-                ctx.errors.push(CompileError::new(
-                    "bynk.types.argument_mismatch",
-                    arg.span,
-                    format!(
-                        "argument {} to capability `{}.{}` has type `{}`, but parameter expects `{}`",
-                        i + 1,
-                        type_name.name,
-                        method.name,
-                        actual.display(tys),
-                        param_ty.display(tys)
-                    ),
-                ));
-            }
-        }
+        check_capability_args(
+            &op_clone,
+            args,
+            &arg_tys,
+            analytics_query,
+            &subst,
+            (&type_name.name, &method.name),
+            ctx,
+        );
         // #3518: a `Tcp` call that runs a closure holds the connection to it.
         if super::tcp_calls::is_with_connection(&type_name.name, &method.name, ctx)
             && let Some(closure) = args.first()
@@ -8807,5 +8791,44 @@ mod tests {
             ),
         ]);
         a.assert_clean();
+    }
+}
+
+/// Type-checks each argument of a capability call against its operation's parameters,
+/// re-using the types already worked out when the arguments fixed the type parameters.
+fn check_capability_args(
+    op: &CapabilityOpInfo,
+    args: &[Expr],
+    arg_tys: &Option<Vec<Option<TyId>>>,
+    analytics_query: bool,
+    subst: &HashMap<String, TyId>,
+    (cap_name, op_name): (&str, &str),
+    ctx: &mut Ctx,
+) {
+    let tys = ctx.tys;
+    for (i, (param_ty, arg)) in op.params.iter().zip(args.iter()).enumerate() {
+        let param_ty = substitute(*param_ty, subst, tys);
+        let arg_ty = match arg_tys {
+            Some(cached) => cached[i],
+            // #4104: the instance was checked above and is no value to type.
+            None if analytics_query && i == 0 => Some(param_ty),
+            None => type_of(arg, Some(param_ty), ctx),
+        };
+        if let Some(actual) = arg_ty
+            && !compatible(actual, param_ty, tys)
+        {
+            ctx.errors.push(CompileError::new(
+                "bynk.types.argument_mismatch",
+                arg.span,
+                format!(
+                    "argument {} to capability `{}.{}` has type `{}`, but parameter expects `{}`",
+                    i + 1,
+                    cap_name,
+                    op_name,
+                    actual.display(tys),
+                    param_ty.display(tys)
+                ),
+            ));
+        }
     }
 }

@@ -406,6 +406,36 @@ pub(super) fn refuse_connection_in_background(
     );
 }
 
+/// #3518: a connection is handed to a `withConnection` closure, never built. Refuses a record
+/// literal of a connection type (still checking its field values); `None` when it refused.
+pub(super) fn allow_construction(
+    type_name: &Ident,
+    fields: &[bynk_syntax::ast::FieldInit],
+    span: Span,
+    ctx: &mut Ctx,
+) -> Option<()> {
+    if conn_kind(&type_name.name, &ctx.input.types).is_none() {
+        return Some(());
+    }
+    ctx.errors.push(
+        CompileError::new(
+            "bynk.tcp.connection_constructed",
+            span,
+            format!(
+                "`{}` is a connection `Tcp.withConnection` hands to its closure: there is no socket behind one written out",
+                type_name.name
+            ),
+        )
+        .with_note("open one with `withConnection`, and use the one it gives you"),
+    );
+    for f in fields {
+        if let Some(v) = &f.value {
+            let _ = type_of(v, None, ctx);
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use crate::stability::StabilityPolicy;
