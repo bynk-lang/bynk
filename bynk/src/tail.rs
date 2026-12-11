@@ -2383,12 +2383,10 @@ mod tests {
         );
     }
 
-    /// #5049: the deployed version, when the message carries `scriptVersion`, is on its log,
-    /// request and exception events; with none the key is absent (every recorded-shape message).
-    /// The message with it is the fixture's SYNTHETIC last one.
     /// #5392: a message with no log, no exception and no tail-info (a healthy request from a Worker
     /// that logs nothing) used to produce no event at all, so a split's traffic was invisible to
-    /// `bynk tail --format json`. It is an `invocation`, carrying the version that served it.
+    /// `bynk tail --format json`. Every invocation is now an `invocation` event, carrying the
+    /// version that served it. This parses one recorded-shape message into its JSON lines.
     fn invocation_lines(raw: &str, tag: &str) -> Vec<String> {
         let dir = scratch(tag);
         let value: serde_json::Value = serde_json::from_str(raw).unwrap();
@@ -2505,6 +2503,9 @@ mod tests {
         assert!(bare.shaped(&log_only).is_none());
     }
 
+    /// #5049: the deployed version, when the message carries `scriptVersion`, is on its log,
+    /// request and exception events; with none the key is absent (every recorded-shape message).
+    /// The message with it is the fixture's SYNTHETIC last one.
     #[test]
     fn events_carry_the_deployed_version_when_wrangler_reports_one() {
         let dir = scratch("version");
