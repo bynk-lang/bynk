@@ -1,0 +1,24 @@
+// #5319: a subscriber that records the id of the envelope it was delivered.
+context shop.ledger
+
+consumes shop.order
+consumes bynk { EventEnvelope }
+
+agent Books {
+  key id: String
+  store lastId: Cell[String] = ""
+
+  on call note(i: String) -> Effect[()] {
+    lastId := i
+  }
+
+  on call last() -> Effect[String] {
+    lastId
+  }
+}
+
+service OnPlaced from Events(Placed) {
+  on event(e: Placed, env: EventEnvelope) -> Effect[()] {
+    Books("all").note(env.eventId)
+  }
+}
