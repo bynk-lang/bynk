@@ -30,7 +30,14 @@ for the package itself.
 [package]
 name = "acme/money"
 version = "1.0.0"
+toolchain = "0.925.0"   # optional: the oldest `bynk` it compiles with
 ```
+
+`toolchain` is optional. It names a released `bynk` version you have tested the
+package against, as a bare version rather than a range. `bynk publish` carries it
+into the registry's index, so a consumer on an older `bynk` is given another
+version when one fits, or told the minimum it needs. See
+[the minimum toolchain](/reference/tooling/manifest/#the-minimum-toolchain).
 
 The project that publishes routes its organisation to the registry in
 `[registries]`:

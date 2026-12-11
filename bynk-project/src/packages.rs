@@ -268,6 +268,46 @@ pub const NOT_FETCHED: &str = "bynk.package.not_fetched";
 pub const VERSION_CONFLICT: &str = "bynk.package.version_conflict";
 /// #2240: `bynk.lock` can't be read.
 pub const LOCK_INVALID: &str = "bynk.package.lock_invalid";
+/// A package states a minimum `bynk` (`[package] toolchain`) newer than this one.
+pub const TOOLCHAIN_TOO_OLD: &str = "bynk.package.toolchain_too_old";
+
+/// This toolchain's version: the workspace version, which every crate shares.
+pub const TOOLCHAIN_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The problem, if a package's stated minimum `toolchain` is newer than `running`.
+/// `dependency` is `Some((name, version))` for a dependency and `None` for the
+/// root package, whose own key is checked too. An unparseable minimum is not
+/// reported here: `check_manifest` refuses it where the manifest is read.
+fn toolchain_problem(
+    running: &str,
+    dependency: Option<(&str, Option<&str>)>,
+    min: &str,
+) -> Option<GraphProblem> {
+    let min_v = semver::Version::parse(min).ok()?;
+    let running_v = semver::Version::parse(running).ok()?;
+    if min_v <= running_v {
+        return None;
+    }
+    Some(match dependency {
+        Some((name, version)) => {
+            let of = version.map_or(format!("`{name}`"), |v| format!("`{name}` {v}"));
+            GraphProblem::new(
+                TOOLCHAIN_TOO_OLD,
+                format!("{of} needs bynk {min} or newer; this is bynk {running}"),
+            )
+            .with_note(format!(
+                "upgrade bynk, or depend on an older `{name}` that this bynk supports"
+            ))
+        }
+        None => GraphProblem::new(
+            TOOLCHAIN_TOO_OLD,
+            format!("this package's `[package] toolchain` is {min}, but this is bynk {running}"),
+        )
+        .with_note(
+            "upgrade bynk, or lower `toolchain` to the oldest bynk the package compiles with",
+        ),
+    })
+}
 /// #2274: a locked registry package whose organisation now routes elsewhere.
 pub const SOURCE_MISMATCH: &str = "bynk.registry.source_mismatch";
 /// #2274: an organisation no registry serves (while this build has no
@@ -308,6 +348,16 @@ pub fn resolve_graph(
     let Some(root_doc) = read_manifest(project_root, overlay) else {
         return (None, problems);
     };
+    if let Some(min) = root_doc
+        .0
+        .get("package")
+        .and_then(|v| v.as_table())
+        .and_then(|t| t.get("toolchain"))
+        .and_then(|v| v.as_str())
+        && let Some(p) = toolchain_problem(TOOLCHAIN_VERSION, None, min)
+    {
+        problems.push(p);
+    }
     let deps = specs_of(&root_doc);
     let dev = dev_specs_of(&root_doc);
     if deps.is_empty() && dev.is_empty() {
@@ -556,6 +606,15 @@ pub fn resolve_graph(
                     ),
                 ));
                 continue;
+            }
+            if let Some(min) = &config.toolchain
+                && let Some(p) = toolchain_problem(
+                    TOOLCHAIN_VERSION,
+                    Some((&id.name(), config.version.as_deref())),
+                    min,
+                )
+            {
+                problems.push(p);
             }
             if let Some(other) = graph.by_id(&id)
                 && (fetched || graph.packages[other].fetched)

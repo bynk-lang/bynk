@@ -1040,3 +1040,90 @@ fn adding_an_identical_package_again_changes_nothing() {
         yanked
     );
 }
+
+/// Publish `acme/money` at `version` with `[package] toolchain = "<minimum>"`.
+fn publish_needing(root: &Path, reg: &Path, key: &Path, version: &str, minimum: &str) {
+    let pkg = root.join("pkgs").join(format!("money-{version}"));
+    write(
+        &pkg.join("bynk.toml"),
+        &format!(
+            "[package]\nname = \"acme/money\"\nversion = \"{version}\"\ntoolchain = \"{minimum}\"\n"
+        ),
+    );
+    write(&pkg.join("src/currency.bynk"), &currency(2));
+    let (code, out) = bynk(
+        root,
+        &root.join("home"),
+        &[
+            "registry",
+            "add",
+            reg.to_str().unwrap(),
+            pkg.to_str().unwrap(),
+            "--key",
+            key.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(code, 0, "{out}");
+}
+
+/// S5 (#5351): the manifest's `toolchain` reaches the index line, selection skips a version that
+/// needs a newer `bynk`, and when nothing else fits, fetch and `bynk add` name the minimum under
+/// `bynk.package.toolchain_too_old`, not `version_conflict`.
+#[test]
+fn a_toolchain_minimum_reaches_the_index_and_selection() {
+    let root = scratch("toolchain");
+    let (reg, key, pin) = registry(&root);
+    publish(
+        &root,
+        &reg,
+        &key,
+        "money",
+        "1.0.0",
+        "currency",
+        &currency(3),
+        "",
+    );
+    publish_needing(&root, &reg, &key, "1.1.0", "99.0.0");
+    publish_needing(&root, &reg, &key, "2.0.0", "99.1.0");
+    publish_needing(&root, &reg, &key, "2.1.0", "99.0.0");
+
+    let index = std::fs::read_to_string(reg.join("acme/money")).unwrap();
+    assert!(index.contains("\"toolchain\":\"99.0.0\""), "{index}");
+    assert!(index.contains("\"toolchain\":null"), "{index}");
+
+    // `^1` skips 1.1.0, which needs bynk 99, and takes 1.0.0.
+    let home = root.join("home");
+    let a = app(&root, &file_url(&reg), "^1", "");
+    let (code, out) = bynk(&a, &home, &["check"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(lock(&a).contains("version = \"1.0.0\""), "{}", lock(&a));
+
+    // `^2`: every version needs a newer bynk. The least upgrade that helps is named.
+    let a = app(&root, &file_url(&reg), "^2", "");
+    let (code, out) = bynk(&a, &home, &["check"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("error[bynk.package.toolchain_too_old]")
+            && out.contains("needs bynk 99.0.0 or newer; this is bynk "),
+        "{out}"
+    );
+    assert!(!out.contains("version_conflict"), "{out}");
+
+    // `bynk add` says why, where it used to drop the reason.
+    let b = root.join("add_app");
+    write(
+        &b.join("bynk.toml"),
+        &format!(
+            "[project]\nname = \"app\"\n\n[registries.acme-internal]\nindex = \"{}\"\norganisations = [\"acme\"]\n{pin}\n",
+            file_url(&reg)
+        ),
+    );
+    write(&b.join("src/books.bynk"), "commons books\n");
+    let (code, out) = bynk(&b, &home, &["add", "acme/money@^2"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("needs bynk 99.0.0 or newer")
+            && out.contains("bynk.package.toolchain_too_old"),
+        "{out}"
+    );
+}

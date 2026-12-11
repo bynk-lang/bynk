@@ -186,7 +186,7 @@ fn admit_checked(
         checksum,
         deps: core.deps,
         npm: core.npm,
-        toolchain: None,
+        toolchain: core.toolchain,
         yanked: false,
         withdrawn: None,
         sig: String::new(),
@@ -702,9 +702,18 @@ pub fn add_dependency(
         semver::Version::parse(crate::DRIVER_VERSION).unwrap_or(semver::Version::new(0, 0, 0));
     let ranges: Vec<String> = range.iter().cloned().collect();
     let chosen =
-        super::select::choose(&lines, &ranges, None, &toolchain).map_err(|_| match &range {
-            Some(r) => format!("registry `{registry}` has no `{package}` matching `{r}`"),
-            None => format!("registry `{registry}` has no usable version of `{package}`"),
+        super::select::choose(&lines, &ranges, None, &toolchain).map_err(|why| match why {
+            super::select::NoVersion::Toolchain(min) => format!(
+                "every usable version of `{package}`{} needs bynk {min} or newer; this is bynk {toolchain} (bynk.package.toolchain_too_old)",
+                range.as_ref().map_or(String::new(), |r| format!(" matching `{r}`")),
+            ),
+            super::select::NoVersion::UnreadableToolchain(raw) => format!(
+                "a version of `{package}` states the minimum bynk `{raw}`, which isn't a version this bynk can read, so it is not chosen (bynk.package.toolchain_too_old)"
+            ),
+            _ => match &range {
+                Some(r) => format!("registry `{registry}` has no `{package}` matching `{r}`"),
+                None => format!("registry `{registry}` has no usable version of `{package}`"),
+            },
         })?;
     let written = range.unwrap_or_else(|| format!("^{}", chosen.version));
     let manifest = project.join("bynk.toml");

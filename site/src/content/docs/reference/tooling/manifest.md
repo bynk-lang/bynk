@@ -226,18 +226,54 @@ have no default (unset stays unset).
 ## `[package]`
 
 A shareable project's identity, in place of `[project]`. A manifest with both
-is refused, so a project never has two names. Nothing is published or fetched
-yet: the name and version are checked now, and `exports` is checked by
-`bynk check`.
+is refused, so a project never has two names. The name, version and
+`toolchain` are checked when the manifest is read, and `exports` is checked by
+`bynk check`. `bynk publish` puts a package in a registry, and a registry
+dependency is fetched and locked (see [`[dependencies]`](#dependencies)).
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `name` | string | required | `organisation/package`, like `acme/money`. The organisation matches `[a-z][a-z0-9-]*`. The package matches `[a-z][a-z0-9_]*` and isn't a Bynk keyword, because a consumer writes it in source as the start of `<alias>.<unit>`; a hyphenated name is refused with the underscore spelling suggested. Each is at most 64 characters. The organisation `bynk` is reserved for first-party packages. |
-| `version` | string | — | Strict semver 2.0, like `1.4.0`. Publishing will require it. |
+| `version` | string | — | Strict semver 2.0, like `1.4.0`. Publishing requires it. |
 | `description` | string | — | A one-line description. |
 | `license` | string | — | The licence, as an SPDX expression. |
 | `repository` | string | — | The source repository's URL. |
+| `toolchain` | string | — | The oldest `bynk` the package compiles with, as a bare version like `0.925.0`, never a range. See [the minimum toolchain](#the-minimum-toolchain). |
 | `exports` | array of strings | every commons and adapter | The units the package shares. |
+
+### The minimum toolchain
+
+```toml
+[package]
+name = "acme/money"
+version = "1.4.0"
+toolchain = "0.925.0"   # the oldest `bynk` this package compiles with
+```
+
+`toolchain` names a **released** `bynk` version that you have tested the package
+against, which is what a minimum honestly means. Version numbers are given out
+when a change merges, so you cannot name the next one in advance.
+
+- **A toolchain that is too old is told so.** When the running `bynk` is older,
+  the package fails with [`bynk.package.toolchain_too_old`](/reference/diagnostics/bynk.package.toolchain_too_old/),
+  naming both versions, in place of a confusing error about a method this
+  `bynk` does not have. The check covers path, git and registry dependencies,
+  whether or not they are locked, and the project's own `[package]`.
+- **A registry skips a version that needs a newer `bynk`.** `bynk publish` writes
+  the value into the version's index line. When another version fits every range,
+  selection takes it. When none does, `bynk fetch` and `bynk add` name the least
+  `bynk` that would help, under the same code.
+- **The value is a bare version, and a malformed one is refused.** It must be
+  strict semver. A range such as `>=0.925` is refused by the manifest check and
+  by a registry. An index line whose `toolchain` is not a version is never chosen,
+  and the error names the value.
+- **Only a minimum.** A toolchain that is too *new* is not covered. From 1.0, a
+  package's source keeps compiling on newer toolchains, so a minimum is enough.
+- **Older toolchains.** A `bynk` released before this key refuses it as an unknown
+  key in `[package]`. For a path or git dependency that reads
+  `` `[package]` has no key named `toolchain` ``, which has the same meaning: upgrade.
+  A registry consumer on an older `bynk` is unaffected, because selection reads
+  the index line first.
 
 **What a package shares.** A package shares **commons** and **adapters**, and
 never a **context**: a context is a deployment unit, and its Worker, secrets

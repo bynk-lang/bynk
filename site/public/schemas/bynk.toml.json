@@ -608,6 +608,10 @@
           "description": "The URL of the package's source repository.",
           "type": "string"
         },
+        "toolchain": {
+          "description": "The oldest `bynk` the package compiles with: a bare semver version\n(`0.925.0`), not a range. A toolchain older than this refuses the\npackage with `bynk.package.toolchain_too_old`, and a registry skips the\nversion for it. Name a released version you have tested against.",
+          "type": "string"
+        },
         "version": {
           "description": "The package's version, in strict semver (`1.4.0`). Publishing will\nrequire it.",
           "type": "string"
