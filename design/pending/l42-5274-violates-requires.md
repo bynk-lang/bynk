@@ -1,5 +1,6 @@
 ---
 level: minor
+probes: diagnostic_coverage, emit_diagnostics, explained_codes
 changelog: A case may now claim that a function refused its precondition with `expect <call> violates <name>` (bare against the directly called function, or qualified `fn.clause` deeper in the call chain), on a pure call; `BynkContractError` carries structured kind, function and clause fields that the claim matches on; an `ensures` claim is `bynk.expect.postcondition_not_claimable`, and `bynk test --mutate` now kills a weakened `requires`
 ---
 
