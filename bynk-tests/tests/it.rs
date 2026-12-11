@@ -113,6 +113,8 @@ mod integration {
     mod firstparty_sources;
     #[path = "fix_gate.rs"]
     mod fix_gate;
+    #[path = "fix_warning_gate.rs"]
+    mod fix_warning_gate;
     #[path = "fixture_fmt_gate.rs"]
     mod fixture_fmt_gate;
     #[path = "fuzz_smoke.rs"]
