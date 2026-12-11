@@ -18,11 +18,12 @@ use crate::deploy::ledger::DeployLock;
 use crate::deploy::plan::Entry;
 use crate::deploy::provisioning::schema_agent_versions;
 use crate::deploy::revert::{rest_applied_migrations, rest_deployments, rest_version_facts};
+use crate::deploy::split_accepts;
 use crate::deploy::split_checks::{self, AccountState, Disposition, Run, Sides};
 
 use super::refusals::Supplied;
 use super::split_edges;
-use super::splits::{PlanSplit, Planned};
+use super::splits::{LockChange, PlanSplit, Planned};
 
 /// What the checks read from the account. Narrower than `revert::Account`, so a `--dry-run` needs
 /// REST and no wrangler.
@@ -234,17 +235,30 @@ pub(super) fn plan_start(cx: &Cx<'_>, reads: Result<&dyn SplitReads, &Cloudflare
             .and_then(|r| r.stable_version.clone())
             .unwrap_or_default();
         let at = (name.clone(), members(declared, worker));
-        let candidate_id = ledger.map(|l| l.candidate.clone());
+        let candidate_id = ledger
+            .filter(|l| !l.is_pending())
+            .map(|l| l.candidate.clone());
         match verdict.disposition {
             Disposition::Refused => {}
             Disposition::WouldStart | Disposition::WouldResume => {
-                report.splits.push(PlanSplit::planned(
-                    at,
-                    (stable_id, candidate_id),
-                    Planned::Start {
-                        percentage: cx.percentage,
-                    },
-                ))
+                // D11(a): the older contracts the candidate would accept for its stable callers.
+                let change = LockChange::of(&split_accepts::wanted(
+                    worker,
+                    &at.1,
+                    &read_contracts_manifest(&worker_dir).unwrap_or_default(),
+                    cx.lock,
+                    cx.environment,
+                ));
+                report.splits.push(
+                    PlanSplit::planned(
+                        at,
+                        (stable_id, candidate_id),
+                        Planned::Start {
+                            percentage: cx.percentage,
+                        },
+                    )
+                    .with_lock_change(change),
+                )
             }
             Disposition::WouldAdjust { from } => report.splits.push(PlanSplit::planned(
                 at,
@@ -329,7 +343,7 @@ fn already_live(candidate: &Facts, stable: &Facts) -> bool {
 }
 
 /// The contexts a Worker hosts: a group's members, or the one context of a Worker of its own.
-pub(super) fn members(declared: &Resources, worker: &str) -> Vec<String> {
+pub(crate) fn members(declared: &Resources, worker: &str) -> Vec<String> {
     if declared.members.is_empty() {
         vec![bynk_project::paths::context_of_worker_dir(worker)]
     } else {

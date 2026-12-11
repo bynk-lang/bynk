@@ -1697,15 +1697,25 @@ fn revert_run(root: &Path, opts: &RevertOptions) -> Result<ExitCode, String> {
         return Ok(ExitCode::FAILURE);
     }
     let before = toml::to_string(&lock).ok();
+    // D11(a): what each split Worker's split added to `bynk.contracts.lock`, read before its entry goes.
+    let added = crate::deploy::split_accepts::recorded_by_worker(
+        &lock,
+        &opts.environment,
+        planned.plan.workers.iter().map(|w| w.worker.as_str()),
+    );
     let mut done = Vec::new();
-    match execute(
+    let executed = execute(
         &account,
         &planned,
         &mut lock,
         &lock_path,
         &opts.environment,
         &mut done,
-    ) {
+    );
+    for line in crate::deploy::split_accepts::release(root, &lock, &opts.environment, &added) {
+        emsg!("bynk: note: {line}");
+    }
+    match executed {
         Ok(()) => {
             eprintln!(
                 "bynk: reverted {} Worker(s): {}",

@@ -17,7 +17,11 @@ use super::*;
 pub(crate) struct SplitRecord {
     /// The Cloudflare version id serving `100 - percentage` of the traffic.
     pub(crate) stable: String,
-    /// The Cloudflare version id serving `percentage` of the traffic.
+    /// The Cloudflare version id serving `percentage` of the traffic. Empty while the entry only
+    /// records what the run is about to change (`accepts`) and no candidate is uploaded yet
+    /// (D11(a), ruling 6): defaulted and omitted when empty, so an entry with a candidate and a
+    /// ledger from before the field read and write as they did.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) candidate: String,
     /// An integer from 0 to 99; 0 is "uploaded, not yet routed". A ledger naming another value
     /// does not read ([`MAX_PERCENTAGE`]), so what later slices compute from it (`100 -
@@ -48,6 +52,23 @@ pub(crate) struct SplitRecord {
     /// The candidate's sampling rate in parts per million (#5052); absent when none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) trace_sample: Option<u32>,
+    /// D11(a): the older contracts this split added to `bynk.contracts.lock` so the candidate
+    /// callee answers the stable callers (context → service → hashes), and only those it added,
+    /// never an entry that was already there. Written **before** the lock is, so a run that stops
+    /// between the two leaves a record of exactly what the lock may or may not hold: a revert
+    /// removes these and nothing else, and a promote leaves the lock alone.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) accepts: Accepts,
+}
+
+/// The older contracts a split added to `bynk.contracts.lock`: context → service → hashes.
+pub(crate) type Accepts = BTreeMap<String, BTreeMap<String, Vec<String>>>;
+
+impl SplitRecord {
+    /// Recorded before any candidate was uploaded: only `accepts` and the stable are known.
+    pub(crate) fn is_pending(&self) -> bool {
+        self.candidate.is_empty()
+    }
 }
 
 /// The largest share a candidate can have while the stable still serves some: 100 is a promote.
@@ -195,6 +216,10 @@ mod tests {
             contract_owners: BTreeMap::from([("Quote".into(), "shop.pricing".into())]),
             build: Some("b-1".into()),
             trace_sample: Some(1000),
+            accepts: BTreeMap::from([(
+                "shop.pricing".into(),
+                BTreeMap::from([("Quote".into(), vec!["9f00".into(), "a1b2".into()])]),
+            )]),
         }
     }
 
@@ -235,6 +260,54 @@ mod tests {
         );
         assert_eq!(read.environments, lock.environments);
         assert!(read.splits("staging").is_empty());
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// D11(a): the split's entry as it is written **before** any candidate exists (the stable and
+    /// what the split adds to `bynk.contracts.lock`) round-trips, writes no `candidate` key, and
+    /// is pending; with a candidate it is not. The ledger version stays 1.
+    #[test]
+    fn an_entry_with_accepts_and_no_candidate_round_trips() {
+        let path = lock_path("pending");
+        let mut lock: DeployLock = toml::from_str("version = 1\n").unwrap();
+        let pending = SplitRecord {
+            stable: "9b1c".into(),
+            accepts: BTreeMap::from([(
+                "shop.orders".into(),
+                BTreeMap::from([("price".into(), vec!["ab12".into()])]),
+            )]),
+            ..SplitRecord::default()
+        };
+        assert!(pending.is_pending());
+        lock.record_split("default", "shop-orders", pending.clone());
+        write_lock(&path, &lock).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("version = 1\n"), "{text}");
+        assert!(!text.contains("candidate"), "{text}");
+        assert!(text.contains("accepts") && text.contains("ab12"), "{text}");
+        let read = read_lock(&path).unwrap();
+        assert_eq!(read.splits("default").get("shop-orders"), Some(&pending));
+        assert!(!full_split().is_pending());
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// A split with no `accepts` writes no `accepts` key: an entry from before the field is
+    /// byte-identical, so a ledger with no contract change in its split is unchanged.
+    #[test]
+    fn a_split_with_no_accepts_writes_no_accepts_key() {
+        let path = lock_path("no-accepts");
+        let mut lock: DeployLock = toml::from_str("version = 1\n").unwrap();
+        lock.record_split(
+            "default",
+            "api",
+            SplitRecord {
+                accepts: BTreeMap::new(),
+                ..full_split()
+            },
+        );
+        write_lock(&path, &lock).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("accepts"), "{text}");
         let _ = std::fs::remove_file(path);
     }
 

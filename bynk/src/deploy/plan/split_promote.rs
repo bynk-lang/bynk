@@ -108,13 +108,24 @@ pub(super) fn plan_promote(
             // With the stable leaving, the candidate alone serves.
             serving.insert(worker.clone(), vec![Side::of_facts("candidate", candidate)]);
             promoted.insert(worker.clone());
-            report.splits.push(PlanSplit::planned(
-                (name.clone(), super::split_plan::members(declared, worker)),
-                (split.stable.clone(), Some(split.candidate.clone())),
-                Planned::Promote {
-                    percentage: split.percentage,
-                },
-            ));
+            // D11(a): a promote leaves the lock alone, and says so when the lock on disk lacks
+            // what the split added (a checkout that never committed it).
+            let missing = crate::deploy::split_accepts::missing_from_lock(
+                cx.project_root,
+                cx.lock,
+                &split.accepts,
+            )
+            .unwrap_or_default();
+            report.splits.push(
+                PlanSplit::planned(
+                    (name.clone(), super::split_plan::members(declared, worker)),
+                    (split.stable.clone(), Some(split.candidate.clone())),
+                    Planned::Promote {
+                        percentage: split.percentage,
+                    },
+                )
+                .with_lock_change(super::splits::LockChange::of_hashes(missing)),
+            );
         }
     }
     // §8.1: with no selector a run promotes every open split, so a Worker with none is passed

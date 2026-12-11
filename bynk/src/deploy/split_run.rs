@@ -15,8 +15,10 @@ use bynk_driver::emsg;
 use crate::deploy::apply::{LedgerWriter, PlanApply, RunCx, prepare_worker};
 use crate::deploy::config::read_contracts_manifest;
 use crate::deploy::facts::{self, Built};
-use crate::deploy::plan::{Entry, secrets_missing};
+use crate::deploy::ledger::SplitRecord;
+use crate::deploy::plan::{Entry, hosted_contexts, rebuild, record_accepted, secrets_missing};
 use crate::deploy::secrets::Secrets;
+use crate::deploy::split_accepts;
 use crate::deploy::split_apply::{
     Applied, Outcome, Recorded, Request, Step, Stopped, WriterLedger, apply_promote, apply_start,
 };
@@ -259,6 +261,13 @@ pub(crate) fn apply_promotions(
             return Err(stopped(&progress));
         }
         eprintln!("bynk: promoting `{script}` ({}/{})…", i + 1, order.len());
+        // D11(a): a promote leaves the lock alone; read what the split recorded before its entry goes.
+        let added = writer
+            .lock()
+            .splits(environment)
+            .get(worker.as_str())
+            .map(|record| record.accepts.clone())
+            .unwrap_or_default();
         let mut ledger = WriterLedger::new(writer, environment);
         match apply_promote(apply.tools.api, &mut ledger, (worker, &script)) {
             Ok(promoted) => {
@@ -268,6 +277,17 @@ pub(crate) fn apply_promotions(
                     "is now the only version"
                 };
                 eprintln!("bynk: `{script}`: `{}` {how}", promoted.candidate);
+                if let Ok(missing) = split_accepts::missing_from_lock(
+                    apply.tools.project_root,
+                    writer.lock(),
+                    &added,
+                ) && !missing.is_empty()
+                {
+                    eprintln!(
+                        "bynk: {}",
+                        split_accepts::missing_line(&script, missing.len())
+                    );
+                }
                 progress.split.push(script);
             }
             Err(stop) => {
@@ -346,6 +366,9 @@ fn one(
 ) -> Result<Applied, Failed> {
     let environment = apply.opts.environment.as_str();
     let worker_dir = apply.workers_dir.join(worker);
+    // D11(a): the candidate answers its stable callers' older contracts, so it is built with them:
+    // this changes the build, and so comes before anything reads it.
+    accept_older_contracts(apply, writer, (worker, stable))?;
     let built = Built::of(
         apply.tools.project_root,
         &worker_dir,
@@ -458,6 +481,81 @@ fn one(
         },
     )
     .map_err(Failed::of)
+}
+
+/// D11(a): add to `bynk.contracts.lock` the older contracts `worker`'s stable callers were compiled
+/// against, and rebuild so the candidate carries them. The order is the point: the ledger's record
+/// of what is added is written **first** (an entry with no candidate yet), then the lock, then the
+/// rebuild, so a run that stops anywhere leaves a record a re-run and a revert can act on.
+fn accept_older_contracts(
+    apply: &PlanApply<'_>,
+    writer: &mut LedgerWriter<'_>,
+    (worker, stable): (&String, &str),
+) -> Result<(), Failed> {
+    let environment = apply.opts.environment.as_str();
+    let worker_dir = apply.workers_dir.join(worker);
+    let script = deployed_worker_name(environment, worker);
+    let manifest = read_contracts_manifest(&worker_dir).map_err(|e| {
+        Failed::message(format!(
+            "could not read `{script}`'s contracts manifest: {e}"
+        ))
+    })?;
+    let members = apply
+        .resources
+        .get(worker)
+        .map(|declared| hosted_contexts(declared, worker))
+        .unwrap_or_default();
+    let wanted = split_accepts::wanted(worker, &members, &manifest, writer.lock(), environment);
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    let added = split_accepts::recorded(&wanted);
+    let (key, stable) = (worker.clone(), stable.to_string());
+    let env = environment.to_string();
+    writer
+        .change(move |lock| {
+            let mut record = lock
+                .splits(&env)
+                .get(&key)
+                .cloned()
+                .unwrap_or_else(|| SplitRecord {
+                    stable,
+                    ..SplitRecord::default()
+                });
+            record.accepts = split_accepts::merged(&record.accepts, &added);
+            lock.record_split(&env, &key, record);
+        })
+        .map_err(|e| {
+            Failed::message(format!(
+                "could not record what the split of `{script}` adds to the contracts lock: {e}"
+            ))
+        })?;
+    let project_root = apply.tools.project_root;
+    record_accepted(project_root, &wanted).map_err(|e| {
+        let path = bynk_driver::contracts_lock::lock_path(project_root);
+        Failed(
+            vec![crate::deploy::plan::refusals::lock_unwritable(&path, &e)],
+            String::new(),
+            false,
+        )
+    })?;
+    let build_dir = project_root.join(".bynk").join("deploy");
+    if !rebuild(project_root, &build_dir, apply.opts) {
+        let path = bynk_driver::contracts_lock::lock_path(project_root);
+        return Err(Failed(
+            vec![crate::deploy::plan::refusals::rebuild_failed(&path)],
+            String::new(),
+            false,
+        ));
+    }
+    eprintln!(
+        "bynk: {}",
+        split_accepts::added_line(
+            &script,
+            split_accepts::count(&split_accepts::recorded(&wanted))
+        )
+    );
+    Ok(())
 }
 
 fn secrets_wanted(apply: &PlanApply<'_>, worker: &str) -> bool {

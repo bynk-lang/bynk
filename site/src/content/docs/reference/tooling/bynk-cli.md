@@ -1052,19 +1052,23 @@ A Worker that cannot be split safely is refused, naming the construct and with a
 `--yes` never overrides a refusal. The set of constructs that may be split is closed: one that
 has not been audited is refused.
 
-**What can split across a service binding.** A split may not change a contract. Every pair of
-versions that can meet across a service binding (a caller's candidate against a callee's stable, and
-the reverse) must have the identical contract hash: a callee accepts a caller's contract only when it
-is a hash that callee version provides, or one `--accept-compatible-skew` recorded in
-`bynk.contracts.lock`, and a split adds nothing to that lock, so a differing pair would fail every call
-that crossed it, even when the change is compatible. A pair that already meets at the same two hashes as
-the stable versions do (a callee deployed ahead of a lagging caller) is not a new mismatch and is
-allowed. A compatible change is refused as `bynk.split.contract_changed`, a breaking one as
+**What can split across a service binding.** Every pair of versions that can meet across a service
+binding (a caller's candidate against a callee's stable, a stable caller against a callee's
+candidate, and the reverse) is checked. A callee accepts a caller's contract only when it is a
+hash that callee version provides, or one `bynk.contracts.lock` records it as accepting. A split of
+a callee builds its **candidate** accepting the contracts its stable callers were compiled against,
+when the change is compatible: they are added to `bynk.contracts.lock` (a file you commit; the run
+says `bynk.contracts.lock changed: <n> accepted contract(s) added for <worker>; commit it`, and the
+plan's JSON carries `lock_changed`), and the ledger's split entry records exactly which it added. A
+promote leaves the lock alone (it says so if the lock on disk lacks them), and `bynk revert` removes
+exactly what the split added. So `--percentage` of a callee alone (`--worker` or `--context`) goes
+ahead when its contract changed compatibly. A pair the candidate callee does not cover is refused:
+a compatible change as `bynk.split.contract_changed` (a candidate caller against a callee version
+that does not provide its hash; pinning the candidate caller is not built yet), a breaking one as
 `bynk.split.contract_breaking`, and one whose shapes are not on record as
-`bynk.split.contract_unknown`; foreign callers are held to the same rule. Ship the contract change with
-an ordinary `bynk deploy` (`--accept-compatible-skew` if callers lag), and split changes that leave every
-contract the same. Splitting a contract change is tracked in
-[#5284](https://github.com/bynk-lang/bynk/issues/5284). A split reads the account even for `--dry-run`, so it needs
+`bynk.split.contract_unknown`; foreign callers are held to the same rule. A pair that already meets
+at the same two hashes as the stable versions do (a callee deployed ahead of a lagging caller) is not
+a new mismatch and is allowed. A split reads the account even for `--dry-run`, so it needs
 `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (`bynk.split.credentials_missing`).
 
 **A plain deploy while a Worker is split.** A deploy without `--percentage` or `--promote` would

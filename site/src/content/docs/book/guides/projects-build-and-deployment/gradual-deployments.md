@@ -87,7 +87,7 @@ included, and `--yes` clears none of them. An answer Bynk cannot get is a refusa
 | `bynk.split.unsupported_surface` | the Worker deploys anything outside the audited set (HTTP routes, `on call` services, Service Bindings, KV, R2, D1 and rate-limit bindings, agents whose shape is unchanged, an unchanged cron set): for example a queue consumer or producer (event subscribers and dead-letter consumers included), an event publisher, an agent using Bynk's own alarms, an email handler, a container, static assets, or a Hyperdrive, Vectorize, AI Search, mTLS or stored-secret binding; or a changed set of routes, custom domains or crons | Deploy it as an ordinary release, alone. |
 | `bynk.split.agent_schema`, `bynk.split.agent_surface_changed`, `bynk.split.classes_changed` | an agent's schema version, storage layout, class set or surface (state shape, `migrate` chain, handler names and signatures) differs from the stable's | Make the change in two releases, deployed ordinarily. |
 | `bynk.split.agent_surface_unknown`, `bynk.split.trigger_set_unknown`, `bynk.split.facts_missing` | the stable or the candidate records no agent surface, no trigger set, or no deploy facts | One ordinary `bynk deploy` records them; then split. |
-| `bynk.split.contract_changed`, `bynk.split.contract_breaking`, `bynk.split.contract_unknown` | a service's contract differs between two versions that can meet across a service binding (changed, even when the change is compatible), is breaking between them, or has no recorded shape | See *A split cannot change a contract* below. |
+| `bynk.split.contract_changed`, `bynk.split.contract_breaking`, `bynk.split.contract_unknown` | a service's contract differs between two versions that can meet across a service binding and the candidate callee does not cover the pair (changed, even when the change is compatible), is breaking between them, or has no recorded shape | See *A split and a changed contract* below. |
 | `bynk.split.migrations_pending` | the candidate has D1 migrations not yet applied to a database the stable also uses | Assert that they are additive for the stable with `--accept-schema-ahead BINDING`, naming each binding. |
 | `bynk.split.resource_changed` | a binding's id (KV, D1, rate-limit namespace) differs from the stable's, or the run would create one | Deploy it as an ordinary release. |
 | `bynk.split.secrets` | the run would set, rotate or delete a secret on a Worker that has or is about to have a split | Promote or revert first, then change the secret. |
@@ -110,35 +110,42 @@ nothing).
 `--cancel-move`, `--prune`, `--secrets-file`, `--secret`, `--force`, `--confirm-delete` or
 `--confirm-jurisdiction`: each changes something a split cannot carry.
 
-## A split cannot change a contract
+## A split and a changed contract
 
 Two Workers that call each other can meet in any combination of versions, because a
-service-binding call cannot be pinned: a caller's candidate may call the callee's stable,
-and the stable caller may call the callee's candidate. A callee accepts the contract a
-caller sends only when it is a hash that callee version provides, or one that
-`--accept-compatible-skew` recorded in `bynk.contracts.lock` when it was built; a split
-adds nothing to that lock. So a pair of versions whose contract differs would fail every
-call that crossed it, **even when Bynk classifies the change as compatible** in both
-directions (a new optional field, say).
+service-binding call cannot be pinned: a caller's candidate may call the callee's stable, and the
+stable caller may call the callee's candidate. A callee accepts the contract a caller sends only
+when it is a hash that callee version provides, or one recorded in `bynk.contracts.lock` when it
+was built.
 
-Bynk therefore refuses a split in which any service's contract differs between two
-versions that can meet:
+**Splitting a callee alone works.** When you split a callee whose contract changed compatibly (a
+new optional field, say), Bynk builds its **candidate** accepting the contracts its stable callers
+were compiled against, so a stable caller that meets the candidate is answered. Split the callee
+alone, with `--worker` (or `--context`):
 
-- `bynk.split.contract_changed` for a change that is compatible, which is the one to expect
-  for an added optional field;
-- `bynk.split.contract_breaking` for a change that is breaking, such as a new required
-  response field;
-- `bynk.split.contract_unknown` when the shapes are not on record, so a difference cannot be
-  judged.
+```bash
+bynk deploy --percentage 10 --worker shop-orders
+```
 
-Ship the contract change with an **ordinary `bynk deploy`** (with
-`--accept-compatible-skew` when callers still on the old contract lag behind), and split
-changes that leave every contract the same. A pair that already meets at those hashes today (a callee deployed ahead of a lagging caller with `--accept-compatible-skew`) is not a new mismatch, so a split that leaves every contract the same goes ahead past it. A split that changes only a handler's body, or
-the service's code behind an unchanged contract, is unaffected. Splitting a contract change
-itself is tracked in [#5284](https://github.com/bynk-lang/bynk/issues/5284).
+The run adds those older contracts to `bynk.contracts.lock` and says so:
+`bynk.contracts.lock changed: 1 accepted contract(s) added for shop-orders; commit it`. **Commit
+it.** The plan's JSON carries the same as `lock_changed`. The ledger's split entry records exactly
+which contracts the split added, so:
 
-A `bynk deploy --context B` for a Worker that only calls a split one is not refused, so
-long as its contracts match **both** versions of the Worker it calls.
+- a **promote** leaves the lock alone, because a caller that was not split still sends the old
+  contract and the promoted callee must keep answering it until that caller is redeployed (the
+  promote says so if the lock in your checkout lacks them);
+- a **revert** removes exactly what the split added, and nothing that was there before.
+
+**What is still refused.** A split whose *caller* also changes is refused with
+`bynk.split.contract_changed`: the candidate caller can meet the stable callee, which cannot learn
+a contract it was built without. A project-wide `bynk deploy --percentage` that changes a
+contract moves both, so it is refused for that pair. Split the callee alone, or ship the contract
+change with an **ordinary `bynk deploy`** (with `--accept-compatible-skew` when callers still on
+the old contract lag behind). A breaking change is `bynk.split.contract_breaking`, and a difference
+whose shapes are not on record is `bynk.split.contract_unknown`. Pinning a candidate caller to the
+candidate callee, which lifts the rest, is not built yet (#5316).
+
 
 ## Putting it back
 

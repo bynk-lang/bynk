@@ -209,8 +209,15 @@ pub(crate) fn check_start(
         Reconciled::ResumeRoute => {
             // §7.1: a Worker recorded at 0% already has a candidate, so a different build is
             // `bynk.split.open`, never a route to the candidate uploaded earlier.
-            same_candidate(run, ledger, sides.candidate, &mut findings);
-            Disposition::WouldResume
+            //
+            // D11(a): an entry made before any candidate was uploaded (it records what the split
+            // adds to `bynk.contracts.lock`) has no build to compare: the run uploads, then routes.
+            if ledger.is_some_and(SplitRecord::is_pending) {
+                Disposition::WouldStart
+            } else {
+                same_candidate(run, ledger, sides.candidate, &mut findings);
+                Disposition::WouldResume
+            }
         }
         Reconciled::Open { percentage: open } => {
             same_candidate(run, ledger, sides.candidate, &mut findings);
