@@ -5300,7 +5300,7 @@ agent Cart {
                 An unknown name is typically a typo, a missing declaration, or a \
                 reference to something defined in a module that has not been \
                 brought into scope. In an agent's handler the agent's `key` is not a \
-                bare name: read it as `self.<key>`.",
+                bare name: read it as `self.<key>`. In an observation predicate (`expect Cap.op called with …`) a name close to one of the operation's parameters is suggested, since the predicate sees the parameters by their names.",
         example: "let greeting = \"hi\"\n\
                   greetng          // ✗ no name `greetng` in scope\n\
                   greeting         // ✓ the bound name",
@@ -7392,7 +7392,7 @@ npm install --save-dev wrangler@latest",
     },
     Explain {
         code: "bynk.types.field_access_on_non_record",
-        blurb: "`.name` reads a field, and only a record has fields. A `String`, an `Int` or a `List` has methods instead, called with parentheses, so `name.length` is not a field read but `name.length()` is a call. A refined type is already its base type, so there is nothing to unwrap. To get at a sum type's payload, use `match`. A field a record lacks is `bynk.types.unknown_field`.",
+        blurb: "`.name` reads a field, and only a record has fields. A `String`, an `Int` or a `List` has methods instead, called with parentheses, so `name.length` is not a field read but `name.length()` is a call. A refined type is already its base type, so there is nothing to unwrap. To get at a sum type's payload, use `match`. A field a record lacks is `bynk.types.unknown_field`. A `Duration` unit after an `Int` that is not a literal (`COUNT.seconds`) is the same mistake: only an integer literal followed by a unit is a `Duration`, and a count becomes one by scaling a unit, `COUNT * 1.second`, which the fix applies.",
         example: "fn size(name: String) -> Int {\n    name.length    // ✗ `String` is not a record; `length` is a method\n}\n\nfn size(name: String) -> Int {\n    name.length()    // ✓\n}",
     },
     Explain {

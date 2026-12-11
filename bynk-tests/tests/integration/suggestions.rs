@@ -412,6 +412,52 @@ fn refined_raw_quick_fix_drops_dot_raw() {
     assert_clean("app/refine.bynk", &fixed);
 }
 
+// -- #5364: `COUNT.seconds` on an `Int` is no `Duration`; scale a unit instead --
+
+#[test]
+fn a_duration_unit_on_an_int_name_is_fixed_to_a_scaling() {
+    let src = "commons app.refine\n\n\
+               const TOKEN_CACHE_SECONDS: Int = 3300\n\n\
+               fn ttl() -> Duration {\n  TOKEN_CACHE_SECONDS.seconds\n}\n";
+    let diags = diagnose_with("app/refine.bynk", src);
+    let d = diags
+        .iter()
+        .find(|d| d.error.category == "bynk.types.field_access_on_non_record")
+        .expect("a field access on an Int");
+    assert!(
+        d.error
+            .notes
+            .iter()
+            .any(|n| n.contains("TOKEN_CACHE_SECONDS * 1.second")),
+        "{:?}",
+        d.error.notes
+    );
+    let s = sole_suggestion(&diags, "bynk.types.field_access_on_non_record");
+    assert_eq!(s.applicability, Applicability::MachineApplicable);
+    let fixed = apply(src, &s);
+    assert!(
+        fixed.contains("TOKEN_CACHE_SECONDS * 1.second"),
+        "scaled by one unit: {fixed:?}"
+    );
+    assert_clean("app/refine.bynk", &fixed);
+}
+
+#[test]
+fn a_duration_unit_on_a_computed_int_offers_a_fix_that_needs_review() {
+    let src = "commons app.refine\n\n\
+               fn ttl(n: Int) -> Duration {\n  (n + 1).minutes\n}\n";
+    let diags = diagnose_with("app/refine.bynk", src);
+    let d = diags
+        .iter()
+        .find(|d| d.error.category == "bynk.types.field_access_on_non_record")
+        .expect("a field access on an Int");
+    assert_eq!(d.error.suggestions.len(), 1, "{:?}", d.error.suggestions);
+    assert_eq!(
+        d.error.suggestions[0].applicability,
+        Applicability::MaybeIncorrect
+    );
+}
+
 // -- #3976: `e.kind == "Malformed"` → compare with the variant --
 
 #[test]

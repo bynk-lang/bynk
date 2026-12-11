@@ -339,7 +339,7 @@ An HTTP route whose agent call hits `AgentBusy` now answers `503` with `Retry-Af
 
 ## v0.667.0
 
-`Kv.putTtl` takes a `KvTtl` (a `Duration` of at least 60 seconds) instead of `Int` seconds, `KvExpiration.After` takes a `KvTtl` and `KvGet.cacheTtl` an `Option[KvCacheTtl]`, so `Kv.putTtl(k, v, 86400)` is a type error: write `1.day`, or `KvTtl.of(d)` for a computed span; a TTL under 60 seconds (30 for `cacheTtl`) is now a compile error or a `ValidationError` instead of a run-time fault, and a part second rounds towards zero rather than up
+`Kv.putTtl` takes a `KvTtl` (a `Duration` of at least 60 seconds) instead of `Int` seconds, `KvExpiration.After` takes a `KvTtl` and `KvGet.cacheTtl` an `Option[KvCacheTtl]`, so `Kv.putTtl(k, v, 86400)` is a type error: write `1.day`, or `KvTtl.of(d)` for a computed span, which for an `Int` count of seconds is `KvTtl.of(TOKEN_CACHE_SECONDS * 1.second)` (`TOKEN_CACHE_SECONDS.seconds` is not a `Duration`); the observation parameter `ttlSeconds` is now `ttl: KvTtl`, so `expect Tokens.putTtl called with … && ttlSeconds == 86400` becomes `ttl == 1.day`; a TTL under 60 seconds (30 for `cacheTtl`) is now a compile error or a `ValidationError` instead of a run-time fault, and a part second rounds towards zero rather than up
 
 ## v0.664.0
 
