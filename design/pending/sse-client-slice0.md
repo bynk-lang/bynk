@@ -1,6 +1,6 @@
 ---
 level: patch
-changelog: The SSE client surface is recorded (a parser over a `fetch` body, `Sse.parse`, `Sse.events`, `Sse.data[T]`), with local workerd probes of how a body is chunked and cancelled
+changelog: Design only, no `Sse` API yet: the planned SSE client surface is recorded, with local workerd probes of how a body is chunked and cancelled
 ---
 
 ## ADR: sse-client-parser-surface
@@ -18,7 +18,7 @@ no compiler or library code. The probes are under `design/probes/sse-3521/`.
 emitted server writes `event:`, `id:`, `retry:` and `data:` lines (ADR 3918, #4394). It can read
 a stream body (`Fetch.receiveStream`, ADR 0667) and proxy one (`Upstream`). It has no way to
 turn a body into events. The generated TypeScript client has a parser (`__events` in
-`http_client_runtime.ts`), but it yields only `data` strings, has no limits, and is not
+`bynk-emit/runtime/src/client/http_client.ts`), but it yields only `data` strings, has no limits, and is not
 reachable from Bynk.
 
 **Decision.**
@@ -36,7 +36,7 @@ binding, `wrangler.toml` key or compatibility flag:
 ```bynk,ignore
 Sse.parse(body: Stream[Bytes], limits: SseLimits = SseLimits.default) -> Stream[Result[SseEvent, SseError]]
 Sse.events(r: StreamResponse, limits: SseLimits = SseLimits.default) -> Stream[Result[SseEvent, SseError]]
-Sse.data[T](events: Stream[Result[SseEvent, SseError]]) -> Stream[Result[T, SseDataError]]
+Sse.data[T](events: Stream[Result[SseEvent, SseError]], done: Option[String] = None) -> Stream[Result[T, SseDataError]]
 ```
 
 The names are the ruling's. The exact signatures, and whether `parse` returns the `Result` form
@@ -46,7 +46,18 @@ too-large event and a cut-off body are failures the consumer must see. `Sse.pars
 status or header check, so it reads a body from anywhere (a test, an `Upstream`, a file).
 `Sse.events` checks the status and content type first, and answers `Err(NotEventStream)`
 otherwise. `Sse.data[T]` decodes each event's `data` as JSON with `T`'s boundary codec, and
-passes an `SseError` through unchanged.
+passes an `SseError` through, wrapped as `SseDataError.Stream`. `SseDataError` is extensible, with
+two cases: `Stream(SseError)` and `Decode(BoundaryError)` (the event's `data` was not a valid `T`).
+
+Real streams are not one JSON type, so the ADR fixes how a consumer handles them:
+
+- *A sentinel.* OpenAI-style streams end with `data: [DONE]`, which is not JSON. If `done` is
+  `Some(s)`, an event whose `data` equals `s` ends the stream normally and is not decoded. With
+  `None`, nothing is special.
+- *Mixed event types.* Anthropic-style streams send `event: ping`, `message_start` and
+  `content_block_delta`, each with its own JSON shape. The consumer filters on `SseEvent.event`
+  first (with the ordinary stream `filter`), then decodes. Where one `T` must cover several shapes,
+  `T` is a sum type. Slice 1's guide shows both.
 
 *D3. `SseEvent` is the existing record* (`data: String`, `event: Option[String]`,
 `id: Option[String]`, `retry: Option[Duration]`). A missing `event` stays `None`: the parser
@@ -57,7 +68,7 @@ what it received.
 
 | Case | When |
 |---|---|
-| `NotEventStream` | `Sse.events` saw a status other than 200, or a content type other than `text/event-stream` |
+| `NotEventStream` | `Sse.events` saw a status other than 200, or a content type whose essence (case-insensitive, parameters ignored, as `__streamed` already compares it) is not `text/event-stream`. A `204` is also `NotEventStream` here; only `follow` (D8) treats it as a normal end |
 | `TooLarge` | a line or an event exceeded its limit |
 | `Truncated` | the body ended in the middle of an event |
 | `Network` | the body failed while being read |
@@ -71,12 +82,22 @@ what it received.
 - A line starting with `:` is a comment.
 - `data` lines join with `\n`. A blank line dispatches the event. An event with no `data` line is
   not dispatched (a `data:` line with an empty value is, with `data = ""`).
-- An `id` containing NUL is ignored. A `retry` is accepted only if it is all ASCII digits, and
-  is read as milliseconds.
-- The last event id is kept as parser state, because slice 2 needs it.
-- An unterminated final event is not dispatched; it ends the stream with `Err(Truncated)` (the
-  generated client drops it silently, and the probes show a consumer cannot then tell a
-  finished stream from a cut-off one).
+- An `id` containing NUL is ignored. An empty `id:` resets the last event id to empty (so no
+  `Last-Event-ID` is sent). A `retry` is accepted only if it is all ASCII digits, and is read as
+  milliseconds; a value too large for `Duration` is ignored, never overflowed.
+- Parser state outlives dispatch. The last event id and the latest `retry` are kept, and an `id`
+  or `retry` in a block with no `data` still updates them (a server often sends `retry: 5000`
+  alone), though no event is dispatched. Slice 2's `follow` reads this state. A dispatched
+  `SseEvent` carries `retry` only if a valid `retry` line was in its own block; the state is
+  separate.
+- *End of body.* The end is `Err(Truncated)` exactly when the pending event holds a `data` line,
+  complete or partial: `data: b\n` with no blank line, or a final `data: b` with no line end.
+  Everything else ends cleanly: no pending event, a pending event of only `id`, `event` or
+  `retry` lines (their state still applies), a trailing comment (`:` or `: bye`, with or without
+  its line end), or blank lines. Servers often close after a heartbeat, so a comment must never
+  read as a drop, and `follow` must not spend its reconnect cap on a normal end. The generated
+  client drops a pending event silently, and the probes show a consumer cannot then tell a
+  finished stream from a cut-off one. Slice 1's fixtures test each of these.
 
 *D6. Limits.* A line and an event each default to 1 MiB, configurable per call through
 `SseLimits`. Exceeding either yields `Err(TooLarge)` and ends the stream, and cancels the body.
@@ -111,7 +132,7 @@ pin) and a Node `http` origin. No Cloudflare account, login or deploy. Run
 1. **Chunking.** A `fetch` body is not event-aligned. The body arrives as the origin's
    writes, not as the events in them: one write holding three whole events arrived as one
    48-byte chunk, and one event written in two writes arrived as two chunks (`data: split`,
-   then `ted3\n\n`). A chunk is therefore neither an event nor a line. A multi-byte
+   then `ted0\n\n`). A chunk is therefore neither an event nor a line. A multi-byte
    character the origin wrote in two pieces, and a CR and its LF written separately, also arrived
    as separate chunks (`/bytes` in the probe). These are the cases the property test of slice 1 must
    cover: split the bytes at every boundary and require the same events.

@@ -21,7 +21,7 @@ http.createServer((req, res) => {
     if (res.destroyed) { clearInterval(t); return; }
     // three events in ONE write (coalescing), then one event split into two writes
     res.write(`id: ${i}\ndata: a${i}\n\nid: ${i+1}\ndata: b${i}\n\nid: ${i+2}\ndata: c${i}\n\n`);
-    res.write(`data: split`); setTimeout(() => res.write(`ted${i}\n\n`), 5);
+    const k = i; res.write(`data: split`); setTimeout(() => res.write(`ted${k}\n\n`), 5);
     i += 3;
   }, 20);
 }).listen(8801, () => console.log("origin on 8801"));
