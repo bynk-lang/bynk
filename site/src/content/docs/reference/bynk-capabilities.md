@@ -138,10 +138,12 @@ fn bearer_for(jwt: String) -> Authorization {
 ```
 
 A string literal or a `const` argument outside a test case is refused,
-`bynk.secret.literal_in_source`, so a secret is never written in source. The check is syntactic: it
-sees a literal, a `const`, or text built only of those, written as the argument, and does not
-follow a value bound first (`let t = "…"` then `Secret.of(t)`), so it guards against writing a
-secret in source by accident and is not a proof that none is.
+`bynk.secret.literal_in_source`, so a secret is never written in source. The check also follows an
+immutable `let` in the same body back to a string literal, a `const`, or text built only of those
+(`let t = "…"` then `Secret.of(t)`, a chain of such `let`s, or one in an interpolation hole). It
+does not follow a call, a parameter, a value decoded or read at run time, a field, or a value that
+only some branch makes, and a later `let` or a parameter of the same name ends the trail, so it
+guards against writing a secret in source by accident and is not a proof that none is.
 
 Four methods use one:
 
@@ -154,8 +156,11 @@ Four methods use one:
 
 An `Authorization` carries a secret into `Fetch` without ever being text. It has every
 restriction a `Secret` has (no string form, not `Eq`, a `Key` or `Codable`, never stored,
-sent or returned) and no reader at all: `Fetch.send` is the one place it is revealed.
-Set it as `authorization: Some(token.bearer())`:
+sent or returned) and a program has no reader of it: `Fetch.send` is the one place it is revealed.
+It has `matches(other: Authorization)`, which compares in constant time and is available everywhere, so a
+suite can assert on the credential a request carries (see [Assert on a
+credential](/reference/testing/#assert-on-a-credential)), and `reveal()` inside a test case only
+(`bynk.secret.authorization_reveal_outside_test` elsewhere). Set it as `authorization: Some(token.bearer())`:
 
 ```bynk,fragment
 let res <- Fetch.send(Request {
@@ -3334,6 +3339,8 @@ in with `uses` (not `consumes`) — `bynk.url` (URLs and query strings, below), 
 These are ordinary functions with no effects; see the
 [type system reference](/reference/types/).
 
+Each first-party unit has a page under the [Standard library](/reference/stdlib/), with its declarations, their doc comments and its Bynk source.
+
 The `bynk.list`, `bynk.map`, `bynk.set` and `bynk.string` commons are removed (see below). The
 `Ord`-bounded `List` methods `sort()`, `min()` and `max()` sit beside `xs.sortBy(key)` and `xs.min(key)`:
 
@@ -3547,6 +3554,52 @@ acme/markdown
 `Html` and `Href` are not `Codable`, so a test asserts on a page through its text:
 `expect page.toString() == "…"`, or `expect page.toString() matches snapshot "home"`. Snapshotting
 the `Html` itself is `bynk.test.snapshot_not_codable`, which says so.
+
+#### Rewriting HTML: `HtmlRewriter` (experimental)
+
+`uses bynk.html.rewriter` (its own unit, so only a project that uses it emits it) brings in a rewriter
+for markup a service did not build, such as an upstream's page: inject a stylesheet, add a
+script nonce, upgrade a link, add a banner (#3519). It is experimental: it needs `bynk.html.rewriter` in
+`[unstable] allow`, and the `Html` and `Href` it takes need `bynk.html.typed`. **This is its model and its
+compile-time checks.**
+Running a rewriter over a response stream, and applying it to a forwarded answer, come in the next
+slices of the track, so a rewriter built today is a checked value that nothing yet applies.
+
+A rewriter is plain data, built with `HtmlRewriter.empty()`, `.on(selector, edits)` for each element a
+selector matches and `.onEnd(edits)` for the end of the document, in the order the steps are added:
+
+```bynk,fragment
+uses bynk.html
+uses bynk.html.rewriter
+
+fn branding() -> HtmlRewriter {
+  HtmlRewriter.empty()
+    .on("head", [Edit.Append(html"<link rel=\"stylesheet\" href=\"/theme.css\">")])
+    .on("a[href^=\"http://\"]", [Edit.SetAttr("rel", "noopener")])
+    .onEnd([Edit.Append(html"<!-- served by bynk -->")])
+}
+```
+
+An `Edit` is one change: `SetAttr(name, value)`, `SetUrlAttr(name, url: Href)`, `RemoveAttr(name)`,
+`Before`, `After`, `Prepend`, `Append`, `Replace` and `SetInner` (each takes `Html`), the `…Text` forms of
+those six (each takes a `String` and escapes it as element text), `Remove` and `KeepContent`. The checks:
+
+- **A selector is a literal or a constant**, in the grammar the engine takes: a comma-separated list of
+  compound selectors joined by a space or `>`, each a type or `*` with `.class`, `#id`, `[attribute]`
+  tests (`=`, `~=`, `|=`, `^=`, `$=`, `*=`, and the `i` and `s` flags), `:first-child`, `:first-of-type`,
+  `:nth-child(…)`, `:nth-of-type(…)` and `:not(…)`. Anything else, the sibling combinators and
+  pseudo-elements included, is refused (`bynk.html.selector_invalid`).
+- **The edits are constants.** They are written out where `.on` is called, from literals, constants and
+  `html"…"` fragments with no holes (`bynk.html.edit_not_constant`). An edit that depends on the element
+  or on anything computed needs a callback, which a later slice adds.
+- **Attribute names are literals, and the unsafe ones are refused** (`bynk.html.rewrite_unsafe_attribute`):
+  `SetAttr` cannot set `on…`, `srcdoc`, `style`, `srcset` or any URL-bearing name (`href`, `src`, `action`,
+  `formaction`, `poster`, …), in any letter case. A URL goes in with `SetUrlAttr`, which takes an `Href`, so
+  `javascript:` cannot arrive as a string. `RemoveAttr` removes any attribute.
+- **`.onEnd` appends.** The engine's document-end handler can only append, so `.onEnd` takes `Append` and
+  `AppendText` and refuses every other edit (`bynk.html.end_edit_unsupported`).
+- **A rewriter is built only by `bynk.html.rewriter`.** Writing an `HtmlRewriter` or a `Rule` out by hand is
+  `bynk.html.rewriter_construction`, since it would skip the checks above.
 
 ### `If-Range`: `bynk.range`
 

@@ -676,8 +676,8 @@ it; a directory a live run holds is never touched.
 | `--context NAME[,NAME…]` | the only context | Which contexts' Workers to tail. A comma-separated list tails several in one run (`--format json` only); a name may be the dotted context or its Worker directory. Required when the project has several contexts, unless `--all` is given. |
 | `--all` | off | Tail every context's Worker in one run (`--format json` only). Not with `--context`. |
 | `--env NAME` | `default` | Which `bynk deploy --env` environment's Worker to tail. |
-| `--format human\|json` | `human` | `human` keeps Wrangler's readable output. `json` makes Wrangler emit JSON and converts each invocation into line-delimited `tail_started`, `log`, `exception`, `request`, `tail_info` and (when several Workers run) `tail_ended` events. |
-| `--events KINDS` | all | `--format json` only. A comma-separated list of the event kinds to write: `log`, `exception`, `request`, `tail_info`. `tail_started` and `tail_ended` are always written. Trace lines arrive as log lines, so `bynk tail` still reads the logs to find them; `--events exception,request` just does not write `log` events. |
+| `--format human\|json` | `human` | `human` keeps Wrangler's readable output. `json` makes Wrangler emit JSON and converts each invocation into line-delimited `tail_started`, `invocation`, `log`, `exception`, `request`, `tail_info` and (when several Workers run) `tail_ended` events. |
+| `--events KINDS` | all | `--format json` only. A comma-separated list of the event kinds to write: `invocation`, `log`, `exception`, `request`, `tail_info`. `tail_started` and `tail_ended` are always written. Trace lines arrive as log lines, so `bynk tail` still reads the logs to find them; `--events exception,request` just does not write `log` events. |
 | `--omit-text` | off | `--format json` only. Writes no free text: a `log` without `text`, an `exception` without `message`, and a `request`'s `fault` without `message`, and a `tail_info` without `message`. Names, levels, outcomes, routes, statuses, `.bynk`-mapped frames and timings are kept. Only lines that are stack frames (`at …`) are kept as `frames`: a stack repeats a multi-line message before its first frame, and none of that is written. A `name` that is not an identifier (when Wrangler gave none, `bynk tail` takes the text before the first `: `) is `null`. |
 | `-- <wrangler args>` | — | Forwarded to `wrangler tail` (e.g. `-- --status error`). `--format pretty` is added unless you pass `--format`, because wrangler prints JSON when its output is piped. |
 
@@ -723,7 +723,7 @@ never dropped without a word.
 **Several Workers in one run.** `--context a,b` and `--all` build the project once and run one
 `wrangler tail` per Worker under the one process, all writing to the one stdout. Each Worker
 writes its own `tail_started` (so a client sees one per Worker, where a run of one Worker has
-exactly one) and its events say which Worker they are from: `log`, `exception` and `tail_info` by `worker`,
+exactly one) and its events say which Worker they are from: `invocation`, `log`, `exception` and `tail_info` by `worker`,
 a `request` by `worker` and `member_context`. Each Worker's stderr lines are forwarded with `[worker] ` in front of them, so a `tail_ended` can be matched to the line that explains it. When one Worker's `wrangler tail` ends (its script
 was never deployed, say) a `tail_ended` event, `{"event":"tail_ended","worker":"shop-orders","code":1}`,
 says so with Wrangler's exit code, and the others keep streaming. `bynk tail` exits once every
@@ -754,6 +754,17 @@ path no `from http` route declares is `(unmatched)`. A request that carries no
 route (a queue batch or a scheduled run) has a `null` `method` and `route`, and
 a response that never completed has a `null` `status`.
 
+**Invocations.** `bynk tail` writes **one `invocation` event for every invocation Wrangler
+reports** (a request, a queue batch, a cron firing), whether or not it logged or threw, so
+counting requests, by `version` across a gradual deployment's two Workers for one, does not
+depend on whether a handler logged. It has `worker`, `context`, `outcome`, `method`, `route`,
+`status`, `at` and, when Wrangler reports one, `version`:
+`{"event":"invocation","worker":"shop-orders","context":"shop.orders","outcome":"ok","method":"POST","route":"/orders/:id","status":201,"at":1788000009000,"version":"0a1b2c3d-…"}`.
+Its `log` and `exception` events (and a sampled `request`) follow it and are unchanged. A
+`tail_info` message is about the tail, not an invocation, and has none. `--format human` is
+unchanged: Wrangler prints one line per invocation itself. `--omit-text` changes nothing here,
+as an `invocation` carries no free text.
+
 **Tail info.** When Cloudflare tells Wrangler about the tail itself, `bynk tail` writes
 a `tail_info` event instead of dropping it: `{"event":"tail_info","type":"overload","message":"Tail is overloaded","at":1788000004000}`.
 `worker` is the Worker whose tail sent it (an `overload` is about that Worker's counts only). `type` is passed through as Wrangler gives it: `overload` when Cloudflare starts dropping
@@ -763,7 +774,7 @@ stops, or any type a later Wrangler adds. `message` is Wrangler's text (absent w
 `overload-stop`, or to the end of the watch, as incomplete. `--format human` is
 unchanged: Wrangler prints the message itself.
 
-**Deployed version.** A `log`, `exception` or `request` event carries `version`, the id of the
+**Deployed version.** An `invocation`, `log`, `exception` or `request` event carries `version`, the id of the
 deployed Worker version that produced it, when Wrangler reports one in the message
 (`scriptVersion.id`). The key is absent otherwise: Wrangler's own printing does not use
 it, so do not rely on it being there. It names the version only; it does not say whether

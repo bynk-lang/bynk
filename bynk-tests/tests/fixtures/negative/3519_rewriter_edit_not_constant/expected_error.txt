@@ -1,0 +1,2 @@
+bynk.html.edit_not_constant the edits of `.on` must be constants
+bynk.html.edit_not_constant the edits of `.onEnd` must be constants

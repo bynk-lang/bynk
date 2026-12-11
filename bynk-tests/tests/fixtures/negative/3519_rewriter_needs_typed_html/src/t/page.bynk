@@ -1,0 +1,7 @@
+commons t.page
+
+uses bynk.html.rewriter
+
+fn banner() -> HtmlRewriter {
+	HtmlRewriter.empty().on("a", [Edit.Remove])
+}

@@ -73,9 +73,10 @@ The standard library's `bynk.*` units are embedded in the toolchain, so there is
 - **Go-to-definition** on a reference to a first-party function, type, method, record field or capability operation opens that file at the declaration.
 - **Document links** on a first-party `uses` open the unit's file, and a `uses` line inside one opens the sibling.
 - **Hover** on a first-party declaration ends with a **View source** link to the file at the declaration's line.
+- **Diagnostics** whose secondary label lies in a first-party unit (a "declared here" pointing into the standard library) carry it as related information that opens the same copy; without a copy it is a note on the message, as before.
 - **Inside a copy**, the server runs no diagnostics and offers no code actions. Definition resolves against the embedded sources, so a name can be followed from one unit into another.
 
-Rename, references and workspace-symbol never list a first-party declaration: it is not a project symbol. With no store directory, or one the server cannot write, none of this appears and the server behaves as before. Clients without a filesystem (the web extension, the playground) see no change.
+Rename, references and workspace-symbol never list a first-party declaration: it is not a project symbol. With no store directory, or one the server cannot write, none of this appears and the server behaves as before. Clients without a filesystem (the web extension, the playground) see no change. The Book has the same sources on its [Standard library](/reference/stdlib/) pages.
 
 ## On save
 

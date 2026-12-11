@@ -348,12 +348,14 @@ mod tests {
     }
 
     /// Units that list nothing: types only, no functions or capabilities (and
-    /// `bynk.ordering`, whose `then`/`reverse` are methods on its `Ordering`).
+    /// `bynk.ordering`, whose `then`/`reverse` are methods on its `Ordering`, and
+    /// `bynk.html.rewriter`, whose `empty`/`on`/`onEnd` are methods on its `HtmlRewriter`).
     const NOTHING_TO_LIST: &[&str] = &[
         "bynk.locale.types",
         "bynk.ordering",
         "bynk.validation",
         "bynk.decode",
+        "bynk.html.rewriter",
     ];
 
     #[test]
