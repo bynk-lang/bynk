@@ -273,6 +273,11 @@ agent Cart {
   such a record lacks takes the default declared on the old type
   (`note: String = "n/a"`), or its type's zero.
 
+When the step checks and your tests pass, run `bynk build` and commit the
+updated `bynk.schema.lock` with the change. `bynk check` and `bynk test` read the
+lock without changing it, so a green `bynk test` alone leaves the lock at the old
+shape and the next deploy has no record of the new one.
+
 In the editor you don't have to write the step from scratch. On the
 `bynk.agent.non_additive_state_change` diagnostic, the code action **Add migration
 from version N** reads version N from `bynk.schema.lock` and writes the step for
