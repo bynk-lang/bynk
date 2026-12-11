@@ -511,6 +511,8 @@ mod system {
     mod history_keyed_behaviour;
     #[path = "href_whatwg.rs"]
     mod href_whatwg;
+    #[path = "html_rewriter_workerd.rs"]
+    mod html_rewriter_workerd;
     #[path = "http_authenticated_cache.rs"]
     mod http_authenticated_cache;
     #[path = "http_caching_behaviour.rs"]

@@ -66,6 +66,8 @@ const MODULES = [
   "email",
   "postgres",
   "mysql",
+  "htmlrewriter",
+  "testing/htmlrewriter",
   "testing/pglite",
   "testing/websocket",
   "agent",
