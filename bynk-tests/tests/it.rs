@@ -197,6 +197,8 @@ mod integration {
     mod reserved_route_syntax;
     #[path = "runtime_import_pipeline.rs"]
     mod runtime_import_pipeline;
+    #[path = "secret_of_let.rs"]
+    mod secret_of_let;
     #[path = "seed_structural_no_lock.rs"]
     mod seed_structural_no_lock;
     #[path = "seed_typed_lock.rs"]
@@ -209,6 +211,8 @@ mod integration {
     mod source_map;
     #[path = "source_map_bodies.rs"]
     mod source_map_bodies;
+    #[path = "stdlib_pages.rs"]
+    mod stdlib_pages;
     #[path = "storage_layout_marker.rs"]
     mod storage_layout_marker;
     #[path = "store_checker.rs"]
@@ -363,6 +367,8 @@ mod system {
     mod api_key_seam;
     #[path = "asset_check_behaviour.rs"]
     mod asset_check_behaviour;
+    #[path = "authorization_matches_behaviour.rs"]
+    mod authorization_matches_behaviour;
     #[path = "bearer_auth.rs"]
     mod bearer_auth;
     #[path = "bearer_claims_seam.rs"]
@@ -501,6 +507,8 @@ mod system {
     mod float_codec_behaviour;
     #[path = "generic_call_type_args_behaviour.rs"]
     mod generic_call_type_args_behaviour;
+    #[path = "grouped_d1_behaviour.rs"]
+    mod grouped_d1_behaviour;
     #[path = "guard_only_contracts.rs"]
     mod guard_only_contracts;
     #[path = "header_question_lint.rs"]
@@ -709,8 +717,6 @@ mod system {
     mod worker_group_dispatch;
     #[path = "worker_group_events.rs"]
     mod worker_group_events;
-    #[path = "worker_group_system_suite_behaviour.rs"]
-    mod worker_group_system_suite_behaviour;
     #[path = "workers_fault_log.rs"]
     mod workers_fault_log;
     #[path = "workers_runtime_smoke.rs"]

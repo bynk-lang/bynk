@@ -1,0 +1,8 @@
+context shop.stock
+
+// The first member of the `core` group; it declares nothing of its own to a database.
+service api from http {
+  on GET("/count") () -> Effect[HttpResult[Int]] by Visitor {
+    Ok(3)
+  }
+}

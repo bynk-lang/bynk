@@ -138,10 +138,12 @@ fn bearer_for(jwt: String) -> Authorization {
 ```
 
 A string literal or a `const` argument outside a test case is refused,
-`bynk.secret.literal_in_source`, so a secret is never written in source. The check is syntactic: it
-sees a literal, a `const`, or text built only of those, written as the argument, and does not
-follow a value bound first (`let t = "…"` then `Secret.of(t)`), so it guards against writing a
-secret in source by accident and is not a proof that none is.
+`bynk.secret.literal_in_source`, so a secret is never written in source. The check also follows an
+immutable `let` in the same body back to a string literal, a `const`, or text built only of those
+(`let t = "…"` then `Secret.of(t)`, a chain of such `let`s, or one in an interpolation hole). It
+does not follow a call, a parameter, a value decoded or read at run time, a field, or a value that
+only some branch makes, and a later `let` or a parameter of the same name ends the trail, so it
+guards against writing a secret in source by accident and is not a proof that none is.
 
 Four methods use one:
 
@@ -154,8 +156,11 @@ Four methods use one:
 
 An `Authorization` carries a secret into `Fetch` without ever being text. It has every
 restriction a `Secret` has (no string form, not `Eq`, a `Key` or `Codable`, never stored,
-sent or returned) and no reader at all: `Fetch.send` is the one place it is revealed.
-Set it as `authorization: Some(token.bearer())`:
+sent or returned) and a program has no reader of it: `Fetch.send` is the one place it is revealed.
+It has `matches(other: Authorization)`, which compares in constant time and is available everywhere, so a
+suite can assert on the credential a request carries (see [Assert on a
+credential](/reference/testing/#assert-on-a-credential)), and `reveal()` inside a test case only
+(`bynk.secret.authorization_reveal_outside_test` elsewhere). Set it as `authorization: Some(token.bearer())`:
 
 ```bynk,fragment
 let res <- Fetch.send(Request {
@@ -3333,6 +3338,8 @@ in with `uses` (not `consumes`) — `bynk.url` (URLs and query strings, below), 
 (`If-Range`, below).
 These are ordinary functions with no effects; see the
 [type system reference](/reference/types/).
+
+Each first-party unit has a page under the [Standard library](/reference/stdlib/), with its declarations, their doc comments and its Bynk source.
 
 The `bynk.list`, `bynk.map`, `bynk.set` and `bynk.string` commons are removed (see below). The
 `Ord`-bounded `List` methods `sort()`, `min()` and `max()` sit beside `xs.sortBy(key)` and `xs.min(key)`:

@@ -7499,8 +7499,22 @@ fn make_diagnostic(
                     continue;
                 }
             },
-            // A first-party unit (`bynk.bynk`) has no document to point at.
-            bynk_ide::LabelFile::FirstParty { .. } | bynk_ide::LabelFile::Unavailable => {
+            // #5349: a first-party unit's label points at the unit's materialised source, when one
+            // can be written; with none (no store, a failed write) it is a note, as before.
+            bynk_ide::LabelFile::FirstParty {
+                identity_path,
+                source,
+            } => {
+                match crate::first_party_nav::label_location(identity_path, source, *span) {
+                    Some(location) => related_information.push(DiagnosticRelatedInformation {
+                        location,
+                        message: msg.clone(),
+                    }),
+                    None => label_notes.push(msg),
+                }
+                continue;
+            }
+            bynk_ide::LabelFile::Unavailable => {
                 label_notes.push(msg);
                 continue;
             }
@@ -8751,8 +8765,10 @@ mod tests {
             .with_label(bynk_syntax::span::Span::new(0, 1), "in an unanalysed file")
             .with_label(bynk_syntax::span::Span::new(0, 1), "in no known file"),
             label_files: vec![
+                // #5349: a first-party unit with no copy to open (here, one that is not a
+                // unit) has nowhere to point; a real one is `relatedInformation`.
                 bynk_ide::LabelFile::FirstParty {
-                    identity_path: "bynk.bynk",
+                    identity_path: "bynk/no-such-unit.bynk",
                     source: "commons bynk\n",
                 },
                 bynk_ide::LabelFile::Other(PathBuf::from("src/missing.bynk")),

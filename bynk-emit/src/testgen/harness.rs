@@ -163,7 +163,7 @@ pub(super) fn emit_integration_harness<'a>(
                     ident("__makeIntegrationD1"),
                     d1_migrations_args(Some(&bynk_check::d1_migrations::migrations_of(
                         d1_migrations,
-                        &d1_database_name(&bynk_project::worker_dir_name(p), &binding.name),
+                        &d1_database_name(&layout.dir(p), &binding.name),
                         binding,
                     ))),
                 ),
@@ -190,11 +190,7 @@ pub(super) fn emit_integration_harness<'a>(
                         Some(schema) => call(
                             ident("__makeIntegrationPgliteBinding"),
                             vec![
-                                str_lit(format!(
-                                    "{}-{}",
-                                    bynk_project::worker_dir_name(p),
-                                    binding.name
-                                )),
+                                str_lit(format!("{}-{}", layout.dir(p), binding.name)),
                                 str_lit(schema.iter().map(|f| f.sql.as_str()).collect::<String>()),
                             ],
                         ),
@@ -259,7 +255,7 @@ pub(super) fn emit_integration_harness<'a>(
                 value,
                 None,
             ));
-            push_dataset_var(&mut body, &env, binding, p);
+            push_dataset_var(&mut body, &env, binding, (p, layout));
         }
     }
     body.extend(group_env_merges(participants, layout));
@@ -1050,7 +1046,12 @@ fn group_env_merges(
 /// stubs the operation.
 /// #3513 B: `Analytics.dataset()` reads the dataset's name from the variable the deployed
 /// Worker's `[vars]` carries, so the harness sets it beside an `Analytics` binding.
-fn push_dataset_var(body: &mut Vec<TsStmt>, env: &str, binding: &WorkerBinding, context: &str) {
+fn push_dataset_var(
+    body: &mut Vec<TsStmt>,
+    env: &str,
+    binding: &WorkerBinding,
+    (context, layout): (&str, &bynk_project::worker_layout::WorkerLayout),
+) {
     if !matches!(binding.source, BindingSource::AnalyticsDataset { .. }) {
         return;
     }
@@ -1060,7 +1061,7 @@ fn push_dataset_var(body: &mut Vec<TsStmt>, env: &str, binding: &WorkerBinding, 
             crate::emitter::wrangler::dataset_var_name(&binding.name),
         ),
         str_lit(crate::emitter::wrangler::analytics_dataset_name(
-            &bynk_project::worker_dir_name(context),
+            &layout.dir(context),
             &binding.name,
         )),
         None,

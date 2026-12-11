@@ -1,0 +1,7 @@
+context vault
+
+consumes bynk { Authorization }
+
+fn is_bearer(a: Authorization) -> Bool {
+    a.matches("Bearer abc")
+}
