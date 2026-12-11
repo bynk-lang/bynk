@@ -1,6 +1,7 @@
 ---
 level: minor
 raises: emit_abi_shapes — the std adapter now declares `TlsConn`, `TcpConn`, `TcpError` and `Tcp`, each a new shape in the emitted ABI (#3518)
+probes: diagnostic_coverage, emit_abi_shapes, emit_diagnostics, explained_codes
 changelog: `Tcp` (experimental): a named instance fixes a TCP destination, and `withConnection` runs a closure with a `TlsConn` or `TcpConn` that cannot leave it (`bynk.tcp.*` checks; the runtime follows) (refs #3518)
 ---
 
