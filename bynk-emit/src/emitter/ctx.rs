@@ -99,6 +99,13 @@ impl<'a> UnitFacts<'a> {
         }
     }
 
+    /// #5320: whether the unit is emitted with the contract call-site guard (the dev/test profile),
+    /// which `requires`/`ensures` on a free function or a method lower to. `false` for a scaffold
+    /// lowered outside a project.
+    pub(crate) fn contracts(&self) -> bool {
+        self.project.is_some_and(|p| p.contracts)
+    }
+
     /// How the unit renders a checked `Ty` as TypeScript (#1927).
     pub(crate) fn render(&self, commons: &'a TypedCommons) -> TyRender<'a> {
         TyRender::new(commons.tys(), self.spellings)

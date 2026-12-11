@@ -2,8 +2,8 @@
 //!
 //! The guard sits in the unit's own module, and a unit module has no test runtime: `__bynkShow`
 //! is spliced into the generated test files only, and a dev build has none. So a module that
-//! carries a guard (`contracts` on, a free function with a `requires` or `ensures`) defines its own
-//! private `__bynkShow` once, above its functions. A deploy build has neither the guard nor this.
+//! carries a guard (`contracts` on, a free function or a method (#5320) with a `requires` or `ensures`)
+//! defines its own private `__bynkShow` once, above its functions. A deploy build has neither the guard nor this.
 //!
 //! It prints a value as it is written in Bynk. The format, pinned by
 //! `bynk-tests/tests/system/contract_message_readable.rs`:

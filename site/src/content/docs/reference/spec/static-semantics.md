@@ -1112,6 +1112,11 @@ operators, pure methods):
 - clause names MUST be distinct across a function's `requires` and `ensures`
   (`bynk.contract.duplicate_name`).
 
+The same clauses may be written on a method (`fn Money.refund(self, by: Int) -> Int requires …`).
+In a method's clause the receiver `self` is in scope beside the parameters, and the guard is the
+same one a free function's has: a `requires` is checked on entry, an `ensures` over `result` before
+the value is returned, and a self tail call re-checks the `requires` on every iteration.
+
 A contract is checked at two points, and stripped from the deploy build (the
 runtime library and emission model describe the guard and the runner attack). A
 `case`/`property` whose predicate is syntactically / α-equivalent to a declared

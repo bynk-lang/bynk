@@ -152,8 +152,8 @@ pub fn emit_project(
     // defines once when it carries a guard (a unit module has no test runtime).
     if ctx.contracts
         && commons.commons.items.iter().any(|item| {
-            matches!(item, CommonsItem::Fn(f) if matches!(&f.name, FnName::Free(_))
-                && (!f.requires.is_empty() || !f.ensures.is_empty()))
+            // #5320: a method's guard prints its message with the same helper.
+            matches!(item, CommonsItem::Fn(f) if !f.requires.is_empty() || !f.ensures.is_empty())
         })
     {
         body.extend(super::emit::contract_show_helpers());
