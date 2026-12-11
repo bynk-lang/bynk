@@ -26,17 +26,14 @@ pub fn unit_url(name: &str) -> Option<Url> {
     let unit = bynk_check::firstparty::UNITS
         .iter()
         .find(|u| u.name == name)?;
-    Url::from_file_path(bynk_ide::first_party_source::materialise(
-        unit.identity_path,
-    )?)
-    .ok()
+    Url::from_file_path(crate::first_party_source::materialise(unit.identity_path)?).ok()
 }
 
 /// Where a first-party declaration is written: its materialised file, at the declaration.
 pub fn site_location(site: &SiteRef) -> Option<Location> {
     let identity_path = site.path.to_str()?;
     let unit = unit_at(identity_path)?;
-    let path = bynk_ide::first_party_source::materialise(identity_path)?;
+    let path = crate::first_party_source::materialise(identity_path)?;
     Some(Location {
         uri: Url::from_file_path(path).ok()?,
         range: crate::position::span_to_range(unit.source, site.span),
@@ -106,8 +103,10 @@ fn word_at(text: &str, offset: usize) -> Option<&str> {
     let is_word = |c: char| c.is_alphanumeric() || c == '_';
     let start = text
         .get(..offset)?
-        .rfind(|c: char| !is_word(c))
-        .map_or(0, |i| i + 1);
+        .char_indices()
+        .rev()
+        .find(|&(_, c)| !is_word(c))
+        .map_or(0, |(i, c)| i + c.len_utf8());
     let end = text
         .get(offset..)?
         .find(|c: char| !is_word(c))

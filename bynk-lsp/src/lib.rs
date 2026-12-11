@@ -44,6 +44,7 @@ pub mod explain_request;
 pub mod extract;
 pub mod fill_arms;
 mod first_party_nav;
+mod first_party_source;
 pub mod match_to_expect;
 pub use bynk_ide::env_const;
 pub use bynk_ide::first_party_docs;
@@ -7467,7 +7468,7 @@ type ProjectFiles<'a> = std::collections::HashMap<PathBuf, (Url, crate::position
 /// directory): read-only, never a project file, and given no diagnostics and no code actions.
 fn is_materialised_source(uri: &Url) -> bool {
     uri.to_file_path()
-        .is_ok_and(|path| bynk_ide::first_party_source::is_materialised(&path))
+        .is_ok_and(|path| crate::first_party_source::is_materialised(&path))
 }
 
 fn make_diagnostic(

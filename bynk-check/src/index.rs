@@ -784,6 +784,7 @@ impl IndexBuilder {
         }
         let mut seen: HashSet<(PathBuf, Span, SymbolKey)> = HashSet::new();
         let mut foreign_seen: HashSet<(PathBuf, Span, SymbolKind)> = HashSet::new();
+        let mut seen_first_party: HashSet<(SiteRef, SymbolKey)> = HashSet::new();
         let mut calls: Vec<CallEdge> = Vec::new();
         let mut impls: Vec<ImplEdge> = Vec::new();
         for edge in edges {
@@ -810,11 +811,7 @@ impl IndexBuilder {
                         path: path.clone(),
                         span: edge.span,
                     };
-                    if !index
-                        .first_party_refs
-                        .iter()
-                        .any(|(s, k)| *s == site && *k == key)
-                    {
+                    if seen_first_party.insert((site.clone(), key.clone())) {
                         index.first_party_refs.push((site, key));
                     }
                 }

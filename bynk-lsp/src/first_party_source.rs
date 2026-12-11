@@ -12,7 +12,10 @@
 //! cannot be found or written, the answer is `None` and the caller behaves as it did before this
 //! existed: no location and no link.
 
+#[cfg(test)]
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The directory under the store root that holds the sources.
 const STD_DIR: &str = "std";
@@ -20,11 +23,46 @@ const STD_DIR: &str = "std";
 /// The toolchain version a materialised tree is filed under, so two versions never share a file.
 const TOOLCHAIN_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+#[cfg(test)]
+thread_local! {
+    /// A store root that stands in for `bynk_home()` on this thread: set by a test through
+    /// [`override_store_root`], so no test touches the process-wide environment.
+    static STORE_ROOT: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+}
+
+/// While the returned guard lives, this thread uses `root` as the store root instead of
+/// `bynk_home()`. For tests: the environment is process-wide, a thread-local is not.
+#[cfg(test)]
+pub fn override_store_root(root: PathBuf) -> StoreRootOverride {
+    STORE_ROOT.with(|r| *r.borrow_mut() = Some(root));
+    StoreRootOverride
+}
+
+/// Ends an [`override_store_root`] when dropped.
+#[cfg(test)]
+pub struct StoreRootOverride;
+
+#[cfg(test)]
+impl Drop for StoreRootOverride {
+    fn drop(&mut self) {
+        STORE_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+}
+
+/// The store root: this thread's override, else `$BYNK_HOME` and its fallbacks.
+fn store_root() -> Option<PathBuf> {
+    #[cfg(test)]
+    if let Some(root) = STORE_ROOT.with(|r| r.borrow().clone()) {
+        return Some(root);
+    }
+    bynk_project::lock::bynk_home()
+}
+
 /// The file for the first-party unit whose permanent identity path is `identity_path`
 /// (`bynk/url.bynk`), written if need be. `None` without a store directory or when it cannot be
 /// written.
 pub fn materialise(identity_path: &str) -> Option<PathBuf> {
-    let home = bynk_project::lock::bynk_home()?;
+    let home = store_root()?;
     materialise_in(&home, identity_path)
 }
 
@@ -54,7 +92,7 @@ fn unit_by_identity_path(identity_path: &str) -> Option<&'static bynk_check::fir
 /// `<bynk_home>/std/`. The server treats such a file as read-only and gives it no diagnostics and
 /// no code actions (it is never a project file).
 pub fn is_materialised(path: &Path) -> bool {
-    let Some(home) = bynk_project::lock::bynk_home() else {
+    let Some(home) = store_root() else {
         return false;
     };
     is_materialised_in(&home, path)
@@ -74,11 +112,16 @@ fn write_if_changed(target: &Path, text: &str) -> std::io::Result<()> {
         .parent()
         .ok_or_else(|| std::io::Error::other("a source file has a directory"))?;
     std::fs::create_dir_all(parent)?;
-    // A name of our own, in the same directory so the rename stays on one filesystem.
+    // A name of our own, in the same directory so the rename stays on one filesystem. The process
+    // id keeps two servers apart and the counter two requests of one server: the language server
+    // runs requests concurrently, and two writers of one temporary file could rename a
+    // half-written copy into place.
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     let temp = parent.join(format!(
-        ".{}.{}.tmp",
+        ".{}.{}.{}.tmp",
         target.file_name().and_then(|n| n.to_str()).unwrap_or("src"),
-        std::process::id()
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let written = std::fs::write(&temp, text).and_then(|()| {
         let mut permissions = std::fs::metadata(&temp)?.permissions();
@@ -166,6 +209,29 @@ mod tests {
                 .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
                 .collect();
             assert!(leftovers.is_empty(), "{leftovers:?}");
+            std::fs::remove_dir_all(&home).unwrap();
+        }
+
+        /// Concurrent requests for one unit (the server runs them together) each get the file, and
+        /// no temporary file is left: each writer has a temporary name of its own.
+        #[test]
+        fn concurrent_requests_all_get_the_file() {
+            let home = store("concurrent");
+            let results: Vec<Option<PathBuf>> = std::thread::scope(|scope| {
+                let handles: Vec<_> = (0..16)
+                    .map(|_| scope.spawn(|| materialise_in(&home, "bynk/url.bynk")))
+                    .collect();
+                handles.into_iter().map(|h| h.join().unwrap()).collect()
+            });
+            assert!(results.iter().all(Option::is_some), "{results:?}");
+            let path = results[0].clone().unwrap();
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), url_unit().source);
+            let leftovers = std::fs::read_dir(path.parent().unwrap())
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+                .count();
+            assert_eq!(leftovers, 0);
             std::fs::remove_dir_all(&home).unwrap();
         }
 
