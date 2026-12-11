@@ -1090,15 +1090,8 @@ pub fn phase_resolve_derived(
                 }) {
                     crate::containers::key_instance_operations(&mut ops, &key);
                 }
-                // #3518: the closure `withConnection` runs gets a `TlsConn` under `@tls(on)` and a
-                // `TcpConn` under `@tls(off)` and `@tls(starttls)`: the instance decides which, so
-                // the op's one declared signature is re-typed for it.
-                if d.base.name == "Tcp" {
-                    crate::tcp_options::connection_type_operations(
-                        &mut ops,
-                        crate::tcp_options::tls_mode(&options),
-                    );
-                }
+                // #3518: a `Tcp` instance's closure parameter follows its `@tls` mode.
+                crate::tcp_options::retype(&d.base.name, &mut ops, &options);
                 let binding = crate::worker_bindings::instance_binding_name(
                     kind.binding_prefix,
                     &c.name.name,

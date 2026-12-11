@@ -268,6 +268,20 @@ pub fn check_instance(
     out
 }
 
+/// The operations of the `Tcp` instance `base` with `options`, with the closure `withConnection`
+/// runs typed for its `@tls` mode: a `TlsConn` under `@tls(on)` and a `TcpConn` under `@tls(off)`
+/// and `@tls(starttls)`. The instance decides which, so the op's one declared signature is
+/// re-typed for it. Any other capability is left alone.
+pub fn retype(
+    base: &str,
+    ops: &mut [bynk_syntax::ast::CapabilityOp],
+    options: &[(String, OptionValue)],
+) {
+    if base == "Tcp" {
+        connection_type_operations(ops, tls_mode(options));
+    }
+}
+
 /// Re-types the closure `withConnection` takes for an instance in `mode`: the connection it is
 /// handed is a `TlsConn` under `@tls(on)` and a `TcpConn` otherwise.
 pub fn connection_type_operations(ops: &mut [bynk_syntax::ast::CapabilityOp], mode: TlsMode) {
