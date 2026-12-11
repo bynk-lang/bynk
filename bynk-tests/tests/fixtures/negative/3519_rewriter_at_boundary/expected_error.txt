@@ -1,7 +1,10 @@
 bynk.types.rewriter_at_boundary an `HtmlRewriter` cannot appear in a record field
+bynk.types.rewriter_at_boundary an `HtmlRewriter` cannot appear in a record field
+bynk.types.rewriter_at_boundary an `HtmlRewriter` cannot appear in a record field
 bynk.types.rewriter_at_boundary an `HtmlRewriter` cannot appear in a sum-variant payload
 bynk.types.rewriter_at_boundary an `HtmlRewriter` cannot appear in an event field
 bynk.types.rewriter_at_boundary an `HtmlRewriter` cannot appear in a capability operation signature
 bynk.types.rewriter_at_boundary an `HtmlRewriter` cannot appear in an agent store field
 bynk.types.rewriter_at_boundary an `HtmlRewriter` cannot appear in an agent handler signature
 bynk.types.rewriter_at_boundary an `HtmlRewriter` cannot appear in a service handler signature
+bynk.types.rewriter_at_boundary an `HtmlRewriter` cannot appear in an agent key

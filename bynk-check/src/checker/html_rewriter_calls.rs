@@ -103,7 +103,7 @@ pub(super) fn check_rewriter_method(
         (Some(HtmlRewriterOp::OnEnd), Some(edits)) => vec![(edits, "edits")],
         _ => vec![],
     };
-    if op.is_none() || edits.is_none() {
+    if op.is_none() {
         ctx.errors.push(CompileError::new(
             "bynk.types.method_not_found",
             method.span,
@@ -112,6 +112,25 @@ pub(super) fn check_rewriter_method(
                 method.name
             ),
         ));
+        for a in args {
+            let _ = type_of(a, None, ctx);
+        }
+        return Some(None);
+    }
+    // `on` and `onEnd` take `List[Edit]`, so `Edit` must be nameable here: a rewriter that arrives from
+    // another unit's function does not bring `Edit` into scope with it.
+    if edits.is_none() {
+        ctx.errors.push(
+            CompileError::new(
+                "bynk.types.method_not_found",
+                method.span,
+                format!(
+                    "`HtmlRewriter.{}` takes `Edit`s, but `Edit` is not in scope here",
+                    method.name
+                ),
+            )
+            .with_note("add `uses bynk.html.rewriter` to this unit"),
+        );
         for a in args {
             let _ = type_of(a, None, ctx);
         }

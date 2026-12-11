@@ -15,3 +15,7 @@ export function SEL(): string { return (__const_SEL ??= { v: "head" }).v; }
 export function branding(): HtmlRewriter {
   return __bynkRewriterOnEnd(__bynkRewriterOn(__bynkRewriterOn(__bynkRewriterOn(__bynkRewriterOn(__bynkRewriterOn(__bynkRewriterOn(__bynkRewriterEmpty(), SEL(), [Edit.Append(`<link rel="stylesheet" href="/theme.css">` as Html)]), "a[href^=\"http://\"]", [Edit.SetAttr("rel", "noopener"), Edit.RemoveAttr("onclick")]), "img:not([alt])", [Edit.SetAttr("alt", "")]), "nav > a:first-child, li:nth-child(2n+1)", [Edit.PrependText("> ")]), "#banner", [Edit.Replace(Html.text("Welcome")), Edit.SetUrlAttr("href", Href.root())]), "footer", [Edit.KeepContent, Edit.Remove]), [Edit.Append(`<!-- served by bynk -->` as Html)]);
 }
+
+export function with_nav(r: HtmlRewriter): HtmlRewriter {
+  return __bynkRewriterOn(r, "nav", [Edit.AppendText("!")]);
+}

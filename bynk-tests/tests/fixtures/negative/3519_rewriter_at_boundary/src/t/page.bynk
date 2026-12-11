@@ -5,6 +5,8 @@ uses bynk.html.rewriter
 
 type Holder = {
   rewriter: HtmlRewriter,
+  several: List[HtmlRewriter],
+  maybe: Option[HtmlRewriter],
 }
 
 type Choice =
@@ -21,6 +23,12 @@ provides Rewrites = Maker {
   fn make() -> Effect[HtmlRewriter] {
     Effect.pure(HtmlRewriter.empty())
   }
+}
+
+agent Keyed {
+  key rewriter: HtmlRewriter
+  store n: Cell[Int]
+  on call get() -> Effect[Int] { n }
 }
 
 agent Page {

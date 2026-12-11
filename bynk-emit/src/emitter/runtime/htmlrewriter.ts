@@ -23,6 +23,15 @@ export interface RewriterValue {
   readonly steps: readonly RewriteStep[];
 }
 
+/**
+ * What a builder accepts and answers: the emitted `HtmlRewriter` type, whose `steps` are `unknown[]` so
+ * the generated unit need not import the runtime's step type. A rewriter a function takes as a parameter
+ * has this type, not `RewriterValue`.
+ */
+export interface EmittedRewriter {
+  readonly steps: readonly unknown[];
+}
+
 /** The emitted `HtmlRewriter` type: the steps under the brand `bynk.html.rewriter` gives it. */
 export type BrandedRewriter = RewriterValue & { readonly __brand: "HtmlRewriter" };
 
@@ -32,12 +41,12 @@ export function __bynkRewriterEmpty(): BrandedRewriter {
 }
 
 /** `rewriter.on(selector, edits)`: a new rewriter with the step added; the receiver is not changed. */
-export function __bynkRewriterOn<R extends RewriterValue>(rewriter: R, selector: string, edits: readonly RewriteEdit[]): R {
+export function __bynkRewriterOn<R extends EmittedRewriter>(rewriter: R, selector: string, edits: readonly RewriteEdit[]): R {
   return { steps: [...rewriter.steps, { tag: "OnElement", selector, edits }] } as unknown as R;
 }
 
 /** `rewriter.onEnd(edits)`: a new rewriter with the document-end step added. */
-export function __bynkRewriterOnEnd<R extends RewriterValue>(rewriter: R, edits: readonly RewriteEdit[]): R {
+export function __bynkRewriterOnEnd<R extends EmittedRewriter>(rewriter: R, edits: readonly RewriteEdit[]): R {
   return { steps: [...rewriter.steps, { tag: "OnEnd", edits }] } as unknown as R;
 }
 

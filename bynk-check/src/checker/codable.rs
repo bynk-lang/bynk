@@ -75,6 +75,9 @@ fn codable_in(
         // `bynk.types.json_uncodable` diagnostic — the resolution failure was
         // reported once, at its own site.
         Ty::Error | Ty::Never => true,
+        // #3519: an `HtmlRewriter` is steps and closures the runtime holds, never a wire value:
+        // decoding one would make a string that never went through `.on`'s checks.
+        Ty::Named { name, .. } if crate::templates::is_rewriter_type(name, types) => false,
         // #2784: a `bynk.crypto` key is non-extractable and never sent, so it has no codec.
         Ty::Named { name, .. } if crate::context_checks::is_crypto_key_type(name, types) => false,
         // Queue-batch-handler track (#3882): a `Handle` names one message of one batch and is not a
