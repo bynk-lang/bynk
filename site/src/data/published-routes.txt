@@ -1375,9 +1375,14 @@
 /by-example/projects/todo/
 /by-example/projects/uptime-monitor/
 /by-example/projects/webhook-relay/
+/by-example/recipes/absence-versus-failure/
+/by-example/recipes/an-agent-with-routes-an-event-and-a-subscriber/
+/by-example/recipes/change-a-stored-or-wire-type-safely/
+/by-example/recipes/model-states-as-a-sum-type/
 /by-example/recipes/read-an-agents-own-key/
 /by-example/recipes/repeat-n-times-or-build-a-range/
 /by-example/recipes/run-an-effect-only-when-a-condition-holds/
+/by-example/recipes/test-a-handler-with-stubs/
 /by-example/recipes/time-an-operation-with-clock/
 /by-example/snippets/is-narrowing/
 /by-example/snippets/opaque-type/
