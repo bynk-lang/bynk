@@ -2,7 +2,8 @@
 //! `mutation.timing`.
 //!
 //! One run is three phases: **compile** (the project to emitted TypeScript, written to the output
-//! directory: everything from [`begin`] to the first `tsc`), **tsc** (the type-check and emit of that
+//! directory: everything from [`begin`] to the first `tsc`, or to [`take`] when none ran; that
+//! includes npm dependency provisioning), **tsc** (the type-check and emit of that
 //! TypeScript to JavaScript), and **node** (running the emitted test entry). They are recorded at the
 //! points that run them ([`time_tsc`], [`node_timer`]), into a slot that is only there when the
 //! caller asked ([`begin`]); an ordinary `bynk test` never begins one, so it pays an `Instant` read
@@ -48,7 +49,13 @@ pub fn begin() {
 
 /// What the run since [`begin`] recorded; `None` when none was begun. Stops recording.
 pub fn take() -> Option<Phases> {
-    CURRENT.with(Cell::take).map(|r| r.phases)
+    CURRENT.with(Cell::take).map(|mut r| {
+        if !r.compiled {
+            // No `tsc` ran (the compile was refused): compiling was all the run did.
+            r.phases.compile = r.began.elapsed();
+        }
+        r.phases
+    })
 }
 
 fn add(change: impl FnOnce(&mut Recording)) {
@@ -111,7 +118,13 @@ mod tests {
         begin();
         std::thread::sleep(Duration::from_millis(20));
         time_tsc(&mut sleep_command(30)).unwrap();
+        let first = CURRENT.with(|c| c.get()).unwrap().phases.compile;
         time_tsc(&mut sleep_command(30)).unwrap();
+        assert_eq!(
+            CURRENT.with(|c| c.get()).unwrap().phases.compile,
+            first,
+            "the second `tsc` does not move the end of compile"
+        );
         {
             let _node = node_timer();
             std::thread::sleep(Duration::from_millis(15));
@@ -119,15 +132,21 @@ mod tests {
         let phases = take().expect("a run was begun");
         assert!(phases.compile >= Duration::from_millis(20), "{phases:?}");
         assert!(
-            phases.compile < Duration::from_millis(20 + 25),
-            "the second `tsc` does not move the end of compile: {phases:?}"
-        );
-        assert!(
             phases.tsc >= Duration::from_millis(60),
             "both invocations: {phases:?}"
         );
         assert!(phases.node >= Duration::from_millis(15), "{phases:?}");
         assert_eq!(take(), None, "take ended it");
+    }
+
+    /// A run that never reaches `tsc` (a compile error) still reports the time it spent compiling.
+    #[test]
+    fn a_run_without_tsc_closes_compile_at_take() {
+        begin();
+        std::thread::sleep(Duration::from_millis(10));
+        let phases = take().expect("a run was begun");
+        assert!(phases.compile >= Duration::from_millis(10), "{phases:?}");
+        assert_eq!((phases.tsc, phases.node), (Duration::ZERO, Duration::ZERO));
     }
 
     /// Each thread has its own slot, so parallel mutant runs do not mix their phases.

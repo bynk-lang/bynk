@@ -1832,7 +1832,8 @@ tenth, so a project's own figures can be taken from any `--mutate --format json`
 ```
 
 - `baseline` is the unmutated run that opens every `--mutate`: `compile_ms` is the project compiled
-  to TypeScript and written out, `tsc_ms` is `tsc` over the emitted program, `node_ms` is the test
+  to TypeScript and written out (a run that never reaches `tsc`, because the compile was refused,
+  ends it there), and counting any dependency provisioning (`npm install`) before `tsc`; `tsc_ms` is `tsc` over the emitted program, `node_ms` is the test
   entry under `node`, and `total_ms` is the whole run (a little more than the three, for what lies
   between them).
 - `mutants` sums the same four over the mutants that ran a suite (`ran` of them; one no suite
