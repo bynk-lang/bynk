@@ -2224,6 +2224,7 @@ impl<'a> Formatter<'a> {
             ServiceProtocol::Call => String::new(),
             ServiceProtocol::Http => " from http".to_string(),
             ServiceProtocol::Cron => " from cron".to_string(),
+            ServiceProtocol::Tail => " from tail".to_string(),
             ServiceProtocol::Queue { name } => {
                 format!(" from queue(\"{}\")", escape_string(name))
             }
@@ -2794,6 +2795,9 @@ impl<'a> Formatter<'a> {
             },
             HandlerKind::Message => {
                 self.push("on message");
+            }
+            HandlerKind::Trace => {
+                self.push("on trace");
             }
             HandlerKind::Open => {
                 self.push("on open");

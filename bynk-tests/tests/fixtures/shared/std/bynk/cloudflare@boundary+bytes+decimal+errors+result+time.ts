@@ -853,6 +853,128 @@ export const SenderIdentity = {
 };
 
 /**
+ * How one invocation of a producer Worker ended, as the platform reports it to a `from tail`
+ * handler. `OutcomeOk` is a run to completion (not an HTTP status: a Bynk handler fault is a `500`
+ * response the platform may still call `ok`; read `TraceEvent.status` for the response);
+ * `OutcomeException` an uncaught exception; `OutcomeExceededCpu` and `OutcomeExceededMemory` a
+ * limit; `OutcomeCanceled` a client that went away; `OutcomeStreamDisconnected` a streamed
+ * response cut off; `OutcomeScriptNotFound` an internal failure to load the script; and
+ * `OutcomeUnknown` an outcome the platform did not set, **or one this build does not know**: the
+ * decoder never rejects a batch for a new outcome string, it reads it as `OutcomeUnknown`. So the
+ * enum is extensible, and a `match` on it needs a wildcard arm. The variants carry the `Outcome`
+ * prefix because a bare `Ok` would resolve to `Result`'s.
+ */
+export type TraceOutcome =
+    { readonly tag: "OutcomeOk" }
+  | { readonly tag: "OutcomeException" }
+  | { readonly tag: "OutcomeExceededCpu" }
+  | { readonly tag: "OutcomeExceededMemory" }
+  | { readonly tag: "OutcomeCanceled" }
+  | { readonly tag: "OutcomeStreamDisconnected" }
+  | { readonly tag: "OutcomeScriptNotFound" }
+  | { readonly tag: "OutcomeUnknown" };
+
+export const TraceOutcome = {
+  OutcomeOk: { tag: "OutcomeOk" } as TraceOutcome,
+  OutcomeException: { tag: "OutcomeException" } as TraceOutcome,
+  OutcomeExceededCpu: { tag: "OutcomeExceededCpu" } as TraceOutcome,
+  OutcomeExceededMemory: { tag: "OutcomeExceededMemory" } as TraceOutcome,
+  OutcomeCanceled: { tag: "OutcomeCanceled" } as TraceOutcome,
+  OutcomeStreamDisconnected: { tag: "OutcomeStreamDisconnected" } as TraceOutcome,
+  OutcomeScriptNotFound: { tag: "OutcomeScriptNotFound" } as TraceOutcome,
+  OutcomeUnknown: { tag: "OutcomeUnknown" } as TraceOutcome,
+};
+
+/**
+ * The level a producer's `console` call logged at, as the platform names it. `LevelOther` is any
+ * level this build does not know (read, not rejected), so the enum is extensible. The variants carry
+ * the `Level` prefix because a bare `Warn` or `Error` would resolve to `LogLevel`'s.
+ */
+export type TraceLevel =
+    { readonly tag: "LevelLog" }
+  | { readonly tag: "LevelDebug" }
+  | { readonly tag: "LevelInfo" }
+  | { readonly tag: "LevelWarn" }
+  | { readonly tag: "LevelError" }
+  | { readonly tag: "LevelOther" };
+
+export const TraceLevel = {
+  LevelLog: { tag: "LevelLog" } as TraceLevel,
+  LevelDebug: { tag: "LevelDebug" } as TraceLevel,
+  LevelInfo: { tag: "LevelInfo" } as TraceLevel,
+  LevelWarn: { tag: "LevelWarn" } as TraceLevel,
+  LevelError: { tag: "LevelError" } as TraceLevel,
+  LevelOther: { tag: "LevelOther" } as TraceLevel,
+};
+
+/**
+ * The request a fetch-triggered producer invocation handled, **redacted by design**: the method and
+ * the path, and nothing else. There are no headers (a tail event carries `authorization` and cookies
+ * as `REDACTED` but passes every other header), no query string (a token in `?token=…` would be
+ * passed on), and no `cf` object (it holds the client's geolocation). A later release may widen it;
+ * this one does not.
+ */
+export interface TraceRequest {
+  readonly method: string;
+  readonly path: string;
+}
+
+export const TraceRequest = {
+};
+
+/**
+ * One `console` call of a producer invocation. `message` is the call's arguments joined as text (an
+ * object argument as its JSON text), so a Bynk `Logger.log` line, which writes JSON, arrives as that
+ * JSON. It may be cut short: the platform limits how much of an invocation's logs it keeps.
+ */
+export interface TraceLog {
+  readonly level: TraceLevel;
+  readonly at: Option<number>;
+  readonly message: string;
+}
+
+export const TraceLog = {
+};
+
+/**
+ * One uncaught exception of a producer invocation: its `name` and `message`. The platform also
+ * sends a stack, which names generated code, not a `.bynk` line, so it is not part of this type.
+ */
+export interface TraceException {
+  readonly name: string;
+  readonly message: string;
+  readonly at: Option<number>;
+}
+
+export const TraceException = {
+};
+
+/**
+ * What a `from tail` handler receives for each invocation of a producer Worker that names this
+ * Worker as a tail consumer (`[deploy] tail_consumers`). `outcome` is how the run ended. `status` is
+ * the response status of a fetch invocation, `None` for any other trigger; it sits beside `outcome`
+ * because the two differ: a handler that returns a `500` is `OutcomeOk` with `status` 500.
+ * `request` is `Some` only for a fetch invocation, and holds the method and path only. `scriptName`
+ * and `version` are the producer's name and deployed version where the platform reports them, and
+ * `None` where it does not (a local `wrangler dev` reports no name). `at` is the invocation's start;
+ * it is an `Option` because the platform types it as nullable. A test builds a `TraceEvent` directly:
+ * every field after `outcome` has a default.
+ */
+export interface TraceEvent {
+  readonly outcome: TraceOutcome;
+  readonly scriptName: Option<string>;
+  readonly version: Option<string>;
+  readonly at: Option<number>;
+  readonly request: Option<TraceRequest>;
+  readonly status: Option<number>;
+  readonly logs: readonly TraceLog[];
+  readonly exceptions: readonly TraceException[];
+}
+
+export const TraceEvent = {
+};
+
+/**
  * A value bound to a `$n` parameter of a `Postgres` statement. `PgInteger`
  * binds a whole number and `PgReal` a float; `PgText` binds text, `PgBytea` bytes
  * and `PgBoolean` a flag. `PgTimestamp` binds an `Instant` as a `timestamptz`.
@@ -6001,6 +6123,264 @@ export function __deserialise_TokenUsage(json: __JsonValue, path: string = "$"):
   return Ok({ promptTokens: __promptTokens, completionTokens: __completionTokens } as TokenUsage);
 }
 
+export function __serialise_TraceEvent(value: TraceEvent): __JsonValue {
+  return {
+    outcome: __serialise_TraceOutcome(value.outcome),
+    scriptName: __serialise_Option_String(value.scriptName),
+    version: __serialise_Option_String(value.version),
+    at: __serialise_Option_Instant(value.at),
+    request: __serialise_Option_TraceRequest(value.request),
+    status: __serialise_Option_Int(value.status),
+    logs: __serialise_List_TraceLog(value.logs),
+    exceptions: __serialise_List_TraceException(value.exceptions),
+  };
+}
+
+export function __deserialise_TraceEvent(json: __JsonValue, path: string = "$"): Result<TraceEvent, __BoundaryError> {
+  if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
+  }
+  const obj = json as { [k: string]: __JsonValue };
+  const __r_outcome = __deserialise_TraceOutcome(obj["outcome"], `${path}.outcome`);
+  if (__r_outcome.tag === "Err") return __r_outcome;
+  const __outcome = __r_outcome.value;
+  const __d_scriptName: __JsonValue = "scriptName" in obj ? obj["scriptName"] : { kind: "None" };
+  const __r_scriptName = __deserialise_Option_String(__d_scriptName, `${path}.scriptName`);
+  if (__r_scriptName.tag === "Err") return __r_scriptName;
+  const __scriptName = __r_scriptName.value;
+  const __d_version: __JsonValue = "version" in obj ? obj["version"] : { kind: "None" };
+  const __r_version = __deserialise_Option_String(__d_version, `${path}.version`);
+  if (__r_version.tag === "Err") return __r_version;
+  const __version = __r_version.value;
+  const __d_at: __JsonValue = "at" in obj ? obj["at"] : { kind: "None" };
+  const __r_at = __deserialise_Option_Instant(__d_at, `${path}.at`);
+  if (__r_at.tag === "Err") return __r_at;
+  const __at = __r_at.value;
+  const __d_request: __JsonValue = "request" in obj ? obj["request"] : { kind: "None" };
+  const __r_request = __deserialise_Option_TraceRequest(__d_request, `${path}.request`);
+  if (__r_request.tag === "Err") return __r_request;
+  const __request = __r_request.value;
+  const __d_status: __JsonValue = "status" in obj ? obj["status"] : { kind: "None" };
+  const __r_status = __deserialise_Option_Int(__d_status, `${path}.status`);
+  if (__r_status.tag === "Err") return __r_status;
+  const __status = __r_status.value;
+  const __d_logs: __JsonValue = "logs" in obj ? obj["logs"] : [];
+  const __r_logs = __deserialise_List_TraceLog(__d_logs, `${path}.logs`);
+  if (__r_logs.tag === "Err") return __r_logs;
+  const __logs = __r_logs.value;
+  const __d_exceptions: __JsonValue = "exceptions" in obj ? obj["exceptions"] : [];
+  const __r_exceptions = __deserialise_List_TraceException(__d_exceptions, `${path}.exceptions`);
+  if (__r_exceptions.tag === "Err") return __r_exceptions;
+  const __exceptions = __r_exceptions.value;
+  return Ok({ outcome: __outcome, scriptName: __scriptName, version: __version, at: __at, request: __request, status: __status, logs: __logs, exceptions: __exceptions } as TraceEvent);
+}
+
+export function __serialise_TraceException(value: TraceException): __JsonValue {
+  return {
+    name: value.name as __JsonValue,
+    message: value.message as __JsonValue,
+    at: __serialise_Option_Instant(value.at),
+  };
+}
+
+export function __deserialise_TraceException(json: __JsonValue, path: string = "$"): Result<TraceException, __BoundaryError> {
+  if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
+  }
+  const obj = json as { [k: string]: __JsonValue };
+  if (typeof obj["name"] !== "string") {
+    return Err({ kind: "StructuralMismatch", path: `${path}.name`, expected: "string", actual: typeof obj["name"] });
+  }
+  const __name = obj["name"];
+  if (typeof obj["message"] !== "string") {
+    return Err({ kind: "StructuralMismatch", path: `${path}.message`, expected: "string", actual: typeof obj["message"] });
+  }
+  const __message = obj["message"];
+  const __r_at = __deserialise_Option_Instant(obj["at"], `${path}.at`);
+  if (__r_at.tag === "Err") return __r_at;
+  const __at = __r_at.value;
+  return Ok({ name: __name, message: __message, at: __at } as TraceException);
+}
+
+export function __serialise_TraceLevel(value: TraceLevel): __JsonValue {
+  switch (value.tag) {
+    case "LevelLog":
+      return { kind: "LevelLog" };
+    case "LevelDebug":
+      return { kind: "LevelDebug" };
+    case "LevelInfo":
+      return { kind: "LevelInfo" };
+    case "LevelWarn":
+      return { kind: "LevelWarn" };
+    case "LevelError":
+      return { kind: "LevelError" };
+    case "LevelOther":
+      return { kind: "LevelOther" };
+  }
+}
+
+export function __deserialise_TraceLevel(json: __JsonValue, path: string = "$"): Result<TraceLevel, __BoundaryError> {
+  if (typeof json === "string") {
+    switch (json) {
+      case "LevelLog":
+        return Ok({ tag: "LevelLog" } as TraceLevel);
+      case "LevelDebug":
+        return Ok({ tag: "LevelDebug" } as TraceLevel);
+      case "LevelInfo":
+        return Ok({ tag: "LevelInfo" } as TraceLevel);
+      case "LevelWarn":
+        return Ok({ tag: "LevelWarn" } as TraceLevel);
+      case "LevelError":
+        return Ok({ tag: "LevelError" } as TraceLevel);
+      case "LevelOther":
+        return Ok({ tag: "LevelOther" } as TraceLevel);
+      default:
+        return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof json === "string" ? "unrecognised variant" : typeof json });
+    }
+  }
+  if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
+  }
+  const obj = json as { [k: string]: __JsonValue };
+  const kind = obj["kind"];
+  switch (kind) {
+    case "LevelLog":
+      return Ok({ tag: "LevelLog" } as TraceLevel);
+    case "LevelDebug":
+      return Ok({ tag: "LevelDebug" } as TraceLevel);
+    case "LevelInfo":
+      return Ok({ tag: "LevelInfo" } as TraceLevel);
+    case "LevelWarn":
+      return Ok({ tag: "LevelWarn" } as TraceLevel);
+    case "LevelError":
+      return Ok({ tag: "LevelError" } as TraceLevel);
+    case "LevelOther":
+      return Ok({ tag: "LevelOther" } as TraceLevel);
+    default:
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
+  }
+}
+
+export function __serialise_TraceLog(value: TraceLog): __JsonValue {
+  return {
+    level: __serialise_TraceLevel(value.level),
+    at: __serialise_Option_Instant(value.at),
+    message: value.message as __JsonValue,
+  };
+}
+
+export function __deserialise_TraceLog(json: __JsonValue, path: string = "$"): Result<TraceLog, __BoundaryError> {
+  if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
+  }
+  const obj = json as { [k: string]: __JsonValue };
+  const __r_level = __deserialise_TraceLevel(obj["level"], `${path}.level`);
+  if (__r_level.tag === "Err") return __r_level;
+  const __level = __r_level.value;
+  const __r_at = __deserialise_Option_Instant(obj["at"], `${path}.at`);
+  if (__r_at.tag === "Err") return __r_at;
+  const __at = __r_at.value;
+  if (typeof obj["message"] !== "string") {
+    return Err({ kind: "StructuralMismatch", path: `${path}.message`, expected: "string", actual: typeof obj["message"] });
+  }
+  const __message = obj["message"];
+  return Ok({ level: __level, at: __at, message: __message } as TraceLog);
+}
+
+export function __serialise_TraceOutcome(value: TraceOutcome): __JsonValue {
+  switch (value.tag) {
+    case "OutcomeOk":
+      return { kind: "OutcomeOk" };
+    case "OutcomeException":
+      return { kind: "OutcomeException" };
+    case "OutcomeExceededCpu":
+      return { kind: "OutcomeExceededCpu" };
+    case "OutcomeExceededMemory":
+      return { kind: "OutcomeExceededMemory" };
+    case "OutcomeCanceled":
+      return { kind: "OutcomeCanceled" };
+    case "OutcomeStreamDisconnected":
+      return { kind: "OutcomeStreamDisconnected" };
+    case "OutcomeScriptNotFound":
+      return { kind: "OutcomeScriptNotFound" };
+    case "OutcomeUnknown":
+      return { kind: "OutcomeUnknown" };
+  }
+}
+
+export function __deserialise_TraceOutcome(json: __JsonValue, path: string = "$"): Result<TraceOutcome, __BoundaryError> {
+  if (typeof json === "string") {
+    switch (json) {
+      case "OutcomeOk":
+        return Ok({ tag: "OutcomeOk" } as TraceOutcome);
+      case "OutcomeException":
+        return Ok({ tag: "OutcomeException" } as TraceOutcome);
+      case "OutcomeExceededCpu":
+        return Ok({ tag: "OutcomeExceededCpu" } as TraceOutcome);
+      case "OutcomeExceededMemory":
+        return Ok({ tag: "OutcomeExceededMemory" } as TraceOutcome);
+      case "OutcomeCanceled":
+        return Ok({ tag: "OutcomeCanceled" } as TraceOutcome);
+      case "OutcomeStreamDisconnected":
+        return Ok({ tag: "OutcomeStreamDisconnected" } as TraceOutcome);
+      case "OutcomeScriptNotFound":
+        return Ok({ tag: "OutcomeScriptNotFound" } as TraceOutcome);
+      case "OutcomeUnknown":
+        return Ok({ tag: "OutcomeUnknown" } as TraceOutcome);
+      default:
+        return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof json === "string" ? "unrecognised variant" : typeof json });
+    }
+  }
+  if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
+  }
+  const obj = json as { [k: string]: __JsonValue };
+  const kind = obj["kind"];
+  switch (kind) {
+    case "OutcomeOk":
+      return Ok({ tag: "OutcomeOk" } as TraceOutcome);
+    case "OutcomeException":
+      return Ok({ tag: "OutcomeException" } as TraceOutcome);
+    case "OutcomeExceededCpu":
+      return Ok({ tag: "OutcomeExceededCpu" } as TraceOutcome);
+    case "OutcomeExceededMemory":
+      return Ok({ tag: "OutcomeExceededMemory" } as TraceOutcome);
+    case "OutcomeCanceled":
+      return Ok({ tag: "OutcomeCanceled" } as TraceOutcome);
+    case "OutcomeStreamDisconnected":
+      return Ok({ tag: "OutcomeStreamDisconnected" } as TraceOutcome);
+    case "OutcomeScriptNotFound":
+      return Ok({ tag: "OutcomeScriptNotFound" } as TraceOutcome);
+    case "OutcomeUnknown":
+      return Ok({ tag: "OutcomeUnknown" } as TraceOutcome);
+    default:
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
+  }
+}
+
+export function __serialise_TraceRequest(value: TraceRequest): __JsonValue {
+  return {
+    method: value.method as __JsonValue,
+    path: value.path as __JsonValue,
+  };
+}
+
+export function __deserialise_TraceRequest(json: __JsonValue, path: string = "$"): Result<TraceRequest, __BoundaryError> {
+  if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
+  }
+  const obj = json as { [k: string]: __JsonValue };
+  if (typeof obj["method"] !== "string") {
+    return Err({ kind: "StructuralMismatch", path: `${path}.method`, expected: "string", actual: typeof obj["method"] });
+  }
+  const __method = obj["method"];
+  if (typeof obj["path"] !== "string") {
+    return Err({ kind: "StructuralMismatch", path: `${path}.path`, expected: "string", actual: typeof obj["path"] });
+  }
+  const __path = obj["path"];
+  return Ok({ method: __method, path: __path } as TraceRequest);
+}
+
 export function __serialise_TransformOptions(value: TransformOptions): __JsonValue {
   return {
     width: __serialise_Option_Int(value.width),
@@ -6960,6 +7340,84 @@ export function __deserialise_List_SqlValue(json: __JsonValue, path: string = "$
     if (__r_el.tag === "Err") return __r_el;
     const __el = __r_el.value;
     out.push(__el as SqlValue);
+  }
+  return Ok(out);
+}
+
+export function __serialise_Option_TraceRequest(value: Option<TraceRequest>): __JsonValue {
+  if (value.tag === "Some") return { kind: "Some", value: __serialise_TraceRequest(value.value) };
+  return { kind: "None" };
+}
+
+function __option_value_TraceRequest(raw: __JsonValue, at: string): Result<unknown, __BoundaryError> {
+  const __r_v = __deserialise_TraceRequest(raw, at);
+  if (__r_v.tag === "Err") return __r_v;
+  const __v = __r_v.value;
+  return Ok(__v);
+}
+
+export function __deserialise_Option_TraceRequest(json: __JsonValue, path: string = "$"): Result<Option<TraceRequest>, __BoundaryError> {
+  if (json === undefined || json === null) {
+    return Ok(None as Option<TraceRequest>);
+  }
+  if (typeof json === "object" && !globalThis.Array.isArray(json)) {
+    const obj = json as { [k: string]: __JsonValue };
+    const __keys = globalThis.Object.keys(obj);
+    if (obj["kind"] === "None" && __keys.length === 1) {
+      return Ok(None as Option<TraceRequest>);
+    }
+    if (obj["kind"] === "Some" && __keys.length === 2 && "value" in obj) {
+      const __t = __option_value_TraceRequest(obj["value"], `${path}.value`);
+      if (__t.tag === "Err") {
+        return __t;
+      }
+      return Ok(Some(__t.value as TraceRequest) as Option<TraceRequest>);
+    }
+  }
+  const __b = __option_value_TraceRequest(json, path);
+  if (__b.tag === "Ok") {
+    return Ok(Some(__b.value as TraceRequest) as Option<TraceRequest>);
+  }
+  if (__b.error.kind === "StructuralMismatch" && __b.error.path === path && !__b.error.expected.endsWith(" | null | {\"kind\": \"None\"} | {\"kind\": \"Some\", \"value\": ...}")) {
+    return Err({ ...__b.error, expected: __b.error.expected + " | null | {\"kind\": \"None\"} | {\"kind\": \"Some\", \"value\": ...}" });
+  }
+  return __b;
+}
+
+export function __serialise_List_TraceLog(value: readonly TraceLog[]): __JsonValue {
+  return value.map((v) => __serialise_TraceLog(v));
+}
+
+export function __deserialise_List_TraceLog(json: __JsonValue, path: string = "$"): Result<readonly TraceLog[], __BoundaryError> {
+  if (!globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "array", actual: typeof json });
+  }
+  const out: TraceLog[] = [];
+  for (let i = 0; i < json.length; i++) {
+    const item = json[i];
+    const __r_el = __deserialise_TraceLog(item, `${path}[${i}]`);
+    if (__r_el.tag === "Err") return __r_el;
+    const __el = __r_el.value;
+    out.push(__el as TraceLog);
+  }
+  return Ok(out);
+}
+
+export function __serialise_List_TraceException(value: readonly TraceException[]): __JsonValue {
+  return value.map((v) => __serialise_TraceException(v));
+}
+
+export function __deserialise_List_TraceException(json: __JsonValue, path: string = "$"): Result<readonly TraceException[], __BoundaryError> {
+  if (!globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "array", actual: typeof json });
+  }
+  const out: TraceException[] = [];
+  for (let i = 0; i < json.length; i++) {
+    const item = json[i];
+    const __r_el = __deserialise_TraceException(item, `${path}[${i}]`);
+    if (__r_el.tag === "Err") return __r_el;
+    const __el = __r_el.value;
+    out.push(__el as TraceException);
   }
   return Ok(out);
 }

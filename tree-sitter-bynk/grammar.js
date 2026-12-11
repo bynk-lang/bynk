@@ -1137,6 +1137,8 @@ module.exports = grammar({
         choice(
           "http",
           "cron",
+          // #3517: `from tail` — a Tail Worker consumer. `tail` is contextual.
+          "tail",
           seq("queue", "(", field("name", $.string_literal), ")"),
           // #3328: `from email("support@shop.example")` — inbound email.
           // `email` is contextual, like `websocket`.
@@ -1361,6 +1363,8 @@ module.exports = grammar({
         // Queue-batch-handler track (#3882): `on batch` takes a `from queue`
         // consumer's whole decoded batch.
         $.batch_handler,
+        // #3517: `on trace(events: List[TraceEvent]) -> Effect[()] { … }`.
+        $.trace_handler,
         // v0.103/v0.106: WebSocket lifecycle handlers. `on message` reuses the
         // queue-handler shape (the protocol on the service header disambiguates).
         $.ws_open_handler,
@@ -1485,6 +1489,21 @@ module.exports = grammar({
       seq(
         "on",
         "batch",
+        "(",
+        optional(sep1($.param, ",")),
+        optional(","),
+        ")",
+        "->",
+        field("return_type", $._type_ref),
+        optional(field("by", $.by_clause)),
+        optional(field("given", $.given_clause)),
+        field("body", $.block),
+      ),
+    // #3517: a `from tail` service's one handler. `trace` is contextual.
+    trace_handler: ($) =>
+      seq(
+        "on",
+        "trace",
         "(",
         optional(sep1($.param, ",")),
         optional(","),

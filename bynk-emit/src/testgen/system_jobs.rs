@@ -284,7 +284,11 @@ pub(super) fn emit_system_job_support(
                     services.event.insert(sname.clone());
                 }
             }
-            ServiceProtocol::Call | ServiceProtocol::Http | ServiceProtocol::WebSocket { .. } => {}
+            // #3517: a `from tail` service has no `system` job in PR A (its tier arrives with the export).
+            ServiceProtocol::Call
+            | ServiceProtocol::Http
+            | ServiceProtocol::WebSocket { .. }
+            | ServiceProtocol::Tail => {}
         }
     }
     let mut code = Vec::new();

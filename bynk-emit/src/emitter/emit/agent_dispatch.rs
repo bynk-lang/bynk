@@ -263,6 +263,7 @@ pub(super) fn emit_agent_handlers(
                 | IrHandlerKind::Open
                 | IrHandlerKind::Close
                 | IrHandlerKind::Event
+                | IrHandlerKind::Trace
                 | IrHandlerKind::Rejected => "call".to_string(),
             });
         // Load state at entry. A handler binds a mutable working record `__state`; reads/writes go through it, and (if it writes)

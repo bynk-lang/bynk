@@ -1,0 +1,11 @@
+context ops.logs
+
+consumes bynk.cloudflare { TraceEvent }
+
+service shipA from tail {
+    on trace(events: List[TraceEvent]) -> Effect[()] { Effect.pure(()) }
+}
+
+service shipB from tail {
+    on trace(events: List[TraceEvent]) -> Effect[()] { Effect.pure(()) }
+}

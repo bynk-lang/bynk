@@ -318,7 +318,8 @@ fn ws_out_roots(commons: &TypedCommons) -> Vec<TypeRef> {
             | bynk_syntax::ast::ServiceProtocol::Cron
             | bynk_syntax::ast::ServiceProtocol::Queue { .. }
             | bynk_syntax::ast::ServiceProtocol::Events { .. }
-            | bynk_syntax::ast::ServiceProtocol::Email { .. } => None,
+            | bynk_syntax::ast::ServiceProtocol::Email { .. }
+            | bynk_syntax::ast::ServiceProtocol::Tail => None,
         })
         .collect()
 }

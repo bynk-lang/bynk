@@ -1783,7 +1783,8 @@ fn check_signature_refs(item: &CommonsItem, env: &BodyEnv, sinks: &mut Sinks) {
                 | ServiceProtocol::Http
                 | ServiceProtocol::Cron
                 | ServiceProtocol::Queue { .. }
-                | ServiceProtocol::Email { .. } => {}
+                | ServiceProtocol::Email { .. }
+                | ServiceProtocol::Tail => {}
             }
             // #4719: a service handler's body gets the reference walk a `fn` body gets. Its scope
             // is its parameters, the `by` binder, and a WebSocket handler's `connection`.
@@ -3582,7 +3583,8 @@ fn gate_items(g: &mut Gate<'_>, items: &[CommonsItem]) {
                     | ServiceProtocol::Http
                     | ServiceProtocol::Cron
                     | ServiceProtocol::Queue { .. }
-                    | ServiceProtocol::Email { .. } => {}
+                    | ServiceProtocol::Email { .. }
+                    | ServiceProtocol::Tail => {}
                 }
                 g.givens(&s.default_given);
                 for h in &s.handlers {

@@ -652,6 +652,7 @@ pub fn lower_protocol_ir_from_commons(
         ServiceProtocol::Email { address, .. } => ProtocolIr::Email {
             address: address.clone(),
         },
+        ServiceProtocol::Tail => ProtocolIr::Tail,
         ServiceProtocol::WebSocket { in_type, out_type } => ProtocolIr::WebSocket {
             in_ty: cx.resolve_checked_type_ref(in_type, "WebSocket service protocol in-type"),
             out_ty: cx.resolve_checked_type_ref(out_type, "WebSocket service protocol out-type"),
@@ -777,7 +778,8 @@ pub fn lower_event_subscriber_shapes_ir(
                 | ServiceProtocol::Cron
                 | ServiceProtocol::Queue { .. }
                 | ServiceProtocol::WebSocket { .. }
-                | ServiceProtocol::Email { .. } => None,
+                | ServiceProtocol::Email { .. }
+                | ServiceProtocol::Tail => None,
             };
             let ProtocolIr::Events {
                 pattern,
@@ -1143,6 +1145,7 @@ pub fn lower_handler_kind_ir(k: &HandlerKind) -> IrHandlerKind {
         HandlerKind::Close => IrHandlerKind::Close,
         HandlerKind::Event => IrHandlerKind::Event,
         HandlerKind::Rejected => IrHandlerKind::Rejected,
+        HandlerKind::Trace => IrHandlerKind::Trace,
     }
 }
 

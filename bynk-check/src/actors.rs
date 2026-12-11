@@ -185,6 +185,9 @@ pub fn prelude_actor(name: &str) -> Option<Contract> {
 pub fn default_actor(protocol: &ServiceProtocol) -> Option<&'static str> {
     match protocol {
         ServiceProtocol::Cron => Some("Scheduler"),
+        // #3517: the platform hands a `from tail` handler its events, as it does a cron tick, so
+        // there is no caller to name: the handler takes no `by` clause (`bynk.tail.by_clause`).
+        ServiceProtocol::Tail => Some("Platform"),
         // Events track, slice 0 (spine #936): delivery is runtime-triggered,
         // not an external caller — like `Queue`'s "Producer", the default
         // actor names the event's originating publisher.
@@ -1581,7 +1584,7 @@ pub fn scheme_admissible(protocol: &ServiceProtocol, scheme: Scheme) -> bool {
         // signed under its secret; the checker refuses the forms not yet enforced
         // (`queue_actor_not_enforced`).
         ServiceProtocol::Queue { .. } => matches!(scheme, Scheme::Internal | Scheme::Foreign),
-        ServiceProtocol::Cron | ServiceProtocol::Events { .. } => {
+        ServiceProtocol::Cron | ServiceProtocol::Events { .. } | ServiceProtocol::Tail => {
             matches!(scheme, Scheme::Internal)
         }
         // #3328: the platform delivers inbound mail, so the only admitted

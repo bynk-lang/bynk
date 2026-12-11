@@ -721,7 +721,7 @@ One `name: value` field of an `errors` policy.
 
 The `from <protocol>` clause: `from http`, `from cron`, `from queue("name")`
 (v0.44), `from websocket(in: I, out: O)` (v0.103), `from email("address")` (#3328, or `from email(Name)`
-naming a `String` constant, #3889; `email` is a contextual word, not a reserved one), or `from Events(E)` (v0.238),
+naming a `String` constant, #3889; `email` is a contextual word, not a reserved one), `from tail` (#3517, experimental behind `bynk.tail`; `tail` is a contextual word), or `from Events(E)` (v0.238),
 whose event may carry a delivery pattern and a `via schema(N)` clause
 ([§4.4.7b](#447b-events-subscriptions-v0238)). Absent ⇒ the contract-mediated
 default, which admits only `on call`. Well-formedness: §5.
@@ -790,6 +790,16 @@ once. Parameters, `->` `Effect[BatchResult]`, an optional `by` clause, an
 optional `given` clause, and a block body. `batch` is matched by identifier text
 right after `on`, as `message` is, and stays an ordinary identifier elsewhere.
 This slice defines the syntax only: checking and code generation follow.
+
+### §4.4.7d trace_handler
+
+{{#grammar trace_handler}}
+
+`on trace(events)` (#3517) — a `from tail` service's one handler. Parameters,
+`->` `Effect[()]`, an optional `given` clause, and a block body; a `by` clause
+parses and is refused by the checker (`bynk.tail.by_clause`). `trace` is matched
+by identifier text right after `on`, as `batch` is, and stays an ordinary
+identifier elsewhere.
 
 ### §4.4.7a WebSocket handlers (v0.103)
 

@@ -1,0 +1,10 @@
+{
+  "blurb": "The platform ignores what a tail handler returns, so an `on trace` handler returns `Effect[()]`: it does its work (a write, a send) and has no result to give back.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.tail.return_not_effect_unit",
+  "constructs": [],
+  "example": "service ship from tail {\n    on trace(events: List[TraceEvent]) -> Effect[Int] { … }   // ✗ the platform ignores a result\n}\n\nservice ship from tail {\n    on trace(events: List[TraceEvent]) -> Effect[()] { … }   // ✓",
+  "severity": "error",
+  "summary": "An `on trace` handler does not return `Effect[()]`."
+}
