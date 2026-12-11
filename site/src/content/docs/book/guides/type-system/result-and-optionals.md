@@ -163,6 +163,7 @@ For the small cases a `match` is too much for, both types carry methods:
 | `map(f)`, `andThen(f)` | transform the value, or chain a step that may be absent |
 | `getOrElse(x)`, `orElse(f)` | a default value, or a fallback `Option` (`f: () -> Option[T]`, run only on `None`) |
 | `filter(p)` | keep the value only when `p` holds |
+| `any(p)` | `true` when there is a value and `p` holds for it, `false` for `None`, as `any` on a `List` |
 | `isSome()`, `isNone()` | test presence |
 | `okOr(err)` | turn an absence into an `Err` |
 

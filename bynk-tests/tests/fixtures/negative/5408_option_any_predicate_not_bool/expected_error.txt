@@ -1,0 +1,2 @@
+bynk.types.lambda_mismatch
+lambda body has type `Int`, but `Bool` is expected
