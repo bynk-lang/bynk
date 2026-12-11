@@ -542,7 +542,7 @@ fn the_text_plan_lists_each_move_set_with_its_phases() {
     }
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        stderr.contains("about 10–15 seconds under load"),
+        stderr.contains("roughly 2–8 seconds, from the commit until the receiver goes live"),
         "{stderr}"
     );
 }

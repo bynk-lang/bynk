@@ -407,7 +407,7 @@ pub enum Command {
         /// Move this context's agent state to the Worker script it is now planned
         /// onto, with its data (#3565): the deploy pushes the receiving Worker, the
         /// callers and the source in phases, so the agents keep their state, with a
-        /// window of about 10–15 seconds under load in which calls to the context fail. Repeatable;
+        /// window of roughly 2–8 seconds, from the commit until the receiver goes live, in which calls to the context fail. Repeatable;
         /// each context is named, never a blanket. A move stopped part-way resumes on
         /// the next `bynk deploy`, without the flag.
         #[arg(long = "move-agent", value_name = "CONTEXT")]
