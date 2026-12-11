@@ -177,6 +177,8 @@ mod integration {
     mod query_pipeline;
     #[path = "queue_batch_group.rs"]
     mod queue_batch_group;
+    #[path = "recipes.rs"]
+    mod recipes;
     #[path = "record_default_nodes.rs"]
     mod record_default_nodes;
     #[path = "recursive_codec_depth_agreement.rs"]

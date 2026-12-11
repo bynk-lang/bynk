@@ -1364,6 +1364,10 @@
 /by-example/projects/todo/
 /by-example/projects/uptime-monitor/
 /by-example/projects/webhook-relay/
+/by-example/recipes/read-an-agents-own-key/
+/by-example/recipes/repeat-n-times-or-build-a-range/
+/by-example/recipes/run-an-effect-only-when-a-condition-holds/
+/by-example/recipes/time-an-operation-with-clock/
 /by-example/snippets/is-narrowing/
 /by-example/snippets/opaque-type/
 /by-example/snippets/refined-type/
