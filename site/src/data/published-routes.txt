@@ -1738,6 +1738,7 @@
 /reference/diagnostics/bynk.expect.impure_predicate/
 /reference/diagnostics/bynk.expect.not_bool/
 /reference/diagnostics/bynk.expect.outside_case/
+/reference/diagnostics/bynk.expect.postcondition_not_claimable/
 /reference/diagnostics/bynk.expect.unknown_invariant/
 /reference/diagnostics/bynk.exports.capability_not_provided/
 /reference/diagnostics/bynk.exports.conflicting_visibility/
