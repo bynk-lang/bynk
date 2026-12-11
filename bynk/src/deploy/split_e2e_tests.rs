@@ -1470,7 +1470,7 @@ fn the_callee_alone_splits_with_a_changed_contract_and_accepts_its_stable_caller
     );
     assert_eq!(
         record.accepts["shop.orders"]["price"],
-        [wanted.clone()],
+        std::slice::from_ref(&wanted),
         "the split records exactly the hash the stable caller sends"
     );
     let contracts = fx.contracts_lock().expect("the split wrote the lock");
@@ -1487,7 +1487,7 @@ fn the_callee_alone_splits_with_a_changed_contract_and_accepts_its_stable_caller
             .join("shop-orders"),
     )
     .unwrap();
-    assert_eq!(manifest.accepts["price"], [wanted.clone()]);
+    assert_eq!(manifest.accepts["price"], std::slice::from_ref(&wanted));
     // And the emitted entry the candidate uploads checks a caller's hash against it: the hash the
     // stable caller sends is in the generated Worker's accepted contracts.
     let entry_dir = fx
@@ -1557,7 +1557,10 @@ fn a_split_that_stops_before_the_upload_is_resumed_with_its_accepts_recorded_onc
         pending.is_pending() && pending.percentage == 0,
         "{pending:?}"
     );
-    assert_eq!(pending.accepts["shop.orders"]["price"], [wanted.clone()]);
+    assert_eq!(
+        pending.accepts["shop.orders"]["price"],
+        std::slice::from_ref(&wanted)
+    );
     let held = fx
         .contracts_lock()
         .expect("the lock was written before the upload");
