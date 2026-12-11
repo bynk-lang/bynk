@@ -1,0 +1,10 @@
+context shop.auth
+
+consumes bynk { Secret }
+
+exports transparent { InstallationToken }
+
+type InstallationToken = {
+    token: Secret,
+    expires: Int,
+}

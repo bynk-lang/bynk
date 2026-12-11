@@ -8131,7 +8131,7 @@ fn secret_refused(
     if is_secret_type(name, types) {
         return !(what == RECORD_FIELD && is_plain_secret_type(name, types));
     }
-    !matches!(what, RECORD_FIELD | SUM_PAYLOAD)
+    what != RECORD_FIELD
         && type_carries_secret(name, types)
         && !types.get(name).is_some_and(|d| is_firstparty_decl(d))
 }
@@ -8146,22 +8146,29 @@ fn secret_refusal(
     if is_secret_type(name, types) {
         secret_at_boundary_error(span, name, what)
     } else {
-        secret_held_at_boundary_error(span, name, what)
+        secret_held_at_boundary_error(span, name, what, types)
     }
 }
 
 /// #5363: `bynk.types.secret_at_boundary` for a record or sum that holds a `Secret`, written at
 /// `span` in `what`.
-fn secret_held_at_boundary_error(span: Span, name: &str, what: &str) -> CompileError {
+fn secret_held_at_boundary_error(
+    span: Span,
+    name: &str,
+    what: &str,
+    types: &std::collections::HashMap<String, Arc<TypeDecl>>,
+) -> CompileError {
+    let held = carried_secret_name(name, types);
+    let article = if held == "Secret" { "a" } else { "an" };
     CompileError::new(
         "bynk.types.secret_at_boundary",
         span,
         format!(
-            "`{name}` cannot appear in {what} — it holds a `Secret`, which is never stored, sent, encoded or returned across a boundary"
+            "`{name}` cannot appear in {what} — it holds {article} `{held}`, which is never stored, sent, encoded or returned across a boundary"
         ),
     )
     .with_note(
-        "a `Secret` decoded from a token exchange lives in the program that decoded it: read the text with `reveal()` where it is used, or keep the token out of the type that crosses",
+        "a secret decoded from a token exchange lives in the program that decoded it: read the text with `reveal()` where it is used, or keep the secret out of the type that crosses",
     )
 }
 
@@ -8232,7 +8239,7 @@ pub fn type_carries_secret(
         types: &std::collections::HashMap<String, Arc<TypeDecl>>,
         seen: &mut HashSet<String>,
     ) -> bool {
-        let Some(decl) = types.get(name) else {
+        let Some(decl) = types.get(name).or_else(|| bynk_types().get(name)) else {
             return false;
         };
         if is_secret_carrier(decl) {
@@ -8259,9 +8266,10 @@ pub fn type_carries_secret(
     walk(name, types, &mut HashSet::new())
 }
 
-/// #5363: whether every secret `name` holds is a plain `Secret`: a type that holds an
-/// `Authorization` or an `ApiKeyValue` is never decoded either, since the wire carries none of
-/// them.
+/// #5363: whether `name` is a type `Json.decode` may fill with a `Secret`: a record whose secrets are
+/// plain `Secret`s reached through record fields only (a field may be a `Secret`, a `List` or `Option`
+/// of one, or a record that holds one). A `Secret` itself, a secret in a sum-variant payload, and an
+/// `Authorization` or `ApiKeyValue` are not decoded: the wire carries none of them.
 pub fn carries_only_plain_secrets(
     name: &str,
     types: &std::collections::HashMap<String, Arc<TypeDecl>>,
@@ -8270,15 +8278,61 @@ pub fn carries_only_plain_secrets(
         name: &str,
         types: &std::collections::HashMap<String, Arc<TypeDecl>>,
         seen: &mut HashSet<String>,
+        via_field: bool,
     ) -> bool {
-        let Some(decl) = types.get(name) else {
+        // `Secret` may be a field of a record another unit declares, which this unit never names, so
+        // it is absent from `types`: `bynk`'s own declaration answers for it.
+        let Some(decl) = types.get(name).or_else(|| bynk_types().get(name)) else {
             return true;
         };
         if is_secret_carrier(decl) {
-            return is_secret_decl(decl);
+            return via_field && is_secret_decl(decl);
         }
         if !seen.insert(name.to_string()) {
             return true;
+        }
+        let (fields, field_path): (Vec<&TypeRef>, bool) = match &decl.body {
+            bynk_syntax::ast::TypeBody::Record(r) => {
+                (r.fields.iter().map(|f| &f.type_ref).collect(), true)
+            }
+            bynk_syntax::ast::TypeBody::Sum(s) => (
+                s.variants
+                    .iter()
+                    .flat_map(|v| v.payload.iter().map(|f| &f.type_ref))
+                    .collect(),
+                false,
+            ),
+            _ => (Vec::new(), false),
+        };
+        fields.into_iter().all(|f| {
+            bynk_syntax::ast::type_ref_heads(f)
+                .iter()
+                .all(|h| walk(h, types, seen, field_path))
+        })
+    }
+    walk(name, types, &mut HashSet::new(), false)
+}
+
+/// #5363: which secret type `name` holds, for the message: the first one found at any depth.
+fn carried_secret_name(
+    name: &str,
+    types: &std::collections::HashMap<String, Arc<TypeDecl>>,
+) -> &'static str {
+    fn walk(
+        name: &str,
+        types: &std::collections::HashMap<String, Arc<TypeDecl>>,
+        seen: &mut HashSet<String>,
+    ) -> Option<&'static str> {
+        let decl = types.get(name).or_else(|| bynk_types().get(name))?;
+        if let Some(kind) = secret_kind(decl) {
+            return Some(match kind {
+                SecretKind::Secret => "Secret",
+                SecretKind::Authorization => "Authorization",
+                SecretKind::ApiKeyValue => "ApiKeyValue",
+            });
+        }
+        if !seen.insert(name.to_string()) {
+            return None;
         }
         let fields: Vec<&TypeRef> = match &decl.body {
             bynk_syntax::ast::TypeBody::Record(r) => r.fields.iter().map(|f| &f.type_ref).collect(),
@@ -8289,13 +8343,13 @@ pub fn carries_only_plain_secrets(
                 .collect(),
             _ => Vec::new(),
         };
-        fields.into_iter().all(|f| {
+        fields.into_iter().find_map(|f| {
             bynk_syntax::ast::type_ref_heads(f)
                 .iter()
-                .all(|h| walk(h, types, seen))
+                .find_map(|h| walk(h, types, seen))
         })
     }
-    walk(name, types, &mut HashSet::new())
+    walk(name, types, &mut HashSet::new()).unwrap_or("Secret")
 }
 
 /// #4111: the types the `bynk` adapter declares, by name, from its embedded source (built once).

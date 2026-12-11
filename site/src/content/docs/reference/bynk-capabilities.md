@@ -90,7 +90,8 @@ a value read from the platform's secret store, built so it cannot leak by accide
 - **It cannot be stored, sent or returned.** A `Secret` is refused as an event or `store`
   field, as a sum-variant payload and as a handler parameter or result
   (`bynk.types.secret_at_boundary`). A record may have a `Secret` field, which `Json.decode`
-  fills (below); the record is then refused wherever it would cross a boundary. Keep a
+  fills (below), directly or through a record or a `List` or `Option` of one; the record is then
+  refused wherever it would cross a boundary, and a sum-variant payload that holds one is refused. Keep a
   `Secret` in a local binding and use it where it is read. A capability operation may take or
   return one, which is how `Secrets.get` produces it.
 - **It cannot be compared with `==`.** Text comparison stops at the first differing
@@ -137,7 +138,10 @@ fn bearer_for(jwt: String) -> Authorization {
 ```
 
 A string literal or a `const` argument outside a test case is refused,
-`bynk.secret.literal_in_source`, so a secret is never written in source.
+`bynk.secret.literal_in_source`, so a secret is never written in source. The check is syntactic: it
+sees a literal, a `const`, or text built only of those, written as the argument, and does not
+follow a value bound first (`let t = "…"` then `Secret.of(t)`), so it guards against writing a
+secret in source by accident and is not a proof that none is.
 
 Four methods use one:
 

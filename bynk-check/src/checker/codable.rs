@@ -193,19 +193,44 @@ pub(crate) fn require_codable_rigid(ctx: &mut Ctx, ty: TyId, span: Span, clause:
     require_codable_vars(ctx, ty, span, clause)
 }
 
+/// #5363: the type table a codec check reads: the unit's own, plus (when it consumes contexts) the
+/// types a consumed context exports. A record another context declares, holding a `Secret`, is not in
+/// the unit's own table, so reading that alone would let a `Json.encode` of it through to the runtime.
+pub(crate) fn codec_types<'a>(
+    ctx: &'a Ctx<'_>,
+) -> std::borrow::Cow<'a, HashMap<String, Arc<TypeDecl>>> {
+    match crate::checker::consumer_projection(ctx) {
+        Some((types, _)) => std::borrow::Cow::Owned(types),
+        None => std::borrow::Cow::Borrowed(&ctx.input.types),
+    }
+}
+
 /// #5363: the note on a refusal to encode (or require `Codable` of) a type that holds a `Secret`:
-/// the wire fills a `Secret` field, and nothing writes one back.
+/// the wire fills a `Secret` field, and nothing writes one back. Found through containers and
+/// generic arguments, so a `List[InstallationToken]` is explained as well as the record itself.
 pub(crate) fn secret_note(
     t: TyId,
     types: &HashMap<String, Arc<TypeDecl>>,
     tys: &Types,
 ) -> Option<String> {
-    let Ty::Named { name, .. } = &*tys.get(t) else {
-        return None;
-    };
-    (crate::context_checks::type_carries_secret(name, types)
-        && crate::context_checks::carries_only_plain_secrets(name, types))
-    .then(|| {
+    fn holder(t: TyId, types: &HashMap<String, Arc<TypeDecl>>, tys: &Types) -> Option<String> {
+        match &*tys.get(t) {
+            Ty::Named { name, args, .. } => {
+                if crate::context_checks::type_carries_secret(name, types)
+                    && crate::context_checks::carries_only_plain_secrets(name, types)
+                {
+                    return Some(name.clone());
+                }
+                args.iter().find_map(|a| holder(*a, types, tys))
+            }
+            Ty::Option(a) | Ty::List(a) | Ty::Set(a) => holder(*a, types, tys),
+            Ty::Result(a, b) | Ty::Map(a, b) => {
+                holder(*a, types, tys).or_else(|| holder(*b, types, tys))
+            }
+            _ => None,
+        }
+    }
+    holder(t, types, tys).map(|name| {
         format!(
             "`{name}` holds a `Secret`, which `Json.decode` fills from a JSON string but nothing encodes: a secret is never written to the wire, a log or storage"
         )
@@ -248,10 +273,10 @@ pub(crate) fn check_codable(ctx: &mut Ctx, ty: TyId, span: Span, site: &CodableS
             .push(crate::queue_batch::handle_escapes(span, "a `Codable` type"));
         return false;
     }
-    if !json_codable(ty, &ctx.input.types, tys, &ctx.type_vars) || ty == tys.intern(Ty::Unit) {
+    let types = codec_types(ctx);
+    if !json_codable(ty, &types, tys, &ctx.type_vars) || ty == tys.intern(Ty::Unit) {
         let shown = tys.display(ty);
-        let key_note =
-            key_note(ty, &ctx.input.types, tys).or_else(|| secret_note(ty, &ctx.input.types, tys));
+        let key_note = key_note(ty, &types, tys).or_else(|| secret_note(ty, &types, tys));
         let mut err = CompileError::new(
             "bynk.types.not_codable",
             span,

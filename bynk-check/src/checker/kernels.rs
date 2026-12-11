@@ -4151,7 +4151,8 @@ pub(crate) fn check_json_static(
                 ctx.errors.push(err);
                 return None;
             }
-            if !super::codable::json_codable(t, &ctx.input.types, tys, &ctx.type_vars) {
+            let codec_types = super::codable::codec_types(ctx).into_owned();
+            if !super::codable::json_codable(t, &codec_types, tys, &ctx.type_vars) {
                 let mut err =
                     CompileError::new(
                         "bynk.types.json_uncodable",
@@ -4163,7 +4164,7 @@ pub(crate) fn check_json_static(
                          containers over them — not functions, effects, streams (or a type that carries one), `bynk.crypto` keys, or error builtins",
                     );
                 if let Some(n) = super::codable::key_note(t, &ctx.input.types, tys)
-                    .or_else(|| super::codable::secret_note(t, &ctx.input.types, tys))
+                    .or_else(|| super::codable::secret_note(t, &codec_types, tys))
                 {
                     err = err.with_note(n);
                 }
@@ -4303,10 +4304,11 @@ pub(crate) fn check_json_static(
             }
             // #5363: `Json.decode` may fill a `Secret` field from a JSON string; `Yaml`, `Form` and the SQL
             // row decoders may not.
+            let codec_types = super::codable::codec_types(ctx).into_owned();
             let decodable = if ns == "Json" && op != "decodeSql" {
-                super::codable::json_decodable(t, &ctx.input.types, tys, &ctx.type_vars)
+                super::codable::json_decodable(t, &codec_types, tys, &ctx.type_vars)
             } else {
-                super::codable::json_codable(t, &ctx.input.types, tys, &ctx.type_vars)
+                super::codable::json_codable(t, &codec_types, tys, &ctx.type_vars)
             };
             if !decodable || t == tys.intern(Ty::Unit) {
                 let mut err =
