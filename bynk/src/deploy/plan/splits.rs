@@ -50,6 +50,34 @@ pub(crate) struct PlanSplit {
     /// not. Absent when the lock holds them all.
     #[serde(skip_serializing_if = "Option::is_none")]
     lock_missing: Option<LockChange>,
+    /// D11(d): a callee whose candidate callers are pinned to it serves more than `percentage` of
+    /// the project's own calls (stable callers meet it by percentage and candidate callers always).
+    /// Present only for such a callee. Calculated from the routing rule, never measured by the run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    effective_share: Option<EffectiveShare>,
+}
+
+/// The share of the project's own calls a pinned callee's candidate serves.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct EffectiveShare {
+    /// `N(2 - N)` of the share, rounded to a whole percent.
+    percentage: u8,
+    /// How it was found: `calculated` from the routing rule, which the probes confirmed (17.3% at
+    /// 10%, 75.8% at 50%), and not read from the account.
+    basis: &'static str,
+}
+
+impl EffectiveShare {
+    /// `N(2 - N)` for a candidate routed `percentage`%: stable callers reach it by percentage and
+    /// candidate callers, being pinned, always do.
+    pub(crate) fn of(percentage: u8) -> EffectiveShare {
+        let p = u32::from(percentage.min(100));
+        let share = (200 * p - p * p + 50) / 100;
+        EffectiveShare {
+            percentage: u8::try_from(share.min(100)).unwrap_or(100),
+            basis: "calculated",
+        }
+    }
 }
 
 /// The change a split makes to `bynk.contracts.lock` (D11(a)).
@@ -121,6 +149,7 @@ pub(super) fn recorded(
             ledger_agrees: None,
             lock_changed: None,
             lock_missing: None,
+            effective_share: None,
         })
         .collect()
 }
@@ -163,6 +192,7 @@ impl PlanSplit {
             ledger_agrees: None,
             lock_changed: None,
             lock_missing: None,
+            effective_share: None,
         }
     }
 
@@ -170,6 +200,19 @@ impl PlanSplit {
     pub(super) fn with_lock_change(mut self, change: Option<LockChange>) -> PlanSplit {
         self.lock_changed = change;
         self
+    }
+
+    /// This entry, with the share of the project's own calls its candidate serves because a
+    /// candidate caller is pinned to it (D11(d)): the share it is routed, or is asked to be.
+    pub(super) fn with_effective_share(mut self) -> PlanSplit {
+        let routed = self.requested.unwrap_or(self.percentage);
+        self.effective_share = Some(EffectiveShare::of(routed));
+        self
+    }
+
+    /// The Worker's deployed name and the state of this entry, for the plan to match on.
+    pub(super) fn state(&self) -> &'static str {
+        self.state
     }
 
     /// This entry, with what its promote finds missing from `bynk.contracts.lock`.
@@ -197,6 +240,7 @@ impl PlanSplit {
             ledger_agrees: Some(ledger_agrees),
             lock_changed: None,
             lock_missing: None,
+            effective_share: None,
         }
     }
 
@@ -343,6 +387,39 @@ mod tests {
             adding.line()
         );
         assert!(LockChange::of(&[]).is_none());
+    }
+
+    /// D11(d): the share a pinned callee's candidate serves is `N(2 - N)`, labelled as calculated, and
+    /// absent from an entry that has none (so a plan with no pinned edge reads as before).
+    #[test]
+    fn a_pinned_callees_effective_share_is_calculated_and_additive() {
+        assert_eq!(EffectiveShare::of(10).percentage, 19);
+        assert_eq!(EffectiveShare::of(50).percentage, 75);
+        assert_eq!(EffectiveShare::of(1).percentage, 2);
+        assert_eq!(EffectiveShare::of(99).percentage, 100);
+        let entry = PlanSplit::planned(
+            ("shop-orders".to_string(), vec!["shop.orders".to_string()]),
+            ("9b1c0000aaaa".to_string(), None),
+            Planned::Start { percentage: 10 },
+        );
+        let plain = serde_json::to_value(&entry).unwrap();
+        assert!(plain.get("effective_share").is_none(), "{plain}");
+        let shared = serde_json::to_value(entry.with_effective_share()).unwrap();
+        assert_eq!(
+            shared["effective_share"],
+            serde_json::json!({"percentage": 19, "basis": "calculated"})
+        );
+        // An adjustment is judged at the share it asks for, not the one it has.
+        let adjust = PlanSplit::planned(
+            ("shop-orders".to_string(), vec!["shop.orders".to_string()]),
+            ("9b1c".to_string(), Some("4e7a".to_string())),
+            Planned::Adjust { from: 10, to: 50 },
+        )
+        .with_effective_share();
+        assert_eq!(
+            serde_json::to_value(adjust).unwrap()["effective_share"]["percentage"],
+            75
+        );
     }
 
     /// A promote changes nothing in the lock: what the lock on disk lacks is its own field

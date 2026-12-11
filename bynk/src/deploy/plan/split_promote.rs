@@ -106,7 +106,10 @@ pub(super) fn plan_promote(
         report.warnings.extend(verdict.findings.warnings);
         if let (true, Some(split), Some(candidate)) = (verdict.promotes, ledger, &candidate) {
             // With the stable leaving, the candidate alone serves.
-            serving.insert(worker.clone(), vec![Side::of_facts("candidate", candidate)]);
+            serving.insert(
+                worker.clone(),
+                vec![Side::of_facts("candidate", candidate).built_accepting(split.accepts.clone())],
+            );
             promoted.insert(worker.clone());
             // D11(a): a promote leaves the lock alone, and says so when the lock on disk lacks
             // what the split added (a checkout that never committed it). An unreadable lock is

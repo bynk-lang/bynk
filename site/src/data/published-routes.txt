@@ -2223,6 +2223,7 @@
 /reference/diagnostics/bynk.revert.move_open/
 /reference/diagnostics/bynk.revert.move_version/
 /reference/diagnostics/bynk.revert.secret_changed/
+/reference/diagnostics/bynk.revert.split_pinned/
 /reference/diagnostics/bynk.secrets.computed_name/
 /reference/diagnostics/bynk.service.duplicate_call_handler/
 /reference/diagnostics/bynk.service.missing_from/
@@ -2259,6 +2260,7 @@
 /reference/diagnostics/bynk.split.not_yet/
 /reference/diagnostics/bynk.split.open/
 /reference/diagnostics/bynk.split.partial/
+/reference/diagnostics/bynk.split.pin_baked/
 /reference/diagnostics/bynk.split.pin_stale/
 /reference/diagnostics/bynk.split.pins_too_large/
 /reference/diagnostics/bynk.split.resource_changed/

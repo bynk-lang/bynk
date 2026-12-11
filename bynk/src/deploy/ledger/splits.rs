@@ -139,8 +139,35 @@ impl DeployLock {
             record.contract_owners = split.contract_owners;
             record.build = split.build;
             record.trace_sample = split.trace_sample;
+            // D11(c): the promoted version still carries its `BYNK_SPLIT_PINS` (a promote does not
+            // re-upload), so the Worker's record keeps what they name.
+            record.pins = split.pins;
         }
         true
+    }
+
+    /// D11(c): the version overrides `worker`'s live version carries: callee Worker key → the
+    /// version id its `BYNK_SPLIT_PINS` names. Empty when it carries none.
+    pub(crate) fn live_pins(&self, environment: &str, worker: &str) -> &BTreeMap<String, String> {
+        static NONE: BTreeMap<String, String> = BTreeMap::new();
+        self.environments
+            .get(environment)
+            .and_then(|env| env.workers.get(worker))
+            .map_or(&NONE, |record| &record.pins)
+    }
+
+    /// D11(c): every Worker whose **live** version carries a pin, with what it pins, in the
+    /// environment: the callers a later split of a callee must consider.
+    pub(crate) fn all_live_pins(
+        &self,
+        environment: &str,
+    ) -> impl Iterator<Item = (&str, &BTreeMap<String, String>)> {
+        self.environments
+            .get(environment)
+            .into_iter()
+            .flat_map(|env| env.workers.iter())
+            .filter(|(_, record)| !record.pins.is_empty())
+            .map(|(worker, record)| (worker.as_str(), &record.pins))
     }
 
     /// #5133 (§8.4): the ledger as it would stand if every open split in `environment` were
@@ -228,6 +255,51 @@ mod tests {
             )]),
             pins: BTreeMap::from([("shop-pricing".into(), "7c1d".into())]),
         }
+    }
+
+    /// D11(c): a promote moves the split's pins into the Worker's own record, which an ordinary push
+    /// then clears; a Worker with none writes no `pins` key.
+    #[test]
+    fn a_promote_keeps_the_pins_on_the_worker_and_a_push_clears_them() {
+        let path = lock_path("pins");
+        let mut lock: DeployLock = toml::from_str("version = 1\n").unwrap();
+        lock.record_deployed("default", "shop-web", Some(BTreeMap::new()));
+        let text = toml::to_string_pretty(&lock).unwrap();
+        assert!(!text.contains("pins"), "{text}");
+        lock.record_split(
+            "default",
+            "shop-web",
+            SplitRecord {
+                stable: "s".into(),
+                candidate: "c".into(),
+                percentage: 10,
+                pins: BTreeMap::from([("shop-orders".into(), "v-orders".into())]),
+                ..SplitRecord::default()
+            },
+        );
+        assert!(lock.promote_split("default", "shop-web"));
+        assert_eq!(
+            lock.live_pins("default", "shop-web")["shop-orders"],
+            "v-orders"
+        );
+        assert_eq!(
+            lock.all_live_pins("default")
+                .map(|(w, _)| w)
+                .collect::<Vec<_>>(),
+            ["shop-web"]
+        );
+        write_lock(&path, &lock).unwrap();
+        let read = read_lock(&path).unwrap();
+        assert_eq!(
+            read.live_pins("default", "shop-web")["shop-orders"],
+            "v-orders"
+        );
+        assert_eq!(read.environments, lock.environments);
+        // An ordinary push records a new version, which carries no pins.
+        lock.record_deployed("default", "shop-web", Some(BTreeMap::new()));
+        assert!(lock.live_pins("default", "shop-web").is_empty());
+        assert!(lock.all_live_pins("default").next().is_none());
+        let _ = std::fs::remove_file(path);
     }
 
     /// A ledger with no split writes exactly what it wrote before the field existed.

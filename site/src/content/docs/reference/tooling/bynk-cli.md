@@ -1074,7 +1074,13 @@ one built against a contract the callee's candidate does not accept as
 breaking change as `bynk.split.contract_breaking`, and one whose shapes are not on record as
 `bynk.split.contract_unknown`; foreign callers are held to the same rule. A pair that already meets
 at the same two hashes as the stable versions do (a callee deployed ahead of a lagging caller) is not
-a new mismatch and is allowed. A split reads the account even for `--dry-run`, so it needs
+a new mismatch and is allowed. A promote does not re-upload, so a promoted caller keeps its pins (the
+ledger records them on the Worker): a later split of the callee warns, `bynk.split.pin_baked`, when
+a pin names the version the callee serves, and says to redeploy the caller. `bynk revert --worker` of
+a callee a split candidate caller is pinned to is refused, `bynk.revert.split_pinned`, naming the
+caller. A candidate callee built before a stable caller expected a contract is refused for that
+caller, `bynk.split.contract_not_accepted`. The plan's JSON carries `effective_share` (`N(2 − N)`,
+labelled `calculated`) on a pinned callee's entry. A split reads the account even for `--dry-run`, so it needs
 `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (`bynk.split.credentials_missing`).
 
 **A plain deploy while a Worker is split.** A deploy without `--percentage` or `--promote` would

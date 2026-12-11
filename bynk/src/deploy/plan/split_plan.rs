@@ -221,10 +221,16 @@ pub(super) fn plan_start(cx: &Cx<'_>, reads: Result<&dyn SplitReads, &Cloudflare
         if let (false, Some(stable)) = (verdict.findings.refused(), stable_facts) {
             serving.insert(
                 worker.clone(),
-                vec![
-                    split_edges::Side::of_facts("stable", stable),
-                    split_edges::Side::of_facts("candidate", &candidate),
-                ],
+                vec![split_edges::Side::of_facts("stable", stable), {
+                    // D11(a): a candidate already built (an open split resumed or adjusted)
+                    // was built accepting what its split recorded; one this run builds is
+                    // given what its stable callers need when it is built.
+                    let side = split_edges::Side::of_facts("candidate", &candidate);
+                    match ledger.filter(|l| !l.is_pending()) {
+                        Some(open) => side.built_accepting(open.accepts.clone()),
+                        None => side,
+                    }
+                }],
             );
             shapes.extend(candidate_shapes(&worker_dir));
         }
@@ -241,6 +247,9 @@ pub(super) fn plan_start(cx: &Cx<'_>, reads: Result<&dyn SplitReads, &Cloudflare
         match verdict.disposition {
             Disposition::Refused => {}
             Disposition::WouldStart | Disposition::WouldResume => {
+                report
+                    .warnings
+                    .extend(baked_pins(cx, worker, &name, &stable_id));
                 // D11(a): the older contracts the candidate would accept for its stable callers.
                 let change = LockChange::of(&split_accepts::wanted(
                     worker,
@@ -291,6 +300,22 @@ pub(super) fn plan_start(cx: &Cx<'_>, reads: Result<&dyn SplitReads, &Cloudflare
         split_edges::check_edges((cx.resources, cx.environment), (&serving, &none), &lookup);
     report.refusals.extend(found.refusals);
     report.warnings.extend(found.warnings);
+    // D11(d): a callee a candidate caller is pinned to serves more than its percentage.
+    let pinned = pinned_callees(cx, &serving);
+    report.splits = std::mem::take(&mut report.splits)
+        .into_iter()
+        .map(|entry| {
+            let shares = matches!(entry.state(), "would_start" | "would_adjust" | "open")
+                && pinned
+                    .iter()
+                    .any(|key| deployed_worker_name(cx.environment, key) == entry.worker());
+            if shares {
+                entry.with_effective_share()
+            } else {
+                entry
+            }
+        })
+        .collect();
     // A binding asserted additive that no Worker of the run declares is a typo, not an assertion.
     let declared_bindings: BTreeSet<&str> = cx
         .order
@@ -312,6 +337,70 @@ pub(super) fn plan_start(cx: &Cx<'_>, reads: Result<&dyn SplitReads, &Cloudflare
         }
     }
     report
+}
+
+/// D11(b), (d): the callees (by Worker key) some candidate caller of the run is pinned to: a split
+/// Worker whose candidate expects, of a callee that is also split, another contract than the
+/// callee's stable provides (a **changed** edge, the only one pinned).
+fn pinned_callees(cx: &Cx<'_>, serving: &split_edges::Served) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for (caller, declared) in cx.resources {
+        let Some(caller_candidate) = serving
+            .get(caller)
+            .and_then(|sides| sides.iter().find(|s| s.label == "candidate"))
+        else {
+            continue;
+        };
+        for callee in &declared.binds_to {
+            let (Some(callee_sides), Some(callee_declared)) =
+                (serving.get(callee), cx.resources.get(callee))
+            else {
+                continue;
+            };
+            let Some(stable) = callee_sides.iter().find(|s| s.label == "stable") else {
+                continue;
+            };
+            if callee_sides.len() < 2 {
+                continue;
+            }
+            let changed = members(callee_declared, callee)
+                .iter()
+                .filter_map(|context| caller_candidate.expects.get(context))
+                .flat_map(|services| services.iter())
+                .any(|(service, hash)| stable.provides.get(service) != Some(hash));
+            if changed {
+                out.insert(callee.clone());
+            }
+        }
+    }
+    out
+}
+
+/// D11(c), #5317: `bynk.split.pin_baked`, a **warning** for each Worker whose live version still
+/// carries a pin (set when its own split was promoted; a promote does not re-upload) to the version
+/// `worker` serves now. Once `worker` is split that version is its stable, so every call from that
+/// Worker would be pinned to the stable and the candidate would get less of the project's own calls
+/// than `N(2 - N)`. It only skews traffic, so it warns; redeploying the caller builds a new version,
+/// which carries none.
+fn baked_pins(cx: &Cx<'_>, worker: &str, name: &str, stable: &str) -> Vec<Entry> {
+    if stable.is_empty() {
+        return Vec::new();
+    }
+    cx.lock
+        .all_live_pins(cx.environment)
+        .filter(|(caller, pins)| *caller != worker && pins.get(worker).is_some_and(|v| v == stable))
+        .map(|(caller, _)| {
+            let caller_name = deployed_worker_name(cx.environment, caller);
+            Entry::new(
+                "bynk.split.pin_baked",
+                format!(
+                    "`{caller_name}` still carries a pin to `{name}`'s version `{stable}` (set when its own split was promoted): once `{name}` is split that is its stable, so every call from `{caller_name}` would go to the stable and the candidate would get less of the project's own calls than `--percentage` implies. Redeploy `{caller_name}` first to clear it (`bynk deploy --worker {caller}`)"
+                ),
+            )
+            .with("caller", caller_name.as_str())
+            .with("callee", name)
+        })
+        .collect()
 }
 
 /// The shapes of the contracts the Worker's new build provides and expects, by hash: what the
@@ -684,6 +773,57 @@ mod tests {
             fake.asked.borrow().as_slice(),
             ["shop-pricing", "shop-orders"]
         );
+    }
+
+    /// D11(c): a Worker whose live version still carries a pin to the version the callee serves now
+    /// (its own split was promoted) is warned about when the callee is split: that version is about to
+    /// be the callee's stable. A pin to another version (the callee was redeployed since) is not.
+    #[test]
+    fn a_promoted_caller_pinned_to_the_callees_stable_warns_at_the_callees_split() {
+        let mut p = project("pin-baked", &["shop-pricing"]);
+        // `shop-orders` was split and promoted; its live version still pins `shop-pricing` at `s1`.
+        for (pinned, expect_warning) in [("s1", true), ("older", false)] {
+            p.lock
+                .record_deployed("default", "shop-orders", Some(BTreeMap::new()));
+            p.lock.record_split(
+                "default",
+                "shop-orders",
+                crate::deploy::ledger::SplitRecord {
+                    stable: "x".into(),
+                    candidate: "y".into(),
+                    pins: BTreeMap::from([("shop-pricing".to_string(), pinned.to_string())]),
+                    ..Default::default()
+                },
+            );
+            assert!(p.lock.promote_split("default", "shop-orders"));
+            assert!(p.lock.splits("default").is_empty());
+            let fake = live(&p, &["shop-pricing"]);
+            let report = p.plan(Ok(&fake));
+            assert!(report.refusals.is_empty(), "{:?}", report.refusals);
+            let baked: Vec<&Entry> = report
+                .warnings
+                .iter()
+                .filter(|e| e.code == "bynk.split.pin_baked")
+                .collect();
+            assert_eq!(
+                baked.len(),
+                usize::from(expect_warning),
+                "{pinned}: {baked:?}"
+            );
+            if let Some(entry) = baked.first() {
+                assert!(
+                    entry.message.contains("`shop-orders` still carries a pin"),
+                    "{}",
+                    entry.message
+                );
+                assert!(
+                    entry.message.contains("Redeploy `shop-orders` first"),
+                    "{}",
+                    entry.message
+                );
+                assert_eq!(entry.subject["callee"], "shop-pricing");
+            }
+        }
     }
 
     #[test]

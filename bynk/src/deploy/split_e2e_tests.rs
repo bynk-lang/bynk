@@ -1879,3 +1879,75 @@ fn a_candidate_caller_pinned_to_a_promoted_callee_can_still_be_adjusted() {
         "an adjustment uploads nothing"
     );
 }
+
+/// D11(c), #5317: `bynk revert --worker <callee>` while a candidate caller is pinned to the callee's
+/// candidate is refused with `bynk.revert.split_pinned`, naming the caller to revert first, and
+/// changes nothing; reverting both together, or the caller first, is allowed.
+#[test]
+fn reverting_a_callee_a_candidate_caller_is_pinned_to_is_refused_naming_the_caller() {
+    use super::revert::{LiveAccount, RevertOptions, plan};
+    let fx = Fixture::new("split-pinned");
+    fx.quote_sources(false);
+    assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+    fx.quote_sources(true);
+    assert_eq!(fx.split(10), ExitCode::SUCCESS, "{:?}", fx.log());
+    assert!(!fx.lock().splits("default")["shop-web"].pins.is_empty());
+    std::fs::write(fx.state.join("log"), "").unwrap();
+    let lock = fx.lock();
+    let server = Server::start(fx.state.clone());
+    let opts = RevertOptions {
+        environment: "default".into(),
+        ..RevertOptions::default()
+    };
+    let planned = |workers: &[&str]| {
+        crate::cloudflare::rest::seam::with(server.base.clone(), || {
+            let rest =
+                crate::cloudflare::rest::for_purpose("revert", crate::migrate::SWEEP_TOKEN_NEEDS)
+                    .expect("the fake REST");
+            let tools = Tools {
+                wrangler: fx.wrangler.clone(),
+            };
+            let probe = crate::probe::detect(
+                &tools,
+                "wrangler",
+                crate::probe::DetectOpts {
+                    project_root: Some(&fx.proj),
+                    allow_npx: false,
+                    manager: None,
+                },
+            );
+            let api = crate::cloudflare::Account::new(crate::cloudflare::Wrangler::new(
+                &probe.provenance,
+                &fx.proj,
+            ));
+            let account = LiveAccount { rest, api: &api };
+            let now =
+                std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(4_000_000_000);
+            let workers: Vec<String> = workers.iter().map(|w| w.to_string()).collect();
+            plan(&account, &lock, &BTreeMap::new(), &workers, &opts, now).unwrap()
+        })
+    };
+    let alone = planned(&["shop-orders"]);
+    assert!(!alone.plan.ok);
+    let text = alone.plan.render(false);
+    assert!(
+        text.contains("bynk.revert.split_pinned") || text.contains("is split and pinned"),
+        "{text}"
+    );
+    assert!(
+        text.contains("`shop-web`") && text.contains("Revert that caller first"),
+        "{text}"
+    );
+    // Together, the caller is reverted in the same run: allowed.
+    let both = planned(&["shop-orders", "shop-web"]);
+    assert!(both.plan.ok, "{}", both.plan.render(false));
+    // The caller alone is allowed too.
+    let caller = planned(&["shop-web"]);
+    assert!(caller.plan.ok, "{}", caller.plan.render(false));
+    assert!(server.stop().is_empty());
+    assert!(
+        fx.account_changes().is_empty(),
+        "a plan changes nothing: {:?}",
+        fx.log()
+    );
+}

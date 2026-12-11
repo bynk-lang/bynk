@@ -98,7 +98,7 @@ included, and `--yes` clears none of them. An answer Bynk cannot get is a refusa
 | `bynk.split.unrecorded`, `bynk.split.ledger_stale` | the account has a split the ledger does not record, or the ledger records one the account does not have | `bynk revert` or `bynk deploy --promote` settles it from the account. |
 | `bynk.split.none` | `--promote` finds no routed split | Start one with `--percentage`. |
 | `bynk.split.unconfirmed` | after routing, the Worker's newest deployment is not the stable and the candidate at the asked shares | Run the same command again, or `bynk revert`. |
-| `bynk.split.pin_stale`, `bynk.split.pins_too_large` | a candidate caller was uploaded pinned to a callee candidate that is another version now, or its pins do not fit a variable (5,120 bytes) | `bynk revert` the caller and split it again; split fewer callees in one run. |
+| `bynk.revert.split_pinned`, `bynk.split.pin_stale`, `bynk.split.pins_too_large` | a candidate caller was uploaded pinned to a callee candidate that is another version now, its pins do not fit a variable (5,120 bytes), or a callee is reverted while a candidate caller is pinned to it | `bynk revert` the caller and split it again; split fewer callees in one run; revert the caller first. |
 | `bynk.split.credentials_missing`, `bynk.split.wrangler_old` | `CLOUDFLARE_API_TOKEN` or `CLOUDFLARE_ACCOUNT_ID` is not set (a split reads the account even for `--dry-run`), or wrangler is too old | Set both, or upgrade. |
 
 Two warnings do not refuse: `bynk.split.cron_both_versions`, because a cron with an
@@ -157,11 +157,27 @@ code. Read the error streams by `version` in `bynk tail` on the callee as well a
 callee that is also reached directly (a public route) is routed by the percentage for that traffic.
 
 **A promoted caller keeps its pins.** A promote routes the candidate to 100% without uploading it
-again, so the promoted caller still carries `BYNK_SPLIT_PINS`. While the callee is promoted, or
-redeployed, that is harmless (a version outside the deployment is ignored). But a later split of the
-callee, whose stable is the version the old pin names, would send every call from that caller to the
-callee's stable and starve the candidate of its share. Redeploy the caller before splitting the callee
-again; a warning for this case is planned (`bynk.split.pin_baked`).
+again, so the promoted caller still carries `BYNK_SPLIT_PINS`, and the ledger records it on the
+Worker. While the callee is promoted, or redeployed, that is harmless (a version outside the
+deployment is ignored). But a later split of the callee, whose stable is the version the old pin
+names, would send every call from that caller to the callee's stable and starve the candidate of its
+share, so Bynk warns (`bynk.split.pin_baked`) and says to redeploy the caller first, which builds a
+version with no pin. It only skews traffic, so it does not refuse.
+
+**The plan says the share.** For a callee a candidate caller is pinned to, the plan's JSON carries
+`effective_share` on its entry: the `N(2 − N)` share, labelled `calculated`.
+
+**Reverting a pinned callee.** `bynk revert --worker <callee>` is refused
+(`bynk.revert.split_pinned`) while a candidate caller is split and pinned to its candidate: the
+override would name a version the callee no longer serves, so the caller's calls would reach the
+stable, which cannot answer them. Revert the caller first, or revert them together (a whole-project
+revert steps callers first).
+
+**A caller deployed while the callee is split.** The candidate callee was built accepting what its
+stable callers expected when the split began. A caller deployed since, expecting another contract, is
+refused (`bynk.split.contract_not_accepted`): revert the callee's split and split it again so the
+candidate is built accepting the caller. A different Worker deployed with `--context` while a split is
+open is held to both versions of the callee, as before (`bynk.deploy.contract_skew`).
 
 **What is still refused.**
 - `bynk.split.contract_callee_fixed`: a candidate caller whose callee is not split. Split the callee

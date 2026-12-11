@@ -228,6 +228,7 @@ mod code {
     pub(super) const MEMBERSHIP_CHANGED: &str = "bynk.revert.membership_changed";
     pub(super) const MOVE_OPEN: &str = "bynk.revert.move_open";
     pub(super) const MOVE_VERSION: &str = "bynk.revert.move_version";
+    pub(super) const SPLIT_PINNED: &str = "bynk.revert.split_pinned";
 }
 
 /// #3565 (track §6): the move under way in `environment` that `worker` is a source or receiver
@@ -253,6 +254,54 @@ fn move_open_finding(lock: &DeployLock, environment: &str, worker: &str) -> Opti
             record.move_id,
             contexts.join(", "),
             step_name(record.step)
+        ),
+    ))
+}
+
+/// D11(c), #5317: a revert of `worker`, a callee whose candidate a **candidate caller is pinned to**
+/// (its split entry records the pin), while that caller stays split, would leave the caller's calls
+/// naming a version outside the callee's deployment: Cloudflare then ignores the override (P14) and
+/// they reach the callee's stable, which cannot answer them (`409 ContractMismatch`). Refused, naming
+/// the callers to revert first; a caller that is reverted in the same run is not named (the revert
+/// order puts callers first).
+fn split_pinned_finding(
+    lock: &DeployLock,
+    environment: &str,
+    worker: &str,
+    selected: &[String],
+) -> Option<Finding> {
+    let callers: Vec<&str> = lock
+        .splits(environment)
+        .iter()
+        .filter(|(caller, split)| {
+            caller.as_str() != worker
+                && !selected.contains(caller)
+                && !split.is_pending()
+                && split.pins.contains_key(worker)
+        })
+        .map(|(caller, _)| caller.as_str())
+        .collect();
+    if callers.is_empty() {
+        return None;
+    }
+    let names: Vec<String> = callers
+        .iter()
+        .map(|c| format!("`{}`", deployed_worker_name(environment, c)))
+        .collect();
+    Some(Finding::refused(
+        "split",
+        code::SPLIT_PINNED,
+        worker,
+        format!(
+            "{} {} split and pinned to this Worker's candidate: reverting it first would leave the caller's calls reaching this Worker's stable, which cannot answer them. Revert {} first (`bynk revert --worker {}`), or revert them together",
+            names.join(", "),
+            if names.len() == 1 { "is" } else { "are" },
+            if names.len() == 1 {
+                "that caller"
+            } else {
+                "those callers"
+            },
+            callers[0]
         ),
     ))
 }
@@ -1036,6 +1085,11 @@ pub(crate) fn plan(
     for worker in workers {
         // #3565: a Worker of a move under way is refused without reading the account.
         if let Some(finding) = move_open_finding(lock, environment, worker) {
+            early.insert(worker.clone(), vec![finding]);
+            continue;
+        }
+        // D11(c): a callee a split caller is pinned to is reverted after that caller.
+        if let Some(finding) = split_pinned_finding(lock, environment, worker, workers) {
             early.insert(worker.clone(), vec![finding]);
             continue;
         }

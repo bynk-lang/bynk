@@ -22,6 +22,9 @@ pub(super) struct Side {
     pub(super) expects: Expects,
     /// What the Worker's foreign callers may call it at.
     pub(super) foreign: BTreeMap<String, BTreeMap<String, String>>,
+    /// D11(a): what a candidate already built was built to accept (its split's recorded
+    /// `accepts`); `None` for a stable and for a candidate a run is about to build.
+    pub(super) accepts: Option<crate::deploy::ledger::Accepts>,
 }
 
 impl Side {
@@ -31,7 +34,14 @@ impl Side {
             provides: facts.provides.clone(),
             expects: facts.expects.clone(),
             foreign: facts.foreign.clone(),
+            accepts: None,
         }
+    }
+
+    /// This side, a candidate already built, with what it was built to accept.
+    pub(super) fn built_accepting(mut self, accepts: crate::deploy::ledger::Accepts) -> Side {
+        self.accepts = Some(accepts);
+        self
     }
 }
 
@@ -55,6 +65,7 @@ pub(super) fn ledger_sides(
         provides: provides.clone(),
         expects: expects.clone(),
         foreign: foreign.clone(),
+        accepts: None,
     };
     match lock.splits(environment).get(worker) {
         // A split record's contracts are left out of the ledger when empty, so an empty set beside
@@ -72,6 +83,7 @@ pub(super) fn ledger_sides(
                 provides: split.contracts.clone(),
                 expects: split.expects.clone(),
                 foreign,
+                accepts: (!split.is_pending()).then(|| split.accepts.clone()),
             },
         ]),
         None => Some(vec![stable]),
@@ -85,6 +97,7 @@ fn versions_of(sides: &[Side]) -> Vec<Version<'_>> {
             label: s.label,
             provides: &s.provides,
             expects: &s.expects,
+            accepts: s.accepts.as_ref(),
         })
         .collect()
 }

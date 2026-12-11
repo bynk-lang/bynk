@@ -1,0 +1,10 @@
+{
+  "blurb": "A promote routes the candidate caller to 100% without uploading it again, so the promoted caller keeps the version override it was uploaded with. That is harmless while its callee serves the pinned version alone, and ignored once the callee is redeployed (a version outside the deployment is not honoured). But when the callee is split again and its stable is that very version, every call from the promoted caller would be pinned to the stable, and the callee's candidate would get less of the project's own calls than the percentage implies. Nothing is refused, because only traffic is skewed. Redeploy the caller first (a new version carries no pin), then split the callee.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.split.pin_baked",
+  "constructs": [],
+  "example": "bynk deploy --percentage 10 --worker shop-orders --dry-run\n  warning: `shop-web` still carries a pin to `shop-orders`'s version `3f1c…` (set when its own split was promoted)\n\nbynk deploy --worker shop-web   # clears the pin\nbynk deploy --percentage 10 --worker shop-orders",
+  "severity": "warning",
+  "summary": "A promoted caller still carries a version override to the version this callee serves now, which a split of the callee would make its stable: every call from that caller would reach the stable (warning)."
+}
