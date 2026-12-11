@@ -1,0 +1,10 @@
+{
+  "blurb": "Plaintext is a stated choice. A `Tcp` instance declared `@tls(off)` needs `@cleartext(\"reason\")`, with a reason that is not empty, as `Html.unsafe(markup, reason)` takes one; and `@cleartext` is meaningful only beside `@tls(off)`, so it is refused on an instance that uses TLS. Write the reason, or use `@tls(on)`.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.tcp.cleartext_reason",
+  "constructs": [],
+  "example": "capability Plain = Tcp @host(\"cache.example\") @port(6379) @tls(off)    // ✗ no reason\n\ncapability Plain = Tcp @host(\"cache.example\") @port(6379) @tls(off) @cleartext(\"private network\")    // ✓",
+  "severity": "error",
+  "summary": "A plaintext `Tcp` instance has no `@cleartext(\"reason\")`, or an empty one, or `@cleartext` is written on an instance that uses TLS."
+}

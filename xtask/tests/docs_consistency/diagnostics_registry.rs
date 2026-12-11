@@ -60,6 +60,9 @@ const NON_DIAGNOSTIC_LOOKALIKES: &[&str] = &[
     "bynk.given.parameters",
     // #3927: typed HTML's `[unstable] allow` entry, a built-in experimental item.
     "bynk.html.typed",
+    // #3518: `bynk.cloudflare.d1` is the `[unstable]`/capability item path of `D1`, which the
+    // scan reads now that a code may end in digits (`bynk.tcp.port_25`).
+    "bynk.cloudflare.d1",
 ];
 
 /// Collect every `"bynk.x.y"` string literal across the compiler source,
@@ -69,7 +72,7 @@ const NON_DIAGNOSTIC_LOOKALIKES: &[&str] = &[
 /// missed (`bynk-fmt`, `bynk-wasm`, `bynk`), which `bynk explain` then
 /// denied existed.
 fn codes_used_in_source() -> BTreeSet<String> {
-    let re = regex::Regex::new(r#""(bynk\.[a-z][a-z0-9_]*\.[a-z_]+)""#).unwrap();
+    let re = regex::Regex::new(r#""(bynk\.[a-z][a-z0-9_]*\.[a-z0-9_]+)""#).unwrap();
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut codes = BTreeSet::new();
     for member in workspace_members(&root) {
