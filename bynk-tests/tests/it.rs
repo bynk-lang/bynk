@@ -159,6 +159,8 @@ mod integration {
     mod multi_file_commons_barrel;
     #[path = "observe_generic_note.rs"]
     mod observe_generic_note;
+    #[path = "observe_param_hint.rs"]
+    mod observe_param_hint;
     #[path = "ord_bound_fixes.rs"]
     mod ord_bound_fixes;
     #[path = "par_pool_lowering.rs"]

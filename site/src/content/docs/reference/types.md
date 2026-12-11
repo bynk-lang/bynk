@@ -203,7 +203,7 @@ every other number, `0` included (`0.seconds`). `1.hours` and `5.hour` are
 literal (`5.hr`, `1.week`) is `bynk.duration.unknown_unit`. A negative duration is
 the negation of a literal (`-1.hour`). The operator surface is
 `Duration ± Duration`, `Duration * Int` / `Int * Duration` (scalar scaling), and
-`Duration` comparison (subtraction is unclamped — may go negative). Convert
+`Duration` comparison (subtraction is unclamped — may go negative). An `Int` count becomes a `Duration` by scaling a unit: `n * 1.second`. Convert
 explicitly: `d.toMillis() -> Int` and the static `Duration.millis(n: Int) ->
 Duration`. The whole-unit conversions `d.toSeconds()`, `d.toMinutes()`,
 `d.toHours()` and `d.toDays()` return an `Int` and **round towards zero**:
