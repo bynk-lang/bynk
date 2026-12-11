@@ -114,6 +114,9 @@ triage = true
 [files."bynk-lsp/src/contract_diff_request.rs"]
 triage = true
 
+[files."bynk-lsp/src/first_party_source.rs"]
+covers = ["bynk-lsp first_party_source::tests::os::concurrent_requests_all_get_the_file", "bynk-lsp first_party_source::tests::os::falls_back_to_none_when_it_cannot_write", "bynk-lsp first_party_source::tests::os::is_idempotent_and_repairs_a_changed_copy", "bynk-lsp first_party_source::tests::os::writes_a_read_only_copy_under_the_version"]
+
 [files."bynk-lsp/src/lib.rs"]
 triage = true
 

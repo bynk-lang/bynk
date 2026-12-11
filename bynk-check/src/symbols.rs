@@ -169,10 +169,12 @@ pub fn assemble_index(
         // qualification pass so references to them colour as tokens.
         if pf.is_synthetic() {
             for item in pf.items() {
-                let (kind, name, modifiers) = match item {
+                add_first_party_member_sites(&mut builder, &unit, &pf.identity_path(), item);
+                let (kind, name, span, modifiers) = match item {
                     CommonsItem::Type(t) => (
                         SymbolKind::Type,
                         &t.name.name,
+                        Some(t.name.span),
                         symbol_modifiers(&unit, Some(t)),
                     ),
                     // Events track, slice 0 (spine #936): an `event` indexes
@@ -183,47 +185,60 @@ pub fn assemble_index(
                     CommonsItem::Event(e) => (
                         SymbolKind::Type,
                         &e.name.name,
+                        Some(e.name.span),
                         symbol_modifiers(&unit, None),
                     ),
                     CommonsItem::Fn(f) => match &f.name {
-                        FnName::Free(id) => {
-                            (SymbolKind::Fn, &id.name, symbol_modifiers(&unit, None))
-                        }
+                        FnName::Free(id) => (
+                            SymbolKind::Fn,
+                            &id.name,
+                            Some(id.span),
+                            symbol_modifiers(&unit, None),
+                        ),
                         FnName::Method { .. } => continue,
                     },
                     CommonsItem::Capability(c) => (
                         SymbolKind::Capability,
                         &c.name.name,
+                        Some(c.name.span),
                         symbol_modifiers(&unit, None),
                     ),
                     CommonsItem::Service(s) => (
                         SymbolKind::Service,
                         &s.name.name,
+                        Some(s.name.span),
                         symbol_modifiers(&unit, None),
                     ),
                     CommonsItem::Agent(a) => (
                         SymbolKind::Agent,
                         &a.name.name,
+                        Some(a.name.span),
                         symbol_modifiers(&unit, None),
                     ),
                     CommonsItem::Provider(p) => (
                         SymbolKind::Provider,
                         &p.provider_name.name,
+                        Some(p.provider_name.span),
                         symbol_modifiers(&unit, None),
                     ),
                     CommonsItem::Actor(a) => (
                         SymbolKind::Actor,
                         &a.name.name,
+                        Some(a.name.span),
                         symbol_modifiers(&unit, None),
                     ),
-                    CommonsItem::Messages(m) => {
-                        (SymbolKind::Messages, &m.tag, symbol_modifiers(&unit, None))
-                    }
+                    CommonsItem::Messages(m) => (
+                        SymbolKind::Messages,
+                        &m.tag,
+                        None,
+                        symbol_modifiers(&unit, None),
+                    ),
                     // #1883: an asset indexes under its own kind, keyed by
                     // name in the declaring unit.
                     CommonsItem::Asset(a) => (
                         SymbolKind::Asset,
                         &a.name.name,
+                        Some(a.name.span),
                         symbol_modifiers(&unit, None),
                     ),
                     // #2387: an embed indexes under its own kind, keyed by
@@ -231,6 +246,7 @@ pub fn assemble_index(
                     CommonsItem::Embed(e) => (
                         SymbolKind::Embed,
                         &e.name.name,
+                        Some(e.name.span),
                         symbol_modifiers(&unit, None),
                     ),
                     // #2617: a constant indexes under its own kind, keyed by
@@ -238,10 +254,18 @@ pub fn assemble_index(
                     CommonsItem::Const(c) => (
                         SymbolKind::Const,
                         &c.name.name,
+                        Some(c.name.span),
                         symbol_modifiers(&unit, None),
                     ),
                 };
                 builder.add_first_party_def(&unit, kind, name, modifiers);
+                if let Some(span) = span {
+                    let site = SiteRef {
+                        path: pf.identity_path(),
+                        span,
+                    };
+                    builder.add_first_party_site(&unit, kind, name, site);
+                }
             }
             continue;
         }
@@ -1488,6 +1512,51 @@ fn signature_types(
         }
     }
     seen
+}
+
+/// #5349 (ADR 0057, amended): the definition sites of a first-party item's members: its
+/// methods, a record's fields, a capability's operations. They go into the side table only, so a
+/// reference to one can open its source; none of them is a symbol rename, references or
+/// workspace-symbol can reach.
+fn add_first_party_member_sites(
+    builder: &mut IndexBuilder,
+    unit: &str,
+    path: &std::path::Path,
+    item: &CommonsItem,
+) {
+    let mut site = |kind: SymbolKind, name: String, id: &Ident| {
+        let at = SiteRef {
+            path: path.to_path_buf(),
+            span: id.span,
+        };
+        builder.add_first_party_site(unit, kind, &name, at);
+    };
+    match item {
+        CommonsItem::Fn(f) if matches!(f.name, FnName::Method { .. }) => {
+            site(SymbolKind::Method, f.name.display(), f.name.ident());
+        }
+        CommonsItem::Type(t) => {
+            if let TypeBody::Record(r) = &t.body {
+                for field in &r.fields {
+                    let name = format!("{}.{}", t.name.name, field.name.name);
+                    site(SymbolKind::Field, name, &field.name);
+                }
+            }
+        }
+        CommonsItem::Event(e) => {
+            for field in &e.body.fields {
+                let name = format!("{}.{}", e.name.name, field.name.name);
+                site(SymbolKind::Field, name, &field.name);
+            }
+        }
+        CommonsItem::Capability(c) => {
+            for op in &c.ops {
+                let name = format!("{}.{}", c.name.name, op.name.name);
+                site(SymbolKind::CapabilityOp, name, &op.name);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Whether a unit name is under the reserved `bynk` root: the toolchain's own.

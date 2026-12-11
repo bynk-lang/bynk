@@ -70,6 +70,8 @@ path = "src/main.rs"
 # `bynk-emit` here would give this crate a second, parallel way to reach the
 # same project model `bynk-ide` already owns for it.
 bynk-ide.workspace = true
+# #5349: the store root (`bynk_home()`) the first-party sources are written under.
+bynk-project.workspace = true
 bynk-check.workspace = true
 bynk-syntax.workspace = true
 bynk-fmt.workspace = true
