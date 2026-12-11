@@ -4357,6 +4357,39 @@ pub(crate) fn check_record_construction(
     Some(named_ty_with_args(&decl, args, tys))
 }
 
+/// #5364: `COUNT.seconds` on an `Int` that is no literal reads as a field access, but a `Duration`
+/// unit is the scale of a count: say so, and offer the scaling.
+fn int_duration_unit_hint(err: CompileError, receiver: &Expr, field: &Ident) -> CompileError {
+    let Some((unit, _)) = bynk_syntax::ast::DurationUnit::from_name(&field.name) else {
+        return err;
+    };
+    let one = format!("1.{}", unit.singular_name());
+    let (shown, applicability) = match &receiver.kind {
+        ExprKind::Ident(id) => (id.name.clone(), Applicability::MachineApplicable),
+        _ => ("<count>".to_string(), Applicability::MaybeIncorrect),
+    };
+    err.with_note(format!(
+        "only an integer literal followed by a unit is a `Duration` (`5.{0}`); an `Int` count becomes one by scaling a unit: write `({shown} * {one})`",
+        unit.name_for(5)
+    ))
+    .with_suggestion(
+        format!("scale a unit by the count: `({shown} * {one})`"),
+        // Parenthesised, so a further postfix (`n.seconds.toMinutes()`) still applies to the whole
+        // `Duration`.
+        vec![
+            (
+                bynk_syntax::span::Span::new(receiver.span.start, receiver.span.start),
+                "(".to_string(),
+            ),
+            (
+                bynk_syntax::span::Span::new(receiver.span.end, field.span.end),
+                format!(" * {one})"),
+            ),
+        ],
+        applicability,
+    )
+}
+
 pub(crate) fn check_field_access(
     receiver: &Expr,
     field: &Ident,
@@ -4614,37 +4647,8 @@ pub(crate) fn check_field_access(
                 );
             }
         }
-        // #5364: `COUNT.seconds` on an `Int` that is no literal reads as a field access, but a
-        // `Duration` unit is the scale of a count: say so, and offer the scaling.
-        if recv_ty == tys.intern(Ty::Base(BaseType::Int))
-            && let Some((unit, _)) = bynk_syntax::ast::DurationUnit::from_name(&field.name)
-        {
-            let one = format!("1.{}", unit.singular_name());
-            let (shown, applicability) = match &receiver.kind {
-                ExprKind::Ident(id) => (id.name.clone(), Applicability::MachineApplicable),
-                _ => ("<count>".to_string(), Applicability::MaybeIncorrect),
-            };
-            err = err
-                .with_note(format!(
-                    "only an integer literal followed by a unit is a `Duration` (`5.{0}`); an `Int` count becomes one by scaling a unit: write `({shown} * {one})`",
-                    unit.name_for(5)
-                ))
-                .with_suggestion(
-                    format!("scale a unit by the count: `({shown} * {one})`"),
-                    // Parenthesised, so a further postfix (`n.seconds.toMinutes()`) still applies
-                    // to the whole `Duration`.
-                    vec![
-                        (
-                            bynk_syntax::span::Span::new(receiver.span.start, receiver.span.start),
-                            "(".to_string(),
-                        ),
-                        (
-                            bynk_syntax::span::Span::new(receiver.span.end, field.span.end),
-                            format!(" * {one})"),
-                        ),
-                    ],
-                    applicability,
-                );
+        if recv_ty == tys.intern(Ty::Base(BaseType::Int)) {
+            err = int_duration_unit_hint(err, receiver, field);
         }
         ctx.errors.push(err);
         return None;
