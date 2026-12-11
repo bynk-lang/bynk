@@ -62,6 +62,7 @@ mod d1;
 mod events_emit;
 mod let_shadow;
 pub mod peek;
+mod secret_literal;
 pub use d1::{BatchPosition, Conventions, D1DecodeSite, D1SqlSite, RowLink};
 pub(crate) mod equality;
 pub mod keying;
@@ -2398,6 +2399,7 @@ pub fn check_handler_body(
         callees,
         scopes: vec![param_scope],
         list_lens: HashMap::new(),
+        const_creds: HashMap::new(),
         row_links: HashMap::new(),
         is_binding_cache: HashMap::new(),
         admitted_literals: HashMap::new(),
@@ -2615,6 +2617,7 @@ pub fn check_body(
         callees,
         scopes: vec![scope],
         list_lens: HashMap::new(),
+        const_creds: HashMap::new(),
         row_links: HashMap::new(),
         is_binding_cache: HashMap::new(),
         admitted_literals: HashMap::new(),
@@ -2991,6 +2994,7 @@ pub fn check_invariants(
             callees,
             scopes: vec![field_scope.clone()],
             list_lens: HashMap::new(),
+            const_creds: HashMap::new(),
             row_links: HashMap::new(),
             is_binding_cache: HashMap::new(),
             admitted_literals: HashMap::new(),
@@ -3163,6 +3167,7 @@ pub(crate) fn check_contracts(
             callees,
             scopes: vec![scope],
             list_lens: HashMap::new(),
+            const_creds: HashMap::new(),
             row_links: HashMap::new(),
             is_binding_cache: HashMap::new(),
             admitted_literals: HashMap::new(),
@@ -3413,6 +3418,7 @@ pub fn check_transitions(
             callees,
             scopes: vec![scope.clone()],
             list_lens: HashMap::new(),
+            const_creds: HashMap::new(),
             row_links: HashMap::new(),
             is_binding_cache: HashMap::new(),
             admitted_literals: HashMap::new(),
@@ -3619,6 +3625,7 @@ pub fn check_migrations(
             callees: &mut *callees,
             scopes: vec![scope],
             list_lens: HashMap::new(),
+            const_creds: HashMap::new(),
             row_links: HashMap::new(),
             is_binding_cache: HashMap::new(),
             admitted_literals: HashMap::new(),
@@ -3853,6 +3860,7 @@ pub(crate) fn check_admission_predicate(
         callees,
         scopes: vec![scope],
         list_lens: HashMap::new(),
+        const_creds: HashMap::new(),
         row_links: HashMap::new(),
         is_binding_cache: HashMap::new(),
         admitted_literals: HashMap::new(),
@@ -4263,6 +4271,9 @@ pub(crate) struct Ctx<'a> {
     /// scope frame's depth and the name, so a D1 call's `params` can be a name.
     /// [`bind`](Self::bind) and a new frame drop what they shadow or outlive.
     pub list_lens: HashMap<(usize, String), usize>,
+    /// #5399: where a pure `let` of a constant credential gets its constness (a string literal, a
+    /// `const`, or text of only those), keyed like `list_lens`, so `Secret.of` can follow the name.
+    pub const_creds: HashMap<(usize, String), String>,
     /// #3139: names that hold the rows of a literal D1 read (`let r <- Cap.all(…)`, or
     /// the payload a `match r { Ok(x) => … }` binds), keyed like `list_lens`, so a
     /// `Json.decodeSql[T](x)` can be checked against the statement's columns.
@@ -4582,6 +4593,7 @@ impl<'a> Ctx<'a> {
     }
     fn drop_list_lens_from(&mut self, depth: usize) {
         self.list_lens.retain(|(d, _), _| *d < depth);
+        self.const_creds.retain(|(d, _), _| *d < depth);
         self.row_links.retain(|(d, _), _| *d < depth);
     }
     /// #3108: the length of the list literal a `let` named `name` is bound to,
@@ -4589,6 +4601,14 @@ impl<'a> Ctx<'a> {
     pub fn let_list_len(&self, name: &str) -> Option<usize> {
         let depth = self.scopes.iter().rposition(|s| s.contains_key(name))?;
         self.list_lens.get(&(depth, name.to_string())).copied()
+    }
+    /// #5399: where the innermost binding of `name` gets its constness, when it is a pure `let` of
+    /// a constant credential.
+    pub fn const_credential(&self, name: &str) -> Option<&str> {
+        let depth = self.scopes.iter().rposition(|s| s.contains_key(name))?;
+        self.const_creds
+            .get(&(depth, name.to_string()))
+            .map(String::as_str)
     }
     /// #3139: the D1 read the innermost binding of `name` holds the rows of.
     pub fn row_link(&self, name: &str) -> Option<&d1::RowLink> {
@@ -4602,6 +4622,8 @@ impl<'a> Ctx<'a> {
         self.list_lens
             .remove(&(self.scopes.len() - 1, name.clone()));
         self.row_links
+            .remove(&(self.scopes.len() - 1, name.clone()));
+        self.const_creds
             .remove(&(self.scopes.len() - 1, name.clone()));
         self.scopes.last_mut().unwrap().insert(name, ty);
     }
@@ -5859,6 +5881,19 @@ pub(super) fn check_effect_let(l: &LetStmt, check_context: bool, ctx: &mut Ctx) 
 
 /// Bind a checked `let x <- e`'s name in the innermost scope and record its inlay
 /// hint and local, visible from `scope_start` to `scope_end`.
+/// What a pure `let`, just bound in the innermost frame, tells later checks: the length of a list
+/// literal it holds (#3108), and a constant credential it names (#5399).
+fn record_let_facts(l: &LetStmt, ctx: &mut Ctx) {
+    if l.let_else.is_none()
+        && let ExprKind::ListLit(items, ..) = &l.value.kind
+    {
+        let depth = ctx.scopes.len() - 1;
+        ctx.list_lens
+            .insert((depth, l.name.name.clone()), items.len());
+    }
+    secret_literal::record(l, ctx);
+}
+
 pub(super) fn bind_effect_let(
     l: &LetStmt,
     final_ty: TyId,
@@ -6006,13 +6041,7 @@ pub(crate) fn type_of_block(block: &Block, expected: Option<TyId>, ctx: &mut Ctx
                         );
                     }
                     ctx.bind(l.name.name.clone(), final_ty);
-                    if l.let_else.is_none()
-                        && let ExprKind::ListLit(items, ..) = &l.value.kind
-                    {
-                        let depth = ctx.scopes.len() - 1;
-                        ctx.list_lens
-                            .insert((depth, l.name.name.clone()), items.len());
-                    }
+                    record_let_facts(l, ctx);
                 }
             }
             Statement::EffectLet(l) => {

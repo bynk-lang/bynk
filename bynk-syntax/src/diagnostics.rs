@@ -5467,8 +5467,8 @@ bynk revert --worker shop-orders",
     },
     Explain {
         code: "bynk.secret.literal_in_source",
-        blurb: "A `Secret` is made at run time, from text the program did not write: decoded from a token exchange's reply (a record field typed `Secret`, filled by `Json.decode`), read from the platform with `Secrets.get`, or computed and wrapped with `Secret.of(expr)`, such as a JWT the program signed. `Secret.of` given a string literal or a `const` would put the secret in source, where it is committed and read by anyone who can read the code, so it is refused outside a test case. The check is syntactic: it sees a literal, a `const`, or text built only of those, written as the argument, and does not follow a value bound first (`let t = \"…\"` then `Secret.of(t)`), so it guards against writing a secret in source by accident and is not a proof that none is. A test case may write one: `Secret.of(\"…\")` is how a case builds the credential it expects.",
-        example: "// demo/vault.bynk\nSecret.of(\"ghs_live_token\")   // ✗ a literal: the secret is in source\nSecret.of(raw)   // ✓ computed, or decoded, at run time",
+        blurb: "A `Secret` is made at run time, from text the program did not write: decoded from a token exchange's reply (a record field typed `Secret`, filled by `Json.decode`), read from the platform with `Secrets.get`, or computed and wrapped with `Secret.of(expr)`, such as a JWT the program signed. `Secret.of` given a string literal or a `const` would put the secret in source, where it is committed and read by anyone who can read the code, so it is refused outside a test case. The check sees a literal, a `const`, or text built only of those, written as the argument or reached through an immutable `let` in the same body (`let t = \"…\"` then `Secret.of(t)`, a chain of such `let`s, or text with one of them in a hole). It does not follow a call, a parameter, a value decoded or read at run time, a field, or a value that only some branch makes, and a later `let` or a parameter of the same name ends the trail, so it guards against writing a secret in source by accident and is not a proof that none is. A test case may write one: `Secret.of(\"…\")` is how a case builds the credential it expects.",
+        example: "// demo/vault.bynk\nSecret.of(\"ghs_live_token\")   // ✗ a literal: the secret is in source\nlet t = \"ghs_live_token\"\nSecret.of(t)   // ✗ the same literal, one `let` away\nSecret.of(raw)   // ✓ computed, or decoded, at run time",
     },
     Explain {
         code: "bynk.service.duplicate_call_handler",
@@ -12331,7 +12331,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.secret.literal_in_source",
-        "`Secret.of` is given a string literal or a `const` outside a test case: a secret is never written in source.",
+        "`Secret.of` is given a string literal or a `const`, directly or through an immutable `let`, outside a test case: a secret is never written in source.",
     ),
     warn(d(
         "bynk.secrets.computed_name",
