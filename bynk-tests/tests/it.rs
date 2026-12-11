@@ -503,6 +503,8 @@ mod system {
     mod float_codec_behaviour;
     #[path = "generic_call_type_args_behaviour.rs"]
     mod generic_call_type_args_behaviour;
+    #[path = "grouped_d1_behaviour.rs"]
+    mod grouped_d1_behaviour;
     #[path = "guard_only_contracts.rs"]
     mod guard_only_contracts;
     #[path = "header_question_lint.rs"]
