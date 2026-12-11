@@ -78,6 +78,7 @@ pub mod env_const;
 pub mod expected_type;
 pub mod field_rename;
 pub mod first_party_docs;
+pub mod first_party_source;
 pub mod header_completion;
 pub mod hover;
 pub mod index_queries;

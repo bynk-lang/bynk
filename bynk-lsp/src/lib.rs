@@ -43,6 +43,7 @@ pub mod documentation_request;
 pub mod explain_request;
 pub mod extract;
 pub mod fill_arms;
+mod first_party_nav;
 pub mod match_to_expect;
 pub use bynk_ide::env_const;
 pub use bynk_ide::first_party_docs;
@@ -772,6 +773,11 @@ impl Backend {
     /// `recompile_and_publish`, whose route + second hardcoded debounce stacked
     /// on `did_change`'s own sleep.
     async fn schedule_diagnostics(&self, uri: &Url) {
+        // #5349 (decision C): a materialised first-party source is read-only and not a project
+        // file; it is given no diagnostics.
+        if is_materialised_source(uri) {
+            return;
+        }
         // Slice D: route by URI to the owning project, creating its entry on
         // first touch (a file opened before any folder scan). Q4: the root is
         // the file's nearest enclosing `bynk.toml`, not its workspace folder.
@@ -2464,6 +2470,16 @@ impl Backend {
     /// units aren't index symbols, so there is no finer def span to land on).
     /// Spans come from the live buffer; the target from the round's unit→source
     /// map. `None` for a first-party/unresolved unit or a non-unit position.
+    /// #5349: definition from inside a materialised first-party source.
+    async fn definition_in_materialised(&self, uri: &Url, pos: Position) -> Option<Location> {
+        if !is_materialised_source(uri) {
+            return None;
+        }
+        let text = self.state.read().await.docs.get(uri)?.text.clone();
+        let offset = crate::position::position_to_offset(&text, pos)?;
+        crate::first_party_nav::definition_in_source(uri, &text, offset)
+    }
+
     async fn unit_reference_definition(&self, uri: &Url, pos: Position) -> Option<Location> {
         // Slice B: the position is resolved against *live* text (no stale-offset
         // risk), but the `uses`/`consumes` → source lookup reads the round's
@@ -3882,6 +3898,13 @@ impl LanguageServer for Backend {
             }
             other => other,
         };
+        // #5349: a first-party declaration's hover ends with a link to its source.
+        let content = match (&positioned, content) {
+            (Some((a, rel, offset)), Some(value)) => Some(
+                crate::first_party_nav::with_source_link(value, &a.index, rel, *offset),
+            ),
+            (_, content) => content,
+        };
         Ok(content.map(|value| Hover {
             contents: HoverContents::Markup(MarkupContent {
                 kind: MarkupKind::Markdown,
@@ -4347,6 +4370,18 @@ impl LanguageServer for Backend {
         params: DocumentLinkParams,
     ) -> JsonRpcResult<Option<Vec<DocumentLink>>> {
         let uri = params.text_document.uri;
+        // #5349: a materialised first-party source links its own `uses` to its siblings; it has
+        // no project round.
+        if is_materialised_source(&uri) {
+            let text = self
+                .state
+                .read()
+                .await
+                .docs
+                .get(&uri)
+                .map(|d| d.text.clone());
+            return Ok(text.map(|t| crate::first_party_nav::links_in_source(&t)));
+        }
         // #733: committed round. Link ranges convert against live `text` here and
         // the round only supplies the project-level `unit_sources` map (it changes
         // only on a `uses`/`consumes` edit), so a committed round is safe.
@@ -4364,8 +4399,12 @@ impl LanguageServer for Backend {
         let mut links: Vec<DocumentLink> = crate::symbols::unit_reference_spans(&text)
             .into_iter()
             .filter_map(|(unit, span)| {
-                let rel = analysis.unit_sources.get(&unit)?.first()?;
-                let target = Url::from_file_path(analysis.project_root.join(rel)).ok()?;
+                // #5349: a first-party unit is not in the project's sources; it links to its
+                // materialised copy, when one can be written.
+                let target = match analysis.unit_sources.get(&unit).and_then(|u| u.first()) {
+                    Some(rel) => Url::from_file_path(analysis.project_root.join(rel)).ok()?,
+                    None => crate::first_party_nav::unit_url(&unit)?,
+                };
                 Some(DocumentLink {
                     range: crate::position::span_to_range(&text, span),
                     target: Some(target),
@@ -4777,6 +4816,10 @@ impl LanguageServer for Backend {
             .uri
             .clone();
         let pos = params.text_document_position_params.position;
+        // #5349: inside a materialised first-party source there is no project to ask.
+        if let Some(location) = self.definition_in_materialised(&uri, pos).await {
+            return Ok(Some(GotoDefinitionResponse::Scalar(location)));
+        }
         // v0.25 rider: binding-correct definition via the index (fixes the
         // name-collision mis-navigation of the string-matching path). The
         // legacy path remains as fallback for not-yet-indexed symbol kinds
@@ -4785,6 +4828,12 @@ impl LanguageServer for Backend {
             if let Some((_, def)) =
                 crate::index_queries::definition_at(&analysis.index, &rel, offset)
                 && let Some(location) = Self::site_to_location(&analysis, def)
+            {
+                return Ok(Some(GotoDefinitionResponse::Scalar(location)));
+            }
+            // #5349: a reference to a first-party declaration opens its source.
+            if let Some(location) =
+                crate::first_party_nav::definition_at(&analysis.index, &rel, offset)
             {
                 return Ok(Some(GotoDefinitionResponse::Scalar(location)));
             }
@@ -7414,6 +7463,13 @@ mod code_description_tests {
 /// secondary label that lies in a sibling file.
 type ProjectFiles<'a> = std::collections::HashMap<PathBuf, (Url, crate::position::PositionMap<'a>)>;
 
+/// #5349: whether `uri` is a materialised first-party source (a file under the store's `std/`
+/// directory): read-only, never a project file, and given no diagnostics and no code actions.
+fn is_materialised_source(uri: &Url) -> bool {
+    uri.to_file_path()
+        .is_ok_and(|path| bynk_ide::first_party_source::is_materialised(&path))
+}
+
 fn make_diagnostic(
     d: &bynk_ide::Diagnostic,
     positions: &crate::position::PositionMap,
@@ -7571,14 +7627,14 @@ mod tests {
     // live in `tests/project_model.rs`, which *is* excluded.
 
     /// A throwaway project, removed on drop — including on panic.
-    struct Scratch(PathBuf);
+    pub(super) struct Scratch(pub(super) PathBuf);
     impl Drop for Scratch {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
     }
 
-    fn scratch_project(tag: &str, files: &[(&str, &str)]) -> Scratch {
+    pub(super) fn scratch_project(tag: &str, files: &[(&str, &str)]) -> Scratch {
         let dir = std::env::temp_dir().join(format!(
             "bynk_lsp_sliceA_{tag}_{}_{:?}",
             std::process::id(),
@@ -7598,7 +7654,7 @@ mod tests {
     /// `LspService::new(Backend::new)` is what `main` itself calls — the
     /// `Client` it hands back is the only thing `Backend` needed, and it has
     /// been available for this since the server was written.
-    async fn backend_at(root: &std::path::Path) -> Backend {
+    pub(super) async fn backend_at(root: &std::path::Path) -> Backend {
         let (service, _socket) = tower_lsp::LspService::new(Backend::new);
         let backend = service.inner().clone();
         // Slice D: seed one project entry, keyed by the **canonical** root so a
@@ -8728,7 +8784,7 @@ mod tests {
                 .cloned()
                 .expect("a test project entry")
         }
-        async fn run_round(&self) {
+        pub(super) async fn run_round(&self) {
             let root = self.test_root().await;
             self.run_project_diagnostics(root).await;
         }
@@ -12938,7 +12994,7 @@ mod tests {
         service.inner().clone()
     }
 
-    fn file_uri(root: &std::path::Path, rel: &str) -> Url {
+    pub(super) fn file_uri(root: &std::path::Path, rel: &str) -> Url {
         let abs = root.join(rel);
         Url::from_file_path(abs.canonicalize().unwrap_or(abs)).unwrap()
     }
@@ -14637,3 +14693,6 @@ mod analysis_memo_tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 }
+
+#[cfg(test)]
+mod first_party_nav_tests;

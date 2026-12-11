@@ -394,6 +394,15 @@ pub struct ProjectIndex {
     /// (path, span), deduplicated — read only by the semantic-tokens
     /// producer (see [`ForeignRef`]).
     pub foreign_refs: Vec<ForeignRef>,
+    /// #5349 (ADR 0057, amended): where each first-party declaration is written, in the unit's
+    /// embedded source (the site's path is the unit's identity path). Read only by definition
+    /// and document links: rename, references and workspace-symbol never see it.
+    pub first_party_sites: HashMap<SymbolKey, SiteRef>,
+    /// #5349: references to a first-party declaration that has an entry in
+    /// [`ProjectIndex::first_party_sites`], sorted by (path, span), deduplicated. Unlike
+    /// [`ProjectIndex::foreign_refs`] (colouring only) it also covers methods, fields and
+    /// operations, and names the declaration the reference resolves to.
+    pub first_party_refs: Vec<(SiteRef, SymbolKey)>,
     /// v0.34 (ADR 0067): caller→callee call edges (see [`CallEdge`] for which
     /// kinds are covered), sorted by (caller, callee, site). The
     /// call-hierarchy graph.
@@ -429,6 +438,22 @@ pub struct TemplateField {
 }
 
 impl ProjectIndex {
+    /// #5349: the first-party declaration the reference at `offset` in `path` resolves to, with its
+    /// site in the unit's embedded source (its path is the unit's identity path). `None` when
+    /// the position is not on a reference to a first-party declaration. Read by definition and
+    /// hover's "View source", never by rename, references or workspace-symbol.
+    pub fn first_party_target_at(
+        &self,
+        path: &Path,
+        offset: usize,
+    ) -> Option<(&SymbolKey, &SiteRef)> {
+        let (_, key) = self
+            .first_party_refs
+            .iter()
+            .find(|(site, _)| site.path == path && site.span.range().contains(&offset))?;
+        Some((key, self.first_party_sites.get(key)?))
+    }
+
     /// The symbol whose definition or reference name-segment contains
     /// `offset` within `path`. Spans are half-open; name segments never
     /// overlap, so the first hit is the only hit.
@@ -565,6 +590,10 @@ pub struct IndexBuilder {
     /// only, no usable def site (synthetic files are not on disk). Edges
     /// qualifying here route into [`ProjectIndex::foreign_refs`].
     first_party_defs: HashMap<SymbolKey, SymbolModifiers>,
+    /// #5349 (ADR 0057, amended): where each first-party declaration (and its methods, fields
+    /// and operations) is written in the unit's embedded source. Read only by definition and
+    /// document links, never by rename, references or workspace-symbol.
+    first_party_sites: HashMap<SymbolKey, SiteRef>,
     /// #3582: keys registered through [`IndexBuilder::add_call_only_def`].
     call_only: HashSet<SymbolKey>,
     /// (unit, owner display name) → declaring file, for span re-attribution.
@@ -692,6 +721,25 @@ impl IndexBuilder {
         );
     }
 
+    /// #5349: register where a first-party declaration is written, in the side table that only
+    /// definition and document links read. `site.path` is the unit's identity path.
+    pub fn add_first_party_site(
+        &mut self,
+        unit: &str,
+        kind: SymbolKind,
+        name: &str,
+        site: SiteRef,
+    ) {
+        self.first_party_sites.insert(
+            SymbolKey {
+                unit: unit.to_string(),
+                kind,
+                name: name.to_string(),
+            },
+            site,
+        );
+    }
+
     /// Register a non-symbol owner (a method) for attribution only.
     pub fn add_owner(&mut self, unit: &str, owner: &str, path: &Path) {
         self.owner_files
@@ -755,6 +803,21 @@ impl IndexBuilder {
                 // v0.28 (ADR 0057): second pass — a positive match against
                 // the first-party defs routes into the tokens-only side
                 // table; genuinely unresolved targets stay dropped.
+                if let Some(key) =
+                    self.qualify_with(&edge, |k| self.first_party_sites.contains_key(k))
+                {
+                    let site = SiteRef {
+                        path: path.clone(),
+                        span: edge.span,
+                    };
+                    if !index
+                        .first_party_refs
+                        .iter()
+                        .any(|(s, k)| *s == site && *k == key)
+                    {
+                        index.first_party_refs.push((site, key));
+                    }
+                }
                 if let Some(key) =
                     self.qualify_with(&edge, |k| self.first_party_defs.contains_key(k))
                     && foreign_seen.insert((path.clone(), edge.span, key.kind))
@@ -839,6 +902,8 @@ impl IndexBuilder {
         }
         index.symbols.retain(|_, e| e.def.is_some());
         index.foreign_refs.sort_by(|a, b| a.site.cmp(&b.site));
+        index.first_party_refs.sort();
+        index.first_party_sites = self.first_party_sites.clone();
         calls.sort_by(|a, b| (&a.caller, &a.callee, &a.site).cmp(&(&b.caller, &b.callee, &b.site)));
         index.calls = calls;
         impls.sort_by(|a, b| {
