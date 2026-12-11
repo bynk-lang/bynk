@@ -227,9 +227,7 @@ refuses a change that deployed data cannot be read through.
   for it, then delete it. To rename a class twice, deploy the first rename before
   writing the second.
 
-### Rename a field with `replaces`
-
-A rename that keeps the value and the type needs no migration step. Say what the
+**Rename a field with `replaces`.** A rename that keeps the value and the type needs no migration step. Say what the
 field was called, after its type:
 
 ```bynk,fragment
@@ -253,9 +251,7 @@ past every version that stored the old name): then no stored version needs it. T
 rename guide covers the rest, including renaming a field inside a stored record:
 [Rename a field safely](/book/guides/type-system/rename-a-field-safely/).
 
-### Carry the data across with a migration step
-
-When the change is more than a rename, declare a **migration step** that carries
+**Carry the data across with a migration step.** When the change is more than a rename, declare a **migration step** that carries
 the stored data across: a retyped field, a removed one, a value computed from
 others, or a rename that also changes the value. Here `owner` becomes `ownerName`
 and is tidied on the way:
