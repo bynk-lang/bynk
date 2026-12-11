@@ -180,7 +180,11 @@ pub(crate) fn push(
         .flatten();
     // #3517: a Worker that names Tail Workers has its output read for Cloudflare's plan refusal.
     let names_tail_consumers = std::fs::read_to_string(worker_dir.join("wrangler.toml"))
-        .is_ok_and(|text| text.contains("[[tail_consumers]]"));
+        .ok()
+        .and_then(|text| text.parse::<toml::Table>().ok())
+        .is_some_and(|table| {
+            table.contains_key(bynk_project::wrangler_keys::WranglerKey::TailConsumers.top_key())
+        });
     let run = api
         .push(PushCall {
             worker_dir,

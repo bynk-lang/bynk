@@ -184,6 +184,19 @@ pub(super) fn plan_stand_ins(
             stand_in_plans.push((s.worker.clone(), planned));
         }
     }
+    // #3517: the served Workers' Tail Worker consumers that this session does not serve, which
+    // `--remote` leaves to the account.
+    if !remote {
+        for s in serving {
+            let config = std::fs::read_to_string(workers_dir.join(&s.worker).join("wrangler.toml"))
+                .unwrap_or_default();
+            let served: Vec<String> = serving.iter().map(|x| x.worker.clone()).collect();
+            let served = crate::deploy::script_names_of(workers_dir, &served);
+            for note in tail_consumer_notes(&s.worker, &config, &known, &served) {
+                emsg!("{note}");
+            }
+        }
+    }
     for local in &opts.local_workers {
         if !bound_foreign.contains(local) {
             emsg!(
@@ -209,7 +222,7 @@ pub(super) fn tail_consumer_notes(
         return Vec::new();
     };
     let consumers = table
-        .get("tail_consumers")
+        .get(bynk_project::wrangler_keys::WranglerKey::TailConsumers.top_key())
         .and_then(toml::Value::as_array)
         .into_iter()
         .flatten()

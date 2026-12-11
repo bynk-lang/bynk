@@ -18,7 +18,6 @@ use super::serving::serve_args;
 use super::serving::{http_port_in_use, inspector_port_in_use};
 use super::stand_ins::plan_stand_ins;
 use super::stand_ins::stand_in_report;
-use super::stand_ins::tail_consumer_notes;
 use super::stand_ins::write_stand_ins;
 use super::supervise::DRAIN_GRACE;
 use super::supervise::Served;
@@ -335,19 +334,6 @@ pub fn run(
     // account's, so there is nothing to stand in for.
     let remote = is_remote(&opts.wrangler_args);
     let stand_in_plans = plan_stand_ins(&workers_dir, &serving, &available, opts, remote);
-    // #3517: a Worker's Tail Worker consumers that this session does not serve.
-    {
-        let known = crate::deploy::script_names_of(&workers_dir, &available);
-        let served_dirs: Vec<String> = serving.iter().map(|s| s.worker.clone()).collect();
-        let served = crate::deploy::script_names_of(&workers_dir, &served_dirs);
-        for s in &serving {
-            let config = std::fs::read_to_string(workers_dir.join(&s.worker).join("wrangler.toml"))
-                .unwrap_or_default();
-            for note in tail_consumer_notes(&s.worker, &config, &known, &served) {
-                emsg!("{note}");
-            }
-        }
-    }
     let user_config = passthrough_has(&opts.wrangler_args, "-c")
         || passthrough_has(&opts.wrangler_args, "--config");
     if !stand_in_plans.is_empty() && user_config {
