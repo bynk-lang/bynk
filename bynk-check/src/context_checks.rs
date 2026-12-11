@@ -8117,6 +8117,39 @@ fn secret_at_boundary_error(span: Span, name: &str, what: &str) -> CompileError 
     )
 }
 
+/// #5363: whether a `Secret`-carrying type written as `name` is refused in `what`: a `Secret`,
+/// `Authorization` or `ApiKeyValue` anywhere but a capability signature (a `Secret` is allowed as a
+/// record field), and a user record or sum that holds one at a position that stores or sends it.
+fn secret_refused(
+    name: &str,
+    what: &str,
+    types: &std::collections::HashMap<String, Arc<TypeDecl>>,
+) -> bool {
+    if what == CAPABILITY_SIGNATURE {
+        return false;
+    }
+    if is_secret_type(name, types) {
+        return !(what == RECORD_FIELD && is_plain_secret_type(name, types));
+    }
+    !matches!(what, RECORD_FIELD | SUM_PAYLOAD)
+        && type_carries_secret(name, types)
+        && !types.get(name).is_some_and(|d| is_firstparty_decl(d))
+}
+
+/// #5363: the error [`secret_refused`] answers with.
+fn secret_refusal(
+    span: Span,
+    name: &str,
+    what: &str,
+    types: &std::collections::HashMap<String, Arc<TypeDecl>>,
+) -> CompileError {
+    if is_secret_type(name, types) {
+        secret_at_boundary_error(span, name, what)
+    } else {
+        secret_held_at_boundary_error(span, name, what)
+    }
+}
+
 /// #5363: `bynk.types.secret_at_boundary` for a record or sum that holds a `Secret`, written at
 /// `span` in `what`.
 fn secret_held_at_boundary_error(span: Span, name: &str, what: &str) -> CompileError {
@@ -9423,24 +9456,8 @@ pub fn reject_fn_types(
                 id.span, &id.name, what,
             ));
         }
-        // #5363: a record field may be a `Secret` (decoded from the wire, never encoded), so a
-        // token exchange's reply keeps the token a `Secret`. The record that holds it is the
-        // boundary-crossing type, and is refused where it is used.
-        TypeRef::Named(id)
-            if what != CAPABILITY_SIGNATURE
-                && is_secret_type(&id.name, types)
-                && !(what == RECORD_FIELD && is_plain_secret_type(&id.name, types)) =>
-        {
-            errors.push(secret_at_boundary_error(id.span, &id.name, what));
-        }
-        // #5363: a record or sum that holds a `Secret` is never stored, sent or returned across a
-        // boundary either; it lives in the program that decoded it.
-        TypeRef::Named(id)
-            if !matches!(what, CAPABILITY_SIGNATURE | RECORD_FIELD | SUM_PAYLOAD)
-                && type_carries_secret(&id.name, types)
-                && !types.get(&id.name).is_some_and(|d| is_firstparty_decl(d)) =>
-        {
-            errors.push(secret_held_at_boundary_error(id.span, &id.name, what));
+        TypeRef::Named(id) if secret_refused(&id.name, what, types) => {
+            errors.push(secret_refusal(id.span, &id.name, what, types));
         }
         // #3752 (D11): an `InboundRequest` is the request a pass-through route is
         // answering, and a `Forwarded` an upstream's answer streaming through it:
