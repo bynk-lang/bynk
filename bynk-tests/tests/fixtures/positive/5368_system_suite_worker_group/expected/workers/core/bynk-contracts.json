@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "provides": {
+    "price": "60099d354ab335f3"
+  },
+  "expects": {},
+  "provides_shapes": {
+    "price": "Svc(\"price\",P(\"cents\",B(\"Int\")),Ret(B(\"Int\")))"
+  },
+  "provides_owners": {
+    "price": "shop.pricing"
+  }
+}

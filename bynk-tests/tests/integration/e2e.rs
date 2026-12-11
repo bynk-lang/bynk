@@ -627,7 +627,11 @@ fn every_internal_path_verifies_the_caller_before_any_other_answer() {
             continue;
         }
         for path in collect_expected_ts(&expected) {
-            let is_entry = path.file_name().is_some_and(|n| n == "index.ts")
+            // #5368: a `[deploy.workers]` group's members have their own entries
+            // (`<member>.index.ts`), each standalone-shaped, beside the group's `index.ts`.
+            let is_entry = path
+                .file_name()
+                .is_some_and(|n| n == "index.ts" || n.to_string_lossy().ends_with(".index.ts"))
                 && path
                     .parent()
                     .and_then(Path::parent)
@@ -637,6 +641,9 @@ fn every_internal_path_verifies_the_caller_before_any_other_answer() {
                 continue;
             }
             let text = read(&path);
+            // The group's own entry answers a request no member claims through `__unclaimed`,
+            // which holds the same internal-path block in the group's shape (`workers_group.rs`).
+            let is_group = text.contains("// Worker entry point for group");
             let lines: Vec<&str> = text.lines().collect();
             for (i, line) in lines.iter().enumerate() {
                 if !line.contains("\"/_bynk/") {
@@ -660,10 +667,16 @@ fn every_internal_path_verifies_the_caller_before_any_other_answer() {
                 {
                     continue;
                 }
-                let Some(k) = PREFIXES
-                    .iter()
-                    .position(|p| trimmed == format!("if (path.startsWith(\"{p}\")) {{"))
-                else {
+                // #5368: a group member's entry opens the block on the service names it
+                // claims (`... && ["price"].includes(path.slice("/_bynk/call/".length))`), so
+                // an unclaimed one falls through to the group's verified `__unclaimed`.
+                let member_form = |p: &str| {
+                    trimmed.starts_with(&format!("if (path.startsWith(\"{p}\") && ["))
+                        && trimmed.ends_with(&format!("].includes(path.slice(\"{p}\".length))) {{"))
+                };
+                let Some(k) = PREFIXES.iter().position(|p| {
+                    trimmed == format!("if (path.startsWith(\"{p}\")) {{") || member_form(p)
+                }) else {
                     offenders.push(format!(
                         "{}:{}: an internal path this guard does not know: {trimmed}",
                         path.display(),
@@ -674,6 +687,22 @@ fn every_internal_path_verifies_the_caller_before_any_other_answer() {
                 let prefix = PREFIXES[k];
                 blocks[k] += 1;
                 let mut body = lines[i + 1..].iter().map(|l| l.trim());
+                if is_group {
+                    // A group's block: the ordinary `405` for a wrong method, then the verified
+                    // refusal. Nothing else may answer first.
+                    let mut first = body.next().unwrap_or("");
+                    if first.starts_with("if (request.method !== \"POST\") { return ") {
+                        first = body.next().unwrap_or("");
+                    }
+                    if first != "return __refused(await __verifyCall(request, env, \"\"));" {
+                        offenders.push(format!(
+                            "{}:{}: a group's `{prefix}` answers before `__verifyCall`: {first}",
+                            path.display(),
+                            i + 1
+                        ));
+                    }
+                    continue;
+                }
                 let mut first = body.next().unwrap_or("");
                 if k == 0 && first.starts_with("if (method !== \"POST\") return ") {
                     first = body.next().unwrap_or("");
