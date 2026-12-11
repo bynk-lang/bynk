@@ -116,13 +116,13 @@ per packaging D10).
 | Tier | Units (proposed) | Versioned | The compiler may name it | Bindings |
 |---|---|---|---|---|
 | **Core** | `bynk` (L2 surface); `bynk.ordering`, `bynk.validation`, `bynk.decode`, `bynk.url`, `bynk.html`, `bynk.locale`, `bynk.locale.types`, `bynk.testing`; new core units holding the moved kernel bodies (§3.2) | With the toolchain | Yes | `bynk`'s per-platform bindings (vendored) |
-| **Packages** | `bynk.range`, `bynk.crypto`, `bynk.cloudflare` (D10); future growth | Semver, on its own | No: enforced by a structural test | Allowed, subject to approval (packaging slice 5) and §3.4 |
-| **Retired** | `bynk.list`, `bynk.map`, `bynk.set`, `bynk.string` (deprecated wrappers) | Removed before 1.0 (Q6) | No | None |
+| **Packages** | `bynk.range`, `bynk.crypto`, `bynk.cloudflare` (D10); future growth | Semver, on its own | No, only through markers the package declares in its own source (Q9); enforced by a structural test | Allowed, subject to approval (packaging slice 5) and §3.4 |
+| **Retired** | `bynk.list`, `bynk.map`, `bynk.set`, `bynk.string` (deprecated wrappers) | Removed before 1.0 (Q6) | Until slice 4 removes them; the structural test allows this tier until then | None |
 
 **What puts a unit in the core.** Either of two reasons:
 - The compiler names it.
-- It is vocabulary that a typical Bynk service shares. `Url` is in the core on this ground
-  alone: no compiler source file names `bynk.url` today, but URLs are fundamental to the HTTP
+- Its types routinely cross package boundaries in ordinary services (Q2). `Url` is in the core
+  on this ground alone: no compiler source file names `bynk.url` today, but URLs are fundamental to the HTTP
   services Bynk builds, and a pinned package version would split that vocabulary between
   programs.
 
@@ -199,6 +199,10 @@ it only consumes core types.
 **Q3. Core units may declare methods on built-in types; no other unit may.**
 - A unit flagged core in `UNITS` may write `fn Option.getOrElse(self, …)`.
 - Everywhere else, `bynk.resolve.method_unknown_type` stands unchanged.
+- The privilege keys on the embedded `bynk-std` unit, found by its reserved first-party file id,
+  never on a `bynk.*` name. Path and git dependencies don't pass through the registry's `bynk`
+  org reservation, so a name alone could be spoofed. The precedent is `is_crypto_key_type`
+  (`bynk-check/src/context_checks.rs`), which already matches by `firstparty_file_id`.
 - Precedent: Elm, where only `elm/*` packages may hold kernel code.
 
 **Q4. Irreducible built-ins are declared in source with `@builtin`.**
@@ -211,8 +215,15 @@ it only consumes core types.
 
 **Q5. A package states a minimum toolchain, and nothing more.**
 - `[package]` gains a minimum `bynk` version, checked at resolution with its own diagnostic.
-- No upper bound is needed. Packages publish only after 1.0 (Q1), when Foundations stability
-  keeps source compiling.
+- It catches a toolchain that is too *old*: the package fails with a named diagnostic, not a
+  `method_not_found`.
+- A toolchain that is too *new* is not covered. Q1 gates only first-party packages; third-party
+  packages can publish now, through `bynk publish` or a private registry. Before 1.0, a newer
+  toolchain may break such a package's source, as it may break any pre-1.0 source, including
+  through slices 3–4 of this track. The package then fails with the ordinary compile error, and
+  ADR 0117's deprecation warnings are the notice. That is accepted pre-1.0.
+- From 1.0, Foundations stability keeps a package's source compiling, so a minimum is enough. An
+  upper bound can still be added later as a new optional key without breaking anything.
 
 **Q6. The deprecated wrapper commons are removed before 1.0.**
 - `bynk.list`, `bynk.map`, `bynk.set` and `bynk.string` go after their deprecation window, in a
@@ -230,14 +241,32 @@ it only consumes core types.
 - Behaviour fixtures prove the runtime behaviour is identical.
 - The slice reports emitted-size and benchmark deltas, and a regression blocks it.
 
+**Q9. The compiler treats a package specially only through markers the package declares.**
+Raised in review of the settling PR. The compiler already has built-in knowledge of two planned
+packages: it hard-codes `bynk.crypto`'s key types as never `Codable` (`CRYPTO_KEY_TYPES`,
+`bynk-check/src/checker/codable.rs:53`), and it names `bynk.cloudflare` in 23 `bynk-check` and
+`bynk-emit` source files.
+- Emitted code may call only core Bynk.
+- The checker may give a package item special treatment only through a marker declared in the
+  package's own source. An example is an annotation making a type not `Codable`. It never names
+  an item or unit.
+- A package version and the compiler then can't disagree about what a type means, because the
+  meaning travels with the package.
+- `bynk.crypto` moves onto markers first (slice 7a), then `bynk.cloudflare` (slice 7b).
+- Rejected alternatives:
+  - moving both into the core, which overturns packaging D10 and puts the units most likely to
+    want binding-backed speed back in lockstep with the toolchain;
+  - exempting L3 adapters from the rule.
+- The vocabulary of markers is for the ADR.
+
 ## 5. Candidate slice decomposition
 
 | Slice | Content | Gate |
 |---|---|---|
-| 0 | Front-loaded ADRs (§6), and the structural test that the compiler names only core units | Track settled |
+| 0 | Front-loaded ADRs (§6), and the structural test that the compiler names only core units. Its allow-list starts with the retired tier (removed by slice 4) and `bynk.crypto` and `bynk.cloudflare` (removed by slices 7a and 7b), and may only shrink | Track settled |
 | 1 | Readable sources: first-party go-to-definition, document links and hover links; book pages render core sources | None |
 | 2 | Core units flagged in `UNITS`; methods on built-in types for core units (Q3); built-in declarations (Q4) | Slice 0 |
-| 3a | Refinement messages as `ValidationRule.message()`; the JSON Schema prose reads the same source | Slice 2 |
+| 3a | Refinement messages as `ValidationRule.message()`. `ValidationRule` is declared in `bynk.validation`, so the method is allowed under today's same-commons rule and needs no Q3. The JSON Schema prose is generated at compile time and can't call Bynk, so a test pins it to the same wording | None |
 | 3b | `Set` and `Map` algebra | Slice 2 |
 | 3c | `List` helpers (`sequenceAll`, `sequenceTry`, `filterMap`, `count`, `zipWith`, `join`) | Slice 2 |
 | 3d | `Option`, `Result` and `Effect[Result]` combinators | Slice 2 (Q3) |
@@ -245,8 +274,10 @@ it only consumes core types.
 | 4 | Remove the deprecated wrapper commons (Q6) | Their deprecation window |
 | 5 | Minimum toolchain version in `[package]` (Q5) | None |
 | 6 | Binding-backed pure functions with a reference body and a conformance test (§3.4) | Slice 5 |
-| 7 | Package trial: `bynk.range` and `bynk.crypto` resolved as packages from a test registry (`BYNK_TEST_FIRST_PARTY`) | Slices 0 and 5 |
-| 8 | The lift (packaging slice 7): publish under the `bynk` org, and stop embedding package-tier units | ABI freeze (Q1), R6.2 |
+| 7a | Declared markers (Q9) for `bynk.crypto`: its key types say in source that they are not `Codable`, and the hard-coded `CRYPTO_KEY_TYPES` goes | Slice 0 |
+| 7b | Declared markers for `bynk.cloudflare`: the compiler's knowledge of KV, D1 and the Worker bindings (23 source files today) moves behind markers. Large; may split further when cut | Slice 7a |
+| 7c | Package trial: `bynk.range` and `bynk.crypto` resolved as packages from a test registry (`BYNK_TEST_FIRST_PARTY`) | Slices 5 and 7a |
+| 8 | The lift (packaging slice 7): publish under the `bynk` org, and stop embedding package-tier units | ABI freeze (Q1), R6.2, slice 7b |
 
 Slices 1, 3a and 5 have value on their own and can go first.
 
@@ -256,6 +287,8 @@ Slices 1, 3a and 5 have value on their own and can go first.
   the rule that the core never depends on a package.
 - **Methods on built-in types for core units only** (Q3).
 - **The minimum toolchain version** in `[package]` (Q5).
+- **Declared markers** (Q9): the rule that emitted code calls only the core, and that the checker
+  treats a package item specially only through a marker the package declares.
 - **`@builtin` declarations in source** (Q4): the grammar, and the drift test against the kernel table.
 - **Binding-backed pure functions** (§3.4): the purity rule, the reference body and the
   conformance requirement.
@@ -267,7 +300,9 @@ Slices 1, 3a and 5 have value on their own and can go first.
   - the trust users place in the `bynk` org's signatures.
 - **The adversaries:**
   - a compromised or malicious package publisher;
-  - a substituted archive.
+  - a substituted archive;
+  - a path or git dependency that names its units `bynk.*` to claim the core's privileges (Q3).
+    The privilege keys on the embedded unit's file id, never on the name.
 - **Where verification happens:**
   - the registry's signed index and the lock's sha256 (packaging D5, D12);
   - adapter-binding approval per `(package, range)` (packaging slice 5);
