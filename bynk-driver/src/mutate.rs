@@ -1258,7 +1258,8 @@ fn run_mutant(fast: bool, args: impl Fn(bool) -> TestArgs) -> MutantRun {
 ///   is how a call or name `tsc` would have refused shows at run time): re-verified. A case that
 ///   failed an assertion, a contract or a property is a kill Bynk's own checks made, and is kept.
 ///
-/// A timeout is kept: it is not re-run, since a second run would wait out the same deadline.
+/// A timeout is kept: it is not re-run, since a second run would wait out the same deadline. (So a
+/// mutant `tsc` rejects that also loops is reported `timeout`, not `invalid`: a stated difference.)
 fn needs_tsc(status: Status, doc: Option<&Value>) -> bool {
     match status {
         Status::Survived => true,
@@ -1292,8 +1293,8 @@ fn failed_by_native_error(doc: &Value) -> bool {
         .any(|m| m.contains("TypeError") || m.contains("ReferenceError"))
 }
 
-/// `--mutate-fast` needs a baseline that passes the same way without `tsc`: a Node that cannot
-/// strip types, or a project the stripped run cannot load, would otherwise turn every mutant into
+/// `--mutate-fast` needs a baseline that passes the same way without `tsc`: a file the stripper
+/// cannot parse, or a project the stripped run cannot load, would otherwise turn every mutant into
 /// a crash. When it does not, the run continues as a normal one, and says so.
 fn fast_baseline_passes(
     program: &str,
@@ -1301,12 +1302,20 @@ fn fast_baseline_passes(
     baseline: &Value,
     run: impl FnOnce() -> (bool, String, Option<Value>, PhaseTimes),
 ) -> bool {
-    let (ok, _, doc, _) = run();
+    let (ok, text, doc, _) = run();
     let counts = |d: &Value| (d.get("passed").cloned(), d.get("failed").cloned());
     let same = ok && doc.as_ref().map(counts) == Some(counts(baseline));
     if !same && !json {
+        let why = if ok {
+            "it ran, but its cases passed and failed differently from the run with `tsc`"
+                .to_string()
+        } else {
+            let detail = describe_failure(doc.as_ref(), &text);
+            let first = detail.lines().next().unwrap_or("it did not run");
+            format!("it did not pass: {first}")
+        };
         emsg!(
-            "{program} test: warning: `--mutate-fast` needs Node to run the project's TypeScript directly, and the unmutated project did not pass that way; running every mutant with `tsc`"
+            "{program} test: warning: the unmutated project does not run the same with its types stripped instead of checked by `tsc` ({why}); running every mutant with `tsc`, as without `--mutate-fast`"
         );
     }
     same

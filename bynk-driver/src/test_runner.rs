@@ -255,11 +255,14 @@ pub struct TestArgs {
     pub mutate_jobs: Option<u64>,
     /// With `--mutate`, run each mutant without `tsc` (its TypeScript stripped of types in process
     /// and run), then re-verify with `tsc` every mutant the faster run could have got wrong
-    /// (#5302). Faster, and the same statuses, but for one case the report states.
+    /// (#5302). Faster, with the statuses of a default run but for two cases the reference states:
+    /// mutants that fail the type check can show as `killed` or `timeout` rather than `invalid`.
+    ///
+    /// Experimental: not covered by the 1.0 stability promise; how it reports results may change.
     #[arg(long, requires = "mutate")]
     pub mutate_fast: bool,
-    /// Not a flag. This build is one `--mutate-fast` mutant's first run: no `tsc`, the `.ts` run
-    /// by Node's type-stripping (the `--inspect` mechanism).
+    /// Not a flag. This build is one `--mutate-fast` mutant's first run: no `tsc`; the emitted
+    /// `.ts` is stripped of its types in process (`fast_strip`) into `out-js` and run with `node`.
     #[arg(skip)]
     pub mutant_fast: bool,
     /// Not a flag. One source file's text, replacing what is on disk for this

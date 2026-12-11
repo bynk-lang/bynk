@@ -1685,7 +1685,7 @@ bynk test [INPUT] [--each] [--env NAME] [-o OUTPUT] [--no-run] [--require-tests]
 | `--mutate-fail-under PERCENT` | — | With `--mutate`, exit non-zero when fewer than `PERCENT` of the mutants that ran were killed, or when no mutant reached a suite. |
 | `--changed GIT_REF` | — | With `--mutate`, mutate only declarations in `.bynk` files that differ from `GIT_REF` (a ref, not an option; what `git diff GIT_REF` names, plus files git doesn't track yet). An unknown ref is an error. When nothing changed, `--mutate-fail-under` passes. |
 | `--mutate-jobs N` | 1 | With `--mutate`, run `N` mutants at once (1–256), each in its own scratch output directory. The report doesn't depend on it. |
-| `--mutate-fast` | off | With `--mutate`, run each mutant without `tsc`, which is most of what a mutant costs, and check again with `tsc` what that could have got wrong. Faster, and the report differs from a default run in one stated case: [Fast mode](#fast-mode---mutate-fast). |
+| `--mutate-fast` | off | **Experimental.** With `--mutate`, run each mutant without `tsc`, which is most of what a mutant costs, and check again with `tsc` what that could have got wrong. Faster, and the report differs from a default run in one stated case: [Fast mode](#fast-mode---mutate-fast). |
 
 **Exit code** — follows the runner's own process status: `0` when every case
 passed, non-zero on a failing case, a `--case` or `--suite` value that selected
@@ -1856,6 +1856,10 @@ tenth, so a project's own figures can be taken from any `--mutate --format json`
 
 #### Fast mode: `--mutate-fast`
 
+**Experimental: not covered by the 1.0 stability promise; how it reports results may change.**
+In fast mode, mutants that fail the type check can show as `killed` (or `timeout`) rather than
+`invalid`; "What can differ" below says exactly when.
+
 `tsc` is the largest part of a mutant's cost and, for a mutant Bynk's own checker accepts, the
 arbiter of whether it is `invalid`: some mutants type-check in Bynk and not in the TypeScript it
 emits (an `if` condition forced to `true` leaves the `else` branch's `match` narrowed to one arm, and
@@ -1873,13 +1877,20 @@ reported:
   which is how a call or a name `tsc` would have refused shows at run time. A case that failed an
   assertion, a contract or a property is a kill Bynk's own checks made, and is kept.
 
-**What can differ from a default run.** A mutant `tsc` rejects, that a case then fails by an
-assertion or a contract, is `killed` in a fast run where a default run reports `invalid`. It was run, and a case did
-fail it, but the mutant is not valid TypeScript. That counts toward `killed` and the score, and the
-mutant is not left out of it as an `invalid` one is, so a fast score can be higher than a default
-one. Every other status is the one a default run reports. A `timeout` is kept as it was, not run
-again under `tsc`. If the unmutated project does not pass without `tsc` (a project the stripped
-run cannot load), `bynk` says so and runs every mutant as a default run does.
+**What can differ from a default run.** Two cases, both a mutant `tsc` rejects:
+
+- one that a case then fails by an assertion or a contract is `killed` in a fast run where a default
+  run reports `invalid`. It was run and a case did fail it, but it is not valid TypeScript. That
+  counts toward `killed` and the score, and the mutant is not left out of it as an `invalid` one
+  is, so a fast score can be higher than a default one;
+- one that also loops when run is a `timeout` in a fast run (it waits out the deadline), where a
+  default run reports `invalid` at once. A `timeout` is kept as it was, not run again under
+  `tsc`, and it counts toward `killed` and the score too.
+
+Every other status is the one a default run reports. If the unmutated project does not run the same
+way without `tsc` (a file the stripper cannot parse, or a project the stripped run cannot load),
+`bynk` warns with the first line of what failed and runs every mutant as a default run does; with
+`--format json` that fallback shows only as a report with no `mutation.fast` entry.
 
 `--format json` marks a fast run with `mutation.fast`, `{ "reverified": N, "changed": M }`: how
 many mutants were run again with `tsc`, and how many of those reported a different status for it
