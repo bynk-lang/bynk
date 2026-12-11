@@ -68,21 +68,34 @@ const TOKEN_ID: &str = "7f3a0c1d9e2b4a5f6c7d8e9f0a1b2c3d4e5f60718293a4b5c6d7e8f9
 /// A registry at `root/registry` with an `api`, served with a fake account
 /// API on a loopback port; answers the port and what the fake saw.
 fn serve(root: &Path) -> (u16, Seen) {
+    let (port, seen, _key) = serve_as(root, "acme");
+    (port, seen)
+}
+
+/// [`serve`] for a registry with the id `id`; also answers its `ed25519:` key.
+fn serve_as(root: &Path, id: &str) -> (u16, Seen, String) {
     let dir = root.join("registry");
-    let (code, _, err) = bynk(
+    let (code, out, err) = bynk(
         root,
         &[
             "registry",
             "init",
             dir.to_str().unwrap(),
             "--id",
-            "acme",
+            id,
             "--key-out",
             root.join("acme.key").to_str().unwrap(),
         ],
         &[],
     );
     assert_eq!(code, 0, "{err}");
+    let key = out
+        .lines()
+        .chain(err.lines())
+        .find_map(|l| l.strip_prefix("key = \""))
+        .and_then(|l| l.strip_suffix('"'))
+        .expect("init prints the key")
+        .to_string();
     let config = std::fs::read_to_string(dir.join("config.json")).unwrap();
     std::fs::write(
         dir.join("config.json"),
@@ -151,7 +164,7 @@ fn serve(root: &Path) -> (u16, Seen) {
             let _ = std::io::copy(&mut reader, &mut std::io::sink());
         }
     });
-    (port, seen)
+    (port, seen, key)
 }
 
 fn problem(code: &str) -> Value {
@@ -571,5 +584,34 @@ fn the_first_party_default_suggests_a_registry() {
             && err.contains("--registry <name>")
             && !err.contains("isn't live yet"),
         "{err}"
+    );
+}
+
+/// R6.2a (#5322, Decision E): with the first-party pin pointed at the fake, an unrouted `bynk login`
+/// defaults to the registry `bynk`: it talks to the pinned index and keeps the session under `bynk`.
+#[test]
+fn login_defaults_to_the_first_party_registry() {
+    let root = scratch("first-party-login");
+    let (port, seen, key) = serve_as(&root, "bynk");
+    std::fs::write(
+        root.join("project/bynk.toml"),
+        "[project]\nname = \"app\"\n",
+    )
+    .unwrap();
+    let pin = format!("http://localhost:{port} {key}");
+    let (code, _, err) = bynk(&root, &["login"], &[("BYNK_TEST_FIRST_PARTY", &pin)]);
+    assert_eq!(code, 0, "{err}");
+    assert!(err.contains("as ann"), "{err}");
+    let saved = credentials(&root);
+    assert!(
+        saved.contains("[accounts.bynk]\ntoken = \"bynka_test\"\nlogin = \"ann\""),
+        "{saved}"
+    );
+    assert!(
+        seen.lock()
+            .unwrap()
+            .iter()
+            .any(|(m, p, _, _)| m == "POST" && p == "/account/login"),
+        "the device flow reached the pinned registry"
     );
 }
