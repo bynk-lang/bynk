@@ -7,5 +7,5 @@ set -u; cd "$(dirname "$0")"
 node servers.mjs & SRV=$!
 npx wrangler dev --local --port 8799 >wrangler.log 2>&1 & W=$!
 trap 'kill $SRV $W 2>/dev/null' EXIT
-for i in $(seq 60); do curl -s localhost:8799/ >/dev/null && break; sleep 1; done
-for p in $(curl -s localhost:8799/); do echo "=== $p"; curl -s localhost:8799/$p; echo; done
+for i in $(seq 60); do curl -s -m 20 localhost:8799/ >/dev/null && break; sleep 1; done
+for p in $(curl -s -m 20 localhost:8799/); do echo "=== $p"; curl -s -m 20 localhost:8799/$p; echo; done
