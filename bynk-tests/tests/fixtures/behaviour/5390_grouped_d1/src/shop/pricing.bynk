@@ -1,0 +1,17 @@
+context shop.pricing
+
+consumes bynk
+consumes bynk.cloudflare { D1, SqlValue }
+
+// A D1 database of the second member of the group.
+capability Notes = D1
+
+service notes from http {
+  on GET("/note") () -> Effect[HttpResult[String]] by Visitor given Notes {
+    let rows <- Notes.all("SELECT body FROM notes WHERE id = ?1", [Text("seed")])
+    match rows {
+      Ok(text) => Ok(text)
+      Err(_) => Ok("query failed")
+    }
+  }
+}
