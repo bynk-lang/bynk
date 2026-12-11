@@ -44,9 +44,7 @@ fn accepted(body: &str) {
 
 #[test]
 fn a_let_bound_to_a_literal_is_refused() {
-    let said = refused(
-        "fn token() -> Secret {\n  let t = \"ghp_live\"\n  Secret.of(t)\n}",
-    );
+    let said = refused("fn token() -> Secret {\n  let t = \"ghp_live\"\n  Secret.of(t)\n}");
     assert!(
         said.contains("`t`, which is bound to a string literal"),
         "the message names the binding: {said}"
@@ -72,9 +70,7 @@ fn an_interpolation_through_a_let_is_refused() {
 
 #[test]
 fn a_chain_of_lets_is_followed() {
-    let said = refused(
-        "fn token() -> Secret {\n  let a = \"ghp\"\n  let b = a\n  Secret.of(b)\n}",
-    );
+    let said = refused("fn token() -> Secret {\n  let a = \"ghp\"\n  let b = a\n  Secret.of(b)\n}");
     assert!(said.contains("`b`") && said.contains("`a`"), "{said}");
 }
 
