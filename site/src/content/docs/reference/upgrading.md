@@ -10,6 +10,11 @@ versions. Each [GitHub release](https://github.com/bynk-lang/bynk/releases)
 repeats the entries since the previous release under **Upgrading from vX**, so
 the release you are moving to tells you what to change.
 
+A change to the layout `bynk fmt` writes counts as one, because it turns
+`bynk fmt --check` red on a project that changed no source. Its entry says so;
+the fix is to run `bynk fmt` (not only `--check`) once after upgrading, and to
+commit the result.
+
 The [releases](/reference/releases/) are the history of *every* increment;
 this page is only the ones that break something. An increment that is missing
 here broke nothing, or its author did not say so: please
@@ -49,9 +54,17 @@ A `bynk deploy --percentage` that changes a contract, even a compatible one such
 
 **A property whose `where` rejects every draw fails.** It used to pass having checked nothing. Loosen the `where`, or narrow the bindings' types so the generator draws values it accepts.
 
+## v0.908.8
+
+**`bynk fmt` lays out long signatures differently.** A handler or function signature that does not fit the line width is now broken by clause (`->`, `by`, `given`, `where`) before its parameter list is wrapped, so a file formatted by an earlier release is no longer canonical and `bynk fmt --check` fails on it (`not canonically formatted`), with no source change. Run `bynk fmt` once; the source's meaning is unchanged.
+
 ## v0.907.0
 
 **Claim predicates.** `hasClaim` and `claimEquals` are retired, in any form, and a refinement actor's `where` is an ordinary expression over `claims`; a project that still calls either name no longer builds (`bynk.actor.claim_predicate_retired`, an error). Run `bynk check --fix=bynk.actor.claim_predicate_retired`, or accept the editor quick-fix, to rewrite `claimEquals`: `claimEquals("role", "ops")` becomes `claims.get("role") == Some("ops")` and admits exactly the same tokens. `hasClaim("n")` is not rewritten for you: it admitted a boolean `true`, a non-empty string, a non-zero number and every array or object (an empty `groups: []` included), and no single replacement matches that. Write the test for the claim's actual type: `claims.getBool("n") == Some(true)` for a boolean, `claims.getList("n") is Some(_)` for an array of strings, `claims.has("n")` for presence alone (which also admits `false`, `0`, `""` and `null`). Check the tokens your identity provider issues, in particular array-valued `groups`, `roles` and `amr` claims. A `hasClaim` inside `!(…)` needs the same decision, and a wrong guess there widens admission; `!claims.has("n")` refuses more than `!hasClaim("n")` did. A project upgrading from before the deprecation warning never saw it, and uses the same fix. An `Oidc` actor can be refined in the same way.
+
+## v0.902.7
+
+**`bynk fmt` keeps a suite's `uses` lines together.** A suite with two or more `uses` lines used to get a blank line between each; it now has none, as in a commons or context header, so `bynk fmt --check` fails on such a suite until you run `bynk fmt` once. A comment above a `uses` keeps the blank line the source had before it. The source's meaning is unchanged.
 
 ## v0.897.0
 
@@ -76,6 +89,10 @@ A refinement actor's seam now projects the identity before it evaluates the pred
 ## v0.866.0
 
 An emitting agent's Durable Object gains outbox rows (`o/…` keys, part of its stored data), a Durable Object alarm and an `alarm()` entry, and a subscriber can now see a repeat of an agent's event (its handler still runs once per `eventId`). An emission from a handler that erases the agent (and any outbox rows still pending from earlier handlers, which the erase discards with the alarm that would have retried them), or from a `from websocket` handler of an agent, is still sent at most once (a failed send after the commit is logged, not retried).
+
+## v0.857.4
+
+**`bynk fmt` formats the expressions inside an `html"…"` fragment's holes.** A hole's expression is now written as the formatter writes it anywhere else, and the markup is left exactly as written, so a fragment with a hole written another way fails `bynk fmt --check` until you run `bynk fmt` once. The source's meaning is unchanged.
 
 ## v0.857.0
 
