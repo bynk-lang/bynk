@@ -3548,6 +3548,52 @@ acme/markdown
 `expect page.toString() == "…"`, or `expect page.toString() matches snapshot "home"`. Snapshotting
 the `Html` itself is `bynk.test.snapshot_not_codable`, which says so.
 
+#### Rewriting HTML: `HtmlRewriter` (experimental)
+
+`uses bynk.html.rewriter` (its own unit, so only a project that uses it emits it) brings in a rewriter
+for markup a service did not build, such as an upstream's page: inject a stylesheet, add a
+script nonce, upgrade a link, add a banner (#3519). It is experimental: it needs `bynk.html.rewriter` in
+`[unstable] allow`, and the `Html` and `Href` it takes need `bynk.html.typed`. **This is its model and its
+compile-time checks.**
+Running a rewriter over a response stream, and applying it to a forwarded answer, come in the next
+slices of the track, so a rewriter built today is a checked value that nothing yet applies.
+
+A rewriter is plain data, built with `HtmlRewriter.empty()`, `.on(selector, edits)` for each element a
+selector matches and `.onEnd(edits)` for the end of the document, in the order the steps are added:
+
+```bynk,fragment
+uses bynk.html
+uses bynk.html.rewriter
+
+fn branding() -> HtmlRewriter {
+  HtmlRewriter.empty()
+    .on("head", [Edit.Append(html"<link rel=\"stylesheet\" href=\"/theme.css\">")])
+    .on("a[href^=\"http://\"]", [Edit.SetAttr("rel", "noopener")])
+    .onEnd([Edit.Append(html"<!-- served by bynk -->")])
+}
+```
+
+An `Edit` is one change: `SetAttr(name, value)`, `SetUrlAttr(name, url: Href)`, `RemoveAttr(name)`,
+`Before`, `After`, `Prepend`, `Append`, `Replace` and `SetInner` (each takes `Html`), the `…Text` forms of
+those six (each takes a `String` and escapes it as element text), `Remove` and `KeepContent`. The checks:
+
+- **A selector is a literal or a constant**, in the grammar the engine takes: a comma-separated list of
+  compound selectors joined by a space or `>`, each a type or `*` with `.class`, `#id`, `[attribute]`
+  tests (`=`, `~=`, `|=`, `^=`, `$=`, `*=`, and the `i` and `s` flags), `:first-child`, `:first-of-type`,
+  `:nth-child(…)`, `:nth-of-type(…)` and `:not(…)`. Anything else, the sibling combinators and
+  pseudo-elements included, is refused (`bynk.html.selector_invalid`).
+- **The edits are constants.** They are written out where `.on` is called, from literals, constants and
+  `html"…"` fragments with no holes (`bynk.html.edit_not_constant`). An edit that depends on the element
+  or on anything computed needs a callback, which a later slice adds.
+- **Attribute names are literals, and the unsafe ones are refused** (`bynk.html.rewrite_unsafe_attribute`):
+  `SetAttr` cannot set `on…`, `srcdoc`, `style`, `srcset` or any URL-bearing name (`href`, `src`, `action`,
+  `formaction`, `poster`, …), in any letter case. A URL goes in with `SetUrlAttr`, which takes an `Href`, so
+  `javascript:` cannot arrive as a string. `RemoveAttr` removes any attribute.
+- **`.onEnd` appends.** The engine's document-end handler can only append, so `.onEnd` takes `Append` and
+  `AppendText` and refuses every other edit (`bynk.html.end_edit_unsupported`).
+- **A rewriter is built only by `bynk.html.rewriter`.** Writing an `HtmlRewriter` or a `Rule` out by hand is
+  `bynk.html.rewriter_construction`, since it would skip the checks above.
+
 ### `If-Range`: `bynk.range`
 
 `uses bynk.range` brings in `ifRangeHolds(ifRange: Option[String], etag: String) -> Bool` (#4466), pure

@@ -1,0 +1,10 @@
+{
+  "blurb": "The document's end is where markup is added after everything else, and the engine's end-of-document handler can only append. So `.onEnd` takes `Edit.Append` and `Edit.AppendText`, and refuses every other edit: `Remove`, `KeepContent`, an attribute edit, `Before`, `After`, `Prepend`, `Replace` and `SetInner` all act on an element, and the document's end is not one. To change an element, use `.on(selector, …)`.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.html.end_edit_unsupported",
+  "constructs": [],
+  "example": "// t/page.bynk\nfn tail() -> HtmlRewriter {\n    HtmlRewriter.empty().onEnd([Edit.Remove])   // ✗ nothing to remove at the end\n}\n\nfn tail() -> HtmlRewriter {\n    HtmlRewriter.empty().onEnd([Edit.AppendText(\"bye\")])   // ✓ append\n}",
+  "severity": "error",
+  "summary": "An edit `.onEnd` takes other than `Append` or `AppendText`, which are the only edits that mean anything at the end of a document (#3519)."
+}

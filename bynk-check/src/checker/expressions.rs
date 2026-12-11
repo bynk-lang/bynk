@@ -2507,6 +2507,12 @@ pub(crate) fn check_variant_construction(
     {
         return None;
     }
+    if super::rewriter::refuse_closed_construction(owner, span, ctx) {
+        for a in args {
+            let _ = type_of(a, None, ctx);
+        }
+        return None;
+    }
     let variant = s.variants.iter().find(|v| v.name.name == variant_name)?;
     if variant.payload.len() != args.len() {
         ctx.errors.push(
@@ -2528,6 +2534,9 @@ pub(crate) fn check_variant_construction(
         }
         return None;
     }
+
+    // #3519: an `Edit`'s attribute names are literals, and the unsafe ones are refused.
+    super::rewriter::check_edit_variant(owner, variant_name, args, ctx);
 
     // #593: a generic sum infers its type arguments from the variant's payload
     // arguments, argument-directed exactly as a generic record infers from its
@@ -4134,6 +4143,10 @@ pub(crate) fn check_record_construction(
             ctx.errors
                 .push(crate::resolver::opaque_record_construction_error(type_name));
         }
+        return None;
+    }
+    // #3519: an `HtmlRewriter` is built by `bynk.html.rewriter`, so its checks cannot be bypassed.
+    if super::rewriter::refuse_closed_construction(&decl, type_name.span, ctx) {
         return None;
     }
     let TypeBody::Record(r) = &decl.body else {
