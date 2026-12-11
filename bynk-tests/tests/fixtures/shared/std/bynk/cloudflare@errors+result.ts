@@ -849,6 +849,128 @@ export const SenderIdentity = {
 };
 
 /**
+ * How one invocation of a producer Worker ended, as the platform reports it to a `from tail`
+ * handler. `OutcomeOk` is a run to completion (not an HTTP status: a Bynk handler fault is a `500`
+ * response the platform may still call `ok`; read `TraceEvent.status` for the response);
+ * `OutcomeException` an uncaught exception; `OutcomeExceededCpu` and `OutcomeExceededMemory` a
+ * limit; `OutcomeCanceled` a client that went away; `OutcomeStreamDisconnected` a streamed
+ * response cut off; `OutcomeScriptNotFound` an internal failure to load the script; and
+ * `OutcomeUnknown` an outcome the platform did not set, **or one this build does not know**: the
+ * decoder never rejects a batch for a new outcome string, it reads it as `OutcomeUnknown`. So the
+ * enum is extensible, and a `match` on it needs a wildcard arm. The variants carry the `Outcome`
+ * prefix because a bare `Ok` would resolve to `Result`'s.
+ */
+export type TraceOutcome =
+    { readonly tag: "OutcomeOk" }
+  | { readonly tag: "OutcomeException" }
+  | { readonly tag: "OutcomeExceededCpu" }
+  | { readonly tag: "OutcomeExceededMemory" }
+  | { readonly tag: "OutcomeCanceled" }
+  | { readonly tag: "OutcomeStreamDisconnected" }
+  | { readonly tag: "OutcomeScriptNotFound" }
+  | { readonly tag: "OutcomeUnknown" };
+
+export const TraceOutcome = {
+  OutcomeOk: { tag: "OutcomeOk" } as TraceOutcome,
+  OutcomeException: { tag: "OutcomeException" } as TraceOutcome,
+  OutcomeExceededCpu: { tag: "OutcomeExceededCpu" } as TraceOutcome,
+  OutcomeExceededMemory: { tag: "OutcomeExceededMemory" } as TraceOutcome,
+  OutcomeCanceled: { tag: "OutcomeCanceled" } as TraceOutcome,
+  OutcomeStreamDisconnected: { tag: "OutcomeStreamDisconnected" } as TraceOutcome,
+  OutcomeScriptNotFound: { tag: "OutcomeScriptNotFound" } as TraceOutcome,
+  OutcomeUnknown: { tag: "OutcomeUnknown" } as TraceOutcome,
+};
+
+/**
+ * The level a producer's `console` call logged at, as the platform names it. `LevelOther` is any
+ * level this build does not know (read, not rejected), so the enum is extensible. The variants carry
+ * the `Level` prefix because a bare `Warn` or `Error` would resolve to `LogLevel`'s.
+ */
+export type TraceLevel =
+    { readonly tag: "LevelLog" }
+  | { readonly tag: "LevelDebug" }
+  | { readonly tag: "LevelInfo" }
+  | { readonly tag: "LevelWarn" }
+  | { readonly tag: "LevelError" }
+  | { readonly tag: "LevelOther" };
+
+export const TraceLevel = {
+  LevelLog: { tag: "LevelLog" } as TraceLevel,
+  LevelDebug: { tag: "LevelDebug" } as TraceLevel,
+  LevelInfo: { tag: "LevelInfo" } as TraceLevel,
+  LevelWarn: { tag: "LevelWarn" } as TraceLevel,
+  LevelError: { tag: "LevelError" } as TraceLevel,
+  LevelOther: { tag: "LevelOther" } as TraceLevel,
+};
+
+/**
+ * The request a fetch-triggered producer invocation handled, **redacted by design**: the method and
+ * the path, and nothing else. There are no headers (a tail event carries `authorization` and cookies
+ * as `REDACTED` but passes every other header), no query string (a token in `?token=…` would be
+ * passed on), and no `cf` object (it holds the client's geolocation). A later release may widen it;
+ * this one does not.
+ */
+export interface TraceRequest {
+  readonly method: string;
+  readonly path: string;
+}
+
+export const TraceRequest = {
+};
+
+/**
+ * One `console` call of a producer invocation. `message` is the call's arguments joined as text (an
+ * object argument as its JSON text), so a Bynk `Logger.log` line, which writes JSON, arrives as that
+ * JSON. It may be cut short: the platform limits how much of an invocation's logs it keeps.
+ */
+export interface TraceLog {
+  readonly level: TraceLevel;
+  readonly at: Option<number>;
+  readonly message: string;
+}
+
+export const TraceLog = {
+};
+
+/**
+ * One uncaught exception of a producer invocation: its `name` and `message`. The platform also
+ * sends a stack, which names generated code, not a `.bynk` line, so it is not part of this type.
+ */
+export interface TraceException {
+  readonly name: string;
+  readonly message: string;
+  readonly at: Option<number>;
+}
+
+export const TraceException = {
+};
+
+/**
+ * What a `from tail` handler receives for each invocation of a producer Worker that names this
+ * Worker as a tail consumer (`[deploy] tail_consumers`). `outcome` is how the run ended. `status` is
+ * the response status of a fetch invocation, `None` for any other trigger; it sits beside `outcome`
+ * because the two differ: a handler that returns a `500` is `OutcomeOk` with `status` 500.
+ * `request` is `Some` only for a fetch invocation, and holds the method and path only. `scriptName`
+ * and `version` are the producer's name and deployed version where the platform reports them, and
+ * `None` where it does not (a local `wrangler dev` reports no name). `at` is the invocation's start;
+ * it is an `Option` because the platform types it as nullable. A test builds a `TraceEvent` directly:
+ * every field after `outcome` has a default.
+ */
+export interface TraceEvent {
+  readonly outcome: TraceOutcome;
+  readonly scriptName: Option<string>;
+  readonly version: Option<string>;
+  readonly at: Option<number>;
+  readonly request: Option<TraceRequest>;
+  readonly status: Option<number>;
+  readonly logs: readonly TraceLog[];
+  readonly exceptions: readonly TraceException[];
+}
+
+export const TraceEvent = {
+};
+
+/**
  * A value bound to a `$n` parameter of a `Postgres` statement. `PgInteger`
  * binds a whole number and `PgReal` a float; `PgText` binds text, `PgBytea` bytes
  * and `PgBoolean` a flag. `PgTimestamp` binds an `Instant` as a `timestamptz`.

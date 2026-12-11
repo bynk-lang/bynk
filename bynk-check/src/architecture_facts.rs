@@ -674,6 +674,7 @@ pub fn handler_label(h: &Handler) -> String {
         HandlerKind::Event => "event".to_string(),
         HandlerKind::Rejected => "rejected".to_string(),
         HandlerKind::Batch => "batch".to_string(),
+        HandlerKind::Trace => "trace".to_string(),
     }
 }
 

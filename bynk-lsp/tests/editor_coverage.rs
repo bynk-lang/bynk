@@ -209,6 +209,9 @@ fn every_handler_kind_has_its_editor_surface_decided() {
             | HandlerKind::Open
             | HandlerKind::Close
             | HandlerKind::Event
+            // #3517: `trace` is a contextual word too; its hover, token and completion are a later
+            // slice, so for now the wire-contract and sequence hovers answer its header.
+            | HandlerKind::Trace
             | HandlerKind::Rejected => None,
         }
     }

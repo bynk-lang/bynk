@@ -978,6 +978,7 @@ fn canon_handler_kind(k: &HandlerKindSignature) -> String {
         HandlerKindSignature::Event => "event".to_string(),
         HandlerKindSignature::Rejected => "rejected".to_string(),
         HandlerKindSignature::Batch => "batch".to_string(),
+        HandlerKindSignature::Trace => "trace".to_string(),
     }
 }
 
@@ -1047,6 +1048,7 @@ fn canon_protocol_signature(
         ProtocolSignature::Cron => "cron".to_string(),
         ProtocolSignature::Queue { name } => format!("queue {name:?}"),
         ProtocolSignature::Email { address } => format!("email {address:?}"),
+        ProtocolSignature::Tail => "tail".to_string(),
         ProtocolSignature::WebSocket { in_type, out_type } => format!(
             "websocket in={} out={}",
             canon_type(in_type, types, &mut Vec::new()),

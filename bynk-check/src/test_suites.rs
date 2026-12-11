@@ -4487,6 +4487,7 @@ fn target_test_services(
                 ServiceProtocol::WebSocket { .. } => Some("websocket".to_string()),
                 ServiceProtocol::Events { .. } => Some("events".to_string()),
                 ServiceProtocol::Email { .. } => Some("email".to_string()),
+                ServiceProtocol::Tail => Some("tail".to_string()),
             };
             let handlers = decl
                 .handlers

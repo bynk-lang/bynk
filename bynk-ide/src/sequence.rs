@@ -448,7 +448,8 @@ fn trigger(handler: &Handler) -> Trigger {
         IrHandlerKind::Call => TriggerKind::Call,
         IrHandlerKind::Http { .. } => TriggerKind::Request,
         IrHandlerKind::Cron { .. } => TriggerKind::Schedule,
-        IrHandlerKind::Event => TriggerKind::Event,
+        // #3517: a batch of trace events the platform hands a `from tail` service, as an event is.
+        IrHandlerKind::Event | IrHandlerKind::Trace => TriggerKind::Event,
         IrHandlerKind::Message | IrHandlerKind::Batch => TriggerKind::Message,
         IrHandlerKind::Open | IrHandlerKind::Close => TriggerKind::Connection,
         IrHandlerKind::Rejected => TriggerKind::Rejected,
@@ -478,6 +479,7 @@ fn discriminator(handler: &Handler) -> String {
         IrHandlerKind::Close => "close".to_string(),
         IrHandlerKind::Event => "event".to_string(),
         IrHandlerKind::Rejected => "rejected".to_string(),
+        IrHandlerKind::Trace => "trace".to_string(),
     }
 }
 

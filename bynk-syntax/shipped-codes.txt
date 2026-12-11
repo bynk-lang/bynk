@@ -891,6 +891,12 @@ bynk.suite.fn_name_clash
 bynk.suite.type_generic
 bynk.suite.type_name_clash
 bynk.suite.unknown_target
+bynk.tail.bad_params
+bynk.tail.by_clause
+bynk.tail.duplicate_handler
+bynk.tail.duplicate_service
+bynk.tail.return_not_effect_unit
+bynk.tail.wrong_protocol
 bynk.target.browser_bundle_only
 bynk.target.vendor_conflict
 bynk.target.vendor_required

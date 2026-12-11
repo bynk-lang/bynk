@@ -189,6 +189,7 @@ pub enum HandlerKindSignature {
     Event,
     Rejected,
     Batch,
+    Trace,
 }
 
 fn handler_kind_signature(k: &HandlerKind) -> HandlerKindSignature {
@@ -205,6 +206,7 @@ fn handler_kind_signature(k: &HandlerKind) -> HandlerKindSignature {
         HandlerKind::Event => HandlerKindSignature::Event,
         HandlerKind::Rejected => HandlerKindSignature::Rejected,
         HandlerKind::Batch => HandlerKindSignature::Batch,
+        HandlerKind::Trace => HandlerKindSignature::Trace,
     }
 }
 
@@ -318,6 +320,8 @@ pub enum ProtocolSignature {
     Email {
         address: String,
     },
+    /// `from tail` (#3517): the Worker's `tail` export. It carries nothing to compare.
+    Tail,
     WebSocket {
         in_type: TypeRef,
         out_type: TypeRef,
@@ -335,6 +339,7 @@ fn protocol_signature(p: &ServiceProtocol) -> ProtocolSignature {
         ServiceProtocol::Http => ProtocolSignature::Http,
         ServiceProtocol::Cron => ProtocolSignature::Cron,
         ServiceProtocol::Queue { name } => ProtocolSignature::Queue { name: name.clone() },
+        ServiceProtocol::Tail => ProtocolSignature::Tail,
         ServiceProtocol::Email { address, .. } => ProtocolSignature::Email {
             address: address.clone(),
         },
