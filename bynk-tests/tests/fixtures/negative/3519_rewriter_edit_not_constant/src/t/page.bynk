@@ -1,0 +1,15 @@
+commons t.page
+
+uses bynk.html
+
+fn banner(name: String) -> HtmlRewriter {
+	HtmlRewriter.empty().on("body", [Edit.AppendText(name)])
+}
+
+fn hole(name: String) -> HtmlRewriter {
+	HtmlRewriter.empty().on("body", [Edit.Append(html"<b>\(name)</b>")])
+}
+
+fn edits(extra: List[Edit]) -> HtmlRewriter {
+	HtmlRewriter.empty().onEnd(extra)
+}

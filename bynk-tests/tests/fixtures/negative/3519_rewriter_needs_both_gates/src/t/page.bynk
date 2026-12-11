@@ -1,0 +1,7 @@
+commons t.page
+
+uses bynk.html
+
+fn nothing() -> HtmlRewriter {
+	HtmlRewriter.empty()
+}

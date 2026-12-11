@@ -65,6 +65,25 @@ pub fn is_html_decl(decl: &TypeDecl) -> bool {
         .is_some_and(|unit| decl.span.file == crate::project_model::firstparty_file_id(unit))
 }
 
+/// `bynk.html`'s rewriter types (#3519), as item paths: gated behind `bynk.html.rewriter`.
+pub const EDIT_ITEM: &str = "bynk.html.Edit";
+pub const RULE_ITEM: &str = "bynk.html.Rule";
+pub const REWRITER_ITEM: &str = "bynk.html.HtmlRewriter";
+
+/// The item path of `decl` when it is one of `bynk.html`'s rewriter types (`Edit`, `Rule` or
+/// `HtmlRewriter`), found by where it is declared, as [`is_html_decl`] finds `Html`.
+pub fn rewriter_item(decl: &TypeDecl) -> Option<&'static str> {
+    let item = match (decl.name.name.as_str(), &decl.body) {
+        ("Edit", TypeBody::Sum(_)) => EDIT_ITEM,
+        ("Rule", TypeBody::Sum(_)) => RULE_ITEM,
+        ("HtmlRewriter", TypeBody::Record(_)) => REWRITER_ITEM,
+        _ => return None,
+    };
+    crate::firstparty::unit(bynk_std::HTML_UNIT)
+        .is_some_and(|unit| decl.span.file == crate::project_model::firstparty_file_id(unit))
+        .then_some(item)
+}
+
 /// Whether the type named `name` in `types` is `bynk.html`'s `Html`.
 pub fn is_html_type(name: &str, types: &HashMap<String, Arc<TypeDecl>>) -> bool {
     types.get(name).is_some_and(|d| is_html_decl(d))
@@ -1286,7 +1305,7 @@ pub fn hidden_or_gated_types(
             } else if is_href_decl(d) {
                 Some((name.clone(), HREF_ITEM.to_string()))
             } else {
-                None
+                rewriter_item(d).map(|item| (name.clone(), item.to_string()))
             }
         })
         .filter(|(_, path)| policy.blocks(path))

@@ -1,0 +1,11 @@
+bynk.html.rewrite_unsafe_attribute `Edit.SetAttr` cannot set `onclick`
+bynk.html.rewrite_unsafe_attribute `Edit.SetAttr` cannot set `ONLOAD`
+bynk.html.rewrite_unsafe_attribute `Edit.SetAttr` cannot set `srcdoc`
+bynk.html.rewrite_unsafe_attribute `Edit.SetAttr` cannot set `href`
+bynk.html.rewrite_unsafe_attribute `Edit.SetAttr` cannot set `SRC`
+bynk.html.rewrite_unsafe_attribute `Edit.SetAttr` cannot set `srcset`
+bynk.html.rewrite_unsafe_attribute `Edit.SetAttr` cannot set `style`
+bynk.html.rewrite_unsafe_attribute `Edit.SetAttr`'s attribute name must be a string literal
+bynk.html.rewrite_unsafe_attribute `Edit.RemoveAttr`'s attribute name must be a string literal
+bynk.html.rewrite_unsafe_attribute `a b` is not an attribute name
+bynk.html.rewrite_unsafe_attribute `Edit.SetUrlAttr` sets a URL attribute, and `id` is not one

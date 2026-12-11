@@ -460,6 +460,7 @@ mod tests {
                 "bynk.RequestHeaders.entries",
                 "bynk.actor.ApiKey",
                 "bynk.given.parameters",
+                "bynk.html.rewriter",
                 "bynk.html.typed",
                 "bynk.http.ANY",
                 "bynk.http.rest"

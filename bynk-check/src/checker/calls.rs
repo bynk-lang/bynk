@@ -3443,6 +3443,8 @@ pub(crate) fn check_method_call(
     let r = check_method_call_inner(
         receiver, method, type_args, args, span, expected, expr_id, ctx,
     );
+    // #3519: `.on` and `.onEnd` on an `HtmlRewriter` take a literal selector and constant edits.
+    super::rewriter::check_rewriter_call(receiver, method, args, ctx);
     super::nested_effect::method_result(r, span, ctx)
 }
 

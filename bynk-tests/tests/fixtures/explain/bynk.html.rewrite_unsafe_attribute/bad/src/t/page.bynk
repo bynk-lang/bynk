@@ -1,0 +1,7 @@
+commons t.page
+
+uses bynk.html
+
+fn edits() -> List[Edit] {
+	[Edit.SetAttr("href", "https://example.com")]
+}

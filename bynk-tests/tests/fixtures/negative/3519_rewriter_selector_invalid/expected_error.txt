@@ -1,0 +1,4 @@
+bynk.html.selector_invalid `a:hover` is not a selector the rewriter takes
+bynk.html.selector_invalid `h1 + p` is not a selector the rewriter takes
+bynk.html.selector_invalid a selector must be a string literal or a constant
+bynk.html.selector_invalid `a[href` is not a selector the rewriter takes

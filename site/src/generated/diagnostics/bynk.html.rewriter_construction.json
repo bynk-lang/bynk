@@ -1,0 +1,10 @@
+{
+  "blurb": "A rewriter's selectors and edits are checked where they are added, by `.on` and `.onEnd`, so an `HtmlRewriter` (and the `Rule`s inside it) is made only by `bynk.html`: `HtmlRewriter.empty()` and the calls that add steps. Writing the record out would skip those checks. Build the rewriter with `HtmlRewriter.empty().on(…)`.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.html.rewriter_construction",
+  "constructs": [],
+  "example": "// t/page.bynk\nfn nothing() -> HtmlRewriter {\n    HtmlRewriter { rules: [] }   // ✗ written out by hand\n}\n\nfn nothing() -> HtmlRewriter {\n    HtmlRewriter.empty()   // ✓\n}",
+  "severity": "error",
+  "summary": "A `Rule` or an `HtmlRewriter` is written out by hand outside `bynk.html`, which would bypass the checks `.on` and `.onEnd` make (#3519)."
+}

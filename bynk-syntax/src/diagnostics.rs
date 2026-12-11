@@ -2725,9 +2725,29 @@ agent Cart {
         example: "// t/page.bynk\nfn parse(s: String) -> Result[Card, DecodeError] {\n    Json.decode[Card](s)   // ✗ `Card` holds `Html`\n}\n\nfn show(c: Card) -> String {\n    c.body.toString()   // ✓\n}",
     },
     Explain {
+        code: "bynk.html.edit_not_constant",
+        blurb: "In this version of the rewriter an edit is a constant: it is written out where `.on` or `.onEnd` is called, from string literals, constants and `html\"…\"` fragments with no holes. A rewriter built only from constants says the same to every request, which is what lets a cached answer carry its edits. An edit that depends on a parameter, a request field or the element it matches needs a callback, which a later slice adds. Write the value out as a literal, or keep that edit out of the rewriter.",
+        example: "// t/page.bynk\nfn banner(name: String) -> HtmlRewriter {\n    HtmlRewriter.empty().on(\"body\", [Edit.AppendText(name)])   // ✗ `name` is not a constant\n}\n\nfn banner(name: String) -> HtmlRewriter {\n    HtmlRewriter.empty().on(\"body\", [Edit.AppendText(\"Welcome\")])   // ✓ a literal\n}",
+    },
+    Explain {
         code: "bynk.html.no_constructor",
         blurb: "`Html` is markup the compiler built: a template's `fill`, or a template with no fields. An opaque type's `of` would turn any `String` into one with no check, a door to unescaped markup that nothing audits, so `Html` has none. Pass the text as a `String` field of a template, which escapes it for where it sits.",
         example: "// t/page.bynk\nfn quote(text: String) -> Option[Html] {   // ✗\n    match Html.of(text) {   // ✗ any string, unchecked\n        Ok(h) => Some(h),\n        Err(_) => None,\n    }\n}\n\nfn quote(text: String) -> Html {   // ✓\n    card.fill(Card { title: text })   // ✓ escaped for its place\n}",
+    },
+    Explain {
+        code: "bynk.html.rewrite_unsafe_attribute",
+        blurb: "A rewriter sets an attribute from a string only where that cannot start script or load an unchecked URL. An attribute name is a string literal, so it is checked here, and `Edit.SetAttr` refuses `on…` handlers, `srcdoc`, `style`, `srcset` and every attribute that carries a URL (`href`, `src`, `action`, `formaction`, `poster`, …), in any letter case. A URL goes in with `Edit.SetUrlAttr`, which takes an `Href`, so a `javascript:` URL cannot arrive as text. `Edit.SetUrlAttr` takes only a URL attribute. `Edit.RemoveAttr` removes any attribute. A name that is computed, or is not an attribute name, is refused too.",
+        example: "// t/page.bynk\nfn edits() -> List[Edit] {\n    [Edit.SetAttr(\"href\", \"https://example.com\")]   // ✗ a URL is set with `SetUrlAttr`\n}\n\nfn edits() -> List[Edit] {\n    [Edit.SetUrlAttr(\"href\", Href.root())]   // ✓ an `Href`\n}",
+    },
+    Explain {
+        code: "bynk.html.rewriter_construction",
+        blurb: "A rewriter's selectors and edits are checked where they are added, by `.on` and `.onEnd`, so an `HtmlRewriter` (and the `Rule`s inside it) is made only by `bynk.html`: `HtmlRewriter.empty()` and the calls that add steps. Writing the record out would skip those checks. Build the rewriter with `HtmlRewriter.empty().on(…)`.",
+        example: "// t/page.bynk\nfn nothing() -> HtmlRewriter {\n    HtmlRewriter { rules: [] }   // ✗ written out by hand\n}\n\nfn nothing() -> HtmlRewriter {\n    HtmlRewriter.empty()   // ✓\n}",
+    },
+    Explain {
+        code: "bynk.html.selector_invalid",
+        blurb: "A rewriter's selector is checked at compile time, so it is a string literal or a constant, and it is in the grammar the engine takes: a comma-separated list of compound selectors joined by a space or `>`, each a type or `*` followed by `.class`, `#id`, `[attribute]` tests (with the operators `=`, `~=`, `|=`, `^=`, `$=`, `*=` and the `i` and `s` flags), `:first-child`, `:first-of-type`, `:nth-child(…)`, `:nth-of-type(…)` and `:not(…)`. The sibling combinators, pseudo-elements, every other pseudo-class and escapes are refused, since the engine would not take them and the stream would fail when it starts.",
+        example: "// t/page.bynk\nfn links() -> HtmlRewriter {\n    HtmlRewriter.empty().on(\"a:hover\", [Edit.Remove])   // ✗ not a supported pseudo-class\n}\n\nfn links() -> HtmlRewriter {\n    HtmlRewriter.empty().on(\"a\", [Edit.Remove])   // ✓\n}",
     },
     Explain {
         code: "bynk.html.unsafe_literal",
@@ -10436,8 +10456,24 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A type that is or holds `Html` or `Href` is decoded, stored, received or sent (#3927).",
     ),
     d(
+        "bynk.html.edit_not_constant",
+        "The edits `HtmlRewriter.on` or `.onEnd` take are not constants: written out where it is called, from literals, constants and `html\"…\"` fragments with no holes (#3519).",
+    ),
+    d(
         "bynk.html.no_constructor",
         "`Html.of(s)` is called outside `bynk.html` (#3927).",
+    ),
+    d(
+        "bynk.html.rewrite_unsafe_attribute",
+        "A rewriter edit sets or removes an attribute it may not, or names one that is not a string literal: `on…`, `srcdoc`, `style` and a URL-bearing name cannot be set from a string (#3519).",
+    ),
+    d(
+        "bynk.html.rewriter_construction",
+        "A `Rule` or an `HtmlRewriter` is written out by hand outside `bynk.html`, which would bypass the checks `.on` and `.onEnd` make (#3519).",
+    ),
+    d(
+        "bynk.html.selector_invalid",
+        "A rewriter's selector is not a literal or a constant, or is not in the selector grammar the engine takes (#3519).",
     ),
     hint(d(
         "bynk.html.unsafe_literal",

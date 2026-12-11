@@ -124,6 +124,119 @@ export const Href = {
 };
 
 /**
+ * One change a rewriter makes to each element its selector matches, or to the document's end. A
+ * rewriter's edits are values, not callbacks on a live element, so a rewriter is plain data that
+ * can be built, tested and checked before any markup runs through it.
+ *
+ * - `SetAttr(name, value)` sets an attribute to `value`, escaped as an attribute value. `name` is a
+ *   literal, and the name `on…`, `srcdoc`, `style` or any URL-bearing name (`href`, `src`, `action`,
+ *   `formaction`, `poster`, …) is refused (`bynk.html.rewrite_unsafe_attribute`): a URL goes in with
+ *   `SetUrlAttr`, which takes an `Href`, so `javascript:` cannot arrive as a string.
+ * - `SetUrlAttr(name, url)` sets a URL attribute to a checked `Href`.
+ * - `RemoveAttr(name)` removes an attribute: `name` is a literal, and removing any attribute is safe.
+ * - `Before`, `After`, `Prepend`, `Append`, `Replace` and `SetInner` insert `Html` outside the
+ *   element, at its start, at its end, in its place, or as all of its content. The `…Text` forms
+ *   take a `String` and escape it as element text.
+ * - `Remove` drops the element and its content, and `KeepContent` drops only the tags.
+ *
+ * Experimental, behind `bynk.html.rewriter` and `bynk.html.typed` in `[unstable] allow`.
+ */
+export type Edit =
+    { readonly tag: "SetAttr"; readonly name: string; readonly value: string }
+  | { readonly tag: "SetUrlAttr"; readonly name: string; readonly url: Href }
+  | { readonly tag: "RemoveAttr"; readonly name: string }
+  | { readonly tag: "Before"; readonly markup: Html }
+  | { readonly tag: "After"; readonly markup: Html }
+  | { readonly tag: "Prepend"; readonly markup: Html }
+  | { readonly tag: "Append"; readonly markup: Html }
+  | { readonly tag: "Replace"; readonly markup: Html }
+  | { readonly tag: "SetInner"; readonly markup: Html }
+  | { readonly tag: "BeforeText"; readonly text: string }
+  | { readonly tag: "AfterText"; readonly text: string }
+  | { readonly tag: "PrependText"; readonly text: string }
+  | { readonly tag: "AppendText"; readonly text: string }
+  | { readonly tag: "ReplaceText"; readonly text: string }
+  | { readonly tag: "SetInnerText"; readonly text: string }
+  | { readonly tag: "Remove" }
+  | { readonly tag: "KeepContent" };
+
+export const Edit = {
+  SetAttr: (name: string, value: string): Edit => ({ tag: "SetAttr", name, value }),
+  SetUrlAttr: (name: string, url: Href): Edit => ({ tag: "SetUrlAttr", name, url }),
+  RemoveAttr: (name: string): Edit => ({ tag: "RemoveAttr", name }),
+  Before: (markup: Html): Edit => ({ tag: "Before", markup }),
+  After: (markup: Html): Edit => ({ tag: "After", markup }),
+  Prepend: (markup: Html): Edit => ({ tag: "Prepend", markup }),
+  Append: (markup: Html): Edit => ({ tag: "Append", markup }),
+  Replace: (markup: Html): Edit => ({ tag: "Replace", markup }),
+  SetInner: (markup: Html): Edit => ({ tag: "SetInner", markup }),
+  BeforeText: (text: string): Edit => ({ tag: "BeforeText", text }),
+  AfterText: (text: string): Edit => ({ tag: "AfterText", text }),
+  PrependText: (text: string): Edit => ({ tag: "PrependText", text }),
+  AppendText: (text: string): Edit => ({ tag: "AppendText", text }),
+  ReplaceText: (text: string): Edit => ({ tag: "ReplaceText", text }),
+  SetInnerText: (text: string): Edit => ({ tag: "SetInnerText", text }),
+  Remove: { tag: "Remove" } as Edit,
+  KeepContent: { tag: "KeepContent" } as Edit,
+};
+
+/**
+ * One step of a rewriter, in the order it was added: the edits for every element a selector
+ * matches, or the edits for the document's end. A rewriter keeps its steps, and `HtmlRewriter`
+ * is how they are made.
+ */
+export type Rule =
+    { readonly tag: "OnElement"; readonly selector: string; readonly edits: readonly Edit[] }
+  | { readonly tag: "OnEnd"; readonly edits: readonly Edit[] };
+
+export const Rule = {
+  OnElement: (selector: string, edits: readonly Edit[]): Rule => ({ tag: "OnElement", selector, edits }),
+  OnEnd: (edits: readonly Edit[]): Rule => ({ tag: "OnEnd", edits }),
+};
+
+/**
+ * Transforms the HTML an upstream answers: a list of steps (`.on` for an element, `.onEnd` for the
+ * document's end), each a list of edits. The selector is a literal or a constant, checked at
+ * compile time against Cloudflare's selector grammar (`bynk.html.selector_invalid`), and the edits
+ * are constants, written out where `.on` is called (`bynk.html.edit_not_constant`). A rewriter
+ * is a value: it never reads or stores the page it will rewrite. Experimental, behind
+ * `bynk.html.rewriter` and `bynk.html.typed` in `[unstable] allow`.
+ *
+ * ```bynk,fragment
+ * fn branding() -> HtmlRewriter {
+ *   HtmlRewriter.empty()
+ *     .on("head", [Edit.Append(html"<link rel=\"stylesheet\" href=\"/theme.css\">")])
+ *     .onEnd([Edit.Append(html"<!-- served by bynk -->")])
+ * }
+ * ```
+ */
+export interface HtmlRewriter {
+  readonly rules: readonly Rule[];
+}
+
+export const HtmlRewriter = {
+  /**
+   * A rewriter with no steps: it leaves a page as it is.
+   */
+  empty(): HtmlRewriter {
+    return { rules: [] };
+  },
+  /**
+   * This rewriter, then `edits` applied to every element `selector` matches. Steps run in the order they
+   * were added, and when several match one element their edits run in that order.
+   */
+  on(self: HtmlRewriter, selector: string, edits: readonly Edit[]): HtmlRewriter {
+    return { rules: [...self.rules, Rule.OnElement(selector, edits)] };
+  },
+  /**
+   * This rewriter, then `edits` applied at the end of the document, after everything else.
+   */
+  onEnd(self: HtmlRewriter, edits: readonly Edit[]): HtmlRewriter {
+    return { rules: [...self.rules, Rule.OnEnd(edits)] };
+  },
+};
+
+/**
  * Escapes `s` for HTML **element text**: `&` becomes `&amp;`, `<` becomes `&lt;` and `>`
  * becomes `&gt;`. The `&` is replaced first, so the escapes it writes are not escaped again.
  *

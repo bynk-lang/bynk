@@ -1,0 +1,11 @@
+commons t.page
+
+uses bynk.html
+
+fn handWritten() -> HtmlRewriter {
+	HtmlRewriter { rules: [] }
+}
+
+fn aRule() -> Rule {
+	Rule.OnEnd([])
+}
