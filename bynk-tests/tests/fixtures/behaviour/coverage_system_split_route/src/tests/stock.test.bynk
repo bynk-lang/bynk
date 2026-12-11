@@ -1,0 +1,8 @@
+// #5281: `GET /stock` is reached only through the Worker a `system` case runs in process; `GET /never`
+// is reached by no case.
+suite shop.stock as system {
+  case "the stock is read" {
+    let r <- api.GET("/stock") by Visitor
+    expect r is Ok(3)
+  }
+}

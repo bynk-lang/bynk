@@ -287,6 +287,39 @@ impl WorkerLayout {
     }
 }
 
+/// #5281: whether `path` (relative to the output tree, `.ts` or `.js`) is a context's handlers
+/// module: the one file of a Worker that holds the context's own code, as against its entry and
+/// wiring. These are the names [`WorkerLayout::handlers_output_path`] and
+/// [`WorkerLayout::file_source_path`] give, read back: `workers/<dir>/handlers.<ext>`, a group
+/// member's `workers/<dir>/<member>.handlers.<ext>`, and, for a context split across files
+/// (#1820), each file's module under `workers/<dir>/handlers/` or `workers/<dir>/<member>.handlers/`.
+/// The test below keeps the two in step.
+pub fn is_handlers_output(path: &std::path::Path) -> bool {
+    let parts: Vec<&str> = path
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(c) => c.to_str(),
+            _ => None,
+        })
+        .collect();
+    let is_module = |file: &str| matches!(file.rsplit_once('.'), Some((_, "ts" | "js")));
+    let stem_of = |file: &str| {
+        file.rsplit_once('.')
+            .map_or(file, |(stem, _)| stem)
+            .to_string()
+    };
+    match parts.as_slice() {
+        ["workers", _dir, file] if is_module(file) => {
+            let stem = stem_of(file);
+            stem == "handlers" || stem.ends_with(".handlers")
+        }
+        ["workers", _dir, folder, file] if is_module(file) => {
+            *folder == "handlers" || folder.ends_with(".handlers")
+        }
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -444,6 +477,53 @@ mod tests {
             WorkerLayout::identity().handlers_specifier("shop.orders", "shop.orders"),
             "../shop-orders/handlers.js"
         );
+    }
+
+    /// #5281: coverage's rule for a handlers module reads back the names the layout gives, in a
+    /// Worker of its own and in a group, whole and split per file; the entry and wiring are not.
+    #[test]
+    fn the_handlers_rule_reads_back_the_layouts_names() {
+        let identity = WorkerLayout::from_groups(&WorkerGroups::new());
+        let grouped = WorkerLayout::from_groups(&groups());
+        let js = |p: PathBuf| p.with_extension("js");
+        for (layout, context) in [
+            (&identity, "shop.orders"),
+            (&grouped, "shop.orders"),
+            (&grouped, "shop.pricing"),
+        ] {
+            assert!(
+                is_handlers_output(&js(layout.handlers_output_path(context))),
+                "{context}: the handlers module"
+            );
+            assert!(
+                is_handlers_output(&layout.handlers_output_path(context)),
+                "{context}: `.ts` too"
+            );
+            let split = layout.file_source_path(context, std::path::Path::new("o/place.bynk"));
+            assert!(
+                is_handlers_output(&js(split.clone())),
+                "{context}: a split file's module {split:?}"
+            );
+            for scaffold in ["index.ts", "compose.ts", "wrangler.toml"] {
+                assert!(
+                    !is_handlers_output(&js(layout.member_file(context, scaffold))),
+                    "{context}: {scaffold} is scaffold"
+                );
+                assert!(
+                    !is_handlers_output(&js(layout.worker_file(context, scaffold))),
+                    "{context}: {scaffold} is scaffold"
+                );
+            }
+        }
+        for not in [
+            "handlers.js",
+            "src/handlers.js",
+            "workers/api/handlers.json",
+            "workers/api/handlersx.js",
+            "workers/api/sub/dir/handlers.js",
+        ] {
+            assert!(!is_handlers_output(std::path::Path::new(not)), "{not}");
+        }
     }
 }
 
