@@ -5050,6 +5050,26 @@ fn check_test_service_address(
         return check_batch_address(sig, id, method, args, expr_id, ctx);
     }
 
+    // #3517: `svc.trace(events)` — one batch delivered to a `from tail` service's `on trace`.
+    if method.name == "trace"
+        && let Some(handler) = sig
+            .handlers
+            .iter()
+            .find(|h| matches!(&h.kind, HandlerKind::Trace))
+    {
+        ctx.callees.insert(
+            expr_id,
+            Callee::TestService {
+                service: id.name.clone(),
+                address: HandlerAddress::Trace,
+                extra_headers: false,
+            },
+        );
+        let params = handler.params.clone();
+        check_address_args(&id.name, "trace", &params, args, method.span, ctx);
+        return handler_outcome(handler, ctx);
+    }
+
     // #2052: `svc.event(payload)` / `svc.event(payload, envelope)` — one
     // delivery to a `from Events(E)` service's `on event` handler.
     if method.name == "event"

@@ -33,6 +33,7 @@ mod pass_through;
 mod queue;
 mod respond;
 mod scheduled;
+mod tail;
 pub(crate) mod trace_scope;
 mod websocket;
 mod wire;

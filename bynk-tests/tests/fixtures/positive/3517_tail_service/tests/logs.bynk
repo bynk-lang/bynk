@@ -1,0 +1,7 @@
+suite ops.logs {
+  consumes bynk.cloudflare { TraceEvent, TraceOutcome }
+  case "a batch of events is handled" {
+    let r <- ship.trace([TraceEvent { outcome: OutcomeOk }, TraceEvent { outcome: OutcomeException, status: Some(500) }])
+    expect r == ()
+  }
+}
