@@ -3605,12 +3605,12 @@ pub(crate) fn check_option_kernel_method(
                 }
             }
             // #5408: the name `Option` shares with `List` for this question is `any`.
-            if matches!(method.name.as_str(), "exists" | "isSomeAnd") {
-                if let Some(last) = ctx.errors.last_mut() {
-                    *last = last
-                        .clone()
-                        .with_note("this is spelled `any` on `Option`, as it is on `List`: `opt.any((x) => …)`");
-                }
+            if matches!(method.name.as_str(), "exists" | "isSomeAnd")
+                && let Some(last) = ctx.errors.last_mut()
+            {
+                *last = last.clone().with_note(
+                    "this is spelled `any` on `Option`, as it is on `List`: `opt.any((x) => …)`",
+                );
             }
             for a in args {
                 let _ = type_of(a, None, ctx);
