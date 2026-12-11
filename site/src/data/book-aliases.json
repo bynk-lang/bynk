@@ -4,11 +4,11 @@
     "section": "reference/types#list-methods"
   },
   {
-    "phrases": ["null", "nullable", "undefined", "optional value", "try catch", "throw an exception", "error handling"],
+    "phrases": ["null", "optional value", "try catch", "throw an exception"],
     "section": "reference/types#option-and-result-methods"
   },
   {
-    "phrases": ["tagged union", "discriminated union", "union type", "enum with data"],
+    "phrases": ["union type"],
     "section": "reference/types#sum-types"
   },
   {

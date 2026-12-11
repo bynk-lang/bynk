@@ -136,6 +136,15 @@ pub fn agents_given_paths(
         .collect()
 }
 
+/// Delete a lock file at the project root; one already absent is not an error (#5393: a revert
+/// that empties `bynk.contracts.lock` deletes it).
+pub(crate) fn remove_named(project_root: &Path, file: &str) -> io::Result<()> {
+    match std::fs::remove_file(project_root.join(file)) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
 /// [`write()`] for any lock file at the project root (#2554 writes
 /// `bynk.contracts.lock` with the same atomic discipline).
 pub(crate) fn write_named(project_root: &Path, file: &str, content: &str) -> io::Result<()> {

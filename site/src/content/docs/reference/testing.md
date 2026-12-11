@@ -3010,6 +3010,30 @@ statement form of `expect`. `--format json` carries the whole list, uncut, as th
 in the same printed form (`[{ order: "o1", amount: 2500 }, …]`; for `before`, each call is
 prefixed with its operation, in issue order), with no `failed` or `operands`.
 
+### Assert on a credential {#assert-on-a-credential}
+
+A request's `authorization` is an `Authorization`, which has no text in the program, and `==` on one
+is refused (comparing text is variable-time). A suite checks it with `matches(other)`, which compares in
+constant time as `Secret.matches` does, against an `Authorization` it builds from a `Secret`. The
+request is an argument the record holds (a top-level `Authorization` parameter is not recorded), so the
+`with` predicate reads it by its parameter name:
+
+```bynk,fragment
+case "the request carries the installation token" {
+	let r <- sync.call(1)
+	expect Fetch.send called once with req.authorization.map((a) => a.matches(Secret.of("ghs_test").bearer())).getOrElse(false)
+}
+```
+
+`Secret.of("…")` is allowed in a test case, so the case spells the credential it expects. When the
+check fails, the report lists the call with the credential as `<secret>`, never its text. For a
+structured check, such as reading a JWT's claims, `reveal()` returns the text, inside a test case
+only (`bynk.secret.authorization_reveal_outside_test` elsewhere):
+
+```bynk,fragment
+expect Fetch.send called once with req.authorization.map((a) => a.reveal().startsWith("Bearer ey")).getOrElse(false)
+```
+
 Recording is emitted **only** under `bynk test`; the deploy build calls the seam
 directly, so observation adds no production cost. Observation is *scenario-specific*
 — a claim about one case; a *universal* guarantee ("every payment audits, on every

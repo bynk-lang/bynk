@@ -1,0 +1,33 @@
+suite demo.api {
+  consumes bynk { Secret }
+
+  env {
+    API_TOKEN = "ghs_test"
+  }
+
+  case "the request carries the credential" {
+    let r <- call.call(1)
+    expect Vault.send called once with request.authorization.map((a) => a.matches(Secret.of("ghs_test").bearer())).getOrElse(false)
+  }
+
+  case "a different credential is not a match" {
+    let r <- call.call(1)
+    expect Vault.send called once with request.authorization.map((a) => a.matches(Secret.of("ghs_other").bearer())).getOrElse(false) == false
+  }
+
+  case "a failed credential check lists the call and never the credential" {
+    let other = "ghs_other"
+    let r <- call.call(1)
+    expect Vault.send called once with request.authorization.map((a) => a.matches(Secret.of(other).bearer())).getOrElse(false)
+  }
+
+  case "two credentials compare in a context" {
+    expect same(Secret.of("ghs_test").bearer(), Secret.of("ghs_test").bearer())
+    expect same(Secret.of("ghs_test").bearer(), Secret.of("ghs_x").bearer()) == false
+  }
+
+  case "reveal reads the credential inside a case" {
+    let r <- call.call(1)
+    expect Vault.send called once with request.authorization.map((a) => a.reveal() == "Bearer ghs_test").getOrElse(false)
+  }
+}

@@ -111,9 +111,9 @@ fn ty(name: &str) -> TsType {
     TsType::named(name)
 }
 
-/// `Promise<T>`, as the handlers write it.
+/// `globalThis.Promise<T>`: a host global is never written bare in generated code (#1653).
 fn promise(inner: TsType) -> TsType {
-    TsType::named_with_args("Promise", vec![inner])
+    TsType::named_with_args("globalThis.Promise", vec![inner])
 }
 
 fn response_ty() -> TsType {

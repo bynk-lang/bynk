@@ -5,3 +5,8 @@ consumes bynk { Secret }
 fn token() -> Secret {
   Secret.of("ghs_live_token")
 }
+
+fn bound() -> Secret {
+  let t = "ghs_live_token"
+  Secret.of(t)
+}
