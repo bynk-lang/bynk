@@ -132,6 +132,7 @@ version = "1.4.0"           # semver; no default
 description = "Money and currency commons"
 license = "MIT"
 repository = "https://github.com/acme/money"
+toolchain = "0.925.0"       # the oldest bynk it compiles with; no default
 exports = ["currency", "money"]   # default: every commons and adapter
 
 [dependencies]

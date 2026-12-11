@@ -22,7 +22,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 
 use crate::discovery::read_source;
-use crate::manifest::{DependencySource, DependencySpec, dependencies_from, package_config_from};
+use crate::manifest::{
+    DependencySource, DependencySpec, PackageConfig, dependencies_from, package_config_from,
+};
 
 /// A package's identity: `org/package`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -348,16 +350,7 @@ pub fn resolve_graph(
     let Some(root_doc) = read_manifest(project_root, overlay) else {
         return (None, problems);
     };
-    if let Some(min) = root_doc
-        .0
-        .get("package")
-        .and_then(|v| v.as_table())
-        .and_then(|t| t.get("toolchain"))
-        .and_then(|v| v.as_str())
-        && let Some(p) = toolchain_problem(TOOLCHAIN_VERSION, None, min)
-    {
-        problems.push(p);
-    }
+    problems.extend(root_toolchain_problem(&root_doc.0));
     let deps = specs_of(&root_doc);
     let dev = dev_specs_of(&root_doc);
     if deps.is_empty() && dev.is_empty() {
@@ -561,40 +554,12 @@ pub fn resolve_graph(
             if too_new_dirs.contains(&dir_real) {
                 continue;
             }
-            let Some(doc) = read_manifest(&dir, overlay) else {
-                problems.push(GraphProblem::new(
-                    DEPENDENCY_NOT_FOUND,
-                    format!(
-                        "{who}'s dependency `{}` points at `{rel}`, which has no readable `bynk.toml`",
-                        spec.alias
-                    ),
-                ));
-                continue;
-            };
-            if let Err(e) = crate::check_manifest_str(&doc.1) {
-                problems.push(GraphProblem::new(
-                    DEPENDENCY_NOT_FOUND,
-                    format!(
-                        "dependency `{}`'s `bynk.toml` is invalid: {e}",
-                        spec.package
-                    ),
-                ));
-                continue;
-            }
-            let Some(config) = doc
-                .0
-                .get("package")
-                .and_then(|v| v.as_table())
-                .and_then(|t| package_config_from(t).ok())
-            else {
-                problems.push(GraphProblem::new(
-                    DEPENDENCY_NOT_FOUND,
-                    format!(
-                        "{who}'s dependency `{}` points at `{rel}`, which isn't a package: its `bynk.toml` has no `[package]`",
-                        spec.alias
-                    ),
-                ));
-                continue;
+            let (doc, config) = match read_dependency(&dir, overlay, &who, &spec, &rel) {
+                Ok(read) => read,
+                Err(problem) => {
+                    problems.push(problem);
+                    continue;
+                }
             };
             let id = PackageId {
                 org: config.org.clone(),
@@ -612,13 +577,7 @@ pub fn resolve_graph(
                 ));
                 continue;
             }
-            if let Some(min) = &config.toolchain
-                && let Some(p) = toolchain_problem(
-                    TOOLCHAIN_VERSION,
-                    Some((&id.name(), config.version.as_deref())),
-                    min,
-                )
-            {
+            if let Some(p) = dependency_toolchain_problem(&id, &config) {
                 // Not loaded: its source is written for a newer `bynk`, so
                 // compiling it would only add errors about what this one lacks.
                 problems.push(p);
@@ -717,6 +676,70 @@ pub fn dependency_trees(
         .0
         .map(|g| g.trees())
         .unwrap_or_default()
+}
+
+/// The root `[package]`'s own `toolchain`, checked against the running `bynk`.
+fn root_toolchain_problem(root: &toml::Table) -> Option<GraphProblem> {
+    let min = root
+        .get("package")?
+        .as_table()?
+        .get("toolchain")?
+        .as_str()?;
+    toolchain_problem(TOOLCHAIN_VERSION, None, min)
+}
+
+/// A dependency package's `toolchain`, checked against the running `bynk`.
+fn dependency_toolchain_problem(id: &PackageId, config: &PackageConfig) -> Option<GraphProblem> {
+    let min = config.toolchain.as_deref()?;
+    toolchain_problem(
+        TOOLCHAIN_VERSION,
+        Some((&id.name(), config.version.as_deref())),
+        min,
+    )
+}
+
+/// A path or fetched dependency's manifest, read and validated: its parsed
+/// document and its `[package]`, or the problem to report.
+fn read_dependency(
+    dir: &Path,
+    overlay: &HashMap<PathBuf, String>,
+    who: &str,
+    spec: &DependencySpec,
+    rel: &str,
+) -> Result<((toml::Table, String), PackageConfig), GraphProblem> {
+    let Some(doc) = read_manifest(dir, overlay) else {
+        return Err(GraphProblem::new(
+            DEPENDENCY_NOT_FOUND,
+            format!(
+                "{who}'s dependency `{}` points at `{rel}`, which has no readable `bynk.toml`",
+                spec.alias
+            ),
+        ));
+    };
+    if let Err(e) = crate::check_manifest_str(&doc.1) {
+        return Err(GraphProblem::new(
+            DEPENDENCY_NOT_FOUND,
+            format!(
+                "dependency `{}`'s `bynk.toml` is invalid: {e}",
+                spec.package
+            ),
+        ));
+    }
+    let Some(config) = doc
+        .0
+        .get("package")
+        .and_then(|v| v.as_table())
+        .and_then(|t| package_config_from(t).ok())
+    else {
+        return Err(GraphProblem::new(
+            DEPENDENCY_NOT_FOUND,
+            format!(
+                "{who}'s dependency `{}` points at `{rel}`, which isn't a package: its `bynk.toml` has no `[package]`",
+                spec.alias
+            ),
+        ));
+    };
+    Ok((doc, config))
 }
 
 /// The parsed manifest at `dir` and its text: the overlay first, then the disk,
