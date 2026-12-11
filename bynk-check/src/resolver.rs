@@ -1137,10 +1137,14 @@ fn sum_static_member(decl: &TypeDecl, name: &str) -> bool {
                 || (name == crate::checker::enum_wire::FROM_WIRE_NAME
                     && crate::checker::enum_wire::is_enum(decl))
         }
-        TypeBody::Refined { .. }
-        | TypeBody::RefinedCollection { .. }
-        | TypeBody::Record(_)
-        | TypeBody::Opaque { .. } => false,
+        // #3519: `HtmlRewriter.empty()`, a built-in static the checker lowers to the runtime.
+        TypeBody::Opaque { .. } => {
+            name == "empty"
+                && crate::templates::rewriter_item(decl) == Some(crate::templates::REWRITER_ITEM)
+        }
+        TypeBody::Refined { .. } | TypeBody::RefinedCollection { .. } | TypeBody::Record(_) => {
+            false
+        }
     }
 }
 

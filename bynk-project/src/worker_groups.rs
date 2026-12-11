@@ -48,6 +48,9 @@ pub struct WorkerGroup {
     pub observability: Option<crate::observability::ObservabilityOverride>,
     /// #4128: this Worker's CPU limit and placement, laid over the project's.
     pub tuning: Option<crate::worker_tuning::WorkerTuningOverride>,
+    /// #3517: this Worker's Tail Worker consumers, replacing the project's; `None` when the group
+    /// sets none (the project's apply), `Some(vec![])` to turn them off for this Worker.
+    pub tail_consumers: Option<Vec<crate::tail_consumers::TailConsumer>>,
 }
 
 impl WorkerGroup {
@@ -69,6 +72,7 @@ pub const GROUP_KEYS: &[&str] = &[
     "observability",
     "cpu_ms",
     "placement",
+    "tail_consumers",
 ];
 
 fn bad(key: &str, reason: String) -> ProjectPathsError {
@@ -175,7 +179,7 @@ fn group_from(key: &str, value: &toml::Value) -> Result<WorkerGroup, ProjectPath
             return Err(bad(
                 key,
                 format!(
-                    "has no key named `{k}`{hint} (its keys are `contexts`, `name`, `routes`, `custom_domains`, `observability`, `cpu_ms` and `placement`)"
+                    "has no key named `{k}`{hint} (its keys are `contexts`, `name`, `routes`, `custom_domains`, `observability`, `cpu_ms`, `placement` and `tail_consumers`)"
                 ),
             ));
         }
@@ -256,6 +260,11 @@ fn group_from(key: &str, value: &toml::Value) -> Result<WorkerGroup, ProjectPath
         }
     };
     let tuning = crate::worker_tuning::from_table(entry).map_err(|reason| bad(key, reason))?;
+    let tail_consumers = entry
+        .get(crate::tail_consumers::KEY)
+        .map(crate::tail_consumers::from_value)
+        .transpose()
+        .map_err(|e| bad(key, e.to_string().replace("`[deploy]` ", "")))?;
     Ok(WorkerGroup {
         contexts,
         name,
@@ -263,6 +272,7 @@ fn group_from(key: &str, value: &toml::Value) -> Result<WorkerGroup, ProjectPath
         custom_domains,
         observability,
         tuning: (!tuning.is_empty()).then_some(tuning),
+        tail_consumers,
     })
 }
 

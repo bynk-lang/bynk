@@ -1,12 +1,29 @@
 use super::*;
 
-/// The project's binding graph: worker → the workers it binds to.
+/// The project's binding graph: worker → the workers it binds to. The deploy's gates read it for
+/// what a Worker calls and what calls it, so it holds Service Bindings only.
 pub(crate) fn service_graph(
     resources: &BTreeMap<String, Resources>,
 ) -> BTreeMap<String, Vec<String>> {
     resources
         .iter()
         .map(|(worker, r)| (worker.clone(), r.binds_to.clone()))
+        .collect()
+}
+
+/// The graph the upload order is taken over (#3517): [`service_graph`] and, for each Worker, the
+/// Tail Workers it names as consumers, which Cloudflare also needs to exist when the Worker is
+/// uploaded. The gates that talk about bindings and calls do not read this one.
+pub(crate) fn upload_order_graph(
+    resources: &BTreeMap<String, Resources>,
+) -> BTreeMap<String, Vec<String>> {
+    resources
+        .iter()
+        .map(|(worker, r)| {
+            let mut edges = r.binds_to.clone();
+            edges.extend(r.tails_to.iter().cloned());
+            (worker.clone(), edges)
+        })
         .collect()
 }
 
@@ -27,7 +44,7 @@ impl std::fmt::Display for OrderError {
         match self {
             OrderError::Cycle(path) => write!(
                 f,
-                "the generated Service Bindings form a cycle ({}) — it cannot be uploaded in dependency order",
+                "the generated Service Bindings and Tail Worker consumers form a cycle ({}) — it cannot be uploaded in dependency order",
                 path.join(" → ")
             ),
         }
@@ -481,6 +498,26 @@ pub(crate) mod tests {
             service_graph(&resources),
             graph(&[("orders", &["payment"]), ("payment", &[])]),
             "the graph carries the binding edges and nothing else"
+        );
+    }
+
+    /// #3517: a Tail Worker consumer is uploaded before the Workers that name it, but is no
+    /// binding: the gates read [`service_graph`], which never holds it.
+    #[test]
+    fn a_tail_consumer_orders_the_upload_and_is_not_a_binding() {
+        let resources = project(vec![
+            ("orders", Resources::default().tails_to(&["logs"])),
+            ("logs", Resources::default()),
+        ]);
+        assert_eq!(
+            service_graph(&resources),
+            graph(&[("logs", &[]), ("orders", &[])])
+        );
+        let order_graph = upload_order_graph(&resources);
+        assert_eq!(order_graph, graph(&[("logs", &[]), ("orders", &["logs"])]));
+        assert_eq!(
+            deploy_order(&names(&["orders", "logs"]), &order_graph),
+            Ok(names(&["logs", "orders"]))
         );
     }
 }

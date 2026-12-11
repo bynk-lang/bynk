@@ -176,6 +176,7 @@ fn collect_json_codec_roots(commons: &TypedCommons, ctx: &EmitProjectCtx) -> Vec
                 | StaticOp::RequestCookies(_)
                 | StaticOp::Stream(_)
                 | StaticOp::Forwarded(_)
+                | StaticOp::HtmlRewriter(_)
                 | StaticOp::HttpResult(_)
                 | StaticOp::QueueResult(_)
                 | StaticOp::TestConnection(_)

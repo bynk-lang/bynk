@@ -781,6 +781,10 @@ fn walk_ty(ty: TyId, ctx: &Ctx, visited: &mut HashSet<String>) -> Option<NotComp
             if crate::context_checks::is_secret_type(&name, types) {
                 return Some(NotComparable::Secret);
             }
+            // #3519: a rewriter holds closures, so it is a computation, with no value equality.
+            if crate::templates::is_rewriter_type(&name, types) {
+                return Some(NotComparable::Computation(tys.display(ty)));
+            }
             for a in &args {
                 if let Some(found) = walk_ty(*a, ctx, visited) {
                     return Some(found);
@@ -869,6 +873,9 @@ pub(crate) fn walk_ref(
         TypeRef::Named(id) if params.contains(&id.name.as_str()) => None,
         TypeRef::Named(id) if crate::context_checks::is_secret_type(&id.name, types) => {
             Some(NotComparable::Secret)
+        }
+        TypeRef::Named(id) if crate::templates::is_rewriter_type(&id.name, types) => {
+            Some(NotComparable::Computation(id.name.clone()))
         }
         TypeRef::Named(id) => walk_decl(&id.name, types, visited),
         TypeRef::App { name, args, .. } => args

@@ -37,3 +37,17 @@ pub fn tuning_blocks(tuning: bynk_project::worker_tuning::WorkerTuning) -> Vec<T
     }
     blocks
 }
+
+/// #3517: the `[[tail_consumers]]` of a Worker's `wrangler.toml`, one per consumer, each naming the
+/// Worker that receives its trace events by script name. Left out when there are none.
+pub fn tail_consumer_blocks(scripts: &[String]) -> Vec<TomlBlock> {
+    scripts
+        .iter()
+        .map(|script| {
+            TomlBlock::array_table(
+                WranglerKey::TailConsumers,
+                vec![TomlEntry::kv("service", TomlValue::str(script))],
+            )
+        })
+        .collect()
+}

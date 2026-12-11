@@ -43,6 +43,7 @@
 - [Queue](queue.md)
 - [WebSocket](websocket.md)
 - [Inbound email](inbound-email.md)
+- [Tail Workers](tail-workers.md)
 - [Static assets](assets.md)
 - [Embedded text](embeds.md)
 - [Test fixtures](fixtures.md)

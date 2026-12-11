@@ -52,25 +52,10 @@ can be built, tested and checked before any markup runs through it.
 Experimental: `uses bynk.html.rewriter` needs `bynk.html.rewriter` in `[unstable] allow`, and the
 `Html` and `Href` it takes need `bynk.html.typed`.
 
-### `Rule`
-
-```bynk,ignore
-type Rule = enum {
-	OnElement(selector: String, edits: List[Edit]),
-	OnEnd(edits: List[Edit]),
-}
-```
-
-One step of a rewriter, in the order it was added: the edits for every element a selector
-matches, or the edits for the document's end. A rewriter keeps its steps, and `HtmlRewriter`
-is how they are made.
-
 ### `HtmlRewriter`
 
 ```bynk,ignore
-type HtmlRewriter = {
-	rules: List[Rule],
-}
+type HtmlRewriter = opaque String
 ```
 
 Transforms the HTML an upstream answers: a list of steps (`.on` for an element, `.onEnd` for the
@@ -80,6 +65,12 @@ are constants, written out where `.on` is called (`bynk.html.edit_not_constant`)
 is a value: it never reads or stores the page it will rewrite. Experimental, behind
 `bynk.html.rewriter` and `bynk.html.typed` in `[unstable] allow`.
 
+A rewriter is a built-in type, not a record: the runtime holds its steps, and a later slice adds
+callbacks, which are closures, which no record or sum may hold (`bynk.types.function_at_boundary`).
+So it is built only by `HtmlRewriter.empty()` and the calls below, and, like a function value, it
+is a local, a parameter or a return, never a record field, a sum payload or anything stored or
+sent (`bynk.types.rewriter_at_boundary`).
+
 ```bynk,fragment
 fn branding() -> HtmlRewriter {
   HtmlRewriter.empty()
@@ -88,32 +79,12 @@ fn branding() -> HtmlRewriter {
 }
 ```
 
-### `HtmlRewriter.empty`
-
-```bynk,ignore
-fn HtmlRewriter.empty() -> HtmlRewriter
-```
-
-A rewriter with no steps: it leaves a page as it is.
-
-### `HtmlRewriter.on`
-
-```bynk,ignore
-fn HtmlRewriter.on(self, selector: String, edits: List[Edit]) -> HtmlRewriter
-```
-
-This rewriter, then `edits` applied to every element `selector` matches. Steps run in the order they
-were added, and when several match one element their edits run in that order.
-
-### `HtmlRewriter.onEnd`
-
-```bynk,ignore
-fn HtmlRewriter.onEnd(self, edits: List[Edit]) -> HtmlRewriter
-```
-
-This rewriter, then `edits` applied at the end of the document, after everything else. The end
-of a document can only be appended to, so `edits` are `Append` and `AppendText`
-(`bynk.html.end_edit_unsupported`).
+`HtmlRewriter.empty()` is a rewriter with no steps, which leaves a page as it is. `.on(selector,
+edits)` is this rewriter, then `edits` applied to every element `selector` matches; steps run in
+the order they were added, and when several match one element their edits run in that order.
+`.onEnd(edits)` is this rewriter, then `edits` appended at the end of the document, after
+everything else: the end of a document can only be appended to, so `edits` are `Append` and
+`AppendText` (`bynk.html.end_edit_unsupported`).
 
 ## Source
 

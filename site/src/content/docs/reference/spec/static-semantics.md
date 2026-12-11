@@ -2268,8 +2268,14 @@ The handler takes no `by` clause, since the platform is its only caller
 `bynk.tail.wrong_protocol`. A context MUST declare at most one `from tail` service
 (`bynk.tail.duplicate_service`). `TraceEvent` and the types it is built from are
 exported by `bynk.cloudflare` and are experimental behind the same `bynk.tail` flag. The
-default actor is `Platform`. This slice checks the surface only: a `from tail` service
-does not yet emit a Worker `tail` export.
+default actor is `Platform`. On `--target workers` the Worker exports `tail(events, env, ctx)`,
+which decodes the platform's trace items into `TraceEvent` and runs the handler under
+`ctx.waitUntil`. Which Workers a consumer receives from is set in `bynk.toml`
+(`[deploy] tail_consumers`, replaced per worker group by its own list; see
+[Tail Workers](/reference/tail-workers/)) and checked at the level of Workers:
+`bynk.tail.unknown_consumer`, `bynk.tail.no_handler`, `bynk.tail.self_consumer`,
+`bynk.tail.cycle`, and, for a group holding two `from tail` services,
+`bynk.tail.duplicate_service`. A `foreign("…")` consumer is not checked.
 
 A **`from email("address")`** service (#3328) claims one recipient address, written
 `local@domain` or, for a domain's catch-all, `*@domain`; any other form is
@@ -4319,8 +4325,11 @@ build a rewriter, a value that holds steps in the order they were added; nothing
   an attribute name; `SetAttr` MUST NOT name an event handler (`on…`), `srcdoc`, `style`, `srcset`,
   `imagesrcset` or a URL attribute, and `SetUrlAttr` MUST name a URL attribute, all compared without
   regard to case (`bynk.html.rewrite_unsafe_attribute`);
-- a `Rule` or an `HtmlRewriter` MUST NOT be written out outside `bynk.html.rewriter`
-  (`bynk.html.rewriter_construction`).
+- `HtmlRewriter` is a built-in type whose value the runtime holds, so it is made only by
+  `HtmlRewriter.empty()` and the calls on it; it MUST NOT appear in a record field, a sum-variant payload,
+  an event field, an agent key or store field, a handler or agent signature, or a capability operation
+  signature, and so is confined, as a function value is, to locals, parameters and returns
+  (`bynk.types.rewriter_at_boundary`).
 
 ## §5.12b Named constants {#constants}
 

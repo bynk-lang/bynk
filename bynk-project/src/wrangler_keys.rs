@@ -55,6 +55,8 @@ pub enum WranglerKey {
     Limits,
     /// #4128: Smart Placement (`[placement]`).
     Placement,
+    /// #3517: the Workers that receive this Worker's trace events (`[[tail_consumers]]`).
+    TailConsumers,
     /// A one-per-Worker table named by `bynk-std`'s registry: `version_metadata`, `ai`, `images`
     /// or `analytics`, held as the registry spells it.
     Singleton(&'static str),
@@ -83,6 +85,9 @@ pub enum EnvironmentRule {
     /// Each Service Binding to a project Worker names its deployed name in the environment;
     /// one to a foreign Worker is copied as declared (interop I5, #1972).
     QualifiedServices,
+    /// Each Tail Worker consumer that is a project Worker names its deployed name in the
+    /// environment; a foreign one is copied as declared (#3517).
+    QualifiedTailConsumers,
 }
 
 /// How a name is qualified for an environment.
@@ -129,6 +134,7 @@ impl WranglerKey {
         Self::Observability,
         Self::Limits,
         Self::Placement,
+        Self::TailConsumers,
     ];
 
     /// The key as a header or root entry spells it, dotted for a sub-table
@@ -167,6 +173,7 @@ impl WranglerKey {
             Self::Observability => "observability",
             Self::Limits => "limits",
             Self::Placement => "placement",
+            Self::TailConsumers => "tail_consumers",
             Self::Singleton(table) => table,
         }
     }
@@ -189,7 +196,7 @@ impl WranglerKey {
     pub fn environment_rule(self) -> EnvironmentRule {
         use EnvironmentRule::{
             Copied, DeployedName, Inherited, Qualified, QualifiedQueues, QualifiedServices,
-            QualifiedVars, ResolvedIds,
+            QualifiedTailConsumers, QualifiedVars, ResolvedIds,
         };
         match self {
             Self::Name => DeployedName,
@@ -223,6 +230,7 @@ impl WranglerKey {
             },
             Self::QueueProducers | Self::QueueConsumers => QualifiedQueues,
             Self::Services => QualifiedServices,
+            Self::TailConsumers => QualifiedTailConsumers,
             Self::Containers
             | Self::ContainerImages
             | Self::D1Databases

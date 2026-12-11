@@ -148,8 +148,8 @@ rest is checked when the program is, not when a page flows through it:
   from a string (a URL goes in as an `Href`);
 - a selector is written out and must be in the grammar the engine takes;
 - the edits are constants, so what a rewriter does does not depend on the request;
-- a rewriter is built by `HtmlRewriter.empty().on(…)` and never written out by hand, so none of this
-  can be bypassed.
+- a rewriter is a built-in value, made only by `HtmlRewriter.empty().on(…)`, and kept where it is built:
+  it cannot be a record field, stored or sent, so none of this can be bypassed.
 
 This is the model and its checks. Running a rewriter over a response comes in later slices of the
 work. See the [reference](/reference/bynk-capabilities/#rewriting-html-htmlrewriter-experimental).

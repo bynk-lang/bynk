@@ -824,12 +824,19 @@ impl ApplyWorker<'_, '_, '_, '_, '_> {
             .iter()
             .map(|f| f.binding.clone())
             .collect();
+        let foreign_tail: BTreeSet<String> = self
+            .declared
+            .foreign_tail_consumers
+            .iter()
+            .cloned()
+            .collect();
         let synthesised = bynk_emit::emitter::wrangler::environment::render(
             &config_text,
             environment,
             &bynk_emit::emitter::wrangler::environment::Resolved {
                 kv_ids: &self.bound::<Kv>(),
                 foreign_bindings: &foreign,
+                foreign_tail_consumers: &foreign_tail,
             },
         )
         .map_err(|e| {

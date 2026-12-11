@@ -9,7 +9,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { __bynkRewriteHtml, registerSteps, type RewriteStep } from "../src/htmlrewriter.ts";
+import { __bynkRewriterEmpty, __bynkRewriterOn, __bynkRewriterOnEnd, type RewriteStep } from "../src/htmlrewriter.ts";
+import { __bynkRewriteHtml, registerSteps } from "../src/htmlrewrite.ts";
 import { useWasmHtmlRewriteEngine, wasmRewrite } from "../src/testing/htmlrewriter.ts";
 // @ts-ignore TS2307 when the package is not installed
 import { HTMLRewriter } from "html-rewriter-wasm";
@@ -128,4 +129,14 @@ test("registerSteps registers one end handler for all OnEnd steps", () => {
     { tag: "OnEnd", edits: [{ tag: "Append", markup: "c" }] },
   ]);
   assert.deepEqual(seen, ["on:b", "onDocument"]);
+});
+
+test("the builders add steps in order and leave the receiver as it was", async () => {
+  const empty = __bynkRewriterEmpty();
+  const one = __bynkRewriterOn(empty, "p", [{ tag: "Append", markup: "1" }]);
+  const two = __bynkRewriterOnEnd(one, [{ tag: "Append", markup: "end" }]);
+  assert.deepEqual(empty.steps, []);
+  assert.equal(one.steps.length, 1);
+  assert.deepEqual(two.steps.map((s) => s.tag), ["OnElement", "OnEnd"]);
+  assert.equal(dec.decode(await wasmRewrite(two.steps, enc.encode("<p>x</p>"))), "<p>x1</p>end");
 });

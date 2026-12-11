@@ -1,0 +1,10 @@
+{
+  "blurb": "A Worker cannot be its own Tail Worker consumer: its handler's own invocations would be traced to it, each producing more. A producer and a consumer that share a `[deploy.workers]` group are one Worker, so this is the error for a group that holds the consumer beside a context it observes. Move the consumer to its own group, or out of the group.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.tail.self_consumer",
+  "constructs": [],
+  "example": "[deploy.workers.core]\ncontexts = [\"shop.orders\", \"ops.logs\"]   // ✗ one Worker, and `ops.logs` is its consumer\n\n[deploy.workers.core]\ncontexts = [\"shop.orders\"]               // ✓ `ops.logs` has its own Worker",
+  "severity": "error",
+  "summary": "A Worker is named as its own Tail Worker consumer, as when a group holds a producer and its consumer."
+}

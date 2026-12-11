@@ -177,6 +177,8 @@ pub enum ProjectPathsError {
     /// #3790: a `[deploy.environments.<env>]` entry that is not well formed. An empty
     /// `environment` names the table itself.
     BadDeployEnvironment { environment: String, reason: String },
+    /// #3517: a `tail_consumers` list (in `[deploy]` or a worker group) that is not well formed.
+    BadTailConsumers { reason: String },
     /// #3562: a `[deploy.workers.<key>]` group that is not well formed, or
     /// that breaks a rule across groups. The reason may lead with the
     /// `bynk.deploy.*` code it is.
@@ -273,6 +275,7 @@ pub const MANIFEST_TABLES: &[(&str, &[&str])] = &[
             "workers",
             "email",
             "environments",
+            "tail_consumers",
         ],
     ),
     (
@@ -473,6 +476,7 @@ impl std::fmt::Display for ProjectPathsError {
             } => {
                 write!(f, "`[{table}.{capability}]` {reason}")
             }
+            ProjectPathsError::BadTailConsumers { reason } => write!(f, "`[deploy]` {reason}"),
             ProjectPathsError::BadEmailDeploy { address, reason } if address.is_empty() => {
                 write!(f, "`[deploy.email]` {reason}")
             }
@@ -693,6 +697,7 @@ pub fn check_manifest_str(content: &str) -> Result<(), ProjectPathsError> {
                 drop(crate::hyperdrive::deploy_hyperdrive_from(entries)?);
                 drop(crate::vectorize::deploy_vectorize_from(entries)?);
                 drop(crate::email_deploy::deploy_email_from(entries)?);
+                drop(crate::tail_consumers::deploy_tail_consumers_from(entries)?);
                 drop(crate::trace_sample::deploy_trace_sample_from(entries)?);
                 drop(crate::containers::deploy_containers_from(entries)?);
                 drop(crate::worker_groups::deploy_workers_from(entries)?);

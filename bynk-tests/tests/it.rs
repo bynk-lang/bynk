@@ -685,6 +685,8 @@ mod system {
     mod system_expect_is_binding_behaviour;
     #[path = "system_suite_heading_behaviour.rs"]
     mod system_suite_heading_behaviour;
+    #[path = "tail_workerd.rs"]
+    mod tail_workerd;
     #[path = "template_workerd.rs"]
     mod template_workerd;
     #[path = "test_json.rs"]

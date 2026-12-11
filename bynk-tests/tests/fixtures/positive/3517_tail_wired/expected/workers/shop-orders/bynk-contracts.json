@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "provides": {
+    "orders": "33b75f39d530a3f7"
+  },
+  "expects": {},
+  "provides_shapes": {
+    "orders": "Svc(\"orders\",P(\"qty\",B(\"Int\")),Ret(B(\"Bool\")))"
+  }
+}

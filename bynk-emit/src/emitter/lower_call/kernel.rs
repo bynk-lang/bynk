@@ -6,7 +6,8 @@
 
 use bynk_check::checker::{Callee, Ty, TyId};
 use bynk_check::kernel_op::{
-    EffectOp, EffectResultOp, EnumOp, HttpResultOp, KernelOp, OrdOp, TestConnectionOp,
+    EffectOp, EffectResultOp, EnumOp, HtmlRewriterOp, HttpResultOp, KernelOp, OrdOp,
+    TestConnectionOp,
 };
 use bynk_ts::{TsArrowBody, TsBinaryOp, TsExpr, TsLit, TsObjectEntry, TsType};
 
@@ -322,6 +323,17 @@ pub(in crate::emitter) fn lower_kernel_method_call(
             | KernelOp::RequestCookies(_)
             | KernelOp::TokenClaims(_) => {
                 return Some(lower_receiver_call(kop.name(), receiver, args, cx, pre));
+            }
+            // #3519: `on` and `onEnd` add a step to an `HtmlRewriter` and answer the new one, in
+            // the runtime adapter (`__bynkRewriterOn`, `__bynkRewriterOnEnd`), the receiver first.
+            KernelOp::HtmlRewriter(op) => {
+                let name = match op {
+                    HtmlRewriterOp::On => "__bynkRewriterOn",
+                    HtmlRewriterOp::OnEnd => "__bynkRewriterOnEnd",
+                };
+                let mut lowered = vec![pre.lower_node(receiver, cx)];
+                lowered.extend(args.iter().map(|a| pre.lower_node(a, cx)));
+                return Some(call(ident(name), lowered));
             }
             // v0.110 (ADR 0142): the `Bytes` kernel. `length` is the octet
             // count; `toBase64` encodes; `decodeUtf8` is a guarded UTF-8 decode

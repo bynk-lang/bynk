@@ -21,7 +21,8 @@
 // not type-checked, and the part of the package used here is declared below.
 // @ts-ignore TS2307 when the package is not installed
 import { HTMLRewriter } from "html-rewriter-wasm";
-import { registerHtmlRewriteEngine, registerSteps, type HandlerRegistry, type RewriteEngine, type RewriteStep } from "../htmlrewriter.ts";
+import type { RewriteStep } from "../htmlrewriter.ts";
+import { registerHtmlRewriteEngine, registerSteps, type HandlerRegistry, type RewriteEngine } from "../htmlrewrite.ts";
 
 /** The part of `html-rewriter-wasm`'s rewriter this module uses. */
 interface WasmRewriter extends HandlerRegistry {

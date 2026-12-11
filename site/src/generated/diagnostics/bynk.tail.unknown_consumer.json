@@ -1,0 +1,10 @@
+{
+  "blurb": "`tail_consumers` names each consumer by its qualified context name, and it must be a context the project declares, or `foreign(\"<worker>\")` for a Worker outside the build. A name that matches no context is usually a typo, or a context that has since been renamed. Correct the entry, or remove it.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.tail.unknown_consumer",
+  "constructs": [],
+  "example": "[deploy]\ntail_consumers = [\"ops.logss\"]   // ✗ no such context\n\n[deploy]\ntail_consumers = [\"ops.logs\"]    // ✓",
+  "severity": "error",
+  "summary": "`tail_consumers` names a context the project does not declare."
+}
