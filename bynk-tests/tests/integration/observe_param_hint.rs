@@ -64,6 +64,7 @@ fn a_near_miss_of_a_parameter_suggests_it() {
         "{:?}",
         u[0].notes
     );
+    assert_eq!(u[0].suggestions.len(), 1, "{:?}", u[0].suggestions);
 }
 
 #[test]

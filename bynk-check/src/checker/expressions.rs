@@ -934,6 +934,8 @@ fn suggest_observation_param(err: CompileError, params: &[String]) -> CompileErr
     if err.category != "bynk.resolve.unknown_name" {
         return err;
     }
+    // The message is the one `bynk.resolve.unknown_name` is built with in `check_ident` (this file);
+    // the integration tests in `observe_param_hint.rs` fail if its wording drifts from this.
     let Some(name) = err
         .message
         .strip_prefix("unknown name `")
@@ -946,7 +948,8 @@ fn suggest_observation_param(err: CompileError, params: &[String]) -> CompileErr
         .iter()
         .filter(|p| {
             let q = p.to_ascii_lowercase();
-            crate::exports::strsim(&lower, &q) <= 2
+            // A short parameter name is close to every short word, so the edit distance scales.
+            crate::exports::strsim(&lower, &q) <= if q.len() < 4 { 1 } else { 2 }
                 || (q.len() >= 3 && lower.starts_with(&q))
                 || (lower.len() >= 3 && q.starts_with(&lower))
         })
@@ -4623,15 +4626,23 @@ pub(crate) fn check_field_access(
             };
             err = err
                 .with_note(format!(
-                    "only an integer literal followed by a unit is a `Duration` (`5.{0}`); an `Int` count becomes one by scaling a unit: write `{shown} * {one}`",
+                    "only an integer literal followed by a unit is a `Duration` (`5.{0}`); an `Int` count becomes one by scaling a unit: write `({shown} * {one})`",
                     unit.name_for(5)
                 ))
                 .with_suggestion(
-                    format!("scale a unit by the count: `{shown} * {one}`"),
-                    vec![(
-                        bynk_syntax::span::Span::new(receiver.span.end, field.span.end),
-                        format!(" * {one}"),
-                    )],
+                    format!("scale a unit by the count: `({shown} * {one})`"),
+                    // Parenthesised, so a further postfix (`n.seconds.toMinutes()`) still applies
+                    // to the whole `Duration`.
+                    vec![
+                        (
+                            bynk_syntax::span::Span::new(receiver.span.start, receiver.span.start),
+                            "(".to_string(),
+                        ),
+                        (
+                            bynk_syntax::span::Span::new(receiver.span.end, field.span.end),
+                            format!(" * {one})"),
+                        ),
+                    ],
                     applicability,
                 );
         }
@@ -7181,4 +7192,33 @@ pub(super) fn method_not_found_error(type_name: &str, method: &Ident, ctx: &Ctx)
             method.name
         ),
     )
+}
+
+#[cfg(test)]
+mod observation_param_hint_tests {
+    use super::*;
+
+    fn unknown(name: &str) -> CompileError {
+        CompileError::new(
+            "bynk.resolve.unknown_name",
+            bynk_syntax::span::Span::new(0, name.len()),
+            format!("unknown name `{name}`"),
+        )
+    }
+
+    #[test]
+    fn a_short_parameter_does_not_match_an_unrelated_short_name() {
+        let params = vec!["to".to_string()];
+        for name in ["x", "ab", "id"] {
+            let e = suggest_observation_param(unknown(name), &params);
+            assert!(e.suggestions.is_empty(), "{name}: {:?}", e.suggestions);
+        }
+    }
+
+    #[test]
+    fn a_short_parameter_still_matches_a_one_letter_slip() {
+        let params = vec!["to".to_string()];
+        let e = suggest_observation_param(unknown("too"), &params);
+        assert_eq!(e.suggestions.len(), 1);
+    }
 }

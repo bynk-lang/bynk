@@ -428,7 +428,7 @@ fn a_duration_unit_on_an_int_name_is_fixed_to_a_scaling() {
         d.error
             .notes
             .iter()
-            .any(|n| n.contains("TOKEN_CACHE_SECONDS * 1.second")),
+            .any(|n| n.contains("(TOKEN_CACHE_SECONDS * 1.second)")),
         "{:?}",
         d.error.notes
     );
@@ -436,8 +436,23 @@ fn a_duration_unit_on_an_int_name_is_fixed_to_a_scaling() {
     assert_eq!(s.applicability, Applicability::MachineApplicable);
     let fixed = apply(src, &s);
     assert!(
-        fixed.contains("TOKEN_CACHE_SECONDS * 1.second"),
+        fixed.contains("(TOKEN_CACHE_SECONDS * 1.second)"),
         "scaled by one unit: {fixed:?}"
+    );
+    assert_clean("app/refine.bynk", &fixed);
+}
+
+#[test]
+fn the_duration_unit_fix_keeps_a_chained_call_on_the_whole_duration() {
+    // `n.seconds.toMinutes()` must not become `n * 1.second.toMinutes()`, which is `n * 0`.
+    let src = "commons app.refine\n\n\
+               fn mins(n: Int) -> Int {\n  n.seconds.toMinutes()\n}\n";
+    let diags = diagnose_with("app/refine.bynk", src);
+    let s = sole_suggestion(&diags, "bynk.types.field_access_on_non_record");
+    let fixed = apply(src, &s);
+    assert!(
+        fixed.contains("(n * 1.second).toMinutes()"),
+        "the scaling is parenthesised: {fixed:?}"
     );
     assert_clean("app/refine.bynk", &fixed);
 }
