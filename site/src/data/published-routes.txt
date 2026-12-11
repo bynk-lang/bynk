@@ -690,8 +690,7 @@
 /book/reference/diagnostics/bynk.package.name_mismatch/
 /book/reference/diagnostics/bynk.package.not_fetched/
 /book/reference/diagnostics/bynk.package.toolchain_too_old/
-/book/reference/diagnostics/bynk.package.toolchain_too_old/
-/reference/diagnostics/bynk.package.unit_not_exported/
+/book/reference/diagnostics/bynk.package.unit_not_exported/
 /book/reference/diagnostics/bynk.package.unknown_unit/
 /book/reference/diagnostics/bynk.package.unsafe_source/
 /book/reference/diagnostics/bynk.package.unsupported_in_dependency/
@@ -2012,6 +2011,7 @@
 /reference/diagnostics/bynk.package.lock_out_of_date/
 /reference/diagnostics/bynk.package.name_mismatch/
 /reference/diagnostics/bynk.package.not_fetched/
+/reference/diagnostics/bynk.package.toolchain_too_old/
 /reference/diagnostics/bynk.package.unit_not_exported/
 /reference/diagnostics/bynk.package.unknown_unit/
 /reference/diagnostics/bynk.package.unsafe_source/
