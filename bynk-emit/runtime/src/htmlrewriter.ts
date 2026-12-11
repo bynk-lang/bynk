@@ -25,6 +25,26 @@ export type RewriteStep =
   | { readonly tag: "OnElement"; readonly selector: string; readonly edits: readonly RewriteEdit[] }
   | { readonly tag: "OnEnd"; readonly edits: readonly RewriteEdit[] };
 
+/** A rewriter: the steps added so far, in order. The emitted `HtmlRewriter` type is this shape under a brand. */
+export interface RewriterValue {
+  readonly steps: readonly RewriteStep[];
+}
+
+/** `HtmlRewriter.empty()`: no steps, so a page is left as it is. */
+export function __bynkRewriterEmpty(): RewriterValue {
+  return { steps: [] };
+}
+
+/** `rewriter.on(selector, edits)`: a new rewriter with the step added; the receiver is not changed. */
+export function __bynkRewriterOn(rewriter: RewriterValue, selector: string, edits: readonly RewriteEdit[]): RewriterValue {
+  return { steps: [...rewriter.steps, { tag: "OnElement", selector, edits }] };
+}
+
+/** `rewriter.onEnd(edits)`: a new rewriter with the document-end step added. */
+export function __bynkRewriterOnEnd(rewriter: RewriterValue, edits: readonly RewriteEdit[]): RewriterValue {
+  return { steps: [...rewriter.steps, { tag: "OnEnd", edits }] };
+}
+
 /** The part of an engine's `Element` the edits use. */
 export interface EngineElement {
   before(content: string, options?: { html?: boolean }): unknown;

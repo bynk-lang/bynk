@@ -1143,6 +1143,7 @@
 /book/reference/diagnostics/bynk.types.request_cookies_at_boundary/
 /book/reference/diagnostics/bynk.types.request_query_at_boundary/
 /book/reference/diagnostics/bynk.types.return_mismatch/
+/book/reference/diagnostics/bynk.types.rewriter_at_boundary/
 /book/reference/diagnostics/bynk.types.rounding_mode_position/
 /book/reference/diagnostics/bynk.types.select_tail_has_select/
 /book/reference/diagnostics/bynk.types.sequence_needs_result/
@@ -2572,6 +2573,7 @@
 /reference/diagnostics/bynk.types.request_cookies_at_boundary/
 /reference/diagnostics/bynk.types.request_query_at_boundary/
 /reference/diagnostics/bynk.types.return_mismatch/
+/reference/diagnostics/bynk.types.rewriter_at_boundary/
 /reference/diagnostics/bynk.types.rounding_mode_position/
 /reference/diagnostics/bynk.types.secret_at_boundary/
 /reference/diagnostics/bynk.types.secret_not_comparable/

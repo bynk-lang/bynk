@@ -122,22 +122,30 @@ fn compile(shop: &PathBuf) -> (Vec<String>, String) {
     (files_under(&out), manifest)
 }
 
-/// Dormant until slice 1b-ii: a project that uses typed HTML, or the rewriter itself, emits no
-/// adapter, no test engine and no npm package for it. Nothing names them yet, so a deployed Worker
-/// and every existing project are unchanged.
+/// A project that never builds a rewriter emits nothing of it, and one that does emits the adapter
+/// but never the test engine or the npm package behind it: a deployed Worker runs workerd's own
+/// `HTMLRewriter`, so the pinned WASM build reaches only a test build.
 #[test]
-fn nothing_emitted_names_the_rewriter_engine_yet() {
-    for (name, source) in [
+fn only_a_project_that_builds_a_rewriter_emits_the_adapter_and_never_the_engine() {
+    for (name, source, adapter) in [
         (
             "rewriter-emit-html-only",
             "commons shop.page {\n\tuses bynk.html\n\n\tfn note() -> Html {\n\t\thtml\"<p>hi</p>\"\n\t}\n}\n",
+            false,
         ),
-        ("rewriter-emit-rewriter", PAGE),
-        ("rewriter-emit-plain", PLAIN),
+        ("rewriter-emit-rewriter", PAGE, true),
+        ("rewriter-emit-plain", PLAIN, false),
     ] {
         let (files, manifest) = compile(&project(name, source));
+        assert_eq!(
+            files
+                .iter()
+                .any(|f| f.ends_with("htmlrewriter.ts") && !f.contains("testing")),
+            adapter,
+            "{name}: {files:?}"
+        );
         assert!(
-            files.iter().all(|f| !f.contains("htmlrewriter")),
+            files.iter().all(|f| !f.contains("testing/htmlrewriter")),
             "{name}: {files:?}"
         );
         assert!(

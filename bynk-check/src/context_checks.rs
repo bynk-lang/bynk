@@ -9282,6 +9282,23 @@ pub fn reject_fn_types(
                 ),
             );
         }
+        // #3519: an `HtmlRewriter` is built and run in place; its callbacks are closures over the
+        // program's own values, so it has no wire form. Like a function type, it is confined to
+        // locals, parameters and returns, and refused in every position this walk judges.
+        TypeRef::Named(id) if crate::templates::is_rewriter_type(&id.name, types) => {
+            errors.push(
+                CompileError::new(
+                    "bynk.types.rewriter_at_boundary",
+                    id.span,
+                    format!(
+                        "an `HtmlRewriter` cannot appear in {what} — a rewriter is built and run in place, its callbacks are closures, and nothing about it serialises"
+                    ),
+                )
+                .with_note(
+                    "keep the data the rewriter is built from (a banner's text, a nonce) and build the rewriter where it runs",
+                ),
+            );
+        }
         // v0.91 (ADR 0115 D2): a `Query[T]` is non-storable and non-boundary —
         // built, passed within an agent, and executed, never persisted or sent.
         TypeRef::Query(_, span) => {

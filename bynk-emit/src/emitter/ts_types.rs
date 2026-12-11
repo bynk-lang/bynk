@@ -208,6 +208,16 @@ pub(crate) fn inbound_request_ts_type() -> TsType {
     ])
 }
 
+/// #3519: an `HtmlRewriter` as TypeScript, structural: the steps the runtime adapter
+/// (`runtime/src/htmlrewriter.ts`) reads. Kept loose (`unknown`) so `bynk.html.rewriter` need not
+/// import the runtime's step types.
+pub(crate) fn html_rewriter_ts_type() -> TsType {
+    TsType::Object(vec![bynk_ts::TsTypeMember::readonly_prop(
+        "steps",
+        TsType::named("readonly unknown[]"),
+    )])
+}
+
 /// #3752 (D8): `Forwarded` as TypeScript, structural: `status()` and
 /// `header(name)`. `Upstream.forward` builds one over the upstream's answer.
 pub(crate) fn forwarded_ts_type() -> TsType {

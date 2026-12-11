@@ -4306,8 +4306,11 @@ build a rewriter, a value that holds steps in the order they were added; nothing
   an attribute name; `SetAttr` MUST NOT name an event handler (`on…`), `srcdoc`, `style`, `srcset`,
   `imagesrcset` or a URL attribute, and `SetUrlAttr` MUST name a URL attribute, all compared without
   regard to case (`bynk.html.rewrite_unsafe_attribute`);
-- a `Rule` or an `HtmlRewriter` MUST NOT be written out outside `bynk.html.rewriter`
-  (`bynk.html.rewriter_construction`).
+- `HtmlRewriter` is a built-in type whose value the runtime holds, so it is made only by
+  `HtmlRewriter.empty()` and the calls on it; it MUST NOT appear in a record field, a sum-variant payload,
+  an event field, an agent key or store field, a handler or agent signature, or a capability operation
+  signature, and so is confined, as a function value is, to locals, parameters and returns
+  (`bynk.types.rewriter_at_boundary`).
 
 ## §5.12b Named constants {#constants}
 

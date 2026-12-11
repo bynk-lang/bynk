@@ -1,0 +1,36 @@
+context t.page
+
+uses bynk.html
+uses bynk.html.rewriter
+
+type Holder = {
+  rewriter: HtmlRewriter,
+}
+
+type Choice =
+  | Plain
+  | Rewritten(rewriter: HtmlRewriter)
+
+event Rewrote = { rewriter: HtmlRewriter }
+
+capability Rewrites {
+  fn make() -> Effect[HtmlRewriter]
+}
+
+provides Rewrites = Maker {
+  fn make() -> Effect[HtmlRewriter] {
+    Effect.pure(HtmlRewriter.empty())
+  }
+}
+
+agent Page {
+  key id: String
+  store held: Cell[Option[HtmlRewriter]]
+  on call take(r: HtmlRewriter) -> Effect[()] { Effect.pure(()) }
+}
+
+service api from http {
+  on GET("/r") () -> Effect[HttpResult[HtmlRewriter]] by v: Visitor {
+    Ok(HtmlRewriter.empty())
+  }
+}

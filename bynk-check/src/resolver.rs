@@ -5322,7 +5322,16 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                 let is_unsafe_constructor =
                     method.name == "unsafe" && matches!(decl.body, TypeBody::Opaque { .. });
                 let is_variant = sum_static_member(decl, &method.name);
-                if !(is_static_method || is_of_constructor || is_unsafe_constructor || is_variant) {
+                // #3519: `HtmlRewriter.empty()`, a built-in static the checker lowers to the runtime.
+                let is_rewriter_empty = method.name == "empty"
+                    && crate::templates::rewriter_item(decl)
+                        == Some(crate::templates::REWRITER_ITEM);
+                if !(is_static_method
+                    || is_of_constructor
+                    || is_unsafe_constructor
+                    || is_variant
+                    || is_rewriter_empty)
+                {
                     cx.errors.push(
                         CompileError::new(
                             "bynk.resolve.unknown_static_member",

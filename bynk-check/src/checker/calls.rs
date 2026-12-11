@@ -3353,15 +3353,9 @@ pub(crate) fn check_method_call(
     {
         return r;
     }
-    let errors_before = ctx.errors.len();
     let r = check_method_call_inner(
         receiver, method, type_args, args, span, expected, expr_id, ctx,
     );
-    // #3519: `.on` and `.onEnd` on an `HtmlRewriter` take a literal selector and constant edits.
-    // Only a call whose arguments are well typed is judged: a type error is reported alone.
-    if ctx.errors.len() == errors_before {
-        super::rewriter::check_rewriter_call(receiver, method, args, ctx);
-    }
     super::nested_effect::method_result(r, span, ctx)
 }
 
@@ -3583,6 +3577,11 @@ fn check_method_call_inner(
         && ctx.lookup(id.name.as_str()).is_none()
         && ctx.input.types.contains_key(&id.name)
     {
+        if let Some(r) =
+            super::html_rewriter_calls::check_rewriter_static(id, method, args, span, expr_id, ctx)
+        {
+            return r;
+        }
         return static_or_seam(id, method, type_args, args, span, expected, expr_id, ctx);
     }
     // v0.20b: qualified statics on the built-in collection types —
@@ -4003,6 +4002,12 @@ fn check_method_call_inner(
     }
     // #3752: an `InboundRequest`'s and a `Forwarded`'s reads.
     if let Some(r) = check_pass_through_call(recv_ty, method, args, span, expr_id, ctx) {
+        return r;
+    }
+    // #3519: an `HtmlRewriter`'s `on` and `onEnd`.
+    if let Some(r) =
+        super::html_rewriter_calls::check_rewriter_method(recv_ty, method, args, span, expr_id, ctx)
+    {
         return r;
     }
     // Find a named type for the receiver, then look up its instance methods.
