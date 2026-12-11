@@ -145,5 +145,19 @@ function __bynkTailItem(e: any): unknown {
 }
 async function __bynkDeliverTail(events: ReadonlyArray<unknown>, run: (items: unknown[], exec: __BynkJobExec) => Promise<void>): Promise<void> {
   const exec = __bynkJobExec();
-  await __bynkJobSettle(exec, run(events.map(__bynkTailItem), exec));
+  // The entry never throws (a Tail Worker has no one to report to): it logs a fault by its error type and
+  // returns. The case would pass whatever the handler did, so the fault it logs is read back and fails the case.
+  const warn = globalThis.console.warn;
+  const faults: string[] = [];
+  globalThis.console.warn = (...args: unknown[]): void => {
+    const line = args[0];
+    if (typeof line === "string" && line.startsWith("tail: handler faulted")) faults.push(line);
+    else warn(...args);
+  };
+  try {
+    await __bynkJobSettle(exec, run(events.map(__bynkTailItem), exec));
+  } finally {
+    globalThis.console.warn = warn;
+  }
+  if (faults.length > 0) throw new globalThis.Error(`the tail handler faulted: ${faults[0]}`);
 }

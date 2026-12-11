@@ -1,0 +1,11 @@
+context ops.logs
+
+consumes bynk.cloudflare { TraceEvent }
+
+service ship from tail {
+  on trace(events: List[TraceEvent]) -> Effect[()] {
+    let n = events.length() - events.length()
+    let _ = 1 / n
+    Effect.pure(())
+  }
+}

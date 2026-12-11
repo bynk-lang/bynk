@@ -1,0 +1,5 @@
+context ops.logs
+
+service web from http {
+  on GET("/x") () -> Effect[HttpResult[String]] by v: Visitor { Ok("x") }
+}
