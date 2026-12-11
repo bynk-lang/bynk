@@ -1492,7 +1492,7 @@ bynk deploy --move-agent shop.orders --dry-run
 ```
 
 ```
-bynk: warning: moving context `shop.orders` keeps its agents' state, but from the commit on shop-orders until core goes live again, calls to the moving contexts fail: a window of roughly 2–8 seconds, from the commit until the receiver goes live, plus the time the new version takes to reach every location (measured).
+bynk: warning: moving context `shop.orders` keeps its agents' state, but from the commit on shop-orders until core goes live again, calls to the moving contexts fail: a window of roughly 2–8 seconds, including the time the new version takes to reach every location (measured).
 orphan worker shop-orders (contexts shop.orders)
 durable object Counter (sqlite; advisory — Cloudflare reconciles it)
 deploy core

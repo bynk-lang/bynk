@@ -731,7 +731,7 @@ fn window_warning(set: &PlannedSet) -> Entry {
     Entry::new(
         AGENT_MOVE_WINDOW,
         format!(
-            "moving {} keeps its agents' state, but from the commit on {} until {} goes live again, calls to the moving contexts fail: a window of roughly 2–8 seconds, from the commit until the receiver goes live, plus the time the new version takes to reach every location (measured).",
+            "moving {} keeps its agents' state, but from the commit on {} until {} goes live again, calls to the moving contexts fail: a window of roughly 2–8 seconds, including the time the new version takes to reach every location (measured).",
             contexts_phrase(&contexts),
             set.commit.join(", "),
             set.go_live.join(", ")
