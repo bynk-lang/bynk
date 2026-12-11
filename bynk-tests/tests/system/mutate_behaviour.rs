@@ -545,3 +545,89 @@ fn changed_and_mutate_jobs_need_mutate_and_jobs_needs_a_count() {
     let r = run_in(&fixture(), &["--mutate", "--mutate-jobs", "0"]);
     assert!(!r.success, "zero jobs is refused");
 }
+
+/// Each mutant of a report as `decl from→to status`, in report order.
+fn statuses(block: &serde_json::Value) -> Vec<String> {
+    block["mutants"]
+        .as_array()
+        .expect("mutants")
+        .iter()
+        .map(|m| {
+            format!(
+                "{} {}→{} {}",
+                m["decl"].as_str().unwrap(),
+                m["from"].as_str().unwrap(),
+                m["to"].as_str().unwrap(),
+                m["status"].as_str().unwrap()
+            )
+        })
+        .collect()
+}
+
+/// #5302 slice 3: `--mutate-fast` skips `tsc` per mutant. On a project where `tsc` rejects none of
+/// the mutants it reports what a default run reports, a survivor having been checked again.
+#[test]
+fn mutate_fast_reports_what_a_default_run_reports_when_tsc_rejects_nothing() {
+    if !can_run() {
+        return;
+    }
+    let project = fixture().with_file_name("mutate_guards");
+    let default = mutation_block(&project, &[]);
+    let mut fast = mutation_block(&project, &["--mutate-fast"]);
+    let note = fast
+        .as_object_mut()
+        .unwrap()
+        .remove("fast")
+        .expect("a fast run says so");
+    assert_eq!(statuses(&fast), statuses(&default), "{fast}\n{default}");
+    assert_eq!(fast, default);
+    assert!(
+        note["reverified"].as_u64().unwrap() >= 1,
+        "the survivor was checked by tsc: {note}"
+    );
+    assert_eq!(note["changed"], 0, "tsc agreed with the faster run: {note}");
+    assert!(
+        default.get("fast").is_none(),
+        "a default report carries no `fast` entry"
+    );
+}
+
+/// #5302 slice 3: a mutant Bynk's checker accepts and `tsc` refuses (an `if` forced `true` leaves
+/// its `else`'s `match` narrowed to one arm). A default run calls it `invalid`. A fast run runs it:
+/// where no case fails it survives and is re-verified, so it is `invalid` too; where a case fails
+/// an assertion it is `killed`, the one difference the report states.
+#[test]
+fn mutate_fast_rechecks_a_survivor_tsc_would_have_rejected() {
+    if !can_run() {
+        return;
+    }
+    let project = fixture().with_file_name("mutate_fast");
+    let default = mutation_block(&project, &[]);
+    let mut fast = mutation_block(&project, &["--mutate-fast"]);
+    let note = fast
+        .as_object_mut()
+        .unwrap()
+        .remove("fast")
+        .expect("a fast run says so");
+    let (d, f) = (statuses(&default), statuses(&fast));
+    assert!(d.contains(&"narrow big→true invalid".to_string()), "{d:?}");
+    assert!(d.contains(&"twice big→true invalid".to_string()), "{d:?}");
+    // The survivor was run, re-verified, and is `invalid` as in a default run.
+    assert!(f.contains(&"narrow big→true invalid".to_string()), "{f:?}");
+    // The mutant a case fails by an assertion is `killed` in a fast run: the difference.
+    assert!(f.contains(&"twice big→true killed".to_string()), "{f:?}");
+    let differing: Vec<_> = d.iter().zip(&f).filter(|(a, b)| a != b).collect();
+    assert_eq!(
+        differing.len(),
+        1,
+        "only that mutant differs: {differing:?}"
+    );
+    assert_eq!(note, serde_json::json!({ "reverified": 1, "changed": 1 }));
+}
+
+/// `--mutate-fast` is for `--mutate`.
+#[test]
+fn mutate_fast_needs_mutate() {
+    let r = run_in(&fixture(), &["--mutate-fast"]);
+    assert!(!r.success, "`--mutate-fast` needs `--mutate`");
+}

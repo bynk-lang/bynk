@@ -1475,6 +1475,16 @@ fn ms(d: std::time::Duration) -> f64 {
 }
 
 impl PhaseTimes {
+    /// Two runs of one mutant as one: each figure summed.
+    pub fn plus(self, other: PhaseTimes) -> PhaseTimes {
+        PhaseTimes {
+            compile_ms: self.compile_ms + other.compile_ms,
+            tsc_ms: self.tsc_ms + other.tsc_ms,
+            node_ms: self.node_ms + other.node_ms,
+            total_ms: self.total_ms + other.total_ms,
+        }
+    }
+
     /// The phases a run recorded and the wall-clock of the whole run.
     pub fn new(phases: crate::phase_timing::Phases, total: std::time::Duration) -> Self {
         PhaseTimes {
