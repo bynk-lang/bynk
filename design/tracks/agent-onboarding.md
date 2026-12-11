@@ -882,7 +882,7 @@ repository, not a slice here.
 
 - **Over-fitting to the benchmark.** Use varied tasks, rotate some each release,
   and read the friction logs, not only the counts.
-- **Alias rot.** The `site` CI check pins every alias to a real section (D2).
+- **Alias rot.** `book_golden` (a Rust test that builds the bundle; see the S4 outcome) pins every alias to a real section (D2).
 - **Weight tuning.** 1.2 and 0.7 are starting values (D1); the golden set (§9)
   is what stops a later change regressing a good answer.
 - **`AGENTS.md` drift.** It's generated, version-stamped, length-tested and

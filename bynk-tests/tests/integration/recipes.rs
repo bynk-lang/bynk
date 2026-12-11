@@ -60,6 +60,21 @@ fn recipes() -> Vec<Recipe> {
     out
 }
 
+/// The front-matter keys a recipe may use. The site's schema validates the shape of `tasks` and
+/// `anchor`, but it does not refuse a key it does not know: a misspelt `anchor:` or `task:` is silently
+/// dropped, so this is where it is caught.
+const ALLOWED_KEYS: [&str; 5] = ["title", "description", "tasks", "anchor", "sidebar"];
+
+/// The top-level keys of a front matter that a recipe may not use.
+fn unknown_keys(front: &str) -> Vec<String> {
+    front
+        .lines()
+        .filter(|l| !l.starts_with(' ') && !l.starts_with('#'))
+        .filter_map(|l| l.split_once(':').map(|(k, _)| k.trim().to_string()))
+        .filter(|k| !k.is_empty() && !ALLOWED_KEYS.contains(&k.as_str()))
+        .collect()
+}
+
 /// A scalar front-matter field (`title: …`), unquoted.
 fn field(front: &str, key: &str) -> Option<String> {
     front.lines().find_map(|l| {
@@ -105,6 +120,12 @@ fn squash(text: &str) -> String {
 #[test]
 fn every_recipe_carries_its_front_matter() {
     for r in recipes() {
+        assert!(
+            unknown_keys(&r.front).is_empty(),
+            "{} uses front-matter key(s) {:?}; a recipe may use only {ALLOWED_KEYS:?}",
+            r.name,
+            unknown_keys(&r.front)
+        );
         let title = field(&r.front, "title");
         assert!(
             title.as_deref().is_some_and(|t| !t.is_empty()),
@@ -164,6 +185,12 @@ fn a_test_recipes_code_is_in_the_suite_it_is_anchored_to() {
             r.name
         );
         for code in shown {
+            // `contains("")` is always true, so an empty fragment would match any suite.
+            assert!(
+                !code.is_empty(),
+                "{} shows an empty ```bynk,fragment block",
+                r.name
+            );
             assert!(
                 suite.contains(&code),
                 "{}: this test code is not in {anchor}, so it is not code that runs:\n{code}",
@@ -198,4 +225,31 @@ fn no_two_answers_claim_one_question() {
             }
         }
     }
+}
+
+#[test]
+fn a_misspelt_front_matter_key_is_refused() {
+    assert!(
+        unknown_keys("title: T\ndescription: D\ntasks:\n  - a b\nsidebar:\n  order: 1").is_empty()
+    );
+    assert_eq!(
+        unknown_keys("title: T\nanchors: examples/x/tests/x.bynk"),
+        ["anchors"]
+    );
+    assert_eq!(unknown_keys("title: T\ntask:\n  - a b"), ["task"]);
+    // A nested key is its parent's, not a top-level one.
+    assert!(unknown_keys("sidebar:\n  order: 1\n  badge: x").is_empty());
+}
+
+#[test]
+fn fragments_finds_an_indented_fence_and_keeps_an_empty_one() {
+    // A fence inside a list item is indented; its body is found, and whitespace is squashed.
+    let page =
+        "- an item\n\n  ```bynk,fragment\n  case \"a\" {\n    expect 1 == 1\n  }\n  ```\n\ntext\n";
+    assert_eq!(fragments(page), ["case \"a\" { expect 1 == 1 }"]);
+    // An empty fragment is found as `""`, which the anchor test refuses.
+    assert_eq!(fragments("```bynk,fragment\n```\n"), [""]);
+    // Other fences are not fragments.
+    assert!(fragments("```bynk\nfn f() -> Int { 1 }\n```\n").is_empty());
+    assert_eq!(squash("a \n\t b   c"), "a b c");
 }

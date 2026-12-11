@@ -270,7 +270,7 @@ fn a_recipes_task_phrases_find_the_recipe() {
             .skip_while(|l| l.trim_end() != "tasks:")
             .skip(1)
             .map_while(|l| l.strip_prefix("  - "))
-            .map(|t| t.trim().to_string())
+            .map(|t| t.trim().trim_matches(|c| c == '"' || c == '\'').to_string())
             .collect();
         let recipe_page = format!("by-example/recipes/{stem}#");
         for task in tasks {
