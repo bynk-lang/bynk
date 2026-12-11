@@ -66,7 +66,7 @@ pub enum TailEventKind {
     Exception,
     Request,
     TailInfo,
-    /// #5392: a request, queue batch or other invocation that logged nothing and threw nothing.
+    /// #5392: one per invocation Wrangler reports.
     Invocation,
 }
 
@@ -231,10 +231,9 @@ pub enum TailEvent {
         /// The message's `eventTimestamp`, epoch milliseconds; `null` when absent.
         at: Option<i64>,
     },
-    /// #5392: an invocation Wrangler reported that carries no log, no exception and no tail-info,
-    /// such as a healthy request from a Worker that logs nothing. Without it that request is
-    /// invisible to `bynk tail --format json`, and so is the `version` that served it. An
-    /// invocation with a log or an exception is already told by those events and gets none.
+    /// #5392: one invocation Wrangler reported (a request, a queue batch, a cron firing), written
+    /// for every one whether or not it logged or threw, so that counting requests per `version`
+    /// does not depend on whether a handler logged. Its `log` and `exception` events follow it.
     Invocation {
         worker: String,
         context: String,
@@ -745,6 +744,27 @@ fn parse_tail_json(
         .map(str::to_string);
     let mut events = Vec::new();
 
+    // #5392: one `invocation` for every invocation Wrangler reports, whether or not it logged or
+    // threw: a count of requests per `version` must not depend on whether a handler logged. A
+    // tail-info message is about the tail, not an invocation.
+    let is_tail_info = raw
+        .get("event")
+        .and_then(|e| e.get("type"))
+        .and_then(|v| v.as_str())
+        .is_some();
+    if raw.get("outcome").is_some() && !is_tail_info {
+        events.push(TailEvent::Invocation {
+            worker: worker.to_string(),
+            context: fallback_context.to_string(),
+            outcome: outcome.clone(),
+            method: method.clone(),
+            route: route.clone(),
+            status,
+            at: event_time,
+            version: version.clone(),
+        });
+    }
+
     // #5046: a tail-info message (`{"type": "overload", "message": ...}`) is about the tail, not a
     // request: it has no logs or exceptions, and says where Cloudflare dropped messages.
     if let Some(kind) = raw
@@ -875,20 +895,6 @@ fn parse_tail_json(
                 version: version.clone(),
             });
         }
-    }
-    // #5392: nothing above said anything about this message, which is an invocation that logged
-    // nothing and threw nothing. Say that it happened, and which version served it.
-    if events.is_empty() && raw.get("outcome").is_some() {
-        events.push(TailEvent::Invocation {
-            worker: worker.to_string(),
-            context: fallback_context.to_string(),
-            outcome,
-            method,
-            route,
-            status,
-            at: event_time,
-            version,
-        });
     }
     events
 }
