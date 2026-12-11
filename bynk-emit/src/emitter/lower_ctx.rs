@@ -1200,7 +1200,19 @@ impl<'a> LowerCtx<'a> {
             BodyMode::IntegrationCase { system_jobs, .. } if system_jobs.tail.contains(service) => {
                 Some(format!("__sysdrive_trace_{service}"))
             }
-            _ => None,
+            BodyMode::IntegrationCase { .. }
+            | BodyMode::Method
+            | BodyMode::FreeFn
+            | BodyMode::GivenFn { .. }
+            | BodyMode::StaticInit
+            | BodyMode::Invariant { .. }
+            | BodyMode::Transition { .. }
+            | BodyMode::ServiceHandler { .. }
+            | BodyMode::ProviderOp { .. }
+            | BodyMode::AgentHandler { .. }
+            | BodyMode::WsDoMethod { .. }
+            | BodyMode::PredicateScaffold { .. }
+            | BodyMode::TestCase { .. } => None,
         }
     }
 
