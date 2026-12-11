@@ -95,6 +95,13 @@ pub fn tls_mode(options: &[(String, OptionValue)]) -> TlsMode {
         .unwrap_or(TlsMode::On)
 }
 
+/// The `@tls` mode of `instance`, when it is a `Tcp` instance: what the unit's table recorded
+/// from the declaration, wherever in the unit it was written.
+pub fn instance_mode(instance: Option<&crate::symbols::DerivedInstance>) -> Option<TlsMode> {
+    let inst = instance?;
+    crate::symbols::is_tcp_base(&inst.base_unit, &inst.base_cap).then(|| tls_mode(&inst.options))
+}
+
 /// A `Tcp` instance's `@tls`, `@port` or `@timeout`, checked; `None` for any other option.
 pub fn value(
     kind: bynk_std::OptionKind,

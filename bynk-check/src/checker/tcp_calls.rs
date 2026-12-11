@@ -28,7 +28,7 @@ use super::{Ctx, NamedKind, Ty, TyId, type_of};
 use crate::checker::ExprId;
 use crate::kernel_op::{KernelOp, TcpConnOp};
 use crate::tcp_options::{ConnKind, TlsMode, conn_kind_of};
-use bynk_syntax::ast::{BaseType, CommonsItem, Expr, ExprKind, Ident, TypeBody, TypeDecl};
+use bynk_syntax::ast::{BaseType, Expr, Ident, TypeBody, TypeDecl};
 use bynk_syntax::error::CompileError;
 use bynk_syntax::span::Span;
 
@@ -128,6 +128,28 @@ pub(super) fn check_tcp_conn_call(
         discard(args, ctx);
         return Some(None);
     }
+    // The upgrade is what `@tls(starttls)` is checked against, and the checker sees it only in the
+    // closure `withConnection` runs: a helper that upgrades is out of sight (it would pass under
+    // `@tls(off)` and read as `starttls_unused` under `starttls`).
+    if op == Some(TcpConnOp::StartTls)
+        && !ctx
+            .tcp_closures
+            .iter()
+            .any(|c| c.start <= span.start && span.end <= c.end)
+    {
+        ctx.errors.push(
+            CompileError::new(
+                "bynk.tcp.starttls_unsupported",
+                method.span,
+                "`startTls()` is called outside the `withConnection` closure itself, where its instance's `@tls` mode cannot be checked",
+            )
+            .with_note(
+                "call it directly in the closure `withConnection` runs; a helper can take the upgraded `TlsConn` it returns",
+            ),
+        );
+        discard(args, ctx);
+        return Some(None);
+    }
     let (params, ret): (Vec<TyId>, Option<TyId>) = match op {
         Some(TcpConnOp::Send) => (vec![bytes], Some(done(unit))),
         Some(TcpConnOp::SendSecret) => (vec![secret_ty(ctx)], Some(done(unit))),
@@ -212,25 +234,31 @@ pub(super) fn is_with_connection(cap: &str, method: &str, ctx: &Ctx) -> bool {
         })
 }
 
-/// The `@tls` mode of the `Tcp` instance `cap`, read from the declaration that wrote it.
+/// Notes that the closure of a `Tcp.withConnection(f)` call is about to be typed, so a `startTls()`
+/// inside it is known to be in the closure. Returns whether it did, for [`leave_closure`].
+pub(super) fn enter_closure(cap: &str, method: &str, args: &[Expr], ctx: &mut Ctx) -> bool {
+    match args.first() {
+        Some(closure) if is_with_connection(cap, method, ctx) => {
+            ctx.tcp_closures.push(closure.span);
+            true
+        }
+        _ => false,
+    }
+}
+
+pub(super) fn leave_closure(entered: bool, ctx: &mut Ctx) {
+    if entered {
+        ctx.tcp_closures.pop();
+    }
+}
+
+/// The `@tls` mode of the `Tcp` instance `cap`, as the unit's table recorded it from the declaration,
+/// which may be in another file of the unit.
 fn instance_mode(cap: &str, ctx: &Ctx) -> TlsMode {
-    ctx.input
-        .commons
-        .items
-        .iter()
-        .find_map(|i| match i {
-            CommonsItem::Capability(c) if c.name.name == cap => c.derived.as_ref(),
-            _ => None,
-        })
-        .and_then(|d| {
-            d.annotations
-                .iter()
-                .find(|a| a.name.name == bynk_std::TCP_TLS_OPTION)
-        })
-        .and_then(|a| match &a.args.first()?.value.kind {
-            ExprKind::Ident(id) => TlsMode::from_word(&id.name),
-            _ => None,
-        })
+    ctx.caps
+        .capabilities
+        .get(cap)
+        .and_then(|c| c.tcp_mode)
         .unwrap_or(TlsMode::On)
 }
 
@@ -300,6 +328,18 @@ pub(super) fn check_with_connection(
 
 /// Why `ty` could hold a connection past the closure, or `None` when it is plain data.
 fn escaping(ty: TyId, ctx: &Ctx, seen: &mut HashSet<TyId>) -> Option<&'static str> {
+    reaches(ty, ctx, seen, true)
+}
+
+/// Whether `ty` holds a connection in its data, at any depth (a field, a payload, an `Option`, a
+/// `List`): what a value of it in scope can hand to a closure built from it.
+fn holds_connection(ty: TyId, ctx: &Ctx) -> bool {
+    reaches(ty, ctx, &mut HashSet::new(), false).is_some()
+}
+
+/// [`escaping`] with `opaque` choosing whether a function, an effect, a stream or a type parameter
+/// counts (they could hold a connection unseen) or only what is plainly one in the data.
+fn reaches(ty: TyId, ctx: &Ctx, seen: &mut HashSet<TyId>, opaque: bool) -> Option<&'static str> {
     if !seen.insert(ty) {
         return None;
     }
@@ -309,7 +349,7 @@ fn escaping(ty: TyId, ctx: &Ctx, seen: &mut HashSet<TyId>) -> Option<&'static st
             if conn_kind(name, &ctx.input.types).is_some() {
                 return Some("a connection");
             }
-            if let Some(why) = args.iter().find_map(|a| escaping(*a, ctx, seen)) {
+            if let Some(why) = args.iter().find_map(|a| reaches(*a, ctx, seen, opaque)) {
                 return Some(why);
             }
             let decl = ctx.input.types.get(name)?;
@@ -320,30 +360,37 @@ fn escaping(ty: TyId, ctx: &Ctx, seen: &mut HashSet<TyId>) -> Option<&'static st
                     .fields
                     .iter()
                     .filter_map(|f| resolve(&f.type_ref))
-                    .find_map(|t| escaping(t, ctx, seen)),
+                    .find_map(|t| reaches(t, ctx, seen, opaque)),
                 TypeBody::Sum(s) => s
                     .variants
                     .iter()
                     .flat_map(|v| &v.payload)
                     .filter_map(|f| resolve(&f.type_ref))
-                    .find_map(|t| escaping(t, ctx, seen)),
+                    .find_map(|t| reaches(t, ctx, seen, opaque)),
                 _ => None,
             }
         }
         Ty::Result(a, b) | Ty::Map(a, b) => {
-            escaping(*a, ctx, seen).or_else(|| escaping(*b, ctx, seen))
+            reaches(*a, ctx, seen, opaque).or_else(|| reaches(*b, ctx, seen, opaque))
         }
-        Ty::Option(a) | Ty::List(a) | Ty::Set(a) => escaping(*a, ctx, seen),
+        Ty::Option(a) | Ty::List(a) | Ty::Set(a) => reaches(*a, ctx, seen, opaque),
         Ty::HttpResult(a, b) => {
-            escaping(*a, ctx, seen).or_else(|| b.and_then(|b| escaping(b, ctx, seen)))
+            reaches(*a, ctx, seen, opaque).or_else(|| b.and_then(|b| reaches(b, ctx, seen, opaque)))
         }
         // None of these shows a connection in its type, and each can hold one: a closure that
         // captured it, an effect that has not run, a stream that reads it.
-        Ty::Fn { .. } => Some("a function that could capture the connection"),
-        Ty::Effect(_) => Some("an effect that has not run, which could use the connection"),
-        Ty::Stream(_) => Some("a stream that could read the connection"),
-        Ty::Query(_) | Ty::Connection(_) | Ty::TestConnection(_) => {
+        Ty::Fn { .. } if opaque => Some("a function that could capture the connection"),
+        Ty::Effect(_) if opaque => {
+            Some("an effect that has not run, which could use the connection")
+        }
+        Ty::Stream(_) if opaque => Some("a stream that could read the connection"),
+        Ty::Query(_) | Ty::Connection(_) | Ty::TestConnection(_) if opaque => {
             Some("a value that could hold the connection")
+        }
+        // A generic wrapper (`fn open[T](f: TlsConn -> Effect[T])`) hands the closure on: what `T`
+        // stands for is the caller's, so a caller could make it the connection.
+        Ty::Var(_) if opaque => {
+            Some("a type parameter, which a caller could instantiate with the connection")
         }
         _ => None,
     }
@@ -366,12 +413,9 @@ pub(super) fn refuse_connection_in_background(
     args: &[Expr],
     ctx: &mut Ctx,
 ) {
-    let is_conn = |ty: TyId| {
-        matches!(
-            &*ctx.tys.get(ty),
-            Ty::Named { name, .. } if conn_kind(name, &ctx.input.types).is_some()
-        )
-    };
+    // A connection at any depth (a record field, an `Option`, a `List`) is one a closure built
+    // from it can capture, so the test is the one the result of `withConnection` meets.
+    let is_conn = |ty: TyId| holds_connection(ty, ctx);
     let mut spans = vec![receiver.span];
     if method.name == "race" {
         spans.extend(args.iter().map(|a| a.span));

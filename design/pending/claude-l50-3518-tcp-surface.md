@@ -80,3 +80,12 @@ that captured the connection and reaches a function that backgrounds it as an ar
 compile error, and a full answer is effect capture-set tracking (#5400). The scoped-operation table
 is the one thing a later capability that wants a closure must change, and the rule it carries is the
 condition for adding to it.
+
+Two rules follow from what the checker can and cannot see. A type parameter in the closure's result is
+refused, because a generic wrapper hands the closure on and a caller could make `T` the connection.
+And `startTls()` must be called in the `withConnection` closure itself: the instance's `@tls` mode,
+read from the unit's table wherever the instance was declared, is checked against the upgrades seen
+there, so a helper that upgrades is refused rather than passing under `@tls(off)` or reading as
+`starttls_unused`. A connection held in a record, an `Option` or a `List` counts as in scope for the
+background-combinator refusal. A capability named like a variant of a sum the file leaves out
+shadows it only as a call's receiver (`Refused.get(…)`); matched or constructed it is still the variant.

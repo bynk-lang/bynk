@@ -331,6 +331,7 @@ pub(crate) fn check_fn_in(
         callees,
         scopes: vec![param_scope],
         list_lens: HashMap::new(),
+        const_creds: HashMap::new(),
         row_links: HashMap::new(),
         is_binding_cache: HashMap::new(),
         admitted_literals: HashMap::new(),
@@ -346,6 +347,7 @@ pub(crate) fn check_fn_in(
         fold_init_expected: None,
         kernel_call_expected: None,
         kernel_retry_depth: 0,
+        tcp_closures: Vec::new(),
         caps: match fn_caps {
             Some(c) => {
                 // #3959: a parameter outside a commons was refused
@@ -551,6 +553,7 @@ fn type_static_initialiser(
             callees,
             scopes: vec![HashMap::new()],
             list_lens: HashMap::new(),
+            const_creds: HashMap::new(),
             row_links: HashMap::new(),
             is_binding_cache: HashMap::new(),
             admitted_literals: HashMap::new(),
@@ -566,6 +569,7 @@ fn type_static_initialiser(
             fold_init_expected: None,
             kernel_call_expected: None,
             kernel_retry_depth: 0,
+            tcp_closures: Vec::new(),
             caps: CapabilityCtx::default(),
             in_test_body: false,
             lambda_depth: 0,
@@ -2153,6 +2157,8 @@ pub(crate) fn check_static_call(
         let mut arg_tys: Option<Vec<Option<TyId>>> = None;
         // #4116: written type arguments bind the leading parameters, and the arguments determine
         // the rest (`Idempotency.dedup[Quote](key)` names `T`; `K` is the key's type).
+        // #3518: the closure is typed below, when `T` is inferred from it.
+        let scoped = super::tcp_calls::enter_closure(&type_name.name, &method.name, args, ctx);
         let partial = type_args.len() < op_clone.type_params.len();
         if (type_args.is_empty() || partial)
             && (!op_clone.codable_params.is_empty() || !op_clone.type_params.is_empty())
@@ -2286,6 +2292,7 @@ pub(crate) fn check_static_call(
             (&type_name.name, &method.name),
             ctx,
         );
+        super::tcp_calls::leave_closure(scoped, ctx);
         // #3518: a `Tcp` call that runs a closure holds the connection to it.
         if super::tcp_calls::is_with_connection(&type_name.name, &method.name, ctx)
             && let Some(closure) = args.first()
@@ -2481,6 +2488,10 @@ fn check_of_constructor(
             ),
         ));
         return None;
+    }
+    // #5399: a `Secret` made of a name that a `let` bound to a literal or a `const`.
+    if crate::context_checks::is_secret_decl(decl) {
+        super::secret_literal::check_of(arg, ctx);
     }
     Some(of_result_ty(decl, base, tys))
 }
@@ -3349,9 +3360,15 @@ pub(crate) fn check_method_call(
     {
         return r;
     }
+    let errors_before = ctx.errors.len();
     let r = check_method_call_inner(
         receiver, method, type_args, args, span, expected, expr_id, ctx,
     );
+    // #3519: `.on` and `.onEnd` on an `HtmlRewriter` take a literal selector and constant edits.
+    // Only a call whose arguments are well typed is judged: a type error is reported alone.
+    if ctx.errors.len() == errors_before {
+        super::rewriter::check_rewriter_call(receiver, method, args, ctx);
+    }
     super::nested_effect::method_result(r, span, ctx)
 }
 

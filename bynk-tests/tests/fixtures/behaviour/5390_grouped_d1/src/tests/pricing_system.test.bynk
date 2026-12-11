@@ -1,0 +1,6 @@
+suite shop.pricing as system {
+  case "the second member reads its grouped D1 database" {
+    let r <- notes.GET("/note") by Visitor
+    expect r is Ok("[{\"body\":\"seeded\"}]")
+  }
+}

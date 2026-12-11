@@ -88,6 +88,21 @@ pub const TOKEN_CLAIMS_METHODS: &[KernelMethod] = TokenClaimsOp::TABLE;
 pub const CONNECTION_METHODS: &[KernelMethod] = ConnectionOp::TABLE;
 /// A `bynk` `Secret` (#4111): `reveal` and `matches`, the only two readers.
 pub const SECRET_METHODS: &[KernelMethod] = SecretOp::TABLE;
+/// #5365: a `bynk` `Authorization`: `matches(other)`, constant-time and available everywhere, and
+/// `reveal()`, valid inside a test case only. Its own table, not `SECRET_METHODS`: it has no
+/// `bearer` or `basic`, and its `matches` takes another `Authorization`, not text.
+pub const AUTHORIZATION_METHODS: &[KernelMethod] = &[
+    KernelMethod {
+        name: "matches",
+        signature: "matches(other: Authorization) -> Bool",
+        signatures: &["matches(other: Authorization) -> Bool"],
+    },
+    KernelMethod {
+        name: "reveal",
+        signature: "reveal() -> String",
+        signatures: &["reveal() -> String"],
+    },
+];
 /// A case's recording `TestConnection[F]` (#3051).
 pub const TEST_CONNECTION_METHODS: &[KernelMethod] = TestConnectionOp::TABLE;
 
@@ -160,6 +175,7 @@ pub const ALL_METHODS: &[(&str, &[KernelMethod])] = &[
     ("Connection", CONNECTION_METHODS),
     ("TestConnection", TEST_CONNECTION_METHODS),
     ("Secret", SECRET_METHODS),
+    ("Authorization", AUTHORIZATION_METHODS),
 ];
 
 /// The value methods of a receiver type, or `&[]` for a type with no kernel
@@ -199,6 +215,12 @@ pub fn methods_for(ty: TyId, tys: &Types) -> &'static [KernelMethod] {
             kind: NamedKind::Opaque(BaseType::String),
             ..
         } if name == "Secret" => SECRET_METHODS,
+        // #5365: an `Authorization` offers `matches(other)` and `reveal()` (found as `Secret` is).
+        Ty::Named {
+            name,
+            kind: NamedKind::Opaque(BaseType::String),
+            ..
+        } if name == "Authorization" => AUTHORIZATION_METHODS,
         // #561: a refined receiver inherits its base type's read-only kernel
         // methods (after its own declared methods, which the completion layer
         // merges in), so `.`-member completion offers them. `Bool` has no
@@ -255,6 +277,23 @@ mod tests {
             kind: NamedKind::Refined(base),
             args: Vec::new(),
         })
+    }
+
+    #[test]
+    fn an_authorization_offers_matches_and_reveal_with_their_own_signatures() {
+        let tys = &Types::new();
+        let auth = tys.intern(Ty::Named {
+            name: "Authorization".to_string(),
+            kind: NamedKind::Opaque(BaseType::String),
+            args: Vec::new(),
+        });
+        let methods = methods_for(auth, tys);
+        let names: Vec<_> = methods.iter().map(|m| m.name).collect();
+        assert_eq!(names, ["matches", "reveal"], "no bearer or basic");
+        assert_eq!(
+            methods[0].signature,
+            "matches(other: Authorization) -> Bool"
+        );
     }
 
     #[test]

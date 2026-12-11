@@ -1,0 +1,14 @@
+context demo
+
+consumes bynk.cloudflare { Kv }
+
+// #3518: this file declares a capability called `Refused`, which must not hide `TcpError`'s
+// variant of that name where it is *matched*: `TcpError` is not listed here.
+capability Refused = Kv
+
+fn f(n: Int) -> Int {
+  match n {
+    Refused => 1
+    _ => 0
+  }
+}

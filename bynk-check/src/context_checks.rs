@@ -471,10 +471,7 @@ fn walk_expr_for_constraints(
         }
         // `T.method(...)` written as MethodCall with receiver Ident(T).
         ExprKind::MethodCall {
-            receiver,
-            method,
-            args,
-            ..
+            receiver, method, ..
         } => {
             if let ExprKind::Ident(id) = &receiver.kind
                 && let Some(ct) = consumed.get(&id.name)
@@ -497,16 +494,12 @@ fn walk_expr_for_constraints(
                                 Some(TypeBody::Sum(s)) if s.variants.iter().any(|v| v.name.name == method.name),
                             )));
                 // #5363: `Secret.of(expr)` is how a program makes a `Secret` of a credential it
-                // computes (a JWT it signed, say). Only a literal or a `const` is refused, with a
-                // rule of its own: a secret is never written in source.
+                // computes (a JWT it signed, say), so it is not an external construction. Only a
+                // literal or a `const` is refused, with a rule of its own (a secret is never
+                // written in source); the checker reports that one, where a name resolves (#5399).
                 let secret_of = method.name == OF
                     && typed.types.get(&id.name).is_some_and(|d| is_secret_decl(d));
                 if secret_of && is_construct {
-                    if let Some(arg) = args.first()
-                        && let Some(what) = constant_credential(arg, typed)
-                    {
-                        errors.push(literal_secret_error(arg.span, &what));
-                    }
                 } else if is_construct {
                     errors.push(
                         CompileError::new(
@@ -764,6 +757,7 @@ pub fn check_context_declarations(
                     name: name.clone(),
                     ops,
                     derived_from: derived_from(decl, &cross_context.flattened_caps),
+                    tcp_mode: crate::tcp_options::instance_mode(table.derived.get(name)),
                 },
             )
         })
@@ -1349,6 +1343,7 @@ pub(crate) fn flattened_capability_infos(
                 name: cap.clone(),
                 ops,
                 derived_from: None,
+                tcp_mode: None,
             },
         );
     }
@@ -8056,43 +8051,9 @@ pub fn close_route_params<'a>(
     }
 }
 
-/// #5363: what makes `arg` a compile-time constant credential, for `Secret.of`: a string
-/// literal, a `const` of this unit, or text built only of those. `None` when it is computed.
-fn constant_credential(arg: &Expr, typed: &checker::TypedCommons) -> Option<String> {
-    let consts: HashSet<&str> = typed
-        .commons
-        .items
-        .iter()
-        .filter_map(|i| match i {
-            CommonsItem::Const(c) => Some(c.name.name.as_str()),
-            _ => None,
-        })
-        .collect();
-    fn walk(e: &Expr, consts: &HashSet<&str>) -> Option<String> {
-        match &e.kind {
-            ExprKind::StrLit(_) => Some("a string literal".to_string()),
-            ExprKind::Ident(id) if consts.contains(id.name.as_str()) => {
-                Some(format!("the constant `{}`", id.name))
-            }
-            ExprKind::Paren(inner) => walk(inner, consts),
-            ExprKind::InterpStr(parts) => {
-                let mut first = None;
-                for p in parts {
-                    if let InterpPart::Hole(h) = p {
-                        first = first.or(Some(walk(h, consts)?));
-                    }
-                }
-                Some(first.unwrap_or_else(|| "a string literal".to_string()))
-            }
-            _ => None,
-        }
-    }
-    walk(arg, &consts)
-}
-
 /// #5363: `bynk.secret.literal_in_source`, `Secret.of` given a literal or a `const` outside a
 /// test case: a secret is never written in source.
-fn literal_secret_error(span: Span, what: &str) -> CompileError {
+pub(crate) fn literal_secret_error(span: Span, what: &str) -> CompileError {
     CompileError::new(
         "bynk.secret.literal_in_source",
         span,

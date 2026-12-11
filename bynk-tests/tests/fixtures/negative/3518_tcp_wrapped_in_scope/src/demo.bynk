@@ -1,0 +1,12 @@
+context demo
+
+consumes bynk.cloudflare { TlsConn }
+
+type Holder = { conn: TlsConn }
+
+// #3518: a connection inside a record, an `Option` or a `List` is in scope too, and a closure built
+// from it can be backgrounded after the connection is closed.
+fn bg(h: Holder) -> Effect[()] {
+  let work = (() => h.conn.readLine())
+  work().detach()
+}

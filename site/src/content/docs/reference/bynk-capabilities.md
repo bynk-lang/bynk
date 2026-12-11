@@ -138,10 +138,12 @@ fn bearer_for(jwt: String) -> Authorization {
 ```
 
 A string literal or a `const` argument outside a test case is refused,
-`bynk.secret.literal_in_source`, so a secret is never written in source. The check is syntactic: it
-sees a literal, a `const`, or text built only of those, written as the argument, and does not
-follow a value bound first (`let t = "…"` then `Secret.of(t)`), so it guards against writing a
-secret in source by accident and is not a proof that none is.
+`bynk.secret.literal_in_source`, so a secret is never written in source. The check also follows an
+immutable `let` in the same body back to a string literal, a `const`, or text built only of those
+(`let t = "…"` then `Secret.of(t)`, a chain of such `let`s, or one in an interpolation hole). It
+does not follow a call, a parameter, a value decoded or read at run time, a field, or a value that
+only some branch makes, and a later `let` or a parameter of the same name ends the trail, so it
+guards against writing a secret in source by accident and is not a proof that none is.
 
 Four methods use one:
 
@@ -154,8 +156,11 @@ Four methods use one:
 
 An `Authorization` carries a secret into `Fetch` without ever being text. It has every
 restriction a `Secret` has (no string form, not `Eq`, a `Key` or `Codable`, never stored,
-sent or returned) and no reader at all: `Fetch.send` is the one place it is revealed.
-Set it as `authorization: Some(token.bearer())`:
+sent or returned) and a program has no reader of it: `Fetch.send` is the one place it is revealed.
+It has `matches(other: Authorization)`, which compares in constant time and is available everywhere, so a
+suite can assert on the credential a request carries (see [Assert on a
+credential](/reference/testing/#assert-on-a-credential)), and `reveal()` inside a test case only
+(`bynk.secret.authorization_reveal_outside_test` elsewhere). Set it as `authorization: Some(token.bearer())`:
 
 ```bynk,fragment
 let res <- Fetch.send(Request {
@@ -3329,14 +3334,15 @@ a `TcpConn` under `@tls(off)` or `@tls(starttls)` (another is an argument mismat
 
 **A connection cannot leave its closure.** It is closed when the closure finishes, so
 `T` may not hold one at any depth (an `Option`, a `Result`, a `List`, a record or a sum
-payload), nor a function, an `Effect` that has not run, or a `Stream`, each of which could
+payload), nor a function, an `Effect` that has not run, a `Stream`, or a type parameter (a
+generic wrapper such as `fn open[T](f: TlsConn -> Effect[T])` cannot know what its caller makes `T`), each of which could
 reach it unseen (`bynk.tcp.connection_escapes`). A record literal of `TlsConn` or `TcpConn`
 is `bynk.tcp.connection_constructed`, and an agent that reaches a `Tcp` instance, directly
 or through a provider's `given`, is `bynk.tcp.in_agent`: an open socket pins the Durable
 Object in memory and bills its duration. Read what you need inside the closure and return that.
 
 `.detach()`, `.within(d)` and `.race(e)` hand an effect to the execution context to finish
-after the closure has returned, so they are refused wherever a connection is in scope
+after the closure has returned, so they are refused wherever a connection is in scope, held directly or inside a record, an `Option` or a `List`
 (`bynk.tcp.connection_escapes`). **Per-read timeouts come from `@timeout`**, not from
 `.within` on a read. One case the checker cannot see: an effect that captured a connection
 and is passed as an argument to a function that backgrounds it (tracked in
@@ -3351,7 +3357,7 @@ when the closure finishes, so such an effect finds it closed (`Err(Closed)`) and
 | `readExactly(n)` · `readUntil(delimiter)` · `readAll(max)` | `Effect[Result[Bytes, TcpError]]`. The reads are framed over a buffer, so a message split across chunks reads whole and one read never swallows the start of the next. |
 | `stream()` · `sendStream(body)` | The raw `Stream[Bytes]`, for bulk data. |
 | `peer()` | `Option[String]`, the remote address when the platform reports one. |
-| `startTls()` | A `TcpConn` only, from a `@tls(starttls)` instance: `Effect[Result[TlsConn, TcpError]]`. The `TcpConn` is dead afterwards. An instance declared `starttls` whose closure never calls it is `bynk.tcp.starttls_unused`; calling it on any other instance is `bynk.tcp.starttls_unsupported`. |
+| `startTls()` | A `TcpConn` only, from a `@tls(starttls)` instance: `Effect[Result[TlsConn, TcpError]]`. The `TcpConn` is dead afterwards. Call it directly in the closure `withConnection` runs, where the checker can see it against the instance's `@tls` mode (`bynk.tcp.starttls_unsupported` otherwise); a helper can take the `TlsConn` it returns. An instance declared `starttls` whose closure never calls it is `bynk.tcp.starttls_unused`; calling it on any other instance is `bynk.tcp.starttls_unsupported`. |
 
 Check the server's reply to its STARTTLS offer before calling `startTls()`, so that a
 server that does not offer it fails the call and does not fall back to plaintext. A server
@@ -3428,6 +3434,8 @@ in with `uses` (not `consumes`) — `bynk.url` (URLs and query strings, below), 
 (`If-Range`, below).
 These are ordinary functions with no effects; see the
 [type system reference](/reference/types/).
+
+Each first-party unit has a page under the [Standard library](/reference/stdlib/), with its declarations, their doc comments and its Bynk source.
 
 The `bynk.list`, `bynk.map`, `bynk.set` and `bynk.string` commons are removed (see below). The
 `Ord`-bounded `List` methods `sort()`, `min()` and `max()` sit beside `xs.sortBy(key)` and `xs.min(key)`:
@@ -3642,6 +3650,52 @@ acme/markdown
 `Html` and `Href` are not `Codable`, so a test asserts on a page through its text:
 `expect page.toString() == "…"`, or `expect page.toString() matches snapshot "home"`. Snapshotting
 the `Html` itself is `bynk.test.snapshot_not_codable`, which says so.
+
+#### Rewriting HTML: `HtmlRewriter` (experimental)
+
+`uses bynk.html.rewriter` (its own unit, so only a project that uses it emits it) brings in a rewriter
+for markup a service did not build, such as an upstream's page: inject a stylesheet, add a
+script nonce, upgrade a link, add a banner (#3519). It is experimental: it needs `bynk.html.rewriter` in
+`[unstable] allow`, and the `Html` and `Href` it takes need `bynk.html.typed`. **This is its model and its
+compile-time checks.**
+Running a rewriter over a response stream, and applying it to a forwarded answer, come in the next
+slices of the track, so a rewriter built today is a checked value that nothing yet applies.
+
+A rewriter is plain data, built with `HtmlRewriter.empty()`, `.on(selector, edits)` for each element a
+selector matches and `.onEnd(edits)` for the end of the document, in the order the steps are added:
+
+```bynk,fragment
+uses bynk.html
+uses bynk.html.rewriter
+
+fn branding() -> HtmlRewriter {
+  HtmlRewriter.empty()
+    .on("head", [Edit.Append(html"<link rel=\"stylesheet\" href=\"/theme.css\">")])
+    .on("a[href^=\"http://\"]", [Edit.SetAttr("rel", "noopener")])
+    .onEnd([Edit.Append(html"<!-- served by bynk -->")])
+}
+```
+
+An `Edit` is one change: `SetAttr(name, value)`, `SetUrlAttr(name, url: Href)`, `RemoveAttr(name)`,
+`Before`, `After`, `Prepend`, `Append`, `Replace` and `SetInner` (each takes `Html`), the `…Text` forms of
+those six (each takes a `String` and escapes it as element text), `Remove` and `KeepContent`. The checks:
+
+- **A selector is a literal or a constant**, in the grammar the engine takes: a comma-separated list of
+  compound selectors joined by a space or `>`, each a type or `*` with `.class`, `#id`, `[attribute]`
+  tests (`=`, `~=`, `|=`, `^=`, `$=`, `*=`, and the `i` and `s` flags), `:first-child`, `:first-of-type`,
+  `:nth-child(…)`, `:nth-of-type(…)` and `:not(…)`. Anything else, the sibling combinators and
+  pseudo-elements included, is refused (`bynk.html.selector_invalid`).
+- **The edits are constants.** They are written out where `.on` is called, from literals, constants and
+  `html"…"` fragments with no holes (`bynk.html.edit_not_constant`). An edit that depends on the element
+  or on anything computed needs a callback, which a later slice adds.
+- **Attribute names are literals, and the unsafe ones are refused** (`bynk.html.rewrite_unsafe_attribute`):
+  `SetAttr` cannot set `on…`, `srcdoc`, `style`, `srcset` or any URL-bearing name (`href`, `src`, `action`,
+  `formaction`, `poster`, …), in any letter case. A URL goes in with `SetUrlAttr`, which takes an `Href`, so
+  `javascript:` cannot arrive as a string. `RemoveAttr` removes any attribute.
+- **`.onEnd` appends.** The engine's document-end handler can only append, so `.onEnd` takes `Append` and
+  `AppendText` and refuses every other edit (`bynk.html.end_edit_unsupported`).
+- **A rewriter is built only by `bynk.html.rewriter`.** Writing an `HtmlRewriter` or a `Rule` out by hand is
+  `bynk.html.rewriter_construction`, since it would skip the checks above.
 
 ### `If-Range`: `bynk.range`
 

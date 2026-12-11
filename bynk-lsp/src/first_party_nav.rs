@@ -40,6 +40,20 @@ pub fn site_location(site: &SiteRef) -> Option<Location> {
     })
 }
 
+/// A diagnostic label in a first-party unit: its materialised file, at `span` of `source` (the
+/// text the span's offsets index). `None` when the unit has no copy to open.
+pub fn label_location(
+    identity_path: &str,
+    source: &str,
+    span: bynk_syntax::span::Span,
+) -> Option<Location> {
+    let path = crate::first_party_source::materialise(identity_path)?;
+    Some(Location {
+        uri: Url::from_file_path(path).ok()?,
+        range: crate::position::span_to_range(source, span),
+    })
+}
+
 /// Definition of the first-party declaration the reference at `offset` in `rel` names.
 pub fn definition_at(index: &ProjectIndex, rel: &Path, offset: usize) -> Option<Location> {
     let (_, site) = index.first_party_target_at(rel, offset)?;

@@ -1,0 +1,24 @@
+commons t.page
+
+uses bynk.html
+uses bynk.html.rewriter
+
+fn handlers() -> List[Edit] {
+	[Edit.SetAttr("onclick", "x"), Edit.SetAttr("ONLOAD", "x"), Edit.SetAttr("srcdoc", "x")]
+}
+
+fn urls() -> List[Edit] {
+	[Edit.SetAttr("href", "javascript:x"), Edit.SetAttr("SRC", "x"), Edit.SetAttr("srcset", "x")]
+}
+
+fn styled() -> List[Edit] {
+	[Edit.SetAttr("style", "x")]
+}
+
+fn computed(n: String) -> List[Edit] {
+	[Edit.SetAttr(n, "x"), Edit.RemoveAttr(n)]
+}
+
+fn names() -> List[Edit] {
+	[Edit.SetAttr("a b", "x"), Edit.SetUrlAttr("id", Href.root())]
+}

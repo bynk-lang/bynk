@@ -223,6 +223,61 @@ fn a_route_reached_only_by_a_system_case_is_covered() {
     assert!(doc["coverage"].get("unmeasured").is_none(), "{doc}");
 }
 
+/// #5368: a `system` case over a member of a `[deploy.workers]` group runs the group's Worker, whose
+/// members' handlers live in `<member>.handlers` files beside the group's `index`. A route reached
+/// through it counts as covered, and a route of the same group no case reaches (in the same file, and
+/// in the other member's) stays uncovered.
+#[test]
+fn a_route_reached_through_a_worker_group_is_covered() {
+    if skip_or_fail() {
+        return;
+    }
+    let rich = run_coverage("coverage_system_group", "cov-system-group-rich", false);
+    assert!(
+        rich.contains("1 passed")
+            && rich.contains("src/shop/stock.bynk")
+            && rich.contains("src/shop/pricing.bynk"),
+        "the case runs and both members are listed, got:\n{rich}"
+    );
+    assert!(
+        rich.contains("(4/7 lines)") && rich.contains("uncovered: 9-11"),
+        "`GET /stock` (lines 4-6) is covered through the group's Worker, `GET /never` (9-11) is not, got:\n{rich}"
+    );
+    assert!(
+        rich.contains("(1/4 lines)") && rich.contains("uncovered: 4-6"),
+        "the other member's `GET /rate` (4-6) is reached by no case, got:\n{rich}"
+    );
+    assert!(
+        !rich.contains("note:") && !rich.contains("workers"),
+        "the report carries no caveat and no scaffold, got:\n{rich}"
+    );
+    let json = run_coverage("coverage_system_group", "cov-system-group-json", true);
+    let start = json.find('{').expect("a JSON document");
+    let doc: serde_json::Value = serde_json::Deserializer::from_str(&json[start..])
+        .into_iter::<serde_json::Value>()
+        .next()
+        .expect("one document")
+        .expect("valid JSON");
+    let files = doc["coverage"]["files"].as_array().expect("files");
+    let of = |path: &str| {
+        files
+            .iter()
+            .find(|f| f["path"] == path)
+            .unwrap_or_else(|| panic!("`{path}` is reported: {doc}"))
+    };
+    assert_eq!(
+        of("src/shop/stock.bynk")["uncovered"],
+        serde_json::json!([9, 10, 11]),
+        "{doc}"
+    );
+    assert_eq!(
+        of("src/shop/pricing.bynk")["uncovered"],
+        serde_json::json!([4, 5, 6]),
+        "{doc}"
+    );
+    assert!(doc["coverage"].get("unmeasured").is_none(), "{doc}");
+}
+
 /// #5281: a context split across files (#1820) runs each file's own handlers module in the
 /// Worker, and a route reached only by a `system` case in one file is covered there while the
 /// other file's route is not.

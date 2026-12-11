@@ -1,0 +1,8 @@
+commons t.page
+
+uses bynk.html
+uses bynk.html.rewriter
+
+fn tail() -> HtmlRewriter {
+	HtmlRewriter.empty().onEnd([Edit.Remove])
+}

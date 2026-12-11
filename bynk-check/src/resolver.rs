@@ -2531,6 +2531,12 @@ struct Gate<'a> {
     /// typed by their position; a shadowed sum's construction emits its type's
     /// name, which the local declaration has taken.
     variants: std::collections::BTreeMap<String, String>,
+    /// #3518: the names this file declares itself (a capability, a function, an agent). One written
+    /// as a call's receiver (`Refused.get(…)`) is that, not a bare variant of a sum the file leaves
+    /// out; written anywhere else (a pattern, a constructor call, a value) it is still the variant.
+    declared_here: std::collections::HashSet<String>,
+    /// The byte ranges of receivers [`Gate::declared_here`] has excused.
+    receivers: std::collections::HashSet<(usize, usize)>,
     /// #3536: set, [`Gate::variants`] are reported through it wherever a bare
     /// variant is *written* — constructed or matched — as the sum it names.
     variant_report: Option<&'a GateReport<'a>>,
@@ -2815,6 +2821,11 @@ impl Gate<'_> {
                 type_args,
                 ..
             } => {
+                if let ExprKind::Ident(id) = &receiver.kind
+                    && self.declared_here.contains(&id.name)
+                {
+                    self.receivers.insert((id.span.start, id.span.end));
+                }
                 // #3147: `D1.peek(…)` is a case-only built-in, not a use of the
                 // `D1` capability, so it needs no `consumes bynk.cloudflare`.
                 if let ExprKind::Ident(id) = &receiver.kind
@@ -2836,7 +2847,9 @@ impl Gate<'_> {
                     self.type_ref(t);
                 }
             }
-            ExprKind::Ident(id) => self.bare_variant(id),
+            ExprKind::Ident(id) if !self.receivers.contains(&(id.span.start, id.span.end)) => {
+                self.bare_variant(id)
+            }
             ExprKind::Val { type_ref, .. } => self.type_ref(type_ref),
             ExprKind::Lambda(l) => {
                 for p in &l.params {
@@ -2890,6 +2903,8 @@ pub fn check_hidden_type_names(
         hidden,
         report: &report,
         variants: Default::default(),
+        declared_here: Default::default(),
+        receivers: Default::default(),
         variant_report: None,
         locals: None,
         caps: false,
@@ -2920,6 +2935,8 @@ pub fn check_gated_type_names(
         hidden: gated,
         report: &report,
         variants: Default::default(),
+        declared_here: Default::default(),
+        receivers: Default::default(),
         variant_report: None,
         locals: None,
         caps: false,
@@ -3209,6 +3226,8 @@ fn unit_gate(
         hidden: &std::collections::BTreeMap::new(),
         report: &report,
         variants: Default::default(),
+        declared_here: Default::default(),
+        receivers: Default::default(),
         variant_report: None,
         locals: None,
         caps: false,
@@ -3268,9 +3287,6 @@ fn unselected_gate(
             );
         }
     }
-    // A name this file declares itself (a capability, a function, an agent) is that, not a bare
-    // variant of a sum the file leaves out: `capability Refused = …` beside a `TcpError.Refused`.
-    variants.retain(|v, _| !declared_here.contains(v));
     // A variant another sum in scope declares is that sum's, not this one's.
     variants.retain(|v, sum| {
         !types.iter().any(|(n, t)| {
@@ -3319,6 +3335,8 @@ fn unselected_gate(
         hidden: &gated,
         report: &report,
         variants,
+        declared_here: declared_here.clone(),
+        receivers: Default::default(),
         variant_report: Some(&variant_report),
         locals: None,
         caps: matches!(names, Names::Capabilities),
@@ -3483,6 +3501,8 @@ pub fn check_shadowed_type_names(
         hidden: &gated,
         report: &report,
         variants,
+        declared_here: Default::default(),
+        receivers: Default::default(),
         variant_report: None,
         locals: Some(shadowed),
         caps: false,
@@ -3645,6 +3665,8 @@ pub fn check_hidden_type_names_in_suite(
         hidden,
         report: &report,
         variants: Default::default(),
+        declared_here: Default::default(),
+        receivers: Default::default(),
         variant_report: None,
         locals: None,
         caps: false,
@@ -3669,6 +3691,8 @@ pub fn check_shadowed_type_names_in_suite(
         hidden: &gated,
         report: &report,
         variants,
+        declared_here: Default::default(),
+        receivers: Default::default(),
         variant_report: None,
         locals: Some(shadowed),
         caps: false,

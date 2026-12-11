@@ -1,0 +1,14 @@
+context demo
+
+uses holders
+consumes bynk.cloudflare { Tcp, TlsConn }
+
+// #3518: `Held` has a connection in a field, declared where this file cannot name `TlsConn`'s owner.
+capability Cache = Tcp @host("cache.example") @port(6379)
+
+service api from http {
+  on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Cache {
+    let r <- Cache.withConnection((c: TlsConn) => Effect.pure(Held { conn: c }))
+    Ok("x")
+  }
+}

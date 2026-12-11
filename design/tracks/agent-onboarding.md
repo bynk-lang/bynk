@@ -385,8 +385,19 @@ build found:
   --section` about what an id is (a Node copy of the slug rule could). It fails an entry whose section is not in
   the bundle, a phrase claimed twice, a phrase that is not lower-case plain words, and an alias phrase that
   does not lead with its section. The recipe checks (a phrase claimed by two recipes or by an alias; the
-  front matter; an anchored recipe's test code appearing in its suite) are in
-  `bynk-tests/tests/integration/recipes.rs`, which needs neither `node` nor the bundle.
+  front matter) are in `bynk-tests/tests/integration/recipes.rs`, which needs neither `node` nor the bundle.
+- **A recipe's suite is run, not anchored.** D4 had a testing recipe name an `anchor:` suite in
+  `examples/` and compared text. `recipes.rs` instead writes a recipe's units (its ` ```bynk ` blocks that
+  open `context` or `commons`) and its suites (` ```bynk,fragment ` blocks that open `suite`) out as a
+  project and runs `bynk test`, so the test code on the page is code that passes, with no example project to
+  keep in step and no text comparison to drift. The `anchor` front-matter field is gone.
+- **A recipe the Book already answers is not forced to the top.** Two queries (`test cron handler`,
+  `change stored record field safely`) now rank their reference sections second and third behind the new
+  recipes, as the golden file's own notes recorded; and a task phrase the Book owns under its own words
+  (`rename a field`, `state machine`, `option or result`) was dropped from a recipe rather than made to win:
+  `a_recipes_task_phrases_find_the_recipe` is what found each. Where an alias and a recipe both claimed a
+  phrase, the recipe keeps it and the alias loses it (D2: an alias is for an answer the Book has under
+  other words).
 - **`doc_surfaces()` scans `by-example/recipes/`**, as D4 said, so each recipe's blocks compile like the
   Book's; a "don't write this" half is a `bynk,fail=<code>` block.
 

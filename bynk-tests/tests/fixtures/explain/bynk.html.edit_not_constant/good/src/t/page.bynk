@@ -1,0 +1,8 @@
+commons t.page
+
+uses bynk.html
+uses bynk.html.rewriter
+
+fn banner(name: String) -> HtmlRewriter {
+	HtmlRewriter.empty().on("body", [Edit.AppendText("Welcome")])
+}

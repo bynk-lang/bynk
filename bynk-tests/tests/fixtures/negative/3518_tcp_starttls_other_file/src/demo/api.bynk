@@ -1,0 +1,12 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TcpConn }
+
+service api from http {
+  on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Mail {
+    let r <- Mail.withConnection((c: TcpConn) => {
+      c.readLine()
+    })
+    Ok("x")
+  }
+}

@@ -2721,8 +2721,12 @@ pub(crate) fn check_token_claims_method(
 
 /// #4111: type a method on a `Secret`. `reveal()` hands the text back as a `String`, the one
 /// deliberate exit; `matches(candidate)` compares in constant time and answers a `Bool`;
-/// `bearer()` and `basic(user)` make the `Authorization` a request carries. An `Authorization`
-/// has no methods of its own: `Fetch` is where it is revealed.
+/// `bearer()` and `basic(user)` make the `Authorization` a request carries.
+///
+/// #5365: an `Authorization` has `matches(other: Authorization)`, constant-time and available
+/// everywhere, so a suite can assert on the credential a request carries; and `reveal()` inside a
+/// test case only, for structured checks such as reading a JWT's claims. `Fetch` is the one place a
+/// program reveals one.
 pub(crate) fn check_secret_method(
     kind: crate::context_checks::SecretKind,
     method: &Ident,
@@ -2734,7 +2738,12 @@ pub(crate) fn check_secret_method(
     use crate::context_checks::SecretKind;
     let tys = ctx.tys;
     let string = tys.intern(Ty::Base(BaseType::String));
-    let Some(op) = op.filter(|_| kind == SecretKind::Secret) else {
+    let has_method = match kind {
+        SecretKind::Secret => op.is_some(),
+        SecretKind::Authorization => matches!(op, Some(SecretOp::Matches | SecretOp::Reveal)),
+        SecretKind::ApiKeyValue => false,
+    };
+    let Some(op) = op.filter(|_| has_method) else {
         let (name, has) = match kind {
             SecretKind::Secret => (
                 "Secret",
@@ -2742,7 +2751,7 @@ pub(crate) fn check_secret_method(
             ),
             SecretKind::Authorization => (
                 "Authorization",
-                " — it has none: it is set as a request's `authorization` and revealed only by `Fetch`",
+                " — it has `matches(other)`, and `reveal()` inside a test case: it is set as a request's `authorization` and revealed only by `Fetch`",
             ),
             SecretKind::ApiKeyValue => (
                 "ApiKeyValue",
@@ -2759,6 +2768,20 @@ pub(crate) fn check_secret_method(
         }
         return None;
     };
+    // #5365: an `Authorization`'s `reveal()` is for a test case; elsewhere its text stays inside the
+    // `Authorization` until `Fetch` sends it.
+    if kind == SecretKind::Authorization && op == SecretOp::Reveal && !ctx.in_test_body {
+        ctx.errors.push(
+            CompileError::new(
+                "bynk.secret.authorization_reveal_outside_test",
+                method.span,
+                "`Authorization.reveal()` is valid only inside a test case",
+            )
+            .with_note(
+                "a program sends an `Authorization` with `Fetch` and never reads its text; to check one, compare it with `matches(other)`, which is available everywhere, or read it with `reveal()` inside a test case",
+            ),
+        );
+    }
     let expected_args = match op {
         SecretOp::Reveal | SecretOp::Bearer => 0,
         SecretOp::Matches | SecretOp::Basic => 1,
@@ -2780,28 +2803,40 @@ pub(crate) fn check_secret_method(
         return None;
     }
     if let Some(a) = args.first() {
-        let what = match op {
-            SecretOp::Matches => "the `Secret.matches` candidate",
-            _ => "the `Secret.basic` user",
-        };
-        check_arg(a, string, what, ctx);
+        if kind == SecretKind::Authorization {
+            // #5365: `matches` takes the other `Authorization`, which a test builds as
+            // `Secret.of("…").bearer()`.
+            let other = authorization_ty(ctx)?;
+            check_arg(a, other, "the `Authorization.matches` argument", ctx);
+        } else {
+            let what = match op {
+                SecretOp::Matches => "the `Secret.matches` candidate",
+                _ => "the `Secret.basic` user",
+            };
+            check_arg(a, string, what, ctx);
+        }
     }
     Some(match op {
         SecretOp::Reveal => string,
         SecretOp::Matches => tys.intern(Ty::Base(BaseType::Bool)),
-        SecretOp::Bearer | SecretOp::Basic => {
-            // The `Authorization` the `bynk` adapter exports: the caller's own entry for it, or its
-            // embedded declaration when the caller consumes no `Authorization` by name.
-            let decl = ctx
-                .input
-                .types
-                .values()
-                .find(|d| crate::context_checks::secret_kind(d) == Some(SecretKind::Authorization))
-                .cloned()
-                .or_else(|| std_decl("Authorization"))?;
-            crate::checker::named_ty(&decl, tys)
-        }
+        SecretOp::Bearer | SecretOp::Basic => authorization_ty(ctx)?,
     })
+}
+
+/// The `Authorization` the `bynk` adapter exports: the caller's own entry for it, or its embedded
+/// declaration when the caller consumes no `Authorization` by name.
+fn authorization_ty(ctx: &Ctx) -> Option<TyId> {
+    let decl = ctx
+        .input
+        .types
+        .values()
+        .find(|d| {
+            crate::context_checks::secret_kind(d)
+                == Some(crate::context_checks::SecretKind::Authorization)
+        })
+        .cloned()
+        .or_else(|| std_decl("Authorization"))?;
+    Some(crate::checker::named_ty(&decl, ctx.tys))
 }
 
 /// v0.22a: type a built-in `String` kernel method (ADR 0046). `String` is
@@ -3578,13 +3613,25 @@ pub(crate) fn check_option_kernel_method(
             );
             Some(tys.intern(Ty::Option(inner)))
         }
+        // #5408: `Option.any(p)`, as `List.any(p)` over zero or one element.
+        Some(OptionOp::Any) => {
+            if !arity(1, ctx) {
+                return None;
+            }
+            let p = Ty::Fn {
+                params: vec![inner],
+                ret: tys.intern(Ty::Base(BaseType::Bool)),
+            };
+            check_arg(&args[0], tys.intern(p), "the `Option.any` predicate", ctx);
+            Some(tys.intern(Ty::Base(BaseType::Bool)))
+        }
         None => {
             ctx.errors.push(CompileError::new(
                 "bynk.types.method_not_found",
                 method.span,
                 format!(
                     "the built-in `Option[{}]` type has no method `{}` — the kernel is \
-                     `map`, `andThen`, `getOrElse`, `isSome`, `isNone`, `orElse`, `filter`, `okOr`",
+                     `map`, `andThen`, `getOrElse`, `isSome`, `isNone`, `orElse`, `filter`, `any`, `okOr`",
                     inner.display(tys),
                     method.name
                 ),
@@ -3596,6 +3643,14 @@ pub(crate) fn check_option_kernel_method(
                         .clone()
                         .with_note("`flatMap` is spelled `andThen` on `Option`");
                 }
+            }
+            // #5408: the name `Option` shares with `List` for this question is `any`.
+            if matches!(method.name.as_str(), "exists" | "isSomeAnd")
+                && let Some(last) = ctx.errors.last_mut()
+            {
+                *last = last.clone().with_note(
+                    "this is spelled `any` on `Option`, as it is on `List`: `opt.any((x) => …)`",
+                );
             }
             for a in args {
                 let _ = type_of(a, None, ctx);

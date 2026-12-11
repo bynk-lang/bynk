@@ -1,0 +1,20 @@
+commons t.page
+
+uses bynk.html
+uses bynk.html.rewriter
+
+fn pseudo() -> HtmlRewriter {
+	HtmlRewriter.empty().on("a:hover", [Edit.Remove])
+}
+
+fn sibling() -> HtmlRewriter {
+	HtmlRewriter.empty().on("h1 + p", [Edit.Remove])
+}
+
+fn computed(s: String) -> HtmlRewriter {
+	HtmlRewriter.empty().on(s, [Edit.Remove])
+}
+
+fn unclosed() -> HtmlRewriter {
+	HtmlRewriter.empty().on("a[href", [Edit.Remove])
+}
