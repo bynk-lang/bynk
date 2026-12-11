@@ -557,12 +557,16 @@ mod system {
     mod login_csrf_seam;
     #[path = "malformed_project_config_behaviour.rs"]
     mod malformed_project_config_behaviour;
+    #[path = "method_contracts_behaviour.rs"]
+    mod method_contracts_behaviour;
     #[path = "multi_actor_sum.rs"]
     mod multi_actor_sum;
     #[path = "mutate_behaviour.rs"]
     mod mutate_behaviour;
     #[path = "mutate_clauses_behaviour.rs"]
     mod mutate_clauses_behaviour;
+    #[path = "mutate_requires_claim_behaviour.rs"]
+    mod mutate_requires_claim_behaviour;
     #[path = "negated_negation_behaviour.rs"]
     mod negated_negation_behaviour;
     #[path = "observation_behaviour.rs"]

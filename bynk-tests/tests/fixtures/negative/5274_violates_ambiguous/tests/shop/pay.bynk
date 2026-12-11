@@ -1,0 +1,6 @@
+suite shop.pay {
+  // `non_negative` is a `requires` of the function called and an invariant of `Account`.
+  case "which one is claimed" {
+    expect charge(-1) violates non_negative
+  }
+}

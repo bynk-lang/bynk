@@ -1,0 +1,9 @@
+suite demo.rules {
+  case "a charge goes through" {
+    expect fakeCharge("o1", 5) == Ok(5)
+  }
+
+  case "the fake refuses a charge of nothing" {
+    expect fakeCharge("o1", 0) violates a_charge_is_positive
+  }
+}

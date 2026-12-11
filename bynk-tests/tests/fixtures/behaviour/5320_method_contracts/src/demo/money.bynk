@@ -1,0 +1,74 @@
+commons demo.money
+
+// #5320: a method's `requires` and `ensures` are enforced exactly as a free function's are:
+// `self` is in scope, `result` is in scope for an `ensures`, and a breach throws `BynkContractError`.
+
+type Money = {
+	cents: Int,
+}
+
+type Cents = Int where NonNegative
+
+type Box[T] = {
+	value: T,
+}
+
+fn Money.refund(self, by: Int) -> Int
+	requires by_is_positive: by > 0
+{
+	self.cents - by
+}
+
+fn Money.shrink(self, by: Int) -> Int
+	ensures never_negative: result >= 0
+{
+	self.cents - by
+}
+
+// `self` in a precondition.
+fn Money.cap(self, limit: Int) -> Int
+	requires limit_covers_balance: limit >= self.cents
+{
+	limit - self.cents
+}
+
+// A direct self tail call runs as a loop (#3193): the precondition is re-checked on every iteration.
+fn Money.countdown(self, n: Int) -> Int
+	requires n_non_negative: n >= 0
+{
+	if n == 0 { 0 } else { self.countdown(n - 2) }
+}
+
+// A static method (no `self`).
+fn Money.fromUnits(units: Int) -> Money
+	requires units_non_negative: units >= 0
+{
+	Money { cents: units * 100 }
+}
+
+// A method on a refined type: `self` is the base value.
+fn Cents.minus(self, n: Int) -> Int
+	requires n_fits: n <= self
+{
+	self - n
+}
+
+// A method on a generic type.
+fn Box.pick(self, flag: Bool) -> T
+	requires flag_set: flag
+{
+	self.value
+}
+
+// A generic method with its own `Ord`-bounded type parameter.
+fn Box.larger[U: Ord](self, a: U, b: U) -> U
+	requires distinct: a != b
+{
+	if a > b { a } else { b }
+}
+
+fn Money.later(self, by: Int) -> Effect[Int]
+	ensures stays_positive: result > 0
+{
+	Effect.pure(self.cents - by)
+}

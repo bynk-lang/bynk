@@ -158,13 +158,23 @@ function __bynkViolationOf(e: any): { kind: string, agent: string, name: string,
 // `InvariantViolation` for the named declaration. `name` is `name`, `Agent.name` or `field.index`
 // (an `@unique` constraint is named by its field and key), so a violation matches when the name
 // is its own, or the agent's name before it. Anything else fails with what actually happened.
-function __bynkViolates(e: any, name: string, location: string, start: number, end: number, src: string): boolean {
+//
+// #5274: it also holds when the call faulted with a `BynkContractError` for a function's
+// `requires`. The error carries the clause in structured fields (`contract: { kind, fn, clause }`,
+// set by the guard), and the claim matches those, never the message: `fn.clause` names a clause
+// wherever in the call chain it was breached, and a bare `clause` only the one of `via`, the
+// function the claim's own call is (empty when the call is not a plain function call).
+function __bynkViolates(e: any, name: string, location: string, start: number, end: number, src: string, via: string = ""): boolean {
   const v = e && e.invariantViolation;
   if (v !== undefined && (v.invariant === name || `${v.agent}.${v.invariant}` === name)) return true;
+  const c = e && e.name === "BynkContractError" ? e.contract : undefined;
+  if (c !== undefined && c.kind === "precondition" && (name === `${c.fn}.${c.clause}` || (name === c.clause && via === c.fn))) return true;
   let what: string;
   if (v !== undefined) {
     const kind = v.declaration === "transition" ? "transition" : v.declaration === "unique" ? "unique constraint" : "invariant";
     what = `the commit was refused by ${kind} ${v.invariant}, not ${name}`;
+  } else if (c !== undefined) {
+    what = `the call was refused by ${c.kind} ${c.fn}.${c.clause}, not ${name}`;
   } else {
     const raised = e && typeof e === "object" && typeof e.kind === "string" ? e.kind : e instanceof Error ? (e.message === "" ? e.name : `${e.name}: ${e.message}`) : typeof e;
     what = `the call faulted, but not with a refusal: ${raised}`;

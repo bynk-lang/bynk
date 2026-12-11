@@ -172,14 +172,22 @@ pub(super) fn lower_faults(
                 .map(|i| i.name.as_str())
                 .collect::<Vec<_>>()
                 .join(".");
+            // #5274: the function the claim's own call is, which a bare precondition name is the
+            // clause of; empty when the claimed call is not a call to a plain function.
+            let via = if let bynk_syntax::ast::ExprKind::Call { name, .. } = &call.kind {
+                name.name.clone()
+            } else {
+                String::new()
+            };
             (
                 name,
                 expect_location_raw(cx, span.start),
                 format!("expect {}", expect_source_text_raw(cx, span)),
+                via,
             )
         });
         match &violates_args {
-            Some((_, location, src)) => try_body.push(TsStmt::expr_stmt(
+            Some((_, location, src, _)) => try_body.push(TsStmt::expr_stmt(
                 TsExpr::Call {
                     callee: Box::new(ident("__bynkViolatesNone")),
                     args: vec![
@@ -206,7 +214,7 @@ pub(super) fn lower_faults(
             None,
         );
         let caught = match violates_args {
-            Some((name, location, src)) => TsExpr::Call {
+            Some((name, location, src, via)) => TsExpr::Call {
                 callee: Box::new(ident("__bynkViolates")),
                 args: vec![
                     ident("__e"),
@@ -215,6 +223,7 @@ pub(super) fn lower_faults(
                     num_lit(span.start.to_string()),
                     num_lit(span.end.to_string()),
                     str_lit(src),
+                    str_lit(via),
                 ],
             },
             None => TsExpr::Lit(TsLit::Bool(true)),

@@ -877,15 +877,19 @@
   "faults_expr": [
     {
       "code": "bynk.expect.ambiguous_invariant",
-      "summary": "A `violates` claim names an invariant, transition or `@unique` constraint that more than one agent this suite reaches declares; qualify it with its agent (`violates Account.non_negative`)."
+      "summary": "A `violates` claim names an invariant, transition, `@unique` constraint or `requires` clause that is declared more than once among what this suite reaches; qualify it (`violates Account.non_negative`, `violates charge.non_negative`)."
     },
     {
       "code": "bynk.expect.faults_not_effect",
       "summary": "A fault claim's subject (`expect <call> faults`) is not an effectful call: a value, or a call whose type is not `Effect[_]`."
     },
     {
+      "code": "bynk.expect.postcondition_not_claimable",
+      "summary": "A `violates` claim names an `ensures` clause: a postcondition breach is a bug in the function, not behaviour a test asserts, so only a `requires` clause can be claimed."
+    },
+    {
       "code": "bynk.expect.unknown_invariant",
-      "summary": "A `violates` claim names something no agent this suite reaches declares as an invariant, a transition or a `@unique` constraint."
+      "summary": "A `violates` claim names something this suite does not reach as a `requires` clause of a function, or as an agent's invariant, transition or `@unique` constraint."
     }
   ],
   "field_access": [

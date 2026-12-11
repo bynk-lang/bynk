@@ -16,7 +16,7 @@
 
 use bynk_syntax::ast::{BinOp, Contract, Expr, ExprKind};
 
-use super::functions::contract_guard_if_stmt;
+use super::functions::{ContractSite, contract_guard_if_stmt};
 use crate::emitter::Pre;
 use crate::emitter::lower::expect_narrowing::narrowing_proof_cond;
 use crate::emitter::lower_ctx::LowerCtx;
@@ -108,6 +108,7 @@ pub(super) fn clause_guards(
     body: &mut Body,
     clause: &Contract,
     head: &str,
+    site: ContractSite<'_>,
     cx: &mut LowerCtx,
     message: Message,
 ) {
@@ -136,7 +137,11 @@ pub(super) fn clause_guards(
             last.push_str(&extra);
         }
         body.push(Item::Node(Box::new(contract_guard_if_stmt(
-            pred, parts, shown,
+            pred,
+            parts,
+            shown,
+            site,
+            &clause.name.name,
         ))));
     }
 }

@@ -1234,6 +1234,7 @@ pub fn phase_integration_bodies(
                         case,
                         cross_context: &cross_context,
                         unit_tables,
+                        unit_uses,
                     };
                     check_integration_body(
                         &body,
@@ -1374,6 +1375,7 @@ struct IntegrationBody<'a> {
     case: &'a Case,
     cross_context: &'a resolver::CrossContextInfo,
     unit_tables: &'a HashMap<String, UnitTable>,
+    unit_uses: &'a HashMap<String, Vec<String>>,
 }
 
 /// Type-check an integration or `system` case body, then prepare what it
@@ -1387,7 +1389,13 @@ fn check_integration_body(
     refs: &mut RefSink,
     tys: &Arc<Types>,
 ) -> HashMap<ExprId, checker::Callee> {
-    crate::violates::check_violates_names(body.case, body.unit_tables, body.participants, errors);
+    crate::violates::check_violates_names(
+        body.case,
+        body.unit_tables,
+        body.unit_uses,
+        body.participants,
+        errors,
+    );
     let callees = typecheck_integration_case_body(
         body.participants,
         body.view,
@@ -5038,7 +5046,13 @@ fn check_test_case_body(
     // guard and the runner attack already check it. Conservative: under-flagging
     // is acceptable, over-flagging is not.
     check_restated_contract(&case.body, &resolved, errors);
-    crate::violates::check_violates_names(case, unit_tables, &[target_name.to_string()], errors);
+    crate::violates::check_violates_names(
+        case,
+        unit_tables,
+        unit_uses,
+        &[target_name.to_string()],
+        errors,
+    );
     case_callees
 }
 
