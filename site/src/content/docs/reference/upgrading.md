@@ -49,6 +49,10 @@ A `bynk deploy --percentage` that changes a contract, even a compatible one such
 
 **A property whose `where` rejects every draw fails.** It used to pass having checked nothing. Loosen the `where`, or narrow the bindings' types so the generator draws values it accepts.
 
+## v0.917.0
+
+**A `Result`'s error dropped into `None`.** `bynk.option.error_discarded` is a new warning, so a build that was clean can now print it. It fires where a `Result`'s error is thrown away with `_` and the answer is a literal `None`: a `match` arm `Err(_) => None`, `if r.isErr() { None } else { … }` (or the `isOk` form), and `let Ok(p) = r else { None }`. `Option` means "legitimately absent", and this turns a failure into an absence. Keep the `Result` (propagate it with `?`, or map the error to what the caller should see), or write `.ok()` when the discard is deliberate. `bynk check --fix=bynk.option.error_discarded` rewrites exactly `match r { Ok(v) => Some(v), Err(_) => None }` to `r.ok()`; every other shape needs a hand edit.
+
 ## v0.907.0
 
 **Claim predicates.** `hasClaim` and `claimEquals` are retired, in any form, and a refinement actor's `where` is an ordinary expression over `claims`; a project that still calls either name no longer builds (`bynk.actor.claim_predicate_retired`, an error). Run `bynk check --fix=bynk.actor.claim_predicate_retired`, or accept the editor quick-fix, to rewrite `claimEquals`: `claimEquals("role", "ops")` becomes `claims.get("role") == Some("ops")` and admits exactly the same tokens. `hasClaim("n")` is not rewritten for you: it admitted a boolean `true`, a non-empty string, a non-zero number and every array or object (an empty `groups: []` included), and no single replacement matches that. Write the test for the claim's actual type: `claims.getBool("n") == Some(true)` for a boolean, `claims.getList("n") is Some(_)` for an array of strings, `claims.has("n")` for presence alone (which also admits `false`, `0`, `""` and `null`). Check the tokens your identity provider issues, in particular array-valued `groups`, `roles` and `amr` claims. A `hasClaim` inside `!(…)` needs the same decision, and a wrong guess there widens admission; `!claims.has("n")` refuses more than `!hasClaim("n")` did. A project upgrading from before the deprecation warning never saw it, and uses the same fix. An `Oidc` actor can be refined in the same way.
@@ -76,6 +80,10 @@ A refinement actor's seam now projects the identity before it evaluates the pred
 ## v0.866.0
 
 An emitting agent's Durable Object gains outbox rows (`o/…` keys, part of its stored data), a Durable Object alarm and an `alarm()` entry, and a subscriber can now see a repeat of an agent's event (its handler still runs once per `eventId`). An emission from a handler that erases the agent (and any outbox rows still pending from earlier handlers, which the erase discards with the alarm that would have retried them), or from a `from websocket` handler of an agent, is still sent at most once (a failed send after the commit is logged, not retried).
+
+## v0.858.1
+
+**A `let` that takes the name of a declared function or type.** In a service or agent handler, `let ended <- …` where `ended` is a declared function is now the error `bynk.resolve.let_shadows_fn`, and a `let` named after a declared type is `bynk.resolve.let_shadows_type`, as in a `fn`. Both were accepted before, so a project that has one stops building. Rename the binding; there is no `--fix` for it, since the new name is yours to choose. The same release makes a call to a method that a built-in type's statics lack (`List.range(0, 3)`) the error `bynk.resolve.unknown_static_member`; it used to pass the checker and stop the build with `bynk.internal.missing_checker_fact`.
 
 ## v0.857.0
 
@@ -211,7 +219,7 @@ a `Producer` refinement that names a context declaring no `Queue @name(...)` for
 
 ## v0.784.0
 
-`Request.authorization` is now `Option[Authorization]`, not `Option[String]`. Build one from a `Secret`: `authorization: Some(token.bearer())`, or `Some(password.basic("alice"))` for HTTP Basic; a string such as `Some("Bearer …")` no longer type-checks. A credential the program obtains at run time stays a `Secret` two ways: decode a token exchange's reply into a record with a `Secret` field (`type InstallationToken = { token: Secret, … }`, filled by `Json.decode`; a `Secret` is never encoded), or wrap a credential it computes, such as a JWT it signed, with `Secret.of(jwt)` (a string literal or a `const` there is `bynk.secret.literal_in_source`, outside a test case). A credential that must be text still goes in `headers` with a visible `reveal()`. A request is no longer `Codable` or comparable with `==`, because it holds a secret. A hand-written `Fetch` binding reads `req.authorization.value.reveal()`.
+`Request.authorization` is now `Option[Authorization]`, not `Option[String]`. Build one from a `Secret`: `authorization: Some(token.bearer())`, or `Some(password.basic("alice"))` for HTTP Basic; a string such as `Some("Bearer …")` no longer type-checks, and a credential that must be text goes in `headers` with a visible `reveal()`. A request is no longer `Codable` or comparable with `==`, because it holds a secret. A hand-written `Fetch` binding reads `req.authorization.value.reveal()`.
 
 ## v0.781.0
 
@@ -345,6 +353,10 @@ An HTTP route whose agent call hits `AgentBusy` now answers `503` with `Retry-Af
 
 `Bytes.compare` returns an `Ordering` (`Less`, `Equal` or `Greater`) instead of `-1`, `0` or `1`; a program that compares the result with an `Int` must match on the `Ordering`
 
+## v0.661.0
+
+**A queue consumer with no dead-letter queue.** `bynk.queue.no_dead_letter` is a new warning on every `from queue` service whose `delivery { }` section (or lack of one) names no `deadLetter`, because a message that reaches the retry limit is then deleted. A build that was clean now prints it, once per consumer. Add `delivery { deadLetter: "<queue>" }` to keep those messages (`bynk deploy` qualifies and creates the queue), or write `deadLetter: None` to say that deleting them is intended. There is no `--fix` for it, as the queue name is yours to choose.
+
 ## v0.660.0
 
 a `Matches` or regex-method pattern that is valid without the `u` flag but not with it (an identity escape such as `\-` outside a class, a `[\w-.]` range) is `bynk.types.invalid_regex`, with a note naming Unicode mode; drop the needless backslash
@@ -372,6 +384,8 @@ A JSON `body` route now answers `415 UnsupportedMediaType` to a request whose `C
 ## v0.652.0
 
 A cron schedule with irregular whitespace (a double space, a tab, a leading or trailing space) now fails as `bynk.cron.invalid_schedule`, as does any schedule Cloudflare would reject (`61 * * * *`); write the fields separated by single spaces (the note gives the corrected form). A schedule that smuggled a `"` or `\` into a field, which the old field-count check let reach `wrangler.toml`, is refused too, closing that TOML-injection path.
+
+**Two advisory warnings on a valid schedule.** A schedule that Cloudflare accepts can now draw `bynk.cron.numeric_weekday` and `bynk.cron.uneven_step`. The first fires when a day of the week is a number: on Cloudflare `1` is Sunday, so a number is a day earlier than standard cron's (`5` is Thursday, not Friday). Write the name (`FRI`) to say which day you mean, and check that an existing number still means what you intended. The second fires on a `*/n` step in the minute or hour field that does not divide the field's range (`*/7` in the minutes), so the last gap before the range restarts is shorter than `n`. List the times you mean, or use a step that divides it. Neither has a `--fix`; both are silenced by writing a name or an explicit list.
 
 ## v0.651.0
 

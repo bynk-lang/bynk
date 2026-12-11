@@ -92,6 +92,7 @@ mod pins;
 mod plan;
 mod provisioning;
 mod revert;
+mod source_keys;
 mod split_accepts;
 mod split_apply;
 mod split_checks;

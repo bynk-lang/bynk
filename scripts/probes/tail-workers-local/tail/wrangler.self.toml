@@ -1,0 +1,7 @@
+# The consumer of `run.sh --mode self`: the same Worker, but it names itself as its own tail consumer.
+name = "probe-tail"
+main = "index.js"
+compatibility_date = "2026-08-11"
+
+[[tail_consumers]]
+service = "probe-tail"

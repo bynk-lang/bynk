@@ -1,0 +1,25 @@
+commons demo.fast
+
+fn lookup(n: Int) -> Result[Int, String] {
+  if n > 0 { Ok(n) } else { Err("none") }
+}
+
+// Forced to `true` the `else` is dead, and TypeScript narrows its `match` to the `Ok` arm and
+// refuses the `Err` one: Bynk's checker accepts the mutant, `tsc` does not.
+fn narrow(n: Int, big: Bool) -> String {
+  if big { "big" } else {
+    match lookup(n) {
+      Err(e) => e
+      Ok(_) => "ok"
+    }
+  }
+}
+
+fn twice(n: Int, big: Bool) -> String {
+  if big { "big" } else {
+    match lookup(n) {
+      Err(e) => e
+      Ok(_) => "ok"
+    }
+  }
+}

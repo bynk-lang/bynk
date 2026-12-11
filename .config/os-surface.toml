@@ -36,6 +36,9 @@ triage = true
 [files."bynk-driver/src/eval.rs"]
 triage = true
 
+[files."bynk-driver/src/fast_strip.rs"]
+exempt = "walks the emitted output tree and writes the stripped copies with `Path::join` and `with_extension`; no separator logic, process, signal or `cfg` on the platform, and the files it writes are the ones the emitter wrote"
+
 [files."bynk-driver/src/fix.rs"]
 triage = true
 
@@ -371,6 +374,9 @@ triage = true
 
 [files."bynk/src/workers.rs"]
 triage = true
+
+[files."bynk/src/deploy/source_keys.rs"]
+exempt = "writes a one-line `wrangler.toml` into a scratch directory under the run's own build output (`workers_dir`, a path built only with `Path::join`, `create_dir_all` and `remove_dir_all`) so wrangler can address a Worker by name; every secret call goes through the `CloudflareApi` seam, with no process, signal, separator logic or `cfg` here"
 
 [files."bynk/src/deploy/split_run.rs"]
 exempt = "uses `ExitCode` only to report the run's result; every file, process and account call goes through the apply and `CloudflareApi` seams"

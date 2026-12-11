@@ -5548,9 +5548,10 @@ bynk deploy --percentage 10   # both, the callee first: the caller's candidate i
     },
     Explain {
         code: "bynk.split.contract_not_accepted",
-        blurb: "A candidate caller and the candidate callee it is pinned to must agree on a contract: the callee's candidate provides its own hash and accepts the hashes its stable callers send, and nothing else. A candidate caller built against another contract (the callee changed after its split began, so its candidate was built earlier) would be answered with a contract mismatch on every call. Revert the callee's split and split both again, so the two are built together.",
+        blurb: "A candidate callee accepts exactly what it provides and what it was built to accept: the hashes its stable callers sent when its split began, and what the contracts lock already held. Two pairs fail that check at run time with a contract mismatch, so the plan refuses them. The first is a **candidate caller** built against another contract: the callee changed after its split began, so its candidate was built earlier. The second is a **stable caller** that expects a contract the already-built candidate was not built to accept, because the caller was deployed since. Revert the callee's split and split it again (with the caller, if the caller is split too), so the candidate is built accepting what its callers expect. A different Worker deployed with `--context` while a split is open is judged by the skew gate against both versions of the callee, and is reported as `bynk.deploy.contract_skew`, not as this code.",
         example: "bynk deploy --percentage 10 --dry-run\n\
 \x20\x20shop-web candidate against shop-orders candidate: `price` is not provided or accepted by the callee's candidate\n\
+\x20\x20shop-web stable against shop-orders candidate: `price` is not accepted by the callee's candidate (built before this caller expected it)\n\
 \n\
 bynk revert --worker shop-orders\n\
 bynk deploy --percentage 10   # built together",
@@ -6832,7 +6833,7 @@ npm install --save-dev wrangler@latest",
     },
     Explain {
         code: "bynk.test.seed_unsupported_type",
-        blurb: "A typed `seed` writes a field whose stored type is built from `String`, `Int`, `Float` and `Bool` with `Option`, `Result`, lists, sets, maps, records and sums. A leaf it has no literal of (`Duration`, `Instant`, `Bytes`, `Decimal`, `()`), a type the lock holds only by name, and a `Cell` that holds a `Set` itself cannot be written. Leave the field out and it starts from its default, or seed the whole record with `raw`.",
+        blurb: "A typed `seed` writes a field whose stored type is built from `String`, `Int`, `Float` and `Bool` with `Option`, `Result`, lists, sets, maps, records and sums. A leaf it has no literal of (`Duration`, `Instant`, `Bytes`, `Decimal`, `()`) and a type the lock holds only by name cannot be written. Leave the field out and it starts from its default, or seed the whole record with `raw`.",
         example: "seed Cart(\"a\") at 1 {\n\
                   \x20\x20owner: \"ann\",\n\
                   \x20\x20ttl: 5.minutes    // ✗ `ttl` holds a `Duration`\n\
@@ -12333,7 +12334,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.split.contract_not_accepted",
-        "`bynk deploy --percentage` refused because a candidate caller's contract is neither provided nor accepted by the callee's candidate it is pinned to, so every call between them would fail at run time.",
+        "`bynk deploy --percentage` refused because a caller's contract (a candidate caller's, or a stable caller's) is neither provided nor accepted by the callee's candidate, which was built without it, so every call between them would fail at run time.",
     ),
     d(
         "bynk.split.contract_unknown",

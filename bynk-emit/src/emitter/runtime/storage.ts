@@ -63,7 +63,7 @@ export interface DurableObjectState {
  * Copy a stored value the way a Durable Object's storage round-trip does, for
  * every value that is **data**. #1660 (runtime-semantics track §3.5).
  *
- * - **Copied deeply:** plain objects, arrays, `Map`, `Uint8Array`, `Date`.
+ * - **Copied deeply:** plain objects, arrays, `Map`, `Set`, `Uint8Array`, `Date`.
  * - **Passed through by reference:** an instance of any other class.
  *
  * The only such instances agent state holds are live handles. A held
@@ -81,6 +81,9 @@ function cloneStored<T>(value: T): T {
   if (value instanceof Map) {
     return new Map([...value].map(([k, v]) => [cloneStored(k), cloneStored(v)])) as T;
   }
+  // A native `Set` copies as a native `Set`, as workerd's storage would hand it back: a keyed set
+  // loses its index, so a value stored as a set rather than an array shows in a test (#5230).
+  if (value instanceof Set) return new Set([...value].map(cloneStored)) as T;
   if (Array.isArray(value)) return value.map(cloneStored) as T;
   const proto = Object.getPrototypeOf(value);
   if (proto !== Object.prototype && proto !== null) return value;
