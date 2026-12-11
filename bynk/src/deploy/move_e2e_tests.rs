@@ -118,7 +118,11 @@ case "$1" in
   # so a test can see whether a caller and its callee hold one key (#4700). A Worker is the
   # directory the run is in; `put` reads its value from stdin, and `list` names what is held.
   secret)
-    w=$(basename "$PWD"); mkdir -p "$state/secrets/$w"
+    w=$(basename "$PWD"); prev=''
+    # A secret set by the Worker's name (`--name <script>`, from a scratch directory) is that Worker's.
+    for a in "$@"; do if [ "$prev" = --name ]; then w="$a"; fi; prev="$a"; done
+    mkdir -p "$state/secrets/$w"
+    echo "$w $2 $3" >> "$state/secret-log"
     if [ "$2" = put ]; then cat > "$state/secrets/$w/$3"; echo '[]'; exit 0; fi
     if [ "$2" = delete ]; then rm -f "$state/secrets/$w/$3"; exit 0; fi
     printf '['; sep=''
@@ -215,6 +219,15 @@ esac
     /// The value of secret `name` on Worker `worker` in the fake account, if it holds one.
     fn secret(&self, worker: &str, name: &str) -> Option<String> {
         std::fs::read_to_string(self.state.join("secrets").join(worker).join(name)).ok()
+    }
+
+    /// Each secret put or deleted or listed, in order, as `<worker> <verb> <name>`.
+    fn secret_log(&self) -> Vec<String> {
+        std::fs::read_to_string(self.state.join("secret-log"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect()
     }
 
     /// Replace the project with a caller, `shop.web`, that consumes `shop.orders`: two Workers,
@@ -1344,5 +1357,80 @@ fn both_ends_moved_apart_and_back_in_one_run_are_rekeyed() {
     assert!(
         callee_verifies(&fx, "shop-orders", &to),
         "{to:?} is not a key shop-orders verifies"
+    );
+}
+
+/// #4696: before a move opens, the old script is given the new key beside the one it holds, so it
+/// verifies a call signed with either from the moment the caller is rekeyed: directly, or forwarded
+/// by the receiver. Nothing is marked retiring: the old key is still the caller's if the move is
+/// cancelled, and may serve another context that stays on the source.
+#[test]
+fn the_old_source_verifies_the_new_key_before_the_caller_is_rekeyed() {
+    let fx = Fixture::new("source-keys");
+    fx.with_a_caller();
+    assert_eq!(fx.deploy(false), ExitCode::SUCCESS);
+    let old = fx.secret("shop-web", "BYNK_CALL_TO_SHOP__ORDERS");
+    assert!(old.is_some() && callee_verifies(&fx, "shop-orders", &old));
+    let logged = fx.secret_log().len();
+    fx.group_orders(true);
+    assert_eq!(fx.deploy(true), ExitCode::SUCCESS);
+    let new = fx.secret("shop-web", "BYNK_CALL_TO_SHOP__ORDERS");
+    assert_ne!(new, old, "the caller was rekeyed");
+    // The receiver verifies the new key, and so does the old script, which also still verifies the old.
+    assert!(callee_verifies(&fx, "core", &new));
+    assert!(
+        callee_verifies(&fx, "shop-orders", &new),
+        "the source takes the new key"
+    );
+    assert!(
+        callee_verifies(&fx, "shop-orders", &old),
+        "and keeps the old one"
+    );
+    assert_eq!(fx.secret("shop-orders", "BYNK_CALL_UNTIL_SHOP__WEB"), None);
+    assert_eq!(fx.secret("shop-orders", "BYNK_CALL_UNTIL2_SHOP__WEB"), None);
+    // And the order: the source holds the new key before the caller's rebind writes it.
+    let log = fx.secret_log();
+    let at = |entry: &str| {
+        log[logged..]
+            .iter()
+            .position(|l| l == entry)
+            .unwrap_or_else(|| panic!("`{entry}` in {log:?}"))
+    };
+    assert!(
+        at("shop-orders put BYNK_CALL_FROM2_SHOP__WEB")
+            < at("shop-web put BYNK_CALL_TO_SHOP__ORDERS"),
+        "{log:?}"
+    );
+}
+
+/// #4696: a move cancelled part-way leaves the caller on the key it always had, which the old source
+/// still verifies (no marker retires it), beside the new one it was given.
+#[test]
+fn a_cancelled_move_leaves_the_old_source_verifying_the_callers_key() {
+    let fx = Fixture::new("source-keys-cancel");
+    fx.with_a_caller();
+    assert_eq!(fx.deploy(false), ExitCode::SUCCESS);
+    let old = fx.secret("shop-web", "BYNK_CALL_TO_SHOP__ORDERS");
+    fx.group_orders(true);
+    fx.ctrl_c_during("other");
+    assert_ne!(fx.deploy(true), ExitCode::SUCCESS);
+    assert_eq!(open_step(&fx.lock()), Some(MoveStep::Receiving));
+    let cancel = fx.run(|o| o.cancel_move = Some("shop.orders".into()));
+    assert_eq!(cancel, ExitCode::SUCCESS);
+    assert_eq!(open_step(&fx.lock()), None);
+    assert_eq!(fx.secret("shop-web", "BYNK_CALL_TO_SHOP__ORDERS"), old);
+    assert!(
+        callee_verifies(&fx, "shop-orders", &old),
+        "the caller's key still verifies"
+    );
+    // Never retiring: nothing here turns into an outage when an instant passes.
+    for marker in ["BYNK_CALL_UNTIL_SHOP__WEB", "BYNK_CALL_UNTIL2_SHOP__WEB"] {
+        assert_eq!(fx.secret("shop-orders", marker), None, "{marker}");
+    }
+    // The move was given the new key ahead of the rebind, before it was cancelled.
+    assert!(
+        fx.secret_log()
+            .iter()
+            .any(|l| l == "shop-orders put BYNK_CALL_FROM2_SHOP__WEB")
     );
 }

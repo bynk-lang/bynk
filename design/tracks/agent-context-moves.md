@@ -170,8 +170,10 @@ the commit variant gains an export-only member (`bynk-emit/src/emitter/workers_m
 Because phase 1 forwards `c` rather than running it, it opens no window. A member of `St`'s
 group that calls `c`, and a caller already rebound to `St`, both reach `c` on `Sf` until
 phase 2, exactly as before the run. A forwarded request is passed on verbatim, signature and
-body included, so `c` on `Sf` verifies it as it does today. That needs each edge key of `c`'s
-callers to keep its value when the caller is rebound from `Sf` to `St` (slice 4 tests it).
+body included, so `c` on `Sf` verifies it as it does today. That needs `Sf` to verify the key `c`'s callers sign with once they are rebound to `St`. The key a
+caller signs with changes at the rebind (the edge is now keyed against `St`, #4700), so before the move
+opens `Sf` is given the new key beside the one it holds (#4696), with neither marked retiring; without
+it `Sf` answered `401` from the rebind on, which Scratch measured as about 7 of the move's 12 seconds.
 The only window is the one the ruling accepted, from phase 2 to phase 3.
 
 **Crons, queue consumers and email addresses stay on the source until phase 3.** One queue has
