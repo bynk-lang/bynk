@@ -3021,7 +3021,7 @@ request is an argument the record holds (a top-level `Authorization` parameter i
 ```bynk,fragment
 case "the request carries the installation token" {
 	let r <- sync.call(1)
-	expect Fetch.send called once with req.authorization.map((a) => a.matches(Secret.of("ghs_test").bearer())).getOrElse(false)
+	expect Fetch.send called once with req.authorization.any((a) => a.matches(Secret.of("ghs_test").bearer()))
 }
 ```
 
@@ -3031,7 +3031,7 @@ structured check, such as reading a JWT's claims, `reveal()` returns the text, i
 only (`bynk.secret.authorization_reveal_outside_test` elsewhere):
 
 ```bynk,fragment
-expect Fetch.send called once with req.authorization.map((a) => a.reveal().startsWith("Bearer ey")).getOrElse(false)
+expect Fetch.send called once with req.authorization.any((a) => a.reveal().startsWith("Bearer ey"))
 ```
 
 Recording is emitted **only** under `bynk test`; the deploy build calls the seam
