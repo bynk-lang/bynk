@@ -2317,6 +2317,12 @@
 /reference/diagnostics/bynk.suite.type_generic/
 /reference/diagnostics/bynk.suite.type_name_clash/
 /reference/diagnostics/bynk.suite.unknown_target/
+/reference/diagnostics/bynk.tail.bad_params/
+/reference/diagnostics/bynk.tail.by_clause/
+/reference/diagnostics/bynk.tail.duplicate_handler/
+/reference/diagnostics/bynk.tail.duplicate_service/
+/reference/diagnostics/bynk.tail.return_not_effect_unit/
+/reference/diagnostics/bynk.tail.wrong_protocol/
 /reference/diagnostics/bynk.target.browser_bundle_only/
 /reference/diagnostics/bynk.target.vendor_conflict/
 /reference/diagnostics/bynk.target.vendor_required/
