@@ -16,8 +16,9 @@ suite demo.api {
   }
 
   case "a failed credential check lists the call and never the credential" {
+    let other = "ghs_other"
     let r <- call.call(1)
-    expect Vault.send called once with request.authorization.map((a) => a.matches(Secret.of("ghs_other").bearer())).getOrElse(false)
+    expect Vault.send called once with request.authorization.map((a) => a.matches(Secret.of(other).bearer())).getOrElse(false)
   }
 
   case "two credentials compare in a context" {

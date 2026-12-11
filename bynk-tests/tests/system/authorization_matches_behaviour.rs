@@ -71,10 +71,13 @@ fn a_suite_asserts_on_the_credential_with_matches_and_reveal() {
         text.contains("\"authorization\":Some(\"<secret>\")"),
         "{text}"
     );
-    assert!(
-        !text.contains(TOKEN),
-        "the credential must not appear:\n{text}"
-    );
+    // The credential the case builds to compare with is as secret as the one the request carries.
+    for leaked in [TOKEN, "ghs_other", "Bearer "] {
+        assert!(
+            !text.contains(leaked),
+            "the credential must not appear ({leaked}):\n{text}"
+        );
+    }
 }
 
 #[test]
@@ -83,8 +86,10 @@ fn the_credential_is_not_in_the_json_report_either() {
         return;
     };
     assert!(out.contains("<secret>"), "{out}");
-    assert!(
-        !out.contains(TOKEN),
-        "the credential must not appear:\n{out}"
-    );
+    for leaked in [TOKEN, "ghs_other", "Bearer "] {
+        assert!(
+            !out.contains(leaked),
+            "the credential must not appear ({leaked}):\n{out}"
+        );
+    }
 }
