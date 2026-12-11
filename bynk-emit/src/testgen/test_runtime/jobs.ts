@@ -127,11 +127,11 @@ async function __bynkDeliverBatch(queue: string, bodies: ReadonlyArray<unknown>,
   return outcome;
 }
 // #3517: a case's `TraceEvent` as the item the platform hands a Tail Worker, so the Worker's real `tail()` entry decodes it. Only what the entry reads is written; a missing `Option` is left out, as the platform leaves it out.
-const __BYNK_TAIL_OUTCOMES: Readonly<Record<string, string>> = { OutcomeOk: "ok", OutcomeException: "exception", OutcomeExceededCpu: "exceededCpu", OutcomeExceededMemory: "exceededMemory", OutcomeCanceled: "canceled", OutcomeStreamDisconnected: "streamDisconnected", OutcomeScriptNotFound: "scriptNotFound" };
-const __BYNK_TAIL_LEVELS: Readonly<Record<string, string>> = { LevelLog: "log", LevelDebug: "debug", LevelInfo: "info", LevelWarn: "warn", LevelError: "error" };
+const __bynkTailOutcomes: Readonly<Record<string, string>> = { OutcomeOk: "ok", OutcomeException: "exception", OutcomeExceededCpu: "exceededCpu", OutcomeExceededMemory: "exceededMemory", OutcomeCanceled: "canceled", OutcomeStreamDisconnected: "streamDisconnected", OutcomeScriptNotFound: "scriptNotFound" };
+const __bynkTailLevels: Readonly<Record<string, string>> = { LevelLog: "log", LevelDebug: "debug", LevelInfo: "info", LevelWarn: "warn", LevelError: "error" };
 function __bynkTailItem(e: any): unknown {
   const some = (o: any): boolean => o.tag === "Some";
-  const item: Record<string, unknown> = { outcome: __BYNK_TAIL_OUTCOMES[e.outcome.tag] ?? "unknown", scriptName: some(e.scriptName) ? e.scriptName.value : null, eventTimestamp: some(e.at) ? e.at.value : null };
+  const item: Record<string, unknown> = { outcome: __bynkTailOutcomes[e.outcome.tag] ?? "unknown", scriptName: some(e.scriptName) ? e.scriptName.value : null, eventTimestamp: some(e.at) ? e.at.value : null };
   if (some(e.version)) item.scriptVersion = { id: e.version.value };
   if (some(e.request) || some(e.status)) {
     const event: Record<string, unknown> = {};
@@ -139,7 +139,7 @@ function __bynkTailItem(e: any): unknown {
     if (some(e.status)) event.response = { status: e.status.value };
     item.event = event;
   }
-  item.logs = (e.logs as ReadonlyArray<any>).map((l) => ({ level: __BYNK_TAIL_LEVELS[l.level.tag] ?? "other", timestamp: some(l.at) ? l.at.value : null, message: [l.message] }));
+  item.logs = (e.logs as ReadonlyArray<any>).map((l) => ({ level: __bynkTailLevels[l.level.tag] ?? "other", timestamp: some(l.at) ? l.at.value : null, message: [l.message] }));
   item.exceptions = (e.exceptions as ReadonlyArray<any>).map((x) => ({ name: x.name, message: x.message, timestamp: some(x.at) ? x.at.value : null }));
   return item;
 }
