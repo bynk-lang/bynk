@@ -1588,7 +1588,7 @@ fn peek_env(
                         decl,
                         &resolved.cross_context.flattened_caps,
                     ),
-                tcp_mode: crate::tcp_options::instance_mode(table.derived.get(name)),
+                    tcp_mode: crate::tcp_options::instance_mode(table.derived.get(name)),
                 };
                 let binding = table.derived.get(name).map(|d| d.binding.clone());
                 (name.clone(), checker::peek::PeekCap { info, binding })
@@ -4692,7 +4692,7 @@ fn add_consumed_adapter_capabilities(
                 name: name.clone(),
                 ops,
                 derived_from: None,
-            tcp_mode: None,
+                tcp_mode: None,
             },
         );
     }
@@ -4783,7 +4783,7 @@ fn add_consumed_service_seams(
                 name,
                 ops,
                 derived_from: None,
-            tcp_mode: None,
+                tcp_mode: None,
             });
     }
 }
@@ -4810,7 +4810,7 @@ fn add_consumed_context_capabilities(
                 name,
                 ops,
                 derived_from: None,
-            tcp_mode: None,
+                tcp_mode: None,
             });
     }
 }
@@ -4885,7 +4885,7 @@ pub fn target_capability_map(
                         decl,
                         &resolved.cross_context.flattened_caps,
                     ),
-                tcp_mode: crate::tcp_options::instance_mode(table.derived.get(name)),
+                    tcp_mode: crate::tcp_options::instance_mode(table.derived.get(name)),
                 },
             );
         }
@@ -6330,7 +6330,7 @@ fn check_property_body(
                         decl,
                         &resolved.cross_context.flattened_caps,
                     ),
-                tcp_mode: crate::tcp_options::instance_mode(table.derived.get(name)),
+                    tcp_mode: crate::tcp_options::instance_mode(table.derived.get(name)),
                 },
             );
         }

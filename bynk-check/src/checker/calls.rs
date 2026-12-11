@@ -2155,6 +2155,8 @@ pub(crate) fn check_static_call(
         let mut arg_tys: Option<Vec<Option<TyId>>> = None;
         // #4116: written type arguments bind the leading parameters, and the arguments determine
         // the rest (`Idempotency.dedup[Quote](key)` names `T`; `K` is the key's type).
+        // #3518: the closure is typed below, when `T` is inferred from it.
+        let scoped = super::tcp_calls::enter_closure(&type_name.name, &method.name, args, ctx);
         let partial = type_args.len() < op_clone.type_params.len();
         if (type_args.is_empty() || partial)
             && (!op_clone.codable_params.is_empty() || !op_clone.type_params.is_empty())
@@ -2279,7 +2281,6 @@ pub(crate) fn check_static_call(
         ) {
             return None;
         }
-        let scoped = super::tcp_calls::enter_closure(&type_name.name, &method.name, args, ctx);
         check_capability_args(
             &op_clone,
             args,

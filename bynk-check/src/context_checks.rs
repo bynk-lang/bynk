@@ -1350,7 +1350,7 @@ pub(crate) fn flattened_capability_infos(
                 name: cap.clone(),
                 ops,
                 derived_from: None,
-            tcp_mode: None,
+                tcp_mode: None,
             },
         );
     }

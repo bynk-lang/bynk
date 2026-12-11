@@ -3329,14 +3329,15 @@ a `TcpConn` under `@tls(off)` or `@tls(starttls)` (another is an argument mismat
 
 **A connection cannot leave its closure.** It is closed when the closure finishes, so
 `T` may not hold one at any depth (an `Option`, a `Result`, a `List`, a record or a sum
-payload), nor a function, an `Effect` that has not run, or a `Stream`, each of which could
+payload), nor a function, an `Effect` that has not run, a `Stream`, or a type parameter (a
+generic wrapper such as `fn open[T](f: TlsConn -> Effect[T])` cannot know what its caller makes `T`), each of which could
 reach it unseen (`bynk.tcp.connection_escapes`). A record literal of `TlsConn` or `TcpConn`
 is `bynk.tcp.connection_constructed`, and an agent that reaches a `Tcp` instance, directly
 or through a provider's `given`, is `bynk.tcp.in_agent`: an open socket pins the Durable
 Object in memory and bills its duration. Read what you need inside the closure and return that.
 
 `.detach()`, `.within(d)` and `.race(e)` hand an effect to the execution context to finish
-after the closure has returned, so they are refused wherever a connection is in scope
+after the closure has returned, so they are refused wherever a connection is in scope, held directly or inside a record, an `Option` or a `List`
 (`bynk.tcp.connection_escapes`). **Per-read timeouts come from `@timeout`**, not from
 `.within` on a read. One case the checker cannot see: an effect that captured a connection
 and is passed as an argument to a function that backgrounds it (tracked in
@@ -3351,7 +3352,7 @@ when the closure finishes, so such an effect finds it closed (`Err(Closed)`) and
 | `readExactly(n)` · `readUntil(delimiter)` · `readAll(max)` | `Effect[Result[Bytes, TcpError]]`. The reads are framed over a buffer, so a message split across chunks reads whole and one read never swallows the start of the next. |
 | `stream()` · `sendStream(body)` | The raw `Stream[Bytes]`, for bulk data. |
 | `peer()` | `Option[String]`, the remote address when the platform reports one. |
-| `startTls()` | A `TcpConn` only, from a `@tls(starttls)` instance: `Effect[Result[TlsConn, TcpError]]`. The `TcpConn` is dead afterwards. An instance declared `starttls` whose closure never calls it is `bynk.tcp.starttls_unused`; calling it on any other instance is `bynk.tcp.starttls_unsupported`. |
+| `startTls()` | A `TcpConn` only, from a `@tls(starttls)` instance: `Effect[Result[TlsConn, TcpError]]`. The `TcpConn` is dead afterwards. Call it directly in the closure `withConnection` runs, where the checker can see it against the instance's `@tls` mode (`bynk.tcp.starttls_unsupported` otherwise); a helper can take the `TlsConn` it returns. An instance declared `starttls` whose closure never calls it is `bynk.tcp.starttls_unused`; calling it on any other instance is `bynk.tcp.starttls_unsupported`. |
 
 Check the server's reply to its STARTTLS offer before calling `startTls()`, so that a
 server that does not offer it fails the call and does not fall back to plaintext. A server

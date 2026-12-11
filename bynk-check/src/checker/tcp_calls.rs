@@ -339,12 +339,7 @@ fn holds_connection(ty: TyId, ctx: &Ctx) -> bool {
 
 /// [`escaping`] with `opaque` choosing whether a function, an effect, a stream or a type parameter
 /// counts (they could hold a connection unseen) or only what is plainly one in the data.
-fn reaches(
-    ty: TyId,
-    ctx: &Ctx,
-    seen: &mut HashSet<TyId>,
-    opaque: bool,
-) -> Option<&'static str> {
+fn reaches(ty: TyId, ctx: &Ctx, seen: &mut HashSet<TyId>, opaque: bool) -> Option<&'static str> {
     if !seen.insert(ty) {
         return None;
     }
@@ -385,14 +380,18 @@ fn reaches(
         // None of these shows a connection in its type, and each can hold one: a closure that
         // captured it, an effect that has not run, a stream that reads it.
         Ty::Fn { .. } if opaque => Some("a function that could capture the connection"),
-        Ty::Effect(_) if opaque => Some("an effect that has not run, which could use the connection"),
+        Ty::Effect(_) if opaque => {
+            Some("an effect that has not run, which could use the connection")
+        }
         Ty::Stream(_) if opaque => Some("a stream that could read the connection"),
         Ty::Query(_) | Ty::Connection(_) | Ty::TestConnection(_) if opaque => {
             Some("a value that could hold the connection")
         }
         // A generic wrapper (`fn open[T](f: TlsConn -> Effect[T])`) hands the closure on: what `T`
         // stands for is the caller's, so a caller could make it the connection.
-        Ty::Var(_) if opaque => Some("a type parameter, which a caller could instantiate with the connection"),
+        Ty::Var(_) if opaque => {
+            Some("a type parameter, which a caller could instantiate with the connection")
+        }
         _ => None,
     }
 }
