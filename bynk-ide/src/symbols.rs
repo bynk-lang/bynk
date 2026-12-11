@@ -4149,6 +4149,7 @@ fn service_protocol_suffix(p: &ServiceProtocol) -> String {
         ServiceProtocol::Call => String::new(),
         ServiceProtocol::Http => " from http".to_string(),
         ServiceProtocol::Cron => " from cron".to_string(),
+        ServiceProtocol::Tail => " from tail".to_string(),
         ServiceProtocol::Queue { name } => format!(" from queue(\"{name}\")"),
         // #3889: a constant names the address; show the name, as the source writes it.
         ServiceProtocol::Email {
@@ -4274,6 +4275,7 @@ pub(crate) fn handler_line(h: &Handler) -> String {
         IrHandlerKind::Close => "on close".to_string(),
         IrHandlerKind::Event => "on event".to_string(),
         IrHandlerKind::Rejected => "on rejected".to_string(),
+        IrHandlerKind::Trace => "on trace".to_string(),
     }
 }
 

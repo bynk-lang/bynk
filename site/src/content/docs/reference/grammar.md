@@ -1581,6 +1581,14 @@ The HTTP methods a route may handle.
 decoded batch and returning `Effect[BatchResult]`. The form parses and formats;
 it is not yet checked or emitted.
 
+### trace_handler {#rule-trace_handler}
+
+{{#grammar trace_handler}}
+
+`from tail` — `on trace(events: List[TraceEvent])`, the handler of a Tail Worker
+consumer (#3517), returning `Effect[()]`. Experimental behind `bynk.tail`; it is
+checked but not yet emitted.
+
 ### ws_open_handler {#rule-ws_open_handler}
 
 {{#grammar ws_open_handler}}

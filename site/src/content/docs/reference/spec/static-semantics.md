@@ -2258,6 +2258,19 @@ an abstract type parameter. A `send`, `sendWith` or `sendBatch` to such a queue 
 clamped to that range when the verdict is settled. A `match` over a `QueueResult` names
 `RetryAfter` or has a wildcard.
 
+A **`from tail`** service (#3517, experimental behind `bynk.tail`) receives the Workers
+trace events of the Workers that name its context as a Tail consumer. It MUST declare
+exactly one handler, `on trace(events: List[TraceEvent]) -> Effect[()]`: one parameter of
+type `List[TraceEvent]` (`bynk.tail.bad_params`) and a return type of `Effect[()]`
+(`bynk.tail.return_not_effect_unit`); a second `on trace` is `bynk.tail.duplicate_handler`.
+The handler takes no `by` clause, since the platform is its only caller
+(`bynk.tail.by_clause`), and `on trace` in a service of any other protocol is
+`bynk.tail.wrong_protocol`. A context MUST declare at most one `from tail` service
+(`bynk.tail.duplicate_service`). `TraceEvent` and the types it is built from are
+exported by `bynk.cloudflare` and are experimental behind the same `bynk.tail` flag. The
+default actor is `Platform`. This slice checks the surface only: a `from tail` service
+does not yet emit a Worker `tail` export.
+
 A **`from email("address")`** service (#3328) claims one recipient address, written
 `local@domain` or, for a domain's catch-all, `*@domain`; any other form is
 `bynk.email.invalid_address`. Two services of a context MUST NOT claim the same

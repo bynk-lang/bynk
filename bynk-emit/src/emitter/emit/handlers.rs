@@ -85,6 +85,8 @@ pub fn collect_handler_labels(commons: &TypedCommons) -> Option<String> {
                         // pattern-refinement fan-out yet, so no index).
                         IrHandlerKind::Event => ("event".to_string(), "event".to_string()),
                         IrHandlerKind::Rejected => ("rejected".to_string(), "rejected".to_string()),
+                        // #3517: exactly one `on trace` per `from tail` service.
+                        IrHandlerKind::Trace => ("trace".to_string(), "trace".to_string()),
                     };
                     entries.push(pair);
                 }

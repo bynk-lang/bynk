@@ -38,6 +38,8 @@ fn grammar_json() -> String {
 /// use to exercise code-agnostic machinery (rendering, `explain` and LSP
 /// lookups of an unknown code, the literal scanner itself).
 const NON_DIAGNOSTIC_LOOKALIKES: &[&str] = &[
+    // Tail Workers (#3517): the `bynk.tail` stability gate's item path, not a code.
+    "bynk.tail.service",
     "bynk.locale.types",
     "bynk.schema.lock",
     "bynk.deploy.lock",

@@ -246,6 +246,9 @@ kernel_ops! {
         IsNone = "isNone", "isNone() -> Bool";
         OrElse = "orElse", "orElse(f: () -> Option[T]) -> Option[T]";
         Filter = "filter", "filter(p: T -> Bool) -> Option[T]";
+        // #5408: `true` for a `Some` whose payload satisfies `p`, `false` for `None`. Named as
+        // `List.any` is: it is the same question asked of zero or one element.
+        Any = "any", "any(p: T -> Bool) -> Bool";
     }
 /// `Result[T, E]` combinators (v0.22a).
     ResultOp {

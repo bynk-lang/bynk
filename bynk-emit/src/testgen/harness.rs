@@ -750,6 +750,7 @@ pub(super) fn target_sum_handlers(table: Option<&UnitTable>) -> HashSet<(String,
                 | bynk_model::IrHandlerKind::Open
                 | bynk_model::IrHandlerKind::Close
                 | bynk_model::IrHandlerKind::Event
+                | bynk_model::IrHandlerKind::Trace
                 | bynk_model::IrHandlerKind::Rejected => continue,
             };
             out.insert((name.clone(), key));

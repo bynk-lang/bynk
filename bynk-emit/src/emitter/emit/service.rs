@@ -182,6 +182,8 @@ pub(crate) fn emit_service(
             IrHandlerKind::Event => "event".to_string(),
             // #2341 (decision C): the router's rejection renderer.
             IrHandlerKind::Rejected => "rejected".to_string(),
+            // #3517: exactly one `on trace` per `from tail` service.
+            IrHandlerKind::Trace => "trace".to_string(),
         };
         // For service handlers the operation name is the handler kind
         // (e.g. `call`). v0.5 has only one handler kind, so the service is a

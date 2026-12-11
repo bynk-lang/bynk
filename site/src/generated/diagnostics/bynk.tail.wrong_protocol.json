@@ -1,0 +1,10 @@
+{
+  "blurb": "`on trace` is the handler of a `from tail` service: the batch of events the platform delivers to a Worker's `tail` export. On a service of another protocol it has nothing to receive. Declare the service `from tail`.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.tail.wrong_protocol",
+  "constructs": [],
+  "example": "service web from http {\n    on trace(events: List[TraceEvent]) -> Effect[()] { … }   // ✗ not a tail service\n}\n\nservice ship from tail {\n    on trace(events: List[TraceEvent]) -> Effect[()] { … }   // ✓",
+  "severity": "error",
+  "summary": "`on trace` is used in a service that is not `from tail`."
+}

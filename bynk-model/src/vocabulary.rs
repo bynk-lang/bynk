@@ -184,6 +184,8 @@ pub enum ProtocolIr {
     Email {
         address: String,
     },
+    /// `from tail` (#3517): the Worker's `tail` export. It carries nothing.
+    Tail,
     /// `from websocket(in: …, out: …)` — the two frame types, resolved
     /// (each through the `Ty::Unit` fallback `bynk_model::lower_protocol_ir`
     /// documents, since the checker itself does not reject an unresolvable
@@ -632,6 +634,8 @@ pub enum IrHandlerKind {
     Rejected,
     /// `on batch` (queue-batch-handler track, #3882).
     Batch,
+    /// `on trace` (a `from tail` service's one handler, #3517).
+    Trace,
 }
 
 /// [`IrHandlerKind::Http`]'s own method field — a field-for-field mirror of

@@ -1,0 +1,10 @@
+{
+  "blurb": "A `from tail` service has exactly one `on trace` handler: a Worker has one `tail` export, and it is handed the whole batch. To process the batch two ways, call two functions from the one handler.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.tail.duplicate_handler",
+  "constructs": [],
+  "example": "service ship from tail {\n    on trace(events: List[TraceEvent]) -> Effect[()] { … }\n    on trace(events: List[TraceEvent]) -> Effect[()] { … }   // ✗ a second handler\n}\n\nservice ship from tail {\n    on trace(events: List[TraceEvent]) -> Effect[()] { … }   // ✓ one handler\n}",
+  "severity": "error",
+  "summary": "A `from tail` service declares more than one `on trace` handler; it has exactly one."
+}

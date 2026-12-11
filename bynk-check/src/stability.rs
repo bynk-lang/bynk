@@ -463,7 +463,8 @@ mod tests {
                 "bynk.given.parameters",
                 "bynk.html.typed",
                 "bynk.http.ANY",
-                "bynk.http.rest"
+                "bynk.http.rest",
+                "bynk.tail"
             ]
         );
         // #3959: capability parameters are one built-in experimental entry.
