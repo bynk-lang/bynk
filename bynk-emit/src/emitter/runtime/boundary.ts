@@ -300,6 +300,47 @@ export function migrationFailed(agent: string, from: number): Error {
   return rehydrationViolation(agent, { kind: "MigrationFailed", from });
 }
 
+// #5332: a generic application stored as an agent field's value (`Cell[Box[Int]]`) was once written
+// unencoded, in its in-memory form. Two shapes of that old form: a native `Set`, `Map`, `Date`,
+// `Uint8Array` or `bigint` (a `Decimal`'s coefficient), which JSON never holds, so one anywhere in
+// `stored` means the old form; and a value that is plain data but not the encoded form (an enum's
+// `{ tag }` against its encoded name), which the decoder refuses. The old form is encoded with the
+// value's own serialiser and then decoded, so both forms read. When the old form will not encode, the
+// decoder's own error for the stored value is the one reported.
+//
+// This is a compatibility shim and it is not removed by #5230 settling the Set decoder: the old form stays
+// in deployed stores until it is rewritten. It can go once a stored-state migration, or a frozen-encoding
+// cut (ADR 0538), has re-encoded every applied-generic value. The native-form walk runs first on every
+// read, not as a fallback, because the object decoder would take a native `Map` for an empty object and
+// read it without an error, losing its entries; a walk costs about what the decode of the same value does.
+function holdsNativeForm(v: unknown): boolean {
+  if (v === null || typeof v !== "object") return typeof v === "bigint";
+  if (v instanceof globalThis.Set || v instanceof globalThis.Map || v instanceof globalThis.Date) return true;
+  if (globalThis.ArrayBuffer.isView(v) || v instanceof globalThis.ArrayBuffer) return true;
+  for (const x of globalThis.Array.isArray(v) ? v : globalThis.Object.values(v)) {
+    if (holdsNativeForm(x)) return true;
+  }
+  return false;
+}
+
+export function decodeStoredForm<T>(
+  stored: unknown,
+  decode: (json: JsonValue) => Result<T, BoundaryError>,
+  encode: (value: T) => JsonValue,
+): Result<T, BoundaryError> {
+  const asEncoded = (): Result<T, BoundaryError> | undefined => {
+    try {
+      const r = decode(encode(stored as T));
+      return r.tag === "Ok" ? r : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  if (holdsNativeForm(stored)) return asEncoded() ?? decode(stored as JsonValue);
+  const direct = decode(stored as JsonValue);
+  return direct.tag === "Ok" ? direct : (asEncoded() ?? direct);
+}
+
 export function rehydrationViolation(
   agent: string,
   detail: BoundaryError | SchemaVersionMismatch | MigrationFailed | LayoutMismatch,
@@ -944,5 +985,5 @@ export function deserialiseEventEnvelope(
 }
 
 // #1653: the `__` aliases emitted code imports.
-export { boundaryError as __boundaryError, jsonParseMessage as __bynkJsonParseMessage, callOutcome as __callOutcome, callService as __callService, callServiceOutcome as __callServiceOutcome, checkStoredLayout as __checkStoredLayout, checkStoredSchemaVersion as __checkStoredSchemaVersion, deserialiseEventEnvelope as __deserialiseEventEnvelope, eventEnvelopeOf as __eventEnvelopeOf, faultResponse as __faultResponse, migrationFailed as __migrationFailed, rehydrationViolation as __rehydrationViolation, readCapped as __readBodyCapped, renameStoredFields as __renameStoredFields, reportUnknownStoredKeys as __reportUnknownStoredKeys, verifyCall as __verifyCall, wireRefusal as __wireRefusal };
+export { boundaryError as __boundaryError, jsonParseMessage as __bynkJsonParseMessage, callOutcome as __callOutcome, callService as __callService, callServiceOutcome as __callServiceOutcome, checkStoredLayout as __checkStoredLayout, checkStoredSchemaVersion as __checkStoredSchemaVersion, deserialiseEventEnvelope as __deserialiseEventEnvelope, eventEnvelopeOf as __eventEnvelopeOf, faultResponse as __faultResponse, migrationFailed as __migrationFailed, decodeStoredForm as __decodeStoredForm, rehydrationViolation as __rehydrationViolation, readCapped as __readBodyCapped, renameStoredFields as __renameStoredFields, reportUnknownStoredKeys as __reportUnknownStoredKeys, verifyCall as __verifyCall, wireRefusal as __wireRefusal };
 export type { BoundaryError as __BoundaryError, JsonValue as __JsonValue, ServiceBinding as __ServiceBinding };

@@ -4,8 +4,8 @@
 use super::{
     AgentStoreLayout, MigrateNames, agent_gates_rehydration, declaration_location,
     emit_lazy_field_spec, is_codecable, migrate_dispatcher_decl, migrate_step_dispatch,
-    migration_step_decl, step_ranges_expr, store_field_key_type, type_base_is_string,
-    unique_store_indexes,
+    migration_step_decl, step_ranges_expr, store_deserialise_expr, store_field_key_type,
+    type_base_is_string, unique_store_indexes,
 };
 use crate::emit_model::EmitProjectCtx;
 use crate::emitter::Pre;
@@ -959,7 +959,7 @@ fn agent_state_checks_and_entries(
         serialisation::serialise_expr(ty, &value, &ctx.runtime_use)
     };
     let deser = |ty: &TypeRef, json: bynk_ts::TsExpr, path: &str| {
-        serialisation::deserialise_expr(ty, &json, path, &ctx.runtime_use)
+        store_deserialise_expr(ty, json, path, &ctx.runtime_use)
     };
     // `Cell[T]` — decode the field value as `T`.
     for f in effective_fields {
