@@ -93,6 +93,10 @@
             "link": "/reference/stdlib/bynk-html/"
           },
           {
+            "label": "bynk.html.rewriter",
+            "link": "/reference/stdlib/bynk-html-rewriter/"
+          },
+          {
             "label": "bynk.locale",
             "link": "/reference/stdlib/bynk-locale/"
           },

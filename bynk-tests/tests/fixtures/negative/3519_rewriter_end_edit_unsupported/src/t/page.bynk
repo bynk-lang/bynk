@@ -1,0 +1,20 @@
+commons t.page
+
+uses bynk.html
+uses bynk.html.rewriter
+
+fn removed() -> HtmlRewriter {
+	HtmlRewriter.empty().onEnd([Edit.Remove, Edit.KeepContent])
+}
+
+fn attributes() -> HtmlRewriter {
+	HtmlRewriter.empty().onEnd([Edit.SetAttr("id", "x"), Edit.RemoveAttr("id")])
+}
+
+fn around() -> HtmlRewriter {
+	HtmlRewriter.empty().onEnd([Edit.Before(html"<hr>"), Edit.ReplaceText("x")])
+}
+
+fn fine() -> HtmlRewriter {
+	HtmlRewriter.empty().onEnd([Edit.Append(html"<hr>"), Edit.AppendText("bye")])
+}

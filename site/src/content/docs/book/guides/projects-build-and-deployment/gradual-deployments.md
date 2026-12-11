@@ -61,7 +61,9 @@ were uploaded and not routed, and which were not touched, and running the same c
 again carries on from there.
 
 **Watching it.** Each `bynk tail --format json` event carries the `version` that
-handled it, so the stable's and the candidate's errors can be told apart. A
+handled it, so the stable's and the candidate's errors can be told apart. Every
+invocation also writes an `invocation` event, whether or not it logged, so counting
+them by `version` shows the split's actual share. A
 `bynk deploy --plan --format json` lists the open splits under `splits`, with the
 state of each.
 
@@ -140,7 +142,8 @@ which contracts the split added, so:
 - a **promote** leaves the lock alone, because a caller that was not split still sends the old
   contract and the promoted callee must keep answering it until that caller is redeployed (the
   promote says so if the lock in your checkout lacks them);
-- a **revert** removes exactly what the split added, and nothing that was there before. A split
+- a **revert** removes exactly what the split added, and nothing that was there before; when that
+  leaves the file with nothing in it, the file is deleted rather than left empty (commit the deletion); A split
   that stopped before it uploaded anything leaves only its ledger entry (what it adds to the lock)
   and the lock entries: `bynk revert` drops both and changes nothing on the account, and
   `bynk deploy --percentage` again carries it on.

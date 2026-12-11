@@ -68,8 +68,8 @@ q = "test cron handler"
 expect = "reference/testing#cron-queue-system"
 heading = "Cron and queue at `system`"
 kind = "vocabulary"
-baseline_rank = 1
-note = "N5. The existing-project probe agent 'didn't dig' for this."
+baseline_rank = 2
+note = "N5. The existing-project probe agent 'didn't dig' for this. Rank 1 on 0.884.8; since S4 the recipe `test-a-handler-with-stubs` leads and this reference section follows it."
 
 [[query]]
 q = "write a test and assert"
@@ -148,8 +148,8 @@ q = "change stored record field safely"
 expect = "book/guides/agents-and-state/stateful-agent#change-stored-state-safely"
 heading = "Change stored state safely"
 kind = "plain-words"
-baseline_rank = 2
-note = "N6."
+baseline_rank = 3
+note = "N6. Rank 2 on 0.884.8; since S4 the recipe `change-a-stored-or-wire-type-safely` leads and this guide follows it."
 
 [[query]]
 q = "rename a store field"
@@ -167,6 +167,97 @@ kind = "plain-words"
 baseline_rank = 4
 note = "N3. Logger."
 
+
+# S4: the recipes. Each is the answer to a plain-words question the 0.884.8 Book did not answer; a
+# recipe's query must put the recipe first (`a_recipe_query_leads_with_its_recipe`).
+
+[[query]]
+q = "current time"
+expect = "by-example/recipes/time-an-operation-with-clock#time-an-operation-with-clock"
+heading = "Time an operation with Clock"
+kind = "plain-words"
+baseline_rank = 0
+note = "N3. 0.884.8 returned release notes."
+
+[[query]]
+q = "agent key self"
+expect = "by-example/recipes/read-an-agents-own-key#read-an-agents-own-key"
+heading = "Read an agent's own key"
+kind = "plain-words"
+baseline_rank = 0
+note = "N3. Neither probe agent found `self.<key>`."
+
+[[query]]
+q = "repeat n times"
+expect = "by-example/recipes/repeat-n-times-or-build-a-range#repeat-n-times-or-build-a-range-of-integers"
+heading = "Repeat N times, or build a range of integers"
+kind = "plain-words"
+baseline_rank = 0
+note = "N3."
+
+[[query]]
+q = "conditional effect"
+expect = "by-example/recipes/run-an-effect-only-when-a-condition-holds#run-an-effect-only-when-a-condition-holds"
+heading = "Run an effect only when a condition holds"
+kind = "plain-words"
+baseline_rank = 0
+note = "N3, N4: the one-armed `if` around an effect."
+
+[[query]]
+q = "test a route with a path parameter"
+expect = "by-example/recipes/test-a-handler-with-stubs#test-a-route-a-cron-handler-or-an-event-subscriber-with-stubs"
+heading = "Test a route, a cron handler or an event subscriber with stubs"
+kind = "plain-words"
+baseline_rank = 0
+note = "N3, N5."
+
+[[query]]
+q = "emit an event and subscribe to it"
+expect = "by-example/recipes/an-agent-with-routes-an-event-and-a-subscriber#an-agent-with-routes-an-event-and-a-subscriber"
+heading = "An agent with routes, an event and a subscriber"
+kind = "plain-words"
+baseline_rank = 0
+note = "N3: the skeleton most services need."
+
+[[query]]
+q = "type none"
+expect = "by-example/recipes/absence-versus-failure#absence-versus-failure-and-typing-none"
+heading = "Absence versus failure, and typing None"
+kind = "plain-words"
+baseline_rank = 0
+note = "N3: typing a bare `None`."
+
+[[query]]
+q = "add a field without breaking old data"
+expect = "by-example/recipes/change-a-stored-or-wire-type-safely#change-a-stored-or-wire-type-safely"
+heading = "Change a stored or wire type safely"
+kind = "plain-words"
+baseline_rank = 0
+note = "N6."
+
+[[query]]
+q = "undefined"
+expect = "by-example/recipes/absence-versus-failure#absence-versus-failure-and-typing-none"
+heading = "Absence versus failure, and typing None"
+kind = "plain-words"
+baseline_rank = 0
+note = "N3. As for `null`."
+
+[[query]]
+q = "nullable"
+expect = "by-example/recipes/absence-versus-failure#absence-versus-failure-and-typing-none"
+heading = "Absence versus failure, and typing None"
+kind = "plain-words"
+baseline_rank = 0
+note = "N3. As for `undefined`."
+
+[[query]]
+q = "tagged union"
+expect = "by-example/recipes/model-states-as-a-sum-type#model-states-as-a-sum-type-not-option-fields"
+heading = "Model states as a sum type, not Option fields"
+kind = "plain-words"
+baseline_rank = 0
+note = "N3. Was an alias for the sum-type reference; the recipe now answers it."
 
 [[query]]
 q = "escapeText"

@@ -522,6 +522,11 @@
 /book/reference/diagnostics/bynk.history.not_generable/
 /book/reference/diagnostics/bynk.history.outside_property/
 /book/reference/diagnostics/bynk.history.restates_invariant/
+/book/reference/diagnostics/bynk.html.edit_not_constant/
+/book/reference/diagnostics/bynk.html.end_edit_unsupported/
+/book/reference/diagnostics/bynk.html.rewrite_unsafe_attribute/
+/book/reference/diagnostics/bynk.html.rewriter_construction/
+/book/reference/diagnostics/bynk.html.selector_invalid/
 /book/reference/diagnostics/bynk.http.body_kind_conflict/
 /book/reference/diagnostics/bynk.http.body_on_get_or_delete/
 /book/reference/diagnostics/bynk.http.cache_bad_immutable/
@@ -979,6 +984,11 @@
 /book/reference/diagnostics/bynk.test.remote_unsupported_seed/
 /book/reference/diagnostics/bynk.test.seed_batch_not_inline/
 /book/reference/diagnostics/bynk.test.seed_not_a_database/
+/reference/diagnostics/bynk.html.edit_not_constant/
+/reference/diagnostics/bynk.html.end_edit_unsupported/
+/reference/diagnostics/bynk.html.rewrite_unsafe_attribute/
+/reference/diagnostics/bynk.html.rewriter_construction/
+/reference/diagnostics/bynk.html.selector_invalid/
 /reference/diagnostics/bynk.test.seed_not_a_literal/
 /book/reference/diagnostics/bynk.test.seed_not_a_literal/
 /book/reference/diagnostics/bynk.test.seed_after_use/
@@ -1365,9 +1375,14 @@
 /by-example/projects/todo/
 /by-example/projects/uptime-monitor/
 /by-example/projects/webhook-relay/
+/by-example/recipes/absence-versus-failure/
+/by-example/recipes/an-agent-with-routes-an-event-and-a-subscriber/
+/by-example/recipes/change-a-stored-or-wire-type-safely/
+/by-example/recipes/model-states-as-a-sum-type/
 /by-example/recipes/read-an-agents-own-key/
 /by-example/recipes/repeat-n-times-or-build-a-range/
 /by-example/recipes/run-an-effect-only-when-a-condition-holds/
+/by-example/recipes/test-a-handler-with-stubs/
 /by-example/recipes/time-an-operation-with-clock/
 /by-example/snippets/is-narrowing/
 /by-example/snippets/opaque-type/
@@ -2759,6 +2774,7 @@
 /reference/stdlib/bynk-cloudflare/
 /reference/stdlib/bynk-crypto/
 /reference/stdlib/bynk-decode/
+/reference/stdlib/bynk-html-rewriter/
 /reference/stdlib/bynk-html/
 /reference/stdlib/bynk-locale-types/
 /reference/stdlib/bynk-locale/

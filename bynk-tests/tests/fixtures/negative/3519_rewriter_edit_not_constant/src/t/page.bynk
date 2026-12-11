@@ -1,0 +1,37 @@
+commons t.page
+
+uses bynk.html
+uses bynk.html.rewriter
+
+fn banner(name: String) -> HtmlRewriter {
+	HtmlRewriter.empty().on("body", [Edit.AppendText(name)])
+}
+
+fn hole(name: String) -> HtmlRewriter {
+	HtmlRewriter.empty().on("body", [Edit.Append(html"<b>\(name)</b>")])
+}
+
+fn edits(extra: List[Edit]) -> HtmlRewriter {
+	HtmlRewriter.empty().onEnd(extra)
+}
+
+fn local(name: String) -> HtmlRewriter {
+	let e = Edit.AppendText(name)
+	HtmlRewriter.empty().on("body", [e])
+}
+
+fn parameter(e: Edit) -> HtmlRewriter {
+	HtmlRewriter.empty().on("body", [e])
+}
+
+type Config = {
+	edit: Edit,
+}
+
+fn field(cfg: Config) -> HtmlRewriter {
+	HtmlRewriter.empty().on("body", [cfg.edit])
+}
+
+fn receiver(r: HtmlRewriter, name: String) -> HtmlRewriter {
+	r.on("body", [Edit.AppendText(name)])
+}

@@ -20,5 +20,6 @@ The first-party units ship with the toolchain, and each page below shows a unit'
 | [`bynk.validation`](/reference/stdlib/bynk-validation/) | commons |  |
 | [`bynk.html`](/reference/stdlib/bynk-html/) | commons |  |
 | [`bynk.decode`](/reference/stdlib/bynk-decode/) | commons |  |
+| [`bynk.html.rewriter`](/reference/stdlib/bynk-html-rewriter/) | commons |  |
 | [`bynk.range`](/reference/stdlib/bynk-range/) | commons |  |
 | [`bynk.testing`](/reference/stdlib/bynk-testing/) | adapter | The toolchain's own test support: an in-memory store whose reads are typed, so the compiler's call-site decode of a first-party capability reply (#3458) is exercised end to end. |

@@ -29,6 +29,7 @@
   - [bynk.crypto](stdlib/bynk-crypto.md)
   - [bynk.decode](stdlib/bynk-decode.md)
   - [bynk.html](stdlib/bynk-html.md)
+  - [bynk.html.rewriter](stdlib/bynk-html-rewriter.md)
   - [bynk.locale](stdlib/bynk-locale.md)
   - [bynk.locale.types](stdlib/bynk-locale-types.md)
   - [bynk.ordering](stdlib/bynk-ordering.md)

@@ -58,7 +58,8 @@ const NON_DIAGNOSTIC_LOOKALIKES: &[&str] = &[
     // #3959: the `[unstable] allow` entry for capability parameters, a
     // built-in experimental item (`BUILTIN_EXPERIMENTAL`), not a code.
     "bynk.given.parameters",
-    // #3927: typed HTML's `[unstable] allow` entry, a built-in experimental item.
+    // #3927 and #3519: typed HTML's and the rewriter's `[unstable] allow` entries, built-in experimental items.
+    "bynk.html.rewriter",
     "bynk.html.typed",
 ];
 
