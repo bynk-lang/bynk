@@ -240,7 +240,8 @@ pub fn platform_of(unit: &str) -> Option<Platform> {
 
 /// First-party commons that existed and were removed, each with what replaced it.
 /// Read only to say so when a `uses` names one, so the compiler itself never names a
-/// removed unit. A removed unit's `id_block` is never reused.
+/// removed unit. A removed unit's `id_block` is never reused: [`REMOVED_ID_BLOCKS`] records them,
+/// and a test holds the live units off them.
 pub const REMOVED_UNITS: &[(&str, &str)] = &[
     (
         "bynk.list",
@@ -256,6 +257,10 @@ pub const REMOVED_UNITS: &[(&str, &str)] = &[
     ),
     ("bynk.string", "`List[String]`'s `parts.join(sep)`"),
 ];
+
+/// The `id_block`s of the removed units (`bynk.map` 2, `bynk.list` 3, `bynk.string` 4, `bynk.set` 9).
+/// Emitted output and the parse cache depend on a block, so a new unit never takes one.
+pub const REMOVED_ID_BLOCKS: &[u32] = &[2, 3, 4, 9];
 
 /// A note for a `uses` of a removed first-party commons: what replaced it, and the fix that
 /// rewrote its call sites on the last release that still had it.
@@ -2413,6 +2418,24 @@ mod tests {
         assert!(!names_first_party_item(TESTING_UNIT));
     }
 
+    /// A `uses` of a removed commons gets a note naming what replaced it and the fix to run on the
+    /// last release that still had it; nothing else gets one; and a removed name is no live unit.
+    #[test]
+    fn a_removed_unit_has_a_note_and_is_not_live() {
+        for (name, _) in REMOVED_UNITS {
+            let note = removed_unit_note(name).expect("a removed unit has a note");
+            assert!(note.contains(&format!("`{name}` was removed")), "{note}");
+            assert!(
+                note.contains(&format!("--fix={name}.deprecated_function")),
+                "{note}"
+            );
+            assert!(unit(name).is_none(), "{name} is removed but still a unit");
+        }
+        assert_eq!(REMOVED_UNITS.len(), 4);
+        assert_eq!(removed_unit_note("bynk.url"), None);
+        assert_eq!(removed_unit_note("app.list"), None);
+    }
+
     /// Each unit's `ExprId` block is permanent: emitted output and the
     /// process-wide parse cache depend on it. These are the blocks the
     /// hand-written injection used before the registry (S1, #1945); a new
@@ -2441,6 +2464,14 @@ mod tests {
                 ("bynk.range", 15),
             ]
         );
+        for unit in UNITS {
+            assert!(
+                !REMOVED_ID_BLOCKS.contains(&unit.id_block),
+                "{} takes the id block {}, which a removed unit held",
+                unit.name,
+                unit.id_block
+            );
+        }
         let mut sorted: Vec<u32> = UNITS.iter().map(|u| u.id_block).collect();
         sorted.sort_unstable();
         sorted.dedup();

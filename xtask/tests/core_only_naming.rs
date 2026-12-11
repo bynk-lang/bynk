@@ -8,8 +8,8 @@
 //! is a ratchet: a file that starts naming a non-core unit fails until someone decides it (and the
 //! decision is a diff to this file), and a listed file that has stopped naming it fails too, so the
 //! list can only shrink. Slice 4 emptied the retired tier (its units are removed, so no file may name
-//! them again); slices 7a (`bynk.crypto`) and 7b (`bynk.cloudflare`)
-//! empty it. `bynk.range` has no entry because no compiler file names it.
+//! them again); slices 7a (`bynk.crypto`) and 7b (`bynk.cloudflare`) empty the package tier.
+//! `bynk.range` has no entry because no compiler file names it.
 //!
 //! The scan reads each product crate's `src/`, drops comment lines and test code (an inline test
 //! module ends the scan of its file; any other `#[cfg(test)]` item is skipped alone), and does not read
