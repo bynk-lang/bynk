@@ -7,18 +7,18 @@ suite demo.api {
 
   case "the request carries the credential" {
     let r <- call.call(1)
-    expect Vault.send called once with request.authorization.map((a) => a.matches(Secret.of("ghs_test").bearer())).getOrElse(false)
+    expect Vault.send called once with request.authorization.any((a) => a.matches(Secret.of("ghs_test").bearer()))
   }
 
   case "a different credential is not a match" {
     let r <- call.call(1)
-    expect Vault.send called once with request.authorization.map((a) => a.matches(Secret.of("ghs_other").bearer())).getOrElse(false) == false
+    expect Vault.send called once with request.authorization.any((a) => a.matches(Secret.of("ghs_other").bearer())) == false
   }
 
   case "a failed credential check lists the call and never the credential" {
     let other = "ghs_other"
     let r <- call.call(1)
-    expect Vault.send called once with request.authorization.map((a) => a.matches(Secret.of(other).bearer())).getOrElse(false)
+    expect Vault.send called once with request.authorization.any((a) => a.matches(Secret.of(other).bearer()))
   }
 
   case "two credentials compare in a context" {
@@ -28,6 +28,6 @@ suite demo.api {
 
   case "reveal reads the credential inside a case" {
     let r <- call.call(1)
-    expect Vault.send called once with request.authorization.map((a) => a.reveal() == "Bearer ghs_test").getOrElse(false)
+    expect Vault.send called once with request.authorization.any((a) => a.reveal() == "Bearer ghs_test")
   }
 }
