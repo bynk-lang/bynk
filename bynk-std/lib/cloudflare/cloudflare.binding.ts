@@ -1070,6 +1070,11 @@ export type TcpConnect = (
 let platformSockets: Promise<TcpConnect> | undefined;
 
 function platformConnect(): Promise<TcpConnect> {
+  // A test double on `globalThis.__bynkTcpConnect` stands in for the platform's, as
+  // `__bynkEmailMessage` does for `cloudflare:email`: an integration run on Node points it at a
+  // loopback server.
+  const double = (globalThis as { __bynkTcpConnect?: TcpConnect }).__bynkTcpConnect;
+  if (double !== undefined) return Promise.resolve(double);
   const specifier = "cloudflare:sockets";
   platformSockets ??= import(specifier).then((m: { connect: TcpConnect }) => m.connect);
   return platformSockets;

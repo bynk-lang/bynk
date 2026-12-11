@@ -3294,7 +3294,7 @@ mail is Email Workers, never port 25.
 ```bynk,fragment
 consumes bynk.cloudflare { Tcp, TcpError, TlsConn }
 
-const CACHE_HOST: String = env("CACHE_HOST")
+const CACHE_HOST: String = env(CACHE_HOST)
 
 capability Cache = Tcp @host(CACHE_HOST) @port(6379) @tls(on) @timeout(2.seconds)
 
