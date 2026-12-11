@@ -187,6 +187,9 @@ series** rather than on stable releases.
 5. **Each deployment is recorded on #3055**: the Bynk versions it ran, what broke, and
    what the notes or codemods missed. Each gap found becomes its own issue.
 
+A change after the last candidate to any surface that freezes at 1.0 means another
+candidate, so 1.0.0 is cut from a tree that has already been a candidate.
+
 How an RC is versioned, published and noted, what may change between RCs, and what
 freezes at 1.0 is in [`bynk-release-discipline.md`](bynk-release-discipline.md), Part 4.
 

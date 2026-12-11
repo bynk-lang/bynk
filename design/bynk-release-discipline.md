@@ -434,7 +434,7 @@ and the freedom above ends:
 
 The published cross-context wire format keeps following its own version, and the
 emitted TypeScript and the tooling surface are not frozen, as the 1.0 definition says.
-A change to the Foundations layer after the last candidate, before 1.0.0 is tagged,
+A change to any surface frozen above after the last candidate, before 1.0.0 is tagged,
 means another candidate: 1.0.0 is cut from a tree that has already been a candidate.
 
 ## Interlocks
