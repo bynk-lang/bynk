@@ -1,0 +1,11 @@
+suite shop.pay {
+  case "a misspelt clause" {
+    expect charge(0) violates a_charge_is_posetive
+  }
+
+  // A bare name is a clause of the function called directly: `double` has none; `charge`'s is
+  // named `charge.a_charge_is_positive`.
+  case "a clause of a function called deeper, written bare" {
+    expect double(0) violates a_charge_is_positive
+  }
+}

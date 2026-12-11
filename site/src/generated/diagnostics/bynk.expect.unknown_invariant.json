@@ -1,5 +1,5 @@
 {
-  "blurb": "`expect <call> violates <name>` claims that the named invariant, transition or `@unique` constraint refused the call's commit. The name must be one an agent this suite reaches declares: an invariant or transition by its name, or a `@unique` constraint by its field and key (`customers.email`). A name nothing declares could never be raised, so the claim could never hold. The note lists the names that are reachable.",
+  "blurb": "`expect <call> violates <name>` claims that the named invariant, transition or `@unique` constraint refused the call's commit, or (#5274) that the named `requires` clause refused the call. A bare name is first a `requires` clause of the function the claim calls directly, then an invariant or transition of an agent this suite reaches, or a `@unique` constraint by its field and key (`customers.email`); `fn.clause` names a precondition breached deeper in the call chain. A name nothing declares could never be raised, so the claim could never hold. The note lists the names that are reachable.",
   "category": "Expectations",
   "categoryAnchor": "expectations",
   "code": "bynk.expect.unknown_invariant",
@@ -8,5 +8,5 @@
   ],
   "example": "// tests/ledger.test.bynk\nexpect Account(\"a\").withdraw(5) violates non_negatve   // ✗ no such invariant\nexpect Account(\"a\").withdraw(5) violates non_negative  // ✓",
   "severity": "error",
-  "summary": "A `violates` claim names something no agent this suite reaches declares as an invariant, a transition or a `@unique` constraint."
+  "summary": "A `violates` claim names something this suite does not reach as a `requires` clause of a function, or as an agent's invariant, transition or `@unique` constraint."
 }

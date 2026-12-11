@@ -23,7 +23,7 @@ async function test_a_refused_invariant_is_named() {
         if (__e instanceof ExpectationError) {
           throw __e;
         }
-        return __bynkViolates(__e, "non_negative", "tests/demo/ledger.bynk:7:9", 146, 192, "expect Account(\"a\").withdraw(5) violates non_negative");
+        return __bynkViolates(__e, "non_negative", "tests/demo/ledger.bynk:7:9", 146, 192, "expect Account(\"a\").withdraw(5) violates non_negative", "");
       }
     })()))) { throw __bynkExpectFailure("tests/demo/ledger.bynk:7:9", 146, 192, "expect Account(\"a\").withdraw(5) violates non_negative\n  the call returned without faulting"); }
     return { pass: true };
@@ -50,7 +50,7 @@ async function test_a_name_may_be_qualified_by_its_agent() {
         if (__e instanceof ExpectationError) {
           throw __e;
         }
-        return __bynkViolates(__e, "Account.non_negative", "tests/demo/ledger.bynk:11:9", 250, 304, "expect Account(\"b\").withdraw(5) violates Account.non_negative");
+        return __bynkViolates(__e, "Account.non_negative", "tests/demo/ledger.bynk:11:9", 250, 304, "expect Account(\"b\").withdraw(5) violates Account.non_negative", "");
       }
     })()))) { throw __bynkExpectFailure("tests/demo/ledger.bynk:11:9", 250, 304, "expect Account(\"b\").withdraw(5) violates Account.non_negative\n  the call returned without faulting"); }
     return { pass: true };
@@ -78,7 +78,7 @@ async function test_a_refused_transition_is_named() {
         if (__e instanceof ExpectationError) {
           throw __e;
         }
-        return __bynkViolates(__e, "entries_only_grow", "tests/demo/ledger.bynk:16:9", 379, 427, "expect Account(\"c\").forget() violates entries_only_grow");
+        return __bynkViolates(__e, "entries_only_grow", "tests/demo/ledger.bynk:16:9", 379, 427, "expect Account(\"c\").forget() violates entries_only_grow", "");
       }
     })()))) { throw __bynkExpectFailure("tests/demo/ledger.bynk:16:9", 379, 427, "expect Account(\"c\").forget() violates entries_only_grow\n  the call returned without faulting"); }
     return { pass: true };
@@ -106,7 +106,7 @@ async function test_a_refused_unique_constraint_is_named_by_its_field_and_key() 
         if (__e instanceof ExpectationError) {
           throw __e;
         }
-        return __bynkViolates(__e, "contacts.email", "tests/demo/ledger.bynk:21:9", 551, 615, "expect Account(\"d\").addContact(\"c2\", \"x@e.com\") violates contacts.email");
+        return __bynkViolates(__e, "contacts.email", "tests/demo/ledger.bynk:21:9", 551, 615, "expect Account(\"d\").addContact(\"c2\", \"x@e.com\") violates contacts.email", "");
       }
     })()))) { throw __bynkExpectFailure("tests/demo/ledger.bynk:21:9", 551, 615, "expect Account(\"d\").addContact(\"c2\", \"x@e.com\") violates contacts.email\n  the call returned without faulting"); }
     return { pass: true };
@@ -133,7 +133,7 @@ async function test_a_different_invariant_is_not_the_one_named() {
         if (__e instanceof ExpectationError) {
           throw __e;
         }
-        return __bynkViolates(__e, "few_entries", "tests/demo/ledger.bynk:25:9", 679, 724, "expect Account(\"e\").withdraw(5) violates few_entries");
+        return __bynkViolates(__e, "few_entries", "tests/demo/ledger.bynk:25:9", 679, 724, "expect Account(\"e\").withdraw(5) violates few_entries", "");
       }
     })()))) { throw __bynkExpectFailure("tests/demo/ledger.bynk:25:9", 679, 724, "expect Account(\"e\").withdraw(5) violates few_entries\n  the call returned without faulting"); }
     return { pass: true };
@@ -160,7 +160,7 @@ async function test_a_fault_that_is_not_a_refusal_is_not_a_violation() {
         if (__e instanceof ExpectationError) {
           throw __e;
         }
-        return __bynkViolates(__e, "non_negative", "tests/demo/ledger.bynk:29:9", 794, 836, "expect Account(\"f\").crash() violates non_negative");
+        return __bynkViolates(__e, "non_negative", "tests/demo/ledger.bynk:29:9", 794, 836, "expect Account(\"f\").crash() violates non_negative", "");
       }
     })()))) { throw __bynkExpectFailure("tests/demo/ledger.bynk:29:9", 794, 836, "expect Account(\"f\").crash() violates non_negative\n  the call returned without faulting"); }
     return { pass: true };
@@ -187,7 +187,7 @@ async function test_a_call_that_returns_does_not_violate() {
         if (__e instanceof ExpectationError) {
           throw __e;
         }
-        return __bynkViolates(__e, "non_negative", "tests/demo/ledger.bynk:33:9", 894, 935, "expect Account(\"g\").noop() violates non_negative");
+        return __bynkViolates(__e, "non_negative", "tests/demo/ledger.bynk:33:9", 894, 935, "expect Account(\"g\").noop() violates non_negative", "");
       }
     })()))) { throw __bynkExpectFailure("tests/demo/ledger.bynk:33:9", 894, 935, "expect Account(\"g\").noop() violates non_negative\n  the call returned without faulting"); }
     return { pass: true };

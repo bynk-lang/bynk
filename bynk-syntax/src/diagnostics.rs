@@ -2208,7 +2208,7 @@ fn wait() -> Duration { 5.hours }     // ✓",
     },
     Explain {
         code: "bynk.expect.ambiguous_invariant",
-        blurb: "`expect <call> violates <name>` claims that the named invariant, transition or `@unique` constraint refused the call's commit. Two agents this suite reaches both declare `<name>`, so the claim does not say which one. Qualify it with the agent: `violates Account.non_negative`.",
+        blurb: "`expect <call> violates <name>` claims that the named invariant, transition or `@unique` constraint refused the call's commit, or that the named `requires` clause refused the call (#5274). `<name>` is declared twice among what this suite reaches: by two agents, or by an agent and the `requires` clause of the function the claim calls directly, so the claim does not say which one. Qualify it: `violates Account.non_negative` for an agent's, `violates charge.non_negative` for a function's.",
         example: "// tests/ledger.test.bynk\nexpect Account(\"a\").withdraw(5) violates non_negative           // ✗ `Account` and `Wallet` both declare it\nexpect Account(\"a\").withdraw(5) violates Account.non_negative   // ✓",
     },
     Explain {
@@ -2270,8 +2270,13 @@ fn wait() -> Duration { 5.hours }     // ✓",
                   expect positive(1)       // ✓ in a case",
     },
     Explain {
+        code: "bynk.expect.postcondition_not_claimable",
+        blurb: "`expect <call> violates <name>` may name a function's `requires` clause, which says what the function refuses. It cannot name an `ensures` clause: a postcondition breach means the function's own body is wrong, which is a bug to fix, never behaviour a test asserts. Claim a `requires` clause instead, or call the function with arguments that satisfy it and `expect` its result.",
+        example: "// tests/pay.test.bynk\nexpect charge(1000) violates stays_small      // ✗ `stays_small` is an `ensures` of `charge`\nexpect charge(0) violates a_charge_is_positive  // ✓ a `requires` of `charge`",
+    },
+    Explain {
         code: "bynk.expect.unknown_invariant",
-        blurb: "`expect <call> violates <name>` claims that the named invariant, transition or `@unique` constraint refused the call's commit. The name must be one an agent this suite reaches declares: an invariant or transition by its name, or a `@unique` constraint by its field and key (`customers.email`). A name nothing declares could never be raised, so the claim could never hold. The note lists the names that are reachable.",
+        blurb: "`expect <call> violates <name>` claims that the named invariant, transition or `@unique` constraint refused the call's commit, or (#5274) that the named `requires` clause refused the call. A bare name is first a `requires` clause of the function the claim calls directly, then an invariant or transition of an agent this suite reaches, or a `@unique` constraint by its field and key (`customers.email`); `fn.clause` names a precondition breached deeper in the call chain. A name nothing declares could never be raised, so the claim could never hold. The note lists the names that are reachable.",
         example: "// tests/ledger.test.bynk\nexpect Account(\"a\").withdraw(5) violates non_negatve   // ✗ no such invariant\nexpect Account(\"a\").withdraw(5) violates non_negative  // ✓",
     },
     Explain {
@@ -10002,7 +10007,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     dg(
         "bynk.expect.ambiguous_invariant",
-        "A `violates` claim names an invariant, transition or `@unique` constraint that more than one agent this suite reaches declares; qualify it with its agent (`violates Account.non_negative`).",
+        "A `violates` claim names an invariant, transition, `@unique` constraint or `requires` clause that is declared more than once among what this suite reaches; qualify it (`violates Account.non_negative`, `violates charge.non_negative`).",
         &["faults_expr"],
     ),
     dg(
@@ -10026,8 +10031,13 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         &["expect_expr"],
     ),
     dg(
+        "bynk.expect.postcondition_not_claimable",
+        "A `violates` claim names an `ensures` clause: a postcondition breach is a bug in the function, not behaviour a test asserts, so only a `requires` clause can be claimed.",
+        &["faults_expr"],
+    ),
+    dg(
         "bynk.expect.unknown_invariant",
-        "A `violates` claim names something no agent this suite reaches declares as an invariant, a transition or a `@unique` constraint.",
+        "A `violates` claim names something this suite does not reach as a `requires` clause of a function, or as an agent's invariant, transition or `@unique` constraint.",
         &["faults_expr"],
     ),
     dg(

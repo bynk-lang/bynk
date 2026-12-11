@@ -1,0 +1,5 @@
+suite demo.pay {
+	case "a charge is refused" {
+		expect charge(1000) violates stays_small
+	}
+}

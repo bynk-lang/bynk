@@ -1,0 +1,10 @@
+suite shop.pay {
+  // An `ensures` breach is a bug in the function, never behaviour a case claims.
+  case "a postcondition, written bare" {
+    expect charge(1000) violates stays_small
+  }
+
+  case "a postcondition, qualified" {
+    expect double(1000) violates charge.stays_small
+  }
+}

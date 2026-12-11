@@ -1,0 +1,11 @@
+context shop.pay
+
+fn charge(cents: Int) -> Int
+	requires a_charge_is_positive: cents > 0
+{
+	cents
+}
+
+fn double(cents: Int) -> Int {
+	charge(cents) * 2
+}

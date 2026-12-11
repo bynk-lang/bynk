@@ -1,0 +1,10 @@
+suite shop.pay {
+  // A pure call can raise its own precondition, never an agent's refusal.
+  case "a pure call claiming an agent refusal" {
+    expect charge(-1) violates Account.non_negative
+  }
+
+  case "a pure call claiming its own precondition" {
+    expect charge(-1) violates a_charge_is_positive
+  }
+}
