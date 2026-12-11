@@ -7,6 +7,12 @@
 > `cargo xtask stamp` writes a row there for every merged increment, from its
 > `design/pending/` file. The entries below are kept as history: the Karn → Bynk
 > rename and v0.142.0.
+>
+> **Upgrading?** The breaking changes, newest first, with the diagnostic you will
+> see and the fix for each, are on the
+> [Upgrading](https://bynk-lang.org/reference/upgrading/) page
+> ([`site/src/content/docs/reference/upgrading.md`](site/src/content/docs/reference/upgrading.md)).
+> Read the entries between your version and the one you are moving to.
 
 ## Karn → Bynk rename (historical)
 
