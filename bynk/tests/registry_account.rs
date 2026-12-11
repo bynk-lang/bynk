@@ -31,6 +31,7 @@ fn bynk(root: &Path, args: &[&str], env: &[(&str, &str)]) -> (i32, String, Strin
         .current_dir(root.join("project"))
         .env("BYNK_HOME", root.join("home"))
         .env("XDG_CONFIG_HOME", root.join("config"))
+        .env_remove("BYNK_TEST_FIRST_PARTY")
         .env_remove("BYNK_ACCOUNT_ACME_INTERNAL_TOKEN")
         .env_remove("BYNK_REGISTRY_ACME_INTERNAL_TOKEN")
         .stdout(Stdio::piped())
@@ -614,4 +615,51 @@ fn login_defaults_to_the_first_party_registry() {
             .any(|(m, p, _, _)| m == "POST" && p == "/account/login"),
         "the device flow reached the pinned registry"
     );
+}
+
+/// Run an unrouted `bynk login` against a fake whose id is `id`, with the pin's key `pin_key` (the
+/// registry's own when `None`).
+fn first_party_login(name: &str, id: &str, pin_key: Option<&str>) -> (i32, String, String) {
+    let root = scratch(name);
+    let (port, seen, key) = serve_as(&root, id);
+    std::fs::write(
+        root.join("project/bynk.toml"),
+        "[project]\nname = \"app\"\n",
+    )
+    .unwrap();
+    let pin = format!("http://localhost:{port} {}", pin_key.unwrap_or(&key));
+    let (code, out, err) = bynk(&root, &["login"], &[("BYNK_TEST_FIRST_PARTY", &pin)]);
+    // A refused registry is never asked to sign anyone in, and keeps no session.
+    assert!(
+        !seen
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(_, p, _, _)| p == "/account/login"),
+        "the device flow reached a refused registry"
+    );
+    assert!(
+        !credentials(&root).contains("[accounts"),
+        "{}",
+        credentials(&root)
+    );
+    (code, out, err)
+}
+
+/// The account path goes through `Client::account_call`, not the resolver: the pin's id check holds there too.
+#[test]
+fn login_refuses_a_first_party_registry_that_says_another_id() {
+    let (code, _, err) = first_party_login("first-party-wrong-id", "acme", None);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("bynk.registry.key_mismatch"), "{err}");
+    assert!(err.contains("says its id is `acme`, not `bynk`"), "{err}");
+}
+
+#[test]
+fn login_refuses_a_first_party_registry_whose_key_is_not_the_pin() {
+    let other = scratch("first-party-other-key");
+    let (_, _, other_key) = serve_as(&other, "bynk");
+    let (code, _, err) = first_party_login("first-party-wrong-key", "bynk", Some(&other_key));
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("bynk.registry.key_mismatch"), "{err}");
 }
