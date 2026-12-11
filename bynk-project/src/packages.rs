@@ -614,7 +614,10 @@ pub fn resolve_graph(
                     min,
                 )
             {
+                // Not loaded: its source is written for a newer `bynk`, so
+                // compiling it would only add errors about what this one lacks.
                 problems.push(p);
+                continue;
             }
             if let Some(other) = graph.by_id(&id)
                 && (fetched || graph.packages[other].fetched)

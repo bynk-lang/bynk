@@ -257,7 +257,8 @@ when a change merges, so you cannot name the next one in advance.
 - **A toolchain that is too old is told so.** When the running `bynk` is older,
   the package fails with [`bynk.package.toolchain_too_old`](/reference/diagnostics/bynk.package.toolchain_too_old/),
   naming both versions, in place of a confusing error about a method this
-  `bynk` does not have. The check covers path, git and registry dependencies,
+  `bynk` does not have. The package is not compiled, so nothing else is reported
+  about it. The check covers path, git and registry dependencies,
   whether or not they are locked, and the project's own `[package]`.
 - **A registry skips a version that needs a newer `bynk`.** `bynk publish` writes
   the value into the version's index line. When another version fits every range,

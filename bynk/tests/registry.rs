@@ -1127,3 +1127,69 @@ fn a_toolchain_minimum_reaches_the_index_and_selection() {
         "{out}"
     );
 }
+
+/// S5 (#5351): a lock written by a newer `bynk` can pin a version that needs it. Under `--locked`
+/// and `--offline`, from the store, an older `bynk` refuses the package with
+/// `bynk.package.toolchain_too_old` and does not load it: selection skips the check for a locked
+/// version, so the graph check is what catches it.
+#[test]
+fn a_locked_registry_package_that_needs_a_newer_bynk_is_refused_from_the_store() {
+    let root = scratch("toolchain_locked");
+    let (reg, key, pin) = registry(&root);
+    publish(
+        &root,
+        &reg,
+        &key,
+        "money",
+        "1.0.0",
+        "currency",
+        &currency(3),
+        "",
+    );
+    let home = root.join("home");
+    let a = app(&root, &file_url(&reg), "^1", &format!("{pin}\n"));
+    let (code, out) = bynk(&a, &home, &["check"]);
+    assert_eq!(code, 0, "{out}");
+    let plain = lock(&a);
+
+    // A newer bynk locked 1.1.0, which needs bynk 99.
+    publish_needing(&root, &reg, &key, "1.1.0", "99.0.0");
+    let index = std::fs::read_to_string(reg.join("acme/money")).unwrap();
+    let line = index
+        .lines()
+        .find(|l| l.contains("\"version\":\"1.1.0\""))
+        .expect("the 1.1.0 line");
+    let checksum = line
+        .split("\"checksum\":\"")
+        .nth(1)
+        .and_then(|r| r.split('"').next())
+        .expect("its checksum");
+    let old_checksum = plain
+        .lines()
+        .find_map(|l| l.strip_prefix("checksum = \""))
+        .and_then(|r| r.strip_suffix('"'))
+        .unwrap()
+        .to_string();
+    write(
+        &a.join("bynk.lock"),
+        &plain
+            .replace("version = \"1.0.0\"", "version = \"1.1.0\"")
+            .replace(&old_checksum, checksum),
+    );
+
+    let expect_refused = |home: &Path, args: &[&str]| {
+        let (code, out) = bynk(&a, home, args);
+        assert_eq!(code, 1, "{args:?}: {out}");
+        assert!(
+            out.contains("error[bynk.package.toolchain_too_old]: `acme/money` 1.1.0 needs bynk 99.0.0 or newer; this is bynk "),
+            "{args:?}: {out}"
+        );
+        // Not loaded: nothing else is reported about the package or its unit.
+        assert_eq!(out.matches("error[").count(), 1, "{args:?}: {out}");
+    };
+    // A cold store fetches the locked tree, then the graph check refuses it.
+    let cold = root.join("cold-home");
+    expect_refused(&cold, &["check", "--locked"]);
+    // Now the tree is in the store: no network, and still refused.
+    expect_refused(&cold, &["check", "--locked", "--offline"]);
+}
