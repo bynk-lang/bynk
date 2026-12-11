@@ -4,7 +4,7 @@
 //! and the exact output lol-html gives. The runtime's own test runs every case on the pinned
 //! `html-rewriter-wasm` engine (what `bynk test` rewrites with, since Node has no `HTMLRewriter`);
 //! this test runs the same file on workerd's native `HTMLRewriter`, through the same adapter module
-//! (`runtime/src/htmlrewriter.ts`), and compares the bytes. Both engines agree with one set of expected
+//! (`runtime/src/htmlrewrite.ts`), and compares the bytes. Both engines agree with one set of expected
 //! outputs, so they agree with each other byte for byte. The pinned package is old and has one
 //! maintainer, and never takes a Dependabot update: when workerd's lol-html moves, this test is what
 //! fails, not a version bump.
@@ -29,7 +29,7 @@ const REQUIRE_ENV: &str = "BYNK_REQUIRE_WORKERD";
 
 const WORKER: &str = "\
 import corpus from \"./corpus.json\";
-import { __bynkRewriteHtml } from \"./htmlrewriter.ts\";
+import { __bynkRewriteHtml } from \"./htmlrewrite.ts\";
 
 export default {
   async fetch(): Promise<Response> {
@@ -127,8 +127,9 @@ fn corpus_path() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../bynk-emit/runtime/test/htmlrewriter_corpus.json")
 }
 
-fn adapter_path() -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../bynk-emit/runtime/src/htmlrewriter.ts")
+/// The runtime's `src/<name>.ts`: the rewriter's steps, and the runner that applies them.
+fn runtime_path(name: &str) -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../bynk-emit/runtime/src/{name}.ts"))
 }
 
 #[test]
@@ -144,7 +145,9 @@ fn the_corpus_rewrites_byte_for_byte_on_workerd() {
     fs::write(dir.join("wrangler.toml"), WRANGLER).unwrap();
     fs::write(dir.join("worker.ts"), WORKER).unwrap();
     fs::copy(corpus_path(), dir.join("corpus.json")).unwrap();
-    fs::copy(adapter_path(), dir.join("htmlrewriter.ts")).unwrap();
+    for name in ["htmlrewriter", "htmlrewrite"] {
+        fs::copy(runtime_path(name), dir.join(format!("{name}.ts"))).unwrap();
+    }
 
     let [port, inspector] = wrangler::ports::free_ports();
     let log_path = tmp.join("wrangler.log");

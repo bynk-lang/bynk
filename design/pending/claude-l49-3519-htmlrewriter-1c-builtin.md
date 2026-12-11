@@ -26,5 +26,5 @@ summary: Why slice 1a's record `HtmlRewriter` and `Rule` give way to a built-in 
 
 **Consequences.**
 
-- A project that builds a rewriter now emits the adapter (`__bynk_runtime/htmlrewriter.ts`, 8,019 bytes of TypeScript source), and one that does not emits nothing of it. The pinned WASM engine still reaches only a test build.
+- The runtime is two modules so that each program pays only for what it uses. `htmlrewriter.ts` (2,443 bytes of TypeScript source) is the step types and the three builders `empty`, `on` and `onEnd` lower to: a program that builds a rewriter emits it, and one that does not emits nothing. `htmlrewrite.ts` (6,233 bytes) is the runner (the edit-to-engine translation, the native engine and the test-engine registry) and is reached only by `transform`, so a program that builds a rewriter and never runs one does not carry it. The pinned WASM engine still reaches only a test build.
 - Slice 1a's positive golden changes (the calls lower to the adapter) and `bynk.html.rewriter`'s own golden shrinks from 5,818 to 5,518 bytes.

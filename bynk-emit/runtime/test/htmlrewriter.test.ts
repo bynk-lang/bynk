@@ -9,7 +9,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { __bynkRewriteHtml, __bynkRewriterEmpty, __bynkRewriterOn, __bynkRewriterOnEnd, registerSteps, type RewriteStep } from "../src/htmlrewriter.ts";
+import { __bynkRewriterEmpty, __bynkRewriterOn, __bynkRewriterOnEnd, type RewriteStep } from "../src/htmlrewriter.ts";
+import { __bynkRewriteHtml, registerSteps } from "../src/htmlrewrite.ts";
 import { useWasmHtmlRewriteEngine, wasmRewrite } from "../src/testing/htmlrewriter.ts";
 // @ts-ignore TS2307 when the package is not installed
 import { HTMLRewriter } from "html-rewriter-wasm";

@@ -122,11 +122,12 @@ fn compile(shop: &PathBuf) -> (Vec<String>, String) {
     (files_under(&out), manifest)
 }
 
-/// A project that never builds a rewriter emits nothing of it, and one that does emits the adapter
-/// but never the test engine or the npm package behind it: a deployed Worker runs workerd's own
-/// `HTMLRewriter`, so the pinned WASM build reaches only a test build.
+/// A project that never builds a rewriter emits nothing of it. One that does emits only the small
+/// builders module (`htmlrewriter.ts`): the runner (`htmlrewrite.ts`), the test engine and the npm
+/// package behind it are reached only by `transform`, and the engine only by a test build, since a
+/// deployed Worker runs workerd's own `HTMLRewriter`.
 #[test]
-fn only_a_project_that_builds_a_rewriter_emits_the_adapter_and_never_the_engine() {
+fn only_a_project_that_builds_a_rewriter_emits_the_builders_and_never_the_runner_or_engine() {
     for (name, source, adapter) in [
         (
             "rewriter-emit-html-only",
