@@ -84,7 +84,9 @@ commons bynk.html.rewriter {
 	}
 
 	---
-	This rewriter, then `edits` applied at the end of the document, after everything else.
+	This rewriter, then `edits` applied at the end of the document, after everything else. The end
+	of a document can only be appended to, so `edits` are `Append` and `AppendText`
+	(`bynk.html.end_edit_unsupported`).
 	---
 	fn HtmlRewriter.onEnd(self, edits: List[Edit]) -> HtmlRewriter {
 		HtmlRewriter { rules: self.rules.append(Rule.OnEnd(edits)) }

@@ -3550,6 +3550,8 @@ those six (each takes a `String` and escapes it as element text), `Remove` and `
   `SetAttr` cannot set `on…`, `srcdoc`, `style`, `srcset` or any URL-bearing name (`href`, `src`, `action`,
   `formaction`, `poster`, …), in any letter case. A URL goes in with `SetUrlAttr`, which takes an `Href`, so
   `javascript:` cannot arrive as a string. `RemoveAttr` removes any attribute.
+- **`.onEnd` appends.** The engine's document-end handler can only append, so `.onEnd` takes `Append` and
+  `AppendText` and refuses every other edit (`bynk.html.end_edit_unsupported`).
 - **A rewriter is built only by `bynk.html.rewriter`.** Writing an `HtmlRewriter` or a `Rule` out by hand is
   `bynk.html.rewriter_construction`, since it would skip the checks above.
 

@@ -1,4 +1,4 @@
-//! #3519 (HTMLRewriter, slice 1a): the compile-time rules of `bynk.html`'s rewriter.
+//! #3519 (HTMLRewriter, slice 1a): the compile-time rules of `bynk.html.rewriter`.
 //!
 //! A rewriter is plain data: `HtmlRewriter.empty().on(selector, edits).onEnd(edits)`, whose edits are
 //! `Edit` values. The rules here are what make that safe and checkable before any markup runs
@@ -10,6 +10,8 @@
 //!   in through `SetUrlAttr`, which takes an `Href`. Every comparison ignores case.
 //! - **A selector is a literal or a constant** and is in the grammar the engine takes
 //!   ([`crate::html_selector`]).
+//! - **`.onEnd` appends**: the engine's document-end handler can only append, so any other edit there
+//!   is refused (`bynk.html.end_edit_unsupported`).
 //! - **Slice 1a's edits are constants**: written out where `.on` is called, built from literals,
 //!   constants and fragments with no holes. An edit that depends on anything else needs a
 //!   callback, which the next slice adds (`bynk.html.edit_not_constant`).
@@ -27,6 +29,8 @@ pub const EDIT_NOT_CONSTANT: &str = "bynk.html.edit_not_constant";
 pub const UNSAFE_ATTRIBUTE: &str = "bynk.html.rewrite_unsafe_attribute";
 /// A `Rule` or an `HtmlRewriter` written out outside `bynk.html.rewriter`.
 pub const REWRITER_CONSTRUCTION: &str = "bynk.html.rewriter_construction";
+/// An edit `.onEnd` takes that has no meaning at the end of a document.
+pub const END_EDIT_UNSUPPORTED: &str = "bynk.html.end_edit_unsupported";
 
 /// The attribute names that carry a URL, which `SetAttr` refuses and `SetUrlAttr` takes. The
 /// typed-HTML track's list of URL attributes (its §11, C5 and C6).
@@ -127,7 +131,7 @@ pub(super) fn check_edit_variant(owner: &TypeDecl, variant: &str, args: &[Expr],
     let Some(name) = string_constant(name_arg, ctx).map(str::to_owned) else {
         ctx.errors.push(unsafe_attribute(
             name_arg.span,
-            format!("`Edit.{variant}`'s attribute name must be a string literal"),
+            format!("`Edit.{variant}`'s attribute name must be a string literal or a constant"),
             "the name is checked at compile time, so it is written at the call, not computed: `Edit.SetAttr(\"id\", \"main\")`",
         ));
         return;
@@ -162,7 +166,7 @@ pub(super) fn check_edit_variant(owner: &TypeDecl, variant: &str, args: &[Expr],
     }
 }
 
-/// A `Rule` variant or an `HtmlRewriter` record written out outside `bynk.html`: refused, since
+/// A `Rule` variant or an `HtmlRewriter` record written out outside `bynk.html.rewriter`: refused, since
 /// the checks on `.on` and `.onEnd` would be bypassed. `true` when it was refused.
 pub(super) fn refuse_closed_construction(owner: &TypeDecl, span: Span, ctx: &mut Ctx) -> bool {
     let item = templates::rewriter_item(owner);
@@ -210,6 +214,9 @@ pub(super) fn check_rewriter_call(receiver: &Expr, method: &Ident, args: &[Expr]
     if let Some(selector) = selector {
         check_selector(selector, ctx);
     }
+    if method.name == "onEnd" {
+        check_end_edits(edits, ctx);
+    }
     if !is_constant_edit_list(edits, ctx) {
         ctx.errors.push(
             CompileError::new(
@@ -222,6 +229,53 @@ pub(super) fn check_rewriter_call(receiver: &Expr, method: &Ident, args: &[Expr]
             ),
         );
     }
+}
+
+/// The engine's document-end handler can only append, so any other edit in `.onEnd` means nothing
+/// at the end of a document: `Remove`, an attribute edit, or an insertion before or after.
+fn check_end_edits(edits: &Expr, ctx: &mut Ctx) {
+    let ExprKind::ListLit(items, ..) = &edits.kind else {
+        return;
+    };
+    for item in items {
+        let tag = match &item.kind {
+            ExprKind::Ident(id) => Some(id.name.clone()),
+            ExprKind::FieldAccess { field, .. } => Some(field.name.clone()),
+            ExprKind::Call { .. } | ExprKind::MethodCall { .. } => {
+                match ctx.callees.get(&item.id) {
+                    Some(Callee::Ctor { sum, tag })
+                        if templates::rewriter_item(sum) == Some(EDIT_ITEM) =>
+                    {
+                        Some(tag.clone())
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        if let Some(tag) = tag
+            && !matches!(tag.as_str(), "Append" | "AppendText")
+            && is_edit_item(item, ctx)
+        {
+            ctx.errors.push(
+                CompileError::new(
+                    END_EDIT_UNSUPPORTED,
+                    item.span,
+                    format!("`{tag}` has no meaning at the end of a document"),
+                )
+                .with_note(
+                    "the document's end can only be appended to: `.onEnd([Edit.Append(html\"…\")])`; to change an element, use `.on(selector, …)`",
+                ),
+            );
+        }
+    }
+}
+
+/// Whether `e` is typed `Edit`.
+fn is_edit_item(e: &Expr, ctx: &Ctx) -> bool {
+    ctx.expr_types
+        .get(&e.id)
+        .is_some_and(|t| is_edit_type(t.ty, ctx))
 }
 
 fn check_selector(selector: &Expr, ctx: &mut Ctx) {
@@ -267,11 +321,22 @@ fn is_constant_edit(e: &Expr, ctx: &Ctx) -> bool {
         ExprKind::Call { args, .. } | ExprKind::MethodCall { args, .. } => {
             is_edit_constructor(e, ctx) && args.iter().all(|a| is_constant_arg(a, ctx))
         }
-        // A payload-free variant: `Edit.Remove`, or a bare `Remove`.
-        ExprKind::FieldAccess { .. } | ExprKind::Ident(_) => ctx
-            .expr_types
-            .get(&e.id)
-            .is_some_and(|t| is_edit_type(t.ty, ctx)),
+        // A payload-free variant: `Edit.Remove`, or a bare `Remove`. Not a local or a field that
+        // merely has the type `Edit`: that may hold a computed edit.
+        ExprKind::Ident(id) => {
+            ctx.lookup(&id.name).is_none()
+                && ctx
+                    .expr_types
+                    .get(&e.id)
+                    .is_some_and(|t| is_edit_type(t.ty, ctx))
+        }
+        ExprKind::FieldAccess { receiver, .. } => {
+            matches!(&receiver.kind, ExprKind::Ident(t) if ctx.lookup(&t.name).is_none())
+                && ctx
+                    .expr_types
+                    .get(&e.id)
+                    .is_some_and(|t| is_edit_type(t.ty, ctx))
+        }
         _ => false,
     }
 }

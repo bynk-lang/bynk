@@ -2730,6 +2730,11 @@ agent Cart {
         example: "// t/page.bynk\nfn banner(name: String) -> HtmlRewriter {\n    HtmlRewriter.empty().on(\"body\", [Edit.AppendText(name)])   // ✗ `name` is not a constant\n}\n\nfn banner(name: String) -> HtmlRewriter {\n    HtmlRewriter.empty().on(\"body\", [Edit.AppendText(\"Welcome\")])   // ✓ a literal\n}",
     },
     Explain {
+        code: "bynk.html.end_edit_unsupported",
+        blurb: "The document's end is where markup is added after everything else, and the engine's end-of-document handler can only append. So `.onEnd` takes `Edit.Append` and `Edit.AppendText`, and refuses every other edit: `Remove`, `KeepContent`, an attribute edit, `Before`, `After`, `Prepend`, `Replace` and `SetInner` all act on an element, and the document's end is not one. To change an element, use `.on(selector, …)`.",
+        example: "// t/page.bynk\nfn tail() -> HtmlRewriter {\n    HtmlRewriter.empty().onEnd([Edit.Remove])   // ✗ nothing to remove at the end\n}\n\nfn tail() -> HtmlRewriter {\n    HtmlRewriter.empty().onEnd([Edit.AppendText(\"bye\")])   // ✓ append\n}",
+    },
+    Explain {
         code: "bynk.html.no_constructor",
         blurb: "`Html` is markup the compiler built: a template's `fill`, or a template with no fields. An opaque type's `of` would turn any `String` into one with no check, a door to unescaped markup that nothing audits, so `Html` has none. Pass the text as a `String` field of a template, which escapes it for where it sits.",
         example: "// t/page.bynk\nfn quote(text: String) -> Option[Html] {   // ✗\n    match Html.of(text) {   // ✗ any string, unchecked\n        Ok(h) => Some(h),\n        Err(_) => None,\n    }\n}\n\nfn quote(text: String) -> Html {   // ✓\n    card.fill(Card { title: text })   // ✓ escaped for its place\n}",
@@ -2741,7 +2746,7 @@ agent Cart {
     },
     Explain {
         code: "bynk.html.rewriter_construction",
-        blurb: "A rewriter's selectors and edits are checked where they are added, by `.on` and `.onEnd`, so an `HtmlRewriter` (and the `Rule`s inside it) is made only by `bynk.html`: `HtmlRewriter.empty()` and the calls that add steps. Writing the record out would skip those checks. Build the rewriter with `HtmlRewriter.empty().on(…)`.",
+        blurb: "A rewriter's selectors and edits are checked where they are added, by `.on` and `.onEnd`, so an `HtmlRewriter` (and the `Rule`s inside it) is made only by the rewriter unit itself: `HtmlRewriter.empty()` and the calls that add steps. Writing the record out would skip those checks. Build the rewriter with `HtmlRewriter.empty().on(…)`.",
         example: "// t/page.bynk\nfn nothing() -> HtmlRewriter {\n    HtmlRewriter { rules: [] }   // ✗ written out by hand\n}\n\nfn nothing() -> HtmlRewriter {\n    HtmlRewriter.empty()   // ✓\n}",
     },
     Explain {
@@ -10460,6 +10465,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "The edits `HtmlRewriter.on` or `.onEnd` take are not constants: written out where it is called, from literals, constants and `html\"…\"` fragments with no holes (#3519).",
     ),
     d(
+        "bynk.html.end_edit_unsupported",
+        "An edit `.onEnd` takes other than `Append` or `AppendText`, which are the only edits that mean anything at the end of a document (#3519).",
+    ),
+    d(
         "bynk.html.no_constructor",
         "`Html.of(s)` is called outside `bynk.html` (#3927).",
     ),
@@ -10469,7 +10478,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.html.rewriter_construction",
-        "A `Rule` or an `HtmlRewriter` is written out by hand outside `bynk.html`, which would bypass the checks `.on` and `.onEnd` make (#3519).",
+        "A `Rule` or an `HtmlRewriter` is written out by hand outside `bynk.html.rewriter`, which would bypass the checks `.on` and `.onEnd` make (#3519).",
     ),
     d(
         "bynk.html.selector_invalid",

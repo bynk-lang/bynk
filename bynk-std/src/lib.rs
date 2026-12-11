@@ -1709,6 +1709,20 @@ pub const BUILTIN_GATED: &[(&str, &str)] = &[
     ("bynk.html.typed.template", "bynk.html.typed"),
 ];
 
+/// First-party units that are experimental only together with another gate: `(unit, gate)`. A
+/// `uses` of the unit needs the unit's own entry and the gate's, so a feature built on another
+/// experimental one ships behind both (#3519: the rewriter takes `Html` and `Href`, which are
+/// behind `bynk.html.typed`).
+pub const UNIT_REQUIRES: &[(&str, &str)] = &[(HTML_REWRITER_UNIT, "bynk.html.typed")];
+
+/// The gate `unit` also needs, when [`UNIT_REQUIRES`] names one.
+pub fn unit_requires(unit: &str) -> Option<&'static str> {
+    UNIT_REQUIRES
+        .iter()
+        .find(|(u, _)| *u == unit)
+        .map(|(_, gate)| *gate)
+}
+
 /// The `[unstable] allow` name that admits `path`: its gate, when [`BUILTIN_GATED`] gives one, else
 /// the path itself.
 pub fn gate_of(path: &str) -> &str {

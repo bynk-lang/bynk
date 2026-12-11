@@ -1,1 +1,1 @@
-bynk.stability.experimental `bynk.html.typed.literal` is experimental
+bynk.stability.experimental `bynk.html.typed` is experimental

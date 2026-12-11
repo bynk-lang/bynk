@@ -4094,7 +4094,7 @@ pub(crate) fn check_record_construction(
         }
         return None;
     }
-    // #3519: an `HtmlRewriter` is built by `bynk.html`, so its checks cannot be bypassed.
+    // #3519: an `HtmlRewriter` is built by `bynk.html.rewriter`, so its checks cannot be bypassed.
     if super::rewriter::refuse_closed_construction(&decl, type_name.span, ctx) {
         return None;
     }

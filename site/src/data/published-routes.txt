@@ -523,6 +523,7 @@
 /book/reference/diagnostics/bynk.history.outside_property/
 /book/reference/diagnostics/bynk.history.restates_invariant/
 /book/reference/diagnostics/bynk.html.edit_not_constant/
+/book/reference/diagnostics/bynk.html.end_edit_unsupported/
 /book/reference/diagnostics/bynk.html.rewrite_unsafe_attribute/
 /book/reference/diagnostics/bynk.html.rewriter_construction/
 /book/reference/diagnostics/bynk.html.selector_invalid/
@@ -982,6 +983,7 @@
 /book/reference/diagnostics/bynk.test.seed_batch_not_inline/
 /book/reference/diagnostics/bynk.test.seed_not_a_database/
 /reference/diagnostics/bynk.html.edit_not_constant/
+/reference/diagnostics/bynk.html.end_edit_unsupported/
 /reference/diagnostics/bynk.html.rewrite_unsafe_attribute/
 /reference/diagnostics/bynk.html.rewriter_construction/
 /reference/diagnostics/bynk.html.selector_invalid/

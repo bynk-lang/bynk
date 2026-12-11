@@ -110,7 +110,9 @@ export const HtmlRewriter = {
     return { rules: [...self.rules, Rule.OnElement(selector, edits)] };
   },
   /**
-   * This rewriter, then `edits` applied at the end of the document, after everything else.
+   * This rewriter, then `edits` applied at the end of the document, after everything else. The end
+   * of a document can only be appended to, so `edits` are `Append` and `AppendText`
+   * (`bynk.html.end_edit_unsupported`).
    */
   onEnd(self: HtmlRewriter, edits: readonly Edit[]): HtmlRewriter {
     return { rules: [...self.rules, Rule.OnEnd(edits)] };

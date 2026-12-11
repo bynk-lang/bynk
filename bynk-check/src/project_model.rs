@@ -3230,10 +3230,13 @@ pub fn phase_resolve_uses(
                 }
                 // A first-party unit's own dependencies are the library's
                 // business, never the project's opt-in.
-                if !parsed[i].is_synthetic()
-                    && let Some(err) = policy.check(&target, u.target.span)
-                {
-                    errors.push_for(Some(&parsed[i].identity_path()), err);
+                if !parsed[i].is_synthetic() {
+                    let companion = bynk_std::unit_requires(&target);
+                    for path in std::iter::once(target.as_str()).chain(companion) {
+                        if let Some(err) = policy.check(path, u.target.span) {
+                            errors.push_for(Some(&parsed[i].identity_path()), err);
+                        }
+                    }
                 }
                 let target_kind = *kinds.get(&target).unwrap();
                 if target_kind != UnitKind::Commons {

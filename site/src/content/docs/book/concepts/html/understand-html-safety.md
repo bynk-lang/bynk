@@ -136,6 +136,24 @@ the one such door, and it is built to be seen:
 That listing is how a reviewer answers "where in this service can unchecked markup reach a
 page?" in one command. It does not make any of the calls safe; it makes sure none is hidden.
 
+## Rewriting markup you did not build
+
+A service that forwards an upstream's page may want to change it on the way: add a stylesheet, set a
+script nonce, upgrade a link. The experimental `bynk.html.rewriter` unit builds a rewriter for that,
+and it keeps the same guarantee: a rewriter's changes are `Edit` values whose markup is `Html` and
+whose URLs are `Href`s, so neither a string of markup nor a `javascript:` URL gets in unchecked. The
+rest is checked when the program is, not when a page flows through it:
+
+- an attribute name is written out, and `on…`, `srcdoc`, `style` and every URL attribute cannot be set
+  from a string (a URL goes in as an `Href`);
+- a selector is written out and must be in the grammar the engine takes;
+- the edits are constants, so what a rewriter does does not depend on the request;
+- a rewriter is built by `HtmlRewriter.empty().on(…)` and never written out by hand, so none of this
+  can be bypassed.
+
+This is the model and its checks. Running a rewriter over a response comes in later slices of the
+work. See the [reference](/reference/bynk-capabilities/#rewriting-html-htmlrewriter-experimental).
+
 **See also:** [Serve a page from an HTML file](/book/guides/entry-points/serve-a-page/),
 [Reference — `bynk.html`](/reference/bynk-capabilities/#html-escaping-bynkhtml),
 [Reference — Embedded text and templates](/reference/embeds/).
