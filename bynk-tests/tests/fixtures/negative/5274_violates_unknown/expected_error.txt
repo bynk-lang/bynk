@@ -1,0 +1,2 @@
+bynk.expect.unknown_invariant `a_charge_is_posetive` is not a `requires` clause
+bynk.expect.unknown_invariant `a_charge_is_positive` is not a `requires` clause

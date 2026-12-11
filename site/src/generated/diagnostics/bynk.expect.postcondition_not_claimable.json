@@ -1,0 +1,12 @@
+{
+  "blurb": "`expect <call> violates <name>` may name a function's `requires` clause, which says what the function refuses. It cannot name an `ensures` clause: a postcondition breach means the function's own body is wrong, which is a bug to fix, never behaviour a test asserts. Claim a `requires` clause instead, or call the function with arguments that satisfy it and `expect` its result.",
+  "category": "Expectations",
+  "categoryAnchor": "expectations",
+  "code": "bynk.expect.postcondition_not_claimable",
+  "constructs": [
+    "faults_expr"
+  ],
+  "example": "// tests/pay.test.bynk\nexpect charge(1000) violates stays_small      // ✗ `stays_small` is an `ensures` of `charge`\nexpect charge(0) violates a_charge_is_positive  // ✓ a `requires` of `charge`",
+  "severity": "error",
+  "summary": "A `violates` claim names an `ensures` clause: a postcondition breach is a bug in the function, not behaviour a test asserts, so only a `requires` clause can be claimed."
+}

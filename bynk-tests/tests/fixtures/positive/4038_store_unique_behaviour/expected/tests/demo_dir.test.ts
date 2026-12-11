@@ -45,7 +45,7 @@ async function test_a_duplicate_put_is_refused() {
         if (__e instanceof ExpectationError) {
           throw __e;
         }
-        return __bynkViolates(__e, "customers.email", "tests/demo/dir.bynk:16:9", 452, 512, "expect Directory(\"b\").add(\"c2\", \"x@e.com\") violates customers.email");
+        return __bynkViolates(__e, "customers.email", "tests/demo/dir.bynk:16:9", 452, 512, "expect Directory(\"b\").add(\"c2\", \"x@e.com\") violates customers.email", "");
       }
     })()))) { throw __bynkExpectFailure("tests/demo/dir.bynk:16:9", 452, 512, "expect Directory(\"b\").add(\"c2\", \"x@e.com\") violates customers.email\n  the call returned without faulting"); }
     return { pass: true };
@@ -72,7 +72,7 @@ async function test_two_puts_of_one_email_in_one_handler_are_refused() {
         if (__e instanceof ExpectationError) {
           throw __e;
         }
-        return __bynkViolates(__e, "customers.email", "tests/demo/dir.bynk:20:9", 582, 652, "expect Directory(\"c\").addPair(\"c1\", \"c2\", \"x@e.com\") violates customers.email");
+        return __bynkViolates(__e, "customers.email", "tests/demo/dir.bynk:20:9", 582, 652, "expect Directory(\"c\").addPair(\"c1\", \"c2\", \"x@e.com\") violates customers.email", "");
       }
     })()))) { throw __bynkExpectFailure("tests/demo/dir.bynk:20:9", 582, 652, "expect Directory(\"c\").addPair(\"c1\", \"c2\", \"x@e.com\") violates customers.email\n  the call returned without faulting"); }
     return { pass: true };
@@ -206,7 +206,7 @@ async function test_two_entries_with_the_same_nick_are_refused() {
         if (__e instanceof ExpectationError) {
           throw __e;
         }
-        return __bynkViolates(__e, "byNick.nick", "tests/demo/dir.bynk:66:9", 1959, 2015, "expect Directory(\"i\").nick(\"b\", Some(\"n\")) violates byNick.nick");
+        return __bynkViolates(__e, "byNick.nick", "tests/demo/dir.bynk:66:9", 1959, 2015, "expect Directory(\"i\").nick(\"b\", Some(\"n\")) violates byNick.nick", "");
       }
     })()))) { throw __bynkExpectFailure("tests/demo/dir.bynk:66:9", 1959, 2015, "expect Directory(\"i\").nick(\"b\", Some(\"n\")) violates byNick.nick\n  the call returned without faulting"); }
     return { pass: true };

@@ -1,0 +1,1 @@
+bynk.expect.ambiguous_invariant `non_negative` is declared more than once

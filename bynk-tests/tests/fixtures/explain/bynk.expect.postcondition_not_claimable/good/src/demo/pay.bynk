@@ -1,0 +1,8 @@
+context demo.pay
+
+fn charge(cents: Int) -> Int
+	requires a_charge_is_positive: cents > 0
+	ensures stays_small: result < 1000
+{
+	cents
+}

@@ -1,0 +1,9 @@
+commons demo.rules
+
+// #5274: a case can claim that a function refused its precondition, so a mutant that weakens the
+// `requires` (`>` to `>=`, which lets a charge of nothing through) is killed.
+fn fakeCharge(reference: String, cents: Int) -> Result[Int, String]
+  requires a_charge_is_positive: cents > 0
+{
+  Ok(cents)
+}

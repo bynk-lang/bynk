@@ -561,6 +561,8 @@ mod system {
     mod mutate_behaviour;
     #[path = "mutate_clauses_behaviour.rs"]
     mod mutate_clauses_behaviour;
+    #[path = "mutate_requires_claim_behaviour.rs"]
+    mod mutate_requires_claim_behaviour;
     #[path = "negated_negation_behaviour.rs"]
     mod negated_negation_behaviour;
     #[path = "observation_behaviour.rs"]

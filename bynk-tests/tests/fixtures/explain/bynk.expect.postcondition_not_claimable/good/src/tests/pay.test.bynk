@@ -1,0 +1,5 @@
+suite demo.pay {
+	case "a charge is refused" {
+		expect charge(0) violates a_charge_is_positive
+	}
+}

@@ -1,0 +1,32 @@
+suite shop.pay {
+  // A bare name is a precondition of the function the case calls directly.
+  case "a direct claim" {
+    expect fakeCharge("o1", 0) violates a_charge_is_positive
+    expect fakeCharge("o1", 5000) violates within_the_limit
+  }
+
+  // `fn.clause` names a precondition breached deeper in the call chain.
+  case "a qualified claim on a nested call" {
+    expect double(0) violates charge.a_charge_is_positive
+  }
+
+  case "a qualified claim through a service" {
+    expect api.call(0) violates charge.a_charge_is_positive
+  }
+
+  case "a qualified claim on the direct callee" {
+    expect fakeCharge("o1", 0) violates fakeCharge.a_charge_is_positive
+  }
+
+  case "a claim at integration" as integration {
+    expect fakeCharge("o1", 0) violates a_charge_is_positive
+  }
+
+  case "a different clause is not the one named" {
+    expect fakeCharge("o1", 5000) violates a_charge_is_positive
+  }
+
+  case "a call that satisfies its preconditions does not violate" {
+    expect fakeCharge("o1", 5) violates a_charge_is_positive
+  }
+}

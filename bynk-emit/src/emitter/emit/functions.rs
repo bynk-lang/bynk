@@ -801,7 +801,11 @@ fn requires_guards(body: &mut Body, f: &FnDecl, cx: &mut LowerCtx) {
             &fn_name,
         ]
         .concat();
-        super::contract_report::clause_guards(body, c, &head, cx, &|head| {
+        let site = ContractSite {
+            kind: "precondition",
+            func: &fn_name,
+        };
+        super::contract_report::clause_guards(body, c, &head, site, cx, &|head| {
             contract_message(head, f, false)
         });
     }
@@ -886,7 +890,11 @@ fn contract_guarded_body_stmts(
             &fn_name,
         ]
         .concat();
-        super::contract_report::clause_guards(&mut body, c, &head, cx, &|head| {
+        let site = ContractSite {
+            kind: "postcondition",
+            func: &fn_name,
+        };
+        super::contract_report::clause_guards(&mut body, c, &head, site, cx, &|head| {
             contract_message(head, f, true)
         });
     }
@@ -897,24 +905,58 @@ fn contract_guarded_body_stmts(
     body.into_stmts()
 }
 
+/// #5274: which clause a contract guard enforces, carried on the error it throws so a case can claim
+/// the refusal by what it is rather than by its message: a `precondition` or `postcondition` of the
+/// function `func` (the clause's own name is the clause's).
+#[derive(Clone, Copy)]
+pub(super) struct ContractSite<'a> {
+    pub(super) kind: &'static str,
+    pub(super) func: &'a str,
+}
+
 /// Shared builder for the contract call-site guard's own real `if (!(pred))
-/// { const __e = new Error(`msg`); __e.name = "BynkContractError"; throw
-/// __e; }` shape — identical for a `requires`/`ensures` clause, differing
-/// only in `pred` (still the opaque lowered predicate, see
+/// { const __e = Object.assign(new Error(`msg`), { contract: { kind, fn, clause } });
+/// __e.name = "BynkContractError"; throw __e; }` shape — identical for a `requires`/`ensures`
+/// clause, differing only in `pred` (still the opaque lowered predicate, see
 /// `emit_contract_guarded_body`'s own doc for why) and the message's template `parts` and the
-/// `shown` expressions between them (#5228).
+/// `shown` expressions between them (#5228). `contract` (#5274) names the clause structurally:
+/// `expect <call> violates <name>` matches it, never the message text.
 pub(super) fn contract_guard_if_stmt(
     pred: bynk_ts::TsExpr,
     parts: Vec<String>,
     shown: Vec<bynk_ts::TsExpr>,
+    site: ContractSite<'_>,
+    clause: &str,
 ) -> bynk_ts::TsStmt {
     let cond = bynk_ts::TsExpr::Unary {
         op: bynk_ts::TsUnaryOp::Not,
         expr: Box::new(bynk_ts::TsExpr::Paren(Box::new(pred))),
     };
-    let new_error = bynk_ts::TsExpr::New {
-        callee: Box::new(bynk_ts::TsExpr::Ident("globalThis.Error".to_string())),
-        args: vec![bynk_ts::TsExpr::template_lit(parts, shown)],
+    let str_entry = |name: &str, value: &str| {
+        (
+            name.to_string(),
+            bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(value.to_string())),
+        )
+    };
+    let contract = bynk_ts::TsExpr::object(vec![(
+        "contract".to_string(),
+        bynk_ts::TsExpr::object(vec![
+            str_entry("kind", site.kind),
+            str_entry("fn", site.func),
+            str_entry("clause", clause),
+        ]),
+    )]);
+    let new_error = bynk_ts::TsExpr::Call {
+        callee: Box::new(bynk_ts::TsExpr::Ident(
+            "globalThis.Object.assign".to_string(),
+        )),
+        args: vec![
+            bynk_ts::TsExpr::New {
+                callee: Box::new(bynk_ts::TsExpr::Ident("globalThis.Error".to_string())),
+                args: vec![bynk_ts::TsExpr::template_lit(parts, shown)],
+            },
+            contract,
+        ],
     };
     let const_e = bynk_ts::TsStmt::const_stmt(
         bynk_ts::TsBindingName::Ident("__e".to_string()),

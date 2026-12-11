@@ -1,0 +1,29 @@
+---
+#5274: a function's `requires` is claimed by name, as an agent's invariant is.
+---
+context shop.pay
+
+fn charge(cents: Int) -> Int
+	requires a_charge_is_positive: cents > 0
+{
+	cents
+}
+
+// The function the cases call directly: its own two preconditions.
+fn fakeCharge(reference: String, cents: Int) -> Result[Int, String]
+	requires a_charge_is_positive: cents > 0
+	requires within_the_limit: cents <= 1000
+{
+	Ok(cents)
+}
+
+// A caller of `charge`: its precondition is breached one call deeper.
+fn double(cents: Int) -> Int {
+	charge(cents) * 2
+}
+
+service api {
+	on call(cents: Int) -> Effect[Int] by Caller {
+		Effect.pure(double(cents))
+	}
+}

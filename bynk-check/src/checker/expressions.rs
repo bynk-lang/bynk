@@ -1163,7 +1163,9 @@ fn impure_with_error(span: Span) -> CompileError {
 /// route-shape diagnostics would only bury that one.
 pub(crate) fn check_faults(faults: &FaultsExpr, span: Span, ctx: &mut Ctx) -> Option<TyId> {
     let FaultsExpr {
-        call, principal, ..
+        call,
+        principal,
+        violates,
     } = faults;
     let tys = ctx.tys;
     let bool_ty = tys.intern(Ty::Base(BaseType::Bool));
@@ -1219,6 +1221,9 @@ pub(crate) fn check_faults(faults: &FaultsExpr, span: Span, ctx: &mut Ctx) -> Op
     }
     match call_ty.map(|t| tys.get(t)).as_deref() {
         Some(Ty::Effect(_)) | None => {}
+        // #5274: `violates` may name a function's `requires`, which a pure call raises: the
+        // name check (`violates.rs`) refuses a name only an effectful call could mean.
+        Some(_) if violates.is_some() => {}
         Some(other) => {
             ctx.errors.push(
                 CompileError::new(

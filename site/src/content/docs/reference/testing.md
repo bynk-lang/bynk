@@ -1353,6 +1353,36 @@ It fails with what happened instead:
   (`bynk.test.violates_needs_in_process`).
 - **It takes a call-site `by` clause** between the call and `violates`, as `faults` does.
 
+#### Claiming a refused precondition {#violates-requires}
+
+`violates` also names a **function's `requires` clause**. The call may be pure: it
+needs no `Effect[_]`, because a refused precondition is a fault of the function itself.
+
+```bynk,fragment
+case "a negative charge is refused" {
+  expect fakeCharge("o1", -1) violates a_charge_is_positive
+}
+
+case "a precondition breached deeper in the chain" {
+  expect api.checkout("o1", -1) violates fakeCharge.a_charge_is_positive
+}
+```
+
+- **A bare name** resolves first against the `requires` clauses of the function the
+  case calls directly, then against the agents the suite reaches. A name matching
+  both is `bynk.expect.ambiguous_invariant`; qualify it.
+- **A qualified `fn.clause`** names a precondition breached deeper in the call chain,
+  in any free function the suite reaches.
+- **Matching uses structured fields** on the fault (kind, function, clause), not the
+  message text, so rewording a message never changes a claim.
+- **An `ensures` clause cannot be claimed**: it is a postcondition, a defect in the
+  function rather than a refused call (`bynk.expect.postcondition_not_claimable`);
+  the help points to `requires`.
+- A name nothing can raise stays `bynk.expect.unknown_invariant`.
+- Only free-function `requires` clauses are enforced today; a method's `requires`
+  is not yet checked at run time, so it cannot be claimed.
+- `bynk test --mutate` now kills a weakened `requires` (`>` to `>=`) when a case claims it.
+
 ### Snapshotting a value — `expect <value> matches snapshot "<name>"` {#snapshots}
 
 Asserting a large structured value field by field is unreviewable when it is big and

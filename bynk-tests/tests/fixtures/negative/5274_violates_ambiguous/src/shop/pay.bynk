@@ -1,0 +1,20 @@
+context shop.pay
+
+fn charge(cents: Int) -> Int
+	requires non_negative: cents >= 0
+{
+	cents
+}
+
+agent Account {
+	key id: String
+
+	store balance: Cell[Int] = 0
+
+	invariant non_negative:
+		balance >= 0
+
+	on call withdraw(n: Int) -> Effect[()] {
+		balance.update((b) => b - n)
+	}
+}

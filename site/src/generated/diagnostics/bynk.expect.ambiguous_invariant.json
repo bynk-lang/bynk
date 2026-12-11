@@ -1,5 +1,5 @@
 {
-  "blurb": "`expect <call> violates <name>` claims that the named invariant, transition or `@unique` constraint refused the call's commit. Two agents this suite reaches both declare `<name>`, so the claim does not say which one. Qualify it with the agent: `violates Account.non_negative`.",
+  "blurb": "`expect <call> violates <name>` claims that the named invariant, transition or `@unique` constraint refused the call's commit, or that the named `requires` clause refused the call (#5274). `<name>` is declared twice among what this suite reaches: by two agents, or by an agent and the `requires` clause of the function the claim calls directly, so the claim does not say which one. Qualify it: `violates Account.non_negative` for an agent's, `violates charge.non_negative` for a function's.",
   "category": "Expectations",
   "categoryAnchor": "expectations",
   "code": "bynk.expect.ambiguous_invariant",
@@ -8,5 +8,5 @@
   ],
   "example": "// tests/ledger.test.bynk\nexpect Account(\"a\").withdraw(5) violates non_negative           // ✗ `Account` and `Wallet` both declare it\nexpect Account(\"a\").withdraw(5) violates Account.non_negative   // ✓",
   "severity": "error",
-  "summary": "A `violates` claim names an invariant, transition or `@unique` constraint that more than one agent this suite reaches declares; qualify it with its agent (`violates Account.non_negative`)."
+  "summary": "A `violates` claim names an invariant, transition, `@unique` constraint or `requires` clause that is declared more than once among what this suite reaches; qualify it (`violates Account.non_negative`, `violates charge.non_negative`)."
 }
