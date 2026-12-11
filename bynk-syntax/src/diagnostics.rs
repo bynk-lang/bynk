@@ -5422,6 +5422,15 @@ bynk deploy --move-agent shop.orders   # undo a move by moving back",
 bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
     },
     Explain {
+        code: "bynk.revert.split_pinned",
+        blurb: "A candidate caller of a split callee is uploaded pinned to the callee's candidate (the version-override header, from `BYNK_SPLIT_PINS`). Reverting the callee while that caller is still split would leave the override naming a version the callee no longer serves, which Cloudflare ignores, so the caller's calls would reach the callee's stable, which cannot answer them (a contract mismatch). `bynk revert` refuses it, naming the callers. Revert the caller first, or revert them together (a whole-project revert steps callers first).",
+        example: "bynk revert --worker shop-orders\n\
+\x20\x20split     shop-orders  refused: `shop-web` is split and pinned to this Worker's candidate\n\
+\n\
+bynk revert --worker shop-web\n\
+bynk revert --worker shop-orders",
+    },
+    Explain {
         code: "bynk.service.duplicate_call_handler",
         blurb: "A service with no `from` clause is a call service with one entry: exactly one `on call` handler, which another context calls by the service's name (`payment.authorise(…)`) and a test addresses as `svc.call(…)`. A second would never run, since only one of the two can answer the call. To offer a second operation, declare a second service.",
         example: "service greet {\n    on call(name: String) -> Effect[String] by Caller { … }\n    on call(name: String) -> Effect[String] by Caller { … }   // ✗ a second `on call`\n}\n\nservice greet {\n    on call(name: String) -> Effect[String] by Caller { … }   // ✓ one handler\n}\n\nservice farewell {                                  // ✓ a second operation is a second service\n    on call(name: String) -> Effect[String] by Caller { … }\n}",
@@ -5644,6 +5653,15 @@ bynk deploy --promote   # or: bynk revert",
 \x20\x20bynk.split.partial: the gradual deployment stopped part-way. Split: `shop-orders`. Uploaded, not routed: none. Untouched: `shop-web`\n\
 \n\
 bynk deploy --percentage 10 --yes   # carries on from `shop-web`",
+    },
+    Explain {
+        code: "bynk.split.pin_baked",
+        blurb: "A promote routes the candidate caller to 100% without uploading it again, so the promoted caller keeps the version override it was uploaded with. That is harmless while its callee serves the pinned version alone, and ignored once the callee is redeployed (a version outside the deployment is not honoured). But when the callee is split again and its stable is that very version, every call from the promoted caller would be pinned to the stable, and the callee's candidate would get less of the project's own calls than the percentage implies. Nothing is refused, because only traffic is skewed. Redeploy the caller first (a new version carries no pin), then split the callee.",
+        example: "bynk deploy --percentage 10 --worker shop-orders --dry-run\n\
+\x20\x20warning: `shop-web` still carries a pin to `shop-orders`'s version `3f1c…` (set when its own split was promoted)\n\
+\n\
+bynk deploy --worker shop-web   # clears the pin\n\
+bynk deploy --percentage 10 --worker shop-orders",
     },
     Explain {
         code: "bynk.split.pin_stale",
@@ -12212,6 +12230,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.revert.secret_changed",
         "`bynk revert` refused because a secret changed after the target was live, so the rollback could restore an old secret value that its peers no longer accept.",
     ),
+    d(
+        "bynk.revert.split_pinned",
+        "`bynk revert` refused because a split candidate caller is pinned to this Worker's candidate, so reverting the callee first would leave the caller's calls reaching its stable, which cannot answer them; revert the caller first.",
+    ),
     warn(d(
         "bynk.secrets.computed_name",
         "A `bynk.Secrets` read names its secret with a computed expression rather than a literal, so `bynk deploy` cannot plan it (warning).",
@@ -12354,6 +12376,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.split.partial",
         "A gradual deployment stopped part-way: some Workers are split, one may be uploaded but not routed, and the rest are untouched. Nothing is undone.",
     ),
+    warn(d(
+        "bynk.split.pin_baked",
+        "A promoted caller still carries a version override to the version this callee serves now, which a split of the callee would make its stable: every call from that caller would reach the stable (warning).",
+    )),
     d(
         "bynk.split.pin_stale",
         "`bynk deploy --percentage` refused because a candidate caller was uploaded pinned to a callee candidate that is not the callee's candidate now.",

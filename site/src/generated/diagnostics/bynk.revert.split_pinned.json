@@ -1,0 +1,10 @@
+{
+  "blurb": "A candidate caller of a split callee is uploaded pinned to the callee's candidate (the version-override header, from `BYNK_SPLIT_PINS`). Reverting the callee while that caller is still split would leave the override naming a version the callee no longer serves, which Cloudflare ignores, so the caller's calls would reach the callee's stable, which cannot answer them (a contract mismatch). `bynk revert` refuses it, naming the callers. Revert the caller first, or revert them together (a whole-project revert steps callers first).",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.revert.split_pinned",
+  "constructs": [],
+  "example": "bynk revert --worker shop-orders\n  split     shop-orders  refused: `shop-web` is split and pinned to this Worker's candidate\n\nbynk revert --worker shop-web\nbynk revert --worker shop-orders",
+  "severity": "error",
+  "summary": "`bynk revert` refused because a split candidate caller is pinned to this Worker's candidate, so reverting the callee first would leave the caller's calls reaching its stable, which cannot answer them; revert the caller first."
+}

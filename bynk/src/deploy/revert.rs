@@ -228,6 +228,7 @@ mod code {
     pub(super) const MEMBERSHIP_CHANGED: &str = "bynk.revert.membership_changed";
     pub(super) const MOVE_OPEN: &str = "bynk.revert.move_open";
     pub(super) const MOVE_VERSION: &str = "bynk.revert.move_version";
+    pub(super) const SPLIT_PINNED: &str = "bynk.revert.split_pinned";
 }
 
 /// #3565 (track §6): the move under way in `environment` that `worker` is a source or receiver
@@ -253,6 +254,86 @@ fn move_open_finding(lock: &DeployLock, environment: &str, worker: &str) -> Opti
             record.move_id,
             contexts.join(", "),
             step_name(record.step)
+        ),
+    ))
+}
+
+/// D11(c), #5317: a revert of `worker`, a callee whose candidate a caller is **pinned to**, would
+/// leave that caller's calls naming a version outside the callee's deployment: Cloudflare then ignores
+/// the override (P14) and they reach the callee's stable, which cannot answer them (`409
+/// ContractMismatch`). Two callers are named: a candidate caller still split (its entry records the
+/// pin), to **revert** first; and a caller already **promoted** whose live version still carries a pin
+/// to this callee's open candidate (a promote does not re-upload), to **redeploy** first. A caller
+/// reverted in the same run is not named (the revert order puts callers first).
+fn split_pinned_finding(
+    lock: &DeployLock,
+    environment: &str,
+    worker: &str,
+    selected: &[String],
+) -> Option<Finding> {
+    let candidate = lock
+        .splits(environment)
+        .get(worker)
+        .filter(|split| !split.is_pending())
+        .map(|split| split.candidate.as_str());
+    let split_callers: Vec<&str> = lock
+        .splits(environment)
+        .iter()
+        .filter(|(caller, split)| {
+            caller.as_str() != worker
+                && !selected.contains(caller)
+                && !split.is_pending()
+                && split.pins.contains_key(worker)
+        })
+        .map(|(caller, _)| caller.as_str())
+        .collect();
+    let promoted_callers: Vec<&str> = lock
+        .all_live_pins(environment)
+        .filter(|(caller, pins)| {
+            *caller != worker
+                && !selected.iter().any(|s| s == caller)
+                && candidate.is_some_and(|candidate| {
+                    pins.get(worker).is_some_and(|version| version == candidate)
+                })
+        })
+        .map(|(caller, _)| caller)
+        .collect();
+    if split_callers.is_empty() && promoted_callers.is_empty() {
+        return None;
+    }
+    let named = |callers: &[&str]| {
+        callers
+            .iter()
+            .map(|c| format!("`{}`", deployed_worker_name(environment, c)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let mut why = Vec::new();
+    if !split_callers.is_empty() {
+        why.push(format!(
+            "{} {} split and pinned to this Worker's candidate: revert {} first (`bynk revert --worker {}`), or revert them together",
+            named(&split_callers),
+            if split_callers.len() == 1 { "is" } else { "are" },
+            if split_callers.len() == 1 { "that caller" } else { "those callers" },
+            split_callers[0]
+        ));
+    }
+    if !promoted_callers.is_empty() {
+        why.push(format!(
+            "{} {} promoted and still carries a pin to this Worker's candidate: redeploy {} first (`bynk deploy --worker {}`) to clear it",
+            named(&promoted_callers),
+            if promoted_callers.len() == 1 { "is" } else { "are" },
+            if promoted_callers.len() == 1 { "that caller" } else { "those callers" },
+            promoted_callers[0]
+        ));
+    }
+    Some(Finding::refused(
+        "split",
+        code::SPLIT_PINNED,
+        worker,
+        format!(
+            "reverting it would leave its callers' calls reaching this Worker's stable, which cannot answer them: {}",
+            why.join("; and ")
         ),
     ))
 }
@@ -1036,6 +1117,11 @@ pub(crate) fn plan(
     for worker in workers {
         // #3565: a Worker of a move under way is refused without reading the account.
         if let Some(finding) = move_open_finding(lock, environment, worker) {
+            early.insert(worker.clone(), vec![finding]);
+            continue;
+        }
+        // D11(c): a callee a split caller is pinned to is reverted after that caller.
+        if let Some(finding) = split_pinned_finding(lock, environment, worker, workers) {
             early.insert(worker.clone(), vec![finding]);
             continue;
         }
@@ -2724,6 +2810,77 @@ mod tests {
             );
         }
         lock
+    }
+
+    /// D11(c): a callee a caller is pinned to is refused for revert, naming the caller: a split
+    /// candidate caller (revert it first) and a caller already promoted that still carries the pin
+    /// to the callee's open candidate (redeploy it first). A caller reverted in the same run, a pin to
+    /// another version, and a callee with no pinning caller are not.
+    #[test]
+    fn split_pinned_names_a_split_caller_and_a_promoted_one_that_still_pins_the_candidate() {
+        let mut lock: DeployLock = toml::from_str("version = 1\n").unwrap();
+        for worker in ["shop-orders", "shop-web", "shop-mail"] {
+            lock.record_deployed("default", worker, Some(BTreeMap::new()));
+        }
+        lock.record_split(
+            "default",
+            "shop-orders",
+            SplitRecord {
+                stable: "v1".into(),
+                candidate: "v2".into(),
+                percentage: 10,
+                ..SplitRecord::default()
+            },
+        );
+        let nothing: Vec<String> = Vec::new();
+        assert!(split_pinned_finding(&lock, "default", "shop-orders", &nothing).is_none());
+        // `shop-web` is split and pinned to the candidate.
+        lock.record_split(
+            "default",
+            "shop-web",
+            SplitRecord {
+                stable: "w1".into(),
+                candidate: "w2".into(),
+                percentage: 10,
+                pins: BTreeMap::from([("shop-orders".into(), "v2".into())]),
+                ..SplitRecord::default()
+            },
+        );
+        let found = split_pinned_finding(&lock, "default", "shop-orders", &nothing).unwrap();
+        let text = format!("{found:?}");
+        assert!(text.contains("`shop-web` is split and pinned"), "{text}");
+        assert!(text.contains("revert that caller first"), "{text}");
+        // Reverted in the same run: not named.
+        let both = ["shop-orders".to_string(), "shop-web".to_string()];
+        assert!(split_pinned_finding(&lock, "default", "shop-orders", &both).is_none());
+        // Promoted, its live version still pins the candidate `v2`: named, to redeploy.
+        assert!(lock.promote_split("default", "shop-web"));
+        let found = split_pinned_finding(&lock, "default", "shop-orders", &nothing).unwrap();
+        let text = format!("{found:?}");
+        assert!(
+            text.contains("`shop-web` is promoted and still carries a pin"),
+            "{text}"
+        );
+        assert!(text.contains("redeploy that caller first"), "{text}");
+        assert!(split_pinned_finding(&lock, "default", "shop-orders", &both).is_none());
+        // A promoted caller that pins another version (the callee was redeployed since) is not named.
+        lock.record_split(
+            "default",
+            "shop-mail",
+            SplitRecord {
+                stable: "m1".into(),
+                candidate: "m2".into(),
+                percentage: 10,
+                pins: BTreeMap::from([("shop-orders".into(), "older".into())]),
+                ..SplitRecord::default()
+            },
+        );
+        assert!(lock.promote_split("default", "shop-mail"));
+        let found = split_pinned_finding(&lock, "default", "shop-orders", &nothing).unwrap();
+        assert!(!format!("{found:?}").contains("shop-mail"), "{found:?}");
+        // The caller's own revert, and a callee nothing pins, are not refused.
+        assert!(split_pinned_finding(&lock, "default", "shop-web", &nothing).is_none());
+        assert!(split_pinned_finding(&lock, "default", "shop-mail", &nothing).is_none());
     }
 
     fn plan_shop(api: &Fake, lock: &DeployLock) -> Planned {

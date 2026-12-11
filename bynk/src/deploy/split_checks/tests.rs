@@ -583,6 +583,7 @@ fn version<'a>(label: &'static str, c: &'a Contract) -> Version<'a> {
         label,
         provides: &c.provides,
         expects: &c.expects,
+        accepts: None,
     }
 }
 
@@ -901,6 +902,128 @@ fn a_lagging_caller_the_callee_accepts_does_not_make_a_split_refused() {
             version("candidate", &changed_again),
         ],
         &with_third,
+    );
+    assert_eq!(found.refusal_codes(), ["bynk.split.contract_not_accepted"]);
+}
+
+/// D11(a), #5317: a candidate callee already built (its split recorded what it accepts) must accept
+/// the hash a stable caller expects. One built before that caller was deployed does not, and is
+/// refused as `contract_not_accepted`; one whose split recorded the hash, or whose contract the
+/// caller already meets at, passes.
+#[test]
+fn a_candidate_callee_built_without_a_stable_callers_hash_is_not_accepted() {
+    use crate::deploy::ledger::Accepts;
+    let (old, new) = (quote_contract(false), quote_contract(true));
+    let edge = ContractCheck {
+        caller: "shop-orders",
+        callee: "shop-pricing",
+        dependency: "shop.pricing",
+    };
+    let old_hash = old.provides["price"].clone();
+    let recorded = |hashes: Vec<String>| -> Accepts {
+        Accepts::from([(
+            "shop.pricing".to_string(),
+            BTreeMap::from([("price".to_string(), hashes)]),
+        )])
+    };
+    let built = |accepts: Option<&'static Accepts>| Version {
+        label: "candidate",
+        provides: &new.provides,
+        expects: &new.expects,
+        accepts,
+    };
+    let nothing: &'static Accepts = Box::leak(Box::new(Accepts::new()));
+    let names_old: &'static Accepts = Box::leak(Box::new(recorded(vec![old_hash])));
+    let stable_callee = version("stable", &old);
+    let caller = version("stable", &old);
+    // Built before the caller expected `old`: the callee's own stable does provide `old`, but the
+    // candidate was built without accepting it.
+    let found = check_pair(
+        edge,
+        std::slice::from_ref(&caller),
+        &[stable_callee, built(Some(nothing))],
+        &quote_lookup,
+    );
+    assert_eq!(found.refusal_codes(), ["bynk.split.contract_not_accepted"]);
+    // A caller meeting the stable callee at a different pair than the candidate would: the live
+    // pair is the same two hashes, so nothing new is asked of the candidate.
+    let lagging = Contract {
+        provides: BTreeMap::new(),
+        expects: old.expects.clone(),
+    };
+    let stable_new = version("stable", &new);
+    let found = check_pair(
+        edge,
+        &[version("stable", &lagging)],
+        &[stable_new, built(Some(nothing))],
+        &quote_lookup,
+    );
+    assert!(found.refusals.is_empty(), "{:?}", found.refusals);
+    // The split recorded the hash: accepted. A candidate a run is about to build (`None`) is too.
+    for accepts in [Some(names_old), None] {
+        let found = check_pair(
+            edge,
+            &[version("stable", &lagging)],
+            &[version("stable", &old), built(accepts)],
+            &quote_lookup,
+        );
+        assert!(
+            found.refusals.is_empty(),
+            "{accepts:?}: {:?}",
+            found.refusals
+        );
+    }
+}
+
+/// A hash that pre-dates the split (it was already in the contracts lock when the candidate was
+/// built, from `--accept-compatible-skew` or an earlier split's promoted accepts) is accepted at run
+/// time though the split's own record does not name it. The planner hands `check_pair` what the
+/// candidate was built to accept (the split's accepts and the lock's), so the pair passes; with
+/// the hash absent from both it is refused.
+#[test]
+fn a_hash_the_lock_already_held_is_accepted_by_a_built_candidate() {
+    use crate::deploy::ledger::Accepts;
+    let (old, new) = (quote_contract(false), quote_contract(true));
+    let edge = ContractCheck {
+        caller: "shop-orders",
+        callee: "shop-pricing",
+        dependency: "shop.pricing",
+    };
+    // The stable callee already provides `new` and accepts `old` from an earlier promote; a second
+    // split's candidate (providing `new` again) adds nothing, yet was built accepting `old`.
+    let lagging = Contract {
+        provides: BTreeMap::new(),
+        expects: old.expects.clone(),
+    };
+    let built_accepting_old: Accepts = Accepts::from([(
+        "shop.pricing".to_string(),
+        BTreeMap::from([("price".to_string(), vec![old.provides["price"].clone()])]),
+    )]);
+    let candidate = Version {
+        label: "candidate",
+        provides: &new.provides,
+        expects: &new.expects,
+        accepts: Some(&built_accepting_old),
+    };
+    // A different live pair would otherwise excuse it: here the caller's `old` meets a stable
+    // callee that provides `old`, so only the candidate's accepts decide.
+    let found = check_pair(
+        edge,
+        &[version("stable", &lagging)],
+        &[version("stable", &old), candidate],
+        &quote_lookup,
+    );
+    assert!(found.refusals.is_empty(), "{:?}", found.refusals);
+    let empty = Accepts::new();
+    let candidate = Version {
+        accepts: Some(&empty),
+        ..candidate
+    };
+    let found = check_pair(
+        edge,
+        &[version("stable", &lagging)],
+        &[version("stable", &old), candidate],
+        &quote_lookup,
     );
     assert_eq!(found.refusal_codes(), ["bynk.split.contract_not_accepted"]);
 }
