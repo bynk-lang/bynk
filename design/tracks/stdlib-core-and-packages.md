@@ -101,7 +101,7 @@ per packaging D10).
   until R6.2. Tests can set `BYNK_TEST_FIRST_PARTY`.
 - **The first-party lift is gated.** Packaging D9 says "ambient and stdlib publish after the ABI
   freeze"; slice 7 is "gated on the ABI freeze (≈1.0)".
-- **No manifest field states a minimum toolchain.** I found none in `bynk-project/src/manifest.rs`.
+- **No manifest field states a minimum toolchain.** `bynk-project/src/manifest.rs` has none.
 - **Rough coupling today.** The count of `bynk-check`/`bynk-emit` source files that name each unit
   or its constant:
   - none for `bynk.url`, `bynk.range` and `bynk.validation` (the last is reached through the
@@ -119,8 +119,11 @@ per packaging D10).
 | **Packages** | `bynk.range`, `bynk.crypto`, `bynk.cloudflare` (D10); future growth | Semver, on its own | No, only through markers the package declares in its own source (Q9); enforced by a structural test | Allowed, subject to approval (packaging slice 5) and §3.4 |
 | **Retired** | `bynk.list`, `bynk.map`, `bynk.set`, `bynk.string` (deprecated wrappers) | Removed before 1.0 (Q6) | Until slice 4 removes them; the structural test allows this tier until then | None |
 
-**What puts a unit in the core.** Either of two reasons:
-- The compiler names it.
+**What puts a unit in the core.** The test is prescriptive: what the compiler *must* name, not
+what it happens to name today. Either of two reasons:
+- The compiler must name it: emitted code calls it, or kernel methods return its types.
+  Anything else the compiler names today (`bynk.crypto`, `bynk.cloudflare`) is debt that slices
+  7a and 7b remove (Q9), not a reason to be core.
 - Its types routinely cross package boundaries in ordinary services (Q2). `Url` is in the core
   on this ground alone: no compiler source file names `bynk.url` today, but URLs are fundamental to the HTTP
   services Bynk builds, and a pinned package version would split that vocabulary between
@@ -151,7 +154,8 @@ show no regression on the paths it is called from.
 - `Decimal`;
 - the keyed-collection machinery (`groupBy`, `distinctBy`, `joinOn`): Bynk would be
   asymptotically slower, and key equality differs for NaN and `-0`;
-- `sortWith`;
+- `sortWith`, and `sort`, `min` and `max` over it: an `Ordering` per comparison would cost the
+  fast `<` path;
 - concurrency.
 
 ### 3.3 Readable sources
@@ -180,7 +184,9 @@ A package function may carry a binding that the emitter calls instead of its Byn
 
 ## 4. Decisions (settled with the maintainer, 11 December 2026)
 
-Each ruling was taken on the recommended option.
+Q1–Q8 were settled together before the settling PR opened, each on the recommended option. Q9
+was raised by review of the settling PR and settled with the maintainer later the same day, also
+on the recommended option.
 
 **Q1. The ABI-freeze gate stands for publishing.** Packaging D9 is unchanged: no first-party
 package publishes before the ABI freeze and the registry's go-live (R6.2). Everything else in
@@ -190,7 +196,9 @@ this track (the core, readability, and packaging readiness) starts now.
   because it buys little: `bynk.range` is the only pure-Bynk package.
 
 **Q2. The core test.** A unit is core if either holds:
-- the compiler names it; or
+- the compiler *must* name it, because emitted code calls it or kernel methods return its
+  types. Today's naming of `bynk.crypto` and `bynk.cloudflare` doesn't count: it is debt for
+  slices 7a and 7b (Q9); or
 - its types routinely cross package boundaries in ordinary services.
 
 `bynk.url` is core on the second ground (the maintainer's ruling). `bynk.range` stays a package:
@@ -204,6 +212,11 @@ it only consumes core types.
   org reservation, so a name alone could be spoofed. The precedent is `is_crypto_key_type`
   (`bynk-check/src/context_checks.rs`), which already matches by `firstparty_file_id`.
 - Precedent: Elm, where only `elm/*` packages may hold kernel code.
+- The Q3 ADR must also settle how these methods reach a program that never `uses` the core unit
+  that declares them. `o.getOrElse(d)` has to keep working with no `uses`, so it needs an
+  injection rule like the `PRELUDE_TYPES` spelling table (§2). The ADR also says how such a
+  method relates to the kernel-table entry the emitter lowers from (§3.2). Slice 3d depends on
+  both.
 
 **Q4. Irreducible built-ins are declared in source with `@builtin`.**
 - A bodiless, documented declaration in a core unit, for example
@@ -242,9 +255,12 @@ it only consumes core types.
 - The slice reports emitted-size and benchmark deltas, and a regression blocks it.
 
 **Q9. The compiler treats a package specially only through markers the package declares.**
-Raised in review of the settling PR. The compiler already has built-in knowledge of two planned
-packages: it hard-codes `bynk.crypto`'s key types as never `Codable` (`CRYPTO_KEY_TYPES`,
-`bynk-check/src/checker/codable.rs:53`), and it names `bynk.cloudflare` in 23 `bynk-check` and
+Raised in review of the settling PR
+([#5341, review thread](https://github.com/bynk-lang/bynk/pull/5341#discussion_r4884061037))
+and settled with the maintainer the same day. The compiler already has built-in knowledge of two
+planned packages: it hard-codes `bynk.crypto`'s key types as never `Codable` (`CRYPTO_KEY_TYPES`,
+`bynk-std/src/lib.rs:525`, read through `is_crypto_key_type` in
+`bynk-check/src/context_checks.rs`), and it names `bynk.cloudflare` in 23 `bynk-check` and
 `bynk-emit` source files.
 - Emitted code may call only core Bynk.
 - The checker may give a package item special treatment only through a marker declared in the
@@ -266,7 +282,7 @@ packages: it hard-codes `bynk.crypto`'s key types as never `Codable` (`CRYPTO_KE
 | 0 | Front-loaded ADRs (§6), and the structural test that the compiler names only core units. Its allow-list starts with the retired tier (removed by slice 4) and `bynk.crypto` and `bynk.cloudflare` (removed by slices 7a and 7b), and may only shrink | Track settled |
 | 1 | Readable sources: first-party go-to-definition, document links and hover links; book pages render core sources | None |
 | 2 | Core units flagged in `UNITS`; methods on built-in types for core units (Q3); built-in declarations (Q4) | Slice 0 |
-| 3a | Refinement messages as `ValidationRule.message()`. `ValidationRule` is declared in `bynk.validation`, so the method is allowed under today's same-commons rule and needs no Q3. The JSON Schema prose is generated at compile time and can't call Bynk, so a test pins it to the same wording | None |
+| 3a | Refinement messages as `ValidationRule.message()`. `ValidationRule` is declared in `bynk.validation`, so the method is allowed under today's same-commons rule and needs no Q3. The JSON Schema prose is generated at compile time and can't call Bynk, so a test pins it to the same wording. The codec's form (`must match /re/`) is canonical, because it is what a caller sees | None |
 | 3b | `Set` and `Map` algebra | Slice 2 |
 | 3c | `List` helpers (`sequenceAll`, `sequenceTry`, `filterMap`, `count`, `zipWith`, `join`) | Slice 2 |
 | 3d | `Option`, `Result` and `Effect[Result]` combinators | Slice 2 (Q3) |
@@ -277,7 +293,7 @@ packages: it hard-codes `bynk.crypto`'s key types as never `Codable` (`CRYPTO_KE
 | 7a | Declared markers (Q9) for `bynk.crypto`: its key types say in source that they are not `Codable`, and the hard-coded `CRYPTO_KEY_TYPES` goes | Slice 0 |
 | 7b | Declared markers for `bynk.cloudflare`: the compiler's knowledge of KV, D1 and the Worker bindings (23 source files today) moves behind markers. Large; may split further when cut | Slice 7a |
 | 7c | Package trial: `bynk.range` and `bynk.crypto` resolved as packages from a test registry (`BYNK_TEST_FIRST_PARTY`) | Slices 5 and 7a |
-| 8 | The lift (packaging slice 7): publish under the `bynk` org, and stop embedding package-tier units | ABI freeze (Q1), R6.2, slice 7b |
+| 8 | The lift (packaging slice 7): publish under the `bynk` org, and stop embedding package-tier units | ABI freeze (Q1), R6.2, slices 7b and 7c |
 
 Slices 1, 3a and 5 have value on their own and can go first.
 
