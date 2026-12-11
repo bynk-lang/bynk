@@ -59,6 +59,12 @@ pub(crate) struct SplitRecord {
     /// removes these and nothing else, and a promote leaves the lock alone.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) accepts: Accepts,
+    /// D11(b): the version overrides baked into this candidate caller's `BYNK_SPLIT_PINS` when it
+    /// was uploaded: each split callee's Worker key to the version id of that callee's candidate.
+    /// A resume or an adjustment compares it with the callee's candidate now and refuses
+    /// (`bynk.split.pin_stale`) if they differ. Empty for a Worker that pins nothing, and omitted.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) pins: BTreeMap<String, String>,
 }
 
 /// The older contracts a split added to `bynk.contracts.lock`: context → service → hashes.
@@ -220,6 +226,7 @@ mod tests {
                 "shop.pricing".into(),
                 BTreeMap::from([("Quote".into(), vec!["9f00".into(), "a1b2".into()])]),
             )]),
+            pins: BTreeMap::from([("shop-pricing".into(), "7c1d".into())]),
         }
     }
 

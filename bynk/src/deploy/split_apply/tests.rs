@@ -210,6 +210,32 @@ fn start(
             stable: "s1",
             upload_args: &["--tag".to_string(), "bynk-b-2".to_string()],
             candidate,
+            pins: &BTreeMap::new(),
+        },
+    )
+}
+
+/// [`start`] for a candidate caller pinned to the callee candidates in `pins`.
+fn start_pinned(
+    api: &Recording,
+    ledger: &mut Mem,
+    percentage: u8,
+    candidate: &Recorded,
+    pins: &BTreeMap<String, String>,
+) -> Result<Applied, Stopped> {
+    apply_start(
+        api,
+        ledger,
+        &Request {
+            worker: SCRIPT,
+            script: SCRIPT,
+            worker_dir: Path::new("."),
+            environment: "default",
+            percentage,
+            stable: "s1",
+            upload_args: &["--tag".to_string(), "bynk-b-2".to_string()],
+            candidate,
+            pins,
         },
     )
 }
@@ -513,6 +539,56 @@ fn an_adjustment_routes_and_records_without_uploading() {
     assert_eq!(newest(&model), split(&[("s1", 50), ("v1", 50)]));
     assert_eq!(ledger.splits[SCRIPT].percentage, 50);
     assert_eq!(ledger.splits[SCRIPT].candidate, "v1");
+}
+
+/// D11(b): a candidate caller's pins are recorded when its upload is, and again when it is routed.
+#[test]
+fn a_candidate_callers_pins_are_recorded_with_its_upload_and_its_routing() {
+    let model = Model::new("s1");
+    let api = api(&model);
+    let mut ledger = Mem::default();
+    let pins = BTreeMap::from([("shop-pricing".to_string(), "c-9".to_string())]);
+    start_pinned(&api, &mut ledger, 10, &recorded(), &pins).unwrap();
+    assert_eq!(ledger.writes.len(), 2);
+    assert_eq!(ledger.writes[0].pins, pins, "recorded with the upload");
+    assert_eq!(ledger.writes[1].pins, pins, "and with the routing");
+    // A caller that pins nothing records none.
+    let model = Model::new("s1");
+    let mut plain = Mem::default();
+    start(&self::api(&model), &mut plain, 10, &recorded()).unwrap();
+    assert!(plain.writes.iter().all(|w| w.pins.is_empty()));
+}
+
+/// D11(b): a resume or an adjustment of a candidate caller refuses when the callee's candidate it
+/// was pinned to is another version now, and changes nothing.
+#[test]
+fn a_candidate_caller_pinned_to_another_callee_candidate_is_refused_stale() {
+    let (model, mut ledger) = open_at(10);
+    let baked = BTreeMap::from([("shop-pricing".to_string(), "c-1".to_string())]);
+    ledger.splits.get_mut(SCRIPT).unwrap().pins = baked.clone();
+    let now = BTreeMap::from([("shop-pricing".to_string(), "c-2".to_string())]);
+    let stopped = start_pinned(&api(&model), &mut ledger, 50, &recorded(), &now).unwrap_err();
+    assert_eq!(stopped.codes(), ["bynk.split.pin_stale"]);
+    assert_eq!(uploads(&model), 0);
+    assert!(
+        !calls(&model)
+            .iter()
+            .any(|l| l.starts_with("versions deploy")),
+        "{:?}",
+        calls(&model)
+    );
+    // The same pins carry on: an adjustment.
+    let applied = start_pinned(&api(&model), &mut ledger, 50, &recorded(), &baked).unwrap();
+    assert_eq!(applied.outcome, Outcome::Adjusted { from: 10, to: 50 });
+    assert_eq!(ledger.splits[SCRIPT].pins, baked);
+    // No pins now where some were baked in is stale here; a callee *promoted* since keeps its pin
+    // before the request is made (`keep_pins_of_promoted_callees` in `split_run`), so it does not
+    // reach this.
+    let (model, mut ledger) = open_at(10);
+    ledger.splits.get_mut(SCRIPT).unwrap().pins = baked;
+    let stopped =
+        start_pinned(&api(&model), &mut ledger, 50, &recorded(), &BTreeMap::new()).unwrap_err();
+    assert_eq!(stopped.codes(), ["bynk.split.pin_stale"]);
 }
 
 /// A lost write of 10% -> 50%: the account is at 50 and the ledger at 10. Asked again for 50, the

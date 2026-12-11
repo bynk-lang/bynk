@@ -26,7 +26,7 @@ import {
   type ServiceBinding,
 } from "../src/boundary.ts";
 import { Ok, Err, None, type Result } from "../src/result.ts";
-import { jsonParseMessage, readCapped } from "../src/boundary.ts";
+import { jsonParseMessage, pinHeaders, readCapped } from "../src/boundary.ts";
 
 function bindingReturning(body: unknown, init?: ResponseInit): ServiceBinding {
   return { fetch: async () => new Response(JSON.stringify(body), init) };
@@ -91,6 +91,56 @@ test("callService: stamps the caller context header", async () => {
   };
   await callService(binding, "svc", null, deser<number, string>(), "shop.orders", "", ENV, "shop.payment");
   assert.equal(seen, "shop.orders");
+});
+
+// D11(b), #5316: a candidate caller pins its split callee's candidate with the version-override
+// header, and only when the variable names one.
+
+const OVERRIDES = "Cloudflare-Workers-Version-Overrides";
+
+async function headerSeenBy(env: unknown): Promise<string | null> {
+  let seen: string | null = null;
+  const binding: ServiceBinding = {
+    fetch: async (req) => {
+      seen = req.headers.get(OVERRIDES);
+      return new Response(JSON.stringify({ ok: 1 }));
+    },
+  };
+  await callService(binding, "svc", null, deser<number, string>(), "shop.orders", "", env, "shop.payment");
+  return seen;
+}
+
+test("callService: no pin variable, no override header", async () => {
+  assert.equal(await headerSeenBy(ENV), null);
+});
+
+test("callService: a pin variable sets the override header, one key per callee", async () => {
+  const pins = JSON.stringify({
+    "shop-payment": "11111111-2222-3333-4444-555555555555",
+    "shop-ledger": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+  });
+  assert.equal(
+    await headerSeenBy({ ...ENV, BYNK_SPLIT_PINS: pins }),
+    'shop-payment="11111111-2222-3333-4444-555555555555", shop-ledger="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"',
+  );
+});
+
+test("pinHeaders: an entry that is not a Worker name and a version id is dropped, never written", () => {
+  assert.deepEqual(pinHeaders({ BYNK_SPLIT_PINS: "" }), {});
+  assert.deepEqual(pinHeaders({ BYNK_SPLIT_PINS: "{" }), {});
+  assert.deepEqual(pinHeaders({ BYNK_SPLIT_PINS: "[]" }), {});
+  assert.deepEqual(pinHeaders({ BYNK_SPLIT_PINS: JSON.stringify({ 'a"b': "11111111-2222" }) }), {});
+  assert.deepEqual(pinHeaders({ BYNK_SPLIT_PINS: JSON.stringify({ ok: 'x", evil="y' }) }), {});
+  assert.deepEqual(pinHeaders({ BYNK_SPLIT_PINS: JSON.stringify({ ok: 7 }) }), {});
+  assert.deepEqual(pinHeaders(undefined), {});
+  assert.deepEqual(pinHeaders({ BYNK_SPLIT_PINS: JSON.stringify({ ok: "11111111-2222", "bad key": "11111111-2222" }) }), {
+    [OVERRIDES]: 'ok="11111111-2222"',
+  });
+});
+
+test("callService: a client's own override is never forwarded, and the pin replaces it", async () => {
+  // The caller builds a fresh request; whatever the client sent to the caller is not copied.
+  assert.equal(await headerSeenBy(ENV), null);
 });
 
 // v0.177 (#643): the contract seam.

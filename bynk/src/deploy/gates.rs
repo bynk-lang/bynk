@@ -227,6 +227,20 @@ fn open_split_stop(
     ))
 }
 
+/// D11(b), #5316: a compatible skew of a candidate caller against its callee is judged by the
+/// split's own plan, which pins it to the callee's candidate when the callee is split and refuses
+/// it (`bynk.split.contract_callee_fixed`) when it is not. A breaking skew, or one whose shape is
+/// not on record, is still refused here.
+fn drop_caller_skews_the_plan_judges(skews: &mut Vec<ContractSkew>, opts: &DeployOptions) {
+    if opts.percentage.is_some() {
+        skews.retain(|s| {
+            !s.compat
+                .as_ref()
+                .is_some_and(|c| c.verdict == bynk_check::contract_compat::Verdict::Compatible)
+        });
+    }
+}
+
 /// D11(a), #5315: the callee skews a gradual deployment of `worker` answers, which are no refusal
 /// here.
 ///
@@ -422,6 +436,7 @@ pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Resul
             );
             merge_skews(&mut skews, more);
         }
+        drop_caller_skews_the_plan_judges(&mut skews, opts);
         if !skews.is_empty() {
             let printed = contract_skew_refusal(&opts.environment, worker, &skews);
             colour::eprint(&printed);

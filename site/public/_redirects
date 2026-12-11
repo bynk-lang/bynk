@@ -24,6 +24,13 @@
 /reference/diagnostics/bynk.test.pass_through_address/ /reference/testing/ 301
 /reference/diagnostics/bynk.test.pass_through_address /reference/testing/ 301
 
+# #5316: `bynk.split.contract_changed` refused a split that changed a contract until the candidate
+# callee accepted its stable callers' contracts (D11-1) and a candidate caller was pinned to the
+# callee's candidate (D11-2); what it refused is now `bynk.split.contract_callee_fixed`, or
+# `bynk.split.contract_not_accepted`.
+/reference/diagnostics/bynk.split.contract_changed/ /reference/diagnostics/bynk.split.contract_callee_fixed/ 301
+/reference/diagnostics/bynk.split.contract_changed /reference/diagnostics/bynk.split.contract_callee_fixed/ 301
+
 # Every tool links a diagnostic code as /d/<code> (slice 4, #3876); the page it
 # names may move, so the link stays a 302.
 /d /reference/diagnostics/ 302

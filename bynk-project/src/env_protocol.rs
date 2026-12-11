@@ -186,6 +186,10 @@ pub const EVENT_QUEUE_BINDING_PREFIX: &str = "__BYNK_EVQ_";
 pub const ENVIRONMENT: &str = "__BYNK_ENVIRONMENT";
 /// The secret a `bynk migrate sweep` key is set under for the sweep.
 pub const MIGRATE_KEY: &str = "BYNK_MIGRATE_KEY";
+/// D11(b): the plain-text variable a candidate caller of a split callee is uploaded with, a JSON
+/// object from each pinned callee's script name to its candidate's version id, which the runtime
+/// turns into the `Cloudflare-Workers-Version-Overrides` header on its service-binding calls.
+pub const SPLIT_PINS: &str = "BYNK_SPLIT_PINS";
 
 const fn runtime(file: &'static str) -> Reader {
     Reader {
@@ -417,6 +421,13 @@ pub const PROTOCOL: &[Entry] = &[
         "bynk-emit::emitter::wrangler::environment",
         &[runtime("queue_admit.ts")],
     ),
+    worker(
+        SPLIT_PINS,
+        Carrier::WorkerVar,
+        Shape::Exact,
+        "bynk::deploy::split_pins::var_args",
+        &[runtime("boundary.ts")],
+    ),
     Entry {
         name: MIGRATE_KEY,
         carrier: Carrier::Secret,
@@ -454,15 +465,15 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn the_protocol_has_twenty_seven_keys_and_thirty_one_names_a_reader_spells() {
-        assert_eq!(PROTOCOL.len(), 27);
+    fn the_protocol_has_twenty_eight_keys_and_thirty_two_names_a_reader_spells() {
+        assert_eq!(PROTOCOL.len(), 28);
         // `BYNK_DEV_ACK_` is a family of five fixed members, so the keys come to
-        // 31 names a reader spells. The prefix itself is a token, not a name, and
+        // 32 names a reader spells. The prefix itself is a token, not a name, and
         // `BYNK_CALL_FROM_BYNK__DEV` is derived from its prefix at run time.
         let spelt = all_names()
             .filter(|n| *n != DEV_ACK_PREFIX && *n != CALL_FROM_BYNK_DEV)
             .count();
-        assert_eq!(spelt, 31);
+        assert_eq!(spelt, 32);
     }
 
     #[test]

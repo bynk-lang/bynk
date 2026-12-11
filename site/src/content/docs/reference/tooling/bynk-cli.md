@@ -1062,10 +1062,16 @@ says `bynk.contracts.lock changed: <n> accepted contract(s) added for <worker>; 
 plan's JSON carries `lock_changed`), and the ledger's split entry records exactly which it added. A
 promote leaves the lock alone (it says so, and the plan's JSON carries `lock_missing`, if the lock on disk lacks them; an unreadable lock is `bynk.split.lock_unreadable`). A split that stopped before it uploaded anything is settled by `bynk revert`, which changes nothing on the account, and `bynk revert` removes
 exactly what the split added. So `--percentage` of a callee alone (`--worker` or `--context`) goes
-ahead when its contract changed compatibly. A pair the candidate callee does not cover is refused:
-a compatible change as `bynk.split.contract_changed` (a candidate caller against a callee version
-that does not provide its hash; pinning the candidate caller is not built yet), a breaking one as
-`bynk.split.contract_breaking`, and one whose shapes are not on record as
+ahead when its contract changed compatibly. A project-wide `--percentage` also splits the caller, whose
+**candidate is pinned** to the callee's candidate: it is uploaded with a `BYNK_SPLIT_PINS` variable
+(callee script → candidate version id), the emitted runtime sets `Cloudflare-Workers-Version-Overrides`
+on its calls, and the ledger records the pins; only an edge whose contract changed is pinned. The
+candidate callee then serves about `N(2 − N)` of the project's own calls, not `N`. A pair nothing
+covers is refused: a candidate caller whose callee is not split as `bynk.split.contract_callee_fixed`,
+one built against a contract the callee's candidate does not accept as
+`bynk.split.contract_not_accepted`, a pin that no longer names the callee's candidate as
+`bynk.split.pin_stale`, pins too large for a variable (5,120 bytes) as `bynk.split.pins_too_large`, a
+breaking change as `bynk.split.contract_breaking`, and one whose shapes are not on record as
 `bynk.split.contract_unknown`; foreign callers are held to the same rule. A pair that already meets
 at the same two hashes as the stable versions do (a callee deployed ahead of a lagging caller) is not
 a new mismatch and is allowed. A split reads the account even for `--dry-run`, so it needs

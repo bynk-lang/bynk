@@ -87,7 +87,7 @@ included, and `--yes` clears none of them. An answer Bynk cannot get is a refusa
 | `bynk.split.unsupported_surface` | the Worker deploys anything outside the audited set (HTTP routes, `on call` services, Service Bindings, KV, R2, D1 and rate-limit bindings, agents whose shape is unchanged, an unchanged cron set): for example a queue consumer or producer (event subscribers and dead-letter consumers included), an event publisher, an agent using Bynk's own alarms, an email handler, a container, static assets, or a Hyperdrive, Vectorize, AI Search, mTLS or stored-secret binding; or a changed set of routes, custom domains or crons | Deploy it as an ordinary release, alone. |
 | `bynk.split.agent_schema`, `bynk.split.agent_surface_changed`, `bynk.split.classes_changed` | an agent's schema version, storage layout, class set or surface (state shape, `migrate` chain, handler names and signatures) differs from the stable's | Make the change in two releases, deployed ordinarily. |
 | `bynk.split.agent_surface_unknown`, `bynk.split.trigger_set_unknown`, `bynk.split.facts_missing` | the stable or the candidate records no agent surface, no trigger set, or no deploy facts | One ordinary `bynk deploy` records them; then split. |
-| `bynk.split.contract_changed`, `bynk.split.contract_breaking`, `bynk.split.contract_unknown` | a service's contract differs between two versions that can meet across a service binding and the candidate callee does not cover the pair (changed, even when the change is compatible), is breaking between them, or has no recorded shape | See *A split and a changed contract* below. |
+| `bynk.split.contract_callee_fixed`, `bynk.split.contract_not_accepted`, `bynk.split.contract_breaking`, `bynk.split.contract_unknown` | a service's contract differs between two versions that can meet across a service binding and nothing covers the pair (a candidate caller whose callee is not split, or whose callee's candidate was built against another contract), is breaking between them, or has no recorded shape | See *A split and a changed contract* below. |
 | `bynk.split.migrations_pending` | the candidate has D1 migrations not yet applied to a database the stable also uses | Assert that they are additive for the stable with `--accept-schema-ahead BINDING`, naming each binding. |
 | `bynk.split.resource_changed` | a binding's id (KV, D1, rate-limit namespace) differs from the stable's, or the run would create one | Deploy it as an ordinary release. |
 | `bynk.split.secrets` | the run would set, rotate or delete a secret on a Worker that has or is about to have a split | Promote or revert first, then change the secret. |
@@ -98,6 +98,7 @@ included, and `--yes` clears none of them. An answer Bynk cannot get is a refusa
 | `bynk.split.unrecorded`, `bynk.split.ledger_stale` | the account has a split the ledger does not record, or the ledger records one the account does not have | `bynk revert` or `bynk deploy --promote` settles it from the account. |
 | `bynk.split.none` | `--promote` finds no routed split | Start one with `--percentage`. |
 | `bynk.split.unconfirmed` | after routing, the Worker's newest deployment is not the stable and the candidate at the asked shares | Run the same command again, or `bynk revert`. |
+| `bynk.split.pin_stale`, `bynk.split.pins_too_large` | a candidate caller was uploaded pinned to a callee candidate that is another version now, or its pins do not fit a variable (5,120 bytes) | `bynk revert` the caller and split it again; split fewer callees in one run. |
 | `bynk.split.credentials_missing`, `bynk.split.wrangler_old` | `CLOUDFLARE_API_TOKEN` or `CLOUDFLARE_ACCOUNT_ID` is not set (a split reads the account even for `--dry-run`), or wrangler is too old | Set both, or upgrade. |
 
 Two warnings do not refuse: `bynk.split.cron_both_versions`, because a cron with an
@@ -140,15 +141,39 @@ which contracts the split added, so:
   and the lock entries: `bynk revert` drops both and changes nothing on the account, and
   `bynk deploy --percentage` again carries it on.
 
-**What is still refused.** A split whose *caller* also changes is refused with
-`bynk.split.contract_changed`: the candidate caller can meet the stable callee, which cannot learn
-a contract it was built without. A project-wide `bynk deploy --percentage` that changes a
-contract moves both, so it is refused for that pair. Split the callee alone, or ship the contract
-change with an **ordinary `bynk deploy`** (with `--accept-compatible-skew` when callers still on
-the old contract lag behind). A breaking change is `bynk.split.contract_breaking`, and a difference
-whose shapes are not on record is `bynk.split.contract_unknown`. Pinning a candidate caller to the
-candidate callee, which lifts the rest, is not built yet (#5316).
+**Splitting the caller too.** A project-wide `bynk deploy --percentage` that changes a contract
+splits both Workers, callee first. The caller's candidate is **pinned** to the callee's candidate:
+Bynk uploads it with a `BYNK_SPLIT_PINS` variable naming the callee's candidate, and the emitted
+runtime sets Cloudflare's `Cloudflare-Workers-Version-Overrides` header on the call, so the candidate
+caller never reaches the callee's stable, which cannot answer it. Only an edge whose contract
+changed is pinned; a split that changes no contract sets nothing. The ledger's split entry records
+the pins.
 
+**The callee takes more than its share.** Because the stable callers meet the candidate callee by
+percentage **and** the candidate callers are pinned to it, the candidate callee serves more than
+`--percentage` of the project's own calls: about `N(2 − N)` (19% at 10%, 75% at 50%; measured at
+17.3% and 75.8%). A request that starts on a stable caller can still run the candidate callee's
+code. Read the error streams by `version` in `bynk tail` on the callee as well as on the caller. A
+callee that is also reached directly (a public route) is routed by the percentage for that traffic.
+
+**A promoted caller keeps its pins.** A promote routes the candidate to 100% without uploading it
+again, so the promoted caller still carries `BYNK_SPLIT_PINS`. While the callee is promoted, or
+redeployed, that is harmless (a version outside the deployment is ignored). But a later split of the
+callee, whose stable is the version the old pin names, would send every call from that caller to the
+callee's stable and starve the candidate of its share. Redeploy the caller before splitting the callee
+again; a warning for this case is planned (`bynk.split.pin_baked`).
+
+**What is still refused.**
+- `bynk.split.contract_callee_fixed`: a candidate caller whose callee is not split. Split the callee
+  in the same run, or ship the contract change with an **ordinary `bynk deploy`** (with
+  `--accept-compatible-skew` when callers still on the old contract lag behind).
+- `bynk.split.contract_not_accepted`: a candidate caller built against a contract the callee's
+  candidate neither provides nor accepts, because the callee changed after its split began. Revert
+  the callee's split and split both again.
+- `bynk.split.pin_stale`: a candidate caller pinned to a callee candidate that is another version
+  now. `bynk revert` the caller and split it again.
+- `bynk.split.contract_breaking` for a change that is breaking, such as a new required response
+  field, and `bynk.split.contract_unknown` when the shapes are not on record.
 
 ## Putting it back
 

@@ -467,6 +467,52 @@ function traceHeaders(): Record<string, string> {
   return traceparent === undefined ? {} : { [W3C_TRACEPARENT_HEADER]: traceparent };
 }
 
+// D11(b), #5316: the variable a candidate caller of a split callee is uploaded with, a JSON object
+// from each split callee's Worker name to its candidate's version id. Only a candidate is
+// uploaded with it, so a Worker with no split callee and `bynk dev` carry none; a promoted caller
+// keeps it (a promote does not re-upload), which D11-3 warns about when its callee is split again.
+export const SPLIT_PINS_VAR = "BYNK_SPLIT_PINS";
+
+// The header Cloudflare reads to choose a version of a downstream Worker for one subrequest: a
+// Dictionary Structured Header, the Worker's name as the key and the version id as a quoted
+// string, `a="id-a", b="id-b"`. It applies only to a version in the callee's current deployment.
+export const VERSION_OVERRIDES_HEADER = "Cloudflare-Workers-Version-Overrides";
+
+// A Worker name (a structured-header key) and a version id (a UUID), as Bynk writes them: anything
+// else is dropped rather than put into a header, which would let a malformed variable alter it.
+const PIN_KEY = /^[a-z][a-z0-9_.-]*$/;
+const PIN_VERSION = /^[0-9a-fA-F-]{8,64}$/;
+
+let pinsText: string | undefined;
+let pinsHeader: Record<string, string> = {};
+
+// The version-override header a candidate caller sets so each split callee it reaches serves its
+// candidate, and `{}` for every other build. It is **set** on the request this call builds and
+// never copied from an incoming one (a client's own override must not reach a callee: P18, a
+// caller that sets the header wins, one that forwards its headers passes the client's through).
+// One value carries every pin; a callee with no key stays routed by its percentages.
+export function pinHeaders(env: unknown): Record<string, string> {
+  const text =
+    typeof env === "object" && env !== null ? (env as Record<string, unknown>)[SPLIT_PINS_VAR] : undefined;
+  if (typeof text !== "string" || text === "") return {};
+  if (text === pinsText) return pinsHeader;
+  pinsText = text;
+  pinsHeader = {};
+  try {
+    const pins: unknown = JSON.parse(text);
+    if (typeof pins !== "object" || pins === null || Array.isArray(pins)) throw new Error("not an object");
+    const entries = Object.entries(pins as Record<string, unknown>).filter(
+      ([key, version]) => PIN_KEY.test(key) && typeof version === "string" && PIN_VERSION.test(version),
+    );
+    if (entries.length > 0) {
+      pinsHeader = { [VERSION_OVERRIDES_HEADER]: entries.map(([key, version]) => `${key}="${version}"`).join(", ") };
+    }
+  } catch {
+    globalThis.console.error(`${SPLIT_PINS_VAR} is not a JSON object of Worker names to version ids; no pin is sent`);
+  }
+  return pinsHeader;
+}
+
 // The sending side: the headers that prove `caller` sent `body` to `callee`.
 // Throws, naming the unset key, when the Worker holds none for the edge:
 // sending without it would only come back as an opaque 401.
@@ -647,6 +693,7 @@ async function callServiceCore<R>(
       [WIRE_VERSION_HEADER]: WIRE_VERSION,
       ...traceHeaders(),
       ...signed,
+      ...pinHeaders(env),
     },
     body,
   });

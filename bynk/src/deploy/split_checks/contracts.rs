@@ -1,17 +1,23 @@
 //! §6.2: contracts, every pair that can meet. With a split on either side of a service-binding
-//! edge, a caller's candidate may call a callee's stable (a call between Workers is a
-//! service-binding `fetch`, and nothing here pins the callee's version), so every (caller version,
-//! callee version) pair is checked with `check_call`.
+//! edge, a caller can meet either version of its callee (a call between Workers is a
+//! service-binding `fetch`, routed by percentage unless the caller sets a version override), so
+//! every (caller version, callee version) pair is checked with `check_call`.
 //!
-//! A pair must have the **identical** hash, even one `check_call` calls compatible (#5284), unless
-//! the callee side is the **candidate** and the caller side the **stable** (D11(a), #5315): the
-//! callee accepts a caller's `X-Bynk-Contract` only when it is a hash that version provides or one
-//! `bynk.contracts.lock` records it as accepting, and a split builds its candidate callee with the
-//! older contracts its stable callers were compiled against (`split_accepts`), so that pair
-//! passes. Every other pair whose hashes differ still fails every call that crosses it at run time
-//! (a stable callee cannot learn a hash it was built without, and a candidate caller needs the
-//! pins of D11-2, #5316): a compatible change is refused as `contract_changed`, a breaking one as
-//! `contract_breaking`, and one whose shapes are not on record as `contract_unknown`.
+//! The callee accepts a caller's `X-Bynk-Contract` only when it is a hash that version provides
+//! or one `bynk.contracts.lock` records it as accepting (#5284), so a pair whose hashes differ,
+//! even one `check_call` calls compatible, is judged by who covers it (D11):
+//!
+//! - **stable caller, candidate callee**: passes. The candidate is built accepting what its
+//!   stable callers were compiled against (`split_accepts`, D11(a));
+//! - **candidate caller, stable callee**, with a candidate callee: not judged. The candidate
+//!   caller is pinned to the candidate callee (the version-override header, D11(b)), so the pair
+//!   does not occur; without a candidate callee it is refused as `contract_callee_fixed`, since a
+//!   stable callee cannot learn a hash it was built without;
+//! - **candidate caller, candidate callee**: passes when the hash is one a stable caller expects
+//!   (the candidate accepts it) and is refused as `contract_not_accepted` otherwise.
+//!
+//! A breaking pair is refused as `contract_breaking`, and one whose shapes are not on record as
+//! `contract_unknown`.
 //!
 //! A differing pair that is **already live** is left alone: when the stable caller and the stable
 //! callee meet at a hash pair that differs (a callee deployed ahead of a lagging caller with
@@ -51,10 +57,10 @@ pub(crate) struct ContractCheck<'a> {
 }
 
 /// Every pair of `callers` x `callees` versions: refuse a breaking one (`contract_breaking`), a
-/// compatible one whose hashes differ from the live pair's (`contract_changed`) and one whose shapes
-/// are not on record (`contract_unknown`: silence is not a verdict). Only an identical pair, or one
-/// with the hashes the stable versions already meet at, passes. `shape` looks a contract hash up in
-/// the ledger's filed shapes.
+/// compatible one nothing covers (`contract_callee_fixed`, `contract_not_accepted`; see the module
+/// docs) and one whose shapes are not on record (`contract_unknown`: silence is not a verdict). An
+/// identical pair, one a split covers, or one with the hashes the stable versions already meet at,
+/// passes. `shape` looks a contract hash up in the ledger's filed shapes.
 pub(crate) fn check_pair(
     edge: ContractCheck<'_>,
     callers: &[Version<'_>],
@@ -73,6 +79,15 @@ pub(crate) fn check_pair(
             for (service, expected) in wanted {
                 let provided = callee.provides.get(service);
                 if provided == Some(expected) {
+                    continue;
+                }
+                // D11(b): with a candidate callee, a candidate caller is pinned to it (the
+                // override header, set when it is uploaded), so it never meets the stable
+                // callee: the pair does not occur and is not judged.
+                if caller.label == "candidate"
+                    && callee.label == "stable"
+                    && callees.iter().any(|v| v.label == "candidate")
+                {
                     continue;
                 }
                 let pair = format!(
@@ -119,13 +134,31 @@ pub(crate) fn check_pair(
                             // is refused above as `contract_unknown`. A disagreement would surface
                             // at the apply as a candidate built without the accept, and the
                             // `gates.rs` skew filter would then refuse the split's skew.
+                        } else if caller.label == "candidate" && callee.label == "candidate" {
+                            // The candidate callee accepts what its candidate caller expects only
+                            // when that is what a stable caller expects (the hash the candidate was
+                            // built to accept) or what it provides itself.
+                            if stable_caller.and_then(|c| c.expects.get(edge.dependency)?.get(service))
+                                != Some(expected)
+                            {
+                                findings.refuse(entry(
+                                    code::CONTRACT_NOT_ACCEPTED,
+                                    format!(
+                                        "is not provided or accepted by the callee's candidate ({}). The candidate callee was built before this caller's candidate, against a different contract, so a call from one to the other would fail with a contract mismatch even though the change is compatible: revert the callee's split and split both again, so the two are built together",
+                                        verdict.lines().join("; ")
+                                    ),
+                                ));
+                            }
                         } else if live_pair(stable_caller, stable_callee, edge.dependency, service)
                             != Some((expected.as_str(), provided.as_str()))
                         {
+                            // A candidate caller against a stable callee, with no candidate callee
+                            // to pin it to: the stable callee cannot learn a hash it was built
+                            // without, so every call across the pair would fail.
                             findings.refuse(entry(
-                                code::CONTRACT_CHANGED,
+                                code::CONTRACT_CALLEE_FIXED,
                                 format!(
-                                    "differs between these versions ({}). The check a callee makes at run time is exact: it accepts a caller's hash only if it provides it or the contracts lock records it as accepted, and this pair is not one a split makes work (a stable callee cannot learn a hash it was built without, and a candidate caller is not yet pinned to the candidate callee), so a call from one version to the other would fail with a contract mismatch even though the change is compatible; ship the contract change with an ordinary `bynk deploy` (`--accept-compatible-skew` if callers lag behind), split the callee alone with `--worker`, or split changes that leave every contract the same. Pinning a candidate caller to the candidate callee is tracked in #5316 (D11-2)",
+                                    "differs between these versions ({}), and the callee is not split. The check a callee makes at run time is exact: it accepts a caller's hash only if it provides it or the contracts lock records it as accepted, and a callee already serving cannot learn a hash it was built without, so the candidate caller's calls to it would fail with a contract mismatch even though the change is compatible. Split the callee in the same run (a project-wide `bynk deploy --percentage` does, callee first), or deploy it first with an ordinary `bynk deploy` (`--accept-compatible-skew` if callers lag behind)",
                                     verdict.lines().join("; ")
                                 ),
                             ));

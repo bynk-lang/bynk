@@ -123,6 +123,9 @@ pub(crate) struct Request<'a> {
     /// The arguments `versions upload` is given: the tag, the message and the facts variable.
     pub(crate) upload_args: &'a [String],
     pub(crate) candidate: &'a Recorded,
+    /// D11(b): the callee candidates this candidate is pinned to (callee Worker key → version
+    /// id), as baked into `upload_args`'s `BYNK_SPLIT_PINS`. Empty when it pins nothing.
+    pub(crate) pins: &'a BTreeMap<String, String>,
 }
 
 /// What a run did.
@@ -298,7 +301,39 @@ fn routed(
         build: req.candidate.build.clone(),
         trace_sample: req.candidate.trace_sample,
         accepts,
+        pins: req.pins.clone(),
     }
+}
+
+/// D11(b): a candidate caller uploaded with pins to one callee candidate must not be routed or
+/// adjusted once that callee's candidate is another version (it was reverted and split again): the
+/// pin would name a version the callee no longer serves, so the caller's calls would reach the
+/// stable callee. The entry records what was baked in; the run computes what it would bake in now.
+fn pins_current(req: &Request<'_>, record: &SplitRecord) -> Result<(), Stopped> {
+    if record.pins == *req.pins {
+        return Ok(());
+    }
+    Err(Stopped::Refused(vec![
+        Entry::new(
+            code::PIN_STALE,
+            format!(
+                "this candidate was uploaded pinned to {} and its callees' candidates are now {}: a pin to a version the callee no longer serves would send its calls to the callee's stable. `bynk revert` this Worker and split it again",
+                pin_list(&record.pins),
+                pin_list(req.pins)
+            ),
+        )
+        .with("worker", req.script),
+    ]))
+}
+
+fn pin_list(pins: &BTreeMap<String, String>) -> String {
+    if pins.is_empty() {
+        return "no callee".to_string();
+    }
+    pins.iter()
+        .map(|(callee, version)| format!("`{callee}` at `{version}`"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// What the Worker's recorded split says it added to `bynk.contracts.lock` (D11(a)): kept by every
@@ -372,6 +407,7 @@ pub(crate) fn apply_start(
                 });
             }
             same_build(req, &record)?;
+            pins_current(req, &record)?;
             route(api, ledger, req, &record.candidate)?;
             Ok(Applied {
                 outcome: Outcome::Started {
@@ -385,6 +421,7 @@ pub(crate) fn apply_start(
             // The recorded stable is not compared with the plan's: once a split is open the plan
             // derives its stable from the ledger, so the two cannot differ (unlike a resume).
             same_build(req, &record)?;
+            pins_current(req, &record)?;
             let pair = (record.stable.as_str(), record.candidate.as_str());
             let candidate = record.candidate.clone();
             if now == req.percentage {
@@ -436,6 +473,7 @@ fn upload(
         percentage: 0,
         build: req.candidate.build.clone(),
         accepts: accepts_of(ledger, req),
+        pins: req.pins.clone(),
         ..SplitRecord::default()
     };
     ledger

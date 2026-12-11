@@ -53,7 +53,10 @@ pub(crate) mod code {
     pub(crate) const UNSUPPORTED_SURFACE: &str = "bynk.split.unsupported_surface";
     pub(crate) const TRIGGER_SET_UNKNOWN: &str = "bynk.split.trigger_set_unknown";
     pub(crate) const CONTRACT_BREAKING: &str = "bynk.split.contract_breaking";
-    pub(crate) const CONTRACT_CHANGED: &str = "bynk.split.contract_changed";
+    pub(crate) const CONTRACT_CALLEE_FIXED: &str = "bynk.split.contract_callee_fixed";
+    pub(crate) const CONTRACT_NOT_ACCEPTED: &str = "bynk.split.contract_not_accepted";
+    pub(crate) const PIN_STALE: &str = "bynk.split.pin_stale";
+    pub(crate) const PINS_TOO_LARGE: &str = "bynk.split.pins_too_large";
     pub(crate) const CONTRACT_UNKNOWN: &str = "bynk.split.contract_unknown";
     pub(crate) const LOCK_UNREADABLE: &str = "bynk.split.lock_unreadable";
     pub(crate) const CRON_BOTH_VERSIONS: &str = "bynk.split.cron_both_versions";
