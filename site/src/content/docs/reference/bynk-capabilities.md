@@ -3337,6 +3337,8 @@ in with `uses` (not `consumes`) — `bynk.url` (URLs and query strings, below), 
 These are ordinary functions with no effects; see the
 [type system reference](/reference/types/).
 
+Each first-party unit has a page under the [Standard library](/reference/stdlib/), with its declarations, their doc comments and its Bynk source.
+
 The `bynk.list`, `bynk.map`, `bynk.set` and `bynk.string` commons are removed (see below). The
 `Ord`-bounded `List` methods `sort()`, `min()` and `max()` sit beside `xs.sortBy(key)` and `xs.min(key)`:
 

@@ -167,6 +167,7 @@ kind = "plain-words"
 baseline_rank = 4
 note = "N3. Logger."
 
+
 # S4: the recipes. Each is the answer to a plain-words question the 0.884.8 Book did not answer; a
 # recipe's query must put the recipe first (`a_recipe_query_leads_with_its_recipe`).
 
@@ -257,3 +258,19 @@ heading = "Model states as a sum type, not Option fields"
 kind = "plain-words"
 baseline_rank = 0
 note = "N3. Was an alias for the sum-type reference; the recipe now answers it."
+
+[[query]]
+q = "escapeText"
+expect = "reference/stdlib/bynk-html#escapetext"
+heading = "escapeText"
+kind = "vocabulary"
+baseline_rank = 1
+note = "#5349. A standard-library function by name: the generated reference/stdlib page of its unit, which sits at a low weight so it answers a lookup of a name and does not outrank the pages that teach."
+
+[[query]]
+q = "Ordering.then"
+expect = "reference/stdlib/bynk-ordering#orderingthen"
+heading = "Ordering.then"
+kind = "vocabulary"
+baseline_rank = 1
+note = "#5349. A standard-library method by its qualified name."
