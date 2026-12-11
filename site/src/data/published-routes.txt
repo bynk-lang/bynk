@@ -689,6 +689,7 @@
 /book/reference/diagnostics/bynk.package.lock_out_of_date/
 /book/reference/diagnostics/bynk.package.name_mismatch/
 /book/reference/diagnostics/bynk.package.not_fetched/
+/book/reference/diagnostics/bynk.package.toolchain_too_old/
 /book/reference/diagnostics/bynk.package.unit_not_exported/
 /book/reference/diagnostics/bynk.package.unknown_unit/
 /book/reference/diagnostics/bynk.package.unsafe_source/
@@ -2019,6 +2020,7 @@
 /reference/diagnostics/bynk.package.lock_out_of_date/
 /reference/diagnostics/bynk.package.name_mismatch/
 /reference/diagnostics/bynk.package.not_fetched/
+/reference/diagnostics/bynk.package.toolchain_too_old/
 /reference/diagnostics/bynk.package.unit_not_exported/
 /reference/diagnostics/bynk.package.unknown_unit/
 /reference/diagnostics/bynk.package.unsafe_source/
@@ -2232,6 +2234,7 @@
 /reference/diagnostics/bynk.revert.move_open/
 /reference/diagnostics/bynk.revert.move_version/
 /reference/diagnostics/bynk.revert.secret_changed/
+/reference/diagnostics/bynk.revert.split_pinned/
 /reference/diagnostics/bynk.secrets.computed_name/
 /reference/diagnostics/bynk.service.duplicate_call_handler/
 /reference/diagnostics/bynk.service.missing_from/
@@ -2268,6 +2271,7 @@
 /reference/diagnostics/bynk.split.not_yet/
 /reference/diagnostics/bynk.split.open/
 /reference/diagnostics/bynk.split.partial/
+/reference/diagnostics/bynk.split.pin_baked/
 /reference/diagnostics/bynk.split.pin_stale/
 /reference/diagnostics/bynk.split.pins_too_large/
 /reference/diagnostics/bynk.split.resource_changed/

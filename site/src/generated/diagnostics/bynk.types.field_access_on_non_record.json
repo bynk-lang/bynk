@@ -1,5 +1,5 @@
 {
-  "blurb": "`.name` reads a field, and only a record has fields. A `String`, an `Int` or a `List` has methods instead, called with parentheses, so `name.length` is not a field read but `name.length()` is a call. A refined type is already its base type, so there is nothing to unwrap. To get at a sum type's payload, use `match`. A field a record lacks is `bynk.types.unknown_field`.",
+  "blurb": "`.name` reads a field, and only a record has fields. A `String`, an `Int` or a `List` has methods instead, called with parentheses, so `name.length` is not a field read but `name.length()` is a call. A refined type is already its base type, so there is nothing to unwrap. To get at a sum type's payload, use `match`. A field a record lacks is `bynk.types.unknown_field`. A `Duration` unit after an `Int` that is not a literal (`COUNT.seconds`) is the same mistake: only an integer literal followed by a unit is a `Duration`, and a count becomes one by scaling a unit, `COUNT * 1.second`, which the fix applies.",
   "category": "Type checking",
   "categoryAnchor": "type-checking",
   "code": "bynk.types.field_access_on_non_record",

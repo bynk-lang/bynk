@@ -1,5 +1,5 @@
 {
-  "blurb": "A name was referenced that is not in scope. Every name in Bynk must be introduced before use — as a `let` binding, a parameter, a `fn`, a type, or a member brought in through `uses`/`consumes`. An unknown name is typically a typo, a missing declaration, or a reference to something defined in a module that has not been brought into scope. In an agent's handler the agent's `key` is not a bare name: read it as `self.<key>`.",
+  "blurb": "A name was referenced that is not in scope. Every name in Bynk must be introduced before use — as a `let` binding, a parameter, a `fn`, a type, or a member brought in through `uses`/`consumes`. An unknown name is typically a typo, a missing declaration, or a reference to something defined in a module that has not been brought into scope. In an agent's handler the agent's `key` is not a bare name: read it as `self.<key>`. In an observation predicate (`expect Cap.op called with …`) a name close to one of the operation's parameters is suggested, since the predicate sees the parameters by their names.",
   "category": "Resolution",
   "categoryAnchor": "resolution",
   "code": "bynk.resolve.unknown_name",

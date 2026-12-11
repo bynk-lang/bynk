@@ -206,10 +206,11 @@ refuses a change that deployed data cannot be read through.
   names it. Your `match` expressions still need an arm for it. Once a record with the
   new variant exists, deploy forward rather than rolling back.
 - **Removing, retyping, or changing the storage kind of a field** is refused with
-  `bynk.agent.non_additive_state_change`. So is **renaming** one: the old values
-  would be left behind under the old name while the new field reads as zero. When
-  exactly one field disappeared and one with the same shape appeared, the
-  diagnostic names the likely rename.
+  `bynk.agent.non_additive_state_change`. So is **renaming** one, unless you say
+  it was a rename with `replaces` (below): the old values would be left behind
+  under the old name while the new field reads as zero. When exactly one field
+  disappeared and one with the same shape appeared, the diagnostic names the
+  likely rename.
 - **Changing a refinement** builds, with a warning
   (`bynk.agent.refinement_changed`). Widening one is safe. Narrowing one makes any
   stored value that no longer fits fault on load, so migrate that data first.
@@ -226,8 +227,34 @@ refuses a change that deployed data cannot be read through.
   for it, then delete it. To rename a class twice, deploy the first rename before
   writing the second.
 
-To make such a change, declare a **migration step** that carries the stored data
-across. Rename `owner` to `ownerName`:
+**Rename a field with `replaces`.** A rename that keeps the value and the type needs no migration step. Say what the
+field was called, after its type:
+
+```bynk,fragment
+agent Cart {
+  key id: String
+  store ownerName: Cell[String] replaces owner = ""
+
+  on call owner() -> Effect[String] {
+    ownerName
+  }
+}
+```
+
+A record stored under `owner` loads as `ownerName`, and the first commit writes
+`ownerName` alone. The lock records the rename and the change counts as additive,
+so there is no `CartV1` type to write and the schema changes by one version. It
+works for every storage kind (`Map`, `Set`, `Cache` and `Log` move their entries
+on the first load after the deploy). Keep the clause until the build warns with
+`bynk.field.replaces_settled` (after `bynk migrate` has raised the class's floor
+past every version that stored the old name): then no stored version needs it. The
+rename guide covers the rest, including renaming a field inside a stored record:
+[Rename a field safely](/book/guides/type-system/rename-a-field-safely/).
+
+**Carry the data across with a migration step.** When the change is more than a rename, declare a **migration step** that carries
+the stored data across: a retyped field, a removed one, a value computed from
+others, or a rename that also changes the value. Here `owner` becomes `ownerName`
+and is tidied on the way:
 
 ```bynk,fragment
 type CartV1 = { owner: String }
@@ -237,7 +264,7 @@ agent Cart {
   store ownerName: Cell[String]
 
   migrate from 1 (old: CartV1) {
-    ownerName := old.owner
+    ownerName := old.owner.trim()
   }
 
   on call owner() -> Effect[String] {
@@ -272,6 +299,11 @@ agent Cart {
   from version 1 if every change from 1 to 2 was additive. A field of `old` that
   such a record lacks takes the default declared on the old type
   (`note: String = "n/a"`), or its type's zero.
+
+When the step checks and your tests pass, run `bynk build` and commit the
+updated `bynk.schema.lock` with the change. `bynk check` and `bynk test` read the
+lock without changing it, so a green `bynk test` alone leaves the lock at the old
+shape and the next deploy has no record of the new one.
 
 In the editor you don't have to write the step from scratch. On the
 `bynk.agent.non_additive_state_change` diagnostic, the code action **Add migration
@@ -434,4 +466,5 @@ let n <- c.increment()
 
 - Tutorial: [Add a stateful agent](/book/tutorials/stateful-agent/).
 - Reference: [agents](/reference/agents/).
+- Guide: [Rename a field safely](/book/guides/type-system/rename-a-field-safely/).
 - Diagnostics: [`bynk.agents.non_zeroable_state_field`](/reference/diagnostics/bynk.agents.non_zeroable_state_field/).

@@ -11,8 +11,13 @@ use super::protocol::IndexLine;
 pub(crate) enum NoVersion {
     /// No version satisfies every range.
     Conflict,
-    /// Some versions satisfy every range, but each needs a newer `bynk`.
+    /// Some versions satisfy every range, but each needs a newer `bynk`; carries
+    /// the smallest minimum among them, the least upgrade that helps.
     Toolchain(String),
+    /// Some versions satisfy every range, but the index states a `toolchain`
+    /// this `bynk` cannot read as a version. Selection fails closed: such a
+    /// version is not chosen, and the value is named.
+    UnreadableToolchain(String),
     /// #2330 (B): the locked version still fits, but the registry withdrew
     /// it; carries the version and the (unsanitised) reason.
     Withdrawn(String, String),
@@ -52,16 +57,27 @@ pub(crate) fn choose<'l>(
         .filter_map(|l| Version::parse(&l.version).ok().map(|v| (v, l)))
         .collect();
     candidates.sort_by(|a, b| b.0.cmp(&a.0));
-    let mut too_new: Option<String> = None;
+    let mut too_new: Option<Version> = None;
+    let mut unreadable: Option<String> = None;
     for (_, l) in candidates {
-        match l.toolchain.as_deref().map(Version::parse) {
-            Some(Ok(min)) if min > *toolchain => {
-                too_new.get_or_insert_with(|| min.to_string());
+        match l.toolchain.as_deref().map(|t| (t, Version::parse(t))) {
+            Some((_, Ok(min))) if min > *toolchain => {
+                if too_new.as_ref().is_none_or(|least| min < *least) {
+                    too_new = Some(min);
+                }
+            }
+            // Fails closed: a value that is not a version is not met.
+            Some((raw, Err(_))) => {
+                unreadable.get_or_insert_with(|| raw.to_string());
             }
             _ => return Ok(l),
         }
     }
-    Err(too_new.map_or(NoVersion::Conflict, NoVersion::Toolchain))
+    Err(match (too_new, unreadable) {
+        (Some(min), _) => NoVersion::Toolchain(min.to_string()),
+        (None, Some(raw)) => NoVersion::UnreadableToolchain(raw),
+        (None, None) => NoVersion::Conflict,
+    })
 }
 
 #[cfg(test)]
@@ -121,6 +137,35 @@ mod tests {
         assert_eq!(
             pick(&["=1.4.9"], None),
             Err(NoVersion::Toolchain("99.0.0".into()))
+        );
+    }
+
+    #[test]
+    fn a_toolchain_that_is_not_a_version_fails_closed_and_is_named() {
+        let tc = Version::parse("0.925.0").unwrap();
+        let ranges = vec!["^1".to_string()];
+        let pick =
+            |lines: &[IndexLine]| choose(lines, &ranges, None, &tc).map(|l| l.version.clone());
+        // Never chosen, even though nothing else is wrong with it.
+        assert_eq!(
+            pick(&[line("1.4.0", false, Some(">=0.9"))]),
+            Err(NoVersion::UnreadableToolchain(">=0.9".into()))
+        );
+        // An older, readable version is chosen over it.
+        assert_eq!(
+            pick(&[
+                line("1.4.0", false, Some("^0.9")),
+                line("1.3.0", false, Some("0.9.0"))
+            ]),
+            Ok("1.3.0".into())
+        );
+        // The least upgrade that helps is named when every version is too new.
+        assert_eq!(
+            pick(&[
+                line("1.4.0", false, Some("0.940.0")),
+                line("1.3.0", false, Some("0.930.0"))
+            ]),
+            Err(NoVersion::Toolchain("0.930.0".into()))
         );
     }
 

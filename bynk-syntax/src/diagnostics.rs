@@ -3843,6 +3843,11 @@ agent Cart {
         example: "[dependencies]\nmoney = { package = \"acme/money\", path = \"pkg/lib\" }   // ✗ `pkg/lib` is the package `acme/lib`\n\nmoney = { package = \"acme/lib\", path = \"pkg/lib\" }     // ✓ the name it declares",
     },
     Explain {
+        code: "bynk.package.toolchain_too_old",
+        blurb: "A package can state the oldest `bynk` it compiles with, as `toolchain` under `[package]`: a released version with nothing around it, not a range. When the `bynk` running is older, the package is refused here, naming both versions, and not later with an error about a method this `bynk` does not have. The same check covers a path, a git and a registry dependency, whether or not it is locked, and the project's own package. A registry also skips a version for a `bynk` that is too old when it can choose another, and says so when it cannot. Upgrade `bynk`, or depend on an older version of the package. As the author, name a version you have tested against: that is the oldest `bynk` the package supports. A `bynk` that predates the key reads it as an unknown key in `[package]`, which means the same thing.",
+        example: "[package]\nname = \"acme/money\"\nversion = \"1.4.0\"\ntoolchain = \"0.930.0\"   // the oldest bynk this package compiles with\n\n// bynk 0.925.2, consuming it:\n// ✗ error[bynk.package.toolchain_too_old]: `acme/money` 1.4.0 needs bynk 0.930.0 or newer; this is bynk 0.925.2\n\n[dependencies]\nmoney = { package = \"acme/money\", version = \"^1.3\" }   // ✓ or take an older 1.x that this bynk supports",
+    },
+    Explain {
         code: "bynk.package.unit_not_exported",
         blurb: "A package lists in `exports` the units it offers to its users, and keeps the rest free to change, as a library keeps its internals. A unit that exists but is not listed is refused, so a consumer cannot come to rely on it. Use one of the exported units, or ask the package to export it. Leaving `exports` out shares every commons and adapter. A name the package does not declare at all is `bynk.package.unknown_unit`.",
         example: "exports = [\"notify\"]      // in the package's `bynk.toml`\n\nuses lib.internal     // ✗ not in `exports`\n\nuses lib.notify       // ✓ an exported unit",
@@ -5300,7 +5305,7 @@ agent Cart {
                 An unknown name is typically a typo, a missing declaration, or a \
                 reference to something defined in a module that has not been \
                 brought into scope. In an agent's handler the agent's `key` is not a \
-                bare name: read it as `self.<key>`.",
+                bare name: read it as `self.<key>`. In an observation predicate (`expect Cap.op called with …`) a name close to one of the operation's parameters is suggested, since the predicate sees the parameters by their names.",
         example: "let greeting = \"hi\"\n\
                   greetng          // ✗ no name `greetng` in scope\n\
                   greeting         // ✓ the bound name",
@@ -5422,6 +5427,15 @@ bynk deploy --move-agent shop.orders   # undo a move by moving back",
 bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
     },
     Explain {
+        code: "bynk.revert.split_pinned",
+        blurb: "A candidate caller of a split callee is uploaded pinned to the callee's candidate (the version-override header, from `BYNK_SPLIT_PINS`). Reverting the callee while that caller is still split would leave the override naming a version the callee no longer serves, which Cloudflare ignores, so the caller's calls would reach the callee's stable, which cannot answer them (a contract mismatch). `bynk revert` refuses it, naming the callers. Revert the caller first, or revert them together (a whole-project revert steps callers first).",
+        example: "bynk revert --worker shop-orders\n\
+\x20\x20split     shop-orders  refused: `shop-web` is split and pinned to this Worker's candidate\n\
+\n\
+bynk revert --worker shop-web\n\
+bynk revert --worker shop-orders",
+    },
+    Explain {
         code: "bynk.service.duplicate_call_handler",
         blurb: "A service with no `from` clause is a call service with one entry: exactly one `on call` handler, which another context calls by the service's name (`payment.authorise(…)`) and a test addresses as `svc.call(…)`. A second would never run, since only one of the two can answer the call. To offer a second operation, declare a second service.",
         example: "service greet {\n    on call(name: String) -> Effect[String] by Caller { … }\n    on call(name: String) -> Effect[String] by Caller { … }   // ✗ a second `on call`\n}\n\nservice greet {\n    on call(name: String) -> Effect[String] by Caller { … }   // ✓ one handler\n}\n\nservice farewell {                                  // ✓ a second operation is a second service\n    on call(name: String) -> Effect[String] by Caller { … }\n}",
@@ -5534,9 +5548,10 @@ bynk deploy --percentage 10   # both, the callee first: the caller's candidate i
     },
     Explain {
         code: "bynk.split.contract_not_accepted",
-        blurb: "A candidate caller and the candidate callee it is pinned to must agree on a contract: the callee's candidate provides its own hash and accepts the hashes its stable callers send, and nothing else. A candidate caller built against another contract (the callee changed after its split began, so its candidate was built earlier) would be answered with a contract mismatch on every call. Revert the callee's split and split both again, so the two are built together.",
+        blurb: "A candidate callee accepts exactly what it provides and what it was built to accept: the hashes its stable callers sent when its split began, and what the contracts lock already held. Two pairs fail that check at run time with a contract mismatch, so the plan refuses them. The first is a **candidate caller** built against another contract: the callee changed after its split began, so its candidate was built earlier. The second is a **stable caller** that expects a contract the already-built candidate was not built to accept, because the caller was deployed since. Revert the callee's split and split it again (with the caller, if the caller is split too), so the candidate is built accepting what its callers expect. A different Worker deployed with `--context` while a split is open is judged by the skew gate against both versions of the callee, and is reported as `bynk.deploy.contract_skew`, not as this code.",
         example: "bynk deploy --percentage 10 --dry-run\n\
 \x20\x20shop-web candidate against shop-orders candidate: `price` is not provided or accepted by the callee's candidate\n\
+\x20\x20shop-web stable against shop-orders candidate: `price` is not accepted by the callee's candidate (built before this caller expected it)\n\
 \n\
 bynk revert --worker shop-orders\n\
 bynk deploy --percentage 10   # built together",
@@ -5644,6 +5659,15 @@ bynk deploy --promote   # or: bynk revert",
 \x20\x20bynk.split.partial: the gradual deployment stopped part-way. Split: `shop-orders`. Uploaded, not routed: none. Untouched: `shop-web`\n\
 \n\
 bynk deploy --percentage 10 --yes   # carries on from `shop-web`",
+    },
+    Explain {
+        code: "bynk.split.pin_baked",
+        blurb: "A promote routes the candidate caller to 100% without uploading it again, so the promoted caller keeps the version override it was uploaded with. That is harmless while its callee serves the pinned version alone, and ignored once the callee is redeployed (a version outside the deployment is not honoured). But when the callee is split again and its stable is that very version, every call from the promoted caller would be pinned to the stable, and the callee's candidate would get less of the project's own calls than the percentage implies. Nothing is refused, because only traffic is skewed. Redeploy the caller first (a new version carries no pin), then split the callee.",
+        example: "bynk deploy --percentage 10 --worker shop-orders --dry-run\n\
+\x20\x20warning: `shop-web` still carries a pin to `shop-orders`'s version `3f1c…` (set when its own split was promoted)\n\
+\n\
+bynk deploy --worker shop-web   # clears the pin\n\
+bynk deploy --percentage 10 --worker shop-orders",
     },
     Explain {
         code: "bynk.split.pin_stale",
@@ -6809,7 +6833,7 @@ npm install --save-dev wrangler@latest",
     },
     Explain {
         code: "bynk.test.seed_unsupported_type",
-        blurb: "A typed `seed` writes a field whose stored type is built from `String`, `Int`, `Float` and `Bool` with `Option`, `Result`, lists, sets, maps, records and sums. A leaf it has no literal of (`Duration`, `Instant`, `Bytes`, `Decimal`, `()`), a type the lock holds only by name, and a `Cell` that holds a `Set` itself cannot be written. Leave the field out and it starts from its default, or seed the whole record with `raw`.",
+        blurb: "A typed `seed` writes a field whose stored type is built from `String`, `Int`, `Float` and `Bool` with `Option`, `Result`, lists, sets, maps, records and sums. A leaf it has no literal of (`Duration`, `Instant`, `Bytes`, `Decimal`, `()`) and a type the lock holds only by name cannot be written. Leave the field out and it starts from its default, or seed the whole record with `raw`.",
         example: "seed Cart(\"a\") at 1 {\n\
                   \x20\x20owner: \"ann\",\n\
                   \x20\x20ttl: 5.minutes    // ✗ `ttl` holds a `Duration`\n\
@@ -7374,7 +7398,7 @@ npm install --save-dev wrangler@latest",
     },
     Explain {
         code: "bynk.types.field_access_on_non_record",
-        blurb: "`.name` reads a field, and only a record has fields. A `String`, an `Int` or a `List` has methods instead, called with parentheses, so `name.length` is not a field read but `name.length()` is a call. A refined type is already its base type, so there is nothing to unwrap. To get at a sum type's payload, use `match`. A field a record lacks is `bynk.types.unknown_field`.",
+        blurb: "`.name` reads a field, and only a record has fields. A `String`, an `Int` or a `List` has methods instead, called with parentheses, so `name.length` is not a field read but `name.length()` is a call. A refined type is already its base type, so there is nothing to unwrap. To get at a sum type's payload, use `match`. A field a record lacks is `bynk.types.unknown_field`. A `Duration` unit after an `Int` that is not a literal (`COUNT.seconds`) is the same mistake: only an integer literal followed by a unit is a `Duration`, and a count becomes one by scaling a unit, `COUNT * 1.second`, which the fix applies.",
         example: "fn size(name: String) -> Int {\n    name.length    // ✗ `String` is not a record; `length` is a method\n}\n\nfn size(name: String) -> Int {\n    name.length()    // ✓\n}",
     },
     Explain {
@@ -11258,6 +11282,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A git dependency has no `bynk.lock` entry, or its store entry is missing; `bynk fetch` fetches it (refused under `--offline`).",
     ),
     d(
+        "bynk.package.toolchain_too_old",
+        "A package states, in `[package] toolchain`, a minimum `bynk` newer than the one running: a dependency (path, git or registry, locked or not) or the project's own package.",
+    ),
+    d(
         "bynk.package.unit_not_exported",
         "A `uses` or `consumes` reaches a unit its dependency declares but doesn't list in `[package] exports`.",
     ),
@@ -12212,6 +12240,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.revert.secret_changed",
         "`bynk revert` refused because a secret changed after the target was live, so the rollback could restore an old secret value that its peers no longer accept.",
     ),
+    d(
+        "bynk.revert.split_pinned",
+        "`bynk revert` refused because a split candidate caller is pinned to this Worker's candidate, so reverting the callee first would leave the caller's calls reaching its stable, which cannot answer them; revert the caller first.",
+    ),
     warn(d(
         "bynk.secrets.computed_name",
         "A `bynk.Secrets` read names its secret with a computed expression rather than a literal, so `bynk deploy` cannot plan it (warning).",
@@ -12300,7 +12332,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.split.contract_not_accepted",
-        "`bynk deploy --percentage` refused because a candidate caller's contract is neither provided nor accepted by the callee's candidate it is pinned to, so every call between them would fail at run time.",
+        "`bynk deploy --percentage` refused because a caller's contract (a candidate caller's, or a stable caller's) is neither provided nor accepted by the callee's candidate, which was built without it, so every call between them would fail at run time.",
     ),
     d(
         "bynk.split.contract_unknown",
@@ -12354,6 +12386,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.split.partial",
         "A gradual deployment stopped part-way: some Workers are split, one may be uploaded but not routed, and the rest are untouched. Nothing is undone.",
     ),
+    warn(d(
+        "bynk.split.pin_baked",
+        "A promoted caller still carries a version override to the version this callee serves now, which a split of the callee would make its stable: every call from that caller would reach the stable (warning).",
+    )),
     d(
         "bynk.split.pin_stale",
         "`bynk deploy --percentage` refused because a candidate caller was uploaded pinned to a callee candidate that is not the callee's candidate now.",

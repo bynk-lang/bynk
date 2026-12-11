@@ -325,6 +325,10 @@ const NOT_BYNK_SOURCE: &[(&str, &str)] = &[
         "a deploy-time refusal of `bynk revert`, shown as a command line and its plan; there is no Bynk program to compile",
     ),
     (
+        "bynk.revert.split_pinned",
+        "a deploy-time refusal of `bynk revert`, shown as a command line and its plan; there is no Bynk program to compile",
+    ),
+    (
         "bynk.revert.history_unplaceable",
         "a deploy-time refusal of `bynk revert`, shown as a command line and its plan; there is no Bynk program to compile",
     ),
@@ -351,6 +355,10 @@ const NOT_BYNK_SOURCE: &[(&str, &str)] = &[
     (
         "bynk.package.name_mismatch",
         "the example is a `[dependencies]` entry in `bynk.toml`, and the diagnostic is attributed to the manifest, which has no line to check",
+    ),
+    (
+        "bynk.package.toolchain_too_old",
+        "the example is a `[package] toolchain` entry in `bynk.toml`, and the diagnostic is attributed to the manifest, which has no line to check; the check depends on the running bynk's version, which a fixture cannot pin",
     ),
     (
         "bynk.project.export_context",
@@ -486,6 +494,10 @@ const NOT_BYNK_SOURCE: &[(&str, &str)] = &[
     ),
     (
         "bynk.split.partial",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.split.pin_baked",
         "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
     ),
     (

@@ -69,6 +69,7 @@ const NOT_FETCHED: &str = "bynk.package.not_fetched";
 const LOCK_OUT_OF_DATE: &str = "bynk.package.lock_out_of_date";
 pub(crate) const CHECKSUM_MISMATCH: &str = "bynk.package.checksum_mismatch";
 const VERSION_CONFLICT: &str = "bynk.package.version_conflict";
+const TOOLCHAIN_TOO_OLD: &str = bynk_project::packages::TOOLCHAIN_TOO_OLD;
 const LOCK_INVALID: &str = "bynk.package.lock_invalid";
 const GIT_FAILED: &str = "bynk.package.git_failed";
 const UNSAFE_SOURCE: &str = "bynk.package.unsafe_source";
@@ -546,9 +547,18 @@ impl Walk<'_> {
                         ),
                     ),
                     crate::registry::select::NoVersion::Toolchain(min) => fail(
-                        VERSION_CONFLICT,
+                        TOOLCHAIN_TOO_OLD,
                         format!(
-                            "every version of `{}` matching {} requires bynk ≥ {min}",
+                            "every version of `{}` matching {} needs bynk {min} or newer; this is bynk {}",
+                            spec.package,
+                            all.join(", "),
+                            crate::DRIVER_VERSION
+                        ),
+                    ),
+                    crate::registry::select::NoVersion::UnreadableToolchain(raw) => fail(
+                        TOOLCHAIN_TOO_OLD,
+                        format!(
+                            "a version of `{}` matching {} states the minimum bynk `{raw}`, which isn't a version this bynk can read, so it is not chosen: upgrade bynk, or pin a version of it whose minimum this bynk can read",
                             spec.package,
                             all.join(", ")
                         ),

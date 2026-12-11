@@ -5,7 +5,7 @@
   recommended and, on 7 December 2026, ruled that this is wanted **before v1**, replacing the
   2 December "after v1" ruling ([ruling](https://github.com/bynk-lang/bynk/issues/3789)). The
   VS Code extension's gradual-rollout work (bynk-lang/vscode-bynk#222, part 2) waits on it.
-  Decisions D1–D10 below are **ruled** (maintainer, 7 December 2026). **D11** (contracts across versions in a split, from bynk-lang/bynk#5284) is **Ruled** (maintainer, 10 December 2026), staged as in D11's "Staging" paragraph. The coordinator's live probes P1–P10
+  Decisions D1–D10 below are **ruled** (maintainer, 7 December 2026). **D11** (contracts across versions in a split, from bynk-lang/bynk#5284) is **Ruled** (maintainer, 10 December 2026), staged as in D11's "Staging" paragraph: slices D11-1 to D11-3 are built (bynk-lang/bynk#5330, #5331, #5337), D11-4's docs are in the guide and the reference, and **§11.4 is the coordinator's live-check script for it** (#5318); its results are not in yet. The coordinator's live probes P1–P10
   (Scratch account, wrangler 4.171.0, 7 December 2026) are folded in, each marked **(measured)**.
 - **Posture:** feature track per [ADR 0076](../decisions/0076-feature-track-posture.md), run
   GitHub-native per [ADR 0167](../decisions/0167-feature-tracks-run-github-native.md). It spans
@@ -878,6 +878,48 @@ does not send it, and the reverse) and changes the route's body marker.
 
 L3's assertion is deliberately a band: per-request routing is random (§2.1).
 
+### 11.4 Live check, part 3: contracts across versions (D11; the coordinator's script)
+
+For bynk-lang/bynk#5318, with P13 and P16 folded in. Run on the Scratch account only, with the §11.3
+project (`splitprobe.pricing` the callee, `splitprobe.orders` the caller, `--env split`), after the
+D11 slices (#5330, #5331, #5337) are in the `bynk` being run. Nothing here is run by the lane that
+wrote it. A Worker's directory name is its context's with `-` (`splitprobe-pricing`, `splitprobe-orders`),
+which `--worker` takes; its script on the account is `splitprobe-<context>-…` as `bynk deploy` prints it,
+and the commands below write `PRICING` and `ORDERS` for those scripts.
+
+**Setup.** `v1` deployed with `bynk deploy --env split --yes`, no split open, no
+`bynk.contracts.lock`, a clean `git status`. **Edit E1** (the contract change, compatible in both
+directions): add `note: Option[String]` to `Quote`'s response in `splitprobe.pricing`, and change the
+route body marker in both Workers to `v2`. The route returns `pricing_version` and `orders_version`.
+A request loop is `for i in $(seq 200); do curl -s "$ROUTE"; done`, run twice (random per request:
+assert bands, never exact shares, §2.1). `bynk tail --env split --all --format json > tail.json` runs
+alongside every traffic row; a `wrangler tail PRICING --format json > pricing-tail.json` too for C2.
+Each version's variables are read from the REST version record (`GET
+/accounts/<id>/workers/scripts/<script>/versions/<version id>`, the bindings), as the probes did.
+
+| # | Step | Expected |
+|---|---|---|
+| C0 | after E1, before any split: `git status`; note that `bynk.contracts.lock` is absent | baseline |
+| C1 | **L1 re-run, plan.** `bynk deploy --env split --percentage 10 --dry-run --format json` | exit 0; `splits` has two entries, `would_start`, callee first; the pricing entry carries `lock_changed` (file `bynk.contracts.lock`, one entry added) and `effective_share` `{percentage: 19, basis: "calculated"}`; the orders entry carries neither; `refusals` empty; no `bynk.contracts.lock` written; no upload |
+| C2 | **L2 re-run.** `bynk deploy --env split --percentage 10 --yes` | exit 0, pricing first; stderr says `bynk.contracts.lock changed: 1 accepted contract(s) added for …pricing; commit it`; the lock file now holds one entry under `[accepts."splitprobe.pricing"]`; `bynk.deploy.lock` has both `splits` entries at 10, pricing with `accepts` (one hash, the one orders' stable expects), orders with `pins` naming pricing's candidate version id; orders' **candidate** version carries `BYNK_SPLIT_PINS` = `{"<PRICING>":"<that id>"}` and orders' **stable** version carries none; commit the two files |
+| C3 | **L3 re-run, P16 at 10%, P13.** 200 requests twice at 10%, with the tails running | every response is 200; no 409 and no `ContractMismatch` in either tail; orders `v2` between 5% and 15%; the pricing candidate's marker between 10% and 30% (predicted 19%, measured 17.3% on 10 December); of the responses with `orders_version` = `v2` **all** have `pricing_version` = `v2` (the pin); `pricing-tail.json` shows the candidate-caller calls with a `cloudflare-workers-version-overrides` request header, or, if the tail redacts it, record that (P13: nothing depends on it) |
+| C4 | **P16 at 50%.** `bynk deploy --env split --percentage 50 --dry-run --format json`, then `bynk deploy --env split --percentage 50 --yes`, then 200 requests twice | the dry run's pricing entry carries `effective_share` `{percentage: 75, basis: "calculated"}` (both Workers at 50%); the deploy exits 0 with no upload (the candidates' version ids in `bynk.deploy.lock` unchanged); all responses 200; the pricing candidate's marker between 65% and 85% (predicted 75%, measured 75.8%) |
+| C5 | `bynk revert --env split --yes` | exit 0, callers first; no `splits`; the lock entry C2 added is gone and nothing else changed (`git diff bynk.contracts.lock` shows only that removal); commit |
+| C6 | **L3a, a callee-only split.** `bynk deploy --env split --percentage 10 --worker splitprobe-pricing --yes` | exit 0; the lock entry is added and reported; orders is not uploaded or routed (`wrangler deployments status` for ORDERS unchanged); 200 requests twice: every response 200, no 409; the pricing candidate's marker between 5% and 15% (no pinned caller here, so about 10%, not 19%); `effective_share` was absent from the plan |
+| C7 | **L3b.** `bynk revert --env split --yes`, then `bynk deploy --env split --percentage 10 --worker splitprobe-orders --dry-run --format json` with E1 applied to orders only while pricing's live stable still provides the old contract | refused, `bynk.split.contract_callee_fixed`, naming the pair; nothing uploaded; revert the edit |
+| C8 | **L3c, both split.** E1 again; `bynk deploy --env split --percentage 10 --yes`; 200 requests twice | as C2 and C3; of the responses with `orders_version` = `v2` every one has `pricing_version` = `v2`; those with `orders_version` = `v1` have `pricing_version` = `v2` about 10% of the time |
+| C9 | **L3d.** `bynk revert --env split --yes`; `bynk deploy --env split --percentage 10 --yes` and kill `bynk` during ORDERS's `versions deploy` (as L10); run the same command again | the killed run exits non-zero; the rerun completes with no second upload for either Worker; `bynk.deploy.lock`'s orders `pins` equals the id pricing's candidate has; orders' candidate variable names that id |
+| C10 | **L3f.** with C9's split open, `bynk revert --env split --worker splitprobe-pricing --dry-run` | refused, `bynk.revert.split_pinned`, naming `splitprobe-orders` to revert first; nothing changes. Then `bynk revert --env split --yes` (callers first) closes both |
+| C11 | **L3e and P14.** edit to `v3`; split both (`--percentage 10 --yes`); `bynk deploy --env split --promote --yes`; then edit pricing's body only and run `bynk deploy --env split --percentage 10 --worker splitprobe-pricing --dry-run --format json` | after the promote, `bynk.deploy.lock` records `pins` on orders' own Worker record; the dry run carries a `bynk.split.pin_baked` **warning** naming `splitprobe-orders`; exit 0 |
+| C12 | `bynk deploy --env split --worker splitprobe-orders --yes` (ordinary, clears the pin), then the same dry run | no `pin_baked` warning; orders' live version carries no `BYNK_SPLIT_PINS`. Then an ordinary `bynk deploy --env split --worker splitprobe-pricing --yes` with 200 requests: all 200 (an old pin, if one were left, names a version outside the deployment and is ignored, P14) |
+| C13 | clean up as L16, and `bynk.contracts.lock` and `bynk.deploy.lock` for `--env split` removed | the Scratch account holds no `splitprobe-*` Worker |
+
+**Recording.** Each row's result goes beside the table in this section (pass, or the output that
+differs), and the summary on #5318 and #5135. A row that fails is a finding for the lane that
+built the slice it exercises: C1 and C2 are D11-1 and D11-2, C3 and C4 are D11(d), C6 and C7 are
+D11-1 and D11-2, C9 is D11-2's `pin_stale` and resume path, C10 and C11 are D11-3. Nothing here
+requires a deploy from anyone but the coordinator.
+
 ## 12. Decisions
 
 A, B and C were ruled by the maintainer (recommended options) and are folded into §4, §5.2 and
@@ -1104,7 +1146,8 @@ reach only `S'`:
    candidate's version id (as built in #5316; one header value carries every pin, P17). No rebuild
    is needed: the id is a variable at upload, not code. It is set **only when a candidate is uploaded**,
    so a stable version uploaded by an ordinary deploy never pins; a promote does not re-upload, so a
-   **promoted caller keeps its pins** (the stale-pin case below, and D11-3's `pin_baked`).
+   **promoted caller keeps its pins** (the stale-pin case below; `pin_baked` warns at the callee's
+   next split, as built in #5317).
 3. **The emitter change.** `callServiceCore` (and the `Outcome` path that shares it) in
    `bynk-emit/runtime/src/boundary.ts` adds the header when `env.BYNK_SPLIT_PINS` names the callee's
    context, and does nothing otherwise, so every build without a pin is unchanged in behaviour (its

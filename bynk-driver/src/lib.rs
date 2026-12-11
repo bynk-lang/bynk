@@ -26,6 +26,7 @@ pub mod dev_run;
 pub mod discovery;
 pub mod doc_examples;
 pub mod eval;
+mod fast_strip;
 pub mod fix;
 pub mod mutate;
 pub mod npm_install;

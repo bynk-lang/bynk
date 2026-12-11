@@ -15,9 +15,8 @@
 //! value of each is checked against the structural type the lock records for the field
 //! (`seed_wire.rs`): a literal of that type, so a record, a sum variant, an `Option`, a list or a map
 //! is written as its stored JSON would be, not as a value of a declared type. A leaf with no literal
-//! (`Duration`, `Instant`, `Bytes`, `Decimal`, `()`) is `bynk.test.seed_unsupported_type`, as is a
-//! `Cell` holding a `Set` itself and an agent whose current declaration reaches a wire name the lock
-//! cannot write unescaped (`struct_ty`'s module doc). Only the structural type is checked: a
+//! (`Duration`, `Instant`, `Bytes`, `Decimal`, `()`) is `bynk.test.seed_unsupported_type`, as is an
+//! agent whose current declaration reaches a wire name the lock cannot write unescaped (`struct_ty`'s module doc). Only the structural type is checked: a
 //! refinement on the stored type is not, so a seed can write a value the real type would refuse, and
 //! the first load then faults as it would for such a record.
 
@@ -193,21 +192,9 @@ fn declared_struct(
         crate::struct_ty::parse(&text).map_err(|e| format!("its type `{text}` cannot be read: {e}"))
     };
     match (field.kind.head.name.as_str(), field.kind.args.as_slice()) {
-        ("Cell", [t]) => cell_struct(render(t)?),
+        ("Cell", [t]) => render(t),
         ("Map", [k, v]) => map_struct(render(k)?, render(v)?),
         (kind, _) => Err(format!("it is a `{kind}` field")),
-    }
-}
-
-/// A `Cell` holds a `Set` natively, which a seed's JSON cannot write; a set inside a record or a list is
-/// an array, which can be.
-fn cell_struct(ty: StructTy) -> Result<StructTy, String> {
-    match ty {
-        StructTy::Set(_) => Err(
-            "a `Cell` holding a `Set` is stored as a native set, which a seed's JSON cannot write"
-                .to_string(),
-        ),
-        ty => Ok(ty),
     }
 }
 
@@ -317,7 +304,7 @@ fn stored_struct(stored: &StoreShape) -> Result<StructTy, String> {
         format!("the lock's type `{}` cannot be read: {e}", stored.ty)
     };
     match stored.kind.as_str() {
-        "Cell" => cell_struct(crate::struct_ty::parse(&stored.ty).map_err(unread)?),
+        "Cell" => crate::struct_ty::parse(&stored.ty).map_err(unread),
         "Map" => match crate::struct_ty::parse_list(&stored.ty)
             .map_err(unread)?
             .as_slice()

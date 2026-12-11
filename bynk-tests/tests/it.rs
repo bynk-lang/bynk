@@ -113,6 +113,8 @@ mod integration {
     mod firstparty_sources;
     #[path = "fix_gate.rs"]
     mod fix_gate;
+    #[path = "fix_warning_gate.rs"]
+    mod fix_warning_gate;
     #[path = "fixture_fmt_gate.rs"]
     mod fixture_fmt_gate;
     #[path = "fuzz_smoke.rs"]
@@ -157,8 +159,12 @@ mod integration {
     mod multi_file_commons_barrel;
     #[path = "observe_generic_note.rs"]
     mod observe_generic_note;
+    #[path = "observe_param_hint.rs"]
+    mod observe_param_hint;
     #[path = "ord_bound_fixes.rs"]
     mod ord_bound_fixes;
+    #[path = "par_pool_lowering.rs"]
+    mod par_pool_lowering;
     #[path = "platform_nodes.rs"]
     mod platform_nodes;
     #[path = "platform_pipeline.rs"]
@@ -637,6 +643,8 @@ mod system {
     mod schema_lock_check_and_test_cli;
     #[path = "schema_lock_paths_note_behaviour.rs"]
     mod schema_lock_paths_note_behaviour;
+    #[path = "set_native_form_behaviour.rs"]
+    mod set_native_form_behaviour;
     #[path = "signature_auth.rs"]
     mod signature_auth;
     #[path = "signed_cookie_loop_workerd.rs"]

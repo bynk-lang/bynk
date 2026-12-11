@@ -98,14 +98,18 @@ included, and `--yes` clears none of them. An answer Bynk cannot get is a refusa
 | `bynk.split.unrecorded`, `bynk.split.ledger_stale` | the account has a split the ledger does not record, or the ledger records one the account does not have | `bynk revert` or `bynk deploy --promote` settles it from the account. |
 | `bynk.split.none` | `--promote` finds no routed split | Start one with `--percentage`. |
 | `bynk.split.unconfirmed` | after routing, the Worker's newest deployment is not the stable and the candidate at the asked shares | Run the same command again, or `bynk revert`. |
-| `bynk.split.pin_stale`, `bynk.split.pins_too_large` | a candidate caller was uploaded pinned to a callee candidate that is another version now, or its pins do not fit a variable (5,120 bytes) | `bynk revert` the caller and split it again; split fewer callees in one run. |
+| `bynk.revert.split_pinned`, `bynk.split.pin_stale`, `bynk.split.pins_too_large` | a candidate caller was uploaded pinned to a callee candidate that is another version now, its pins do not fit a variable (5,120 bytes), or a callee is reverted while a candidate caller is pinned to it | `bynk revert` the caller and split it again; split fewer callees in one run; revert the caller first. |
 | `bynk.split.credentials_missing`, `bynk.split.wrangler_old` | `CLOUDFLARE_API_TOKEN` or `CLOUDFLARE_ACCOUNT_ID` is not set (a split reads the account even for `--dry-run`), or wrangler is too old | Set both, or upgrade. |
 
-Two warnings do not refuse: `bynk.split.cron_both_versions`, because a cron with an
+Four warnings do not refuse: `bynk.split.cron_both_versions`, because a cron with an
 unchanged schedule runs on whichever version the percentages pick, so a job that must
-run on one build alone should not be split; and `bynk.split.accept_schema_ahead_unused`,
+run on one build alone should not be split; `bynk.split.accept_schema_ahead_unused`,
 for an `--accept-schema-ahead` binding that no Worker of the run declares (a typo asserts
-nothing).
+nothing); `bynk.split.pin_baked`, for a promoted caller whose old pin would starve a split
+callee's candidate (below); and `bynk.split.lock_unreadable`, when a promote cannot read
+`bynk.contracts.lock` to say whether it lacks what the split added. The rule between a refusal
+and a warning is the same throughout: anything that would cause a contract mismatch or a wrong
+pairing at run time refuses, and anything that only skews traffic warns.
 
 `--percentage` and `--promote` cannot go with `--move-agent`, `--accept-fresh-agent`,
 `--cancel-move`, `--prune`, `--secrets-file`, `--secret`, `--force`, `--confirm-delete` or
@@ -151,17 +155,54 @@ the pins.
 
 **The callee takes more than its share.** Because the stable callers meet the candidate callee by
 percentage **and** the candidate callers are pinned to it, the candidate callee serves more than
-`--percentage` of the project's own calls: about `N(2 − N)` (19% at 10%, 75% at 50%; measured at
+`--percentage` of the project's own calls: about `N(2 − N/100)` percent, with `N` the percentage (19% at 10%, 75% at 50%; measured at
 17.3% and 75.8%). A request that starts on a stable caller can still run the candidate callee's
 code. Read the error streams by `version` in `bynk tail` on the callee as well as on the caller. A
 callee that is also reached directly (a public route) is routed by the percentage for that traffic.
 
 **A promoted caller keeps its pins.** A promote routes the candidate to 100% without uploading it
-again, so the promoted caller still carries `BYNK_SPLIT_PINS`. While the callee is promoted, or
-redeployed, that is harmless (a version outside the deployment is ignored). But a later split of the
-callee, whose stable is the version the old pin names, would send every call from that caller to the
-callee's stable and starve the candidate of its share. Redeploy the caller before splitting the callee
-again; a warning for this case is planned (`bynk.split.pin_baked`).
+again, so the promoted caller still carries `BYNK_SPLIT_PINS`, and the ledger records it on the
+Worker. While the callee is promoted, or redeployed, that is harmless (a version outside the
+deployment is ignored). But a later split of the callee, whose stable is the version the old pin
+names, would send every call from that caller to the callee's stable and starve the candidate of its
+share, so Bynk warns (`bynk.split.pin_baked`) and says to redeploy the caller first, which builds a
+version with no pin. It only skews traffic, so it does not refuse.
+
+**The plan says the share.** For a callee a candidate caller is pinned to, the plan's JSON carries
+`effective_share` on its entry: the `N(2 − N/100)` share (in percent), labelled `calculated`.
+
+**Reverting a pinned callee.** `bynk revert --worker <callee>` is refused
+(`bynk.revert.split_pinned`) while a candidate caller is split and pinned to its candidate: the
+override would name a version the callee no longer serves, so the caller's calls would reach the
+stable, which cannot answer them. Revert the caller first, or revert them together (a whole-project
+revert steps callers first).
+
+**A caller deployed while the callee is split.** The candidate callee was built accepting what its
+stable callers expected when the split began. A caller deployed since, expecting another contract, is
+refused (`bynk.split.contract_not_accepted`): revert the callee's split and split it again so the
+candidate is built accepting the caller. A different Worker deployed with `--context` while a split is
+open is held to both versions of the callee, as before, and is reported as
+`bynk.deploy.contract_skew`, not as `bynk.split.contract_not_accepted`.
+
+**A worked example.** `shop-orders` (the callee) gives its `price` response a new optional field,
+and `shop-web` (the caller) is built against it:
+
+```bash
+bynk deploy --percentage 10 --dry-run --format json   # splits (callee first), lock_changed, effective_share
+bynk deploy --percentage 10 --yes                    # uploads and routes both; prints the lock change
+git add bynk.contracts.lock bynk.deploy.lock && git commit -m "Split shop-orders and shop-web"
+bynk tail --all --format json                        # events carry `version`: read both Workers, by version
+bynk deploy --percentage 50 --yes                    # adjust: no upload, the pins are unchanged
+bynk deploy --promote --yes                          # callee first; leaves bynk.contracts.lock alone
+git add bynk.deploy.lock && git commit -m "Promote the split"
+```
+
+The plan's `effective_share` says what to expect of the callee: `(100 − M)·N/100 + M`, for the
+callee routed `N`% and its pinned caller routed `M`%. With both at 10% the callee's candidate takes
+about 19% of the project's own calls, not 10%, and a defect in it reaches requests that began on
+the stable caller, so watch the callee's stream by `version` as closely as the caller's. Putting it
+back is `bynk revert`, which steps callers first and removes exactly the lock entries the split
+added; commit that change too.
 
 **What is still refused.**
 - `bynk.split.contract_callee_fixed`: a candidate caller whose callee is not split. Split the callee
@@ -171,7 +212,8 @@ again; a warning for this case is planned (`bynk.split.pin_baked`).
   candidate neither provides nor accepts, because the callee changed after its split began. Revert
   the callee's split and split both again.
 - `bynk.split.pin_stale`: a candidate caller pinned to a callee candidate that is another version
-  now. `bynk revert` the caller and split it again.
+  now (a callee that was promoted is not another version: its candidate is its only version, so the
+  pin still holds). `bynk revert` the caller and split it again.
 - `bynk.split.contract_breaking` for a change that is breaking, such as a new required response
   field, and `bynk.split.contract_unknown` when the shapes are not on record.
 

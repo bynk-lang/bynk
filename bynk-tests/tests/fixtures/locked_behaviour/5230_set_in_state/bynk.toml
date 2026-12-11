@@ -1,5 +1,5 @@
 [project]
-name = "seed-structural"
+name = "set-field"
 version = "0.1.0"
 
 [paths]
