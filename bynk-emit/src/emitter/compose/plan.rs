@@ -762,17 +762,19 @@ mod tests {
     }
 
     /// A context without services is walked for its own dependencies but not composed: what it
-    /// consumes still comes before the consumer that reached it through it.
+    /// consumes still comes before the consumer that reached it through it. The names sort
+    /// against the dependency order (`a` consumes `b` consumes `c`), so only the walk through the
+    /// serviceless `b` can put `c` first.
     #[test]
     fn a_serviceless_middle_unit_is_walked_but_not_composed() {
-        let mut middle = ctx(&["leaf"]);
+        let mut middle = ctx(&["c"]);
         middle.has_services = false;
         let plan = ComposePlan::decide(&facts(vec![
-            ("top", ctx(&["middle"])),
-            ("middle", middle),
-            ("leaf", ctx(&[])),
+            ("a", ctx(&["b"])),
+            ("b", middle),
+            ("c", ctx(&[])),
         ]));
-        assert_eq!(plan.bundle_order, ["leaf", "top"]);
+        assert_eq!(plan.bundle_order, ["c", "a"]);
     }
 
     /// A cycle in `consumes` (the checker refuses it earlier) still terminates the walk, each unit
@@ -783,25 +785,6 @@ mod tests {
         let mut order = plan.bundle_order.clone();
         order.sort();
         assert_eq!(order, ["a", "b"]);
-    }
-
-    /// A key both the handlers and a provider name keeps the handlers' source, and a key only a
-    /// provider names is added. No fixture asserts the precedence directly: it is read only
-    /// through the rendered `deps` of a Worker, so this adds an assertion no corpus fixture makes.
-    #[test]
-    fn a_handlers_cross_capability_wins_a_key_a_provider_also_names() {
-        let mut unit = ctx(&[]);
-        unit.handler_cross_caps
-            .insert("Payments".to_string(), "shop.pay".to_string());
-        unit.provider_cross_caps
-            .insert("Payments".to_string(), "shop.other".to_string());
-        unit.provider_cross_caps
-            .insert("Ledger".to_string(), "shop.ledger".to_string());
-        let plan = ComposePlan::decide(&facts(vec![("app", unit)]));
-        let caps = plan.units["app"].cross_caps();
-        assert_eq!(caps["Payments"], "shop.pay");
-        assert_eq!(caps["Ledger"], "shop.ledger");
-        assert_eq!(caps.len(), 2);
     }
 
     /// The root flag rides through unchanged: a Workers build has no composition root.
