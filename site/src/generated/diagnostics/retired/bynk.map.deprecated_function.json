@@ -1,0 +1,6 @@
+{
+  "code": "bynk.map.deprecated_function",
+  "lastRelease": "0.923.1",
+  "replacement": "the `Map` method form, such as `m.getOrElse(k, d)`; on the release before this one, `bynk check --fix=bynk.map.deprecated_function` rewrites every call site",
+  "why": "The `bynk.map` commons is removed, so its free functions are no longer a deprecated spelling: `uses bynk.map` is now an unknown unit."
+}

@@ -3329,18 +3329,13 @@ first-party enum, not the name.
 ## Related first-party modules
 
 Beyond capabilities, the `bynk` namespace also ships pure **commons** you bring
-in with `uses` (not `consumes`) — `bynk.list`, `bynk.map` and `bynk.set`
-(deprecated: every function is now a `List`, `Map` or `Set` method, and each call warns with a
-fix to it; `bynk.set` has `union`,
-`intersect`, `difference`, `isSubsetOf`, `filterSet` and `mapSet`),
-`bynk.string` (deprecated: its one function, `join`, is now `xs.join(sep)` on a `List[String]`, and a call warns with a fix to it)
-`bynk.url` (URLs and query strings, below), `bynk.html` (HTML escaping, below) and `bynk.range`
+in with `uses` (not `consumes`) — `bynk.url` (URLs and query strings, below), `bynk.html` (HTML escaping, below) and `bynk.range`
 (`If-Range`, below).
 These are ordinary functions with no effects; see the
 [type system reference](/reference/types/).
 
-`bynk.list` is deprecated (see below). Its three `Ord`-bounded free functions are the
-`List` methods `sort()`, `min()` and `max()`, which sit beside `xs.sortBy(key)` and `xs.min(key)`:
+The `bynk.list`, `bynk.map`, `bynk.set` and `bynk.string` commons are removed (see below). The
+`Ord`-bounded `List` methods `sort()`, `min()` and `max()` sit beside `xs.sortBy(key)` and `xs.min(key)`:
 
 | Function | Returns | Notes |
 |---|---|---|
@@ -3572,13 +3567,14 @@ consuming that bundle should `uses` only `bynk.locale.types`, since
 `bynk.locale` and every message-bundle commons both export a `render`. See
 [Localisation](/book/guides/localisation/).
 
-> **Deprecated (v0.91, ADR 0116 D6; completed by #3962):** every `bynk.list` free function
-> has a `List` method — `reverse`, `map`, `filter`, `find`, `any`, `all`, `traverse`,
-> `sort`, `min`, `max` — and emits a non-failing
-> `bynk.list.deprecated_function` warning at each call site (the build still
-> succeeds) with a machine-applicable fix to the method form: `map(xs, f)` →
-> `xs.map(f)`, `reverse(xs)` → `xs.reverse()`, and so on. Prefer the
-> [`List` methods](/reference/types/#list-methods); `bynk.list` will be removed in a later release.
+> **Removed.** The `bynk.list`, `bynk.map`, `bynk.set` and `bynk.string` commons were deprecated
+> in favour of the `List`, `Map`, `Set` and `List[String]` methods (v0.91 for `bynk.list`, ADR 0116
+> D6; #3961 and #3978 for the rest) and are gone: `uses bynk.list` is
+> `bynk.uses.unknown_commons`, with a note naming the replacement. On the last release that still
+> had them, `bynk check --fix=bynk.list.deprecated_function` (and the `map`, `set` and `string`
+> equivalents) rewrites every call: `map(xs, f)` → `xs.map(f)`, `reverse(xs)` → `xs.reverse()`,
+> and so on. See [Upgrading](/reference/upgrading/) and the
+> [`List` methods](/reference/types/#list-methods).
 
 **See also:** [Capabilities & providers](/reference/capabilities/),
 [Adapters](/reference/adapters/),

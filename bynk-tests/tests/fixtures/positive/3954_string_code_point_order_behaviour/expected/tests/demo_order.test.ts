@@ -6,7 +6,6 @@ import { __bynkEq } from "../__bynk_runtime/equality.js";
 import { __bynkCmpString } from "../__bynk_runtime/compare.js";
 import type { ValidationError } from "../__bynk_runtime/errors.js";
 import * as __ns_demo_order from "./../demo/order.js";
-import * as __ns_bynk_list from "./../bynk/list.js";
 
 <<bynk-shared: testing/expectation>>
 function __makeTestDeps() {
@@ -20,7 +19,6 @@ async function test_an_emoji_is_greater_than_a_fullwidth_tilde() {
     const { Pair, Pairs, byRecord, checked, emoji, literal, sorted, tilde, tooLong } = __ns_demo_order;
     type Pair = __ns_demo_order.Pair;
     type Pairs = __ns_demo_order.Pairs;
-    const { all, any, filter, find, map, max, min, reverse, sort, traverse } = __ns_bynk_list;
     if (!(!(__bynkCmpString(emoji(), tilde()) < 0))) { throw __bynkExpectFailure("tests/demo/order.bynk:7:10", 130, 150, "expect !(emoji() < tilde())"); }
     if (!(__bynkCmpString(emoji(), tilde()) > 0)) { throw __bynkExpectFailure("tests/demo/order.bynk:8:10", 160, 177, "expect emoji() > tilde()\n  expected: emoji() > tilde()\n  actual:   " + __bynkShow((emoji())) + " > " + __bynkShow((tilde()))); }
     if (!(__bynkCmpString(tilde(), emoji()) <= 0)) { throw __bynkExpectFailure("tests/demo/order.bynk:9:10", 187, 205, "expect tilde() <= emoji()\n  expected: tilde() <= emoji()\n  actual:   " + __bynkShow((tilde())) + " <= " + __bynkShow((emoji()))); }
@@ -40,7 +38,6 @@ async function test_sortBy__min_and_max_agree_with_the_operators() {
     const { Pair, Pairs, byRecord, checked, emoji, literal, sorted, tilde, tooLong } = __ns_demo_order;
     type Pair = __ns_demo_order.Pair;
     type Pairs = __ns_demo_order.Pairs;
-    const { all, any, filter, find, map, max, min, reverse, sort, traverse } = __ns_bynk_list;
     if (!(__bynkEq(sorted([emoji(), tilde()]), [tilde(), emoji()]))) { throw __bynkExpectFailure("tests/demo/order.bynk:13:10", 272, 320, "expect sorted([emoji(), tilde()]) == [tilde(), emoji()]\n  expected: sorted([emoji(), tilde()]) == [tilde(), emoji()]\n  actual:   " + __bynkShow((sorted([emoji(), tilde()]))) + " == " + __bynkShow(([tilde(), emoji()]))); }
     if (!(__bynkEq([...[emoji(), tilde()]].sort((__a: string, __b: string) => __bynkCmpString(((s: string) => s)(__b), ((s: string) => s)(__a))), [emoji(), tilde()]))) { throw __bynkExpectFailure("tests/demo/order.bynk:14:10", 330, 397, "expect [emoji(), tilde()].sortByDescending((s) => s) == [emoji(), tilde()]\n  expected: [emoji(), tilde()].sortByDescending((s) => s) == [emoji(), tilde()]\n  actual:   " + __bynkShow(([...[emoji(), tilde()]].sort((__a: string, __b: string) => __bynkCmpString(((s: string) => s)(__b), ((s: string) => s)(__a))))) + " == " + __bynkShow(([emoji(), tilde()]))); }
     if (!(__bynkEq(((__xs: readonly string[]) => {
@@ -97,7 +94,6 @@ async function test_a_derives_Ord_record_agrees() {
     const { Pair, Pairs, byRecord, checked, emoji, literal, sorted, tilde, tooLong } = __ns_demo_order;
     type Pair = __ns_demo_order.Pair;
     type Pairs = __ns_demo_order.Pairs;
-    const { all, any, filter, find, map, max, min, reverse, sort, traverse } = __ns_bynk_list;
     const xs = [{ name: emoji() }, { name: tilde() }];
     if (!(__bynkEq(byRecord(xs), [{ name: tilde() }, { name: emoji() }]))) { throw __bynkExpectFailure("tests/demo/order.bynk:21:10", 627, 693, "expect byRecord(xs) == [Pairs { name: tilde() }, Pairs { name: emoji() }]\n  expected: byRecord(xs) == [Pairs { name: tilde() }, Pairs { name: emoji() }]\n  actual:   " + __bynkShow((byRecord(xs))) + " == " + __bynkShow(([{ name: tilde() }, { name: emoji() }]))); }
     return { pass: true };
@@ -116,7 +112,6 @@ async function test_BMP_only_text_is_unchanged() {
     const { Pair, Pairs, byRecord, checked, emoji, literal, sorted, tilde, tooLong } = __ns_demo_order;
     type Pair = __ns_demo_order.Pair;
     type Pairs = __ns_demo_order.Pairs;
-    const { all, any, filter, find, map, max, min, reverse, sort, traverse } = __ns_bynk_list;
     if (!(__bynkCmpString("a", "b") < 0)) { throw __bynkExpectFailure("tests/demo/order.bynk:25:10", 742, 751, "expect \"a\" < \"b\"\n  expected: \"a\" < \"b\"\n  actual:   " + __bynkShow(("a")) + " < " + __bynkShow(("b"))); }
     if (!(__bynkCmpString("ab", "abc") < 0)) { throw __bynkExpectFailure("tests/demo/order.bynk:26:10", 761, 773, "expect \"ab\" < \"abc\"\n  expected: \"ab\" < \"abc\"\n  actual:   " + __bynkShow(("ab")) + " < " + __bynkShow(("abc"))); }
     if (!(!(__bynkCmpString("b", "a") < 0))) { throw __bynkExpectFailure("tests/demo/order.bynk:27:10", 783, 795, "expect !(\"b\" < \"a\")"); }
@@ -136,7 +131,6 @@ async function test_a_length_predicate_counts_an_emoji_once() {
     const { Pair, Pairs, byRecord, checked, emoji, literal, sorted, tilde, tooLong } = __ns_demo_order;
     type Pair = __ns_demo_order.Pair;
     type Pairs = __ns_demo_order.Pairs;
-    const { all, any, filter, find, map, max, min, reverse, sort, traverse } = __ns_bynk_list;
     if (!((checked().tag === "Ok"))) { throw __bynkExpectFailure("tests/demo/order.bynk:31:10", 857, 873, "expect checked().isOk()"); }
     if (!(__bynkEq(((__r: Result<Pair, ValidationError>) => __r.tag === "Ok" ? Some(__r.value) : None)(checked()), Some(literal())))) { throw __bynkExpectFailure("tests/demo/order.bynk:32:10", 883, 916, "expect checked().ok() == Some(literal())\n  expected: checked().ok() == Some(literal())\n  actual:   " + __bynkShow((((__r: Result<Pair, ValidationError>) => __r.tag === "Ok" ? Some(__r.value) : None)(checked()))) + " == " + __bynkShow((Some(literal())))); }
     if (!((tooLong().tag === "Err"))) { throw __bynkExpectFailure("tests/demo/order.bynk:33:10", 926, 943, "expect tooLong().isErr()"); }

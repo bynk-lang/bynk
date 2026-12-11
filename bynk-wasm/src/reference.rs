@@ -7,8 +7,8 @@
 //! functions are read out of the embedded first-party `.bynk` sources
 //! (`FIRSTPARTY_SOURCES`), signatures rendered by the same code hover and
 //! completion use, doc comments taken verbatim. Stability comes from the
-//! first-party unit table, deprecation from the checker's own
-//! `bynk.list.deprecated_function` table.
+//! first-party unit table. Nothing in the first-party library is
+//! deprecated at present, so no member carries a `deprecated` note.
 //!
 //! The catalogue is fixed for a build, so it is built once and cached; the JSON
 //! is a few tens of kilobytes (bounded by a test).
@@ -187,25 +187,12 @@ fn units() -> (Vec<CapabilityEntry>, Vec<ModuleEntry>) {
                         if f.private.is_some() {
                             return None;
                         }
-                        let deprecated = if *unit_name == "bynk.list" {
-                            bynk_check::checker::BYNK_LIST_DEPRECATED
-                                .iter()
-                                .find(|(n, _)| *n == id.name)
-                                .map(|(_, form)| format!("use the `List` method form `{form}`"))
-                        } else {
-                            bynk_check::checker::BYNK_COLLECTION_DEPRECATED
-                                .iter()
-                                .find(|(m, n, _, _)| m == unit_name && *n == id.name)
-                                .map(|(_, _, method, _)| {
-                                    format!("use the method form `.{method}(…)`")
-                                })
-                        };
                         Some(Member {
                             name: id.name.clone(),
                             signature: free_fn_signature(&id.name, f),
                             doc: doc_text(&f.documentation),
                             experimental: is_experimental(&format!("{unit_name}.{}", id.name)),
-                            deprecated,
+                            deprecated: None,
                         })
                     })
                     .collect();
@@ -313,8 +300,8 @@ mod tests {
         let now = member(clock, "operations", "now");
         assert!(now["signature"].as_str().unwrap().starts_with("now()"));
         // An op's doc is optional; a function with a doc block carries it.
-        let list = find(&v, "modules", "bynk.list");
-        assert!(member(list, "functions", "reverse")["doc"].is_string());
+        let url = find(&v, "modules", "bynk.url");
+        assert!(member(url, "functions", "parse")["doc"].is_string());
     }
 
     #[test]
@@ -331,29 +318,25 @@ mod tests {
     }
 
     #[test]
-    fn deprecated_list_functions_say_what_to_use() {
+    fn no_first_party_function_is_deprecated() {
         let v = json();
-        let list = find(&v, "modules", "bynk.list");
-        let map = member(list, "functions", "map");
-        assert_eq!(map["deprecated"], "use the `List` method form `xs.map(f)`");
-        assert!(map["doc"].is_string());
-        // Every function has a method form since #3962, `reverse` included.
-        assert_eq!(
-            member(list, "functions", "reverse")["deprecated"],
-            "use the `List` method form `xs.reverse()`"
-        );
+        for module in v["modules"].as_array().unwrap() {
+            for f in module["functions"].as_array().unwrap() {
+                assert!(
+                    f["deprecated"].is_null(),
+                    "{}.{} carries a deprecation: {}",
+                    module["name"],
+                    f["name"],
+                    f["deprecated"]
+                );
+            }
+        }
     }
 
     #[test]
     fn every_first_party_unit_with_functions_appears() {
         let v = json();
-        for name in [
-            "bynk.list",
-            "bynk.map",
-            "bynk.string",
-            "bynk.set",
-            "bynk.url",
-        ] {
+        for name in ["bynk.url", "bynk.locale", "bynk.html"] {
             assert!(
                 !find(&v, "modules", name)["functions"]
                     .as_array()
