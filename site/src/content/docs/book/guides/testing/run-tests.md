@@ -218,6 +218,8 @@ counted in the total.
 through the platform's doubles, and the lines it reaches there count: a route tested only at
 `system`, or an actor's predicate that only a `system` case evaluates, shows as covered. The
 Worker's own scaffold (its entry and wiring) is not source of yours and is left out, as before.
+A context that only runs inside a Worker (its own code is reached by `system` cases alone) now
+appears as a row, so a project's total can drop when such a context is listed with lines no case runs.
 Select the cases with `--suite` and `--case` and the rows follow: a context's handlers that the
 selected cases never run read as uncovered.
 

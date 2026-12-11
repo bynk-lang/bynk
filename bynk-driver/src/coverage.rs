@@ -23,7 +23,7 @@
 //! only, no branch coverage (DECISION B) — a `.bynk` line is *covered* if any
 //! generated line mapping to it executed; and the measured set excludes the
 //! `tests/` tree and the workers scaffold (DECISION D), except each Worker's
-//! `handlers.js`, the context's own code that a `system` case runs in process
+//! handlers modules, the contexts' own code that a `system` case runs in process
 //! (#5281), filtered once on the
 //! `out-js`-relative path of the executed `.js` — the emitted tree's own
 //! top-level `tests/`/`workers/` dirs — before the maps are even consulted. The
@@ -443,10 +443,11 @@ fn is_measurable_emitted(rel: &Path) -> bool {
     let mut comps = rel.components();
     match comps.next() {
         Some(Component::Normal(c)) if c == "tests" => return false,
-        // #5281: a Worker's `handlers.js` is the context's own code, the file a `system` case runs
-        // in process; the rest of `workers/` (`index.js`, `compose.js`) is scaffold.
+        // #5281: a context's handlers module is its own code, which a `system` case runs in
+        // process (the file, a group member's, or a split context's per-file modules); the rest
+        // of `workers/` (`index.js`, `compose.js`) is scaffold. The layout names them.
         Some(Component::Normal(c)) if c == "workers" => {
-            return rel.file_name().is_some_and(|f| f == "handlers.js");
+            return bynk_project::worker_layout::is_handlers_output(rel);
         }
         _ => {}
     }
@@ -1029,7 +1030,20 @@ mod tests {
         // #5281: a Worker's `handlers.js` is the context's own code, which a `system` case runs in
         // process; the rest of the scaffold is not measured.
         assert!(is_measurable_emitted(Path::new("workers/api/handlers.js")));
+        // A group member's, and each file of a split context (#1820).
+        assert!(is_measurable_emitted(Path::new(
+            "workers/core/shop-orders.handlers.js"
+        )));
+        assert!(is_measurable_emitted(Path::new(
+            "workers/api/handlers/place.js"
+        )));
+        assert!(is_measurable_emitted(Path::new(
+            "workers/core/shop-orders.handlers/place.js"
+        )));
         assert!(!is_measurable_emitted(Path::new("workers/api/index.js")));
+        assert!(!is_measurable_emitted(Path::new(
+            "workers/core/shop-orders.compose.js"
+        )));
         assert!(!is_measurable_emitted(Path::new("workers/api/compose.js")));
         assert!(!is_measurable_emitted(Path::new(
             "__bynk_runtime/result.js"

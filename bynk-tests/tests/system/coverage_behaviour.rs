@@ -223,6 +223,34 @@ fn a_route_reached_only_by_a_system_case_is_covered() {
     assert!(doc["coverage"].get("unmeasured").is_none(), "{doc}");
 }
 
+/// #5281: a context split across files (#1820) runs each file's own handlers module in the
+/// Worker, and a route reached only by a `system` case in one file is covered there while the
+/// other file's route is not.
+#[test]
+fn a_split_contexts_routes_are_covered_per_file() {
+    if skip_or_fail() {
+        return;
+    }
+    let rich = run_coverage(
+        "coverage_system_split_route",
+        "cov-system-split-rich",
+        false,
+    );
+    let row = |file: &str| {
+        rich.lines()
+            .find(|l| l.contains(file))
+            .unwrap_or_else(|| panic!("`{file}` is measured, got:\n{rich}"))
+            .to_string()
+    };
+    let api = row("src/shop/stock/api.bynk");
+    assert!(api.contains("100%") && api.contains("(4/4 lines)"), "{api}");
+    let extra = row("src/shop/stock/extra.bynk");
+    assert!(
+        extra.contains("(1/4 lines)") && extra.contains("uncovered: 4-6"),
+        "{extra}"
+    );
+}
+
 /// #5281, DECISION D: the project runs a `system` suite across the real Worker boundary *and* a
 /// plain unit suite over the `shop.util` commons. Coverage is attributed to `.bynk` source only: the
 /// workers scaffold (`index.js`, `compose.js`) and the generated `.ts`/`.js` never appear, but the
