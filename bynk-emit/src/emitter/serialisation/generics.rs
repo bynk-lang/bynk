@@ -926,6 +926,7 @@ pub fn emit_generic_helpers_qualified(
                         vec![set_ty, TsType::named("__BoundaryError")],
                     )),
                     body: vec![
+                        native_set_form(&set_ctor, &elem_ty),
                         array_shape_guard(),
                         const_(
                             "out",
@@ -1193,6 +1194,31 @@ fn plain_map_object(
             ),
             ret(ident("object")),
         ]),
+    )
+}
+
+/// #5230: the native form of a `Set` decoder: state a `Cell[Set[T]]` stored before a stored `Set` was
+/// written as an array holds a native `Set` of values already decoded, so it is rebuilt as the keyed (or
+/// plain) set, element for element, with no second decode. Anything else goes on to the array form.
+fn native_set_form(set_ctor: &TsExpr, elem_ty: &TsType) -> TsStmt {
+    let is_native = binary(
+        TsBinaryOp::InstanceOf,
+        ident("json"),
+        ident("globalThis.Set"),
+    );
+    let native = as_expr(
+        as_expr(ident("json"), TsType::named("unknown")),
+        TsType::named_with_args("Iterable", vec![elem_ty.clone()]),
+    );
+    if_(
+        is_native,
+        block(vec![ret(call(
+            ident("Ok"),
+            vec![TsExpr::New {
+                callee: Box::new(set_ctor.clone()),
+                args: vec![native],
+            }],
+        ))]),
     )
 }
 

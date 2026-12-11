@@ -1,0 +1,61 @@
+---
+#5230: a `Set` stored directly as an agent field's value (a `Cell[Set[T]]`, or a `Set` as a `Map`'s value) is stored as an array, like a nested set, so a typed seed and a `raw` seed can write it.
+---
+context shop
+
+type Colour = enum { Red, Green }
+
+type Item = {
+	sku: String,
+	qty: Int,
+}
+
+agent Cart {
+	key id: String
+
+	store tags: Cell[Set[String]] = Set.empty()
+	store colours: Cell[Set[Colour]] = Set.empty()
+	store items: Cell[Set[Item]] = Set.empty()
+	store groups: Map[String, Set[String]]
+
+	on call tag(t: String) -> Effect[()] {
+		tags.update((s) => s.insert(t))
+	}
+
+	on call hasTag(t: String) -> Effect[Bool] {
+		let s = tags
+		s.contains(t)
+	}
+
+	on call tagCount() -> Effect[Int] {
+		let s = tags
+		s.length()
+	}
+
+	on call hasColour(c: Colour) -> Effect[Bool] {
+		let s = colours
+		s.contains(c)
+	}
+
+	on call hasItem(i: Item) -> Effect[Bool] {
+		let s = items
+		s.contains(i)
+	}
+
+	on call addItem(i: Item) -> Effect[()] {
+		items.update((s) => s.insert(i))
+	}
+
+	on call inGroup(g: String, t: String) -> Effect[Bool] {
+		let found <- groups.get(g)
+		match found {
+			Some(s) => s.contains(t),
+			None => false,
+		}
+	}
+
+	on call group(g: String, t: String) -> Effect[()] {
+		let base: Set[String] = Set.empty()
+		groups.put(g, base.insert(t))
+	}
+}

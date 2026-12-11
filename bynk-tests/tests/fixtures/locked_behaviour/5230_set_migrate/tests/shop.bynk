@@ -1,0 +1,17 @@
+suite shop
+
+case "a migration reads a stored set from the previous version" {
+	seed Cart("m") at 1 {
+		tags: Set.of(["a", "b"]),
+	}
+	let n <- Cart("m").count()
+	expect n == 2
+	let h <- Cart("m").has("b")
+	expect h
+}
+
+case "a raw version-1 record carries its set forward" {
+	seed Cart("r") raw "{\"__v\":1,\"tags\":[\"x\"]}"
+	let n <- Cart("r").count()
+	expect n == 1
+}

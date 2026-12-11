@@ -468,6 +468,9 @@ export function __serialise_Set_Status(value: ReadonlySet<__ns_demo_wire.Status>
 }
 
 export function __deserialise_Set_Status(json: __JsonValue, path: string = "$"): Result<ReadonlySet<__ns_demo_wire.Status>, __BoundaryError> {
+  if (json instanceof globalThis.Set) {
+    return Ok(new __BynkKeySet<__ns_demo_wire.Status>(json as unknown as Iterable<__ns_demo_wire.Status>));
+  }
   if (!globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "array", actual: typeof json });
   }

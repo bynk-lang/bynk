@@ -280,6 +280,9 @@ export function __serialise_Set_String(value: ReadonlySet<string>): __JsonValue 
 }
 
 export function __deserialise_Set_String(json: __JsonValue, path: string = "$"): Result<ReadonlySet<string>, __BoundaryError> {
+  if (json instanceof globalThis.Set) {
+    return Ok(new globalThis.Set<string>(json as unknown as Iterable<string>));
+  }
   if (!globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "array", actual: typeof json });
   }

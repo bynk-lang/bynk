@@ -1,0 +1,87 @@
+version = 2
+
+[events]
+
+[agents."shop.Cart"]
+version = 1
+floor = 1
+
+[[agents."shop.Cart".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.Cart".shapes.fields]]
+name = "colours"
+kind = "Cell"
+type = "Set[|Green|Red]"
+refinement = "Set[|Green|Red]"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "colours"
+type = "Set"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "colours[]"
+type = "|"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "colours[]|Green"
+type = "variant"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "colours[]|Red"
+type = "variant"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "groups"
+kind = "Map"
+type = "String, Set[String]"
+refinement = "String, Set[String]"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "groups#0"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "groups#1"
+type = "Set"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "groups#1[]"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "items"
+kind = "Cell"
+type = "Set[{qty: Int, sku: String}]"
+refinement = "Set[{qty: Int, sku: String}]"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "items"
+type = "Set"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "items[]"
+type = "{}"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "items[].qty"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "items[].sku"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "tags"
+kind = "Cell"
+type = "Set[String]"
+refinement = "Set[String]"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "tags"
+type = "Set"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "tags[]"
+type = "String"

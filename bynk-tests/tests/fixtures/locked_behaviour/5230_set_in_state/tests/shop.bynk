@@ -1,0 +1,71 @@
+suite shop
+
+case "a set written by a handler is read back" {
+	do Cart("a").tag("red")
+	do Cart("a").tag("blue")
+	do Cart("a").tag("red")
+	let n <- Cart("a").tagCount()
+	expect n == 2
+	let t <- Cart("a").hasTag("blue")
+	expect t
+}
+
+case "a set of records round trips through a handler" {
+	do Cart("r").addItem(Item { sku: "x", qty: 1 })
+	let a <- Cart("r").hasItem(Item { sku: "x", qty: 1 })
+	expect a
+	let b <- Cart("r").hasItem(Item { sku: "x", qty: 2 })
+	expect !b
+}
+
+case "a typed seed writes a set of strings" {
+	seed Cart("s") at 1 {
+		tags: Set.of(["red", "blue"]),
+		colours: Set.empty(),
+		items: Set.empty(),
+		groups: Map.empty(),
+	}
+	let n <- Cart("s").tagCount()
+	expect n == 2
+	let t <- Cart("s").hasTag("red")
+	expect t
+}
+
+case "a typed seed writes a set of enum variants and of records" {
+	seed Cart("e") at 1 {
+		tags: Set.empty(),
+		colours: Set.of([Red]),
+		items: Set.of([{ sku: "x", qty: 1 }]),
+		groups: Map.empty(),
+	}
+	let r <- Cart("e").hasColour(Red)
+	expect r
+	let g <- Cart("e").hasColour(Green)
+	expect !g
+	let i <- Cart("e").hasItem(Item { sku: "x", qty: 1 })
+	expect i
+}
+
+case "a typed seed writes a map of sets" {
+	seed Cart("m") at 1 {
+		tags: Set.empty(),
+		colours: Set.empty(),
+		items: Set.empty(),
+		groups: Map.of([{ key: "g", value: Set.of(["a", "b"]) }]),
+	}
+	let a <- Cart("m").inGroup("g", "b")
+	expect a
+	let b <- Cart("m").inGroup("g", "z")
+	expect !b
+}
+
+case "a raw seed writes a set as an array" {
+	seed Cart("w") raw "{\"__v\":1,\"tags\":[\"red\",\"blue\"]}"
+	let n <- Cart("w").tagCount()
+	expect n == 2
+}
+
+case "a raw seed with a repeated element faults on load" {
+	seed Cart("d") raw "{\"__v\":1,\"tags\":[\"red\",\"red\"]}"
+	expect Cart("d").tagCount() faults
+}

@@ -6784,7 +6784,7 @@ npm install --save-dev wrangler@latest",
     },
     Explain {
         code: "bynk.test.seed_unsupported_type",
-        blurb: "A typed `seed` writes a field whose stored type is built from `String`, `Int`, `Float` and `Bool` with `Option`, `Result`, lists, sets, maps, records and sums. A leaf it has no literal of (`Duration`, `Instant`, `Bytes`, `Decimal`, `()`), a type the lock holds only by name, and a `Cell` that holds a `Set` itself cannot be written. Leave the field out and it starts from its default, or seed the whole record with `raw`.",
+        blurb: "A typed `seed` writes a field whose stored type is built from `String`, `Int`, `Float` and `Bool` with `Option`, `Result`, lists, sets, maps, records and sums. A leaf it has no literal of (`Duration`, `Instant`, `Bytes`, `Decimal`, `()`), and a type the lock holds only by name cannot be written. Leave the field out and it starts from its default, or seed the whole record with `raw`.",
         example: "seed Cart(\"a\") at 1 {\n\
                   \x20\x20owner: \"ann\",\n\
                   \x20\x20ttl: 5.minutes    // ✗ `ttl` holds a `Duration`\n\
