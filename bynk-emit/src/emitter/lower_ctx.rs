@@ -1193,6 +1193,17 @@ impl<'a> LowerCtx<'a> {
         }
     }
 
+    /// #3517: the `__sysdrive_trace_<svc>` driver for a `svc.trace(events)` address in a `system`
+    /// case, when `svc` is a `from tail` service of the target.
+    pub(crate) fn system_trace_driver(&self, service: &str) -> Option<String> {
+        match &self.mode {
+            BodyMode::IntegrationCase { system_jobs, .. } if system_jobs.tail.contains(service) => {
+                Some(format!("__sysdrive_trace_{service}"))
+            }
+            _ => None,
+        }
+    }
+
     /// #707: whether `(service, verb, path)` is a declared route of the system
     /// target — an undeclared one drives the `405` fall-through.
     pub(crate) fn has_system_http_route(&self, route: &(String, String, String)) -> bool {

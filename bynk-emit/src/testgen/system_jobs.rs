@@ -284,11 +284,31 @@ pub(super) fn emit_system_job_support(
                     services.event.insert(sname.clone());
                 }
             }
-            // #3517: a `from tail` service has no `system` job in PR A (its tier arrives with the export).
-            ServiceProtocol::Call
-            | ServiceProtocol::Http
-            | ServiceProtocol::WebSocket { .. }
-            | ServiceProtocol::Tail => {}
+            // #3517: a `from tail` service is driven through the Worker's real `tail()` entry: the case's
+            // `TraceEvent`s become the platform items the entry decodes (`__bynkDeliverTail`).
+            ServiceProtocol::Tail => {
+                let delivered = call(
+                    ident("__bynkDeliverTail"),
+                    vec![
+                        ident("events"),
+                        arrow(
+                            vec![TsParam::new("items", None), TsParam::new("exec", None)],
+                            method_call(
+                                ident(worker.clone()),
+                                "tail",
+                                vec![ident("items"), env.clone(), ident("exec")],
+                            ),
+                        ),
+                    ],
+                );
+                drivers.push(async_driver(
+                    format!("__sysdrive_trace_{sname}"),
+                    vec![TsParam::new("events", Some(any_type()))],
+                    vec![harness_const(), expr_stmt(await_expr(delivered))],
+                ));
+                services.tail.insert(sname.clone());
+            }
+            ServiceProtocol::Call | ServiceProtocol::Http | ServiceProtocol::WebSocket { .. } => {}
         }
     }
     let mut code = Vec::new();

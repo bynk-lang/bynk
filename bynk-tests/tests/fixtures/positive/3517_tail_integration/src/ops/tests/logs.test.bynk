@@ -1,0 +1,9 @@
+// #3517 slice 1b: an `integration` case reaches the `from tail` service in process, as a unit case does,
+// with the target's real collaborators wired.
+suite ops.logs as integration {
+  consumes bynk.cloudflare { TraceEvent, TraceOutcome }
+  case "a batch is delivered in process" {
+    let r <- ship.trace([TraceEvent { outcome: OutcomeOk }, TraceEvent { outcome: OutcomeExceededCpu }])
+    expect r == ()
+  }
+}

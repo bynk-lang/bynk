@@ -431,6 +431,23 @@ pub(super) fn emit_integration_module(
     let peeks = cases
         .iter()
         .any(|c| c.source.contains("D1.peek(") || c.source.contains("D1.seed("));
+    // #3517: a target with a `from tail` service has cases that build `TraceEvent`s, whose enum
+    // values (`OutcomeOk`) come from `bynk.cloudflare`, which is no participant.
+    let traces = !job_support.services.tail.is_empty();
+    if traces && !peeks {
+        let cloudflare = bynk_check::firstparty::CLOUDFLARE_UNIT;
+        stmts.push(TsStmt::decl(
+            TsDecl::ImportNamespace {
+                type_only: false,
+                alias: test_ns(cloudflare),
+                from: sibling_specifier(
+                    &relative_import_for_test(&commons_dir_for(cloudflare)),
+                    "js",
+                ),
+            },
+            None,
+        ));
+    }
     let mut exposed: Vec<String> = if job_support.code.is_empty() {
         Vec::new()
     } else {
@@ -775,16 +792,30 @@ pub(super) fn emit_integration_module(
         }
         // #3147: the `D1` value types a peeked statement's parameters name,
         // from `bynk.cloudflare`, which is no participant.
-        if peeks && let Some(cloudflare) = unit_tables.get(bynk_check::firstparty::CLOUDFLARE_UNIT)
+        if (peeks || traces)
+            && let Some(cloudflare) = unit_tables.get(bynk_check::firstparty::CLOUDFLARE_UNIT)
         {
-            let names: Vec<String> = [
-                "SqlError",
-                "SqlReadError",
-                "SqlRun",
-                "SqlStatement",
-                "SqlValue",
-            ]
-            .into_iter()
+            let d1: &[&str] = if peeks {
+                &["SqlError", "SqlReadError", "SqlRun", "SqlStatement", "SqlValue"]
+            } else {
+                &[]
+            };
+            let trace: &[&str] = if traces {
+                &[
+                    "TraceEvent",
+                    "TraceException",
+                    "TraceLevel",
+                    "TraceLog",
+                    "TraceOutcome",
+                    "TraceRequest",
+                ]
+            } else {
+                &[]
+            };
+            let names: Vec<String> = d1
+                .iter()
+                .chain(trace)
+                .copied()
             .filter(|n| cloudflare.types.contains_key(*n) && !harness_bound.contains(*n))
             .map(str::to_string)
             .collect();

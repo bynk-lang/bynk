@@ -345,6 +345,8 @@ pub(in crate::emitter) fn lower_system_schedule_call(
                 expr: Some(expr), ..
             }) => cx.system_schedule_driver(&id.name, expr),
             Some(HandlerAddress::Message { .. }) => cx.system_message_driver(&id.name),
+            // #3517: a tail service's events go through the Worker's `tail()` entry.
+            Some(HandlerAddress::Trace) => cx.system_trace_driver(&id.name),
             // Queue-batch-handler track, slice 5: the batch double's driver.
             Some(HandlerAddress::Batch) if is_system_batch_service(cx, &id.name) => {
                 Some(["__sysdrive_message_", id.name.as_str()].concat())

@@ -71,6 +71,8 @@ pub(super) fn emit_consumed_type_reexports(
                     | bynk_syntax::ast::HandlerKind::Cron { .. }
                     | bynk_syntax::ast::HandlerKind::Message
                     | bynk_syntax::ast::HandlerKind::Batch
+                    // #3517: `on trace`'s `List[TraceEvent]` is named by its `compose.ts` wrapper.
+                    | bynk_syntax::ast::HandlerKind::Trace
             )
         })
         .flat_map(|h| h.params.iter())

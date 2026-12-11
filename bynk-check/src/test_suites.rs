@@ -1469,6 +1469,8 @@ fn has_serialisation_edge(target: &UnitTable) -> bool {
                 | bynk_syntax::ast::ServiceProtocol::WebSocket { .. }
                 // #3898 (3b): a subscriber, driven through its event queue.
                 | bynk_syntax::ast::ServiceProtocol::Events { .. }
+                // #3517: a Tail Worker's trace items are decoded by the real `tail()` entry.
+                | bynk_syntax::ast::ServiceProtocol::Tail
         )
     })
 }

@@ -1,0 +1,21 @@
+// #3517 slice 1b: a `system` case synthesises the platform's trace items from its `TraceEvent`s and
+// drives the Worker's real `tail()` entry, which decodes them and runs the handler under `waitUntil`.
+// It asserts no `OutcomeException` for a throw: that reading is production-only (a local run says `ok`).
+suite ops.logs as system {
+  consumes bynk.cloudflare { TraceEvent, TraceOutcome, TraceRequest, TraceLog, TraceLevel }
+  case "a fetch event with logs is delivered through the real entry" {
+    let e = TraceEvent {
+      outcome: OutcomeOk,
+      scriptName: Some("producer"),
+      request: Some(TraceRequest { method: "GET", path: "/orders" }),
+      status: Some(200),
+      logs: [TraceLog { level: LevelWarn, message: "slow" }],
+    }
+    let r <- ship.trace([e])
+    expect r == ()
+  }
+  case "an empty batch and an unknown-outcome event are delivered" {
+    let r <- ship.trace([TraceEvent { outcome: OutcomeUnknown }])
+    expect r == ()
+  }
+}

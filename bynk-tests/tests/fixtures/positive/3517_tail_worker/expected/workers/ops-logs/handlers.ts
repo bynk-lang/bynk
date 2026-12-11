@@ -8,6 +8,8 @@ import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary
 import { TraceEvent } from "../../bynk/cloudflare.js";
 import { __serialise_TraceEvent, __deserialise_TraceEvent, __serialise_TraceException, __deserialise_TraceException, __serialise_TraceLevel, __deserialise_TraceLevel, __serialise_TraceLog, __deserialise_TraceLog, __serialise_TraceOutcome, __deserialise_TraceOutcome, __serialise_TraceRequest, __deserialise_TraceRequest } from "../../bynk/cloudflare.js";
 
+export { type TraceEvent };
+
 export const ship = {
   async queue_ship_0(events: readonly TraceEvent[], deps: {}): globalThis.Promise<void> {
     const failed = (events).filter((__x: TraceEvent) => ((e: TraceEvent) => __bynkEq(e.status, Some(500)))(__x));

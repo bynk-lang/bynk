@@ -1,6 +1,6 @@
 ---
 level: patch
-changelog: Tail Workers (#3517) slice 1b, behind `bynk.tail`: a `from tail` service now emits the Worker `tail` export, decoding the platform's trace items leniently into `TraceEvent` and running `on trace` under `ctx.waitUntil`, and a unit-tier case drives it with `svc.trace(events)`
+changelog: Tail Workers (#3517) slice 1b, behind `bynk.tail`: a `from tail` service now emits the Worker `tail` export, decoding the platform's trace items leniently into `TraceEvent` and running `on trace` under `ctx.waitUntil`, and a case at the unit, integration or system tier drives it with `svc.trace(events)` (the system tier through the real `tail()` entry)
 probes: emit_diagnostics, diagnostic_coverage, explained_codes
 ---
 
@@ -13,4 +13,5 @@ summary: Records how the Worker `tail` export decodes and runs a `from tail` han
 - **Lenient decode:** an unknown `outcome` reads `OutcomeUnknown`; a null `scriptName` or `eventTimestamp` reads `None`; an item that is not a `fetch` event has `request` and `status` of `None`; `scriptVersion` (an object with an `id`, or a bare string) reads `version`; a log's message array is joined and capped at 4096 characters; an unknown log level reads `LevelOther`. A garbage item decodes to an `OutcomeUnknown` event and never throws.
 - **Keying:** the handler is keyed `queue_<service>_0` on the compose surface, as a queue consumer's is, so the export, the unit tier and the compose wrapper share one name.
 - **Unit tier:** a case addresses the handler with `svc.trace(events)`, which passes the list straight to the handler in process. There is no `TraceEvent.sample()`: every field but `outcome` has a default, so `TraceEvent { outcome: OutcomeOk }` is the sample, and a second constructor would be a second way to write the same value.
-- **Not in this slice:** the system tier (a synthesised platform item driven through the real `tail()` export), the integration tier and the workerd conformance fixture. A system case will not assert an `OutcomeException` for a handler throw: that reading is production-only (a local run reports `ok`).
+- **System tier:** a case's `TraceEvent`s become platform-shaped items (`__bynkTailItem`) handed to the Worker's real `tail()` entry, so the lenient decode runs; a `from tail` service counts as a serialisation edge for `as system`. The integration tier reaches the handler in process, as the unit tier does. `TraceLog.at` and `TraceException.at` default to `None`, like `TraceEvent`'s optional fields.
+- **Not in this slice:** the workerd conformance fixture. A system case will not assert an `OutcomeException` for a handler throw: that reading is production-only (a local run reports `ok`).
