@@ -747,10 +747,14 @@ values are not carried over, and the build is refused (`bynk.agent.non_additive_
   deleted. A field renamed again keeps the whole history, so a record from before either rename is still read.
 
 A rename carried by a `migrate from` step is unchanged: the step names the old shape's fields itself.
-A record type used inside a `store` value is not renamed this way; a `replaces` on one of its fields is
-read from the wire (see [Renaming a field](/reference/types/#field-replaces)) but the lock still judges the
-stored shape by name, so change it with a `migrate` step. For the whole picture, see
-[Rename a field safely](/book/guides/type-system/rename-a-field-safely/).
+A field of a record type that a `store` value holds is renamed the same way: `size: Int replaces width`
+inside the record, wherever a `Cell`, or the value of a `Map`, holds it. The lock reads
+the recorded `width` as `size`, so the change is additive, needs no `migrate from` step, and a value stored
+under `width` reads back as `size`. A rename that also changes the field's type is still refused, as is a
+rename beneath a key (a `Set` element, a `Map` key or an `@indexed(by:)` composite), where the key's
+encoding names the field. For the whole picture, see
+[Rename a field inside a stored record](/book/guides/type-system/rename-a-field-safely/#rename-a-field-inside-a-stored-record)
+and [Rename a field safely](/book/guides/type-system/rename-a-field-safely/).
 
 ## Addressing and calling
 

@@ -689,6 +689,7 @@
 /book/reference/diagnostics/bynk.package.lock_out_of_date/
 /book/reference/diagnostics/bynk.package.name_mismatch/
 /book/reference/diagnostics/bynk.package.not_fetched/
+/book/reference/diagnostics/bynk.package.toolchain_too_old/
 /book/reference/diagnostics/bynk.package.unit_not_exported/
 /book/reference/diagnostics/bynk.package.unknown_unit/
 /book/reference/diagnostics/bynk.package.unsafe_source/
@@ -885,6 +886,7 @@
 /book/reference/diagnostics/bynk.revert.move_version/
 /book/reference/diagnostics/bynk.revert.secret_changed/
 /book/reference/diagnostics/bynk.secret.authorization_reveal_outside_test/
+/book/reference/diagnostics/bynk.secret.literal_in_source/
 /book/reference/diagnostics/bynk.secrets.computed_name/
 /book/reference/diagnostics/bynk.service.duplicate_call_handler/
 /book/reference/diagnostics/bynk.service.missing_from/
@@ -1364,6 +1366,10 @@
 /by-example/projects/todo/
 /by-example/projects/uptime-monitor/
 /by-example/projects/webhook-relay/
+/by-example/recipes/read-an-agents-own-key/
+/by-example/recipes/repeat-n-times-or-build-a-range/
+/by-example/recipes/run-an-effect-only-when-a-condition-holds/
+/by-example/recipes/time-an-operation-with-clock/
 /by-example/snippets/is-narrowing/
 /by-example/snippets/opaque-type/
 /by-example/snippets/refined-type/
@@ -2011,6 +2017,7 @@
 /reference/diagnostics/bynk.package.lock_out_of_date/
 /reference/diagnostics/bynk.package.name_mismatch/
 /reference/diagnostics/bynk.package.not_fetched/
+/reference/diagnostics/bynk.package.toolchain_too_old/
 /reference/diagnostics/bynk.package.unit_not_exported/
 /reference/diagnostics/bynk.package.unknown_unit/
 /reference/diagnostics/bynk.package.unsafe_source/
@@ -2226,6 +2233,7 @@
 /reference/diagnostics/bynk.revert.secret_changed/
 /reference/diagnostics/bynk.revert.split_pinned/
 /reference/diagnostics/bynk.secret.authorization_reveal_outside_test/
+/reference/diagnostics/bynk.secret.literal_in_source/
 /reference/diagnostics/bynk.secrets.computed_name/
 /reference/diagnostics/bynk.service.duplicate_call_handler/
 /reference/diagnostics/bynk.service.missing_from/

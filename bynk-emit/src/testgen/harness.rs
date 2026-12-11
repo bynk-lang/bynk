@@ -54,7 +54,9 @@ pub(super) fn emit_integration_harness<'a>(
     with_env: bool,
     // P4b (#2608): each `D1` database's migrations, run on each participant's
     // fresh database.
-    d1_migrations: &D1Migrations,
+    // #5368: and where each Worker is, since names derived from a Worker's directory take the
+    // group's, not the member's.
+    (d1_migrations, layout): (&D1Migrations, &bynk_project::worker_layout::WorkerLayout),
 ) -> Vec<TsStmt> {
     let mut body = Vec::new();
     // Declare every participant env first so sibling references resolve.
@@ -260,6 +262,7 @@ pub(super) fn emit_integration_harness<'a>(
             push_dataset_var(&mut body, &env, binding, p);
         }
     }
+    body.extend(group_env_merges(participants, layout));
     // Root env binds to every participant.
     // P7.2: deferred, same reason as `env_{ns}` above.
     body.push(TsStmt::const_stmt(
@@ -464,7 +467,10 @@ fn harness_memo() -> Vec<TsStmt> {
 /// through `__bynkRemoteBinding`, so every driver's request goes to the real
 /// runtime. Memoised per case like the in-process harness, so a case body
 /// lowers identically against either.
-pub(super) fn emit_remote_harness(participants: &[String]) -> Vec<TsStmt> {
+pub(super) fn emit_remote_harness(
+    participants: &[String],
+    layout: &bynk_project::worker_layout::WorkerLayout,
+) -> Vec<TsStmt> {
     use crate::ts_build::{assign, const_typed, ident, member, ret, str_lit};
     let mut body = vec![const_typed(
         "rootEnv",
@@ -475,10 +481,7 @@ pub(super) fn emit_remote_harness(participants: &[String]) -> Vec<TsStmt> {
         let binding = crate::emitter::bindings::service_binding(p).name;
         body.push(assign(
             member(ident("rootEnv"), binding),
-            crate::ts_build::call(
-                ident("__bynkRemoteBinding"),
-                vec![str_lit(worker_dir_name(p))],
-            ),
+            crate::ts_build::call(ident("__bynkRemoteBinding"), vec![str_lit(layout.dir(p))]),
         ));
     }
     body.push(ret(TsExpr::object(vec![(
@@ -997,6 +1000,51 @@ pub(super) fn json_codec_qual_for_target(
     qual
 }
 
+/// #5368: a `[deploy.workers]` group is one Worker, so its members share one `env` holding every
+/// member's bindings, and the group's `__loopback` hands the *caller's* `env` to the member it
+/// forwards to. The harness builds each participant's `env` from that context's own bindings, so a
+/// member reached through a sibling would run without its own (a KV namespace, a Durable Object
+/// namespace). Merge each group's participant envs into one object every member's `env` takes a
+/// copy of, an earlier member's binding standing where two share a name, as a deploy's merged list
+/// has each name once.
+fn group_env_merges(
+    participants: &[String],
+    layout: &bynk_project::worker_layout::WorkerLayout,
+) -> Vec<TsStmt> {
+    let mut out = Vec::new();
+    for (dir, members) in layout.groups() {
+        let here: Vec<&String> = members
+            .iter()
+            .filter_map(|m| participants.iter().find(|p| *p == m))
+            .collect();
+        if here.len() < 2 {
+            continue;
+        }
+        let envs: Vec<TsExpr> = here
+            .iter()
+            .map(|m| ident(env_binding(&test_ns(m))))
+            .collect();
+        let merged = ["__group_", &dir.replace('-', "_")].concat();
+        // `Object.assign({}, <last>, ..., <first>)`: a later argument overrides, so the first
+        // member's binding stands.
+        let mut args = vec![TsExpr::object(vec![])];
+        args.extend(envs.iter().rev().cloned());
+        out.push(TsStmt::const_stmt(
+            TsBindingName::Ident(merged.clone()),
+            None,
+            call(ident("globalThis.Object.assign"), args),
+            None,
+        ));
+        for env in envs {
+            out.push(expr_stmt(call(
+                ident("globalThis.Object.assign"),
+                vec![env, ident(merged.clone())],
+            )));
+        }
+    }
+    out
+}
+
 /// The integration double of a one-per-Worker binding, as the participant's
 /// `env` holds it: the same for every participant, or faulting until the case
 /// stubs the operation.
@@ -1053,7 +1101,10 @@ mod tests {
     /// memo, exactly as they were written as text before they were nodes (1B.5a).
     #[test]
     fn the_remote_harness_prints_as_it_always_did() {
-        let stmts = emit_remote_harness(&["shop".to_string(), "pay".to_string()]);
+        let stmts = emit_remote_harness(
+            &["shop".to_string(), "pay".to_string()],
+            &bynk_project::worker_layout::WorkerLayout::identity(),
+        );
         let printed: String = stmts[2..]
             .iter()
             .map(|s| bynk_ts::print_stmt(s, 0))

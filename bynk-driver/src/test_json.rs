@@ -107,19 +107,6 @@ pub struct Coverage {
     /// Whole-run percentage (0–100), rounded.
     pub percent: u32,
     pub files: Vec<FileCoverage>,
-    /// #5281: present when the run included `system` cases, whose Workers' lines are not
-    /// counted. Additive and last; absent otherwise, so every other document keeps its layout.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub unmeasured: Option<Unmeasured>,
-}
-
-/// #5281: what the coverage figures leave out.
-#[derive(Debug, PartialEq, Serialize)]
-pub struct Unmeasured {
-    /// How many `system` cases the run included.
-    pub system_cases: u32,
-    /// The sentence the text report prints.
-    pub note: String,
 }
 
 /// One measured `.bynk` file's line coverage.
@@ -156,10 +143,6 @@ impl From<&crate::coverage::CoverageReport> for Coverage {
                     covered_lines: f.covered_lines.clone(),
                 })
                 .collect(),
-            unmeasured: crate::coverage::system_cases_note(r.system_cases).map(|note| Unmeasured {
-                system_cases: r.system_cases,
-                note,
-            }),
         }
     }
 }
@@ -489,8 +472,7 @@ impl TestRun {
     /// coverage run over a project with nothing measurable reads like a normal
     /// run.
     pub fn with_coverage(mut self, report: &crate::coverage::CoverageReport) -> Self {
-        // A report that measured nothing is still kept when `system` cases ran: the note says why.
-        if !report.is_empty() || report.system_cases > 0 {
+        if !report.is_empty() {
             self.coverage = Some(Coverage::from(report));
         }
         self
@@ -1295,57 +1277,11 @@ mod tests {
                 uncovered: vec![7, 8, 9],
                 covered_lines: vec![3, 4],
             }],
-            system_cases: 0,
         };
         assert_eq!(
             serde_json::to_string(&Coverage::from(&report)).unwrap(),
             r#"{"covered":2,"lines":5,"percent":40,"files":[{"path":"src/demo/m.bynk","covered":2,"lines":5,"percent":40,"uncovered":[7,8,9],"covered_lines":[3,4]}]}"#
         );
-    }
-
-    /// #5281: a run that included `system` cases carries `unmeasured` last, with the count and the
-    /// note; a run with none keeps the layout above. A report that measured no line is still kept
-    /// when `system` cases ran, since the note is what explains it.
-    #[test]
-    fn coverage_says_when_system_cases_are_not_measured() {
-        let report = crate::coverage::CoverageReport {
-            files: vec![crate::coverage::FileCoverage {
-                path: "src/demo/m.bynk".into(),
-                covered: 2,
-                total: 5,
-                uncovered: vec![7, 8, 9],
-                covered_lines: vec![3, 4],
-            }],
-            system_cases: 2,
-        };
-        let json = serde_json::to_value(Coverage::from(&report)).unwrap();
-        assert_eq!(json["unmeasured"]["system_cases"], 2, "{json}");
-        let note = json["unmeasured"]["note"].as_str().unwrap();
-        assert!(
-            note.starts_with("2 `system` cases ran: lines reached only through a `system` case's Workers are not counted"),
-            "{note}"
-        );
-        // Last key, after `files`, so a consumer that predates it is unaffected.
-        let keys: Vec<&str> = json
-            .as_object()
-            .unwrap()
-            .keys()
-            .map(String::as_str)
-            .collect();
-        assert_eq!(keys.last(), Some(&"unmeasured"), "{keys:?}");
-        // Nothing measured, but `system` cases ran: the block is kept for the note.
-        let empty = crate::coverage::CoverageReport {
-            files: Vec::new(),
-            system_cases: 1,
-        };
-        let doc = TestRun::empty().with_coverage(&empty);
-        assert_eq!(
-            doc.coverage.as_ref().map(|c| c.unmeasured.is_some()),
-            Some(true)
-        );
-        // Nothing measured and no `system` case: dropped, as before.
-        let none = crate::coverage::CoverageReport::default();
-        assert!(TestRun::empty().with_coverage(&none).coverage.is_none());
     }
 
     #[test]

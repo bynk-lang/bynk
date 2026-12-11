@@ -1,0 +1,2 @@
+bynk.types.secret_at_boundary
+`Holder` cannot appear in a service handler signature — it holds a `Secret`

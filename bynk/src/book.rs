@@ -305,7 +305,7 @@ const TIERS: [(&str, Tier); 7] = [
     ("/reference/", Tier::Weight(1.0)),
     ("/by-example/", Tier::Weight(1.0)),
     // The compiled, task-shaped answer: it should win a near-tie.
-    ("/by-example/recipes/", Tier::Weight(1.5)),
+    ("/by-example/recipes/", Tier::Weight(1.2)),
     // They restate the Reference in normative prose, and should lose a near-tie.
     ("/reference/spec/", Tier::Weight(0.7)),
     ("/reference/diagnostics/", Tier::Weight(0.7)),
@@ -326,11 +326,72 @@ pub fn tier(url: &str) -> Tier {
 /// How many pinned sections may lead a result (D2).
 const PIN_LIMIT: usize = 2;
 
-/// The ids of the sections a hand-kept alias table pins to `query`. D2's table
-/// ships with S4; until then nothing is pinned, and [`search`] already puts
-/// whatever this returns first, at most [`PIN_LIMIT`] of them.
-fn pinned(_query: &str) -> &'static [&'static str] {
-    &[]
+/// The alias table (`site/src/data/book-aliases.json`, D2), embedded at build time; `[]` when the
+/// build had none.
+const ALIASES: &str = include_str!(concat!(env!("OUT_DIR"), "/book-aliases.json"));
+
+/// One entry of the alias table: query phrases, and the section they pin to the top of the results.
+#[derive(Debug, PartialEq, serde::Deserialize)]
+pub struct Alias {
+    /// Lower-case plain words, matched against a query as whole consecutive words.
+    pub phrases: Vec<String>,
+    /// The id of the section to pin (`<page path>#<slug>`).
+    pub section: String,
+}
+
+/// The embedded alias table. A table that does not parse reads as empty (a search never fails on
+/// it); `book_golden` holds the committed file to being valid.
+pub fn aliases() -> &'static [Alias] {
+    static TABLE: std::sync::OnceLock<Vec<Alias>> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| parse_aliases(ALIASES).unwrap_or_default())
+}
+
+/// Read an alias table from its JSON text.
+pub fn parse_aliases(text: &str) -> Result<Vec<Alias>, serde_json::Error> {
+    serde_json::from_str(text)
+}
+
+/// A phrase or query as the lower-case words it is matched by.
+fn words(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The sections `table` pins to `query`, best first: an entry matches when one of its phrases' words
+/// appear in the query, consecutively and whole; the longest phrase leads, ties in the table's order.
+/// A section is pinned once.
+pub fn pins<'a>(table: &'a [Alias], query: &str) -> Vec<&'a str> {
+    let query = words(query);
+    let mut hits: Vec<(usize, usize, &str)> = Vec::new();
+    for (order, alias) in table.iter().enumerate() {
+        let longest = alias
+            .phrases
+            .iter()
+            .map(|p| words(p))
+            .filter(|p| !p.is_empty() && query.windows(p.len()).any(|w| w == p.as_slice()))
+            .map(|p| p.len())
+            .max();
+        if let Some(len) = longest {
+            hits.push((len, order, alias.section.as_str()));
+        }
+    }
+    hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    let mut out: Vec<&str> = Vec::new();
+    for (_, _, section) in hits {
+        if !out.contains(&section) {
+            out.push(section);
+        }
+    }
+    out
+}
+
+/// The ids of the sections the alias table pins to `query`; [`search`] puts them first, at most
+/// [`PIN_LIMIT`] of them.
+fn pinned(query: &str) -> Vec<&'static str> {
+    pins(aliases(), query)
 }
 
 /// The best `limit` sections for `query`: a word in a heading counts more than
@@ -339,6 +400,17 @@ fn pinned(_query: &str) -> &'static [&'static str] {
 /// Release notes are left out unless `releases`. Ties keep the Book's reading
 /// order.
 pub fn search<'a>(book: &'a Book, query: &str, limit: usize, releases: bool) -> Vec<&'a Section> {
+    search_pinning(book, query, limit, releases, &pinned(query))
+}
+
+/// [`search`] with the sections to pin given, rather than read from the embedded alias table.
+fn search_pinning<'a>(
+    book: &'a Book,
+    query: &str,
+    limit: usize,
+    releases: bool,
+    pinned: &[&str],
+) -> Vec<&'a Section> {
     let terms = terms(query);
     if terms.is_empty() {
         return Vec::new();
@@ -375,7 +447,7 @@ pub fn search<'a>(book: &'a Book, query: &str, limit: usize, releases: bool) -> 
         scored.push((score * weight, order, section));
     }
     scored.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-    let mut out: Vec<&Section> = pinned(query)
+    let mut out: Vec<&Section> = pinned
         .iter()
         .take(PIN_LIMIT)
         .filter_map(|id| book.sections.iter().find(|s| s.id == *id))
@@ -804,6 +876,81 @@ mod tests {
         sections.iter().map(|s| s.trail.join(" > ")).collect()
     }
 
+    fn table(entries: &[(&[&str], &str)]) -> Vec<Alias> {
+        entries
+            .iter()
+            .map(|(phrases, section)| Alias {
+                phrases: phrases.iter().map(|p| p.to_string()).collect(),
+                section: section.to_string(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_alias_pins_when_its_phrase_is_in_the_query_as_whole_consecutive_words() {
+        let t = table(&[(&["for each", "iterate"], "reference/types#list-methods")]);
+        assert_eq!(
+            pins(&t, "how do I iterate a list"),
+            ["reference/types#list-methods"]
+        );
+        assert_eq!(pins(&t, "FOR EACH item"), ["reference/types#list-methods"]);
+        // Words, not substrings, and in order.
+        assert!(pins(&t, "iterates").is_empty());
+        assert!(pins(&t, "each for").is_empty());
+        assert!(pins(&t, "for the each").is_empty());
+        assert!(pins(&t, "").is_empty());
+    }
+
+    #[test]
+    fn the_longest_phrase_leads_ties_keep_the_tables_order_and_a_section_is_pinned_once() {
+        let t = table(&[
+            (&["time"], "a#one"),
+            (&["current time of day"], "a#two"),
+            (&["time of day"], "a#three"),
+            (&["day"], "a#one"),
+        ]);
+        assert_eq!(
+            pins(&t, "current time of day"),
+            ["a#two", "a#three", "a#one"]
+        );
+        let t = table(&[(&["x y"], "a#first"), (&["y z"], "a#second")]);
+        assert_eq!(pins(&t, "x y z"), ["a#first", "a#second"]);
+    }
+
+    #[test]
+    fn a_search_leads_with_its_pins_at_most_two_and_skips_an_unknown_id() {
+        let book = parse(&bundle());
+        let plain: Vec<String> = search_pinning(&book, "refined types", 5, false, &[])
+            .iter()
+            .map(|s| s.id.clone())
+            .collect();
+        // Pinned sections come first, in the order given, though the plain ranking puts them elsewhere.
+        let pinned_ids = ["reference/types#aliases", "book/guides/agents#handlers"];
+        let got: Vec<String> = search_pinning(&book, "refined types", 5, false, &pinned_ids)
+            .iter()
+            .map(|s| s.id.clone())
+            .collect();
+        assert_eq!(&got[..2], pinned_ids, "{got:?} from {plain:?}");
+        assert!(!got[2..].iter().any(|id| pinned_ids.contains(&id.as_str())));
+        // A third pin is dropped, an id the Book does not have is skipped.
+        let got = search_pinning(
+            &book,
+            "refined types",
+            5,
+            false,
+            &["no/such#id", "reference/types#aliases", "x#y", "z#w"],
+        );
+        assert_eq!(got[0].id, "reference/types#aliases");
+    }
+
+    #[test]
+    fn the_embedded_alias_table_parses() {
+        assert!(
+            parse_aliases(ALIASES).is_ok(),
+            "book-aliases.json is not a valid table"
+        );
+    }
+
     #[test]
     fn maps_a_source_page_to_its_hosted_url() {
         // Slice 5: a Reference page is served under /reference/, a Book page
@@ -965,7 +1112,7 @@ mod tests {
         assert_eq!(at("/book/guides/x/"), Tier::Weight(1.0));
         assert_eq!(at("/reference/agents/"), Tier::Weight(1.0));
         assert_eq!(at("/by-example/snippets/refined-type/"), Tier::Weight(1.0));
-        assert_eq!(at("/by-example/recipes/clock/"), Tier::Weight(1.5));
+        assert_eq!(at("/by-example/recipes/clock/"), Tier::Weight(1.2));
         assert_eq!(at("/reference/spec/scope/"), Tier::Weight(0.7));
         assert_eq!(at("/reference/diagnostics/"), Tier::Weight(0.7));
         assert_eq!(at("/reference/releases/v0-1-0/"), Tier::Excluded);

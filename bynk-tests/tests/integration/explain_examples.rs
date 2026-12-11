@@ -357,6 +357,10 @@ const NOT_BYNK_SOURCE: &[(&str, &str)] = &[
         "the example is a `[dependencies]` entry in `bynk.toml`, and the diagnostic is attributed to the manifest, which has no line to check",
     ),
     (
+        "bynk.package.toolchain_too_old",
+        "the example is a `[package] toolchain` entry in `bynk.toml`, and the diagnostic is attributed to the manifest, which has no line to check; the check depends on the running bynk's version, which a fixture cannot pin",
+    ),
+    (
         "bynk.project.export_context",
         "the example is a `[package] exports` entry in `bynk.toml`, and the diagnostic is attributed to the manifest, which has no line to check",
     ),

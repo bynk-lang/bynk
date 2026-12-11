@@ -3843,6 +3843,11 @@ agent Cart {
         example: "[dependencies]\nmoney = { package = \"acme/money\", path = \"pkg/lib\" }   // ✗ `pkg/lib` is the package `acme/lib`\n\nmoney = { package = \"acme/lib\", path = \"pkg/lib\" }     // ✓ the name it declares",
     },
     Explain {
+        code: "bynk.package.toolchain_too_old",
+        blurb: "A package can state the oldest `bynk` it compiles with, as `toolchain` under `[package]`: a released version with nothing around it, not a range. When the `bynk` running is older, the package is refused here, naming both versions, and not later with an error about a method this `bynk` does not have. The same check covers a path, a git and a registry dependency, whether or not it is locked, and the project's own package. A registry also skips a version for a `bynk` that is too old when it can choose another, and says so when it cannot. Upgrade `bynk`, or depend on an older version of the package. As the author, name a version you have tested against: that is the oldest `bynk` the package supports. A `bynk` that predates the key reads it as an unknown key in `[package]`, which means the same thing.",
+        example: "[package]\nname = \"acme/money\"\nversion = \"1.4.0\"\ntoolchain = \"0.930.0\"   // the oldest bynk this package compiles with\n\n// bynk 0.925.2, consuming it:\n// ✗ error[bynk.package.toolchain_too_old]: `acme/money` 1.4.0 needs bynk 0.930.0 or newer; this is bynk 0.925.2\n\n[dependencies]\nmoney = { package = \"acme/money\", version = \"^1.3\" }   // ✓ or take an older 1.x that this bynk supports",
+    },
+    Explain {
         code: "bynk.package.unit_not_exported",
         blurb: "A package lists in `exports` the units it offers to its users, and keeps the rest free to change, as a library keeps its internals. A unit that exists but is not listed is refused, so a consumer cannot come to rely on it. Use one of the exported units, or ask the package to export it. Leaving `exports` out shares every commons and adapter. A name the package does not declare at all is `bynk.package.unknown_unit`.",
         example: "exports = [\"notify\"]      // in the package's `bynk.toml`\n\nuses lib.internal     // ✗ not in `exports`\n\nuses lib.notify       // ✓ an exported unit",
@@ -5300,7 +5305,7 @@ agent Cart {
                 An unknown name is typically a typo, a missing declaration, or a \
                 reference to something defined in a module that has not been \
                 brought into scope. In an agent's handler the agent's `key` is not a \
-                bare name: read it as `self.<key>`.",
+                bare name: read it as `self.<key>`. In an observation predicate (`expect Cap.op called with …`) a name close to one of the operation's parameters is suggested, since the predicate sees the parameters by their names.",
         example: "let greeting = \"hi\"\n\
                   greetng          // ✗ no name `greetng` in scope\n\
                   greeting         // ✓ the bound name",
@@ -5434,6 +5439,11 @@ bynk revert --worker shop-orders",
         code: "bynk.secret.authorization_reveal_outside_test",
         blurb: "An `Authorization` carries a credential into `Fetch` and is never text in the program: `Fetch.send` is the one place it is revealed. A test case may read one with `reveal()`, for a structured check such as decoding a JWT's claims, because a test is where a credential is asserted on. Anywhere else, compare it with `matches(other)`, which is constant-time and available everywhere, or keep it a `Secret` until `bearer()` or `basic(user)` makes the `Authorization`.",
         example: "a.reveal()        // ✗ outside a test case: the credential's text is read\na.matches(other)  // ✓ constant-time, available everywhere",
+    },
+    Explain {
+        code: "bynk.secret.literal_in_source",
+        blurb: "A `Secret` is made at run time, from text the program did not write: decoded from a token exchange's reply (a record field typed `Secret`, filled by `Json.decode`), read from the platform with `Secrets.get`, or computed and wrapped with `Secret.of(expr)`, such as a JWT the program signed. `Secret.of` given a string literal or a `const` would put the secret in source, where it is committed and read by anyone who can read the code, so it is refused outside a test case. The check is syntactic: it sees a literal, a `const`, or text built only of those, written as the argument, and does not follow a value bound first (`let t = \"…\"` then `Secret.of(t)`), so it guards against writing a secret in source by accident and is not a proof that none is. A test case may write one: `Secret.of(\"…\")` is how a case builds the credential it expects.",
+        example: "// demo/vault.bynk\nSecret.of(\"ghs_live_token\")   // ✗ a literal: the secret is in source\nSecret.of(raw)   // ✓ computed, or decoded, at run time",
     },
     Explain {
         code: "bynk.service.duplicate_call_handler",
@@ -7398,7 +7408,7 @@ npm install --save-dev wrangler@latest",
     },
     Explain {
         code: "bynk.types.field_access_on_non_record",
-        blurb: "`.name` reads a field, and only a record has fields. A `String`, an `Int` or a `List` has methods instead, called with parentheses, so `name.length` is not a field read but `name.length()` is a call. A refined type is already its base type, so there is nothing to unwrap. To get at a sum type's payload, use `match`. A field a record lacks is `bynk.types.unknown_field`.",
+        blurb: "`.name` reads a field, and only a record has fields. A `String`, an `Int` or a `List` has methods instead, called with parentheses, so `name.length` is not a field read but `name.length()` is a call. A refined type is already its base type, so there is nothing to unwrap. To get at a sum type's payload, use `match`. A field a record lacks is `bynk.types.unknown_field`. A `Duration` unit after an `Int` that is not a literal (`COUNT.seconds`) is the same mistake: only an integer literal followed by a unit is a `Duration`, and a count becomes one by scaling a unit, `COUNT * 1.second`, which the fix applies.",
         example: "fn size(name: String) -> Int {\n    name.length    // ✗ `String` is not a record; `length` is a method\n}\n\nfn size(name: String) -> Int {\n    name.length()    // ✓\n}",
     },
     Explain {
@@ -7992,16 +8002,18 @@ npm install --save-dev wrangler@latest",
     },
     Explain {
         code: "bynk.types.secret_at_boundary",
-        blurb: "A `bynk` `Secret` is a value read from the platform's secret store, and it has no \
-                stored, sent or encoded form (nor has the `Authorization` made from one): putting one in a record, event or `store` field, \
+        blurb: "A `bynk` `Secret` is a value read from the platform's secret store or decoded from a token exchange's reply, and it has no \
+                stored, sent or encoded form (nor has the `Authorization` made from one): putting one in a `store` field, a sum-variant payload, an event, \
                 or passing one into or out of a handler, would write the secret into data that \
-                is persisted, logged or shown to a caller. Keep a `Secret` in a local binding \
+                is persisted, logged or shown to a caller. A record may hold a `Secret` field (it is filled by `Json.decode`), \
+                but then the record itself is refused wherever it would cross a boundary. Keep a `Secret` in a local binding \
                 or a function parameter and use it where it is read, with `matches(candidate)` \
                 to compare or `reveal()` to hand its text to the one call that needs it. A \
                 capability operation may take or return one: that is how `Secrets.get` and \
                 `StoredSecret.get` produce it.",
-        example: "type Credentials = {\n    owner: String,\n    token: Secret,     // ✗ a secret cannot be held in a type\n}\n\n\
-                  type Credentials = {\n    owner: String,     // ✓ read the secret where it is used\n}",
+        example: "type Credentials = {\n    owner: String,\n    token: Secret,\n}\n\n\
+                  on call(c: Credentials) -> Effect[Int] by Caller {   // ✗ a record that holds a secret crosses a handler\n\n\
+                  on call(owner: String) -> Effect[Int] by Caller {   // ✓ take only what may cross",
     },
     Explain {
         code: "bynk.types.secret_not_comparable",
@@ -11282,6 +11294,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A git dependency has no `bynk.lock` entry, or its store entry is missing; `bynk fetch` fetches it (refused under `--offline`).",
     ),
     d(
+        "bynk.package.toolchain_too_old",
+        "A package states, in `[package] toolchain`, a minimum `bynk` newer than the one running: a dependency (path, git or registry, locked or not) or the project's own package.",
+    ),
+    d(
         "bynk.package.unit_not_exported",
         "A `uses` or `consumes` reaches a unit its dependency declares but doesn't list in `[package] exports`.",
     ),
@@ -12243,6 +12259,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.secret.authorization_reveal_outside_test",
         "`Authorization.reveal()` is written outside a test case: a program never reads an `Authorization`'s text.",
+    ),
+    d(
+        "bynk.secret.literal_in_source",
+        "`Secret.of` is given a string literal or a `const` outside a test case: a secret is never written in source.",
     ),
     warn(d(
         "bynk.secrets.computed_name",

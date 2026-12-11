@@ -1,0 +1,9 @@
+context vault
+
+consumes bynk { Secret }
+
+const TOKEN: String = "ghs_live"
+
+fn fabricated() -> Secret {
+    Secret.of(TOKEN)
+}

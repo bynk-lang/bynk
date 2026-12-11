@@ -4,8 +4,15 @@ consumes bynk { Secret }
 
 type Credentials = {
     owner: String,
+    token: Secret,
 }
 
-fn accepts(token: Secret, guess: String) -> Bool {
-    token.matches(guess)
+service open {
+    on call(owner: String) -> Effect[Int] by Caller {
+        1
+    }
+}
+
+fn accepts(c: Credentials, guess: String) -> Bool {
+    c.token.matches(guess)
 }

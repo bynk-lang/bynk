@@ -1,0 +1,2 @@
+bynk.types.json_uncodable
+`Either[Secret, Int]` cannot be decoded from JSON

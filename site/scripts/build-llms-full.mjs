@@ -152,7 +152,38 @@ function expand(markdown, where) {
       out.push(m ? (m[1] === "grammar" ? grammarBlock(m[2], where) : semanticsText(m[2])) : line);
     }
   }
-  return withTitle(out, front?.[1]).join("\n");
+  return withTasks(withTitle(out, front?.[1]), front?.[1]).join("\n");
+}
+
+/** The `tasks:` list of a page's frontmatter (a recipe's plain-word phrases, track D4), or `[]`. */
+function tasksOf(frontmatter) {
+  const lines = (frontmatter ?? "").split("\n");
+  const at = lines.findIndex((l) => /^tasks:\s*$/.test(l));
+  if (at === -1) return [];
+  const tasks = [];
+  for (const line of lines.slice(at + 1)) {
+    const item = /^\s+-\s+(.+?)\s*$/.exec(line);
+    if (!item) break;
+    tasks.push(item[1].replace(/^(["'])(.*)\1$/, "$2"));
+  }
+  return tasks;
+}
+
+/** A recipe's `tasks` as one line under its title, `Also asked as: current time · how long did it
+ *  take · …`. That puts the phrases into the page's first section, so the search's word-and-phrase
+ *  scoring finds the recipe by any of them (a single word of one too) and a `titles` search shows
+ *  them, with no change to the search for recipes beyond their tier. */
+function withTasks(lines, frontmatter) {
+  const tasks = tasksOf(frontmatter);
+  if (tasks.length === 0) return lines;
+  let inFence = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*```/.test(lines[i])) inFence = !inFence;
+    else if (!inFence && /^# \S/.test(lines[i])) {
+      return [...lines.slice(0, i + 1), "", `Also asked as: ${tasks.join(" · ")}`, ...lines.slice(i + 1)];
+    }
+  }
+  return lines;
 }
 
 /** A page's title lives in its frontmatter, which is stripped above, and many

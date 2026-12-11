@@ -1,0 +1,11 @@
+context shop.vault
+
+consumes bynk { Secret }
+
+type Token = {
+    token: Secret,
+}
+
+fn write(ts: List[Token]) -> String {
+    Json.encode(ts)
+}

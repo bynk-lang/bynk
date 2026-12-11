@@ -513,8 +513,8 @@ pub enum Command {
         /// place, before checking (#2642): the same fixes the editor's
         /// "fix all" applies, repeated until none remain. Writes only files
         /// that change, does not format, and writes nothing if applying the
-        /// fixes would leave a problem that needs a human. What remains is
-        /// reported as usual. `--fix=<code>[,<code>…]` takes only the fixes of
+        /// fixes would introduce an error that needs a human; a warning a fix
+        /// reveals never stops it. What remains is reported as usual. `--fix=<code>[,<code>…]` takes only the fixes of
         /// the named diagnostic codes (a hint's too, when named): for a single
         /// migration, such as an upgrade note's one change. An unknown code is
         /// an error that names the nearest real one (#3537).

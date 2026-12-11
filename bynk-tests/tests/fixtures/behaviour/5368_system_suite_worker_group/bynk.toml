@@ -1,0 +1,8 @@
+[project]
+name = "system-suite-worker-group"
+version = "0.1.0"
+
+# #5368: two contexts share one Worker, `workers/core/`. A `system` suite over one member
+# imports that Worker's files, not a per-context `workers/shop-stock/` that does not exist.
+[deploy.workers.core]
+contexts = ["shop.stock", "shop.pricing"]

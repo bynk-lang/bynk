@@ -61,9 +61,10 @@ ones from a terminal or CI.
 
 `--fix` writes nothing, and exits non-zero, in two cases:
 
-- A fix would leave a problem that needs a human: a diagnostic with no single
+- A fix would introduce an *error* that needs a human: an error with no single
   machine-applicable fix, or a choice between candidates. The message names it.
-  Fix that one by hand, then run `--fix` again.
+  Fix that one by hand, then run `--fix` again. A warning never stops a run, even
+  one the fix reveals: it is reported afterwards, as `check` reports it.
 - The fixes keep being applied for ten rounds, which means two of them are undoing
   each other. The message lists the codes involved; that is a compiler bug worth
   reporting.
