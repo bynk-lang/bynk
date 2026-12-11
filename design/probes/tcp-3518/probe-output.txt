@@ -1,0 +1,25 @@
+servers up
+=== loopback
+{"opened":{"ok":{"remoteAddress":"127.0.0.1:7001"}},"got":["ping\r\n"]}
+=== localhost
+{"opened":{"ok":{"remoteAddress":"localhost:7001"}},"closed":{"ok":"still-open"}}
+=== refused
+{"opened":{"err":"Error: proxy request failed, cannot connect to the specified address","name":"Error","msg":"proxy request failed, cannot connect to the specified address"},"closed":{"err":"Error: proxy request failed, cannot connect to the specified address","name":"Error","msg":"proxy request failed, cannot connect to the specified address"},"got":["<EOF>"]}
+=== chunks
+{"chunks":["hel","lo ","wor","ld\r\n","<EOF>"],"closed":{}}
+=== reset
+{"got":["hello\r\n","<readErr Error: Network connection lost.>"],"closed":{}}
+=== acceptClose
+{"got":["<EOF>"],"writeAfterEof":{"err":"TypeError: This WritableStream has been closed.","name":"TypeError","msg":"This WritableStream has been closed."},"closed":{}}
+=== starttls
+{"g":"220 ready\r\n","g2":"220 go\r\n","opened":{"err":"Error: internal error; reference = fkhhaeplbkgf7fc6meta2hng","name":"Error","msg":"internal error; reference = fkhhaeplbkgf7fc6meta2hng"},"wr":{"err":"Error: internal error; reference = vl7omj8qiuv5qb7fir65h3u4","name":"Error","msg":"internal error; reference = vl7omj8qiuv5qb7fir65h3u4"},"got":["<readErr Error: internal error; reference = gaf8qccqu4eipaipcstqqot6>"],"origClosed":{}}
+=== starttlsUnsupported
+{"err":"TypeError: The `secureTransport` socket option must be set to 'starttls' for startTls to be used."}
+=== tlsOn
+{"opened":{"err":"Error: proxy request failed, cannot connect to the specified address","name":"Error","msg":"proxy request failed, cannot connect to the specified address"},"closed":{"err":"Error: proxy request failed, cannot connect to the specified address","name":"Error","msg":"proxy request failed, cannot connect to the specified address"}}
+=== disallowed
+{"10.0.0.1:80":{"opened":{"ok":{"remoteAddress":"10.0.0.1:80"}},"closed":{"ok":"pending"}},"192.168.1.1:80":{"opened":{"ok":{"remoteAddress":"192.168.1.1:80"}},"closed":{"ok":"pending"}},"169.254.169.254:80":{"opened":{"ok":{"remoteAddress":"169.254.169.254:80"}},"closed":{"ok":"pending"}},"[::1]:7001":{"opened":{"err":"Error: proxy request failed, cannot connect to the specified address","name":"Error","msg":"proxy request failed, cannot connect to the specified address"},"closed":{"err":"Error: proxy request failed, cannot connect to the specified address","name":"Error","msg":"proxy request failed, cannot connect to the specified address"}},"1.1.1.1:25":{"opened":{"err":"Error: proxy request failed, cannot connect to the specified address","name":"Error","msg":"proxy request failed, cannot connect to the specified address"},"closed":{"err":"Error: proxy request failed, cannot connect to the specified address","name":"Error","msg":"proxy request failed, cannot connect to the specified address"}},"127.0.0.1:25":{"opened":{"err":"Error: proxy request failed, cannot connect to the specified address","name":"Error","msg":"proxy request failed, cannot connect to the specified address"},"closed":{"err":"Error: proxy request failed, cannot connect to the specified address","name":"Error","msg":"proxy request failed, cannot connect to the specified address"}}}
+=== privateName
+{"localtest.me":{"opened":{"err":"Error: proxy request failed, cannot connect to the specified address","name":"Error","msg":"proxy request failed, cannot connect to the specified address"}},"nip.io":{"opened":{"err":"Error: proxy request failed, cannot connect to the specified address","name":"Error","msg":"proxy request failed, cannot connect to the specified address"}},"127.0.0.1.nip.io":{"opened":{"err":"Error: proxy request failed, cannot connect to the specified address","name":"Error","msg":"proxy request failed, cannot connect to the specified address"}},"localhost.localdomain":{"opened":{"err":"Error: proxy request failed, cannot connect to the specified address","name":"Error","msg":"proxy request failed, cannot connect to the specified address"}}}
+=== badAddr
+{"nohostport":{"thrownSync":"TypeError: Specified address is missing port."},"host:99999":{"thrownSync":"TypeError: Specified address could not be parsed."},"host:0":{"opened":{"err":"Error: proxy request failed, cannot connect to the specified address","name":"Error","msg":"proxy request failed, cannot connect to the specified address"}}}
