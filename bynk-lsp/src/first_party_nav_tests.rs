@@ -348,8 +348,8 @@ async fn without_a_store_behaviour_is_as_before() {
 /// materialised source once the file exists, and a note (as before) when the unit is unknown.
 #[tokio::test]
 async fn a_label_in_a_first_party_unit_points_at_its_source() {
-    let _guard = ENV.lock().await;
-    let home = store();
+    let store = Store::new("label");
+    let home = store.dir.clone();
     let url = bynk_check::firstparty::UNITS
         .iter()
         .find(|u| u.name == "bynk.url")

@@ -1,7 +1,7 @@
 //! #5349 (ADR 0057, 0095, amended): navigating into the source of a first-party (`bynk.*`) unit.
 //!
 //! The standard library's sources are embedded, so a definition, a document link or a hover
-//! cannot point at a file until one is written ([`bynk_ide::first_party_source`]). This turns the
+//! cannot point at a file until one is written ([`crate::first_party_source`]). This turns the
 //! checker's first-party side table (`ProjectIndex::first_party_sites`, `first_party_refs`) into
 //! `file://` locations in those copies. Rename, references and workspace-symbol never come
 //! through here: a first-party declaration is still not a project symbol.
@@ -47,7 +47,7 @@ pub fn label_location(
     source: &str,
     span: bynk_syntax::span::Span,
 ) -> Option<Location> {
-    let path = bynk_ide::first_party_source::materialise(identity_path)?;
+    let path = crate::first_party_source::materialise(identity_path)?;
     Some(Location {
         uri: Url::from_file_path(path).ok()?,
         range: crate::position::span_to_range(source, span),
