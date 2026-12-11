@@ -1031,7 +1031,7 @@ fn group_env_merges(
         args.extend(envs.iter().rev().cloned());
         out.push(TsStmt::const_stmt(
             TsBindingName::Ident(merged.clone()),
-            Some(TsType::named("any")),
+            None,
             call(ident("globalThis.Object.assign"), args),
             None,
         ));
