@@ -66,6 +66,8 @@ pub enum TailEventKind {
     Exception,
     Request,
     TailInfo,
+    /// #5392: a request, queue batch or other invocation that logged nothing and threw nothing.
+    Invocation,
 }
 
 /// A request's fault as `bynk tail` writes it: [`crate::trace::TraceFault`] whose `message` can be
@@ -229,6 +231,24 @@ pub enum TailEvent {
         /// The message's `eventTimestamp`, epoch milliseconds; `null` when absent.
         at: Option<i64>,
     },
+    /// #5392: an invocation Wrangler reported that carries no log, no exception and no tail-info,
+    /// such as a healthy request from a Worker that logs nothing. Without it that request is
+    /// invisible to `bynk tail --format json`, and so is the `version` that served it. An
+    /// invocation with a log or an exception is already told by those events and gets none.
+    Invocation {
+        worker: String,
+        context: String,
+        outcome: Option<String>,
+        method: Option<String>,
+        route: Option<String>,
+        status: Option<u16>,
+        /// The message's `eventTimestamp`, epoch milliseconds; `null` when absent.
+        at: Option<i64>,
+        /// #5049: the deployed version that served it (`scriptVersion.id`), when Wrangler
+        /// reports one; absent otherwise.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        version: Option<String>,
+    },
     /// One uncaught or reported exception.
     Exception {
         worker: String,
@@ -275,6 +295,7 @@ impl TailEvent {
             TailEvent::Exception { .. } => Some(TailEventKind::Exception),
             TailEvent::Request { .. } => Some(TailEventKind::Request),
             TailEvent::TailInfo { .. } => Some(TailEventKind::TailInfo),
+            TailEvent::Invocation { .. } => Some(TailEventKind::Invocation),
             TailEvent::TailStarted { .. } | TailEvent::TailEnded { .. } => None,
         };
         if kind.is_some_and(|k| !opts.events.is_empty() && !opts.events.contains(&k)) {
@@ -854,6 +875,20 @@ fn parse_tail_json(
                 version: version.clone(),
             });
         }
+    }
+    // #5392: nothing above said anything about this message, which is an invocation that logged
+    // nothing and threw nothing. Say that it happened, and which version served it.
+    if events.is_empty() && raw.get("outcome").is_some() {
+        events.push(TailEvent::Invocation {
+            worker: worker.to_string(),
+            context: fallback_context.to_string(),
+            outcome,
+            method,
+            route,
+            status,
+            at: event_time,
+            version,
+        });
     }
     events
 }
@@ -2328,6 +2363,100 @@ mod tests {
     /// #5049: the deployed version, when the message carries `scriptVersion`, is on its log,
     /// request and exception events; with none the key is absent (every recorded-shape message).
     /// The message with it is the fixture's SYNTHETIC last one.
+    /// #5392: a message with no log, no exception and no tail-info (a healthy request from a Worker
+    /// that logs nothing) used to produce no event at all, so a split's traffic was invisible to
+    /// `bynk tail --format json`. It is an `invocation`, carrying the version that served it.
+    fn invocation_lines(raw: &str, tag: &str) -> Vec<String> {
+        let dir = scratch(tag);
+        let value: serde_json::Value = serde_json::from_str(raw).unwrap();
+        let events = parse_tail_json(
+            &value,
+            "shop-orders",
+            "shop.orders",
+            &Rewriter::new(&dir),
+            &shapes(),
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        events.iter().map(tail_event_line).collect()
+    }
+
+    #[test]
+    fn a_request_with_no_logs_or_exceptions_is_an_invocation_event() {
+        let lines = invocation_lines(
+            r#"{"outcome":"ok","scriptName":"shop-orders","scriptVersion":{"id":"0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"},"eventTimestamp":1788000009000,"event":{"request":{"url":"https://shop.example.com/orders/42?private=1","method":"POST","headers":{}},"response":{"status":201}},"logs":[],"exceptions":[],"diagnosticsChannelEvents":[]}"#,
+            "bare-request",
+        );
+        assert_eq!(
+            lines,
+            [
+                r#"{"event":"invocation","worker":"shop-orders","context":"shop.orders","outcome":"ok","method":"POST","route":"/orders/:id","status":201,"at":1788000009000,"version":"0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"}"#
+            ]
+        );
+    }
+
+    #[test]
+    fn a_non_http_invocation_with_nothing_logged_is_an_invocation_event() {
+        let lines = invocation_lines(
+            r#"{"outcome":"ok","scriptName":"shop-orders","eventTimestamp":1788000010000,"event":{"queue":"shop-intake","batchSize":3},"logs":[],"exceptions":[]}"#,
+            "bare-queue",
+        );
+        assert_eq!(
+            lines,
+            [
+                r#"{"event":"invocation","worker":"shop-orders","context":"shop.orders","outcome":"ok","method":null,"route":null,"status":null,"at":1788000010000}"#
+            ]
+        );
+    }
+
+    #[test]
+    fn an_invocation_with_a_log_or_an_exception_or_a_tail_info_adds_no_invocation_event() {
+        for (raw, tag) in [
+            (
+                r#"{"outcome":"ok","eventTimestamp":1,"event":{"request":{"url":"https://x/","method":"GET"},"response":{"status":200}},"logs":[{"timestamp":2,"level":"info","message":["hi"]}],"exceptions":[]}"#,
+                "with-log",
+            ),
+            (
+                r#"{"outcome":"exception","eventTimestamp":1,"event":{"request":{"url":"https://x/","method":"GET"}},"logs":[],"exceptions":[{"name":"Error","message":"boom","timestamp":2}]}"#,
+                "with-exception",
+            ),
+            (
+                r#"{"outcome":"unknown","eventTimestamp":1,"event":{"type":"overload","message":"Tail is overloaded"},"logs":[],"exceptions":[]}"#,
+                "tail-info",
+            ),
+        ] {
+            let lines = invocation_lines(raw, tag);
+            assert_eq!(lines.len(), 1, "{tag}: {lines:?}");
+            assert!(
+                !lines[0].contains(r#""event":"invocation""#),
+                "{tag}: {lines:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn events_can_select_the_invocation_kind() {
+        let only = TailShape {
+            events: vec![TailEventKind::Invocation],
+            ..TailShape::default()
+        };
+        let bare = TailEvent::Invocation {
+            worker: "w".into(),
+            context: "c".into(),
+            outcome: None,
+            method: None,
+            route: None,
+            status: None,
+            at: None,
+            version: None,
+        };
+        assert!(bare.clone().shaped(&only).is_some());
+        let log_only = TailShape {
+            events: vec![TailEventKind::Log],
+            ..TailShape::default()
+        };
+        assert!(bare.shaped(&log_only).is_none());
+    }
+
     #[test]
     fn events_carry_the_deployed_version_when_wrangler_reports_one() {
         let dir = scratch("version");

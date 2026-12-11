@@ -1382,6 +1382,7 @@ pub enum TailEventArg {
     Request,
     #[value(name = "tail_info")]
     TailInfo,
+    Invocation,
 }
 
 /// Output choices for `bynk tail`.
