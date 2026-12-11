@@ -796,7 +796,13 @@ pub(super) fn emit_integration_module(
             && let Some(cloudflare) = unit_tables.get(bynk_check::firstparty::CLOUDFLARE_UNIT)
         {
             let d1: &[&str] = if peeks {
-                &["SqlError", "SqlReadError", "SqlRun", "SqlStatement", "SqlValue"]
+                &[
+                    "SqlError",
+                    "SqlReadError",
+                    "SqlRun",
+                    "SqlStatement",
+                    "SqlValue",
+                ]
             } else {
                 &[]
             };
@@ -816,9 +822,9 @@ pub(super) fn emit_integration_module(
                 .iter()
                 .chain(trace)
                 .copied()
-            .filter(|n| cloudflare.types.contains_key(*n) && !harness_bound.contains(*n))
-            .map(str::to_string)
-            .collect();
+                .filter(|n| cloudflare.types.contains_key(*n) && !harness_bound.contains(*n))
+                .map(str::to_string)
+                .collect();
             harness_bound.extend(names.iter().cloned());
             participant_types.push((bynk_check::firstparty::CLOUDFLARE_UNIT.to_string(), names));
         }
