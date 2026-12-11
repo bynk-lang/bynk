@@ -165,17 +165,25 @@ impl WorkerLayout {
     /// #3517: the Tail Worker consumers of the Worker `context` belongs to: its group's list
     /// when the group sets one, otherwise the project's.
     ///
-    /// A Worker the project's list names is itself an observer, so the project's list gives it no
-    /// consumers (or it would consume its own events, or two consumers each other's). A group's
-    /// list is explicit and applies as written; the checker refuses it when it loops.
+    /// A Worker whose every context the project's list names is itself an observer, so the
+    /// project's list gives it no consumers (or it would consume its own events, or two consumers
+    /// each other's). A group that mixes a consumer with other contexts is not one: it keeps the
+    /// list, and the checker refuses it as its own consumer. A group's own list is explicit and
+    /// applies as written.
     pub fn tail_consumers(&self, context: &str) -> &[crate::tail_consumers::TailConsumer] {
-        if let Some(own) = self.group_tail_consumers.get(&self.dir(context)) {
+        let dir = self.dir(context);
+        if let Some(own) = self.group_tail_consumers.get(&dir) {
             return own;
         }
-        let observes = self.tail_consumers.iter().any(|c| {
-            matches!(c, crate::tail_consumers::TailConsumer::Context(name)
-                if self.dir(name) == self.dir(context))
-        });
+        let listed = |name: &str| {
+            self.tail_consumers
+                .iter()
+                .any(|c| matches!(c, crate::tail_consumers::TailConsumer::Context(n) if n == name))
+        };
+        let observes = match self.group_members(&dir) {
+            Some(members) => members.iter().all(|m| listed(m)),
+            None => listed(context),
+        };
         if observes { &[] } else { &self.tail_consumers }
     }
 

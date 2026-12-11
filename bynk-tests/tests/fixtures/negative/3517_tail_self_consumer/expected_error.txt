@@ -1,0 +1,1 @@
+bynk.tail.self_consumer

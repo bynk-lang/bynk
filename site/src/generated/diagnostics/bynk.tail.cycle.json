@@ -1,0 +1,10 @@
+{
+  "blurb": "Each Tail Worker consumer receives the trace events of the Workers that name it, and a consumer's own invocations are traced like any other. Two Workers that name each other would each feed the other events about handling events, without end. The note names the Workers in the loop. Remove one of the two entries. A cycle through a `foreign(\"…\")` consumer cannot be seen, since Bynk has no view of that Worker's configuration.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.tail.cycle",
+  "constructs": [],
+  "example": "[deploy.workers.logs]\ncontexts = [\"ops.logs\"]\ntail_consumers = [\"ops.audit\"]   // ✗ and `ops.audit` names `ops.logs`\n\n[deploy.workers.logs]\ncontexts = [\"ops.logs\"]    // ✓ one direction only",
+  "severity": "error",
+  "summary": "Tail Worker consumers form a cycle: each Worker would receive the other's trace events."
+}

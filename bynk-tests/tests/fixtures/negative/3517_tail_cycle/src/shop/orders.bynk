@@ -1,0 +1,5 @@
+context shop.orders
+
+service orders {
+  on call(qty: Int) -> Effect[Bool] by Caller { qty > 0 }
+}

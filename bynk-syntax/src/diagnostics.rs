@@ -6073,6 +6073,11 @@ npm install --save-dev wrangler@latest",
         example: "service ship from tail {\n    on trace(events: List[TraceEvent]) -> Effect[()] by Scheduler { … }   // ✗ there is no caller\n}\n\nservice ship from tail {\n    on trace(events: List[TraceEvent]) -> Effect[()] { … }   // ✓",
     },
     Explain {
+        code: "bynk.tail.cycle",
+        blurb: "Each Tail Worker consumer receives the trace events of the Workers that name it, and a consumer's own invocations are traced like any other. Two Workers that name each other would each feed the other events about handling events, without end. The note names the Workers in the loop. Remove one of the two entries. A cycle through a `foreign(\"…\")` consumer cannot be seen, since Bynk has no view of that Worker's configuration.",
+        example: "[deploy.workers.logs]\ncontexts = [\"ops.logs\"]\ntail_consumers = [\"ops.audit\"]   // ✗ and `ops.audit` names `ops.logs`\n\n[deploy.workers.logs]\ncontexts = [\"ops.logs\"]    // ✓ one direction only",
+    },
+    Explain {
         code: "bynk.tail.duplicate_handler",
         blurb: "A `from tail` service has exactly one `on trace` handler: a Worker has one `tail` export, and it is handed the whole batch. To process the batch two ways, call two functions from the one handler.",
         example: "service ship from tail {\n    on trace(events: List[TraceEvent]) -> Effect[()] { … }\n    on trace(events: List[TraceEvent]) -> Effect[()] { … }   // ✗ a second handler\n}\n\nservice ship from tail {\n    on trace(events: List[TraceEvent]) -> Effect[()] { … }   // ✓ one handler\n}",
@@ -6083,9 +6088,24 @@ npm install --save-dev wrangler@latest",
         example: "service shipA from tail { … }\nservice shipB from tail { … }   // ✗ a second `from tail` service in the context\n\nservice ship from tail { … }    // ✓ one per context",
     },
     Explain {
+        code: "bynk.tail.no_handler",
+        blurb: "`tail_consumers` names a context to receive trace events, and a Worker receives them only through a `from tail` service, which becomes its `tail` export. A context with none would be named as a consumer and never handle an event. Add a `from tail` service to it, or name a context that has one.",
+        example: "[deploy]\ntail_consumers = [\"shop.orders\"]   // ✗ `shop.orders` has no `from tail` service\n\n[deploy]\ntail_consumers = [\"ops.logs\"]      // ✓ it has one",
+    },
+    Explain {
         code: "bynk.tail.return_not_effect_unit",
         blurb: "The platform ignores what a tail handler returns, so an `on trace` handler returns `Effect[()]`: it does its work (a write, a send) and has no result to give back.",
         example: "service ship from tail {\n    on trace(events: List[TraceEvent]) -> Effect[Int] { … }   // ✗ the platform ignores a result\n}\n\nservice ship from tail {\n    on trace(events: List[TraceEvent]) -> Effect[()] { … }   // ✓",
+    },
+    Explain {
+        code: "bynk.tail.self_consumer",
+        blurb: "A Worker cannot be its own Tail Worker consumer: its handler's own invocations would be traced to it, each producing more. A producer and a consumer that share a `[deploy.workers]` group are one Worker, so this is the error for a group that holds the consumer beside a context it observes. Move the consumer to its own group, or out of the group.",
+        example: "[deploy.workers.core]\ncontexts = [\"shop.orders\", \"ops.logs\"]   // ✗ one Worker, and `ops.logs` is its consumer\n\n[deploy.workers.core]\ncontexts = [\"shop.orders\"]               // ✓ `ops.logs` has its own Worker",
+    },
+    Explain {
+        code: "bynk.tail.unknown_consumer",
+        blurb: "`tail_consumers` names each consumer by its qualified context name, and it must be a context the project declares, or `foreign(\"<worker>\")` for a Worker outside the build. A name that matches no context is usually a typo, or a context that has since been renamed. Correct the entry, or remove it.",
+        example: "[deploy]\ntail_consumers = [\"ops.logss\"]   // ✗ no such context\n\n[deploy]\ntail_consumers = [\"ops.logs\"]    // ✓",
     },
     Explain {
         code: "bynk.tail.wrong_protocol",
@@ -12665,6 +12685,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A `from tail` handler, or its service header, names an actor; the platform is the origin, so there is none.",
     ),
     d(
+        "bynk.tail.cycle",
+        "Tail Worker consumers form a cycle: each Worker would receive the other's trace events.",
+    ),
+    d(
         "bynk.tail.duplicate_handler",
         "A `from tail` service declares more than one `on trace` handler; it has exactly one.",
     ),
@@ -12673,8 +12697,20 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A context declares more than one `from tail` service; a Worker has one `tail` export.",
     ),
     d(
+        "bynk.tail.no_handler",
+        "`tail_consumers` names a context that has no `from tail` service.",
+    ),
+    d(
         "bynk.tail.return_not_effect_unit",
         "An `on trace` handler does not return `Effect[()]`.",
+    ),
+    d(
+        "bynk.tail.self_consumer",
+        "A Worker is named as its own Tail Worker consumer, as when a group holds a producer and its consumer.",
+    ),
+    d(
+        "bynk.tail.unknown_consumer",
+        "`tail_consumers` names a context the project does not declare.",
     ),
     d(
         "bynk.tail.wrong_protocol",

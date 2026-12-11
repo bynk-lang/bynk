@@ -405,6 +405,22 @@ const NOT_BYNK_SOURCE: &[(&str, &str)] = &[
         "the example is a `[deploy.workers]` table in `bynk.toml`, and the diagnostic is attributed to the manifest, which has no line to check",
     ),
     (
+        "bynk.tail.cycle",
+        "the example is a `[deploy]` or `[deploy.workers]` table in `bynk.toml`, and the diagnostic is attributed to the manifest, which has no line to check",
+    ),
+    (
+        "bynk.tail.no_handler",
+        "the example is a `[deploy]` or `[deploy.workers]` table in `bynk.toml`, and the diagnostic is attributed to the manifest, which has no line to check",
+    ),
+    (
+        "bynk.tail.self_consumer",
+        "the example is a `[deploy]` or `[deploy.workers]` table in `bynk.toml`, and the diagnostic is attributed to the manifest, which has no line to check",
+    ),
+    (
+        "bynk.tail.unknown_consumer",
+        "the example is a `[deploy]` or `[deploy.workers]` table in `bynk.toml`, and the diagnostic is attributed to the manifest, which has no line to check",
+    ),
+    (
         "bynk.deploy.unknown_context",
         "the example is a `[deploy.workers]` table in `bynk.toml`, and the diagnostic is attributed to the manifest, which has no line to check",
     ),
