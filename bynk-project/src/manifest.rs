@@ -44,6 +44,11 @@ pub struct PackageConfig {
     pub description: Option<String>,
     pub license: Option<String>,
     pub repository: Option<String>,
+    /// The oldest `bynk` the package compiles with: a bare, strict-semver
+    /// version (`0.925.0`), never a range. Checked against the running
+    /// toolchain in the package graph (`bynk.package.toolchain_too_old`) and
+    /// carried into the registry's index line.
+    pub toolchain: Option<String>,
     /// The units the package shares, when listed. `None` means every commons
     /// and adapter it declares. Whether each names a commons or adapter the
     /// project declares is `bynk check`'s to say, once the units are known.
@@ -340,6 +345,17 @@ pub fn package_config_from(table: &toml::Table) -> Result<PackageConfig, Project
             format!("`{v}` isn't a semver version, like `1.4.0`"),
         ));
     }
+    let toolchain = text("toolchain")?;
+    if let Some(v) = &toolchain
+        && !is_semver(v)
+    {
+        return Err(bad(
+            "toolchain",
+            format!(
+                "`{v}` isn't a bare semver version, like `0.925.0`; it names the oldest `bynk` the package compiles with, not a range"
+            ),
+        ));
+    }
     let exports = match table.get("exports") {
         None => None,
         Some(v) => {
@@ -365,6 +381,7 @@ pub fn package_config_from(table: &toml::Table) -> Result<PackageConfig, Project
         description: text("description")?,
         license: text("license")?,
         repository: text("repository")?,
+        toolchain,
         exports,
     })
 }

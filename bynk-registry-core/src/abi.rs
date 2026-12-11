@@ -62,6 +62,7 @@ pub fn admit_json(upload: &[u8], expected: &[u8]) -> String {
             "checksum": a.checksum,
             "deps": requirements(&a.deps),
             "npm": requirements(&a.npm),
+            "toolchain": a.toolchain,
             "archive": base64(&a.archive),
         }})
         .to_string(),
@@ -122,10 +123,13 @@ fn line_from(v: &Value, signed: bool) -> Result<IndexLine, String> {
         checksum: text(line, "checksum")?,
         deps: reqs("deps")?,
         npm: reqs("npm")?,
-        toolchain: line
-            .get("toolchain")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
+        // A present `toolchain` must be a string or `null`: anything else is
+        // refused, not read as absent, so a minimum is never silently dropped.
+        toolchain: match line.get("toolchain") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) => Some(s.clone()),
+            Some(_) => return Err("the line's `toolchain` isn't a string or `null`".to_string()),
+        },
         yanked: signed && line.get("yanked").and_then(Value::as_bool).unwrap_or(false),
         // #2330: unsigned, like `yanked`, so only a rendered line carries it.
         withdrawn: if signed {
@@ -289,6 +293,26 @@ mod tests {
         assert!(junk.contains("\"invalid_package\""), "{junk}");
         let bad = admit_json(b"junk", b"{");
         assert!(bad.contains("\"bad_request\""), "{bad}");
+    }
+
+    #[test]
+    fn a_line_whose_toolchain_is_not_a_string_is_refused_not_dropped() {
+        let line = |t: Value| {
+            json!({"op": "line_render", "line": {
+                "name": "acme/money", "version": "1.4.2", "checksum": "sha256-abc",
+                "deps": [], "npm": [], "toolchain": t, "sig": "c2ln",
+            }})
+            .to_string()
+        };
+        let ok = call_json(line(json!("0.925.0")).as_bytes());
+        assert!(ok.contains("\"ok\"") && ok.contains("0.925.0"), "{ok}");
+        for bad in [json!(1), json!({"kind": "Some"}), json!(["0.925.0"])] {
+            let out = call_json(line(bad).as_bytes());
+            assert!(
+                out.contains("bad_request") && out.contains("toolchain"),
+                "{out}"
+            );
+        }
     }
 
     #[test]

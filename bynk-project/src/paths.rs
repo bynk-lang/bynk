@@ -247,6 +247,7 @@ pub const MANIFEST_TABLES: &[(&str, &[&str])] = &[
             "description",
             "license",
             "repository",
+            "toolchain",
             "exports",
         ],
     ),

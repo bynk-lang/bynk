@@ -3843,6 +3843,11 @@ agent Cart {
         example: "[dependencies]\nmoney = { package = \"acme/money\", path = \"pkg/lib\" }   // ✗ `pkg/lib` is the package `acme/lib`\n\nmoney = { package = \"acme/lib\", path = \"pkg/lib\" }     // ✓ the name it declares",
     },
     Explain {
+        code: "bynk.package.toolchain_too_old",
+        blurb: "A package can state the oldest `bynk` it compiles with, as `toolchain` under `[package]`: a released version with nothing around it, not a range. When the `bynk` running is older, the package is refused here, naming both versions, and not later with an error about a method this `bynk` does not have. The same check covers a path, a git and a registry dependency, whether or not it is locked, and the project's own package. A registry also skips a version for a `bynk` that is too old when it can choose another, and says so when it cannot. Upgrade `bynk`, or depend on an older version of the package. As the author, name a version you have tested against: that is the oldest `bynk` the package supports. A `bynk` that predates the key reads it as an unknown key in `[package]`, which means the same thing.",
+        example: "[package]\nname = \"acme/money\"\nversion = \"1.4.0\"\ntoolchain = \"0.930.0\"   // the oldest bynk this package compiles with\n\n// bynk 0.925.2, consuming it:\n// ✗ error[bynk.package.toolchain_too_old]: `acme/money` 1.4.0 needs bynk 0.930.0 or newer; this is bynk 0.925.2\n\n[dependencies]\nmoney = { package = \"acme/money\", version = \"^1.3\" }   // ✓ or take an older 1.x that this bynk supports",
+    },
+    Explain {
         code: "bynk.package.unit_not_exported",
         blurb: "A package lists in `exports` the units it offers to its users, and keeps the rest free to change, as a library keeps its internals. A unit that exists but is not listed is refused, so a consumer cannot come to rely on it. Use one of the exported units, or ask the package to export it. Leaving `exports` out shares every commons and adapter. A name the package does not declare at all is `bynk.package.unknown_unit`.",
         example: "exports = [\"notify\"]      // in the package's `bynk.toml`\n\nuses lib.internal     // ✗ not in `exports`\n\nuses lib.notify       // ✓ an exported unit",
@@ -11275,6 +11280,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.package.not_fetched",
         "A git dependency has no `bynk.lock` entry, or its store entry is missing; `bynk fetch` fetches it (refused under `--offline`).",
+    ),
+    d(
+        "bynk.package.toolchain_too_old",
+        "A package states, in `[package] toolchain`, a minimum `bynk` newer than the one running: a dependency (path, git or registry, locked or not) or the project's own package.",
     ),
     d(
         "bynk.package.unit_not_exported",
