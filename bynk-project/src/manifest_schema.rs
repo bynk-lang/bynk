@@ -509,6 +509,11 @@ struct PackageTable {
     license: Option<String>,
     /// The URL of the package's source repository.
     repository: Option<String>,
+    /// The oldest `bynk` the package compiles with: a bare semver version
+    /// (`0.925.0`), not a range. A toolchain older than this refuses the
+    /// package with `bynk.package.toolchain_too_old`, and a registry skips the
+    /// version for it. Name a released version you have tested against.
+    toolchain: Option<String>,
     /// The units the package shares: commons and adapters it declares, never
     /// a context. Default: every commons and adapter.
     exports: Option<Vec<String>>,

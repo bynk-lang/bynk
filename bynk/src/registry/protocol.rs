@@ -136,8 +136,8 @@ mod tests {
             IndexLine::parse(&b.to_string())
         };
         // `toolchain` is a string or `null`; `withdrawn` a string, or absent.
-        let ok = with("toolchain", json!(">=0.9")).unwrap();
-        assert_eq!(ok.toolchain.as_deref(), Some(">=0.9"));
+        let ok = with("toolchain", json!("0.925.0")).unwrap();
+        assert_eq!(ok.toolchain.as_deref(), Some("0.925.0"));
         assert_eq!(with("toolchain", json!(null)).unwrap().toolchain, None);
         let ok = with("withdrawn", json!("a takedown")).unwrap();
         assert_eq!(ok.withdrawn.as_deref(), Some("a takedown"));

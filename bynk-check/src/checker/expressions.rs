@@ -928,6 +928,47 @@ fn resolve_observation_seam(cap: &Ident, op: &Ident, ctx: &mut Ctx) -> Option<Ca
     Some(op_info)
 }
 
+/// #5364: an `unknown_name` inside an observation predicate that is close to one of the observed
+/// operation's parameters (`ttlSeconds` for `ttl`) names it as a did-you-mean.
+fn suggest_observation_param(err: CompileError, params: &[String]) -> CompileError {
+    if err.category != "bynk.resolve.unknown_name" {
+        return err;
+    }
+    // The message is the one `bynk.resolve.unknown_name` is built with in `check_ident` (this file);
+    // the integration tests in `observe_param_hint.rs` fail if its wording drifts from this.
+    let Some(name) = err
+        .message
+        .strip_prefix("unknown name `")
+        .and_then(|m| m.strip_suffix('`'))
+    else {
+        return err;
+    };
+    let lower = name.to_ascii_lowercase();
+    let near = params
+        .iter()
+        .filter(|p| {
+            let q = p.to_ascii_lowercase();
+            // A short parameter name is close to every short word, so the edit distance scales.
+            crate::exports::strsim(&lower, &q) <= if q.len() < 4 { 1 } else { 2 }
+                || (q.len() >= 3 && lower.starts_with(&q))
+                || (lower.len() >= 3 && q.starts_with(&lower))
+        })
+        .min_by_key(|p| crate::exports::strsim(&lower, &p.to_ascii_lowercase()));
+    let Some(near) = near else {
+        return err;
+    };
+    let span = err.span;
+    let near = near.clone();
+    err.with_note(format!(
+        "did you mean `{near}`? the predicate sees the operation's parameters by their names"
+    ))
+    .with_suggestion(
+        format!("use `{near}`"),
+        vec![(span, near)],
+        Applicability::MaybeIncorrect,
+    )
+}
+
 /// Type-check an observation (v0.117, testing track slice 5). The subject
 /// `Cap.op` must be a consumed capability operation; `with <pred>` is the pure
 /// invariant predicate over the operation's parameters (in scope by name); a
@@ -988,6 +1029,16 @@ pub(crate) fn check_observation(o: &ObservationExpr, _span: Span, ctx: &mut Ctx)
                 let pred_ty = type_of(p, Some(tys.intern(Ty::Base(BaseType::Bool))), ctx);
                 ctx.unrecorded_args = outer_unrecorded;
                 ctx.pop_scope();
+                // #5364: an unknown name in the predicate that is close to a parameter of the
+                // observed operation is likely that parameter under its old or a longer name.
+                if let Some(info) = &op_info {
+                    let fresh: Vec<_> = ctx.errors.drain(typed_errors..).collect();
+                    ctx.errors.extend(
+                        fresh
+                            .into_iter()
+                            .map(|e| suggest_observation_param(e, &info.param_names)),
+                    );
+                }
                 // #5060: a generic operation observed with no type argument keeps its type
                 // parameters rigid, so a predicate that compares one with a concrete value is a
                 // type mismatch; say how to instantiate it.
@@ -4306,6 +4357,39 @@ pub(crate) fn check_record_construction(
     Some(named_ty_with_args(&decl, args, tys))
 }
 
+/// #5364: `COUNT.seconds` on an `Int` that is no literal reads as a field access, but a `Duration`
+/// unit is the scale of a count: say so, and offer the scaling.
+fn int_duration_unit_hint(err: CompileError, receiver: &Expr, field: &Ident) -> CompileError {
+    let Some((unit, _)) = bynk_syntax::ast::DurationUnit::from_name(&field.name) else {
+        return err;
+    };
+    let one = format!("1.{}", unit.singular_name());
+    let (shown, applicability) = match &receiver.kind {
+        ExprKind::Ident(id) => (id.name.clone(), Applicability::MachineApplicable),
+        _ => ("<count>".to_string(), Applicability::MaybeIncorrect),
+    };
+    err.with_note(format!(
+        "only an integer literal followed by a unit is a `Duration` (`5.{0}`); an `Int` count becomes one by scaling a unit: write `({shown} * {one})`",
+        unit.name_for(5)
+    ))
+    .with_suggestion(
+        format!("scale a unit by the count: `({shown} * {one})`"),
+        // Parenthesised, so a further postfix (`n.seconds.toMinutes()`) still applies to the whole
+        // `Duration`.
+        vec![
+            (
+                bynk_syntax::span::Span::new(receiver.span.start, receiver.span.start),
+                "(".to_string(),
+            ),
+            (
+                bynk_syntax::span::Span::new(receiver.span.end, field.span.end),
+                format!(" * {one})"),
+            ),
+        ],
+        applicability,
+    )
+}
+
 pub(crate) fn check_field_access(
     receiver: &Expr,
     field: &Ident,
@@ -4562,6 +4646,9 @@ pub(crate) fn check_field_access(
                     Applicability::MachineApplicable,
                 );
             }
+        }
+        if recv_ty == tys.intern(Ty::Base(BaseType::Int)) {
+            err = int_duration_unit_hint(err, receiver, field);
         }
         ctx.errors.push(err);
         return None;
@@ -7109,4 +7196,33 @@ pub(super) fn method_not_found_error(type_name: &str, method: &Ident, ctx: &Ctx)
             method.name
         ),
     )
+}
+
+#[cfg(test)]
+mod observation_param_hint_tests {
+    use super::*;
+
+    fn unknown(name: &str) -> CompileError {
+        CompileError::new(
+            "bynk.resolve.unknown_name",
+            bynk_syntax::span::Span::new(0, name.len()),
+            format!("unknown name `{name}`"),
+        )
+    }
+
+    #[test]
+    fn a_short_parameter_does_not_match_an_unrelated_short_name() {
+        let params = vec!["to".to_string()];
+        for name in ["x", "ab", "id"] {
+            let e = suggest_observation_param(unknown(name), &params);
+            assert!(e.suggestions.is_empty(), "{name}: {:?}", e.suggestions);
+        }
+    }
+
+    #[test]
+    fn a_short_parameter_still_matches_a_one_letter_slip() {
+        let params = vec!["to".to_string()];
+        let e = suggest_observation_param(unknown("too"), &params);
+        assert_eq!(e.suggestions.len(), 1);
+    }
 }
