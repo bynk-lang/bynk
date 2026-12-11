@@ -172,7 +172,7 @@ group that calls `c`, and a caller already rebound to `St`, both reach `c` on `S
 phase 2, exactly as before the run. A forwarded request is passed on verbatim, signature and
 body included, so `c` on `Sf` verifies it as it does today. That needs `Sf` to verify the key `c`'s callers sign with once they are rebound to `St`. The key a
 caller signs with changes at the rebind (the edge is now keyed against `St`, #4700), so before the move
-opens `Sf` is given the new key beside the one it holds (#4696), with neither marked retiring; without
+opens a dissolved `Sf` is given the new key beside the one it holds (#4696), with neither marked retiring (a surviving `Sf` is left as it is, and its callers keep the longer window); without
 it `Sf` answered `401` from the rebind on, which Scratch measured as about 7 of the move's 12 seconds.
 The only window is the one the ruling accepted, from phase 2 to phase 3.
 

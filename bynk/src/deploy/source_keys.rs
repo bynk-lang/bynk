@@ -22,13 +22,17 @@
 //! marker would turn into an outage when its instant passed. A dissolved source is never called
 //! again, so what it holds is inert.
 //!
+//! Only a **dissolved** source is written: one that keeps running would be left with a second key
+//! that nothing cleans up, and its own edges' rotations would meet it. Its callers keep today's
+//! window.
+//!
 //! Nothing here runs once a move is open: a Worker of a move under way may not set a secret (D8
 //! (d)), and a resumed run (or a second run after one that stopped before the move opened, whose
 //! source already holds a window) writes nothing, as the receiver's own secrets are not written
 //! again either.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::apply::PlanApply;
 use super::edge_slots::{SlotNames, SlotState, plan_accept_both};
@@ -38,11 +42,16 @@ use super::provisioning::{DeployFailure, parse_secret_list};
 use super::secrets::{EdgeKey, binding_set_line, context_of};
 use super::{deploy_command, deployed_worker_name};
 
+/// The directory, under the run's build output, that the scratch directories live in.
+const SCRATCH: &str = ".source-keys";
+
 /// The scratch directory a source Worker's secrets are listed from: the Worker's account name, as
 /// its one `wrangler.toml` says, so wrangler addresses the Worker whether or not the build still
-/// has it. Named for the script, which is how the fake account in the end-to-end tests finds it.
-fn scratch(script: &str) -> Result<PathBuf, String> {
-    let dir = std::env::temp_dir().join("bynk-source-keys").join(script);
+/// has it. Under the run's own build output (`workers_dir`), which only this run writes to, never a
+/// shared temporary path (wrangler reads a `.env` and any `wrangler.json` from its directory), and
+/// named for the script, which is how the fake account in the end-to-end tests finds it.
+fn scratch(workers_dir: &Path, script: &str) -> Result<PathBuf, String> {
+    let dir = workers_dir.join(SCRATCH).join(script);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     std::fs::write(
         dir.join("wrangler.toml"),
@@ -58,7 +67,7 @@ fn listing(apply: &PlanApply<'_>, worker: &str, script: &str) -> Option<BTreeSet
     if let Some(listed) = apply.keys.listed.get(worker) {
         return listed.clone();
     }
-    let dir = scratch(script).ok()?;
+    let dir = scratch(apply.workers_dir, script).ok()?;
     // The script's name already carries the environment, so no `--env`.
     parse_secret_list(&apply.tools.api.secret_list(&dir, "default").ok()?)
 }
@@ -69,6 +78,13 @@ pub(crate) fn write_sources(apply: &PlanApply<'_>, set: &MoveSet) -> Result<(), 
     for m in &set.moves {
         // The same script keeps its own key: nothing is left behind.
         if m.from_script == m.to_script || m.from_worker == m.to_worker {
+            continue;
+        }
+        // A source that keeps running is left as it is: the extra key would stay on it with
+        // nothing to clean it up, its own edges' rotations would find a state they refuse (and
+        // under `--force` overwrite the key written here), and a caller of another context of it
+        // still signs with the key it has. Its callers keep today's window.
+        if m.old_script_built && apply.resources.contains_key(&m.from_worker) {
             continue;
         }
         let script = deployed_worker_name(environment, &m.from_script);
@@ -118,6 +134,8 @@ pub(crate) fn write_sources(apply: &PlanApply<'_>, set: &MoveSet) -> Result<(), 
             }
         }
     }
+    // Nothing of it is wanted afterwards: a wrangler.toml naming a script, in the run's own output.
+    let _ = std::fs::remove_dir_all(apply.workers_dir.join(SCRATCH));
     Ok(())
 }
 
@@ -130,7 +148,8 @@ fn failed(script: &str, name: &str, why: &str, environment: &str) -> MoveStop {
 
 fn put_all(apply: &PlanApply<'_>, script: &str, puts: &[(String, String)]) -> Result<(), MoveStop> {
     let environment = apply.opts.environment.as_str();
-    let dir = scratch(script).map_err(|e| failed(script, "", &e, environment))?;
+    let dir =
+        scratch(apply.workers_dir, script).map_err(|e| failed(script, "", &e, environment))?;
     for (name, value) in puts {
         apply
             .tools
@@ -144,7 +163,8 @@ fn put_all(apply: &PlanApply<'_>, script: &str, puts: &[(String, String)]) -> Re
 
 fn delete_all(apply: &PlanApply<'_>, script: &str, names: &[String]) -> Result<(), MoveStop> {
     let environment = apply.opts.environment.as_str();
-    let dir = scratch(script).map_err(|e| failed(script, "", &e, environment))?;
+    let dir =
+        scratch(apply.workers_dir, script).map_err(|e| failed(script, "", &e, environment))?;
     for name in names {
         apply
             .tools

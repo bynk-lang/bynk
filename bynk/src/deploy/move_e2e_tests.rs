@@ -1434,3 +1434,71 @@ fn a_cancelled_move_leaves_the_old_source_verifying_the_callers_key() {
             .any(|l| l == "shop-orders put BYNK_CALL_FROM2_SHOP__WEB")
     );
 }
+
+/// #4696 (review): a source that keeps running is left as it is. A second key written to it would
+/// stay with nothing to clean it up, and its own edges' rotations would meet it. Only a dissolved
+/// source, which is never called again, is given the new key ahead of the move.
+#[test]
+fn a_source_that_keeps_running_is_not_given_the_new_key() {
+    let fx = Fixture::new("source-stays");
+    std::fs::write(fx.state.join("source"), "legacy").unwrap();
+    let orders = format!(
+        "{ORDERS}\nservice ping {{\n\ton call(n: Int) -> Effect[Int] by Caller {{\n\t\tn\n\t}}\n}}\n"
+    );
+    std::fs::write(fx.proj.join("src/shop/orders.bynk"), orders).unwrap();
+    std::fs::write(
+        fx.proj.join("src/shop/web.bynk"),
+        "context shop.web\n\nservice pong {\n\ton call(x: Int) -> Effect[Int] by Caller {\n\t\tEffect.pure(x)\n\t}\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        fx.proj.join("src/shop/front.bynk"),
+        "context shop.front\n\nconsumes shop.orders as Orders\n\nservice go {\n\ton call(n: Int) -> Effect[Int] by Caller {\n\t\tlet r <- Orders.ping(n)\n\t\tr\n\t}\n}\n",
+    )
+    .unwrap();
+    let manifest = |orders_in: &str, legacy: &str| {
+        format!(
+            "[project]\nname = \"moving\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\"]\n\n[deploy.workers.legacy]\ncontexts = [{legacy}]\n{orders_in}"
+        )
+    };
+    std::fs::write(
+        fx.proj.join("bynk.toml"),
+        manifest("", "\"shop.orders\", \"shop.web\""),
+    )
+    .unwrap();
+    let _ = std::fs::remove_file(fx.proj.join("bynk.deploy.lock"));
+    assert_eq!(fx.deploy(false), ExitCode::SUCCESS);
+    let key = fx.secret("shop-front", "BYNK_CALL_TO_SHOP__ORDERS");
+    assert!(key.is_some() && callee_verifies_front(&fx, "legacy", &key));
+    // `shop.orders` moves out to `core`; `legacy` keeps `shop.web` and keeps running.
+    std::fs::write(
+        fx.proj.join("bynk.toml"),
+        manifest(
+            "\n[deploy.workers.core]\ncontexts = [\"shop.orders\"]\n",
+            "\"shop.web\"",
+        ),
+    )
+    .unwrap();
+    assert_eq!(fx.deploy(true), ExitCode::SUCCESS);
+    assert_ne!(
+        fx.secret("shop-front", "BYNK_CALL_TO_SHOP__ORDERS"),
+        key,
+        "rekeyed"
+    );
+    // Nothing was written to `legacy` for the edge: it holds only the key it always did.
+    assert_eq!(fx.secret("legacy", "BYNK_CALL_FROM2_SHOP__FRONT"), None);
+    assert!(
+        !fx.secret_log()
+            .iter()
+            .any(|l| l.starts_with("legacy put BYNK_CALL_FROM2")),
+        "{:?}",
+        fx.secret_log()
+    );
+}
+
+/// `held` is the key `worker` holds for `shop.front` in either slot.
+fn callee_verifies_front(fx: &Fixture, worker: &str, key: &Option<String>) -> bool {
+    ["BYNK_CALL_FROM_SHOP__FRONT", "BYNK_CALL_FROM2_SHOP__FRONT"]
+        .iter()
+        .any(|name| &fx.secret(worker, name) == key)
+}

@@ -373,7 +373,7 @@ triage = true
 triage = true
 
 [files."bynk/src/deploy/source_keys.rs"]
-exempt = "writes a one-line `wrangler.toml` into a scratch directory under `std::env::temp_dir()` (a path built only with `Path::join` and `create_dir_all`) so wrangler can address a Worker by name; every secret call goes through the `CloudflareApi` seam, with no process, signal, separator logic or `cfg` here"
+exempt = "writes a one-line `wrangler.toml` into a scratch directory under the run's own build output (`workers_dir`, a path built only with `Path::join`, `create_dir_all` and `remove_dir_all`) so wrangler can address a Worker by name; every secret call goes through the `CloudflareApi` seam, with no process, signal, separator logic or `cfg` here"
 
 [files."bynk/src/deploy/split_run.rs"]
 exempt = "uses `ExitCode` only to report the run's result; every file, process and account call goes through the apply and `CloudflareApi` seams"
