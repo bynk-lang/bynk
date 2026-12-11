@@ -166,6 +166,11 @@ impl SlotState {
         self.key[0] || self.key[1]
     }
 
+    /// Whether either slot holds a key.
+    pub(crate) fn holds_any(&self) -> bool {
+        self.any_key()
+    }
+
     /// A key is held but none is live: every key there is retiring, so the edge stops working when
     /// the last one expires. A rotation that stopped between marking the old key retiring and putting
     /// the new one leaves exactly this, and it is repaired by the next deploy, not left to expire.
@@ -339,6 +344,36 @@ pub(crate) fn plan_write(
         _ => return Err(SlotRefusal::Ambiguous),
     }
     Ok(CalleeWrite { ops })
+}
+
+/// #4696: what the old script of a moved context does so that it verifies the new key as well as the
+/// one it holds: the new key goes in the slot the live one is not in, and **nothing is retired**. A
+/// key on this script may still serve a caller of another context that stays on it (one name
+/// per caller, `BYNK_CALL_FROM_<S>`, covers every context of the Worker), and a move that is cancelled
+/// leaves the caller signing with the key it always had, so a marker on it would turn into an outage
+/// when its instant passed. Two live keys is a state a later rotation refuses
+/// ([`SlotRefusal::Ambiguous`]) and a move's own re-key goes through as a revoke, as a move back does.
+///
+/// The slots must hold exactly one live key and no marker, so that which slot is free is known.
+pub(crate) fn plan_accept_both(state: SlotState) -> Result<CalleeWrite, SlotRefusal> {
+    if !state.known && state.any_key() {
+        return Err(SlotRefusal::Unread);
+    }
+    let (live, retiring) = (state.live(), state.retiring_keys());
+    match (live.as_slice(), retiring.as_slice()) {
+        ([old], []) => {
+            let target = old.other();
+            let mut ops = Vec::new();
+            if state.retiring(target) {
+                // A marker left on a slot that holds no key would retire the key put there.
+                ops.push(SlotOp::DeleteUntil(target));
+            }
+            ops.push(SlotOp::PutKey(target));
+            Ok(CalleeWrite { ops })
+        }
+        ([_], [_]) => Err(SlotRefusal::WindowOpen),
+        _ => Err(SlotRefusal::Ambiguous),
+    }
 }
 
 /// The cleanup of a slot whose window has passed: its key, then its marker, each if present.
@@ -1579,6 +1614,53 @@ mod tests {
         assert!(
             refused.contains("not rotated") && refused.contains("window"),
             "{refused}"
+        );
+    }
+    /// #4696: the old script of a moved context verifies the new key beside the one it holds, and
+    /// nothing is marked retiring.
+    #[test]
+    fn the_old_source_is_given_the_new_key_in_the_free_slot_and_retires_nothing() {
+        let only_first = SlotState::of([true, false], [false, false]);
+        assert_eq!(
+            plan_accept_both(only_first).unwrap().ops,
+            [SlotOp::PutKey(Slot::Two)]
+        );
+        let only_second = SlotState::of([false, true], [false, false]);
+        assert_eq!(
+            plan_accept_both(only_second).unwrap().ops,
+            [SlotOp::PutKey(Slot::One)]
+        );
+        // A marker left on the free slot would retire the key put there.
+        let stale = SlotState::of([true, false], [false, true]);
+        assert_eq!(
+            plan_accept_both(stale).unwrap().ops,
+            [SlotOp::DeleteUntil(Slot::Two), SlotOp::PutKey(Slot::Two)]
+        );
+        for state in [
+            SlotState::of([true, false], [false, false]),
+            SlotState::of([true, false], [false, true]),
+        ] {
+            let write = plan_accept_both(state).unwrap();
+            assert!(write.retiring().is_none(), "no marker is put: {write:?}");
+        }
+    }
+
+    /// #4696: a source that is not in a state with one live key and a free slot is left alone, and
+    /// says why: a window of a rotation open, two live keys, or a listing that was not read.
+    #[test]
+    fn a_source_with_no_single_live_key_is_not_given_one() {
+        assert_eq!(
+            plan_accept_both(SlotState::of([true, true], [true, false])),
+            Err(SlotRefusal::WindowOpen)
+        );
+        assert_eq!(
+            plan_accept_both(SlotState::of([true, true], [false, false])),
+            Err(SlotRefusal::Ambiguous)
+        );
+        let unread = SlotNames::of("BYNK_CALL_FROM_SHOP__WEB").unwrap();
+        assert_eq!(
+            plan_accept_both(SlotState::from_listed(&unread, true, None)),
+            Err(SlotRefusal::Unread)
         );
     }
 }

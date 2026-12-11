@@ -1,28 +1,35 @@
 //! #5349: opening the source behind a first-party (`bynk.*`) symbol, driven through the real
 //! `Backend`: definition, document links and hover, and the read-only treatment of the file
-//! they open. The store is a directory of the test's own, named by `BYNK_HOME` for the whole
-//! test binary (nothing else here reads it).
+//! they open. Each test's store is a directory of its own, named through the materialiser's
+//! thread-local override, so no test touches the process-wide environment.
 
 use super::tests::{backend_at, file_uri, scratch_project};
 use super::*;
 
 const SRC: &str = "commons demo.a\n\nuses bynk.html\nuses bynk.ordering\nuses bynk.url\n\nfn host(s: String) -> String {\n  match parse(s) {\n    Some(u) => u.host\n    None => \"\"\n  }\n}\n\nfn both(a: Int, b: Int) -> Ordering {\n  a.compare(b).then(b.compare(a))\n}\n\nfn safe(s: String) -> String {\n  escapeText(s)\n}\n";
 
-/// Tests that read or change `BYNK_HOME` take turns: it is process-wide.
-static ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// A store of this test's own: removed, with the override, when it ends.
+struct Store {
+    dir: PathBuf,
+    _override: crate::first_party_source::StoreRootOverride,
+}
 
-/// The store every test in this module shares: set once, before any request reads it.
-fn store() -> PathBuf {
-    static STORE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-    STORE
-        .get_or_init(|| {
-            let dir = std::env::temp_dir().join(format!("bynk-lsp-std-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&dir);
-            // SAFETY: set once, before the requests of any test in this module run.
-            unsafe { std::env::set_var("BYNK_HOME", &dir) };
-            dir
-        })
-        .clone()
+impl Store {
+    fn new(tag: &str) -> Store {
+        let dir = std::env::temp_dir().join(format!("bynk-lsp-std-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let guard = crate::first_party_source::override_store_root(dir.clone());
+        Store {
+            dir,
+            _override: guard,
+        }
+    }
+}
+
+impl Drop for Store {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
 }
 
 fn pos_of(text: &str, needle: &str, nth_from_end: bool) -> Position {
@@ -93,8 +100,8 @@ fn line_at(location: &Location) -> String {
 /// with the embedded text.
 #[tokio::test]
 async fn definition_opens_the_materialised_source_at_the_declaration() {
-    let _guard = ENV.lock().await;
-    let home = store();
+    let store = Store::new("def");
+    let home = store.dir.clone();
     let (_s, backend, uri) = project("fp_def").await;
     for (needle, file, declaration) in [
         ("parse(s)", "bynk/url.bynk", "fn parse("),
@@ -130,8 +137,8 @@ async fn definition_opens_the_materialised_source_at_the_declaration() {
 /// `uses bynk.url` and its siblings link to the unit's materialised file.
 #[tokio::test]
 async fn first_party_uses_have_document_links() {
-    let _guard = ENV.lock().await;
-    let home = store();
+    let store = Store::new("links");
+    let home = store.dir.clone();
     let (_s, backend, uri) = project("fp_links").await;
     let links = backend
         .document_link(DocumentLinkParams {
@@ -163,7 +170,7 @@ async fn first_party_uses_have_document_links() {
 /// line.
 #[tokio::test]
 async fn hover_ends_with_a_view_source_link() {
-    let _guard = ENV.lock().await;
+    let _store = Store::new("hover");
     let (_s, backend, uri) = project("fp_hover").await;
     let hover = backend
         .hover(HoverParams {
@@ -193,7 +200,7 @@ async fn hover_ends_with_a_view_source_link() {
 /// nothing, workspace-symbol never lists it.
 #[tokio::test]
 async fn rename_references_and_workspace_symbol_never_surface_it() {
-    let _guard = ENV.lock().await;
+    let _store = Store::new("never");
     let (_s, backend, uri) = project("fp_never").await;
     let at = pos_of(SRC, "parse(s)", false);
     let prepared = backend
@@ -252,8 +259,7 @@ async fn rename_references_and_workspace_symbol_never_surface_it() {
 /// round is scheduled for it), and a reference in it can be followed into another unit.
 #[tokio::test]
 async fn a_materialised_file_has_no_diagnostics_and_follows_references() {
-    let _guard = ENV.lock().await;
-    let _ = store();
+    let _store = Store::new("open");
     let (_s, backend, uri) = project("fp_open").await;
     let location = definition(&backend, &uri, pos_of(SRC, "escapeText(s)", false))
         .await
@@ -298,13 +304,11 @@ async fn a_materialised_file_has_no_diagnostics_and_follows_references() {
 /// link, and the hover has no source line.
 #[tokio::test]
 async fn without_a_store_behaviour_is_as_before() {
-    let _guard = ENV.lock().await;
-    let home = store();
-    let (_s, backend, uri) = project("fp_nostore").await;
     let blocker = std::env::temp_dir().join(format!("bynk-lsp-nostore-{}", std::process::id()));
     std::fs::write(&blocker, "a file, not a directory").unwrap();
-    // SAFETY: the guard serialises every reader of the variable in this module.
-    unsafe { std::env::set_var("BYNK_HOME", &blocker) };
+    // A store root that is a file: nothing can be written under it.
+    let _store = crate::first_party_source::override_store_root(blocker.clone());
+    let (_s, backend, uri) = project("fp_nostore").await;
     let found = definition(&backend, &uri, pos_of(SRC, "parse(s)", false)).await;
     let links = backend
         .document_link(DocumentLinkParams {
@@ -325,7 +329,6 @@ async fn without_a_store_behaviour_is_as_before() {
         })
         .await
         .unwrap();
-    unsafe { std::env::set_var("BYNK_HOME", &home) };
     let _ = std::fs::remove_file(&blocker);
     assert!(found.is_none(), "no store, no location: {found:?}");
     assert!(

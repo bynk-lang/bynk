@@ -1514,7 +1514,6 @@ fn signature_types(
     seen
 }
 
-/// Whether a unit name is under the reserved `bynk` root: the toolchain's own.
 /// #5349 (ADR 0057, amended): the definition sites of a first-party item's members: its
 /// methods, a record's fields, a capability's operations. They go into the side table only, so a
 /// reference to one can open its source; none of them is a symbol rename, references or
@@ -1560,6 +1559,7 @@ fn add_first_party_member_sites(
     }
 }
 
+/// Whether a unit name is under the reserved `bynk` root: the toolchain's own.
 pub(crate) fn is_first_party_name(unit: &str) -> bool {
     unit == "bynk" || unit.starts_with("bynk.")
 }

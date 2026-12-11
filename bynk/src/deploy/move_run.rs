@@ -427,6 +427,11 @@ fn prepare_set(
     let opts = apply.opts;
     let keys = apply.keys;
     let mut prepared = BTreeMap::new();
+    // #4696: the old script verifies the new key too, before the move opens and takes its
+    // baselines. Not for a move under way (D8 (d)) or a cancel.
+    if !under_way && !cancel {
+        super::source_keys::write_sources(apply, set)?;
+    }
     for worker in set
         .built_workers(apply.resources)
         .into_iter()
