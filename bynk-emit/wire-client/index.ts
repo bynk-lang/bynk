@@ -1553,6 +1553,12 @@ export function migrationFailed(agent: string, from: number): Error {
 // `{ tag }` against its encoded name), which the decoder refuses. The old form is encoded with the
 // value's own serialiser and then decoded, so both forms read. When the old form will not encode, the
 // decoder's own error for the stored value is the one reported.
+//
+// This is a compatibility shim and it is not removed by #5230 settling the Set decoder: the old form stays
+// in deployed stores until it is rewritten. It can go once a stored-state migration, or a frozen-encoding
+// cut (ADR 0538), has re-encoded every applied-generic value. The native-form walk runs first on every
+// read, not as a fallback, because the object decoder would take a native `Map` for an empty object and
+// read it without an error, losing its entries; a walk costs about what the decode of the same value does.
 function holdsNativeForm(v: unknown): boolean {
   if (v === null || typeof v !== "object") return typeof v === "bigint";
   if (v instanceof globalThis.Set || v instanceof globalThis.Map || v instanceof globalThis.Date) return true;

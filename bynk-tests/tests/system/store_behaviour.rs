@@ -1519,6 +1519,16 @@ fn per_entry_storage_runtime_semantics() {
 // JSON-stringifies to) and a second instance over the same storage reads it back whole.
 const GENERIC_STORE_SOURCE: &str = "context shop\n\
 \n\
+capability Clock {\n\
+\x20 fn now() -> Effect[Instant]\n\
+}\n\
+\n\
+provides Clock = SystemClock {\n\
+\x20 fn now() -> Effect[Instant] {\n\
+\x20   Instant.fromEpochMillis(0)\n\
+\x20 }\n\
+}\n\
+\n\
 type Colour = enum { Red, Green }\n\
 type Box[T] = { item: T, tags: Set[String] }\n\
 \n\
@@ -1540,10 +1550,32 @@ agent Shelf {\n\
 \x20   let _ <- many.put(k, b)\n\
 \x20   Effect.pure(())\n\
 \x20 }\n\
+}\n\
+\n\
+agent Ledger {\n\
+\x20 key id: String\n\
+\x20 store events: Log[Box[Int]]\n\
+\x20 store live: Cache[String, Box[Int]] @ttl(1.minute)\n\
+\n\
+\x20 on call note(b: Box[Int]) -> Effect[()] given Clock {\n\
+\x20   let _ <- events.append(b)\n\
+\x20   Effect.pure(())\n\
+\x20 }\n\
+\x20 on call dump() -> Effect[List[Box[Int]]] {\n\
+\x20   events.collect()\n\
+\x20 }\n\
+\x20 on call keep(k: String, b: Box[Int]) -> Effect[()] given Clock {\n\
+\x20   let _ <- live.put(k, b)\n\
+\x20   Effect.pure(())\n\
+\x20 }\n\
+\x20 on call peek(k: String) -> Effect[Option[Box[Int]]] given Clock {\n\
+\x20   let r <- live.get(k)\n\
+\x20   Effect.pure(r)\n\
+\x20 }\n\
 }\n";
 
 const GENERIC_STORE_DRIVER_TS: &str = r#"
-import { Shelf } from "./shop.js";
+import { Shelf, Ledger } from "./shop.js";
 
 function assert(cond: boolean, msg: string): void {
   if (!cond) {
@@ -1594,6 +1626,48 @@ rawFake.m.set("state", { one: { item: { tag: "Green" }, tags: new globalThis.Set
 const old = (await new Shelf(rawFake as never).get({})) as unknown as { item: { tag: string }; tags: Set<string> };
 assert(old.item.tag === "Green", "an old-form enum reads");
 assert(old.tags instanceof globalThis.Set && old.tags.size === 2 && old.tags.has("p"), "an old-form native Set reads");
+
+// `Log` and `Cache` values, per entry (the lazy read): encoded, then the old form, then the whole-record
+// (eager) layout of the old form.
+const deps = { Clock: { now: async (): Promise<number> => 1_000 } };
+const ledgerFake = fakeStorage();
+const l1 = new Ledger(ledgerFake as never);
+await l1.note({ item: 4, tags: new globalThis.Set(["a", "b"]) } as never, deps);
+await l1.keep("k", { item: 8, tags: new globalThis.Set(["c"]) } as never, deps);
+const l2 = new Ledger(ledgerFake as never);
+const logged = (await l2.dump({})) as unknown as Array<{ item: number; tags: Set<string> }>;
+assert(logged.length === 1 && logged[0].item === 4 && logged[0].tags instanceof globalThis.Set && logged[0].tags.has("b"), "an encoded Log entry reads per entry");
+const kept = (await l2.peek("k", deps)) as unknown as { tag: string; value: { item: number; tags: Set<string> } };
+assert(kept.tag === "Some" && kept.value.item === 8 && kept.value.tags instanceof globalThis.Set && kept.value.tags.has("c"), "an encoded Cache entry reads per entry");
+for (const [k, e] of ledgerFake.m) {
+  if (k.startsWith("l/") || k.startsWith("m/live/")) assert(Array.isArray((e as { v: { tags: unknown } }).v.tags), `the Set in ${k} is stored as an array`);
+}
+
+// The old form, per entry: each entry's value is its in-memory form, native `Set` and all.
+const oldLedger = fakeStorage(structuredClone);
+for (const [k, e] of ledgerFake.m) {
+  const entry = structuredClone(e) as { v?: { tags: unknown } };
+  if (entry.v !== undefined && Array.isArray(entry.v.tags)) entry.v = { ...entry.v, tags: new globalThis.Set(entry.v.tags as string[]) };
+  oldLedger.m.set(k, entry);
+}
+const l3 = new Ledger(oldLedger as never);
+const oldLogged = (await l3.dump({})) as unknown as Array<{ item: number; tags: Set<string> }>;
+assert(oldLogged.length === 1 && oldLogged[0].tags instanceof globalThis.Set && oldLogged[0].tags.has("a"), "an old-form Log entry reads per entry");
+const oldKept = (await l3.peek("k", deps)) as unknown as { tag: string; value: { tags: Set<string> } };
+assert(oldKept.tag === "Some" && oldKept.value.tags instanceof globalThis.Set && oldKept.value.tags.has("c"), "an old-form Cache entry reads per entry");
+
+// The old form in the whole-record layout (no `__layout` marker): the eager read decodes each entry.
+const eagerLedger = fakeStorage(structuredClone);
+eagerLedger.m.set("state", {
+  events: [{ t: 1_000, v: { item: 1, tags: new globalThis.Set(["w"]) } }],
+  live: { k: { v: { item: 2, tags: new globalThis.Set(["x"]) }, exp: 2_000_000 } },
+  __v: 1,
+});
+const l4 = new Ledger(eagerLedger as never);
+const eagerLogged = (await l4.dump({})) as unknown as Array<{ item: number; tags: Set<string> }>;
+assert(eagerLogged.length === 1 && eagerLogged[0].tags instanceof globalThis.Set && eagerLogged[0].tags.has("w"), "an old-form Log entry reads from the whole record");
+const eagerKept = (await l4.peek("k", deps)) as unknown as { tag: string; value: { tags: Set<string> } };
+assert(eagerKept.tag === "Some" && eagerKept.value.tags instanceof globalThis.Set && eagerKept.value.tags.has("x"), "an old-form Cache entry reads from the whole record");
 
 console.log("ALL OK");
 "#;
