@@ -146,16 +146,6 @@ impl DeployLock {
         true
     }
 
-    /// D11(c): the version overrides `worker`'s live version carries: callee Worker key → the
-    /// version id its `BYNK_SPLIT_PINS` names. Empty when it carries none.
-    pub(crate) fn live_pins(&self, environment: &str, worker: &str) -> &BTreeMap<String, String> {
-        static NONE: BTreeMap<String, String> = BTreeMap::new();
-        self.environments
-            .get(environment)
-            .and_then(|env| env.workers.get(worker))
-            .map_or(&NONE, |record| &record.pins)
-    }
-
     /// D11(c): every Worker whose **live** version carries a pin, with what it pins, in the
     /// environment: the callers a later split of a callee must consider.
     pub(crate) fn all_live_pins(
@@ -278,26 +268,21 @@ mod tests {
             },
         );
         assert!(lock.promote_split("default", "shop-web"));
+        let live: Vec<_> = lock.all_live_pins("default").collect();
+        assert_eq!(live.len(), 1);
         assert_eq!(
-            lock.live_pins("default", "shop-web")["shop-orders"],
-            "v-orders"
-        );
-        assert_eq!(
-            lock.all_live_pins("default")
-                .map(|(w, _)| w)
-                .collect::<Vec<_>>(),
-            ["shop-web"]
+            (live[0].0, live[0].1["shop-orders"].as_str()),
+            ("shop-web", "v-orders")
         );
         write_lock(&path, &lock).unwrap();
         let read = read_lock(&path).unwrap();
         assert_eq!(
-            read.live_pins("default", "shop-web")["shop-orders"],
-            "v-orders"
+            read.all_live_pins("default").next().map(|(w, _)| w),
+            Some("shop-web")
         );
         assert_eq!(read.environments, lock.environments);
         // An ordinary push records a new version, which carries no pins.
         lock.record_deployed("default", "shop-web", Some(BTreeMap::new()));
-        assert!(lock.live_pins("default", "shop-web").is_empty());
         assert!(lock.all_live_pins("default").next().is_none());
         let _ = std::fs::remove_file(path);
     }
