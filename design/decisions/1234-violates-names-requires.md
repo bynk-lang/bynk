@@ -1,12 +1,6 @@
----
-level: minor
-probes: diagnostic_coverage, emit_diagnostics, explained_codes
-changelog: A case may now claim that a function refused its precondition with `expect <call> violates <name>` (bare against the directly called function, or qualified `fn.clause` deeper in the call chain), on a pure call; `BynkContractError` carries structured kind, function and clause fields that the claim matches on; an `ensures` claim is `bynk.expect.postcondition_not_claimable`, and `bynk test --mutate` now kills a weakened `requires`
----
+# 1234 — `violates` names a function's `requires` clause
 
-## ADR: violates-names-requires
-title: `violates` names a function's `requires` clause
-summary: Preconditions become claimable, matched on structured fault fields
+- **Status:** Accepted (v0.925)
 
 **Context.** A case could claim that an agent invariant, transition or `@unique`
 constraint refused a commit, but not that a function refused its own `requires`.
