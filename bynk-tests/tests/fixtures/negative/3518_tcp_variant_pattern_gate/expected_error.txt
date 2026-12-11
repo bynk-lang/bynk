@@ -1,0 +1,2 @@
+bynk.consumes.type_not_selected
+TcpError

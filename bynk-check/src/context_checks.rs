@@ -764,6 +764,7 @@ pub fn check_context_declarations(
                     name: name.clone(),
                     ops,
                     derived_from: derived_from(decl, &cross_context.flattened_caps),
+                    tcp_mode: crate::tcp_options::instance_mode(table.derived.get(name)),
                 },
             )
         })
@@ -1349,6 +1350,7 @@ pub(crate) fn flattened_capability_infos(
                 name: cap.clone(),
                 ops,
                 derived_from: None,
+            tcp_mode: None,
             },
         );
     }

@@ -346,6 +346,7 @@ pub(crate) fn check_fn_in(
         fold_init_expected: None,
         kernel_call_expected: None,
         kernel_retry_depth: 0,
+        tcp_closures: Vec::new(),
         caps: match fn_caps {
             Some(c) => {
                 // #3959: a parameter outside a commons was refused
@@ -566,6 +567,7 @@ fn type_static_initialiser(
             fold_init_expected: None,
             kernel_call_expected: None,
             kernel_retry_depth: 0,
+            tcp_closures: Vec::new(),
             caps: CapabilityCtx::default(),
             in_test_body: false,
             lambda_depth: 0,
@@ -2277,6 +2279,7 @@ pub(crate) fn check_static_call(
         ) {
             return None;
         }
+        let scoped = super::tcp_calls::enter_closure(&type_name.name, &method.name, args, ctx);
         check_capability_args(
             &op_clone,
             args,
@@ -2286,6 +2289,7 @@ pub(crate) fn check_static_call(
             (&type_name.name, &method.name),
             ctx,
         );
+        super::tcp_calls::leave_closure(scoped, ctx);
         // #3518: a `Tcp` call that runs a closure holds the connection to it.
         if super::tcp_calls::is_with_connection(&type_name.name, &method.name, ctx)
             && let Some(closure) = args.first()

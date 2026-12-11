@@ -2413,6 +2413,7 @@ pub fn check_handler_body(
         fold_init_expected: None,
         kernel_call_expected: None,
         kernel_retry_depth: 0,
+        tcp_closures: Vec::new(),
         caps: CapabilityCtx {
             capabilities,
             declared_capabilities,
@@ -2630,6 +2631,7 @@ pub fn check_body(
         fold_init_expected: None,
         kernel_call_expected: None,
         kernel_retry_depth: 0,
+        tcp_closures: Vec::new(),
         caps,
         in_test_body: true,
         lambda_depth: 0,
@@ -3008,6 +3010,7 @@ pub fn check_invariants(
             fold_init_expected: None,
             kernel_call_expected: None,
             kernel_retry_depth: 0,
+            tcp_closures: Vec::new(),
             caps: CapabilityCtx {
                 capabilities: HashMap::new(),
                 declared_capabilities: HashMap::new(),
@@ -3178,6 +3181,7 @@ pub(crate) fn check_contracts(
             fold_init_expected: None,
             kernel_call_expected: None,
             kernel_retry_depth: 0,
+            tcp_closures: Vec::new(),
             caps: CapabilityCtx {
                 capabilities: HashMap::new(),
                 declared_capabilities: HashMap::new(),
@@ -3428,6 +3432,7 @@ pub fn check_transitions(
             fold_init_expected: None,
             kernel_call_expected: None,
             kernel_retry_depth: 0,
+            tcp_closures: Vec::new(),
             caps: CapabilityCtx {
                 capabilities: HashMap::new(),
                 declared_capabilities: HashMap::new(),
@@ -3635,6 +3640,7 @@ pub fn check_migrations(
             fold_init_expected: None,
             kernel_call_expected: None,
             kernel_retry_depth: 0,
+            tcp_closures: Vec::new(),
             caps: CapabilityCtx {
                 capabilities: HashMap::new(),
                 declared_capabilities: HashMap::new(),
@@ -3868,6 +3874,7 @@ pub(crate) fn check_admission_predicate(
         fold_init_expected: None,
         kernel_call_expected: None,
         kernel_retry_depth: 0,
+        tcp_closures: Vec::new(),
         caps: CapabilityCtx {
             capabilities: HashMap::new(),
             declared_capabilities: HashMap::new(),
@@ -4317,6 +4324,9 @@ pub(crate) struct Ctx<'a> {
     /// #5145: how many hinted retries of a kernel lambda are in progress, to bound the retrying a
     /// nested lambda does while its enclosing one is itself being typed again.
     pub kernel_retry_depth: u8,
+    /// #3518: the closures of the `Tcp.withConnection` calls being typed, outermost first. A
+    /// `startTls()` outside every one is where the checker cannot see the upgrade.
+    pub tcp_closures: Vec<Span>,
     /// If inside an agent handler, the agent's state type and the agent's
     /// name. Used to validate `commit` statements.
     pub agent_state_ty: Option<TyId>,
@@ -4414,6 +4424,9 @@ pub struct CapabilityInfo {
     /// its base as `(unit, capability)`. An operation call on the instance
     /// references the base's operation, where it is declared.
     pub derived_from: Option<(String, String)>,
+    /// #3518: for a `Tcp` instance, the `@tls` mode its declaration wrote, wherever in the unit
+    /// that declaration is: `None` for any other capability.
+    pub tcp_mode: Option<crate::tcp_options::TlsMode>,
 }
 
 #[derive(Debug, Clone)]
