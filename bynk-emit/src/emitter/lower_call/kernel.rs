@@ -312,9 +312,11 @@ pub(in crate::emitter) fn lower_kernel_method_call(
             // constant-time `matches` are its only readers.
             // #3752: an `InboundRequest` and a `Forwarded` are runtime objects
             // with these very methods.
+            // #3518: so is a `Tcp` connection, whose methods are the runtime's.
             KernelOp::Secret(_)
             | KernelOp::InboundRequest(_)
             | KernelOp::Forwarded(_)
+            | KernelOp::TcpConn(_)
             | KernelOp::RequestHeaders(_)
             | KernelOp::RequestQuery(_)
             | KernelOp::RequestCookies(_)

@@ -21,6 +21,7 @@ adapter bynk.cloudflare {
 		AiSearch,
 		MtlsCertificate,
 		AnalyticsSql,
+		Tcp,
 	}
 	exports opaque { Handle }
 	exports transparent {
@@ -53,6 +54,9 @@ adapter bynk.cloudflare {
 		BatchResult,
 		BatchOutcome,
 		RequestCf,
+		TcpError,
+		TlsConn,
+		TcpConn,
 		DataPoint,
 		SqlValue,
 		SqlStatement,
@@ -2259,6 +2263,86 @@ adapter bynk.cloudflare {
 		fn sendBytes(req: Request, body: Bytes) -> Effect[Result[BytesResponse, FetchError]]
 	}
 
+
+	---
+	Why a `Tcp` call did not complete. Cloudflare's runtime reports a connect that
+	fails with one message whatever the cause (a closed port, a refused address, a
+	certificate that does not verify, a name that resolves somewhere private), so
+	`bynk` does not guess one: a failed connect, and a failed TLS handshake under
+	`@tls(on)`, are `Other(message)`, carrying the platform's text for a person to
+	read, never to `match` on. Only what the runtime can tell is told:
+	`Disallowed` is a destination the platform refuses outright (it throws at once,
+	as for port 25), `Timeout` is the instance's `@timeout` running out on the
+	connect or on a read, `Closed` is the peer ending the stream before a whole
+	message arrived, `Reset` is a read failing on a connection that was open,
+	`TlsFailed` is a handshake that failed or stalled after `startTls()`, and
+	`LimitExceeded` is a line, an `until` or an `all` longer than the limit it was
+	given. The platform may name more causes later, so a `match` over this type
+	needs a wildcard.
+	---
+	type TcpError =
+		| Refused
+		| Timeout
+		| Closed
+		| Reset
+		| TlsFailed
+		| Disallowed
+		| LimitExceeded
+		| Other(message: String)
+
+	---
+	An open TLS connection, from `Tcp.withConnection` on an instance declared
+	`@tls(on)`, or from `startTls()` on a `TcpConn`. It exists only inside the
+	closure `withConnection` runs, and is closed when that closure finishes: it
+	cannot be returned, stored or sent. It carries a stream, so it is not data;
+	nothing about it can be written or read by a program but the operations of
+	its kernel (`send`, `sendSecret`, `readLine`, `readExactly`, `readUntil`,
+	`readAll`, `stream`, `sendStream`, `peer`). `sendSecret` is the only way to
+	write a `Secret`, and it exists only on a TLS connection.
+	---
+	type TlsConn = {
+		held: Stream[Bytes],
+	}
+
+	---
+	An open plaintext connection, from `Tcp.withConnection` on an instance declared
+	`@tls(off)` or `@tls(starttls)`. It has `TlsConn`'s operations except
+	`sendSecret`, so a `Secret` cannot be written to it, and on a `@tls(starttls)`
+	instance it has `startTls()`, which gives the `TlsConn` to carry on with. The
+	`TcpConn` is dead once it has been upgraded.
+	---
+	type TcpConn = {
+		held: Stream[Bytes],
+	}
+
+	---
+	Outbound TCP to a destination fixed at its declaration: `capability Cache =
+	Tcp @host(CACHE_HOST) @port(6379) @tls(on) @timeout(2.seconds)`. The host and
+	port are written out or are constants (a constant's value may come from
+	`bynk.toml` per environment, `env(NAME)`), never computed from a request, so
+	nothing a request carries can steer a connection. A bare `given Tcp` names no
+	destination and is refused, and `Tcp` is refused in an agent: an open socket
+	pins a Durable Object in memory and bills its duration.
+
+	`withConnection(f)` is the only way to open a connection: it connects, runs
+	`f` with the connection, and closes it when `f` finishes or faults. `f` is a
+	closure, which a capability operation otherwise cannot take; this is the one
+	exception, for an operation that runs the closure inside the call. The
+	connection is a `TlsConn` under `@tls(on)` (the default) and a `TcpConn`
+	under `@tls(off)` or `@tls(starttls)`, and `f`'s result cannot contain
+	either (`bynk.tcp.connection_escapes`).
+
+	Every connect and every read is bounded by `@timeout` (10 seconds when you
+	write none, at most 120), which is also how a `startTls()` against a server
+	that does not speak TLS fails: Cloudflare gives it no error, it just stalls.
+	Each `connect()` counts as a subrequest. Postgres and MySQL belong to
+	Hyperdrive, HTTP to `Fetch` and `Upstream`, and mail to Email Workers: port
+	25 is refused (`bynk.tcp.port_25`).
+	---
+	capability Tcp {
+		fn withConnection[T](f: (TlsConn) -> Effect[T]) -> Effect[Result[T, TcpError]]
+	}
+
 	provides Kv = WorkersKv
 
 	provides Service = WorkersService
@@ -2298,4 +2382,6 @@ adapter bynk.cloudflare {
 	provides MtlsCertificate = WorkersMtls
 
 	provides AnalyticsSql = WorkersAnalyticsSql
+
+	provides Tcp = WorkersTcp
 }

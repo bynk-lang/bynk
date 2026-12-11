@@ -1,0 +1,6 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn, TcpConn }
+
+// #3518: a written private address could never connect from a Worker.
+capability Cache = Tcp @host("10.0.0.5") @port(6379)

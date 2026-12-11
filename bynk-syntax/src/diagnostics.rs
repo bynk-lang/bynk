@@ -6068,6 +6068,70 @@ npm install --save-dev wrangler@latest",
         example: "consumes bynk.cloudflare { Kv }   // ✗ built with `--platform browser`\n\nconsumes bynk.cloudflare { Kv }   // ✓ built with `--platform cloudflare`, the default",
     },
     Explain {
+        code: "bynk.tcp.cleartext",
+        blurb: "A `Tcp` instance declared `@tls(off)` with its reason is plaintext: whatever a program sends on it, a password or a token included, travels in the clear and can be read or changed on the way. The warning is the reminder, and the reason (`@cleartext(\"private network\")`) is the record of why it is acceptable. A `Secret` cannot be written to a plaintext connection at all: `sendSecret` is on a `TlsConn` only. If the server speaks STARTTLS, declare `@tls(starttls)` and call `startTls()` before sending a credential; otherwise use `@tls(on)`.",
+        example: "capability Plain = Tcp @host(\"10.0.0.5\") @port(6379) @tls(off) @cleartext(\"private network\")   // ⚠ plaintext
+
+capability Cache = Tcp @host(CACHE_HOST) @port(6379) @tls(on)    // ✓",
+    },
+    Explain {
+        code: "bynk.tcp.cleartext_reason",
+        blurb: "Plaintext is a stated choice. A `Tcp` instance declared `@tls(off)` needs `@cleartext(\"reason\")`, with a reason that is not empty, as `Html.unsafe(markup, reason)` takes one; and `@cleartext` is meaningful only beside `@tls(off)`, so it is refused on an instance that uses TLS. Write the reason, or use `@tls(on)`.",
+        example: "capability Plain = Tcp @host(\"cache.example\") @port(6379) @tls(off)    // ✗ no reason
+
+capability Plain = Tcp @host(\"cache.example\") @port(6379) @tls(off) @cleartext(\"private network\")    // ✓",
+    },
+    Explain {
+        code: "bynk.tcp.connection_constructed",
+        blurb: "A `TlsConn` or `TcpConn` is given to the closure `Tcp.withConnection` runs, and exists nowhere else: there is a socket behind it. Writing one as a record literal would make a value with nothing behind it, so it is refused. Open a connection with `withConnection` and use the one it hands you.",
+        example: "let c = TlsConn { held: Stream.of([]) }    // ✗ no socket behind it
+
+Cache.withConnection((c: TlsConn) => { … })    // ✓ the one it hands you",
+    },
+    Explain {
+        code: "bynk.tcp.connection_escapes",
+        blurb: "A `Tcp` connection lives for the one closure `withConnection` runs, and is closed when that closure finishes. A `TlsConn` or `TcpConn` that is in the closure's result (anywhere in it: in an `Option`, a `Result`, a `List`, a record, a sum payload) would be a closed socket by the time anything used it, so the result may not contain one. Read what you need inside the closure and return that.",
+        example: "Cache.withConnection((c: TlsConn) => Effect.pure(c))    // ✗ the connection leaves
+
+Cache.withConnection((c: TlsConn) => c.readLine())    // ✓ what was read leaves",
+    },
+    Explain {
+        code: "bynk.tcp.disallowed_address",
+        blurb: "Cloudflare Workers refuse to connect to loopback, private-network, link-local and carrier-grade NAT addresses, to the unspecified address, and to Cloudflare's own address ranges, so a `Tcp` instance whose `@host` is written out as one of them could never connect, and is refused where it is declared. A host a constant gives (`@host(CACHE_HOST)`, which `env(NAME)` can set per environment) is not checked, so a development environment can point at a service on loopback: the platform still refuses it at run time in production, as `Disallowed`. A name that merely resolves to a private address is not caught here either. Use a public host.",
+        example: "capability Cache = Tcp @host(\"10.0.0.5\") @port(6379)    // ✗ a private address
+
+capability Cache = Tcp @host(\"cache.example\") @port(6379)    // ✓",
+    },
+    Explain {
+        code: "bynk.tcp.in_agent",
+        blurb: "An open socket keeps a Durable Object in memory and bills its duration for up to 15 minutes per connection, so `Tcp` is refused in an agent for now. Open the connection in a service handler, a queue consumer or a scheduled run instead, and pass the agent what was read.",
+        example: "agent Session {
+    on call touch() -> Effect[()] given Cache { … }    // ✗ `Cache` is a `Tcp`
+}",
+    },
+    Explain {
+        code: "bynk.tcp.port_25",
+        blurb: "Cloudflare Workers cannot connect to port 25: the platform refuses it, and sends mail through Email Workers instead. Receive mail with `from email`, and send it with the mail capabilities. SMTP submission is on port 587 (STARTTLS) or 465 (TLS), which a `Tcp` instance can reach.",
+        example: "capability Smtp = Tcp @host(\"mail.example\") @port(25)    // ✗
+
+capability Smtp = Tcp @host(\"mail.example\") @port(587) @tls(starttls)    // ✓",
+    },
+    Explain {
+        code: "bynk.tcp.starttls_unsupported",
+        blurb: "`startTls()` upgrades a plaintext connection in place, so it exists only on a `TcpConn` from an instance declared `@tls(starttls)`. On a `@tls(on)` instance the connection is TLS already, and on a `@tls(off)` one the plaintext is the point. Declare the instance `@tls(starttls)`, or drop the call.",
+        example: "capability Cache = Tcp @host(\"cache.example\") @port(6379) @tls(on)
+// … c.startTls()    // ✗ already TLS
+
+capability Smtp = Tcp @host(\"mail.example\") @port(587) @tls(starttls)    // ✓ then `c.startTls()`",
+    },
+    Explain {
+        code: "bynk.tcp.starttls_unused",
+        blurb: "An instance declared `@tls(starttls)` begins in plaintext and is meant to be upgraded; one whose closure never calls `startTls()` sends everything it sends in the clear, which is exactly what `@tls(off)` says and what a downgrade attack hopes for. Call `startTls()` before sending anything private, and check the server's reply first, so that a server that does not offer it fails the call and does not fall back to plaintext.",
+        example: "Smtp.withConnection((c: TcpConn) => c.send(…))    // ✗ never upgraded
+
+Smtp.withConnection((c: TcpConn) => { …; c.startTls() })    // ✓",
+    },
+    Explain {
         code: "bynk.template.ambiguous_placeholder",
         blurb: "A placeholder in a code-loading attribute names an asset and anywhere else names a field, so a name that is both could change what it binds to when an asset or a field is renamed. A template refuses the name wherever it appears. Rename the field or the asset.",
         example: "// t/page.bynk\nasset logo = \"assets/logo.svg\"\n\ntype Card = {\n    logo: String,   // ✗ also the asset `logo`\n    logoText: String,   // ✓\n}\n\n// embeds/page.html\n<p>\\(logo)</p>   // ✗ the field, or the asset?\n<p>\\(logoText)</p>   // ✓",
@@ -12612,6 +12676,42 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.target.vendor_required",
         "A deployment unit uses a platform-native capability but the build selects another `--platform`.",
         &["consumes_decl"],
+    ),
+    warn(d(
+        "bynk.tcp.cleartext",
+        "A `Tcp` instance is declared plaintext (`@tls(off)`, with its `@cleartext` reason): what it sends travels in the clear (warning).",
+    )),
+    d(
+        "bynk.tcp.cleartext_reason",
+        "A plaintext `Tcp` instance has no `@cleartext(\"reason\")`, or an empty one, or `@cleartext` is written on an instance that uses TLS.",
+    ),
+    d(
+        "bynk.tcp.connection_constructed",
+        "A `TlsConn` or `TcpConn` is written as a record literal: only `Tcp.withConnection` hands one out.",
+    ),
+    d(
+        "bynk.tcp.connection_escapes",
+        "The result of a `Tcp.withConnection` closure contains a `TlsConn` or `TcpConn`, which is closed when the closure finishes.",
+    ),
+    d(
+        "bynk.tcp.disallowed_address",
+        "A `Tcp` instance's `@host` is written as an address the platform refuses to connect to: loopback, private, link-local, carrier-grade NAT or Cloudflare's own.",
+    ),
+    d(
+        "bynk.tcp.in_agent",
+        "A `Tcp` capability is used in an agent, where an open socket would pin the Durable Object in memory and bill its duration.",
+    ),
+    d(
+        "bynk.tcp.port_25",
+        "A `Tcp` instance's `@port` is 25, which Cloudflare Workers cannot connect to; use `from email` and the mail capabilities.",
+    ),
+    d(
+        "bynk.tcp.starttls_unsupported",
+        "`startTls()` is called on a connection from a `Tcp` instance that is not declared `@tls(starttls)`.",
+    ),
+    d(
+        "bynk.tcp.starttls_unused",
+        "A `Tcp` instance declared `@tls(starttls)` never has `startTls()` called in a `withConnection` closure that uses it, so everything is sent in plaintext.",
     ),
     d(
         "bynk.template.ambiguous_placeholder",

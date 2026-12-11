@@ -2389,6 +2389,18 @@ pub(crate) fn check_static_call(
                 ));
             }
         }
+        // #3518: a `Tcp` call that runs a closure holds the connection to it.
+        if super::tcp_calls::is_with_connection(&type_name.name, &method.name, ctx)
+            && let Some(closure) = args.first()
+        {
+            super::tcp_calls::check_with_connection(
+                &type_name.name,
+                closure,
+                subst.get("T").copied(),
+                span,
+                ctx,
+            );
+        }
         return Some(substitute(op_clone.return_ty, &subst, tys));
     }
     let decl = ctx.input.types.get(&type_name.name)?;
@@ -4084,6 +4096,11 @@ fn check_method_call_inner(
     }
     // #3752: an `InboundRequest`'s and a `Forwarded`'s reads.
     if let Some(r) = check_pass_through_call(recv_ty, method, args, span, expr_id, ctx) {
+        return r;
+    }
+    // #3518: a `Tcp` connection's reads and writes.
+    if let Some(r) = super::tcp_calls::check_tcp_conn_call(recv_ty, method, args, span, expr_id, ctx)
+    {
         return r;
     }
     // Find a named type for the receiver, then look up its instance methods.

@@ -1,0 +1,16 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn, TcpConn }
+
+// #3518: an open socket pins a Durable Object in memory and bills its duration.
+capability Cache = Tcp @host("cache.example") @port(6379)
+
+agent Session {
+  key id: String
+
+  store hits: Cell[Int]
+
+  on call touch() -> Effect[()] given Cache {
+    Effect.pure(())
+  }
+}

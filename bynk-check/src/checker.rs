@@ -125,6 +125,7 @@ mod decode_kind;
 mod regex_ambiguity;
 mod response_headers;
 mod string_more;
+mod tcp_calls;
 mod usefulness;
 mod validation_rule;
 pub mod vector;
@@ -6511,6 +6512,26 @@ pub(crate) fn type_of(expr: &Expr, expected: Option<TyId>, ctx: &mut Ctx) -> Opt
         ExprKind::RecordConstruction {
             type_name, fields, ..
         } => {
+            // #3518: a connection is handed to a `withConnection` closure, never built.
+            if tcp_calls::conn_kind(&type_name.name, &ctx.input.types).is_some() {
+                ctx.errors.push(
+                    CompileError::new(
+                        "bynk.tcp.connection_constructed",
+                        expr.span,
+                        format!(
+                            "`{}` is a connection `Tcp.withConnection` hands to its closure: there is no socket behind one written out",
+                            type_name.name
+                        ),
+                    )
+                    .with_note("open one with `withConnection`, and use the one it gives you"),
+                );
+                for f in fields {
+                    if let Some(v) = &f.value {
+                        let _ = type_of(v, None, ctx);
+                    }
+                }
+                return None;
+            }
             let ty = check_record_construction(type_name, fields, expected, expr.span, ctx)?;
             // P4c (#2628): a `SqlStatement`'s `sql` is a literal.
             d1::check_statement_fields(ty, fields, ctx);

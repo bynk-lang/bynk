@@ -470,6 +470,21 @@ kernel_ops! {
         Status = "status", "status() -> Int";
         Header = "header", "header(name: String) -> Option[String]";
     }
+/// `TlsConn` and `TcpConn` (#3518): an open `Tcp` connection, inside the closure `withConnection` runs.
+/// The reads are framed over a buffer, so a message split across chunks reads whole; `startTls` is a
+/// `TcpConn`'s only, and `sendSecret` a `TlsConn`'s only.
+    TcpConnOp {
+        Send = "send", "send(data: Bytes) -> Effect[Result[(), TcpError]]";
+        SendSecret = "sendSecret", "sendSecret(secret: Secret) -> Effect[Result[(), TcpError]]";
+        ReadLine = "readLine", "readLine() -> Effect[Result[String, TcpError]]";
+        ReadExactly = "readExactly", "readExactly(n: Int) -> Effect[Result[Bytes, TcpError]]";
+        ReadUntil = "readUntil", "readUntil(delimiter: Bytes) -> Effect[Result[Bytes, TcpError]]";
+        ReadAll = "readAll", "readAll(max: Int) -> Effect[Result[Bytes, TcpError]]";
+        Stream = "stream", "stream() -> Stream[Bytes]";
+        SendStream = "sendStream", "sendStream(body: Stream[Bytes]) -> Effect[Result[(), TcpError]]";
+        Peer = "peer", "peer() -> Option[String]";
+        StartTls = "startTls", "startTls() -> Effect[Result[TlsConn, TcpError]]";
+    }
 /// `TestConnection[F]` (#3051): a case's recording handle for a `from
 /// websocket` connection; a test body only.
     TestConnectionOp {
@@ -550,6 +565,8 @@ pub enum KernelOp {
     InboundRequest(InboundRequestOp),
     /// #3752: `status` and `header` on a `Forwarded`.
     Forwarded(ForwardedOp),
+    /// #3518: the reads, writes and `startTls` of a `Tcp` connection.
+    TcpConn(TcpConnOp),
     Bytes(BytesOp),
     /// #3955: `compare` on any `Ord` value.
     Ord(OrdOp),
@@ -588,6 +605,7 @@ impl KernelOp {
             KernelOp::Secret(o) => o.name(),
             KernelOp::InboundRequest(o) => o.name(),
             KernelOp::Forwarded(o) => o.name(),
+            KernelOp::TcpConn(o) => o.name(),
             KernelOp::Bytes(o) => o.name(),
             KernelOp::Ord(o) => o.name(),
             KernelOp::Enum(o) => o.name(),
