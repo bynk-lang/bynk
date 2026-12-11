@@ -227,6 +227,47 @@ fn open_split_stop(
     ))
 }
 
+/// D11(a), #5315: the callee skews a gradual deployment of `worker` answers, which are no refusal
+/// here.
+///
+/// A split of the callee builds its candidate accepting the older contracts its stable callers
+/// were compiled against (`split_accepts`), so a skew that is compatible for such a caller is
+/// dropped: the stable keeps serving it as it does, and the candidate answers it. A breaking skew,
+/// one whose shape is not on record, and any skew of a caller that is itself split (its
+/// candidate's contract is not accepted by this callee; D11-2, #5316) are still refused.
+///
+/// A promote makes the candidate the only version. It was built accepting what the split
+/// recorded in the ledger (`accepts`), and a promote does not rebuild, so a skew whose caller
+/// hash is one of those is answered too.
+fn drop_skews_a_split_answers(
+    skews: &mut Vec<CalleeSkew>,
+    opts: &DeployOptions,
+    lock: &DeployLock,
+    worker: &str,
+) {
+    let env = opts.environment.as_str();
+    if opts.percentage.is_some() {
+        skews.retain(|s| {
+            let compatible = s
+                .compat
+                .as_ref()
+                .is_some_and(|c| c.verdict == bynk_check::contract_compat::Verdict::Compatible);
+            !(compatible && !lock.splits(env).contains_key(s.caller.as_str()))
+        });
+    }
+    if opts.promote
+        && let Some(record) = lock.splits(env).get(worker)
+    {
+        skews.retain(|s| {
+            !record
+                .accepts
+                .get(&s.dependency)
+                .and_then(|services| services.get(&s.service))
+                .is_some_and(|hashes| hashes.contains(&s.expected))
+        });
+    }
+}
+
 /// (D4) `--context` does not deploy a dependency closure. A binding to a
 /// Worker that has never been pushed fails at upload, so say which one
 /// rather than letting Cloudflare's own error carry it. Then the contract
@@ -476,35 +517,7 @@ pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Resul
                 }
             }
         }
-        // D11(a), #5315: a split of this callee builds its candidate accepting the older contracts
-        // its stable callers were compiled against (`split_accepts`), so a skew that is compatible
-        // for such a caller is no refusal here: the stable keeps serving it as it does, and the
-        // candidate answers it. A breaking skew, one whose shape is not on record, and any skew of
-        // a caller that is itself split (its candidate's contract is not accepted by this callee;
-        // D11-2, #5316) are still refused.
-        if opts.percentage.is_some() {
-            callee_skews.retain(|s| {
-                let compatible = s
-                    .compat
-                    .as_ref()
-                    .is_some_and(|c| c.verdict == bynk_check::contract_compat::Verdict::Compatible);
-                !(compatible && !lock.splits(env).contains_key(s.caller.as_str()))
-            });
-        }
-        // D11(a): a promote of this callee makes the candidate the only version. It was built
-        // accepting what the split recorded in the ledger (`accepts`), and a promote does not
-        // rebuild, so a skew whose caller hash is one of those is answered, not refused.
-        if opts.promote
-            && let Some(record) = lock.splits(env).get(worker)
-        {
-            callee_skews.retain(|s| {
-                !record
-                    .accepts
-                    .get(&s.dependency)
-                    .and_then(|services| services.get(&s.service))
-                    .is_some_and(|hashes| hashes.contains(&s.expected))
-            });
-        }
+        drop_skews_a_split_answers(&mut callee_skews, opts, lock, worker);
         let callee_skews = if opts.accept_compatible_skew {
             let (accepted, refused) = partition_accepted(callee_skews, &manifest.accepts);
             if !accepted.is_empty() {
