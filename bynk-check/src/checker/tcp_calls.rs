@@ -27,41 +27,10 @@ use super::calls::{check_arg, record_kernel};
 use super::{Ctx, NamedKind, Ty, TyId, type_of};
 use crate::checker::ExprId;
 use crate::kernel_op::{KernelOp, TcpConnOp};
-use crate::tcp_options::TlsMode;
+use crate::tcp_options::{ConnKind, TlsMode, conn_kind_of};
 use bynk_syntax::ast::{BaseType, CommonsItem, Expr, ExprKind, Ident, TypeBody, TypeDecl};
 use bynk_syntax::error::CompileError;
 use bynk_syntax::span::Span;
-
-/// Which of the two connection types a name is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ConnKind {
-    /// `TlsConn`: TLS from the first byte, or after `startTls()`.
-    Tls,
-    /// `TcpConn`: plaintext.
-    Tcp,
-}
-
-impl ConnKind {
-    fn name(self) -> &'static str {
-        match self {
-            ConnKind::Tls => "TlsConn",
-            ConnKind::Tcp => "TcpConn",
-        }
-    }
-}
-
-/// Which connection type `decl` is, when it is the `bynk.cloudflare` adapter's own declaration.
-pub(crate) fn conn_kind_of(decl: &TypeDecl) -> Option<ConnKind> {
-    let unit = crate::firstparty::unit(bynk_std::CLOUDFLARE_UNIT)?;
-    if decl.span.file != crate::project_model::firstparty_file_id(unit) {
-        return None;
-    }
-    match decl.name.name.as_str() {
-        "TlsConn" => Some(ConnKind::Tls),
-        "TcpConn" => Some(ConnKind::Tcp),
-        _ => None,
-    }
-}
 
 /// Which connection type `name` names in the project's type table, if either.
 pub(crate) fn conn_kind(

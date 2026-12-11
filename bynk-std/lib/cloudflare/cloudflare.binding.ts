@@ -1034,8 +1034,15 @@ interface EdgeCachePurger {
 // `startTls()` and the timeouts) is the next one, so until then a call faults rather than
 // pretends.
 export class WorkersTcp implements Tcp {
+  // A declared field + assigning constructor, not a parameter property: the binding stays
+  // strip-removable (ADR 0136). The name is the instance's, as the compose step passes it.
+  private name: string;
+  constructor(name: string) {
+    this.name = name;
+  }
+
   withConnection<T>(_f: (conn: TlsConn | TcpConn) => Promise<T>): Promise<Result<T, TcpError>> {
-    throw new Error("bynk.cloudflare.Tcp is declared but its runtime is not built yet (#3518)");
+    throw new Error(`bynk.cloudflare.Tcp ${this.name} is declared but its runtime is not built yet (#3518)`);
   }
 }
 

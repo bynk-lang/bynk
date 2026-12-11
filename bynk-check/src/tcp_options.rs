@@ -30,6 +30,38 @@ use bynk_syntax::span::Span;
 
 use crate::symbols::OptionValue;
 
+/// Which of the two connection types a `bynk.cloudflare` declaration is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnKind {
+    /// `TlsConn`: TLS from the first byte, or after `startTls()`.
+    Tls,
+    /// `TcpConn`: plaintext.
+    Tcp,
+}
+
+impl ConnKind {
+    /// The type's name in `bynk.cloudflare`.
+    pub fn name(self) -> &'static str {
+        match self {
+            ConnKind::Tls => "TlsConn",
+            ConnKind::Tcp => "TcpConn",
+        }
+    }
+}
+
+/// Which connection type `decl` is, when it is the `bynk.cloudflare` adapter's own declaration.
+pub fn conn_kind_of(decl: &bynk_syntax::ast::TypeDecl) -> Option<ConnKind> {
+    let unit = crate::firstparty::unit(bynk_std::CLOUDFLARE_UNIT)?;
+    if decl.span.file != crate::project_model::firstparty_file_id(unit) {
+        return None;
+    }
+    match decl.name.name.as_str() {
+        "TlsConn" => Some(ConnKind::Tls),
+        "TcpConn" => Some(ConnKind::Tcp),
+        _ => None,
+    }
+}
+
 /// The `@tls` mode a `Tcp` instance runs in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TlsMode {

@@ -228,6 +228,71 @@ pub(crate) fn forwarded_ts_type() -> TsType {
     ])
 }
 
+/// #3518: a `Tcp` connection as TypeScript, structural: the methods the checker gives a `TlsConn`
+/// or a `TcpConn` (`bynk_check::kernel_op::TcpConnOp`), each over the types the checker typed it
+/// with, so the runtime object that stands for the socket and the program that calls it agree.
+/// `sendSecret` is on a `TlsConn` only and `startTls` on a `TcpConn` only.
+pub(crate) fn tcp_conn_ts_type(kind: bynk_check::tcp_options::ConnKind, tys: TyRender<'_>) -> TsType {
+    use bynk_check::checker::NamedKind;
+    use bynk_check::kernel_op::TcpConnOp;
+    use bynk_check::tcp_options::ConnKind;
+    let t = tys.types();
+    let bytes = t.intern(Ty::Base(BaseType::Bytes));
+    let string = t.intern(Ty::Base(BaseType::String));
+    let int = t.intern(Ty::Base(BaseType::Int));
+    let unit = t.intern(Ty::Unit);
+    let stream = t.intern(Ty::Stream(bytes));
+    let err = t.intern(Ty::Named {
+        name: "TcpError".to_string(),
+        kind: NamedKind::Sum,
+        args: vec![],
+    });
+    let secret = t.intern(Ty::Named {
+        name: "Secret".to_string(),
+        kind: NamedKind::Opaque(BaseType::String),
+        args: vec![],
+    });
+    let tls = t.intern(Ty::Named {
+        name: ConnKind::Tls.name().to_string(),
+        kind: NamedKind::Record,
+        args: vec![],
+    });
+    let done = |ok| t.intern(Ty::Effect(t.intern(Ty::Result(ok, err))));
+    let members = TcpConnOp::ALL
+        .iter()
+        .filter(|op| match op {
+            TcpConnOp::SendSecret => kind == ConnKind::Tls,
+            TcpConnOp::StartTls => kind == ConnKind::Tcp,
+            _ => true,
+        })
+        .map(|op| {
+            let (params, ret): (Vec<(&str, TyId)>, TyId) = match op {
+                TcpConnOp::Send => (vec![("data", bytes)], done(unit)),
+                TcpConnOp::SendSecret => (vec![("secret", secret)], done(unit)),
+                TcpConnOp::ReadLine => (vec![], done(string)),
+                TcpConnOp::ReadExactly => (vec![("n", int)], done(bytes)),
+                TcpConnOp::ReadUntil => (vec![("delimiter", bytes)], done(bytes)),
+                TcpConnOp::ReadAll => (vec![("max", int)], done(bytes)),
+                TcpConnOp::Stream => (vec![], stream),
+                TcpConnOp::SendStream => (vec![("body", stream)], done(unit)),
+                TcpConnOp::Peer => (vec![], t.intern(Ty::Option(string))),
+                TcpConnOp::StartTls => (vec![], done(tls)),
+            };
+            bynk_ts::TsTypeMember::method(
+                op.name(),
+                params
+                    .into_iter()
+                    .map(|(n, ty)| {
+                        bynk_ts::TsParam::new(n.to_string(), Some(ts_ty_to_ts_type(ty, tys)))
+                    })
+                    .collect(),
+                ts_ty_to_ts_type(ret, tys),
+            )
+        })
+        .collect();
+    TsType::Object(members)
+}
+
 /// #2380 (L5): `TokenClaims` as TypeScript — structural, like
 /// `RequestHeaders`: `get(name)` for a string claim, `has(name)` for any.
 /// #2854 (decision B): `RequestQuery` as TypeScript — structural, like

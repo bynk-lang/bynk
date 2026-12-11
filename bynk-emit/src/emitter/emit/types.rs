@@ -828,6 +828,27 @@ fn emit_record_type(
     runtime_use: &RuntimeUse,
     unit: UnitFacts<'_>,
 ) -> Vec<bynk_ts::TsStmt> {
+    // #3518: a `Tcp` connection is a runtime object with methods, not a record of fields.
+    if let Some(kind) = bynk_check::tcp_options::conn_kind_of(t) {
+        let name = t.name.name.clone();
+        let alias = bynk_ts::TsStmt::decl(
+            bynk_ts::TsDecl::Export(Box::new(bynk_ts::TsDecl::TypeAlias {
+                name: name.clone(),
+                type_params: Vec::new(),
+                ty: crate::emitter::ts_types::tcp_conn_ts_type(kind, unit.render(commons)),
+            })),
+            None,
+        );
+        let companion = bynk_ts::TsStmt::decl(
+            bynk_ts::TsDecl::Export(Box::new(bynk_ts::TsDecl::ConstDecl {
+                name,
+                ty: None,
+                init: bynk_ts::TsExpr::object(vec![]),
+            })),
+            None,
+        );
+        return vec![alias, companion];
+    }
     let type_params: Vec<String> = t.type_params.iter().map(|p| p.name.name.clone()).collect();
     let members: Vec<bynk_ts::TsTypeMember> = fields
         .iter()

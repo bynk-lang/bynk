@@ -1,2 +1,2 @@
 bynk.tcp.connection_escapes
-can leave it running
+can leave an effect running
