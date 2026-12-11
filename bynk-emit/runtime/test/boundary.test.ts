@@ -17,6 +17,7 @@ import {
   migrationFailed,
   rehydrationViolation,
   renameStoredFields,
+  decodeStoredForm,
   reportUnknownStoredKeys,
   signedHeaders,
   verifyCall,
@@ -971,4 +972,25 @@ test("jsonParseMessage: the offset when the engine gives one, and never any of t
     jsonParseMessage(new SyntaxError('Expected \',\' in JSON at position 99 "and in JSON at position 7" x in JSON at position 3 (line 1 column 4)')),
     "not valid JSON at offset 3",
   );
+});
+
+// #5332: a generic application stored before it was encoded holds its in-memory form; both forms read.
+test("decodeStoredForm: reads the encoded form, and the old in-memory form with a native Set or an enum object", () => {
+  type Box = { tags: ReadonlySet<string>; colour: { tag: string } };
+  const decode = (j: unknown): Result<Box, never> => {
+    const o = j as { tags: unknown; colour: unknown };
+    if (!Array.isArray(o.tags) || typeof o.colour !== "string") return Err({ kind: "StructuralMismatch", path: "$", expected: "encoded", actual: "other" } as never);
+    return Ok({ tags: new globalThis.Set(o.tags as string[]), colour: { tag: o.colour } });
+  };
+  const encode = (b: Box) => ({ tags: [...b.tags], colour: b.colour.tag });
+  const encoded = decodeStoredForm({ tags: ["x"], colour: "Red" }, decode as never, encode as never);
+  assert.equal(encoded.tag, "Ok");
+  const native = decodeStoredForm({ tags: new globalThis.Set(["x", "y"]), colour: { tag: "Green" } }, decode as never, encode as never);
+  assert.equal(native.tag, "Ok");
+  if (native.tag === "Ok") assert.deepEqual([...(native.value as Box).tags], ["x", "y"]);
+  // Plain data in the old form: no native instance, but the enum is an object.
+  const plain = decodeStoredForm({ tags: [], colour: { tag: "Red" } }, decode as never, encode as never);
+  assert.equal(plain.tag, "Ok");
+  // Garbage that neither form explains reports the decoder's own error.
+  assert.equal(decodeStoredForm(42, decode as never, ((): never => { throw new Error("no"); }) as never).tag, "Err");
 });

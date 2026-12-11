@@ -46,6 +46,15 @@ The extension activates on `.bynk` files and on any workspace containing a
 signatures, go-to-definition, and format-on-save (honouring
 `editor.formatOnSave`).
 
+Go-to-definition also reaches the standard library: on `parse` after
+`uses bynk.url`, or on `Ordering.then`, it opens that unit's Bynk source, a
+read-only copy under the toolchain's cache directory (`$BYNK_HOME`, else
+`~/.cache/bynk`). A `uses bynk.url` line links to it too, and a hover on a
+standard-library function ends with a **View source** link. Any editor that
+opens a `file://` location gets this; the
+[language server reference](/reference/tooling/bynk-lsp/#first-party-sources)
+says exactly where the files live and what the server does inside them.
+
 Every diagnostic's code is a link to that code's page on this site, which says
 what the code means and links the Book pages that explain it. When the code
 has a curated explanation, the lightbulb also offers

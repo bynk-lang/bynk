@@ -115,6 +115,8 @@ pub(super) fn emit_test_module(
     uses_emit: bool,
     // P4b (#2608): each `D1` database's migrations.
     d1_migrations: &D1Migrations,
+    // #5368: where each context's Worker is: a group member's Worker is its group's.
+    layout: &bynk_project::worker_layout::WorkerLayout,
     // #2842: the stored snapshot files, inlined for the suites that take one.
     snapshot_files: Option<&BTreeMap<String, String>>,
     plain_json: bool,
@@ -277,7 +279,7 @@ pub(super) fn emit_test_module(
             .filter_map(|rp| rp.service_context.as_ref())
             .collect();
         for ctx in stubbed {
-            stmts.push(super::stub_wire::wire_import(ctx, ext));
+            stmts.push(super::stub_wire::wire_import(ctx, ext, layout));
         }
     }
     // #1975: the binding module of each adapter a factory builds for real,

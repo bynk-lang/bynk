@@ -1514,6 +1514,173 @@ fn per_entry_storage_runtime_semantics() {
     verify("per_entry", PER_ENTRY_SOURCE, PER_ENTRY_DRIVER_TS);
 }
 
+// #5332: a generic application stored as a `Cell` or `Map` value goes through the same boundary
+// codec a plain record does, so a `Set` inside it persists as an array (not the `{}` a raw `Set`
+// JSON-stringifies to) and a second instance over the same storage reads it back whole.
+const GENERIC_STORE_SOURCE: &str = "context shop\n\
+\n\
+capability Clock {\n\
+\x20 fn now() -> Effect[Instant]\n\
+}\n\
+\n\
+provides Clock = SystemClock {\n\
+\x20 fn now() -> Effect[Instant] {\n\
+\x20   Instant.fromEpochMillis(0)\n\
+\x20 }\n\
+}\n\
+\n\
+type Colour = enum { Red, Green }\n\
+type Box[T] = { item: T, tags: Set[String] }\n\
+\n\
+agent Shelf {\n\
+\x20 key id: String\n\
+\x20 store one: Cell[Box[Colour]] = Box { item: Colour.Red, tags: Set.empty() }\n\
+\x20 store many: Map[String, Box[Int]] = Map.empty()\n\
+\n\
+\x20 on call put(b: Box[Colour]) -> Effect[()] {\n\
+\x20   one := b\n\
+\x20 }\n\
+\x20 on call get() -> Effect[Box[Colour]] {\n\
+\x20   one\n\
+\x20 }\n\
+\x20 on call fetch(k: String) -> Effect[Option[Box[Int]]] {\n\
+\x20   many.get(k)\n\
+\x20 }\n\
+\x20 on call stash(k: String, b: Box[Int]) -> Effect[()] {\n\
+\x20   let _ <- many.put(k, b)\n\
+\x20   Effect.pure(())\n\
+\x20 }\n\
+}\n\
+\n\
+agent Ledger {\n\
+\x20 key id: String\n\
+\x20 store events: Log[Box[Int]]\n\
+\x20 store live: Cache[String, Box[Int]] @ttl(1.minute)\n\
+\n\
+\x20 on call note(b: Box[Int]) -> Effect[()] given Clock {\n\
+\x20   let _ <- events.append(b)\n\
+\x20   Effect.pure(())\n\
+\x20 }\n\
+\x20 on call dump() -> Effect[List[Box[Int]]] {\n\
+\x20   events.collect()\n\
+\x20 }\n\
+\x20 on call keep(k: String, b: Box[Int]) -> Effect[()] given Clock {\n\
+\x20   let _ <- live.put(k, b)\n\
+\x20   Effect.pure(())\n\
+\x20 }\n\
+\x20 on call peek(k: String) -> Effect[Option[Box[Int]]] given Clock {\n\
+\x20   let r <- live.get(k)\n\
+\x20   Effect.pure(r)\n\
+\x20 }\n\
+}\n";
+
+const GENERIC_STORE_DRIVER_TS: &str = r#"
+import { Shelf, Ledger } from "./shop.js";
+
+function assert(cond: boolean, msg: string): void {
+  if (!cond) {
+    throw new Error(`assertion failed: ${msg}`);
+  }
+}
+
+// A storage whose values go through JSON, as the durable store's wire does: a raw `Set` becomes `{}`.
+function fakeStorage(clone: (v: unknown) => unknown = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)))) {
+  const m = new Map<string, unknown>();
+  const j = clone;
+  return {
+    m,
+    storage: {
+      async get(key: any): Promise<any> { if (typeof key === "string") return j(m.get(key)); const out = new Map<string, unknown>(); for (const k of key as string[]) if (m.has(k)) out.set(k, j(m.get(k))); return out; },
+      async put(a: any, v?: unknown): Promise<void> { if (typeof a === "string") m.set(a, j(v)); else for (const [k, x] of Object.entries(a)) m.set(k, j(x)); },
+      async delete(a: any): Promise<any> { if (typeof a === "string") return m.delete(a); let n = 0; for (const k of a as string[]) if (m.delete(k)) n++; return n; },
+      async list(o: any = {}): Promise<Map<string, unknown>> { const keys = [...m.keys()].filter((k) => (o.prefix === undefined || k.startsWith(o.prefix)) && (o.start === undefined || k >= o.start) && (o.end === undefined || k < o.end)).sort(); if (o.reverse) keys.reverse(); const out = new Map<string, unknown>(); for (const k of keys.slice(0, o.limit ?? keys.length)) out.set(k, j(m.get(k))); return out; },
+      async transaction(f: (txn: unknown) => Promise<unknown>): Promise<unknown> { const before = new Map(m); try { return await f(this); } catch (e) { m.clear(); for (const [k, x] of before) m.set(k, x); throw e; } },
+    },
+  };
+}
+
+const fake = fakeStorage();
+const a = new Shelf(fake as never);
+await a.put({ item: { tag: "Green" }, tags: new globalThis.Set(["x", "y"]) } as never, {});
+await a.stash("k", { item: 7, tags: new globalThis.Set(["z"]) } as never, {});
+
+// A second instance over the same storage rehydrates through the codec.
+const b = new Shelf(fake as never);
+const got = (await b.get({})) as unknown as { item: unknown; tags: Set<string> };
+assert((got.item as { tag: string }).tag === "Green", "the enum survives a round trip");
+assert(got.tags instanceof globalThis.Set, "the Set is a Set again");
+assert(got.tags.size === 2 && got.tags.has("x") && got.tags.has("y"), "the Set members survive");
+
+const m = (await b.fetch("k", {})) as unknown as { tag: string; value: { item: number; tags: Set<string> } };
+assert(m.value.item === 7, "the map value's item survives");
+assert(m.value.tags instanceof globalThis.Set && m.value.tags.has("z"), "the map value's Set survives");
+
+// The stored form is JSON-native: the Set is an array.
+const stored = JSON.stringify([...fake.m.values()]);
+assert(stored.includes('"tags":["x","y"]'), `the Set is stored as an array: ${stored}`);
+
+// The old form: a value stored before it was encoded holds its in-memory form (a native `Set` and
+// an enum as `{ tag }`), and still reads, as the same value.
+const rawFake = fakeStorage(structuredClone);
+rawFake.m.set("state", { one: { item: { tag: "Green" }, tags: new globalThis.Set(["p", "q"]) }, __v: 1 });
+const old = (await new Shelf(rawFake as never).get({})) as unknown as { item: { tag: string }; tags: Set<string> };
+assert(old.item.tag === "Green", "an old-form enum reads");
+assert(old.tags instanceof globalThis.Set && old.tags.size === 2 && old.tags.has("p"), "an old-form native Set reads");
+
+// `Log` and `Cache` values, per entry (the lazy read): encoded, then the old form, then the whole-record
+// (eager) layout of the old form.
+const deps = { Clock: { now: async (): Promise<number> => 1_000 } };
+const ledgerFake = fakeStorage();
+const l1 = new Ledger(ledgerFake as never);
+await l1.note({ item: 4, tags: new globalThis.Set(["a", "b"]) } as never, deps);
+await l1.keep("k", { item: 8, tags: new globalThis.Set(["c"]) } as never, deps);
+const l2 = new Ledger(ledgerFake as never);
+const logged = (await l2.dump({})) as unknown as Array<{ item: number; tags: Set<string> }>;
+assert(logged.length === 1 && logged[0].item === 4 && logged[0].tags instanceof globalThis.Set && logged[0].tags.has("b"), "an encoded Log entry reads per entry");
+const kept = (await l2.peek("k", deps)) as unknown as { tag: string; value: { item: number; tags: Set<string> } };
+assert(kept.tag === "Some" && kept.value.item === 8 && kept.value.tags instanceof globalThis.Set && kept.value.tags.has("c"), "an encoded Cache entry reads per entry");
+for (const [k, e] of ledgerFake.m) {
+  if (k.startsWith("l/") || k.startsWith("m/live/")) assert(Array.isArray((e as { v: { tags: unknown } }).v.tags), `the Set in ${k} is stored as an array`);
+}
+
+// The old form, per entry: each entry's value is its in-memory form, native `Set` and all.
+const oldLedger = fakeStorage(structuredClone);
+for (const [k, e] of ledgerFake.m) {
+  const entry = structuredClone(e) as { v?: { tags: unknown } };
+  if (entry.v !== undefined && Array.isArray(entry.v.tags)) entry.v = { ...entry.v, tags: new globalThis.Set(entry.v.tags as string[]) };
+  oldLedger.m.set(k, entry);
+}
+const l3 = new Ledger(oldLedger as never);
+const oldLogged = (await l3.dump({})) as unknown as Array<{ item: number; tags: Set<string> }>;
+assert(oldLogged.length === 1 && oldLogged[0].tags instanceof globalThis.Set && oldLogged[0].tags.has("a"), "an old-form Log entry reads per entry");
+const oldKept = (await l3.peek("k", deps)) as unknown as { tag: string; value: { tags: Set<string> } };
+assert(oldKept.tag === "Some" && oldKept.value.tags instanceof globalThis.Set && oldKept.value.tags.has("c"), "an old-form Cache entry reads per entry");
+
+// The old form in the whole-record layout (no `__layout` marker): the eager read decodes each entry.
+const eagerLedger = fakeStorage(structuredClone);
+eagerLedger.m.set("state", {
+  events: [{ t: 1_000, v: { item: 1, tags: new globalThis.Set(["w"]) } }],
+  live: { k: { v: { item: 2, tags: new globalThis.Set(["x"]) }, exp: 2_000_000 } },
+  __v: 1,
+});
+const l4 = new Ledger(eagerLedger as never);
+const eagerLogged = (await l4.dump({})) as unknown as Array<{ item: number; tags: Set<string> }>;
+assert(eagerLogged.length === 1 && eagerLogged[0].tags instanceof globalThis.Set && eagerLogged[0].tags.has("w"), "an old-form Log entry reads from the whole record");
+const eagerKept = (await l4.peek("k", deps)) as unknown as { tag: string; value: { tags: Set<string> } };
+assert(eagerKept.tag === "Some" && eagerKept.value.tags instanceof globalThis.Set && eagerKept.value.tags.has("x"), "an old-form Cache entry reads from the whole record");
+
+console.log("ALL OK");
+"#;
+
+#[test]
+fn a_generic_application_in_a_store_round_trips_runtime_semantics() {
+    verify(
+        "generic_store",
+        GENERIC_STORE_SOURCE,
+        GENERIC_STORE_DRIVER_TS,
+    );
+}
+
 #[test]
 fn store_set_agent_runtime_semantics() {
     verify("set", SET_SOURCE, SET_DRIVER_TS);

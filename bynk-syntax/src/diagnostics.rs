@@ -3843,6 +3843,11 @@ agent Cart {
         example: "[dependencies]\nmoney = { package = \"acme/money\", path = \"pkg/lib\" }   // ✗ `pkg/lib` is the package `acme/lib`\n\nmoney = { package = \"acme/lib\", path = \"pkg/lib\" }     // ✓ the name it declares",
     },
     Explain {
+        code: "bynk.package.toolchain_too_old",
+        blurb: "A package can state the oldest `bynk` it compiles with, as `toolchain` under `[package]`: a released version with nothing around it, not a range. When the `bynk` running is older, the package is refused here, naming both versions, and not later with an error about a method this `bynk` does not have. The same check covers a path, a git and a registry dependency, whether or not it is locked, and the project's own package. A registry also skips a version for a `bynk` that is too old when it can choose another, and says so when it cannot. Upgrade `bynk`, or depend on an older version of the package. As the author, name a version you have tested against: that is the oldest `bynk` the package supports. A `bynk` that predates the key reads it as an unknown key in `[package]`, which means the same thing.",
+        example: "[package]\nname = \"acme/money\"\nversion = \"1.4.0\"\ntoolchain = \"0.930.0\"   // the oldest bynk this package compiles with\n\n// bynk 0.925.2, consuming it:\n// ✗ error[bynk.package.toolchain_too_old]: `acme/money` 1.4.0 needs bynk 0.930.0 or newer; this is bynk 0.925.2\n\n[dependencies]\nmoney = { package = \"acme/money\", version = \"^1.3\" }   // ✓ or take an older 1.x that this bynk supports",
+    },
+    Explain {
         code: "bynk.package.unit_not_exported",
         blurb: "A package lists in `exports` the units it offers to its users, and keeps the rest free to change, as a library keeps its internals. A unit that exists but is not listed is refused, so a consumer cannot come to rely on it. Use one of the exported units, or ask the package to export it. Leaving `exports` out shares every commons and adapter. A name the package does not declare at all is `bynk.package.unknown_unit`.",
         example: "exports = [\"notify\"]      // in the package's `bynk.toml`\n\nuses lib.internal     // ✗ not in `exports`\n\nuses lib.notify       // ✓ an exported unit",
@@ -5300,7 +5305,7 @@ agent Cart {
                 An unknown name is typically a typo, a missing declaration, or a \
                 reference to something defined in a module that has not been \
                 brought into scope. In an agent's handler the agent's `key` is not a \
-                bare name: read it as `self.<key>`.",
+                bare name: read it as `self.<key>`. In an observation predicate (`expect Cap.op called with …`) a name close to one of the operation's parameters is suggested, since the predicate sees the parameters by their names.",
         example: "let greeting = \"hi\"\n\
                   greetng          // ✗ no name `greetng` in scope\n\
                   greeting         // ✓ the bound name",
@@ -7398,7 +7403,7 @@ npm install --save-dev wrangler@latest",
     },
     Explain {
         code: "bynk.types.field_access_on_non_record",
-        blurb: "`.name` reads a field, and only a record has fields. A `String`, an `Int` or a `List` has methods instead, called with parentheses, so `name.length` is not a field read but `name.length()` is a call. A refined type is already its base type, so there is nothing to unwrap. To get at a sum type's payload, use `match`. A field a record lacks is `bynk.types.unknown_field`.",
+        blurb: "`.name` reads a field, and only a record has fields. A `String`, an `Int` or a `List` has methods instead, called with parentheses, so `name.length` is not a field read but `name.length()` is a call. A refined type is already its base type, so there is nothing to unwrap. To get at a sum type's payload, use `match`. A field a record lacks is `bynk.types.unknown_field`. A `Duration` unit after an `Int` that is not a literal (`COUNT.seconds`) is the same mistake: only an integer literal followed by a unit is a `Duration`, and a count becomes one by scaling a unit, `COUNT * 1.second`, which the fix applies.",
         example: "fn size(name: String) -> Int {\n    name.length    // ✗ `String` is not a record; `length` is a method\n}\n\nfn size(name: String) -> Int {\n    name.length()    // ✓\n}",
     },
     Explain {
@@ -11282,6 +11287,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.package.not_fetched",
         "A git dependency has no `bynk.lock` entry, or its store entry is missing; `bynk fetch` fetches it (refused under `--offline`).",
+    ),
+    d(
+        "bynk.package.toolchain_too_old",
+        "A package states, in `[package] toolchain`, a minimum `bynk` newer than the one running: a dependency (path, git or registry, locked or not) or the project's own package.",
     ),
     d(
         "bynk.package.unit_not_exported",

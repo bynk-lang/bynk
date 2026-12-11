@@ -1272,6 +1272,11 @@ pub(super) fn run_checks(
     // (K4): its binding is Web Crypto over the test's own bytes, deterministic and
     // I/O-free, so a test runs it for real and a fake would check nothing.
     let test_binding_modules = test_binding_modules(&adapter_bindings);
+    // #5368: a test module imports the Workers build's files whatever target it was compiled
+    // for: `bynk test` emits the `tests/` tree from its bundle compile and the Workers files
+    // from a second, Workers one. So the tests read the Workers layout, a group's directory and
+    // member prefixes included, not the bundle's one-context-per-directory identity.
+    let test_layout = WorkerLayout::for_project(project_root, overlay);
     let (test_outputs, runnable_tests) = process_tests(
         &test_groups,
         &parsed,
@@ -1291,6 +1296,7 @@ pub(super) fn run_checks(
         snapshot_files,
         &d1_migrations,
         d1_sql.as_deref(),
+        &test_layout,
         &test_binding_modules,
         &schema_effective_versions.events,
         &unit_callees,
@@ -1348,6 +1354,7 @@ pub(super) fn run_checks(
         &mut emitted_barrels,
         &test_asset_files,
         IntegrationD1::new(&d1_migrations, d1_sql.as_deref()),
+        &test_layout,
         derived.as_ref().map(|d| d.bindings.by_context()),
         &event_subscribers,
         remote_tests,

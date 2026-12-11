@@ -1,0 +1,19 @@
+context shop.stock
+
+consumes shop.pricing as Pricing
+consumes bynk.cloudflare { Kv }
+
+// The first member of the `core` group, with a KV namespace of its own and a call into the second.
+capability Shelf = Kv
+
+service api from http {
+  on GET("/remember") () -> Effect[HttpResult[String]] by Visitor given Shelf {
+    let _ <- Shelf.put("k", "v")
+    let v <- Shelf.get("k")
+    Ok(v.getOrElse("none"))
+  }
+  on GET("/total") () -> Effect[HttpResult[Int]] by Visitor {
+    let p <- Pricing.price(5)
+    Ok(p + 1)
+  }
+}

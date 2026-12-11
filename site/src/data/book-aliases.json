@@ -1,0 +1,34 @@
+[
+  {
+    "phrases": ["loop over a list", "iterate over a list", "for each item", "foreach"],
+    "section": "reference/types#list-methods"
+  },
+  {
+    "phrases": ["null", "nullable", "undefined", "optional value", "try catch", "throw an exception", "error handling"],
+    "section": "reference/types#option-and-result-methods"
+  },
+  {
+    "phrases": ["tagged union", "discriminated union", "union type", "enum with data"],
+    "section": "reference/types#sum-types"
+  },
+  {
+    "phrases": ["dictionary", "hash map", "hashmap"],
+    "section": "reference/types#map-methods"
+  },
+  {
+    "phrases": ["promise", "async await", "async function"],
+    "section": "reference/types#effect-methods"
+  },
+  {
+    "phrases": ["dependency injection", "inject a dependency", "mock a dependency"],
+    "section": "reference/capabilities#using-a-capability"
+  },
+  {
+    "phrases": ["scheduled time", "time of the run"],
+    "section": "book/guides/entry-points/cron#get-the-scheduled-time"
+  },
+  {
+    "phrases": ["environment variable", "env var", "per environment value"],
+    "section": "reference/constants#values-that-differ-per-environment"
+  }
+]

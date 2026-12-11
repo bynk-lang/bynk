@@ -17,3 +17,4 @@ Closes #
 - [ ] A feature PR adds `design/pending/<slug>.md` (no version or ADR number; see `design/pending/README.md`)
 - [ ] Spec and book (`site/src/content/docs/book/`) updated, or this says why they are unaffected: <!-- reason -->
 - [ ] For a language change: hover, completion, semantic tokens and signature help addressed, or "unchanged, because ..."
+- [ ] A change to what `bynk fmt` writes adds a `breaking:` note to the pending file (it turns `fmt --check` red on unchanged source), or says why not

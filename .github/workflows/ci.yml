@@ -395,6 +395,10 @@ jobs:
               # The Reference has its own tree since web presence slice 5.
               - 'site/src/content/docs/book/**'
               - 'site/src/content/docs/reference/**'
+              # The recipes (doc_examples compiles them; recipes.rs reads them) and the alias
+              # table (book_golden pins it to the bundle).
+              - 'site/src/content/docs/by-example/recipes/**'
+              - 'site/src/data/book-aliases.json'
               - 'site/src/diagnostics/**'
               # #2096: xtask's manifest_schema test diffs the committed
               # `bynk.toml` schema (and reads the manifest reference page's

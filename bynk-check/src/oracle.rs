@@ -57,6 +57,8 @@ pub fn canonical_report(analysis: &ProjectAnalysis) -> String {
     let ProjectIndex {
         symbols,
         foreign_refs,
+        first_party_sites: _,
+        first_party_refs: _,
         calls,
         impls,
         refinements,

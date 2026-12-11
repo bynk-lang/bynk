@@ -149,13 +149,14 @@ export default defineConfig({
       social: [{ icon: "github", label: "GitHub", href: "https://github.com/bynk-lang/bynk" }],
       // The Book sidebar is generated from src/SUMMARY.md, the Reference
       // sidebar from src/REFERENCE.md and the Project one from src/PROJECT.md; By Example appends its own group:
-      // snippets first (the gentle tier), then the project gallery.
+      // recipes first (the task-shaped answers), then snippets (the gentle tier), then the project gallery.
       sidebar: [
         ...bookSidebar,
         {
           label: "By Example",
           items: [
             { label: "Overview", link: "/by-example/" },
+            { label: "Recipes", items: [{ autogenerate: { directory: "by-example/recipes" } }] },
             { label: "Snippets", items: [{ autogenerate: { directory: "by-example/snippets" } }] },
             { label: "Projects", items: [{ autogenerate: { directory: "by-example/projects" } }] },
           ],

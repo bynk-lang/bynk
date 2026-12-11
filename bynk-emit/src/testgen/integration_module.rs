@@ -222,6 +222,9 @@ pub(super) fn emit_integration_module(
     remote: Option<&crate::emit_model::RemoteTests>,
     // P4b (#2608): each `D1` database's migrations.
     d1_migrations: &D1Migrations,
+    // #5368: where each context's Worker is, so a member of a `[deploy.workers]` group is
+    // imported from its group's directory and named by it.
+    layout: &bynk_project::worker_layout::WorkerLayout,
     errors: &mut Vec<CompileError>,
     tys: &Arc<Types>,
     // #3032 / #2991: whether any suite source calls `Json.encodePlain`.
@@ -292,7 +295,7 @@ pub(super) fn emit_integration_module(
     // and the events fan-out class of one that emits (#1959).
     for p in harness_participants {
         let ns = test_ns(p);
-        let dir = worker_dir_name(p);
+        let dir = layout.dir(p);
         // A case's codecs and the agent classes come from here; a subscriber
         // the harness only stands up, with no agent, needs neither.
         let has_agent = bindings_of(p)
@@ -303,7 +306,7 @@ pub(super) fn emit_integration_module(
                 TsDecl::ImportNamespace {
                     type_only: false,
                     alias: ns.clone(),
-                    from: worker_specifier(&dir, "handlers"),
+                    from: member_specifier(layout, p, "handlers"),
                 },
                 None,
             ));
@@ -374,11 +377,14 @@ pub(super) fn emit_integration_module(
     // collecting execution context, settled before its response returns.
     // L7 (#2414): so is one with an `EdgeCache` instance, which purges
     // through that context's `cache` double.
+    // #5368: and a member of a `[deploy.workers]` group, whose entry routes to its members
+    // through a loopback that takes the context as `fetch`'s third argument whatever they send.
     let sends = |p: &String| {
         target_hands_off_to_exec(p, UnitKind::Context, unit_tables)
             || unit_tables
                 .get(p)
                 .is_some_and(|t| t.derived.values().any(|d| d.is_edge_cache()))
+            || layout.is_member(p)
     };
     if harness_participants.iter().any(sends) {
         stmts.push(TestRuntimeModule::Send.splice());
@@ -496,7 +502,7 @@ pub(super) fn emit_integration_module(
     // #2138: a remote run's harness binds each participant to its URL in the
     // test target instead of standing it up in process.
     let harness = if remote.is_some() {
-        emit_remote_harness(participants)
+        emit_remote_harness(participants, layout)
     } else {
         emit_integration_harness(
             harness_participants,
@@ -505,7 +511,7 @@ pub(super) fn emit_integration_module(
             &foreign_secrets,
             &exposed,
             with_env,
-            d1_migrations,
+            (d1_migrations, layout),
         )
     };
     for (i, stmt) in harness.into_iter().enumerate() {
