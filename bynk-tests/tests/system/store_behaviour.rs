@@ -1552,9 +1552,9 @@ function assert(cond: boolean, msg: string): void {
 }
 
 // A storage whose values go through JSON, as the durable store's wire does: a raw `Set` becomes `{}`.
-function fakeStorage() {
+function fakeStorage(clone: (v: unknown) => unknown = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)))) {
   const m = new Map<string, unknown>();
-  const j = (v: unknown) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+  const j = clone;
   return {
     m,
     storage: {
@@ -1586,6 +1586,14 @@ assert(m.value.tags instanceof globalThis.Set && m.value.tags.has("z"), "the map
 // The stored form is JSON-native: the Set is an array.
 const stored = JSON.stringify([...fake.m.values()]);
 assert(stored.includes('"tags":["x","y"]'), `the Set is stored as an array: ${stored}`);
+
+// The old form: a value stored before it was encoded holds its in-memory form (a native `Set` and
+// an enum as `{ tag }`), and still reads, as the same value.
+const rawFake = fakeStorage(structuredClone);
+rawFake.m.set("state", { one: { item: { tag: "Green" }, tags: new globalThis.Set(["p", "q"]) }, __v: 1 });
+const old = (await new Shelf(rawFake as never).get({})) as unknown as { item: { tag: string }; tags: Set<string> };
+assert(old.item.tag === "Green", "an old-form enum reads");
+assert(old.tags instanceof globalThis.Set && old.tags.size === 2 && old.tags.has("p"), "an old-form native Set reads");
 
 console.log("ALL OK");
 "#;

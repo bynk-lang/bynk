@@ -79,6 +79,7 @@ const ORDER: &[&str] = &[
     "__bynkAgentAlarm",
     "__bynkFlushAfterReply",
     "__rehydrationViolation",
+    "__decodeStoredForm",
     "__migrationFailed",
     "__reportUnknownStoredKeys",
     "__renameStoredFields",

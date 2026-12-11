@@ -32,6 +32,33 @@ pub(super) fn is_codecable(t: &TypeRef) -> bool {
     )
 }
 
+/// The boundary decode of a stored value (`json` is the stored form). An applied generic (`Box[Int]`) was
+/// once stored unencoded, so it also reads that old form through `__decodeStoredForm` (#5332); every
+/// other type decodes as at any boundary.
+pub(super) fn store_deserialise_expr(
+    ty: &TypeRef,
+    json: bynk_ts::TsExpr,
+    path: &str,
+    runtime_use: &crate::emitter::runtime_use::RuntimeUse,
+) -> bynk_ts::TsExpr {
+    if !matches!(ty, TypeRef::App { .. }) {
+        return serialisation::deserialise_expr(ty, &json, path, runtime_use);
+    }
+    let arrow = |param: &str, body: bynk_ts::TsExpr| bynk_ts::TsExpr::Arrow {
+        params: vec![bynk_ts::TsParam::new(param.to_string(), None)],
+        is_async: false,
+        generics: Vec::new(),
+        return_type: None,
+        body: Box::new(bynk_ts::TsArrowBody::Expr(Box::new(body))),
+    };
+    let decode = serialisation::deserialise_expr(ty, &ident("__j"), path, runtime_use);
+    let encode = serialisation::serialise_expr(ty, &ident("__v"), runtime_use);
+    call(
+        ident("__decodeStoredForm"),
+        vec![json, arrow("__j", decode), arrow("__v", encode)],
+    )
+}
+
 /// An agent's `store` fields with the checker's resolved kind (1A.33): the kind is read from
 /// the [`StoreFieldIr`], and the declaration's own type references stay the AST ones the
 /// codec and key checks below take. `state` is built from `a.store_fields` in order
@@ -269,12 +296,7 @@ fn lazy_codec_entries(
     if !is_codecable(ty) {
         return Vec::new();
     }
-    let d = serialisation::deserialise_expr(
-        ty,
-        &persist_json_input(ident("__w")),
-        path,
-        &ctx.runtime_use,
-    );
+    let d = store_deserialise_expr(ty, persist_json_input(ident("__w")), path, &ctx.runtime_use);
     let e = serialisation::serialise_expr(ty, &ident("__v"), &ctx.runtime_use);
     let decode = lazy_codec_arrow(
         "__w",
