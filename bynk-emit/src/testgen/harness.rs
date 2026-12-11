@@ -54,9 +54,9 @@ pub(super) fn emit_integration_harness<'a>(
     with_env: bool,
     // P4b (#2608): each `D1` database's migrations, run on each participant's
     // fresh database.
-    d1_migrations: &D1Migrations,
-    // #5368: names derived from a Worker's directory take the group's, not the member's.
-    layout: &bynk_project::worker_layout::WorkerLayout,
+    // #5368: and where each Worker is, since names derived from a Worker's directory take the
+    // group's, not the member's.
+    (d1_migrations, layout): (&D1Migrations, &bynk_project::worker_layout::WorkerLayout),
 ) -> Vec<TsStmt> {
     let mut body = Vec::new();
     // Declare every participant env first so sibling references resolve.

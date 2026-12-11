@@ -511,8 +511,7 @@ pub(super) fn emit_integration_module(
             &foreign_secrets,
             &exposed,
             with_env,
-            d1_migrations,
-            layout,
+            (d1_migrations, layout),
         )
     };
     for (i, stmt) in harness.into_iter().enumerate() {
