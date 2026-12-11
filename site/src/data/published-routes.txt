@@ -1685,6 +1685,7 @@
 /reference/diagnostics/bynk.deploy.service_name_conflict/
 /reference/diagnostics/bynk.deploy.strict_environments_shared/
 /reference/diagnostics/bynk.deploy.strict_environments_unchecked/
+/reference/diagnostics/bynk.deploy.tail_needs_paid_plan/
 /reference/diagnostics/bynk.deploy.unknown_context/
 /reference/diagnostics/bynk.deploy.upload_order_cycle/
 /reference/diagnostics/bynk.deploy.worker_cycle/
@@ -2337,9 +2338,13 @@
 /reference/diagnostics/bynk.suite.unknown_target/
 /reference/diagnostics/bynk.tail.bad_params/
 /reference/diagnostics/bynk.tail.by_clause/
+/reference/diagnostics/bynk.tail.cycle/
 /reference/diagnostics/bynk.tail.duplicate_handler/
 /reference/diagnostics/bynk.tail.duplicate_service/
+/reference/diagnostics/bynk.tail.no_handler/
 /reference/diagnostics/bynk.tail.return_not_effect_unit/
+/reference/diagnostics/bynk.tail.self_consumer/
+/reference/diagnostics/bynk.tail.unknown_consumer/
 /reference/diagnostics/bynk.tail.wrong_protocol/
 /reference/diagnostics/bynk.target.browser_bundle_only/
 /reference/diagnostics/bynk.target.vendor_conflict/
@@ -2794,6 +2799,7 @@
 /reference/stdlib/bynk-url/
 /reference/stdlib/bynk-validation/
 /reference/stdlib/bynk/
+/reference/tail-workers/
 /reference/testing/
 /reference/tooling/
 /reference/tooling/bynk-cli/

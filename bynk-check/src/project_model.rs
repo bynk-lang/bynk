@@ -854,6 +854,10 @@ pub fn phase_resolve_derived(
     // parsed files and mutable tables of both pipelines.
     let selections = consume_selections(groups, kinds, parsed);
     crate::symbols::record_unselected_consumed_types(unit_tables, &selections);
+    // #3517: the Tail Worker wiring, at the level of Workers, attributed to the manifest.
+    for err in crate::tail_wiring::diagnostics(layout, kinds, unit_tables, &selections) {
+        errors.push_for(Some(crate::tail_wiring::manifest_path()), err);
+    }
     for (name, indices) in groups {
         for &i in indices {
             if parsed[i].is_synthetic() {

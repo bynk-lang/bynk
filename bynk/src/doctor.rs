@@ -187,6 +187,10 @@ pub fn diagnose(tb: &dyn Toolbox, ctx: &Context, opts: &DoctorOptions) -> Report
         if root.is_some_and(account::declares_event_subscribers) {
             rows.push(account::event_delivery_row());
         }
+        // #3517: a manifest that names Tail Worker consumers is told they need Workers Paid.
+        if root.is_some_and(account::names_tail_consumers) {
+            rows.push(account::tail_workers_row());
+        }
         capabilities.push(capability(Capability::Deploy, rows));
     }
     if want(Capability::Editor) {

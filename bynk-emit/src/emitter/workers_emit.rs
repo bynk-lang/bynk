@@ -555,6 +555,10 @@ impl WorkersEmit<'_> {
         for block in emitter::tuning_blocks(layout.tuning(first, workers.tuning)) {
             wrangler_doc.push_block(block);
         }
+        // #3517: the Workers that receive this Worker's trace events.
+        for block in emitter::tail_consumer_blocks(&layout.tail_consumer_scripts(first)) {
+            wrangler_doc.push_block(block);
+        }
         self.stage_worker_extras(&tables, &mut wrangler_doc, staged_assets);
         wrangler_doc
     }

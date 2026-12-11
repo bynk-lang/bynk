@@ -257,6 +257,17 @@ mod tests {
     }
 
     #[test]
+    fn tail_consumers_need_the_paid_plan_only_on_code_100150() {
+        assert!(tail_consumers_need_paid_plan(
+            "✘ [ERROR] A request to the Cloudflare API failed.\n  Worker must have a subscription to the Workers Paid plan to use tail_consumers [code: 100150]"
+        ));
+        assert!(!tail_consumers_need_paid_plan("[code: 10007]"));
+        assert!(!tail_consumers_need_paid_plan(
+            "100150 without the bracket form"
+        ));
+    }
+
+    #[test]
     fn a_push_lost_its_upload_only_on_wranglers_10007() {
         assert!(push_lost_its_upload(
             "Uploaded x (0.86 sec)\n✘ [ERROR] This Worker does not exist on your account. [code: 10007]"
@@ -323,6 +334,15 @@ mod tests {
 /// words is in this module (1D.3c). Before 1D.3c, `first_deploy::NOT_FOUND`.
 pub(crate) fn push_lost_its_upload(said: &str) -> bool {
     said.contains("[code: 10007]")
+}
+
+/// Whether a failed push's output says Cloudflare refused its `tail_consumers`: code 100150, "must
+/// have a subscription to the Workers Paid plan", which a Free account gets for any Worker that
+/// names a Tail Worker (#3517). Cloudflare checks the plan before it checks that the consumer
+/// exists, so the code says nothing about the consumer. There is no way to read the plan before the
+/// push, so this is read after it.
+pub(crate) fn tail_consumers_need_paid_plan(said: &str) -> bool {
+    said.contains("[code: 100150]")
 }
 
 /// Any failure of a call to Cloudflare (#4043, Decision E): a wrangler call, a REST call, or a

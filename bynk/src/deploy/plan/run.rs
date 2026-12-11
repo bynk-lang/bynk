@@ -36,7 +36,7 @@ use crate::deploy::gates::context_gate;
 use crate::deploy::gates::decide_keys;
 use crate::deploy::gates::ordered;
 use crate::deploy::gates::preflight;
-use crate::deploy::graph::service_graph;
+use crate::deploy::graph::{service_graph, upload_order_graph};
 use crate::deploy::hyperdrive;
 use crate::deploy::kind::Kv;
 use crate::deploy::kind::LedgerView;
@@ -476,7 +476,7 @@ fn deploy(
         &selected,
     )?;
 
-    let order = ordered(&selected, &graph)?;
+    let order = ordered(&selected, &upload_order_graph(&resources))?;
     // #3797: every stop from here on has the upload order, which its document carries.
     let order_names: Vec<String> = order
         .iter()

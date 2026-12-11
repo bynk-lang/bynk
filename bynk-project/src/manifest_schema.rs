@@ -140,6 +140,15 @@ struct DeployTable {
     /// `support@shop.example`). A named environment claims no address unless
     /// it is mapped here.
     email: Option<std::collections::BTreeMap<String, DeployEmailEntry>>,
+    /// Tail Workers that receive every Worker's trace events (Workers Logs
+    /// events, exceptions and `console` output), by context name
+    /// (`ops.logs`, a context with a `from tail` service) or
+    /// `foreign("<worker>")` for a Worker outside the build. A Worker the
+    /// list names is an observer and gets none itself; a worker group's own
+    /// `tail_consumers` replaces the list for that Worker. Tail Workers need
+    /// the Workers Paid plan.
+    #[schemars(extend("items" = {"type": "string"}))]
+    tail_consumers: Option<Vec<String>>,
     /// Container settings, keyed by the `Container` capability's name
     /// (`capability Renderer = Container …` is `Renderer`).
     containers: Option<std::collections::BTreeMap<String, DeployContainerEntry>>,
@@ -190,6 +199,10 @@ struct DeployWorkerEntry {
     /// This Worker's CPU limit, in milliseconds, over `[workers] cpu_ms`.
     #[schemars(extend("minimum" = 1, "maximum" = 300000))]
     cpu_ms: Option<u32>,
+    /// This Worker's Tail Worker consumers, replacing `[deploy] tail_consumers`
+    /// for it; `[]` turns them off for this Worker.
+    #[schemars(extend("items" = {"type": "string"}))]
+    tail_consumers: Option<Vec<String>>,
     /// This Worker's placement, `"smart"` or `"off"`, over `[workers] placement`.
     #[schemars(extend("enum" = ["smart", "off"]))]
     placement: Option<String>,

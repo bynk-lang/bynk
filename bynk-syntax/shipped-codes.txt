@@ -255,6 +255,7 @@ bynk.deploy.secrets_source_unreadable
 bynk.deploy.service_name_conflict
 bynk.deploy.strict_environments_shared
 bynk.deploy.strict_environments_unchecked
+bynk.deploy.tail_needs_paid_plan
 bynk.deploy.unknown_context
 bynk.deploy.upload_order_cycle
 bynk.deploy.worker_cycle
@@ -893,9 +894,13 @@ bynk.suite.type_name_clash
 bynk.suite.unknown_target
 bynk.tail.bad_params
 bynk.tail.by_clause
+bynk.tail.cycle
 bynk.tail.duplicate_handler
 bynk.tail.duplicate_service
+bynk.tail.no_handler
 bynk.tail.return_not_effect_unit
+bynk.tail.self_consumer
+bynk.tail.unknown_consumer
 bynk.tail.wrong_protocol
 bynk.target.browser_bundle_only
 bynk.target.vendor_conflict

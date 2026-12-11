@@ -77,6 +77,9 @@ d1_sql = true               # false stops literal D1 SQL being checked: prepared
 [unstable]
 allow = []                  # experimental standard-library items to use
 
+[deploy]
+tail_consumers = ["ops.logs"]   # no default: Tail Workers that receive every Worker's trace events; a context with a `from tail` service, or `foreign("<worker>")`
+
 [deploy.hyperdrive.Main]    # no default: a `Postgres` instance's Hyperdrive config
 connection_env = "MAIN_DATABASE_URL"   # the variable `bynk deploy` reads the connection string from
 
@@ -800,6 +803,28 @@ since the deploy would otherwise create a new, empty index beside the one you me
 an environment the entry does not name still creates its own, and the deploy says so.
 See [Deploy to
 Cloudflare](/book/guides/projects-build-and-deployment/deploy-to-cloudflare/#vectorize-indexes).
+
+### Tail Worker consumers
+
+`[deploy] tail_consumers` names the Workers that receive every Worker's trace
+events, as `[[tail_consumers]]` in each generated `wrangler.toml`. An entry is
+the qualified name of a context with a `from tail` service, or
+`foreign("<worker>")` for a Worker outside the build:
+
+```toml
+[deploy]
+tail_consumers = ["ops.logs"]
+
+[deploy.workers.payments]
+contexts = ["shop.payment"]
+tail_consumers = ["ops.logs", "foreign(\"audit-sink\")"]
+```
+
+A worker group's own `tail_consumers` replaces the project's for that Worker,
+and `[]` turns it off. A Worker the project's list names is an observer and gets
+none itself. Tail Workers need the Workers Paid plan; see
+[Tail Workers](/reference/tail-workers/) for the wiring, the checks and the
+Free-plan refusal.
 
 ### Mapping inbound-email addresses per environment
 

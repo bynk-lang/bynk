@@ -1,0 +1,10 @@
+context ops.logs
+
+consumes bynk.cloudflare { TraceEvent }
+
+service ship from tail {
+  on trace(events: List[TraceEvent]) -> Effect[()] {
+    let failed = events.filter((e) => e.status == Some(500))
+    Effect.pure(())
+  }
+}

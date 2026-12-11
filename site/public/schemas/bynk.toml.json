@@ -235,6 +235,13 @@
           "description": "Hyperdrive settings, keyed by the `Postgres` capability's name\n(`capability Main = Postgres` is `Main`).",
           "type": "object"
         },
+        "tail_consumers": {
+          "description": "Tail Workers that receive every Worker's trace events (Workers Logs\nevents, exceptions and `console` output), by context name\n(`ops.logs`, a context with a `from tail` service) or\n`foreign(\"<worker>\")` for a Worker outside the build. A Worker the\nlist names is an observer and gets none itself; a worker group's own\n`tail_consumers` replaces the list for that Worker. Tail Workers need\nthe Workers Paid plan.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "vectorize": {
           "additionalProperties": {
             "additionalProperties": false,
@@ -316,6 +323,13 @@
               },
               "routes": {
                 "description": "Route patterns the Worker is attached to, like `pay.example.com/*`.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "tail_consumers": {
+                "description": "This Worker's Tail Worker consumers, replacing `[deploy] tail_consumers`\nfor it; `[]` turns them off for this Worker.",
                 "items": {
                   "type": "string"
                 },

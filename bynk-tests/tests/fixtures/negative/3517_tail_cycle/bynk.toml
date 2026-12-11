@@ -1,0 +1,17 @@
+[project]
+name = "3517-tail-cycle"
+version = "0.1.0"
+
+[paths]
+include = ["src"]
+
+[unstable]
+allow = ["bynk.tail"]
+
+[deploy.workers.logs]
+contexts = ["ops.logs"]
+tail_consumers = ["ops.audit"]
+
+[deploy.workers.audit]
+contexts = ["ops.audit"]
+tail_consumers = ["ops.logs"]

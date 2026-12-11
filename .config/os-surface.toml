@@ -165,6 +165,9 @@ triage = true
 [files."bynk-project/src/snapshots.rs"]
 triage = true
 
+[files."bynk-project/src/tail_consumers.rs"]
+exempt = "reads `bynk.toml` from the project root with `read_to_string` and parses it as TOML; it builds one path with `Path::join` and has no separator logic, process, signal, environment read or `cfg` on the platform"
+
 [files."bynk-project/src/trace_sample.rs"]
 triage = true
 
@@ -281,6 +284,9 @@ triage = true
 
 [files."bynk/src/doctor.rs"]
 triage = true
+
+[files."bynk/src/doctor/account.rs"]
+exempt = "scans the project's `.bynk` files and `bynk.toml` as text with `read_to_string`, and reads whether two environment variables are set through the toolbox; no separator logic, process, signal or `cfg` on the platform, and its test writes one manifest under the temp directory"
 
 [files."bynk/src/eval.rs"]
 triage = true

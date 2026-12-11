@@ -68,6 +68,49 @@ pub(crate) fn event_delivery_row() -> Row {
     }
 }
 
+/// #3517: whether `bynk.toml` names any Tail Worker consumer: a non-empty `tail_consumers` list under
+/// `[deploy]` or in a worker group. An empty list names none (a group's turns the project's off).
+pub(crate) fn names_tail_consumers(root: &std::path::Path) -> bool {
+    let key = bynk_project::tail_consumers::KEY;
+    let non_empty = |t: &toml::Table| {
+        t.get(key)
+            .and_then(toml::Value::as_array)
+            .is_some_and(|list| !list.is_empty())
+    };
+    let Ok(text) = std::fs::read_to_string(root.join("bynk.toml")) else {
+        return false;
+    };
+    let Ok(doc) = text.parse::<toml::Table>() else {
+        return false;
+    };
+    let Some(deploy) = doc.get("deploy").and_then(toml::Value::as_table) else {
+        return false;
+    };
+    non_empty(deploy)
+        || deploy
+            .get("workers")
+            .and_then(toml::Value::as_table)
+            .is_some_and(|groups| {
+                groups
+                    .values()
+                    .filter_map(toml::Value::as_table)
+                    .any(non_empty)
+            })
+}
+
+/// #3517: the Tail Workers row, a `warn` for any project whose manifest names consumers. Cloudflare
+/// accepts a Worker's `tail_consumers` only on Workers Paid and refuses a Free account's deploy
+/// (code 100150); Bynk cannot read the account's plan before the push, so it says so up front and
+/// never fails a run.
+pub(crate) fn tail_workers_row() -> Row {
+    Row {
+        label: "tail workers".into(),
+        level: Level::Warn,
+        detail: "Tail Workers need the Workers Paid plan; a Free account's deploy is refused with Cloudflare code 100150 (`bynk.deploy.tail_needs_paid_plan`)".into(),
+        remedy: Some("use Workers Paid, or remove `tail_consumers` from bynk.toml; Bynk does not read the account's plan, so this is said for every project that names Tail Worker consumers".into()),
+    }
+}
+
 /// Whether `line` names a `queue(…)` source: `queue(` not preceded by an identifier character,
 /// so `enqueue(` and `dequeue(` do not count.
 fn has_queue_source(line: &str) -> bool {
@@ -116,6 +159,29 @@ pub(crate) fn cloudflare_api_row(tb: &dyn Toolbox) -> Row {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_manifest_that_names_tail_consumers_is_found() {
+        let dir = std::env::temp_dir().join(format!("bynk-doctor-tail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (manifest, names) in [
+            ("[deploy]\ntail_consumers = [\"ops.logs\"]\n", true),
+            (
+                "[deploy.workers.core]\n  tail_consumers = [\"ops.logs\"]\n",
+                true,
+            ),
+            ("[deploy.workers.core]\n  tail_consumers = []\n", false),
+            ("[deploy]\ntail_consumers = []\n", false),
+            ("[deploy]\n# tail_consumers = [\"ops.logs\"]\n", false),
+            ("[project]\nname = \"p\"\n", false),
+        ] {
+            std::fs::write(dir.join("bynk.toml"), manifest).unwrap();
+            assert_eq!(names_tail_consumers(&dir), names, "{manifest}");
+        }
+        assert_eq!(tail_workers_row().level, Level::Warn);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_declaration_is_found_by_its_kind_or_a_queue_source_or_the_bare_kv() {
