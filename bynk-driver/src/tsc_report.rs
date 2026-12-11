@@ -432,6 +432,49 @@ pub fn check_emit_all(
     check_emit(prog, input, short, environment)
 }
 
+/// `tsc` rejected the emitted TypeScript: report it as a Bynk diagnostic where its output parses,
+/// else as the raw text, in the run's output format.
+pub(crate) fn report_failure(
+    program: &str,
+    (json, stream): (bool, bool),
+    o: &std::process::Output,
+    (output_root, tsconfig): (&Path, &Path),
+    (snapshots, display_root): (&[(PathBuf, String)], &Path),
+) {
+    // tsc writes its diagnostics to *stdout*.
+    let mut detail = String::from_utf8_lossy(&o.stdout).into_owned();
+    let err_text = String::from_utf8_lossy(&o.stderr);
+    if !err_text.trim().is_empty() {
+        if !detail.is_empty() {
+            detail.push('\n');
+        }
+        detail.push_str(&err_text);
+    }
+    let failure = diagnose(&detail, output_root, snapshots, display_root);
+    if json {
+        let run = match &failure {
+            Some(f) => crate::test_json::TestRun::codegen_error(
+                crate::project_failure_short_lines(f),
+                detail,
+            ),
+            None => crate::test_json::TestRun::runtime_error(
+                "tsc rejected the generated TypeScript",
+                Some(detail),
+            ),
+        };
+        crate::test_stream::print_run(stream, &run);
+    } else {
+        match &failure {
+            Some(f) => crate::print_project_failure(f),
+            None => eprint!("{detail}"),
+        }
+        emsg!(
+            "{program} test: error: tsc reported errors against {}",
+            tsconfig.display()
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
