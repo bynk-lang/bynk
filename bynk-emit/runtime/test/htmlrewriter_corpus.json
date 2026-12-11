@@ -1,0 +1,632 @@
+[
+  {
+    "name": "set an attribute",
+    "input": "<p id=a>one</p><p class='x y'>two</p>",
+    "steps": [
+      {
+        "tag": "OnElement",
+        "selector": "p",
+        "edits": [
+          {
+            "tag": "SetAttr",
+            "name": "data-k",
+            "value": "v\"<&"
+          }
+        ]
+      }
+    ],
+    "expected": "<p id=a data-k=\"v&quot;<&\">one</p><p class='x y' data-k=\"v&quot;<&\">two</p>"
+  },
+  {
+    "name": "set a url attribute",
+    "input": "<a href='/old'>x</a><a>y</a>",
+    "steps": [
+      {
+        "tag": "OnElement",
+        "selector": "a",
+        "edits": [
+          {
+            "tag": "SetUrlAttr",
+            "name": "href",
+            "url": "/new?a=1&b=2"
+          }
+        ]
+      }
+    ],
+    "expected": "<a href=\"/new?a=1&b=2\">x</a><a href=\"/new?a=1&b=2\">y</a>"
+  },
+  {
+    "name": "remove an attribute",
+    "input": "<p id=a class=b>x</p>",
+    "steps": [
+      {
+        "tag": "OnElement",
+        "selector": "p",
+        "edits": [
+          {
+            "tag": "RemoveAttr",
+            "name": "id"
+          },
+          {
+            "tag": "RemoveAttr",
+            "name": "absent"
+          }
+        ]
+      }
+    ],
+    "expected": "<p class=b>x</p>"
+  },
+  {
+    "name": "insert markup around and inside",
+    "input": "<div><b>m</b></div>",
+    "steps": [
+      {
+        "tag": "OnElement",
+        "selector": "b",
+        "edits": [
+          {
+            "tag": "Before",
+            "markup": "<i>1</i>"
+          },
+          {
+            "tag": "After",
+            "markup": "<i>2</i>"
+          },
+          {
+            "tag": "Prepend",
+            "markup": "<i>3</i>"
+          },
+          {
+            "tag": "Append",
+            "markup": "<i>4</i>"
+          }
+        ]
+      }
+    ],
+    "expected": "<div><i>1</i><b><i>3</i>m<i>4</i></b><i>2</i></div>"
+  },
+  {
+    "name": "insert text is escaped",
+    "input": "<p>t</p>",
+    "steps": [
+      {
+        "tag": "OnElement",
+        "selector": "p",
+        "edits": [
+          {
+            "tag": "BeforeText",
+            "text": "<&>\"'"
+          },
+          {
+            "tag": "AfterText",
+            "text": "a<b"
+          },
+          {
+            "tag": "PrependText",
+            "text": "[<]"
+          },
+          {
+            "tag": "AppendText",
+            "text": "[&]"
+          }
+        ]
+      }
+    ],
+    "expected": "&lt;&amp;&gt;\"'<p>[&lt;]t[&amp;]</p>a&lt;b"
+  },
+  {
+    "name": "replace and set inner",
+    "input": "<p>a</p><q>b<u>c</u></q>",
+    "steps": [
+      {
+        "tag": "OnElement",
+        "selector": "p",
+        "edits": [
+          {
+            "tag": "Replace",
+            "markup": "<hr>"
+          }
+        ]
+      },
+      {
+        "tag": "OnElement",
+        "selector": "q",
+        "edits": [
+          {
+            "tag": "SetInnerText",
+            "text": "<x>"
+          }
+        ]
+      }
+    ],
+    "expected": "<hr><q>&lt;x&gt;</q>"
+  },
+  {
+    "name": "set inner markup",
+    "input": "<q>b<u>c</u></q>",
+    "steps": [
+      {
+        "tag": "OnElement",
+        "selector": "q",
+        "edits": [
+          {
+            "tag": "SetInner",
+            "markup": "<s>n</s>"
+          }
+        ]
+      }
+    ],
+    "expected": "<q><s>n</s></q>"
+  },
+  {
+    "name": "remove an element and its content",
+    "input": "<p>a</p><div>b<i>c</i>d</div><p>e</p>",
+    "steps": [
+      {
+        "tag": "OnElement",
+        "selector": "div",
+        "edits": [
+          {
+            "tag": "Remove"
+          }
+        ]
+      }
+    ],
+    "expected": "<p>a</p><p>e</p>"
+  },
+  {
+    "name": "keep content, drop the tags",
+    "input": "<div>b<i>c</i>d</div>",
+    "steps": [
+      {
+        "tag": "OnElement",
+        "selector": "div",
+        "edits": [
+          {
+            "tag": "KeepContent"
+          }
+        ]
+      }
+    ],
+    "expected": "b<i>c</i>d"
+  },
+  {
+    "name": "attribute prefix selector",
+    "input": "<a href='http://a'>1</a><a href='https://b'>2</a><a href='ftp://c'>3</a>",
+    "steps": [
+      {
+        "tag": "OnElement",
+        "selector": "a[href^=\"http://\"]",
+        "edits": [
+          {
+            "tag": "SetAttr",
+            "name": "rel",
+            "value": "nofollow"
+          }
+        ]
+      }
+    ],
+    "expected": "<a href='http://a' rel=\"nofollow\">1</a><a href='https://b'>2</a><a href='ftp://c'>3</a>"
+  },
+  {
+    "name": "attribute operators",
+    "input": "<i class='a b' lang='en-GB' id='xyz-1'>1</i><i class='ab' lang='fr' id='q'>2</i><i class='AB'>3</i>",
+    "steps": [
+      {
+        "tag": "OnElement",
+        "selector": "i[class~=a]",
+        "edits": [
+          {
+            "tag": "SetAttr",
+            "name": "w",
+            "value": "1"
+          }
+        ]
+      },
+      {
+        "tag": "OnElement",
+        "selector": "i[lang|=en]",
+        "edits": [
+          {
+            "tag": "SetAttr",
+            "name": "x",
+            "value": "1"
+          }
+        ]
+      },
+      {
+        "tag": "OnElement",
+        "selector": "i[id$='-1']",
+        "edits": [
+          {
+            "tag": "SetAttr",
+            "name": "y",
+            "value": "1"
+          }
+        ]
+      },
+      {
+        "tag": "OnElement",
+        "selector": "i[id*=y]",
+        "edits": [
+          {
+            "tag": "SetAttr",
+            "name": "z",
+            "value": "1"
+          }
+        ]
+      },
+      {
+        "tag": "OnElement",
+        "selector": "i[class='ab' i]",
+        "edits": [
+          {
+            "tag": "SetAttr",
+            "name": "f",
+            "value": "1"
+          }
+        ]
+      }
+    ],
+    "expected": "<i class='a b' lang='en-GB' id='xyz-1' w=\"1\" x=\"1\" y=\"1\" z=\"1\">1</i><i class='ab' lang='fr' id='q' f=\"1\">2</i><i class='AB' f=\"1\">3</i>"
+  },
+  {
+    "name": "structural pseudo-classes",
+    "input": "<ul><li>1</li><li>2</li><li>3</li><li>4</li></ul><ol><li>a</li><li>b</li></ol>",
+    "steps": [
+      {
+        "tag": "OnElement",
+        "selector": "ul > li:nth-child(2)",
+        "edits": [
+          {
+            "tag": "SetAttr",
+            "name": "n",
+            "value": "c2"
+          }
+        ]
+      },
+      {
+        "tag": "OnElement",
+        "selector": "li:nth-of-type(odd)",
+        "edits": [
+          {
+            "tag": "SetAttr",
+            "name": "o",
+            "value": "1"
+          }
+        ]
+      },
+      {
+        "tag": "OnElement",
+        "selector": "ol li:first-of-type",
+        "edits": [
+          {
+            "tag": "SetAttr",
+            "name": "f",
+            "value": "1"
+          }
+        ]
+      },
+      {
+        "tag": "OnElement",
+        "selector": "li:first-child",
+        "edits": [
+          {
+            "tag": "SetAttr",
+            "name": "fc",
+            "value": "1"
+          }
+        ]
+      }
+    ],
+    "expected": "<ul><li o=\"1\" fc=\"1\">1</li><li n=\"c2\">2</li><li o=\"1\">3</li><li>4</li></ul><ol><li o=\"1\" f=\"1\" fc=\"1\">a</li><li>b</li></ol>"
+  },
+  {
+    "name": "negation",
+    "input": "<p class=a>1</p><p>2</p><p class=b>3</p>",
+    "steps": [
+      {
+        "tag": "OnElement",
+        "selector": "p:not(.a)",
+        "edits": [
+          {
+            "tag": "SetAttr",
+            "name": "n",
+            "value": "1"
+          }
+        ]
+      }
+    ],
+    "expected": "<p class=a>1</p><p n=\"1\">2</p><p class=b n=\"1\">3</p>"
+  },
+  {
+    "name": "descendant and child combinators",
+    "input": "<div><p>1</p><section><p>2</p></section></div><p>3</p>",
+    "steps": [
+      {
+        "tag": "OnElement",
+        "selector": "div p",
+        "edits": [
+          {
+            "tag": "SetAttr",
+            "name": "d",
+            "value": "1"
+          }
+        ]
+      },
+      {
+        "tag": "OnElement",
+        "selector": "div > p",
+        "edits": [
+          {
+            "tag": "SetAttr",
+            "name": "c",
+            "value": "1"
+          }
+        ]
+      }
+    ],
+    "expected": "<div><p d=\"1\" c=\"1\">1</p><section><p d=\"1\">2</p></section></div><p>3</p>"
+  },
+  {
+    "name": "selector lists and universal",
+    "input": "<h1>1</h1><h2>2</h2><h3>3</h3>",
+    "steps": [
+      {
+        "tag": "OnElement",
+        "selector": "h1, h3",
+        "edits": [
+          {
+            "tag": "SetAttr",
+            "name": "l",
+            "value": "1"
+          }
+        ]
+      }
+    ],
+    "expected": "<h1 l=\"1\">1</h1><h2>2</h2><h3 l=\"1\">3</h3>"
+  },
+  {
+    "name": "document end append",
+    "input": "<html><body><p>x</p></body></html>",
+    "steps": [
+      {
+        "tag": "OnEnd",
+        "edits": [
+          {
+            "tag": "Append",
+            "markup": "<!-- end -->"
+          },
+          {
+            "tag": "AppendText",
+            "text": "<tail>"
+          }
+        ]
+      }
+    ],
+    "expected": "<html><body><p>x</p></body></html><!-- end -->&lt;tail&gt;"
+  },
+  {
+    "name": "two steps over one element run in order",
+    "input": "<p>x</p>",
+    "steps": [
+      {
+        "tag": "OnElement",
+        "selector": "p",
+        "edits": [
+          {
+            "tag": "Append",
+            "markup": "1"
+          }
+        ]
+      },
+      {
+        "tag": "OnElement",
+        "selector": "p",
+        "edits": [
+          {
+            "tag": "Append",
+            "markup": "2"
+          },
+          {
+            "tag": "Prepend",
+            "markup": "A"
+          }
+        ]
+      },
+      {
+        "tag": "OnElement",
+        "selector": "p",
+        "edits": [
+          {
+            "tag": "Prepend",
+            "markup": "B"
+          }
+        ]
+      }
+    ],
+    "expected": "<p>BAx12</p>"
+  },
+  {
+    "name": "unclosed and malformed markup",
+    "input": "<div><p>one<p>two<b>bold</div><i",
+    "steps": [
+      {
+        "tag": "OnElement",
+        "selector": "p",
+        "edits": [
+          {
+            "tag": "SetAttr",
+            "name": "m",
+            "value": "1"
+          }
+        ]
+      }
+    ],
+    "expected": "<div><p m=\"1\">one<p m=\"1\">two<b>bold</div><i"
+  },
+  {
+    "name": "entities and non-ascii text",
+    "input": "<p>café &amp; 日本語 &lt; &#169; 😀</p>",
+    "steps": [
+      {
+        "tag": "OnElement",
+        "selector": "p",
+        "edits": [
+          {
+            "tag": "AppendText",
+            "text": "ü☃"
+          },
+          {
+            "tag": "SetAttr",
+            "name": "t",
+            "value": "é"
+          }
+        ]
+      }
+    ],
+    "expected": "<p t=\"é\">café &amp; 日本語 &lt; &#169; 😀ü☃</p>"
+  },
+  {
+    "name": "raw text elements",
+    "input": "<script>if (a<b) x('</p>')</script><style>p>b{}</style><title>a<b>c</title><textarea><p>x</p></textarea><template><p>t</p></template><p>real</p>",
+    "steps": [
+      {
+        "tag": "OnElement",
+        "selector": "p",
+        "edits": [
+          {
+            "tag": "SetAttr",
+            "name": "r",
+            "value": "1"
+          }
+        ]
+      },
+      {
+        "tag": "OnElement",
+        "selector": "title",
+        "edits": [
+          {
+            "tag": "Append",
+            "markup": "T"
+          }
+        ]
+      },
+      {
+        "tag": "OnElement",
+        "selector": "script",
+        "edits": [
+          {
+            "tag": "SetAttr",
+            "name": "s",
+            "value": "1"
+          }
+        ]
+      }
+    ],
+    "expected": "<script s=\"1\">if (a<b) x('</p>')</script><style>p>b{}</style><title>a<b>cT</title><textarea><p>x</p></textarea><template><p r=\"1\">t</p></template><p r=\"1\">real</p>"
+  },
+  {
+    "name": "comments, cdata and doctype",
+    "input": "<!DOCTYPE html><!-- c --><p>a</p><![CDATA[x<y]]><svg><![CDATA[z]]><p>in</p></svg>",
+    "steps": [
+      {
+        "tag": "OnElement",
+        "selector": "p",
+        "edits": [
+          {
+            "tag": "SetAttr",
+            "name": "k",
+            "value": "1"
+          }
+        ]
+      }
+    ],
+    "expected": "<!DOCTYPE html><!-- c --><p k=\"1\">a</p><![CDATA[x<y]]><svg><![CDATA[z]]><p k=\"1\">in</p></svg>"
+  },
+  {
+    "name": "void, self-closing and upper-case tags",
+    "input": "<BR><IMG SRC=a><Input/><P CLASS=Q>x</P><br/>",
+    "steps": [
+      {
+        "tag": "OnElement",
+        "selector": "br",
+        "edits": [
+          {
+            "tag": "SetAttr",
+            "name": "v",
+            "value": "1"
+          }
+        ]
+      },
+      {
+        "tag": "OnElement",
+        "selector": "img",
+        "edits": [
+          {
+            "tag": "SetAttr",
+            "name": "alt",
+            "value": "pic"
+          }
+        ]
+      },
+      {
+        "tag": "OnElement",
+        "selector": "p.Q",
+        "edits": [
+          {
+            "tag": "RemoveAttr",
+            "name": "class"
+          }
+        ]
+      }
+    ],
+    "expected": "<BR v=\"1\"><IMG SRC=a alt=\"pic\"><Input/><P>x</P><br v=\"1\" />"
+  },
+  {
+    "name": "svg",
+    "input": "<svg viewBox='0 0 1 1'><circle r=1 /><a href='x'><text>t</text></a></svg>",
+    "steps": [
+      {
+        "tag": "OnElement",
+        "selector": "circle",
+        "edits": [
+          {
+            "tag": "SetAttr",
+            "name": "fill",
+            "value": "red"
+          }
+        ]
+      },
+      {
+        "tag": "OnElement",
+        "selector": "svg a",
+        "edits": [
+          {
+            "tag": "Append",
+            "markup": "<title>link</title>"
+          }
+        ]
+      }
+    ],
+    "expected": "<svg viewBox='0 0 1 1'><circle r=1 fill=\"red\" /><a href='x'><text>t</text><title>link</title></a></svg>"
+  },
+  {
+    "name": "attribute value with both quote characters",
+    "input": "<p a='x\"y' b=\"it's\" c=\"a&quot;b\">x</p>",
+    "steps": [
+      {
+        "tag": "OnElement",
+        "selector": "p",
+        "edits": [
+          {
+            "tag": "SetAttr",
+            "name": "d",
+            "value": "it's \"quoted\""
+          }
+        ]
+      }
+    ],
+    "expected": "<p a='x\"y' b=\"it's\" c=\"a&quot;b\" d=\"it's &quot;quoted&quot;\">x</p>"
+  }
+]

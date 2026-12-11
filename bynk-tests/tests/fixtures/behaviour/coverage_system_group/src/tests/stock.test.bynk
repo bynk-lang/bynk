@@ -1,0 +1,8 @@
+// #5368: `GET /stock` is reached only through the group's Worker a `system` case runs in process;
+// `GET /never` and the second member's `GET /rate` are reached by no case.
+suite shop.stock as system {
+  case "the stock is read" {
+    let r <- api.GET("/stock") by Visitor
+    expect r is Ok(3)
+  }
+}
