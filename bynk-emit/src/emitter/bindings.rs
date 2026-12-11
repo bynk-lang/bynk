@@ -917,4 +917,44 @@ mod tests {
             assert_eq!(root_from_worker, "../../..");
         }
     }
+
+    /// #5335 (3.1). A Worker group's bindings are its members' merged, in the manifest's member
+    /// order and not the context-name order, while each member's own list stays its own. A context
+    /// outside every group is its own Worker. No fixture assertion reads a group's merged list
+    /// against its members' own, so this adds one the corpus does not make.
+    #[test]
+    fn a_group_worker_merges_its_members_in_manifest_order() {
+        use bynk_project::worker_groups::{WorkerGroup, WorkerGroups};
+        let plan = plan_with(vec![
+            ("shop.a", context(|f| f.bare_kv = true)),
+            ("shop.z", context(|f| f.called = vec![cap("shop.a")])),
+            ("shop.solo", context(|f| f.bare_kv = true)),
+        ]);
+        let tables: HashMap<String, UnitTable> = ["shop.a", "shop.z", "shop.solo"]
+            .into_iter()
+            .map(|n| (cap(n), UnitTable::default()))
+            .collect();
+        // The manifest lists `z` before `a`: the order of the merged list follows it.
+        let groups = WorkerGroups::from([(
+            "core".to_string(),
+            WorkerGroup {
+                contexts: vec![cap("shop.z"), cap("shop.a")],
+                ..WorkerGroup::default()
+            },
+        )]);
+        let model = WorkerBindings::derive(&plan, &tables, &WorkerLayout::from_groups(&groups));
+        assert_eq!(names(model.of("shop.z")), ["SHOP_A"]);
+        assert_eq!(names(model.of("shop.a")), ["KV"]);
+        assert_eq!(names(model.of_worker("core")), ["SHOP_A", "KV"]);
+        assert_eq!(names(model.of_worker("shop-solo")), ["KV"]);
+    }
+
+    /// A context whose unit table was never checked has no bindings rather than a panic.
+    #[test]
+    fn a_context_without_a_table_is_left_out_of_the_model() {
+        let plan = plan_with(vec![("shop", context(|f| f.bare_kv = true))]);
+        let model = WorkerBindings::derive(&plan, &HashMap::new(), &WorkerLayout::identity());
+        assert!(model.of("shop").is_empty());
+        assert!(model.by_context().is_empty());
+    }
 }
