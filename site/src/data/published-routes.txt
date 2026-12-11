@@ -2241,7 +2241,9 @@
 /reference/diagnostics/bynk.split.agent_surface_unknown/
 /reference/diagnostics/bynk.split.classes_changed/
 /reference/diagnostics/bynk.split.contract_breaking/
+/reference/diagnostics/bynk.split.contract_callee_fixed/
 /reference/diagnostics/bynk.split.contract_changed/
+/reference/diagnostics/bynk.split.contract_not_accepted/
 /reference/diagnostics/bynk.split.contract_unknown/
 /reference/diagnostics/bynk.split.credentials_missing/
 /reference/diagnostics/bynk.split.cron_both_versions/
@@ -2256,6 +2258,8 @@
 /reference/diagnostics/bynk.split.not_yet/
 /reference/diagnostics/bynk.split.open/
 /reference/diagnostics/bynk.split.partial/
+/reference/diagnostics/bynk.split.pin_stale/
+/reference/diagnostics/bynk.split.pins_too_large/
 /reference/diagnostics/bynk.split.resource_changed/
 /reference/diagnostics/bynk.split.secrets/
 /reference/diagnostics/bynk.split.trigger_set_unknown/
