@@ -64,6 +64,9 @@ pub(crate) fn start_failure(path: &Path, e: &std::io::Error) -> String {
 /// A tool's ladder over the real PATH, for one package manager.
 pub struct Ladder {
     rungs: Vec<(String, Vec<String>)>,
+    /// #5302: spawn the platform's native executable when the resolved `tool` is the `typescript`
+    /// package's launcher and the package carries it ([`native_tsc`]), before the launcher rung.
+    native_tsc: bool,
 }
 
 impl Ladder {
@@ -71,6 +74,7 @@ impl Ladder {
     pub fn tsc(manager: PackageManager) -> Self {
         Ladder {
             rungs: system_tool_ladder("tsc", &pins::typescript_spec(), manager),
+            native_tsc: true,
         }
     }
 
@@ -78,20 +82,100 @@ impl Ladder {
     pub fn tsx(manager: PackageManager) -> Self {
         Ladder {
             rungs: system_tool_ladder("tsx", pins::TSX_SPEC, manager),
+            native_tsc: false,
         }
     }
 
     /// Each rung that is on PATH, in order. A rung is resolved only when the
     /// walk reaches it, so a caller that stops at the first that runs never
     /// probes the rest.
+    ///
+    /// #5302: for `tsc`, when the first rung resolves to the `typescript` package's launcher and the
+    /// package carries the platform's native executable, that executable is a rung of its own ahead
+    /// of the launcher. It is the same compiler (the launcher only spawns it, which costs about 40 ms
+    /// a run), so what it reports is the same; if it will not start, the walk goes on to the launcher.
     pub fn rungs(&self) -> impl Iterator<Item = Rung> + '_ {
-        self.rungs.iter().filter_map(|(program, prefix)| {
-            resolve_tool(program).map(|path| Rung {
-                path,
-                prefix: prefix.clone(),
+        let native = self.native_tsc;
+        self.rungs
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (program, prefix))| {
+                resolve_tool(program).map(|path| (i == 0, path, prefix.clone()))
             })
-        })
+            .flat_map(move |(first, path, prefix)| {
+                let direct = (native && first)
+                    .then(|| native_tsc(&path))
+                    .flatten()
+                    .map(|exe| Rung {
+                        path: exe,
+                        prefix: Vec::new(),
+                    });
+                direct
+                    .into_iter()
+                    .chain(std::iter::once(Rung { path, prefix }))
+            })
     }
+}
+
+/// The platform part of the `typescript` package's native package name, as Node spells it
+/// (`process.platform` and `process.arch`): `linux-x64`, `darwin-arm64`, `win32-x64`. `None` for a
+/// platform Node would spell some other way than the package does.
+fn node_platform() -> Option<String> {
+    let os = match std::env::consts::OS {
+        "linux" => "linux",
+        "macos" => "darwin",
+        "windows" => "win32",
+        _ => return None,
+    };
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        "x86" => "ia32",
+        _ => return None,
+    };
+    Some(format!("{os}-{arch}"))
+}
+
+/// #5302: the native `tsc` executable the `typescript` package that `launcher` belongs to carries
+/// for this platform, if it carries one.
+///
+/// This mirrors the package's own `lib/getExePath.js` rather than assuming one layout: the launcher
+/// (`<package>/bin/tsc`, reached through however many symlinks `PATH` and a package manager put in
+/// front of it) lives in the package named `typescript`; its platform package is
+/// `@typescript/typescript-<platform>-<arch>`, resolved as Node resolves it from `<package>/lib`
+/// (the nearest `node_modules` up the tree that holds it, so a hoisted or a pnpm-linked one is found);
+/// and the executable is that package's `lib/tsc` (`lib/tsc.exe` on Windows). `None` when any step
+/// does not hold (a TypeScript before 7, which has no native compiler; a shim script that is not the
+/// package's launcher; a package installed without its platform package), so the caller keeps the
+/// launcher. The dependency on this layout is recorded in the doctor page's version notes.
+pub(crate) fn native_tsc(launcher: &Path) -> Option<PathBuf> {
+    let launcher = std::fs::canonicalize(launcher).ok()?;
+    let bin = launcher.parent()?;
+    if bin.file_name()? != "bin" {
+        return None;
+    }
+    let package = bin.parent()?;
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(package.join("package.json")).ok()?).ok()?;
+    if manifest.get("name")?.as_str()? != "typescript" {
+        return None;
+    }
+    let platform_package = format!("typescript-{}", node_platform()?);
+    // Node's lookup from `<package>/lib`: `node_modules` beside each ancestor that is not itself one.
+    let found = package
+        .join("lib")
+        .ancestors()
+        .filter(|dir| dir.file_name().is_none_or(|n| n != "node_modules"))
+        .map(|dir| {
+            dir.join("node_modules")
+                .join("@typescript")
+                .join(&platform_package)
+        })
+        .find(|dir| dir.join("package.json").is_file())?;
+    let exe = found
+        .join("lib")
+        .join(if cfg!(windows) { "tsc.exe" } else { "tsc" });
+    exe.is_file().then_some(exe)
 }
 
 /// One resolved rung of a [`Ladder`].
@@ -224,6 +308,228 @@ mod tests {
                 .starts_with("`/bin/npx` was found but could not be started: "),
             "{}",
             rung.start_failure(&e)
+        );
+    }
+
+    // ---- #5302: the native `tsc` -------------------------------------------------------------
+
+    /// A scratch directory, removed on drop.
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!(
+                "bynk-ladder-{name}-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+            std::fs::create_dir_all(&dir).unwrap();
+            Scratch(dir)
+        }
+        fn write(&self, relative: &str, text: &str) -> PathBuf {
+            let path = self.0.join(relative);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, text).unwrap();
+            path
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn exe_name() -> &'static str {
+        if cfg!(windows) { "tsc.exe" } else { "tsc" }
+    }
+
+    /// An installed `typescript` package at `at` (relative to the scratch directory), with its launcher.
+    fn typescript_package(scratch: &Scratch, at: &str, name: &str) -> PathBuf {
+        scratch.write(
+            &format!("{at}/package.json"),
+            &format!("{{\"name\": \"{name}\"}}"),
+        );
+        scratch.write(&format!("{at}/lib/tsc.js"), "");
+        scratch.write(&format!("{at}/bin/tsc"), "#!/usr/bin/env node\n")
+    }
+
+    /// The platform package where `at` puts it: `<at>/@typescript/typescript-<platform>/lib/tsc`.
+    fn platform_package(scratch: &Scratch, at: &str) -> PathBuf {
+        let platform = node_platform().expect("a platform the package names");
+        scratch.write(
+            &format!("{at}/@typescript/typescript-{platform}/package.json"),
+            "{}",
+        );
+        scratch.write(
+            &format!("{at}/@typescript/typescript-{platform}/lib/{}", exe_name()),
+            "",
+        )
+    }
+
+    /// The executable is the platform package's, found inside the package's own `node_modules`, the
+    /// layout an `npm install -g` makes.
+    #[test]
+    fn the_native_executable_is_found_beside_the_package() {
+        let scratch = Scratch::new("nested");
+        let launcher = typescript_package(&scratch, "lib/node_modules/typescript", "typescript");
+        let exe = platform_package(&scratch, "lib/node_modules/typescript/node_modules");
+        assert_eq!(
+            native_tsc(&launcher).map(|p| p.canonicalize().unwrap()),
+            Some(exe.canonicalize().unwrap())
+        );
+    }
+
+    /// A hoisted platform package (one `node_modules` up, as npm and yarn hoist a dependency) is found
+    /// as Node would resolve it.
+    #[test]
+    fn a_hoisted_platform_package_is_found() {
+        let scratch = Scratch::new("hoisted");
+        let launcher =
+            typescript_package(&scratch, "project/node_modules/typescript", "typescript");
+        let exe = platform_package(&scratch, "project/node_modules");
+        assert_eq!(
+            native_tsc(&launcher).map(|p| p.canonicalize().unwrap()),
+            Some(exe.canonicalize().unwrap())
+        );
+    }
+
+    /// pnpm keeps the package at `.pnpm/typescript@x/node_modules/typescript` and links its platform
+    /// package beside it, so the lookup climbs past a directory that is itself `node_modules`.
+    #[test]
+    fn a_pnpm_style_sibling_platform_package_is_found() {
+        let scratch = Scratch::new("pnpm");
+        let launcher = typescript_package(
+            &scratch,
+            "node_modules/.pnpm/typescript@7.0.2/node_modules/typescript",
+            "typescript",
+        );
+        let exe = platform_package(&scratch, "node_modules/.pnpm/typescript@7.0.2/node_modules");
+        assert_eq!(
+            native_tsc(&launcher).map(|p| p.canonicalize().unwrap()),
+            Some(exe.canonicalize().unwrap())
+        );
+    }
+
+    /// The launcher is usually reached through a symlink (`/usr/bin/tsc`, `node_modules/.bin/tsc`),
+    /// which is followed to the package.
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_launcher_is_followed_to_its_package() {
+        let scratch = Scratch::new("symlink");
+        let launcher = typescript_package(&scratch, "lib/node_modules/typescript", "typescript");
+        let exe = platform_package(&scratch, "lib/node_modules/typescript/node_modules");
+        let link = scratch.0.join("bin/tsc");
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&launcher, &link).unwrap();
+        assert_eq!(
+            native_tsc(&link).map(|p| p.canonicalize().unwrap()),
+            Some(exe.canonicalize().unwrap())
+        );
+    }
+
+    /// Each way the layout can fail to hold leaves the launcher: a `typescript` without its platform
+    /// package (before 7, or installed without optional dependencies), one whose executable is
+    /// missing, a launcher that is not in a package named `typescript`, and a shim script.
+    #[test]
+    fn the_launcher_is_kept_when_the_layout_does_not_hold() {
+        let scratch = Scratch::new("fallback");
+        let none = typescript_package(&scratch, "a/node_modules/typescript", "typescript");
+        assert_eq!(native_tsc(&none), None, "no platform package");
+
+        let platform = node_platform().unwrap();
+        let hollow = typescript_package(&scratch, "b/node_modules/typescript", "typescript");
+        scratch.write(
+            &format!("b/node_modules/typescript/node_modules/@typescript/typescript-{platform}/package.json"),
+            "{}",
+        );
+        assert_eq!(
+            native_tsc(&hollow),
+            None,
+            "the package is there and its executable is not"
+        );
+
+        let other = typescript_package(&scratch, "c/node_modules/not-typescript", "not-typescript");
+        platform_package(&scratch, "c/node_modules/not-typescript/node_modules");
+        assert_eq!(native_tsc(&other), None, "not the typescript package");
+
+        let shim = scratch.write(
+            "d/node_modules/.bin/tsc",
+            "#!/bin/sh\nexec node tsc.js \"$@\"\n",
+        );
+        assert_eq!(
+            native_tsc(&shim),
+            None,
+            "a shim script is not the package's launcher"
+        );
+
+        assert_eq!(
+            native_tsc(&scratch.0.join("missing/tsc")),
+            None,
+            "nothing there"
+        );
+    }
+
+    /// A rung that carries the native executable runs it with no leading arguments.
+    #[test]
+    fn the_native_rung_runs_the_executable_alone() {
+        let rung = Rung {
+            path: PathBuf::from("/pkg/node_modules/@typescript/typescript-linux-x64/lib/tsc"),
+            prefix: Vec::new(),
+        };
+        let cmd = rung.command();
+        assert_eq!(
+            cmd.get_program(),
+            std::ffi::OsStr::new("/pkg/node_modules/@typescript/typescript-linux-x64/lib/tsc")
+        );
+        assert_eq!(cmd.get_args().count(), 0);
+    }
+
+    /// Where the installed `tsc` has a native executable, it reports exactly what the launcher does,
+    /// for a program that type-checks and for one that does not: the same text on stdout and stderr and
+    /// the same exit status, so `bynk.codegen.tsc_failed` reads the same through either path. Skipped
+    /// where no such `tsc` is installed.
+    #[test]
+    fn the_native_executable_reports_what_the_launcher_reports() {
+        let Some(launcher) = resolve_tool("tsc") else {
+            return;
+        };
+        let Some(native) = native_tsc(&launcher) else {
+            return;
+        };
+        let scratch = Scratch::new("tsc-twins");
+        scratch.write(
+            "tsconfig.json",
+            r#"{"compilerOptions":{"strict":true,"noEmit":true},"include":["*.ts"]}"#,
+        );
+        let run = |program: &Path, project: &Path| {
+            let o = Command::new(program)
+                .arg("-p")
+                .arg(project.join("tsconfig.json"))
+                .args(["--pretty", "false"])
+                .output()
+                .expect("tsc starts");
+            (
+                o.status.code(),
+                String::from_utf8_lossy(&o.stdout).into_owned(),
+                String::from_utf8_lossy(&o.stderr).into_owned(),
+            )
+        };
+        for source in [
+            "export const x: number = 1;\n",
+            "export const x: number = \"a\";\n",
+        ] {
+            scratch.write("a.ts", source);
+            let (via_launcher, via_native) = (run(&launcher, &scratch.0), run(&native, &scratch.0));
+            assert_eq!(via_launcher, via_native, "{source}");
+        }
+        assert_eq!(
+            run(&native, &scratch.0).0,
+            Some(1),
+            "a type error is exit status 1"
         );
     }
 }

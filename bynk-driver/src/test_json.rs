@@ -17,6 +17,10 @@
 //! - **runtime** — the runner started then died before `run-end`: the observed
 //!   `suites` prefix *and* `error.kind == "runtime"` with the captured stderr.
 //!
+//! `bynk test --mutate --format json` adds a `mutation` block to the document (built in
+//! `mutate.rs`); its `timing` entry (#5302) is the typed [`MutationTiming`] below, additive and
+//! wall-clock, so every comparison of two reports leaves it out.
+//!
 //! Two more `error.kind`s are additive: `"timeout"` (a `--mutate` run killed at
 //! its deadline) and `"no_tests"` (`--require-tests` on a project with none).
 
@@ -1449,5 +1453,170 @@ mod tests {
         let suites = doc.suites.as_ref().unwrap();
         assert_eq!(suites[0].cases[0].origin.as_deref(), Some("doc"));
         assert_eq!(suites[0].cases[1].origin, None);
+    }
+}
+
+/// #5302: how long one in-process `bynk test` run spent in each phase, in milliseconds to a tenth.
+/// `total_ms` is the whole run, so it exceeds the three phases by what happens between them.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct PhaseTimes {
+    /// The project compiled to TypeScript and written out (everything before `tsc`).
+    pub compile_ms: f64,
+    /// `tsc` over the emitted program.
+    pub tsc_ms: f64,
+    /// The emitted test entry under `node`.
+    pub node_ms: f64,
+    pub total_ms: f64,
+}
+
+/// A duration as milliseconds to a tenth.
+fn ms(d: std::time::Duration) -> f64 {
+    (d.as_secs_f64() * 10_000.0).round() / 10.0
+}
+
+impl PhaseTimes {
+    /// The phases a run recorded and the wall-clock of the whole run.
+    pub fn new(phases: crate::phase_timing::Phases, total: std::time::Duration) -> Self {
+        PhaseTimes {
+            compile_ms: ms(phases.compile),
+            tsc_ms: ms(phases.tsc),
+            node_ms: ms(phases.node),
+            total_ms: ms(total),
+        }
+    }
+}
+
+/// #5302: `mutation.timing`, the wall-clock of a `--mutate` run, enough to rebuild the proposal's
+/// per-project table (`tsc`, `node` and compile as shares of a run) from any project. Additive, and
+/// different on every run, so no comparison of two reports includes it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MutationTiming {
+    /// The unmutated run that opens every `--mutate`.
+    pub baseline: PhaseTimes,
+    /// The mutants that ran a suite (one that no suite reaches runs nothing and is not counted).
+    pub mutants: MutantTimes,
+}
+
+/// The mutants' runs, summed by phase.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MutantTimes {
+    /// How many mutants ran.
+    pub ran: usize,
+    /// The phases summed over those mutants (with `--mutate-jobs` above 1 the sum exceeds the
+    /// report's own wall-clock, as the runs overlap).
+    pub compile_ms: f64,
+    pub tsc_ms: f64,
+    pub node_ms: f64,
+    pub total_ms: f64,
+    /// The median whole run of one mutant.
+    pub median_ms: f64,
+    /// Each mutant's whole run, in the order of `mutation.mutants`; `null` for one that ran nothing.
+    pub per_mutant_ms: Vec<Option<f64>>,
+}
+
+impl MutationTiming {
+    /// The timing of a run: the baseline, and each mutant's run (`None` for one that ran nothing),
+    /// in report order.
+    pub fn of(baseline: PhaseTimes, mutants: &[Option<PhaseTimes>]) -> Self {
+        let ran: Vec<&PhaseTimes> = mutants.iter().flatten().collect();
+        let sum = |f: fn(&PhaseTimes) -> f64| {
+            (ran.iter().map(|p| f(p)).sum::<f64>() * 10.0).round() / 10.0
+        };
+        let mut totals: Vec<f64> = ran.iter().map(|p| p.total_ms).collect();
+        totals.sort_by(f64::total_cmp);
+        let median_ms = match totals.len() {
+            0 => 0.0,
+            n if n % 2 == 1 => totals[n / 2],
+            n => (totals[n / 2 - 1] + totals[n / 2]) / 2.0,
+        };
+        MutationTiming {
+            baseline,
+            mutants: MutantTimes {
+                ran: ran.len(),
+                compile_ms: sum(|p| p.compile_ms),
+                tsc_ms: sum(|p| p.tsc_ms),
+                node_ms: sum(|p| p.node_ms),
+                total_ms: sum(|p| p.total_ms),
+                median_ms: (median_ms * 10.0).round() / 10.0,
+                per_mutant_ms: mutants.iter().map(|m| m.map(|p| p.total_ms)).collect(),
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod timing_tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn phases(compile: u64, tsc: u64, node: u64, total: u64) -> PhaseTimes {
+        PhaseTimes::new(
+            crate::phase_timing::Phases {
+                compile: Duration::from_millis(compile),
+                tsc: Duration::from_millis(tsc),
+                node: Duration::from_millis(node),
+            },
+            Duration::from_millis(total),
+        )
+    }
+
+    /// The report sums the mutants that ran by phase, takes the median whole run, and keeps one entry
+    /// per mutant in report order, `null` for one that ran nothing.
+    #[test]
+    fn the_timing_sums_the_mutants_that_ran() {
+        let timing = MutationTiming::of(
+            phases(10, 100, 30, 150),
+            &[
+                Some(phases(10, 100, 30, 150)),
+                None,
+                Some(phases(12, 120, 40, 190)),
+                Some(phases(11, 110, 35, 170)),
+            ],
+        );
+        assert_eq!(timing.mutants.ran, 3);
+        assert_eq!(timing.mutants.compile_ms, 33.0);
+        assert_eq!(timing.mutants.tsc_ms, 330.0);
+        assert_eq!(timing.mutants.node_ms, 105.0);
+        assert_eq!(timing.mutants.total_ms, 510.0);
+        assert_eq!(timing.mutants.median_ms, 170.0);
+        assert_eq!(
+            timing.mutants.per_mutant_ms,
+            [Some(150.0), None, Some(190.0), Some(170.0)]
+        );
+    }
+
+    /// An even number of runs takes the middle pair's mean; none is zero, not a division.
+    #[test]
+    fn the_median_of_an_even_count_and_of_none() {
+        let even = MutationTiming::of(
+            phases(0, 0, 0, 0),
+            &[Some(phases(0, 0, 0, 100)), Some(phases(0, 0, 0, 300))],
+        );
+        assert_eq!(even.mutants.median_ms, 200.0);
+        let none = MutationTiming::of(phases(0, 0, 0, 0), &[None, None]);
+        assert_eq!(none.mutants.ran, 0);
+        assert_eq!(none.mutants.median_ms, 0.0);
+    }
+
+    /// The pinned shape: field order is the contract, and a duration is milliseconds to a tenth.
+    #[test]
+    fn the_timing_document_is_pinned() {
+        let timing = MutationTiming::of(
+            PhaseTimes::new(
+                crate::phase_timing::Phases {
+                    compile: Duration::from_micros(12_340),
+                    tsc: Duration::from_micros(138_050),
+                    node: Duration::from_micros(35_960),
+                },
+                Duration::from_micros(228_000),
+            ),
+            &[Some(phases(12, 138, 36, 228)), None],
+        );
+        assert_eq!(
+            serde_json::to_string(&timing).unwrap(),
+            "{\"baseline\":{\"compile_ms\":12.3,\"tsc_ms\":138.1,\"node_ms\":36.0,\"total_ms\":228.0},\
+\"mutants\":{\"ran\":1,\"compile_ms\":12.0,\"tsc_ms\":138.0,\"node_ms\":36.0,\"total_ms\":228.0,\
+\"median_ms\":228.0,\"per_mutant_ms\":[228.0,null]}}"
+        );
     }
 }

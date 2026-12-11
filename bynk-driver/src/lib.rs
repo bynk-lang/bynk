@@ -30,6 +30,7 @@ pub mod fix;
 pub mod mutate;
 pub mod npm_install;
 pub mod output;
+pub mod phase_timing;
 pub mod probe;
 pub mod progress;
 pub mod project;

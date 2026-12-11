@@ -185,32 +185,43 @@ pub(super) fn sysdrive_driver(
 /// already-escaped name would be escaped twice). The `...(await …())` spread wraps its
 /// `Await` in an explicit `TsExpr::Paren`, since `TsObjectEntry::Spread` renders its
 /// inner expression without operand parenthesisation.
-pub(super) fn build_run_function(entries: &[(String, String)]) -> Vec<TsStmt> {
+pub(super) fn build_run_function(entries: &[(String, String)], event_seq: bool) -> Vec<TsStmt> {
     let dispatch = |name: &str, runner_name: &str| {
+        // #5319: the default event id counts from 1 in every case, whatever ran before it, as
+        // every other piece of per-case state does. The counter is the module's own, declared with
+        // the event delivery helpers, so it is reset where each case or property starts (once per
+        // property, already the unit of isolation) and only when the module has it.
+        let reset = event_seq
+            .then(|| TsStmt::assign(ident("__bynkEventSeq"), num_lit(0), None))
+            .into_iter();
         TsStmt::if_stmt(
             call(ident("want"), vec![str_lit(name.to_string())]),
-            block(vec![
-                const_("started", call(ident("__bynkCaseNow"), vec![])),
-                const_(
-                    "r",
-                    TsExpr::object_entries(vec![
-                        TsObjectEntry::prop("name".to_string(), str_lit(name.to_string())),
-                        TsObjectEntry::Spread(TsExpr::Paren(Box::new(await_expr(call(
-                            ident(runner_name),
-                            vec![],
-                        ))))),
-                        TsObjectEntry::prop(
-                            "durationMs".to_string(),
-                            call(ident("__bynkCaseSince"), vec![ident("started")]),
+            block(
+                reset
+                    .chain([
+                        const_("started", call(ident("__bynkCaseNow"), vec![])),
+                        const_(
+                            "r",
+                            TsExpr::object_entries(vec![
+                                TsObjectEntry::prop("name".to_string(), str_lit(name.to_string())),
+                                TsObjectEntry::Spread(TsExpr::Paren(Box::new(await_expr(call(
+                                    ident(runner_name),
+                                    vec![],
+                                ))))),
+                                TsObjectEntry::prop(
+                                    "durationMs".to_string(),
+                                    call(ident("__bynkCaseSince"), vec![ident("started")]),
+                                ),
+                            ]),
                         ),
-                    ]),
-                ),
-                expr_stmt(method_call(ident("results"), "push", vec![ident("r")])),
-                if_(
-                    ident("onCase"),
-                    expr_stmt(call(ident("onCase"), vec![ident("r")])),
-                ),
-            ]),
+                        expr_stmt(method_call(ident("results"), "push", vec![ident("r")])),
+                        if_(
+                            ident("onCase"),
+                            expr_stmt(call(ident("onCase"), vec![ident("r")])),
+                        ),
+                    ])
+                    .collect(),
+            ),
             None,
         )
     };
@@ -1151,7 +1162,10 @@ mod tests {
     /// fixture exercises today.
     #[test]
     fn the_run_function_escapes_a_quoted_backslashed_name_exactly_once() {
-        let stmts = build_run_function(&[(r#"say "hi" \ ok"#.to_string(), "test_a".to_string())]);
+        let stmts = build_run_function(
+            &[(r#"say "hi" \ ok"#.to_string(), "test_a".to_string())],
+            false,
+        );
         let printed: String = stmts.iter().map(|s| bynk_ts::print_stmt(s, 0)).collect();
         // The name is escaped once in the case list and once in the dispatch.
         assert!(
@@ -1170,10 +1184,13 @@ mod tests {
     /// pushed to the results, in that order, and the module lists its case names.
     #[test]
     fn the_run_function_times_each_case_and_reports_it_as_it_finishes() {
-        let stmts = build_run_function(&[
-            ("one".to_string(), "test_one".to_string()),
-            ("two".to_string(), "test_two".to_string()),
-        ]);
+        let stmts = build_run_function(
+            &[
+                ("one".to_string(), "test_one".to_string()),
+                ("two".to_string(), "test_two".to_string()),
+            ],
+            false,
+        );
         let printed: String = stmts.iter().map(|s| bynk_ts::print_stmt(s, 0)).collect();
         assert!(
             printed.contains(r#"export const __bynkCases: readonly string[] = ["one", "two"];"#)
@@ -1192,6 +1209,34 @@ mod tests {
             "{printed}"
         );
         assert_eq!(printed.matches("const started = ").count(), 2);
+    }
+
+    /// #5319: a module that declares the default event id counter resets it where each case starts,
+    /// before the case runs; a module without one emits no reset (the name would be undeclared).
+    #[test]
+    fn the_run_function_resets_the_event_counter_before_each_case_only_when_there_is_one() {
+        let entries = [
+            ("one".to_string(), "test_one".to_string()),
+            ("two".to_string(), "test_two".to_string()),
+        ];
+        let print = |event_seq| -> String {
+            build_run_function(&entries, event_seq)
+                .iter()
+                .map(|s| bynk_ts::print_stmt(s, 0))
+                .collect()
+        };
+        let with = print(true);
+        assert_eq!(with.matches("__bynkEventSeq = 0;").count(), 2, "{with}");
+        for (reset, ran) in [("one", "test_one"), ("two", "test_two")] {
+            let _ = reset;
+            let at = with.find(&format!("...(await {ran}())")).expect("ran");
+            let before = &with[..at];
+            assert!(
+                before.rfind("__bynkEventSeq = 0;") > before.rfind("if (want("),
+                "the reset sits inside the case's block, before it runs: {with}"
+            );
+        }
+        assert!(!print(false).contains("__bynkEventSeq"));
     }
 
     // v0.127 (editor-currency slice 6), #2273: the top-level runner reads
