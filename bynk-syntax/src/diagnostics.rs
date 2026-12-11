@@ -1839,6 +1839,12 @@ bynk deploy   # receives the lost classes again, then commits them",
         example: "// bynk.toml\n[deploy.workers.core]\ncontexts = [\"shop.orders\", \"shop.billing\"]\n\n// shop/orders.bynk\nservice lookup { … }\n\n// shop/billing.bynk\nservice lookup { … }    // ✗ `shop.orders` has a `lookup`\nservice invoice { … }   // ✓",
     },
     Explain {
+        code: "bynk.deploy.tail_needs_paid_plan",
+        blurb: "Cloudflare accepts a Worker's `tail_consumers` only on the Workers Paid plan, and answers a Free account with code 100150 before it checks that the consumer exists. The plan cannot be read before the push, so the refusal arrives when a Worker that names Tail Workers is pushed. Upgrade the account to Workers Paid, or remove `tail_consumers` from `bynk.toml` (the project's list and any worker group's), and deploy again. A context's own `from tail` service is unaffected: it is only the Worker that names a consumer that needs the plan.",
+        example: "bynk deploy\n\
+bynk.deploy.tail_needs_paid_plan: Cloudflare refused `shop-orders`'s Tail Worker consumers ([code: 100150]): Tail Workers need the Workers Paid plan, and this account is on Free.",
+    },
+    Explain {
         code: "bynk.deploy.unknown_context",
         blurb: "A `[deploy.workers.<key>]` group names its members by their qualified context names, and each must be a context the project declares. A name that matches none is usually a typo, or a context that has since been renamed, and a group cannot deploy a context that does not exist. The note suggests the nearest name. Correct the entry, or remove it.",
         example: "[deploy.workers.core]\ncontexts = [\"shop.ordres\"]   // ✗ no such context\n\ncontexts = [\"shop.orders\"]   // ✓",
@@ -9849,6 +9855,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.deploy.strict_environments_unchecked",
         "`--strict-environments` could not compare the environment with `default`, because `default` could not be built, so nothing was checked. The refusal names the environment; fix the build and run again.",
+    ),
+    d(
+        "bynk.deploy.tail_needs_paid_plan",
+        "Cloudflare refused a Worker's Tail Worker consumers: they need the Workers Paid plan.",
     ),
     d(
         "bynk.deploy.unknown_context",

@@ -40,7 +40,9 @@ pub(crate) use api::VectorizeOp;
 pub(crate) use api::{CloudflareApi, PushCall};
 #[cfg(test)]
 pub(crate) use error::WranglerError;
-pub(crate) use error::{CloudflareError, Exit, Failure, push_lost_its_upload};
+pub(crate) use error::{
+    CloudflareError, Exit, Failure, push_lost_its_upload, tail_consumers_need_paid_plan,
+};
 pub(crate) use process::{Wrangler, spawn_command};
 pub(crate) use rest::Rest;
 #[cfg(test)]

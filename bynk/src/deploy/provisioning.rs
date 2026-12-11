@@ -178,13 +178,16 @@ pub(crate) fn push(
     let watch = first_deploy
         .then(|| first_deploy::Watch::begin(worker_dir, environment))
         .flatten();
+    // #3517: a Worker that names Tail Workers has its output read for Cloudflare's plan refusal.
+    let names_tail_consumers = std::fs::read_to_string(worker_dir.join("wrangler.toml"))
+        .is_ok_and(|text| text.contains("[[tail_consumers]]"));
     let run = api
         .push(PushCall {
             worker_dir,
             args: wrangler_args,
             secrets_file,
             environment,
-            tee: watch.is_some(),
+            tee: watch.is_some() || names_tail_consumers,
         })
         .map_err(|e| match e.failure() {
             Failure::Missing => DeployFailure::driver("wrangler not found".into()),
@@ -198,6 +201,15 @@ pub(crate) fn push(
     let exit = watch
         .as_ref()
         .map_or(run.exit, |watch| watch.settle(run.exit, &run.said));
+    if !exit.success()
+        && names_tail_consumers
+        && crate::cloudflare::tail_consumers_need_paid_plan(&run.said)
+    {
+        return Err(DeployFailure {
+            message: tail_plan_message(&deployed),
+            code: exit.byte(),
+        });
+    }
     let pushed = match (wrangler_outcome(environment, worker, exit)?, run.signalled) {
         (Pushed::Ok, Some(sig)) if crate::stop::exit_byte(sig) == 0 => Pushed::Interrupted,
         (Pushed::Ok, Some(sig)) => {
@@ -229,6 +241,15 @@ pub(crate) fn push(
         deploy_forgiven_triggers(api, worker_dir, worker, environment)?;
     }
     Ok(pushed)
+}
+
+/// #3517: what a Free account is told when Cloudflare refuses a Worker's `tail_consumers` (code
+/// 100150): Tail Workers are a Workers Paid feature. The plan cannot be read before the push, so
+/// this is the answer after it.
+fn tail_plan_message(deployed: &str) -> String {
+    format!(
+        "bynk.deploy.tail_needs_paid_plan: Cloudflare refused `{deployed}`'s Tail Worker consumers ([code: 100150]): Tail Workers need the Workers Paid plan, and this account is on Free. Upgrade the account, or remove `tail_consumers` from `bynk.toml` (a worker group's own list too) and deploy again"
+    )
 }
 
 /// The triggers a forgiven first deploy never got: `wrangler triggers deploy`.
@@ -545,6 +566,21 @@ mod tests {
     //
     // 1D.3b (#4043, Decision D): the rule is over `Exit`, which the adapter builds from the
     // process's status, so it is tested on every platform.
+
+    /// #3517: the Free-plan refusal names the Worker, the code and both ways out.
+    #[test]
+    fn a_free_accounts_tail_refusal_says_what_to_do() {
+        let said = tail_plan_message("shop-orders");
+        for needle in [
+            "bynk.deploy.tail_needs_paid_plan",
+            "`shop-orders`",
+            "[code: 100150]",
+            "Workers Paid",
+            "remove `tail_consumers`",
+        ] {
+            assert!(said.contains(needle), "{needle}: {said}");
+        }
+    }
 
     #[test]
     fn a_clean_push_is_ok() {

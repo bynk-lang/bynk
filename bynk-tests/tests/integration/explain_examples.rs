@@ -421,6 +421,10 @@ const NOT_BYNK_SOURCE: &[(&str, &str)] = &[
         "the example is a `[deploy]` or `[deploy.workers]` table in `bynk.toml`, and the diagnostic is attributed to the manifest, which has no line to check",
     ),
     (
+        "bynk.deploy.tail_needs_paid_plan",
+        "a deploy-time refusal of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
         "bynk.deploy.unknown_context",
         "the example is a `[deploy.workers]` table in `bynk.toml`, and the diagnostic is attributed to the manifest, which has no line to check",
     ),
