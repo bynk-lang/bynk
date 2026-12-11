@@ -1,0 +1,87 @@
+suite demo.money {
+  case "a satisfied precondition leaves the method unchanged" {
+    let m = Money { cents: 100 }
+    expect m.refund(30) == 70
+  }
+
+  case "a precondition breach on a method fails" {
+    let m = Money { cents: 100 }
+    expect m.refund(0) == 100
+  }
+
+  case "a satisfied postcondition leaves the method unchanged" {
+    let m = Money { cents: 100 }
+    expect m.shrink(40) == 60
+  }
+
+  case "a postcondition breach on a method fails" {
+    let m = Money { cents: 100 }
+    expect m.shrink(500) == -400
+  }
+
+  case "a precondition can name self" {
+    let m = Money { cents: 100 }
+    expect m.cap(150) == 50
+  }
+
+  case "a precondition naming self fails when breached" {
+    let m = Money { cents: 100 }
+    expect m.cap(50) == -50
+  }
+
+  case "a tail-call loop with a satisfied precondition" {
+    let m = Money { cents: 1 }
+    expect m.countdown(4) == 0
+  }
+
+  case "a tail-call loop re-checks the precondition on each iteration" {
+    let m = Money { cents: 1 }
+    expect m.countdown(3) == 0
+  }
+
+  case "a static method with a satisfied precondition" {
+    expect Money.fromUnits(2) == Money { cents: 200 }
+  }
+
+  case "a static method precondition breach fails" {
+    expect Money.fromUnits(-1) == Money { cents: -100 }
+  }
+
+  case "a method on a refined type" {
+    let r = match Cents.of(10) {
+      Ok(c) => c.minus(4)
+      Err(_) => 0 - 1
+    }
+    expect r == 6
+  }
+
+  case "a refined-type method precondition breach fails" {
+    let r = match Cents.of(10) {
+      Ok(c) => c.minus(40)
+      Err(_) => 0 - 1
+    }
+    expect r == -30
+  }
+
+  case "a method on a generic type" {
+    let b = Box { value: 7 }
+    expect b.pick(true) == 7
+  }
+
+  case "a generic-type method precondition breach fails" {
+    let b = Box { value: 7 }
+    expect b.pick(false) == 7
+  }
+
+  case "an effectful method with a satisfied postcondition" {
+    let m = Money { cents: 100 }
+    let r <- m.later(1)
+    expect r == 99
+  }
+
+  case "an effectful method postcondition breach fails" {
+    let m = Money { cents: 100 }
+    let r <- m.later(500)
+    expect r == -400
+  }
+}

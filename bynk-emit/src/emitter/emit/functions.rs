@@ -273,12 +273,24 @@ fn emit_method(
     // an effectful method that awaits is valid TS; #2719's exec-context need
     // also forces it (a defensive union: such a method is effectful anyway).
     let is_async = is_effectful_return(&f.return_type) || commons.exec_plan.fn_needs(f);
-    // #3193: a direct self tail call runs as a loop, in constant stack. A method
-    // carries no contract clauses (`emit_method` guards none), so there are no
-    // `requires` to re-check per iteration; if methods gain them, they belong in
-    // the guards closure below.
+    // #5320: a method's `requires`/`ensures` are enforced exactly as a free function's are, in the
+    // dev/test profile only, with `self` in scope as the receiver.
+    let contracts = unit.contracts();
+    let guarded = contracts && (!f.requires.is_empty() || !f.ensures.is_empty());
+    // #3193: a direct self tail call runs as a loop, in constant stack, re-checking the `requires`
+    // on each iteration (a method with an `ensures` is never rewritten: `tco::plan`).
     let body = if let Some(plan) = super::tco::plan(f, commons, unit.render(commons)) {
-        super::tco::loop_body_stmts(f, &plan, &mut cx, is_async, |_| Body::new())
+        let check_requires = contracts && !f.requires.is_empty();
+        let guards = |cx: &mut LowerCtx| {
+            let mut guards = Body::new();
+            if check_requires {
+                requires_guards(&mut guards, f, cx);
+            }
+            guards
+        };
+        super::tco::loop_body_stmts(f, &plan, &mut cx, is_async, guards)
+    } else if guarded {
+        contract_guarded_body_stmts(f, &mut cx, is_async)
     } else {
         function_body_stmts(&f.body, &mut cx, is_async, Some(&f.return_type))
     };
@@ -749,17 +761,20 @@ fn contract_message(
     f: &FnDecl,
     extra_result: bool,
 ) -> (Vec<String>, Vec<bynk_ts::TsExpr>) {
-    let mut entries: Vec<(String, bynk_ts::TsExpr)> = f
-        .params
-        .iter()
-        .filter(|p| p.name.name != "_")
-        .map(|p| {
-            (
-                p.name.name.clone(),
-                bynk_ts::TsExpr::Ident(ts_ident(&p.name.name)),
-            )
-        })
-        .collect();
+    // #5320: a method's receiver is a parameter like the rest, shown first.
+    let mut entries: Vec<(String, bynk_ts::TsExpr)> = Vec::new();
+    if f.has_self {
+        entries.push((
+            "self".to_string(),
+            bynk_ts::TsExpr::Ident("self".to_string()),
+        ));
+    }
+    entries.extend(f.params.iter().filter(|p| p.name.name != "_").map(|p| {
+        (
+            p.name.name.clone(),
+            bynk_ts::TsExpr::Ident(ts_ident(&p.name.name)),
+        )
+    }));
     if extra_result {
         entries.push((
             "result".to_string(),
@@ -785,13 +800,22 @@ fn contract_message(
     (parts, shown)
 }
 
-/// `requires` guards of a contracted free function, parameters in scope. Also
+/// What a contract violation names: a free function's name, or `Type.method` for a method (#5320),
+/// the spelling `bynk test` lists a contract by (`contract Money.shrink`).
+fn contract_subject(f: &FnDecl) -> String {
+    match &f.name {
+        FnName::Free(name) => name.name.clone(),
+        FnName::Method {
+            type_name,
+            method_name,
+        } => format!("{}.{}", type_name.name, method_name.name),
+    }
+}
+
+/// `requires` guards of a contracted free function or method, parameters (and a method's `self`) in scope. Also
 /// re-run at the top of each iteration of a self-tail-call loop (#3193).
 fn requires_guards(body: &mut Body, f: &FnDecl, cx: &mut LowerCtx) {
-    let FnName::Free(name) = &f.name else {
-        return;
-    };
-    let fn_name = name.name.clone();
+    let fn_name = contract_subject(f);
     // Precondition guards — parameters are the TS function params, in scope.
     for c in &f.requires {
         let head = [
@@ -868,10 +892,7 @@ fn contract_guarded_body_stmts(
     cx: &mut LowerCtx,
     async_tail: bool,
 ) -> Vec<bynk_ts::TsStmt> {
-    let FnName::Free(name) = &f.name else {
-        return Vec::new();
-    };
-    let fn_name = name.name.clone();
+    let fn_name = contract_subject(f);
     let mut body = Body::new();
     requires_guards(&mut body, f, cx);
     // Run the original body, capturing its value as `result` for the `ensures`.
