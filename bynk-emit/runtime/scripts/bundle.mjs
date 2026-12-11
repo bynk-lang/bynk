@@ -67,6 +67,8 @@ const MODULES = [
   "tail",
   "postgres",
   "mysql",
+  "htmlrewriter",
+  "testing/htmlrewriter",
   "testing/pglite",
   "testing/websocket",
   "agent",

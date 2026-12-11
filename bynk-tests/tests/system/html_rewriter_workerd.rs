@@ -1,0 +1,216 @@
+//! #3519 (slice 1b): the `bynk.html.rewriter` conformance corpus, on a real `workerd`.
+//!
+//! `bynk-emit/runtime/test/htmlrewriter_corpus.json` is 24 cases: an input, the steps a rewriter holds,
+//! and the exact output lol-html gives. The runtime's own test runs every case on the pinned
+//! `html-rewriter-wasm` engine (what `bynk test` rewrites with, since Node has no `HTMLRewriter`);
+//! this test runs the same file on workerd's native `HTMLRewriter`, through the same adapter module
+//! (`runtime/src/htmlrewriter.ts`), and compares the bytes. Both engines agree with one set of expected
+//! outputs, so they agree with each other byte for byte. The pinned package is old and has one
+//! maintainer, and never takes a Dependabot update: when workerd's lol-html moves, this test is what
+//! fails, not a version bump.
+//!
+//! The same toolchain skip and `BYNK_REQUIRE_WORKERD` gate as the other workerd tests; see
+//! `idempotency_workerd.rs`.
+
+#[path = "../require/mod.rs"]
+mod require;
+#[path = "../tools/mod.rs"]
+mod tools;
+#[path = "../wrangler/mod.rs"]
+mod wrangler;
+
+use std::fs;
+use std::io::{Read, Write};
+use std::path::Path;
+use std::process::Stdio;
+use std::time::Duration;
+
+const REQUIRE_ENV: &str = "BYNK_REQUIRE_WORKERD";
+
+const WORKER: &str = "\
+import corpus from \"./corpus.json\";
+import { __bynkRewriteHtml } from \"./htmlrewriter.ts\";
+
+export default {
+  async fetch(): Promise<Response> {
+    const enc = new TextEncoder();
+    const dec = new TextDecoder();
+    const results: { name: string; out: string }[] = [];
+    for (const c of corpus as { name: string; input: string; steps: never[] }[]) {
+      const out = dec.decode(await __bynkRewriteHtml(c.steps, enc.encode(c.input)));
+      results.push({ name: c.name, out });
+    }
+    return Response.json(results);
+  },
+};
+";
+
+const WRANGLER: &str = "\
+name = \"rewriter-conformance\"
+main = \"worker.ts\"
+compatibility_date = \"2026-08-11\"
+compatibility_flags = [\"global_fetch_strictly_public\", \"nodejs_als\"]
+";
+
+fn skip(reason: &str) -> bool {
+    if require::is_required(REQUIRE_ENV) {
+        panic!("{REQUIRE_ENV} is set but {reason}");
+    }
+    eprintln!("\n!!! HTML REWRITER CONFORMANCE (WORKERD) SKIPPED !!!\n{reason}\n");
+    true
+}
+
+/// `GET path` on `port`, as `(status, body bytes)`. The body is kept as bytes until it is whole: a
+/// chunk boundary may fall inside a multi-byte character, so nothing is decoded piece by piece.
+fn get(port: u16, path: &str) -> Result<(u16, Vec<u8>), String> {
+    let addr = format!("127.0.0.1:{port}");
+    let mut stream = std::net::TcpStream::connect_timeout(
+        &addr.parse().map_err(|e| format!("{e}"))?,
+        Duration::from_secs(2),
+    )
+    .map_err(|e| e.to_string())?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(60)))
+        .map_err(|e| e.to_string())?;
+    let request = format!(
+        "GET {path} HTTP/1.1\r\nHost: {addr}\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
+    );
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    stream.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    let split = bytes
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .ok_or_else(|| {
+            format!(
+                "unparseable response: {:?}",
+                String::from_utf8_lossy(&bytes)
+            )
+        })?;
+    let head = String::from_utf8_lossy(&bytes[..split]).into_owned();
+    let status = head
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| format!("unparseable response: {head:?}"))?;
+    let body = bytes[split + 4..].to_vec();
+    let chunked = head
+        .to_ascii_lowercase()
+        .contains("transfer-encoding: chunked");
+    Ok((status, if chunked { dechunk(&body) } else { body }))
+}
+
+/// The body of a chunked response, joined, on raw bytes.
+fn dechunk(body: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut rest = body;
+    while let Some(eol) = rest.windows(2).position(|w| w == b"\r\n") {
+        let size = String::from_utf8_lossy(&rest[..eol]);
+        let Ok(n) = usize::from_str_radix(size.trim(), 16) else {
+            return body.to_vec();
+        };
+        if n == 0 {
+            return out;
+        }
+        let tail = &rest[eol + 2..];
+        let (chunk, after) = tail.split_at(n.min(tail.len()));
+        out.extend_from_slice(chunk);
+        rest = after.strip_prefix(b"\r\n").unwrap_or(after);
+    }
+    body.to_vec()
+}
+
+fn corpus_path() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../bynk-emit/runtime/test/htmlrewriter_corpus.json")
+}
+
+fn adapter_path() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../bynk-emit/runtime/src/htmlrewriter.ts")
+}
+
+#[test]
+fn the_corpus_rewrites_byte_for_byte_on_workerd() {
+    if !tools::tool_exists("npx") && skip("`npx` is not on PATH") {
+        return;
+    }
+    let tmp =
+        std::env::temp_dir().join(format!("bynk-html-rewriter-workerd-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    let dir = tmp.join("worker");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("wrangler.toml"), WRANGLER).unwrap();
+    fs::write(dir.join("worker.ts"), WORKER).unwrap();
+    fs::copy(corpus_path(), dir.join("corpus.json")).unwrap();
+    fs::copy(adapter_path(), dir.join("htmlrewriter.ts")).unwrap();
+
+    let [port, inspector] = wrangler::ports::free_ports();
+    let log_path = tmp.join("wrangler.log");
+    let out_log = fs::File::create(&log_path).unwrap();
+    let err_log = out_log.try_clone().unwrap();
+    let spawned = wrangler::Wrangler::spawn(
+        wrangler::npx()
+            .args([
+                "dev",
+                "--port",
+                &port.to_string(),
+                "--inspector-port",
+                &inspector.to_string(),
+                "--persist-to",
+            ])
+            .arg(tmp.join("state"))
+            .current_dir(&dir)
+            .stdout(Stdio::from(out_log))
+            .stderr(Stdio::from(err_log)),
+        &tmp.join("registry"),
+    );
+    let Ok(server) = spawned else {
+        skip("could not launch npx");
+        return;
+    };
+    if let Err(why) = wrangler::wait_until_ready(&log_path, port, &|| get(port, "/").is_ok()) {
+        let said = fs::read_to_string(&log_path).unwrap_or_default();
+        drop(server);
+        skip(&format!(
+            "{why} (likely no network to provision {})\n--- wrangler log ---\n{said}",
+            wrangler::SPEC
+        ));
+        let _ = fs::remove_dir_all(&tmp);
+        return;
+    }
+    let got = get(port, "/");
+    drop(server);
+    let log = fs::read_to_string(&log_path).unwrap_or_default();
+    let _ = fs::remove_dir_all(&tmp);
+
+    let (status, body) = got.expect("the worker answers");
+    assert_eq!(
+        status,
+        200,
+        "{}\n--- wrangler log ---\n{log}",
+        String::from_utf8_lossy(&body)
+    );
+    let results: Vec<serde_json::Value> = serde_json::from_slice(&body)
+        .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&body)));
+    let corpus: Vec<serde_json::Value> =
+        serde_json::from_str(&fs::read_to_string(corpus_path()).unwrap()).unwrap();
+    assert_eq!(corpus.len(), 24, "the corpus is 24 cases");
+    assert_eq!(results.len(), corpus.len(), "one result per case");
+    let mut failures = Vec::new();
+    for (case, result) in corpus.iter().zip(&results) {
+        let name = case["name"].as_str().unwrap();
+        if result["out"] != case["expected"] {
+            failures.push(format!(
+                "{name}:\n  workerd  {}\n  expected {}",
+                result["out"], case["expected"]
+            ));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "workerd's HTMLRewriter and the pinned WASM engine disagree on:\n{}",
+        failures.join("\n")
+    );
+}

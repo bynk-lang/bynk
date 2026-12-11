@@ -1,0 +1,16 @@
+suite shop.stock
+
+case "a Some whose payload satisfies the predicate" {
+  expect lowOn(Some(2)) == true
+  expect longName(Some("widget")) == true
+}
+
+case "a Some whose payload does not" {
+  expect lowOn(Some(9)) == false
+  expect longName(Some("ab")) == false
+}
+
+case "None is false" {
+  expect lowOn(None) == false
+  expect longName(None) == false
+}

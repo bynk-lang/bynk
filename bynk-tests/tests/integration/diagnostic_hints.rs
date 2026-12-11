@@ -564,3 +564,35 @@ fn stub_and_observe_refuse_the_same_seams() {
         note_of("Random")
     );
 }
+
+// -- `Option.any` hint (#5408) --
+
+#[test]
+fn option_exists_and_is_some_and_point_at_any() {
+    for spelling in ["exists", "isSomeAnd"] {
+        let e = errors(&format!(
+            "commons demo {{\n  fn low(level: Option[Int]) -> Bool {{\n    level.{spelling}((n) => n < 5)\n  }}\n}}\n"
+        ));
+        let e = sole(&e, "bynk.types.method_not_found");
+        assert!(
+            e.notes
+                .iter()
+                .any(|n| n.contains("spelled `any` on `Option`")),
+            "`{spelling}`: notes: {:?}",
+            e.notes
+        );
+    }
+}
+
+#[test]
+fn unrelated_option_method_gets_no_any_hint() {
+    let e = errors(
+        "commons demo {\n  fn low(level: Option[Int]) -> Bool {\n    level.bogus((n) => n < 5)\n  }\n}\n",
+    );
+    let e = sole(&e, "bynk.types.method_not_found");
+    assert!(
+        !e.notes.iter().any(|n| n.contains("spelled `any`")),
+        "notes: {:?}",
+        e.notes
+    );
+}

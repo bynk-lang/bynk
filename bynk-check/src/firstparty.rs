@@ -81,10 +81,20 @@ pub fn resolve(
 
 /// Whether a parsed unit reaches `reach`: it is a context that declares a
 /// service of the protocol `reach` names, or an instance of the capability it
+/// names, or any unit whose `uses` clauses name the first-party unit `reach`
 /// names. Decided on the parsed declarations, so a comment or a string literal
 /// that spells the words reaches nothing.
 pub fn unit_reaches(unit: &bynk_syntax::ast::SourceUnit, reach: &Reach) -> bool {
     use bynk_syntax::ast::{CommonsItem, ServiceProtocol, SourceUnit};
+    if let Reach::UsesUnit(wanted) = reach {
+        let uses = match unit {
+            SourceUnit::Commons(c) => &c.uses,
+            SourceUnit::Context(c) => &c.uses,
+            SourceUnit::Adapter(a) => &a.uses,
+            SourceUnit::Suite(s) => &s.uses,
+        };
+        return uses.iter().any(|u| u.target.joined() == *wanted);
+    }
     let SourceUnit::Context(ctx) = unit else {
         return false;
     };
@@ -205,5 +215,22 @@ mod tests {
         // Cloudflare's mysql2 guide needs 3.13.0 or later.
         let parts: Vec<u32> = my.version.split('.').map(|p| p.parse().unwrap()).collect();
         assert!(parts >= vec![3, 13, 0], "{}", my.version);
+    }
+
+    /// #3519: `uses bynk.html.rewriter` reaches the rewriter's test engine, in a commons and in a
+    /// context, and a comment or a string that spells the name does not.
+    #[test]
+    fn a_uses_clause_reaches_the_unit_it_names_and_a_comment_does_not() {
+        let reach = Reach::UsesUnit("bynk.html.rewriter");
+        let commons = parse(
+            "commons shop.page {\n\tuses bynk.html\n\tuses bynk.html.rewriter\n\n\tfn f() -> Int {\n\t\t1\n\t}\n}\n",
+        );
+        assert!(unit_reaches(&commons, &reach));
+        let context = parse("context shop\n\nuses bynk.html.rewriter\n");
+        assert!(unit_reaches(&context, &reach));
+        let other = parse(
+            "commons shop.page {\n\tuses bynk.html\n\t// uses bynk.html.rewriter\n\n\tconst NAME: String = \"uses bynk.html.rewriter\"\n}\n",
+        );
+        assert!(!unit_reaches(&other, &reach));
     }
 }

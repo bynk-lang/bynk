@@ -551,6 +551,9 @@ pub fn emit_worker_compose(
                 // v0.106 (slice 3b-iii): `on close` runs in the DO (`webSocketClose`),
                 // not at the edge — no compose wrapper.
                 bynk_model::IrHandlerKind::Close => {}
+                // #3517: a `from tail` service's `on trace` has no compose wrapper in PR A; the Worker's
+                // `tail` export that calls it is the next PR.
+                bynk_model::IrHandlerKind::Trace => {}
                 // Events track, slice 0 (spine #936): unlike the WS
                 // lifecycle handlers above, an `on event` handler's body
                 // *does* need a compose-surface wrapper — it is reached from

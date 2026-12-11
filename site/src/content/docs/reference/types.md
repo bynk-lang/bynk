@@ -354,6 +354,7 @@ A method not in this table is `bynk.types.method_not_found`.
 | `o.map(f: T -> U)` | `Option[U]` | `f` applied to the value, if there is one |
 | `o.andThen(f: T -> Option[U])` | `Option[U]` | chain a step that may itself be absent |
 | `o.filter(p: T -> Bool)` | `Option[T]` | the value only when `p` holds |
+| `o.any(p: T -> Bool)` | `Bool` | `true` when there is a value and `p` holds for it; `false` for `None` (the name `List.any` has) |
 | `o.getOrElse(default: T)` | `T` | the value, or `default` |
 | `o.orElse(f: () -> Option[T])` | `Option[T]` | `o` if present, else `f()` (run only on `None`) |
 | `o.isSome()` / `o.isNone()` | `Bool` | whether there is a value |
