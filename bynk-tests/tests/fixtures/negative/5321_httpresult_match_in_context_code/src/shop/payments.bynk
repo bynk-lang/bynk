@@ -1,0 +1,30 @@
+context shop.payments
+
+consumes bynk { Clock, CallOutcome }
+
+type HookId = String where NonEmpty
+actor ProcessorHook { auth = Bearer(secret = "HOOK_SECRET"), identity = HookId }
+
+agent Ledger {
+	key id: String
+
+	store total: Cell[Int] = 0
+
+	on call settle(n: Int) -> Effect[Int] {
+		let _ <- total.update((t) => t + n)
+		total
+	}
+}
+
+service webhooks from http {
+	on POST("/webhooks/processor") (body: String) -> Effect[HttpResult[String]] by ProcessorHook {
+		Ok(body)
+	}
+}
+
+fn describe(r: HttpResult[String]) -> String {
+	match r {
+		Handled(_) => "handled"
+		_ => "other"
+	}
+}
