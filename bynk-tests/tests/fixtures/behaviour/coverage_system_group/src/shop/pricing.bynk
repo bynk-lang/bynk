@@ -1,0 +1,8 @@
+context shop.pricing
+
+service rates from http {
+  on GET("/rate") () -> Effect[HttpResult[Int]] by Visitor {
+    let n = 7
+    Ok(n)
+  }
+}
