@@ -51,6 +51,14 @@ pub(super) fn push_message_entries(
             compose_args,
         ));
     }
+    // #3517: the Tail Worker entry point, for a context with a `from tail` service.
+    if let Some(service) = super::tail::collect_service(table) {
+        entries.push(super::tail::emit_tail_handler(
+            &service,
+            exec_params,
+            compose_args,
+        ));
+    }
 }
 
 /// Emit the Worker `queue` handler aggregating every `on queue` consumer in the

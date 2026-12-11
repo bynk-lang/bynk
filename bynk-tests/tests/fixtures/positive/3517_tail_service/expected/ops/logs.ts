@@ -7,7 +7,7 @@ import { __bynkEq } from "../__bynk_runtime/equality.js";
 import { TraceEvent } from "../bynk/cloudflare.js";
 
 export const ship = {
-  async trace(events: readonly TraceEvent[], deps: {}): globalThis.Promise<void> {
+  async queue_ship_0(events: readonly TraceEvent[], deps: {}): globalThis.Promise<void> {
     const failed = (events).filter((__x: TraceEvent) => ((e: TraceEvent) => __bynkEq(e.status, Some(500)))(__x));
     return undefined;
   },

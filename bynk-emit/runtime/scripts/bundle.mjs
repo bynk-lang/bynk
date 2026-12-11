@@ -64,6 +64,7 @@ const MODULES = [
   "event_send",
   "outbox",
   "email",
+  "tail",
   "postgres",
   "mysql",
   "htmlrewriter",

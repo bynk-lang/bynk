@@ -6196,7 +6196,8 @@ export function __deserialise_TraceException(json: __JsonValue, path: string = "
     return Err({ kind: "StructuralMismatch", path: `${path}.message`, expected: "string", actual: typeof obj["message"] });
   }
   const __message = obj["message"];
-  const __r_at = __deserialise_Option_Instant(obj["at"], `${path}.at`);
+  const __d_at: __JsonValue = "at" in obj ? obj["at"] : { kind: "None" };
+  const __r_at = __deserialise_Option_Instant(__d_at, `${path}.at`);
   if (__r_at.tag === "Err") return __r_at;
   const __at = __r_at.value;
   return Ok({ name: __name, message: __message, at: __at } as TraceException);
@@ -6277,7 +6278,8 @@ export function __deserialise_TraceLog(json: __JsonValue, path: string = "$"): R
   const __r_level = __deserialise_TraceLevel(obj["level"], `${path}.level`);
   if (__r_level.tag === "Err") return __r_level;
   const __level = __r_level.value;
-  const __r_at = __deserialise_Option_Instant(obj["at"], `${path}.at`);
+  const __d_at: __JsonValue = "at" in obj ? obj["at"] : { kind: "None" };
+  const __r_at = __deserialise_Option_Instant(__d_at, `${path}.at`);
   if (__r_at.tag === "Err") return __r_at;
   const __at = __r_at.value;
   if (typeof obj["message"] !== "string") {

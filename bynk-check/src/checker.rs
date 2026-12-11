@@ -1209,6 +1209,8 @@ pub enum HandlerAddress {
     Batch,
     /// `svc.event(payload, …)`: the `on event` handler.
     Event,
+    /// `svc.trace(events)`: a `from tail` service's `on trace` handler (#3517).
+    Trace,
     /// A WebSocket lifecycle address on a `TestConnection`.
     Ws(WsAddress),
 }
@@ -1287,6 +1289,7 @@ impl HandlerAddress {
             HandlerAddress::Message { .. } => "message".to_string(),
             HandlerAddress::Batch => "batch".to_string(),
             HandlerAddress::Event => "event".to_string(),
+            HandlerAddress::Trace => "trace".to_string(),
             HandlerAddress::Ws(WsAddress::Open) => "ws open".to_string(),
             HandlerAddress::Ws(WsAddress::Message { .. }) => "ws message".to_string(),
             HandlerAddress::Ws(WsAddress::Close { .. }) => "ws close".to_string(),

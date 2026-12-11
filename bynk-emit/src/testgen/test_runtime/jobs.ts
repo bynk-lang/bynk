@@ -126,3 +126,38 @@ async function __bynkDeliverBatch(queue: string, bodies: ReadonlyArray<unknown>,
   });
   return outcome;
 }
+// #3517: a case's `TraceEvent` as the item the platform hands a Tail Worker, so the Worker's real `tail()` entry decodes it. Only what the entry reads is written; a missing `Option` is left out, as the platform leaves it out.
+const __bynkTailOutcomes: Readonly<Record<string, string>> = { OutcomeOk: "ok", OutcomeException: "exception", OutcomeExceededCpu: "exceededCpu", OutcomeExceededMemory: "exceededMemory", OutcomeCanceled: "canceled", OutcomeStreamDisconnected: "streamDisconnected", OutcomeScriptNotFound: "scriptNotFound" };
+const __bynkTailLevels: Readonly<Record<string, string>> = { LevelLog: "log", LevelDebug: "debug", LevelInfo: "info", LevelWarn: "warn", LevelError: "error" };
+function __bynkTailItem(e: any): unknown {
+  const some = (o: any): boolean => o.tag === "Some";
+  const item: Record<string, unknown> = { outcome: __bynkTailOutcomes[e.outcome.tag] ?? "unknown", scriptName: some(e.scriptName) ? e.scriptName.value : null, eventTimestamp: some(e.at) ? e.at.value : null };
+  if (some(e.version)) item.scriptVersion = { id: e.version.value };
+  if (some(e.request) || some(e.status)) {
+    const event: Record<string, unknown> = {};
+    if (some(e.request)) event.request = { method: e.request.value.method, url: `https://worker.example${e.request.value.path}` };
+    if (some(e.status)) event.response = { status: e.status.value };
+    item.event = event;
+  }
+  item.logs = (e.logs as ReadonlyArray<any>).map((l) => ({ level: __bynkTailLevels[l.level.tag] ?? "other", timestamp: some(l.at) ? l.at.value : null, message: [l.message] }));
+  item.exceptions = (e.exceptions as ReadonlyArray<any>).map((x) => ({ name: x.name, message: x.message, timestamp: some(x.at) ? x.at.value : null }));
+  return item;
+}
+async function __bynkDeliverTail(events: ReadonlyArray<unknown>, run: (items: unknown[], exec: __BynkJobExec) => Promise<void>): Promise<void> {
+  const exec = __bynkJobExec();
+  // The entry never throws (a Tail Worker has no one to report to): it logs a fault by its error type and
+  // returns. The case would pass whatever the handler did, so the fault it logs is read back and fails the case.
+  const warn = globalThis.console.warn;
+  const faults: string[] = [];
+  globalThis.console.warn = (...args: unknown[]): void => {
+    const line = args[0];
+    if (typeof line === "string" && line.startsWith("tail: handler faulted")) faults.push(line);
+    else warn(...args);
+  };
+  try {
+    await __bynkJobSettle(exec, run(events.map(__bynkTailItem), exec));
+  } finally {
+    globalThis.console.warn = warn;
+  }
+  if (faults.length > 0) throw new globalThis.Error(`the tail handler faulted: ${faults[0]}`);
+}

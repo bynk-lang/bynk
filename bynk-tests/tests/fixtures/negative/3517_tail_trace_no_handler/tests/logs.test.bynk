@@ -1,0 +1,7 @@
+suite ops.logs {
+  consumes bynk.cloudflare { TraceEvent, TraceOutcome }
+  case "an http service is not addressed with trace" {
+    let r <- web.trace([TraceEvent { outcome: OutcomeOk }])
+    expect r == ()
+  }
+}

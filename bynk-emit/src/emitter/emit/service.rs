@@ -169,7 +169,9 @@ pub(crate) fn emit_service(
             IrHandlerKind::Message if ws_proto => "message".to_string(),
             // Queue-batch-handler track (#3882): named like the queue consumer it is; the
             // route that calls it is slice 3's.
-            IrHandlerKind::Message | IrHandlerKind::Batch => {
+            // #3517: a `from tail` service's one `on trace` is keyed like the consumer it is, so the Worker's
+            // `tail` export reaches it as `queue_<service>_0`.
+            IrHandlerKind::Message | IrHandlerKind::Batch | IrHandlerKind::Trace => {
                 let name = queue_handler_method_name(&s.name.name, queue_idx);
                 queue_idx += 1;
                 name
@@ -182,8 +184,6 @@ pub(crate) fn emit_service(
             IrHandlerKind::Event => "event".to_string(),
             // #2341 (decision C): the router's rejection renderer.
             IrHandlerKind::Rejected => "rejected".to_string(),
-            // #3517: exactly one `on trace` per `from tail` service.
-            IrHandlerKind::Trace => "trace".to_string(),
         };
         // For service handlers the operation name is the handler kind
         // (e.g. `call`). v0.5 has only one handler kind, so the service is a

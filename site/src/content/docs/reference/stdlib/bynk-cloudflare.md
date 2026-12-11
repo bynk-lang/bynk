@@ -1031,7 +1031,7 @@ this one does not.
 ```bynk,ignore
 type TraceLog = {
 	level: TraceLevel,
-	at: Option[Instant],
+	at: Option[Instant] = None,
 	message: String,
 }
 ```
@@ -1046,7 +1046,7 @@ JSON. It may be cut short: the platform limits how much of an invocation's logs 
 type TraceException = {
 	name: String,
 	message: String,
-	at: Option[Instant],
+	at: Option[Instant] = None,
 }
 ```
 

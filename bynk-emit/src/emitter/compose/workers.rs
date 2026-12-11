@@ -500,7 +500,10 @@ pub fn emit_worker_compose(
                 }
                 // Queue-batch-handler track (#3882): an `on batch` consumer has the same compose
                 // wrapper as an `on message` one, taking its `List[Queued[T]]` for its message.
-                bynk_model::IrHandlerKind::Message | bynk_model::IrHandlerKind::Batch => {
+                // #3517: a `from tail` `on trace` is wrapped the same way; the Worker's `tail` export calls it.
+                bynk_model::IrHandlerKind::Message
+                | bynk_model::IrHandlerKind::Batch
+                | bynk_model::IrHandlerKind::Trace => {
                     let Some(entry) = message_wrapper(service, sname, queue_idx, h, &table.actors)
                     else {
                         continue;
@@ -548,9 +551,6 @@ pub fn emit_worker_compose(
                 // v0.106 (slice 3b-iii): `on close` runs in the DO (`webSocketClose`),
                 // not at the edge — no compose wrapper.
                 bynk_model::IrHandlerKind::Close => {}
-                // #3517: a `from tail` service's `on trace` has no compose wrapper in PR A; the Worker's
-                // `tail` export that calls it is the next PR.
-                bynk_model::IrHandlerKind::Trace => {}
                 // Events track, slice 0 (spine #936): unlike the WS
                 // lifecycle handlers above, an `on event` handler's body
                 // *does* need a compose-surface wrapper — it is reached from
