@@ -637,6 +637,8 @@ mod system {
     mod schema_lock_check_and_test_cli;
     #[path = "schema_lock_paths_note_behaviour.rs"]
     mod schema_lock_paths_note_behaviour;
+    #[path = "set_native_form_behaviour.rs"]
+    mod set_native_form_behaviour;
     #[path = "signature_auth.rs"]
     mod signature_auth;
     #[path = "signed_cookie_loop_workerd.rs"]

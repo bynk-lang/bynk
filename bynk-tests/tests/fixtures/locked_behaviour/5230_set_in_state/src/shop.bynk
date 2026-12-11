@@ -1,0 +1,99 @@
+---
+#5230: a `Set` stored directly as an agent field's value (a `Cell[Set[T]]`, or a `Set` as a `Map`'s value) is stored as an array, like a nested set, so a typed seed and a `raw` seed can write it.
+---
+context shop
+
+capability Clock {
+	fn now() -> Effect[Instant]
+}
+
+provides Clock = SystemClock {
+	fn now() -> Effect[Instant] {
+		Instant.fromEpochMillis(0)
+	}
+}
+
+type Colour = enum { Red, Green }
+
+type Item = {
+	sku: String,
+	qty: Int,
+}
+
+agent Cart {
+	key id: String
+
+	store tags: Cell[Set[String]] = Set.empty()
+	store colours: Cell[Set[Colour]] = Set.empty()
+	store items: Cell[Set[Item]] = Set.empty()
+	store groups: Map[String, Set[String]]
+	store history: Log[Set[String]] @retain(30.days)
+	store recent: Cache[String, Set[String]] @ttl(5.minutes)
+
+	on call tag(t: String) -> Effect[()] {
+		tags.update((s) => s.insert(t))
+	}
+
+	on call hasTag(t: String) -> Effect[Bool] {
+		let s = tags
+		s.contains(t)
+	}
+
+	on call tagCount() -> Effect[Int] {
+		let s = tags
+		s.length()
+	}
+
+	on call hasColour(c: Colour) -> Effect[Bool] {
+		let s = colours
+		s.contains(c)
+	}
+
+	on call hasItem(i: Item) -> Effect[Bool] {
+		let s = items
+		s.contains(i)
+	}
+
+	on call addItem(i: Item) -> Effect[()] {
+		items.update((s) => s.insert(i))
+	}
+
+	on call inGroup(g: String, t: String) -> Effect[Bool] {
+		let found <- groups.get(g)
+		match found {
+			Some(s) => s.contains(t),
+			None => false,
+		}
+	}
+
+	on call group(g: String, t: String) -> Effect[()] {
+		let base: Set[String] = Set.empty()
+		groups.put(g, base.insert(t))
+	}
+
+	on call logTag(t: String) -> Effect[()] given Clock {
+		let one: Set[String] = Set.empty()
+		let _ <- history.append(one.insert(t))
+	}
+
+	on call lastRecorded(t: String) -> Effect[Bool] {
+		let found <- history.recent(1).collect()
+		match found.first() {
+			Some(s) => s.contains(t),
+			None => false,
+		}
+	}
+
+	on call remember(k: String, t: String) -> Effect[()] given Clock {
+		let one: Set[String] = Set.empty()
+		let _ <- recent.put(k, one.insert(t))
+	}
+
+	on call remembered(k: String, t: String) -> Effect[Bool] given Clock {
+		let found <- recent.get(k)
+		match found {
+			Some(s) => s.contains(t),
+			None => false,
+		}
+	}
+}

@@ -1,0 +1,28 @@
+---
+#5230: a migration reads a version-1 `Cell[Set[T]]`: the set a version-1 build stored as an array.
+---
+context shop
+
+type CartV1 = {
+	tags: Set[String],
+}
+
+agent Cart {
+	key id: String
+
+	store names: Cell[Set[String]] = Set.empty()
+
+	migrate from 1 (old: CartV1) {
+		names := old.tags
+	}
+
+	on call count() -> Effect[Int] {
+		let s = names
+		s.length()
+	}
+
+	on call has(n: String) -> Effect[Bool] {
+		let s = names
+		s.contains(n)
+	}
+}
