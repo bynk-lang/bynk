@@ -1,0 +1,6 @@
+bynk.html.end_edit_unsupported `Remove` has no meaning at the end of a document
+bynk.html.end_edit_unsupported `KeepContent` has no meaning at the end of a document
+bynk.html.end_edit_unsupported `SetAttr` has no meaning at the end of a document
+bynk.html.end_edit_unsupported `RemoveAttr` has no meaning at the end of a document
+bynk.html.end_edit_unsupported `Before` has no meaning at the end of a document
+bynk.html.end_edit_unsupported `ReplaceText` has no meaning at the end of a document

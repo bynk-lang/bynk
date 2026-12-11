@@ -1,0 +1,11 @@
+context shop.stock
+
+// #5408: `Option.any(p)` is true for a `Some` whose payload satisfies `p`, and false for a
+// `Some` that does not and for `None`: `List.any`, asked of zero or one element.
+fn lowOn(level: Option[Int]) -> Bool {
+  level.any((n) => n < 5)
+}
+
+fn longName(name: Option[String]) -> Bool {
+  name.any((s) => s.length() > 3)
+}

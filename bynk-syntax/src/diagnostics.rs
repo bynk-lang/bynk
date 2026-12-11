@@ -1739,9 +1739,9 @@ bynk deploy --move-agent shop.orders --dry-run   # move it with its state",
     },
     Explain {
         code: "bynk.deploy.agent_move_window",
-        blurb: "A move with `--move-agent` keeps its agents' state, but from the commit (the source's push) until the receiver goes live, calls to the moving contexts fail: a window of about 10–15 seconds under load (measured), whatever the size of the move set. Every move set is its own window. Make the callers retry with backoff on `5xx` responses and connection errors, with idempotent calls, and move at a quiet time. A warning, not a refusal.",
+        blurb: "A move with `--move-agent` keeps its agents' state, but from the commit (the source's push) until the receiver goes live, calls to the moving contexts fail: a window of roughly 2–8 seconds, including the time the new version takes to reach every location (measured), whatever the size of the move set. Every move set is its own window. Make the callers retry with backoff on `5xx` responses and connection errors, with idempotent calls, and move at a quiet time. A warning, not a refusal.",
         example: "bynk deploy --move-agent shop.orders --dry-run\n\
-bynk: warning: moving context `shop.orders` keeps its agents' state, but from the commit on shop-orders until core goes live again, calls to the moving contexts fail: a window of about 10–15 seconds under load (measured).",
+bynk: warning: moving context `shop.orders` keeps its agents' state, but from the commit on shop-orders until core goes live again, calls to the moving contexts fail: a window of roughly 2–8 seconds, including the time the new version takes to reach every location (measured).",
     },
     Explain {
         code: "bynk.deploy.asset_path_conflict",
@@ -2725,9 +2725,34 @@ agent Cart {
         example: "// t/page.bynk\nfn parse(s: String) -> Result[Card, DecodeError] {\n    Json.decode[Card](s)   // ✗ `Card` holds `Html`\n}\n\nfn show(c: Card) -> String {\n    c.body.toString()   // ✓\n}",
     },
     Explain {
+        code: "bynk.html.edit_not_constant",
+        blurb: "In this version of the rewriter an edit is a constant: it is written out where `.on` or `.onEnd` is called, from string literals, constants and `html\"…\"` fragments with no holes. A rewriter built only from constants says the same to every request, which is what lets a cached answer carry its edits. An edit that depends on a parameter, a request field or the element it matches needs a callback, which a later slice adds. Write the value out as a literal, or keep that edit out of the rewriter.",
+        example: "// t/page.bynk\nfn banner(name: String) -> HtmlRewriter {\n    HtmlRewriter.empty().on(\"body\", [Edit.AppendText(name)])   // ✗ `name` is not a constant\n}\n\nfn banner(name: String) -> HtmlRewriter {\n    HtmlRewriter.empty().on(\"body\", [Edit.AppendText(\"Welcome\")])   // ✓ a literal\n}",
+    },
+    Explain {
+        code: "bynk.html.end_edit_unsupported",
+        blurb: "The document's end is where markup is added after everything else, and the engine's end-of-document handler can only append. So `.onEnd` takes `Edit.Append` and `Edit.AppendText`, and refuses every other edit: `Remove`, `KeepContent`, an attribute edit, `Before`, `After`, `Prepend`, `Replace` and `SetInner` all act on an element, and the document's end is not one. To change an element, use `.on(selector, …)`.",
+        example: "// t/page.bynk\nfn tail() -> HtmlRewriter {\n    HtmlRewriter.empty().onEnd([Edit.Remove])   // ✗ nothing to remove at the end\n}\n\nfn tail() -> HtmlRewriter {\n    HtmlRewriter.empty().onEnd([Edit.AppendText(\"bye\")])   // ✓ append\n}",
+    },
+    Explain {
         code: "bynk.html.no_constructor",
         blurb: "`Html` is markup the compiler built: a template's `fill`, or a template with no fields. An opaque type's `of` would turn any `String` into one with no check, a door to unescaped markup that nothing audits, so `Html` has none. Pass the text as a `String` field of a template, which escapes it for where it sits.",
         example: "// t/page.bynk\nfn quote(text: String) -> Option[Html] {   // ✗\n    match Html.of(text) {   // ✗ any string, unchecked\n        Ok(h) => Some(h),\n        Err(_) => None,\n    }\n}\n\nfn quote(text: String) -> Html {   // ✓\n    card.fill(Card { title: text })   // ✓ escaped for its place\n}",
+    },
+    Explain {
+        code: "bynk.html.rewrite_unsafe_attribute",
+        blurb: "A rewriter sets an attribute from a string only where that cannot start script or load an unchecked URL. An attribute name is a string literal, so it is checked here, and `Edit.SetAttr` refuses `on…` handlers, `srcdoc`, `style`, `srcset` and every attribute that carries a URL (`href`, `src`, `action`, `formaction`, `poster`, …), in any letter case. A URL goes in with `Edit.SetUrlAttr`, which takes an `Href`, so a `javascript:` URL cannot arrive as text. `Edit.SetUrlAttr` takes only a URL attribute. `Edit.RemoveAttr` removes any attribute. A name that is computed, or is not an attribute name, is refused too.",
+        example: "// t/page.bynk\nfn edits() -> List[Edit] {\n    [Edit.SetAttr(\"href\", \"https://example.com\")]   // ✗ a URL is set with `SetUrlAttr`\n}\n\nfn edits() -> List[Edit] {\n    [Edit.SetUrlAttr(\"href\", Href.root())]   // ✓ an `Href`\n}",
+    },
+    Explain {
+        code: "bynk.html.rewriter_construction",
+        blurb: "A rewriter's selectors and edits are checked where they are added, by `.on` and `.onEnd`, so an `HtmlRewriter` (and the `Rule`s inside it) is made only by the rewriter unit itself: `HtmlRewriter.empty()` and the calls that add steps. Writing the record out would skip those checks. Build the rewriter with `HtmlRewriter.empty().on(…)`.",
+        example: "// t/page.bynk\nfn nothing() -> HtmlRewriter {\n    HtmlRewriter { rules: [] }   // ✗ written out by hand\n}\n\nfn nothing() -> HtmlRewriter {\n    HtmlRewriter.empty()   // ✓\n}",
+    },
+    Explain {
+        code: "bynk.html.selector_invalid",
+        blurb: "A rewriter's selector is checked at compile time, so it is a string literal or a constant, and it is in the grammar the engine takes: a comma-separated list of compound selectors joined by a space or `>`, each a type or `*` followed by `.class`, `#id`, `[attribute]` tests (with the operators `=`, `~=`, `|=`, `^=`, `$=`, `*=` and the `i` and `s` flags), `:first-child`, `:first-of-type`, `:nth-child(…)`, `:nth-of-type(…)` and `:not(…)`. The sibling combinators, pseudo-elements, every other pseudo-class and escapes are refused, since the engine would not take them and the stream would fail when it starts.",
+        example: "// t/page.bynk\nfn links() -> HtmlRewriter {\n    HtmlRewriter.empty().on(\"a:hover\", [Edit.Remove])   // ✗ not a supported pseudo-class\n}\n\nfn links() -> HtmlRewriter {\n    HtmlRewriter.empty().on(\"a\", [Edit.Remove])   // ✓\n}",
     },
     Explain {
         code: "bynk.html.unsafe_literal",
@@ -5436,9 +5461,14 @@ bynk revert --worker shop-web\n\
 bynk revert --worker shop-orders",
     },
     Explain {
+        code: "bynk.secret.authorization_reveal_outside_test",
+        blurb: "An `Authorization` carries a credential into `Fetch` and is never text in the program: `Fetch.send` is the one place it is revealed. A test case may read one with `reveal()`, for a structured check such as decoding a JWT's claims, because a test is where a credential is asserted on. Anywhere else, compare it with `matches(other)`, which is constant-time and available everywhere, or keep it a `Secret` until `bearer()` or `basic(user)` makes the `Authorization`.",
+        example: "a.reveal()        // ✗ outside a test case: the credential's text is read\na.matches(other)  // ✓ constant-time, available everywhere",
+    },
+    Explain {
         code: "bynk.secret.literal_in_source",
-        blurb: "A `Secret` is made at run time, from text the program did not write: decoded from a token exchange's reply (a record field typed `Secret`, filled by `Json.decode`), read from the platform with `Secrets.get`, or computed and wrapped with `Secret.of(expr)`, such as a JWT the program signed. `Secret.of` given a string literal or a `const` would put the secret in source, where it is committed and read by anyone who can read the code, so it is refused outside a test case. The check is syntactic: it sees a literal, a `const`, or text built only of those, written as the argument, and does not follow a value bound first (`let t = \"…\"` then `Secret.of(t)`), so it guards against writing a secret in source by accident and is not a proof that none is. A test case may write one: `Secret.of(\"…\")` is how a case builds the credential it expects.",
-        example: "// demo/vault.bynk\nSecret.of(\"ghs_live_token\")   // ✗ a literal: the secret is in source\nSecret.of(raw)   // ✓ computed, or decoded, at run time",
+        blurb: "A `Secret` is made at run time, from text the program did not write: decoded from a token exchange's reply (a record field typed `Secret`, filled by `Json.decode`), read from the platform with `Secrets.get`, or computed and wrapped with `Secret.of(expr)`, such as a JWT the program signed. `Secret.of` given a string literal or a `const` would put the secret in source, where it is committed and read by anyone who can read the code, so it is refused outside a test case. The check sees a literal, a `const`, or text built only of those, written as the argument or reached through an immutable `let` in the same body (`let t = \"…\"` then `Secret.of(t)`, a chain of such `let`s, or text with one of them in a hole). It does not follow a call, a parameter, a value decoded or read at run time, a field, or a value that only some branch makes, and a later `let` or a parameter of the same name ends the trail, so it guards against writing a secret in source by accident and is not a proof that none is. A test case may write one: `Secret.of(\"…\")` is how a case builds the credential it expects.",
+        example: "// demo/vault.bynk\nSecret.of(\"ghs_live_token\")   // ✗ a literal: the secret is in source\nlet t = \"ghs_live_token\"\nSecret.of(t)   // ✗ the same literal, one `let` away\nSecret.of(raw)   // ✓ computed, or decoded, at run time",
     },
     Explain {
         code: "bynk.service.duplicate_call_handler",
@@ -9697,7 +9727,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     warn(d(
         "bynk.deploy.agent_move_window",
-        "A `--move-agent` move keeps its agents' state, but from the commit (the source's push) until the receiver goes live again, calls to the moving contexts fail: a window of about 10–15 seconds under load. A warning, not a refusal; with `--format json` it is an entry of the plan's `warnings`, beside the plan's `moves`.",
+        "A `--move-agent` move keeps its agents' state, but from the commit (the source's push) until the receiver goes live again, calls to the moving contexts fail: a window of roughly 2–8 seconds, including the time the new version takes to reach every location. A warning, not a refusal; with `--format json` it is an entry of the plan's `warnings`, beside the plan's `moves`.",
     )),
     warn(d(
         "bynk.deploy.agent_starts_fresh",
@@ -10544,8 +10574,28 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A type that is or holds `Html` or `Href` is decoded, stored, received or sent (#3927).",
     ),
     d(
+        "bynk.html.edit_not_constant",
+        "The edits `HtmlRewriter.on` or `.onEnd` take are not constants: written out where it is called, from literals, constants and `html\"…\"` fragments with no holes (#3519).",
+    ),
+    d(
+        "bynk.html.end_edit_unsupported",
+        "An edit `.onEnd` takes other than `Append` or `AppendText`, which are the only edits that mean anything at the end of a document (#3519).",
+    ),
+    d(
         "bynk.html.no_constructor",
         "`Html.of(s)` is called outside `bynk.html` (#3927).",
+    ),
+    d(
+        "bynk.html.rewrite_unsafe_attribute",
+        "A rewriter edit sets or removes an attribute it may not, or names one that is not a string literal: `on…`, `srcdoc`, `style` and a URL-bearing name cannot be set from a string (#3519).",
+    ),
+    d(
+        "bynk.html.rewriter_construction",
+        "A `Rule` or an `HtmlRewriter` is written out by hand outside `bynk.html.rewriter`, which would bypass the checks `.on` and `.onEnd` make (#3519).",
+    ),
+    d(
+        "bynk.html.selector_invalid",
+        "A rewriter's selector is not a literal or a constant, or is not in the selector grammar the engine takes (#3519).",
     ),
     hint(d(
         "bynk.html.unsafe_literal",
@@ -12339,8 +12389,12 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "`bynk revert` refused because a split candidate caller is pinned to this Worker's candidate, so reverting the callee first would leave the caller's calls reaching its stable, which cannot answer them; revert the caller first.",
     ),
     d(
+        "bynk.secret.authorization_reveal_outside_test",
+        "`Authorization.reveal()` is written outside a test case: a program never reads an `Authorization`'s text.",
+    ),
+    d(
         "bynk.secret.literal_in_source",
-        "`Secret.of` is given a string literal or a `const` outside a test case: a secret is never written in source.",
+        "`Secret.of` is given a string literal or a `const`, directly or through an immutable `let`, outside a test case: a secret is never written in source.",
     ),
     warn(d(
         "bynk.secrets.computed_name",

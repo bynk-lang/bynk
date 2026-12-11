@@ -848,9 +848,14 @@ pub(super) fn run_checks(
         .map(|folder| bynk_check::fixtures::read_declared_fixtures(&parsed, folder, &mut errors))
         .unwrap_or_default();
     // -- 6a0''. P4b (#2608), #3070, #3321: D1 migrations, and the schemas D1 SQL is checked against.
+    // #5390: and the Workers layout the tests emit against (#5368). A `D1` database is named by
+    // the Worker's directory, a group's key for a member, which a `bundle` build's layout (each
+    // context alone) does not know: the names the migrations are read under, and the harness's
+    // test databases, must be the ones `bynk build --target workers` and `bynk deploy` use.
+    let test_layout = WorkerLayout::for_project(project_root, overlay);
     let (d1_migrations, d1_sql) = d1_phase(
         migration_files,
-        (&kinds, &unit_tables, &layout),
+        (&kinds, &unit_tables, &test_layout),
         (project_root, overlay),
         &mut errors,
     );
@@ -1272,11 +1277,6 @@ pub(super) fn run_checks(
     // (K4): its binding is Web Crypto over the test's own bytes, deterministic and
     // I/O-free, so a test runs it for real and a fake would check nothing.
     let test_binding_modules = test_binding_modules(&adapter_bindings);
-    // #5368: a test module imports the Workers build's files whatever target it was compiled
-    // for: `bynk test` emits the `tests/` tree from its bundle compile and the Workers files
-    // from a second, Workers one. So the tests read the Workers layout, a group's directory and
-    // member prefixes included, not the bundle's one-context-per-directory identity.
-    let test_layout = WorkerLayout::for_project(project_root, overlay);
     let (test_outputs, runnable_tests) = process_tests(
         &test_groups,
         &parsed,

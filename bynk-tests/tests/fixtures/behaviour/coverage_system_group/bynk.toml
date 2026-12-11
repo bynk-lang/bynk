@@ -1,0 +1,10 @@
+[project]
+name = "coverage-system-group"
+version = "0.1.0"
+
+[paths]
+include = ["src"]
+
+# #5368: `shop.stock` and `shop.pricing` share one Worker, `core`.
+[deploy.workers.core]
+contexts = ["shop.stock", "shop.pricing"]

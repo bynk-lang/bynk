@@ -28,6 +28,8 @@ export * from "./queue.ts";
 export * from "./email.ts";
 export * from "./postgres.ts";
 export * from "./mysql.ts";
+export * from "./htmlrewriter.ts";
+export * from "./testing/htmlrewriter.ts";
 export * from "./testing/pglite.ts";
 export * from "./testing/bindings.ts";
 export * from "./agent.ts";

@@ -1,0 +1,12 @@
+suite demo.vault {
+  consumes bynk { Secret }
+
+  // A helper is not a case: its `reveal()` is refused, though a case may reveal.
+  fn leaked() -> String {
+    Secret.of("t").bearer().reveal()
+  }
+
+  case "a case may reveal" {
+    expect Secret.of("t").bearer().reveal() == "Bearer t"
+  }
+}

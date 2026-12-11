@@ -130,13 +130,31 @@ fn golden_queries_keep_their_answers() {
     );
 }
 
+/// A recipe's own question puts the recipe first: that is what a recipe is for (S4). The golden file
+/// names the recipe a query is meant to reach; one whose `expect` is a recipe must rank it first.
+#[test]
+fn a_recipe_query_leads_with_its_recipe() {
+    let Some(book) = book() else { return };
+    let slipped: Vec<String> = goldens()
+        .iter()
+        .filter(|g| g.expect.starts_with("by-example/recipes/"))
+        .filter(|g| rank(book, g) != 1)
+        .map(|g| format!("{:?}: {} ranks {}", g.q, g.expect, rank(book, g)))
+        .collect();
+    assert!(
+        slipped.is_empty(),
+        "a recipe's question should lead with it:\n{}",
+        slipped.join("\n")
+    );
+}
+
 /// D1's two pinned answers, by name rather than by the file.
 #[test]
 fn the_vocabulary_queries_the_track_pins_still_win() {
     let Some(book) = book() else { return };
     let top = |q: &str| search(book, q, 5, false)[0].id.clone();
     assert_eq!(top("Instant now"), "reference/types#instant");
-    // `Type system › Refined types` stays in the top three: a guide boost above
+    // `Type system > Refined types` stays in the top three: a guide boost above
     // 1.0 would push a tutorial section past it.
     let ids: Vec<String> = search(book, "refined types", 3, false)
         .iter()

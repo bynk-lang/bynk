@@ -1,2 +1,2 @@
-bynk.types.method_not_found
-`Authorization` has no method `reveal`
+bynk.secret.authorization_reveal_outside_test
+`Authorization.reveal()` is valid only inside a test case

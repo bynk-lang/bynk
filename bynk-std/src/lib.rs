@@ -102,6 +102,10 @@ pub enum Reach {
     /// (`[test] postgres = "pglite"`, #3321). Decided on the manifest, not on
     /// any source: nothing in a program names a test double.
     TestPostgresDouble,
+    /// A source unit `uses` this first-party unit (`uses bynk.html.rewriter`,
+    /// #3519), named by its dotted name. Decided on the parsed `uses` clauses,
+    /// so a comment or a string that spells the name reaches nothing.
+    UsesUnit(&'static str),
 }
 
 /// A first-party npm dependency (ADR 0799 C, #3328): an npm package the
@@ -168,6 +172,21 @@ pub const FIRST_PARTY_NPM: &[FirstPartyNpm] = &[
         version: "3.26.1",
         runtime_module: "mysql",
         reached_by: Reach::CapabilityInstance("MySql"),
+    },
+    // HTMLRewriter (#3519, slice 1b, ADR 0808): `testing/htmlrewriter.ts` is the
+    // engine a `bynk test` run rewrites with, since Node has no `HTMLRewriter`.
+    // It is lol-html, the parser workerd runs, compiled to WASM. A Worker uses
+    // workerd's own global, so only a test build emits the module, and only a
+    // project that `uses bynk.html.rewriter` carries the package. The package is
+    // old (2022) and has one maintainer; it is pinned exactly and never takes a
+    // Dependabot update, and `html_rewriter_corpus.json`, run through this engine
+    // and through workerd, is what keeps the two in agreement (ADR 0808 and the
+    // slice 0 decision's probe).
+    FirstPartyNpm {
+        package: "html-rewriter-wasm",
+        version: "0.4.1",
+        runtime_module: "testing/htmlrewriter",
+        reached_by: Reach::UsesUnit("bynk.html.rewriter"),
     },
     // Hyperdrive H4 (#3321): `pglite.ts` is the opt-in `Postgres` test double
     // (`[test] postgres = "pglite"`), so only a project that opts in carries
@@ -380,6 +399,14 @@ pub const HTML_UNIT: &str = "bynk.html";
 /// `bynk.html` (#3924) — `escapeText` and `escapeAttr`, the two HTML escapes by context, pure and
 /// available on every target, written in Bynk over `String.replace`.
 pub const BYNK_HTML_SRC: &str = include_str!("../lib/core/bynk.html.bynk");
+
+/// Inside the reserved `bynk.*` prefix; injected when `uses`-imported.
+pub const HTML_REWRITER_UNIT: &str = "bynk.html.rewriter";
+
+/// `bynk.html.rewriter` (#3519) — the rewriter's model: `Edit`, `Rule` and `HtmlRewriter`, plain
+/// data a service builds to rewrite markup it did not make. Its own unit, so only a project that
+/// uses it emits it. Experimental.
+pub const BYNK_HTML_REWRITER_SRC: &str = include_str!("../lib/core/bynk.html.rewriter.bynk");
 
 /// Inside the reserved `bynk.*` prefix; injected when `uses`-imported.
 pub const RANGE_UNIT: &str = "bynk.range";
@@ -1559,6 +1586,22 @@ pub const UNITS: &[Unit] = &[
         singletons: &[],
     },
     Unit {
+        name: HTML_REWRITER_UNIT,
+        kind: UnitKind::Commons,
+        identity_path: "bynk/html/rewriter.bynk",
+        source: BYNK_HTML_REWRITER_SRC,
+        binding: Binding::None,
+        // 16: `bynk.range` takes 15.
+        id_block: 16,
+        platform: None,
+        env_providers: &[],
+        stability: Stability::Experimental,
+        experimental: &[],
+        extensible: &[],
+        instantiable: &[],
+        singletons: &[],
+    },
+    Unit {
         name: RANGE_UNIT,
         kind: UnitKind::Commons,
         identity_path: "bynk/range.bynk",
@@ -1682,6 +1725,20 @@ pub const BUILTIN_GATED: &[(&str, &str)] = &[
     ("bynk.html.typed.page", "bynk.html.typed"),
     ("bynk.html.typed.template", "bynk.html.typed"),
 ];
+
+/// First-party units that are experimental only together with another gate: `(unit, gate)`. A
+/// `uses` of the unit needs the unit's own entry and the gate's, so a feature built on another
+/// experimental one ships behind both (#3519: the rewriter takes `Html` and `Href`, which are
+/// behind `bynk.html.typed`).
+pub const UNIT_REQUIRES: &[(&str, &str)] = &[(HTML_REWRITER_UNIT, "bynk.html.typed")];
+
+/// The gate `unit` also needs, when [`UNIT_REQUIRES`] names one.
+pub fn unit_requires(unit: &str) -> Option<&'static str> {
+    UNIT_REQUIRES
+        .iter()
+        .find(|(u, _)| *u == unit)
+        .map(|(_, gate)| *gate)
+}
 
 /// The `[unstable] allow` name that admits `path`: its gate, when [`BUILTIN_GATED`] gives one, else
 /// the path itself.
@@ -2328,7 +2385,8 @@ mod tests {
 
     /// The shipped registry: every unit is stable (S3 ships the mechanism,
     /// #1963 Decision C) but `bynk.crypto` (K4), which is experimental until the
-    /// first-party registry has signed with it in production. The one
+    /// first-party registry has signed with it in production, and
+    /// `bynk.html.rewriter` (#3519), experimental while the rewriter is built. The one
     /// experimental item inside a stable unit is `bynk.cloudflare`'s `Service`
     /// (interop I5, #1972), and the growing enums are extensible. A slice that
     /// marks an item experimental updates this test, so the change is visible
@@ -2336,7 +2394,10 @@ mod tests {
     #[test]
     fn the_shipped_stability_is_pinned() {
         for u in UNITS {
-            let expected = if u.name == CRYPTO_UNIT || u.name == TESTING_UNIT {
+            let expected = if u.name == CRYPTO_UNIT
+                || u.name == TESTING_UNIT
+                || u.name == HTML_REWRITER_UNIT
+            {
                 Stability::Experimental
             } else {
                 Stability::Stable
@@ -2388,6 +2449,7 @@ mod tests {
                 "bynk.cloudflare.Kv.getValue",
                 "bynk.cloudflare.Kv.putValue",
                 "bynk.crypto",
+                "bynk.html.rewriter",
                 // #3752 (D12): a method of a built-in type.
                 "bynk.RequestHeaders.entries",
                 // #3939: the `ApiKey` scheme, with its types and members behind it.
@@ -2529,6 +2591,7 @@ mod tests {
                 ("bynk.validation", 12),
                 ("bynk.html", 13),
                 ("bynk.decode", 14),
+                ("bynk.html.rewriter", 16),
                 ("bynk.range", 15),
             ]
         );
@@ -2569,6 +2632,7 @@ mod tests {
                 "bynk.validation",
                 "bynk.html",
                 "bynk.decode",
+                "bynk.html.rewriter",
                 "bynk.range",
             ]
         );

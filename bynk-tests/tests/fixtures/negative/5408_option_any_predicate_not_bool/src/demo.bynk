@@ -1,0 +1,5 @@
+context demo
+
+fn low(level: Option[Int]) -> Bool {
+    level.any((n) => n + 1)
+}

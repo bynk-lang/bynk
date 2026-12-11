@@ -1,0 +1,33 @@
+context demo.api
+
+consumes bynk { Authorization, Method, Request, Secret, Secrets }
+
+capability Vault {
+  fn send(request: Request) -> Effect[()]
+}
+
+provides Vault = NoOpVault {
+  fn send(request: Request) -> Effect[()] { () }
+}
+
+// Two credentials compared in constant time, in a context (`matches` is available everywhere).
+fn same(a: Authorization, b: Authorization) -> Bool {
+  a.matches(b)
+}
+
+service call {
+  on call(n: Int) -> Effect[()] by Caller given Vault, Secrets {
+    let found <- Secrets.get("API_TOKEN")
+    match found {
+      None => Effect.pure(()),
+      Some(secret) => Vault.send(Request {
+        method: Get,
+        url: "https://api.example.test/me",
+        contentType: None,
+        authorization: Some(secret.bearer()),
+        headers: Map.empty(),
+        body: None,
+      }),
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "blurb": "A rewriter's selector is checked at compile time, so it is a string literal or a constant, and it is in the grammar the engine takes: a comma-separated list of compound selectors joined by a space or `>`, each a type or `*` followed by `.class`, `#id`, `[attribute]` tests (with the operators `=`, `~=`, `|=`, `^=`, `$=`, `*=` and the `i` and `s` flags), `:first-child`, `:first-of-type`, `:nth-child(…)`, `:nth-of-type(…)` and `:not(…)`. The sibling combinators, pseudo-elements, every other pseudo-class and escapes are refused, since the engine would not take them and the stream would fail when it starts.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.html.selector_invalid",
+  "constructs": [],
+  "example": "// t/page.bynk\nfn links() -> HtmlRewriter {\n    HtmlRewriter.empty().on(\"a:hover\", [Edit.Remove])   // ✗ not a supported pseudo-class\n}\n\nfn links() -> HtmlRewriter {\n    HtmlRewriter.empty().on(\"a\", [Edit.Remove])   // ✓\n}",
+  "severity": "error",
+  "summary": "A rewriter's selector is not a literal or a constant, or is not in the selector grammar the engine takes (#3519)."
+}

@@ -1492,7 +1492,7 @@ bynk deploy --move-agent shop.orders --dry-run
 ```
 
 ```
-bynk: warning: moving context `shop.orders` keeps its agents' state, but from the commit on shop-orders until core goes live again, calls to the moving contexts fail: a window of about 10–15 seconds under load (measured).
+bynk: warning: moving context `shop.orders` keeps its agents' state, but from the commit on shop-orders until core goes live again, calls to the moving contexts fail: a window of roughly 2–8 seconds, including the time the new version takes to reach every location (measured).
 orphan worker shop-orders (contexts shop.orders)
 durable object Counter (sqlite; advisory — Cloudflare reconciles it)
 deploy core
@@ -1527,8 +1527,9 @@ The record of the move is kept in `bynk.deploy.lock` while it is under way (the 
 
 #### The error window
 
-From the first commit push to the last go-live push, calls to the moving contexts fail. The
-callers of a context whose old script the move dissolves do not fail before that: during the receive
+From the commit push until the receiver goes live (and the new version has reached every
+location), calls to the moving contexts fail. The callers of a context whose old script the move
+dissolves do not fail before that: during the receive
 phase and the rebind they still reach the moving contexts, because the callers' call keys change at
 the rebind and the old script has already been given the new key beside the one it holds (it is set
 before the move opens, so the old script verifies a call signed with either, whether the caller
@@ -1536,8 +1537,10 @@ reaches it directly or through the receiver's forward). The old key is not retir
 cancelled leaves the callers on it. An old script that keeps running (a group that loses one member)
 is left as it is, so its callers fail from the rebind on as well: expect the longer window there.
 An older release did not set it, so the caller's call was refused with `401` by the old script
-from the rebind on, and the caller answered `500`: that added about 7 of the 12 seconds a Scratch
-run measured (11.4 to 12.6 seconds over three moves). The window is about 10–15 seconds under load (the latest six moves on a live account ran 10.6 to 14.1 seconds, and an earlier run read 17, so it can run longer: do not treat 15 as a limit), and the
+from the rebind on, and the caller answered `500`: that added about 7 of the 12 seconds an earlier
+Scratch run measured. Now the window is roughly 2–8 seconds (the latest three moves on a live
+account ran 1.9 to 8.0 seconds, mean 5.1; most of the spread is the time the new version takes to
+reach every location, so a slow account can run longer: do not treat 8 as a limit). It is the
 same whatever the size of the set, because every push of a phase runs at once. It spans the
 rest of the commit's `wrangler deploy` after its version goes live, the check on the account
 that the commit landed, the go-live `wrangler deploy` (its build and upload as well as its

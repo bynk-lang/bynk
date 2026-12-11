@@ -1,0 +1,7 @@
+context vault
+
+consumes bynk { Authorization }
+
+fn text(a: Authorization) -> String {
+    a.reveal()
+}
