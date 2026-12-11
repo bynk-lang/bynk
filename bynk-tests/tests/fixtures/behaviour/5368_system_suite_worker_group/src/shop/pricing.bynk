@@ -1,0 +1,22 @@
+context shop.pricing
+
+consumes bynk.cloudflare { Kv }
+
+// The second member of the `core` group, with a KV namespace of its own. Reached from the first
+// through the group's loopback, it runs with the group's bindings, not the caller's alone.
+capability Rates = Kv
+
+service rates from http {
+  on GET("/rate") () -> Effect[HttpResult[String]] by Visitor given Rates {
+    let _ <- Rates.put("r", "7")
+    let v <- Rates.get("r")
+    Ok(v.getOrElse("none"))
+  }
+}
+
+service price {
+  on call(n: Int) -> Effect[Int] by Caller given Rates {
+    let _ <- Rates.put("last", "x")
+    n * 2
+  }
+}

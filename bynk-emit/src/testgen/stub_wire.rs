@@ -23,8 +23,21 @@ pub(super) fn wire_ns(ctx: &str) -> String {
 }
 
 /// `import * as <ns> from "../workers/<ctx>/handlers.js"`.
-pub(super) fn wire_import(ctx: &str, ext: &str) -> TsStmt {
-    let module = ["workers/", &bynk_project::worker_dir_name(ctx), "/handlers"].concat();
+pub(super) fn wire_import(
+    ctx: &str,
+    ext: &str,
+    layout: &bynk_project::worker_layout::WorkerLayout,
+) -> TsStmt {
+    let module = [
+        "workers/",
+        &layout.dir(ctx),
+        "/",
+        layout
+            .own_module_specifier(ctx, "handlers.ts")
+            .trim_start_matches("./")
+            .trim_end_matches(".js"),
+    ]
+    .concat();
     TsStmt::decl(
         TsDecl::ImportNamespace {
             type_only: false,
@@ -73,4 +86,43 @@ pub(super) fn wire_wrap(rp: &ResolvedStub, ctx: &str, double: TsExpr, ru: &Runti
         })
         .collect();
     call(ident("__bynkWireStub"), vec![double, TsExpr::object(ops)])
+}
+
+/// #5368 (the unit-suite side of the group fix): a stubbed consumed service's codecs are imported
+/// from the Worker the layout puts its context in, behind the member prefix in a group.
+#[cfg(test)]
+mod wire_import_tests {
+    use super::*;
+    use bynk_project::worker_groups::{WorkerGroup, WorkerGroups};
+
+    fn printed(layout: &bynk_project::worker_layout::WorkerLayout, ctx: &str) -> String {
+        bynk_ts::print_stmt(&wire_import(ctx, "js", layout), 0)
+    }
+
+    #[test]
+    fn an_ungrouped_context_is_imported_from_its_own_directory() {
+        let layout = bynk_project::worker_layout::WorkerLayout::identity();
+        assert!(
+            printed(&layout, "shop.pricing").contains("\"../workers/shop-pricing/handlers.js\""),
+            "{}",
+            printed(&layout, "shop.pricing")
+        );
+    }
+
+    #[test]
+    fn a_group_member_is_imported_from_its_groups_directory_behind_its_prefix() {
+        let groups = WorkerGroups::from([(
+            "core".to_string(),
+            WorkerGroup {
+                contexts: vec!["shop.stock".to_string(), "shop.pricing".to_string()],
+                ..WorkerGroup::default()
+            },
+        )]);
+        let layout = bynk_project::worker_layout::WorkerLayout::from_groups(&groups);
+        let text = printed(&layout, "shop.pricing");
+        assert!(
+            text.contains("\"../workers/core/shop-pricing.handlers.js\""),
+            "{text}"
+        );
+    }
 }

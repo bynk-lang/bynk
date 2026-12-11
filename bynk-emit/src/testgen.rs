@@ -203,6 +203,8 @@ pub fn process_tests(
     // #3108: the schemas those migrations build, which a case's literal D1
     // statements are prepared against (`None` under `[check] d1_sql = false`).
     d1_sql: Option<&bynk_check::d1_sql::D1Sql>,
+    // #5368: where each context's Worker is: a group member's Worker is its group's.
+    layout: &bynk_project::worker_layout::WorkerLayout,
     // #1975: each user adapter's binding module, as an extensionless path
     // from the output root, for a test that builds the binding for real.
     binding_modules: &HashMap<String, String>,
@@ -307,6 +309,7 @@ pub fn process_tests(
                 unit_callees,
             ),
             d1_migrations,
+            layout,
             snapshot_files,
             plain_json,
             &runtime_use,
@@ -409,6 +412,8 @@ pub fn process_integration_tests(
     asset_files: &TestAssetFiles,
     // P4b (#2608): each `D1` database's migrations, run on every test database.
     d1: IntegrationD1<'_>,
+    // #5368: where each context's Worker is: a group member's Worker is its group's.
+    layout: &bynk_project::worker_layout::WorkerLayout,
     // #1959: each context's Worker bindings, bound on each participant's
     // `env`. `None` when earlier errors stop the build anyway.
     context_bindings: Option<&BTreeMap<String, Vec<WorkerBinding>>>,
@@ -574,6 +579,7 @@ pub fn process_integration_tests(
             fixture_consts(indices, parsed, asset_files),
             remote,
             d1_migrations,
+            layout,
             errors,
             tys,
             plain_json,
