@@ -4328,8 +4328,10 @@ rewriter, answering `Effect[Result[Bytes, RewriteError]]` (`Unavailable` or `Fai
   `imagesrcset` or a URL attribute, and `SetUrlAttr` MUST name a URL attribute, all compared without
   regard to case (`bynk.html.rewrite_unsafe_attribute`);
 - a callback's selector is judged as `.on`'s is; its edits are not constants, and each `Edit` it builds is
-  checked where it is constructed; at run time an edit that puts content inside `script` or `style` is a
-  fault;
+  checked where it is constructed; at run time an edit that puts content inside `script` or `style`, that sets or
+  removes an attribute deciding how its element is read (the list typed HTML refuses a placeholder in), or that
+  edits an attribute of an element outside the HTML namespace, is a fault; an attribute value an `Edit` sets is
+  written as text (its `&` escaped) and a callback's snapshot values are decoded as a browser reads them;
 - `HtmlRewriter` is a built-in type whose value the runtime holds, so it is made only by
   `HtmlRewriter.empty()` and the calls on it; it MUST NOT appear in a record field, a sum-variant payload,
   an event field, an agent key or store field, a handler or agent signature, or a capability operation

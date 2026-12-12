@@ -166,7 +166,10 @@ HtmlRewriter.empty().handle("a[href]", (el) => {
 A callback cannot wait on a capability, so **do the effect first, then close over the result**: fetch the banner
 text, then build the rewriter with a callback that uses it. The rewriter stays in that function, as a function
 value does, and `rewriter.transform(page)` runs it over the bytes. A callback may not put content inside a
-`<script>` or `<style>`, whose content is raw text.
+`<script>` or `<style>` (raw text), may not edit an attribute that decides how its element is read (a `<meta
+http-equiv>`, a `<script type>`) or one on an SVG element, and sees an attribute's value as a browser reads it, so
+`java&Tab;script&colon;` is `javascript:` to it as it is to the page. A value it sets is text: `&#106;avascript:` is
+written as those characters, not as a `j`.
 
 See the [reference](/reference/bynk-capabilities/#rewriting-html-htmlrewriter-experimental).
 

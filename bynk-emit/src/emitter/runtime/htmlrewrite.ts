@@ -11,11 +11,13 @@
 // `__bynkRewriteHtml` takes the bytes and answers the bytes. Bytes, not a string: an engine may split a
 // multi-byte character between chunks, and only the whole output decodes correctly.
 import { Err, Ok, type Result } from "./result.ts";
+import { __bynkDecodeAttributeValue } from "./htmlentities.ts";
 import type { ElementSnapshot, EmittedRewriter, RewriteEdit, RewriteStep } from "./htmlrewriter.ts";
 
 /** The part of an engine's `Element` the edits use. */
 export interface EngineElement {
   readonly tagName: string;
+  readonly namespaceURI: string;
   readonly attributes: Iterable<readonly [string, string]>;
   before(content: string, options?: { html?: boolean }): unknown;
   after(content: string, options?: { html?: boolean }): unknown;
@@ -42,14 +44,23 @@ export interface HandlerRegistry {
 
 const AS_HTML = { html: true } as const;
 
+/**
+ * An attribute value as the markup must write it. The engine writes a value as given (it escapes only the
+ * quote), so a value of `&#106;avascript:` would be read by a browser as `javascript:`. A value here is
+ * text, not markup, so its `&` is escaped and a browser reads back exactly the text.
+ */
+function attributeValue(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+}
+
 /** Apply `edit` to `el`: the one place an `Edit` becomes an engine call. */
 export function applyEdit(el: EngineElement, edit: RewriteEdit): void {
   switch (edit.tag) {
     case "SetAttr":
-      el.setAttribute(edit.name, edit.value);
+      el.setAttribute(edit.name, attributeValue(edit.value));
       return;
     case "SetUrlAttr":
-      el.setAttribute(edit.name, edit.url);
+      el.setAttribute(edit.name, attributeValue(edit.url));
       return;
     case "RemoveAttr":
       el.removeAttribute(edit.name);
@@ -112,11 +123,65 @@ export function applyEdit(el: EngineElement, edit: RewriteEdit): void {
 const RAW_TEXT_TAGS = new Set(["script", "style"]);
 const CONTENT_INSIDE = new Set(["Prepend", "Append", "SetInner", "PrependText", "AppendText", "SetInnerText"]);
 
-/** A callback's edit, judged against the element it was made for. A refusal is the program's fault. */
-function checkCallbackEdit(tagName: string, edit: RewriteEdit): void {
-  if (RAW_TEXT_TAGS.has(tagName.toLowerCase()) && CONTENT_INSIDE.has(edit.tag)) {
+const HTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
+/**
+ * Elements that exist only in SVG or MathML but that the engine reports in the HTML namespace (they are
+ * where the parser switches back to HTML rules), so the namespace alone would let their attributes through.
+ */
+const FOREIGN_ONLY_TAGS = new Set(["foreignobject", "mi", "mo", "mn", "ms", "mtext", "annotation-xml"]);
+const ATTRIBUTE_EDITS = new Set(["SetAttr", "SetUrlAttr", "RemoveAttr"]);
+
+/**
+ * The attributes whose value decides how the rest of an element is read, so a callback may not set or
+ * remove them: typed HTML refuses a placeholder in each (`decides_another` in
+ * `bynk-check/src/html_template/tokeniser.rs`, which a test holds this list to). `<meta content>` beside
+ * `http-equiv` is the same (a refresh to another URL), and is judged from the element's attributes.
+ */
+const DECIDES_ANOTHER: readonly (readonly [string, string])[] = [
+  ["script", "type"],
+  ["script", "language"],
+  ["meta", "http-equiv"],
+  ["meta", "charset"],
+  ["link", "rel"],
+  ["link", "as"],
+  ["iframe", "sandbox"],
+];
+
+function decidesAnother(tag: string, name: string, attributes: ElementSnapshot["attributes"]): boolean {
+  return (
+    DECIDES_ANOTHER.some(([t, a]) => t === tag && a === name) ||
+    (tag === "template" && name.startsWith("shadowroot")) ||
+    (tag === "meta" && name === "content" && attributes.some((a) => a.name === "http-equiv"))
+  );
+}
+
+/**
+ * A callback's edit, judged against the element it was made for. A refusal is the program's fault.
+ *
+ * - Content inside `<script>` or `<style>` is raw text, where escaping does nothing, so a callback (whose
+ *   edits are not constants) may not put any there.
+ * - An attribute edit is refused where typed HTML would refuse a placeholder: the attributes that decide how
+ *   the element is read (`<meta http-equiv>`, `<script type>`, `<link rel>`, `<iframe sandbox>`, …), and on
+ *   any element outside the HTML namespace (SVG and MathML are read by different rules, so `<animate
+ *   values>` and the like are not judged by the HTML ones).
+ */
+function checkCallbackEdit(snapshot: ElementSnapshot, namespace: string, edit: RewriteEdit): void {
+  const tag = snapshot.tagName;
+  if (RAW_TEXT_TAGS.has(tag) && CONTENT_INSIDE.has(edit.tag)) {
     throw new Error(
-      `bynk: a callback cannot put content inside <${tagName.toLowerCase()}> (${edit.tag}): the content of a script or style is raw text, so only a constant edit may add to it`,
+      `bynk: a callback cannot put content inside <${tag}> (${edit.tag}): the content of a script or style is raw text, so only a constant edit may add to it`,
+    );
+  }
+  if (!ATTRIBUTE_EDITS.has(edit.tag)) return;
+  const name = (edit as { readonly name: string }).name.toLowerCase();
+  if (namespace !== HTML_NAMESPACE || FOREIGN_ONLY_TAGS.has(tag)) {
+    throw new Error(
+      `bynk: a callback cannot edit the attribute ${name} of <${tag}> (${edit.tag}): it is not an HTML element, and SVG and MathML attributes are not judged by the HTML rules`,
+    );
+  }
+  if (decidesAnother(tag, name, snapshot.attributes)) {
+    throw new Error(
+      `bynk: a callback cannot edit the attribute ${name} of <${tag}> (${edit.tag}): it decides how the rest of the element is read, so only a constant edit may set it`,
     );
   }
 }
@@ -125,7 +190,7 @@ function checkCallbackEdit(tagName: string, edit: RewriteEdit): void {
 function snapshotOf(el: EngineElement): ElementSnapshot {
   return {
     tagName: el.tagName.toLowerCase(),
-    attributes: [...el.attributes].map(([name, value]) => ({ name: name.toLowerCase(), value })),
+    attributes: [...el.attributes].map(([name, value]) => ({ name: name.toLowerCase(), value: __bynkDecodeAttributeValue(value) })),
   };
 }
 
@@ -151,7 +216,7 @@ export function registerSteps(registry: HandlerRegistry, steps: readonly Rewrite
           try {
             const snapshot = snapshotOf(el);
             for (const edit of step.handler(snapshot)) {
-              checkCallbackEdit(snapshot.tagName, edit);
+              checkCallbackEdit(snapshot, el.namespaceURI, edit);
               applyEdit(el, edit);
             }
           } catch (e) {

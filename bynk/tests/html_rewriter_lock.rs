@@ -105,9 +105,14 @@ fn files_under(dir: &std::path::Path) -> Vec<String> {
 
 /// Compile the project to `out` and answer what it wrote and its `package.json`.
 fn compile(shop: &PathBuf) -> (Vec<String>, String) {
+    compile_for(shop, "bundle")
+}
+
+/// [`compile`] for a build target (`bundle` or `workers`).
+fn compile_for(shop: &PathBuf, target: &str) -> (Vec<String>, String) {
     let out = shop.join("out");
     let run = Command::new(env!("CARGO_BIN_EXE_bynk"))
-        .args(["compile", ".", "-o"])
+        .args(["compile", ".", "--target", target, "-o"])
         .arg(&out)
         .current_dir(shop)
         .output()
@@ -152,6 +157,24 @@ fn only_a_project_that_builds_a_rewriter_emits_the_builders_and_never_the_runner
         assert!(
             !manifest.contains("html-rewriter-wasm"),
             "{name}: {manifest}"
+        );
+    }
+}
+
+/// The test runner registers the engine on both targets (an integration suite on `workers` runs in Node
+/// too), but that is a test build: a deployed build of either target carries no engine and no npm package.
+#[test]
+fn a_deployed_build_of_either_target_carries_no_test_engine() {
+    for target in ["bundle", "workers"] {
+        let (files, manifest) =
+            compile_for(&project(&format!("rewriter-emit-{target}"), PAGE), target);
+        assert!(
+            files.iter().all(|f| !f.contains("testing/htmlrewriter")),
+            "{target}: {files:?}"
+        );
+        assert!(
+            !manifest.contains("html-rewriter-wasm"),
+            "{target}: {manifest}"
         );
     }
 }

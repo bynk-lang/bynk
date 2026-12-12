@@ -3738,11 +3738,24 @@ The rewriter is then built and used in the same function (it cannot be stored or
 effectful handler, which would need a rule for ordering and for the subrequests it spends, is not part of this.
 
 The checks still run where they can. Every `Edit` a callback builds is checked where it is written: its attribute
-name is a literal, and an unsafe one is `bynk.html.rewrite_unsafe_attribute`. What only the element can decide is
-checked as the engine runs the callback: a callback may not put content inside a `<script>` or `<style>`
-(`Prepend`, `Append`, `SetInner` and their `…Text` forms), whose content is raw text where escaping does nothing.
-That refusal is a fault, as a callback that faults is. Only a rewriter built from constants says the same to every
-request.
+name is a literal, and an unsafe one is `bynk.html.rewrite_unsafe_attribute` (any URL-bearing name, by typed HTML's own
+rule, so `data-src`, `lowsrc`, `archive` and `classid` count too). What only the element can decide is checked as the
+engine runs the callback, and a refusal is a fault, as a callback that faults is:
+
+- a callback may not put content inside a `<script>` or `<style>` (`Prepend`, `Append`, `SetInner` and their
+  `…Text` forms), whose content is raw text where escaping does nothing;
+- it may not set or remove an attribute that decides how its element is read, which typed HTML refuses a
+  placeholder in too: `<meta http-equiv>`, `charset`, and `content` beside `http-equiv`; `<script type>` and
+  `language`; `<link rel>` and `as`; `<iframe sandbox>`; `<template shadowroot…>`;
+- it may not edit an attribute of an element outside the HTML namespace (SVG and MathML are read by different
+  rules, so `<animate values>` is not judged by the HTML ones), or of `foreignObject` or a MathML text
+  integration point (`mi`, `mo`, `mn`, `ms`, `mtext`, `annotation-xml`), which the engine reports as HTML.
+
+An attribute value an `Edit` sets is **text**: the runtime writes its `&` as `&amp;`, since the engine writes a value
+as given and a browser would otherwise read `&#106;avascript:` as `javascript:`. And the snapshot's attribute values
+are **decoded** as a browser reads them (every character reference, from the whole HTML named table), so a callback
+that looks for `javascript:` is not walked round by `java&Tab;script&colon;`. Only a rewriter built from constants says
+the same to every request.
 
 `rewriter.transform(input: Bytes) -> Effect[Result[Bytes, RewriteError]]` runs the rewriter over a page's bytes.
 `RewriteError` is `Unavailable` (the platform has no `HTMLRewriter` and no engine is registered) or `Failed(reason)`

@@ -9,3 +9,8 @@ bynk.html.rewrite_unsafe_attribute `Edit.SetAttr`'s attribute name must be a str
 bynk.html.rewrite_unsafe_attribute `Edit.RemoveAttr`'s attribute name must be a string literal
 bynk.html.rewrite_unsafe_attribute `a b` is not an attribute name
 bynk.html.rewrite_unsafe_attribute `Edit.SetUrlAttr` sets a URL attribute, and `id` is not one
+bynk.html.rewrite_unsafe_attribute `Edit.SetAttr` cannot set `data-src`
+bynk.html.rewrite_unsafe_attribute `Edit.SetAttr` cannot set `LowSrc`
+bynk.html.rewrite_unsafe_attribute `Edit.SetAttr` cannot set `archive`
+bynk.html.rewrite_unsafe_attribute `Edit.SetAttr` cannot set `classid`
+bynk.html.rewrite_unsafe_attribute `Edit.SetAttr` cannot set `xmlns`

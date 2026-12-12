@@ -1,6 +1,6 @@
 //! #3519 (slice 1b): the `bynk.html.rewriter` conformance corpus, on a real `workerd`.
 //!
-//! `bynk-emit/runtime/test/htmlrewriter_corpus.json` is 24 cases: an input, the steps a rewriter holds,
+//! `bynk-emit/runtime/test/htmlrewriter_corpus.json` is 25 cases: an input, the steps a rewriter holds,
 //! and the exact output lol-html gives. The runtime's own test runs every case on the pinned
 //! `html-rewriter-wasm` engine (what `bynk test` rewrites with, since Node has no `HTMLRewriter`);
 //! this test runs the same file on workerd's native `HTMLRewriter`, through the same adapter module
@@ -55,7 +55,26 @@ async function callbacks() {
   } catch (e) {
     fault = String((e as Error).message);
   }
-  return { markedOut, seen, orderOut, fault };
+  // The snapshot is what a browser reads: attribute values are decoded.
+  const decoded: unknown[] = [];
+  const peek = __bynkRewriterHandle(__bynkRewriterEmpty(), \"a\", (el: any) => {
+    decoded.push(el.attributes);
+    return [];
+  });
+  await __bynkTransform(peek, enc.encode('<a title=\"Tom &amp; Jerry\" href=\"java&Tab;script&colon;alert(1)\" data-n=\"&#106;&#x6A;&lt;&quot;\">x</a>'));
+  // A callback's attribute edit is judged against its element: a refresh header, a foreign element.
+  const refusal = async (html: string, selector: string, edit: object): Promise<string> => {
+    try {
+      await __bynkTransform(__bynkRewriterHandle(__bynkRewriterEmpty(), selector, () => [edit as never]), enc.encode(html));
+      return \"\";
+    } catch (e) {
+      return String((e as Error).message);
+    }
+  };
+  const metaFault = await refusal('<meta http-equiv=\"refresh\" content=\"0\">', \"meta\", { tag: \"SetAttr\", name: \"content\", value: \"x\" });
+  const svgFault = await refusal(\"<svg><animate values=x></animate></svg>\", \"animate\", { tag: \"SetAttr\", name: \"values\", value: \"x\" });
+  const foreignObjectFault = await refusal(\"<svg><foreignObject></foreignObject></svg>\", \"foreignObject\", { tag: \"RemoveAttr\", name: \"x\" });
+  return { markedOut, seen, orderOut, fault, decoded, metaFault, svgFault, foreignObjectFault };
 }
 
 export default {
@@ -170,7 +189,7 @@ fn the_corpus_rewrites_byte_for_byte_on_workerd() {
     fs::write(dir.join("wrangler.toml"), WRANGLER).unwrap();
     fs::write(dir.join("worker.ts"), WORKER).unwrap();
     fs::copy(corpus_path(), dir.join("corpus.json")).unwrap();
-    for name in ["htmlrewriter", "htmlrewrite", "result"] {
+    for name in ["htmlrewriter", "htmlrewrite", "htmlentities", "result"] {
         fs::copy(runtime_path(name), dir.join(format!("{name}.ts"))).unwrap();
     }
 
@@ -225,7 +244,7 @@ fn the_corpus_rewrites_byte_for_byte_on_workerd() {
     let results: Vec<serde_json::Value> = answer["results"].as_array().cloned().unwrap_or_default();
     let corpus: Vec<serde_json::Value> =
         serde_json::from_str(&fs::read_to_string(corpus_path()).unwrap()).unwrap();
-    assert_eq!(corpus.len(), 24, "the corpus is 24 cases");
+    assert_eq!(corpus.len(), 25, "the corpus is 25 cases");
     assert_eq!(results.len(), corpus.len(), "one result per case");
     let mut failures = Vec::new();
     for (case, result) in corpus.iter().zip(&results) {
@@ -264,6 +283,26 @@ fn the_corpus_rewrites_byte_for_byte_on_workerd() {
             "a content edit inside a script is a fault: {}",
             cb["fault"]
         ));
+    }
+    let decoded = serde_json::json!([[
+        { "name": "title", "value": "Tom & Jerry" },
+        { "name": "href", "value": "java\tscript:alert(1)" },
+        { "name": "data-n", "value": "jj<\"" },
+    ]]);
+    if cb["decoded"] != decoded {
+        failures.push(format!(
+            "the snapshot's values are decoded: {}",
+            cb["decoded"]
+        ));
+    }
+    for (key, want) in [
+        ("metaFault", "decides how the rest"),
+        ("svgFault", "not an HTML element"),
+        ("foreignObjectFault", "not an HTML element"),
+    ] {
+        if !cb[key].as_str().unwrap_or_default().contains(want) {
+            failures.push(format!("{key} should say `{want}`: {}", cb[key]));
+        }
     }
     assert!(
         failures.is_empty(),

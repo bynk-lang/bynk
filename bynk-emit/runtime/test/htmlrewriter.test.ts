@@ -1,7 +1,7 @@
 // #3519 (slice 1b): the `bynk.html.rewriter` adapter, and the conformance corpus that holds the test
 // engine (`html-rewriter-wasm`, pinned) to workerd's.
 //
-// `htmlrewriter_corpus.json` is 24 cases, each an input, the steps a rewriter holds, and the exact
+// `htmlrewriter_corpus.json` is 25 cases, each an input, the steps a rewriter holds, and the exact
 // bytes lol-html produces. The same file runs here on the WASM engine and on workerd's native
 // `HTMLRewriter` (`bynk-tests/tests/system/html_rewriter_workerd.rs`), so the two engines are compared
 // byte for byte through one set of expected outputs. The pin never receives a Dependabot update: a
@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { __bynkRewriterEmpty, __bynkRewriterHandle, __bynkRewriterOn, __bynkRewriterOnEnd, type ElementSnapshot, type RewriteStep } from "../src/htmlrewriter.ts";
+import { __bynkRewriterEmpty, __bynkRewriterHandle, __bynkRewriterOn, __bynkRewriterOnEnd, type ElementSnapshot, type RewriteEdit, type RewriteStep } from "../src/htmlrewriter.ts";
 import { __bynkRewriteHtml, __bynkTransform, registerHtmlRewriteEngine, registerSteps } from "../src/htmlrewrite.ts";
 import { __bynkUseWasmHtmlRewriteEngine, wasmRewrite } from "../src/testing/htmlrewriter.ts";
 // @ts-ignore TS2307 when the package is not installed
@@ -25,8 +25,8 @@ const corpus: readonly Case[] = JSON.parse(readFileSync(new URL("./htmlrewriter_
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-test("the corpus has 24 cases", () => {
-  assert.equal(corpus.length, 24);
+test("the corpus has 25 cases", () => {
+  assert.equal(corpus.length, 25);
 });
 
 for (const c of corpus) {
@@ -206,4 +206,81 @@ test("transform: an engine that rejects is a Failed with the engine's text, not 
   const r = await __bynkTransform(__bynkRewriterEmpty(), enc.encode("secret"));
   assert.deepEqual(r, { tag: "Err", error: { tag: "Failed", reason: "memory limit exceeded" } });
   __bynkUseWasmHtmlRewriteEngine();
+});
+
+// A snapshot is what a browser would read: attribute values are decoded.
+test("handle: the snapshot's attribute values are decoded, so a callback sees what a browser reads", async () => {
+  __bynkUseWasmHtmlRewriteEngine();
+  const seen: ElementSnapshot[] = [];
+  const r = __bynkRewriterHandle(__bynkRewriterEmpty(), "a", (el) => {
+    seen.push(el);
+    return [];
+  });
+  await __bynkTransform(r, enc.encode('<a title="Tom &amp; Jerry" href="java&Tab;script&colon;alert(1)" data-n="&#106;&#x6A;&lt;&quot;">x</a>'));
+  assert.deepEqual(seen[0]!.attributes, [
+    { name: "title", value: "Tom & Jerry" },
+    { name: "href", value: "java\tscript:alert(1)" },
+    { name: "data-n", value: 'jj<"' },
+  ]);
+});
+
+// Entity smuggling: the engine writes an attribute value as given, so the runner escapes its `&`.
+test("an attribute value is written as text: its & is escaped, so a browser reads back what was set", async () => {
+  __bynkUseWasmHtmlRewriteEngine();
+  const evil = "&#106;avascript:alert(1)";
+  for (const edits of [
+    [{ tag: "SetAttr", name: "title", value: evil }],
+    [{ tag: "SetUrlAttr", name: "href", url: evil }],
+  ] as const) {
+    const constant = __bynkRewriterOn(__bynkRewriterEmpty(), "a", edits);
+    const callback = __bynkRewriterHandle(__bynkRewriterEmpty(), "a", () => edits);
+    for (const r of [constant, callback]) {
+      const out = ok(await __bynkTransform(r, enc.encode("<a>x</a>")));
+      assert.match(out, /&amp;#106;avascript:alert\(1\)/);
+      assert.doesNotMatch(out, /[^;]&#106;/);
+    }
+  }
+});
+
+// A callback's attribute edits are judged against the element, as typed HTML judges a placeholder.
+const refused = async (html: string, selector: string, edit: RewriteEdit, why: RegExp) => {
+  __bynkUseWasmHtmlRewriteEngine();
+  const r = __bynkRewriterHandle(__bynkRewriterEmpty(), selector, () => [edit]);
+  await assert.rejects(__bynkTransform(r, enc.encode(html)), why);
+};
+
+test("handle: a callback may not set or remove an attribute that decides how its element is read", async () => {
+  const set = (name: string): RewriteEdit => ({ tag: "SetAttr", name, value: "x" });
+  const remove = (name: string): RewriteEdit => ({ tag: "RemoveAttr", name });
+  await refused('<meta http-equiv="refresh" content="0">', "meta", set("content"), /decides how the rest/);
+  await refused('<meta http-equiv="refresh" content="0">', "meta", set("http-equiv"), /decides how the rest/);
+  await refused("<meta>", "meta", set("charset"), /decides how the rest/);
+  await refused("<script type=module></script>", "script", set("type"), /decides how the rest/);
+  await refused("<script></script>", "script", set("language"), /decides how the rest/);
+  await refused("<link rel=stylesheet>", "link", set("rel"), /decides how the rest/);
+  await refused("<link rel=preload as=style>", "link", remove("as"), /decides how the rest/);
+  await refused("<iframe sandbox></iframe>", "iframe", remove("sandbox"), /decides how the rest/);
+  await refused("<template></template>", "template", set("shadowrootmode"), /decides how the rest/);
+  await refused("<template></template>", "template", set("ShadowRootClonable"), /decides how the rest/);
+});
+
+test("handle: those attributes are fine where they decide nothing, and other attributes are fine everywhere", async () => {
+  __bynkUseWasmHtmlRewriteEngine();
+  // `<meta content>` with no `http-equiv` is only a description.
+  const meta = __bynkRewriterHandle(__bynkRewriterEmpty(), "meta", () => [{ tag: "SetAttr", name: "content", value: "a page" }]);
+  assert.equal(ok(await __bynkTransform(meta, enc.encode('<meta name="description">'))), '<meta name="description" content="a page">');
+  const other = __bynkRewriterHandle(__bynkRewriterEmpty(), "script", () => [{ tag: "SetAttr", name: "nonce", value: "n1" }]);
+  assert.equal(ok(await __bynkTransform(other, enc.encode("<script></script>"))), '<script nonce="n1"></script>');
+});
+
+test("handle: a callback may not edit an attribute of an element outside the HTML namespace", async () => {
+  const edit: RewriteEdit = { tag: "SetAttr", name: "values", value: "x" };
+  await refused("<svg><animate attributeName=href></animate></svg>", "animate", edit, /not an HTML element/);
+  // The engine reports these as HTML (they are where the parser returns to HTML rules), so they are named.
+  await refused("<math><mi></mi></math>", "mi", { tag: "RemoveAttr", name: "mathvariant" }, /not an HTML element/);
+  await refused("<svg><foreignObject></foreignObject></svg>", "foreignObject", edit, /not an HTML element/);
+  // The same name on an HTML element is fine, and an SVG element's content edits are not attribute edits.
+  __bynkUseWasmHtmlRewriteEngine();
+  const html = __bynkRewriterHandle(__bynkRewriterEmpty(), "p", () => [edit]);
+  assert.equal(ok(await __bynkTransform(html, enc.encode("<p>x</p>"))), '<p values="x">x</p>');
 });

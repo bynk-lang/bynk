@@ -38,7 +38,8 @@ One change a rewriter makes to each element its selector matches, or to the docu
 rewriter's edits are values, not callbacks on a live element, so a rewriter is plain data that
 can be built, tested and checked before any markup runs through it.
 
-- `SetAttr(name, value)` sets an attribute to `value`, escaped as an attribute value. `name` is a
+- `SetAttr(name, value)` sets an attribute to `value`, escaped as an attribute value: `value` is text
+  (its `&` is written `&amp;`), so a browser reads back exactly what was set, never a character reference. `name` is a
   literal, and the name `on…`, `srcdoc`, `style` or any URL-bearing name (`href`, `src`, `action`,
   `formaction`, `poster`, …) is refused (`bynk.html.rewrite_unsafe_attribute`): a URL goes in with
   `SetUrlAttr`, which takes an `Href`, so `javascript:` cannot arrive as a string.
@@ -75,7 +76,9 @@ type Element = {
 
 The element a callback is called with: a snapshot of its tag name and attributes as the engine read
 them, which the callback reads and cannot change (it answers `Edit`s, and the engine applies them). A
-tag name and an attribute name are lower-cased. A suite builds an `Element` by hand to test a
+tag name and an attribute name are lower-cased, and an attribute's value is decoded as a browser reads
+it: `title="Tom &amp; Jerry"` is `Tom & Jerry`, and `href="java&Tab;script&colon;x"` is `java\tscript:x`,
+so a callback that looks for `javascript:` is not walked round by an encoding. A suite builds an `Element` by hand to test a
 callback with no engine: `Element { tagName: "a", attributes: [Attr { name: "href", value: "/x" }] }`.
 
 ### `Element.tag`

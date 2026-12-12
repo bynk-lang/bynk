@@ -415,7 +415,7 @@ pub(super) fn build_output(
         let main_program = emit_test_main(
             main_tests,
             import_ext,
-            engines_of(workers, d1_migrations, &unit_uses),
+            engines_of(d1_migrations, &unit_uses),
         );
         compiled.push(StagedFile {
             output_path: PathBuf::from("tests/main.ts"),
@@ -650,20 +650,19 @@ pub(super) fn build_output(
 // `project_model::{resolve_consume_prefix, handler_cross_caps}`.
 
 /// The engines the test runner registers: PGlite when the manifest opts in (#3321), and, when a unit of the
-/// build `uses bynk.html.rewriter` and it is not a Workers build (a Worker has workerd's own `HTMLRewriter`),
-/// the pinned WASM rewriter engine (#3519).
+/// build `uses bynk.html.rewriter`, the pinned WASM rewriter engine (#3519). Both targets register it: the
+/// runner only ever runs in Node, where a Workers build's integration suites run too, and `tests/main.ts`
+/// is not part of any deployed bundle.
 fn engines_of(
-    workers: bool,
     d1_migrations: &bynk_check::d1_migrations::D1Migrations,
     unit_uses: &HashMap<String, Vec<String>>,
 ) -> Engines {
     Engines {
         pglite: pglite_on(d1_migrations),
-        rewriter: !workers
-            && unit_uses
-                .values()
-                .flatten()
-                .any(|u| u == bynk_check::firstparty::HTML_REWRITER_UNIT),
+        rewriter: unit_uses
+            .values()
+            .flatten()
+            .any(|u| u == bynk_check::firstparty::HTML_REWRITER_UNIT),
     }
 }
 

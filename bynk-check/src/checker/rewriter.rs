@@ -31,30 +31,17 @@ pub const UNSAFE_ATTRIBUTE: &str = "bynk.html.rewrite_unsafe_attribute";
 /// An edit `.onEnd` takes that has no meaning at the end of a document.
 pub const END_EDIT_UNSUPPORTED: &str = "bynk.html.end_edit_unsupported";
 
-/// The attribute names that carry a URL, which `SetAttr` refuses and `SetUrlAttr` takes. The
-/// typed-HTML track's list of URL attributes (its §11, C5 and C6).
-const URL_ATTRIBUTES: &[&str] = &[
-    "action",
-    "background",
-    "cite",
-    "codebase",
-    "data",
-    "formaction",
-    "href",
-    "icon",
-    "itemid",
-    "longdesc",
-    "manifest",
-    "ping",
-    "poster",
-    "profile",
-    "src",
-    "usemap",
-    "xlink:href",
-];
+/// Whether `name` (lower-cased) carries a URL, which `SetAttr` refuses and `SetUrlAttr` takes. It is typed
+/// HTML's own rule, shared so the two never drift: Go's `html/template` list, and any name containing
+/// `src`, `uri` or `url` after an optional `data-` (`data-src`, `lowsrc`, `archive`, `classid`, …).
+fn carries_url(name: &str) -> bool {
+    crate::html_template::tokeniser::is_url_attribute(name)
+}
 
 /// Attribute names whose value is a list of URL candidates, which a `Href` cannot express.
-const URL_LIST_ATTRIBUTES: &[&str] = &["imagesrcset", "srcset"];
+fn is_url_list(name: &str) -> bool {
+    crate::html_template::tokeniser::is_srcset_attribute(name)
+}
 
 /// Why `name` may not be set from a string, or `None` when it may.
 fn set_attr_refusal(name: &str) -> Option<String> {
@@ -73,12 +60,12 @@ fn set_attr_refusal(name: &str) -> Option<String> {
                 .to_string(),
         );
     }
-    if URL_LIST_ATTRIBUTES.contains(&n.as_str()) {
+    if is_url_list(&n) {
         return Some(format!(
             "`{name}` is a list of URL candidates, which an `Href` cannot express"
         ));
     }
-    if URL_ATTRIBUTES.contains(&n.as_str()) {
+    if carries_url(&n) {
         return Some(format!(
             "`{name}` carries a URL: set it with `Edit.SetUrlAttr`, which takes an `Href`, so `javascript:` cannot arrive as a string"
         ));
@@ -154,7 +141,7 @@ pub(super) fn check_edit_variant(owner: &TypeDecl, variant: &str, args: &[Expr],
                 ));
             }
         }
-        "SetUrlAttr" if !URL_ATTRIBUTES.contains(&lower.as_str()) => {
+        "SetUrlAttr" if !carries_url(&lower) => {
             ctx.errors.push(unsafe_attribute(
                 name_arg.span,
                 format!("`Edit.SetUrlAttr` sets a URL attribute, and `{name}` is not one"),
