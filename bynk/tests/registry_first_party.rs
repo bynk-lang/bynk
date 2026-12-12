@@ -304,6 +304,15 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
+/// The token a `bynk registry token` run printed (stdout), from its merged
+/// output.
+fn token_in(out: &str) -> &str {
+    out.lines()
+        .map(str::trim)
+        .find(|l| l.starts_with("bynk_"))
+        .expect("a minted token")
+}
+
 /// `bynk registry serve` over `root/<dir>`, signing with `root/<dir>.key`, on
 /// a loopback port: the conformance suite speaks HTTP only.
 struct Server {
@@ -320,19 +329,18 @@ impl Drop for Server {
 
 fn serve(root: &Path, dir: &str) -> Server {
     use std::io::{BufRead, BufReader};
-    let tokens = root.join("tokens.toml");
-    let (code, out) = bynk(
-        root,
-        &[
-            "registry",
-            "token",
-            tokens.to_str().unwrap(),
-            "--org",
-            "acme",
-        ],
-        None,
-    );
-    assert_eq!(code, 0, "{out}");
+    // Tokens for `acme` and `globex` (`<org>.token`), for a full run; the
+    // server reads the tokens file when it starts.
+    for org in ["acme", "globex"] {
+        let tokens = root.join("tokens.toml");
+        let (code, out) = bynk(
+            root,
+            &["registry", "token", tokens.to_str().unwrap(), "--org", org],
+            None,
+        );
+        assert_eq!(code, 0, "{out}");
+        std::fs::write(root.join(format!("{org}.token")), token_in(&out)).unwrap();
+    }
     let mut child = Command::new(env!("CARGO_BIN_EXE_bynk"))
         .args([
             "registry",
@@ -378,7 +386,8 @@ fn conformance_checks_the_first_party_registry_against_the_pin() {
     let (_reg, key) = registry(&root, "bynk-reg", "bynk");
     let (_other, other_key) = registry(&root, "other-reg", "other");
     let server = serve(&root, "bynk-reg");
-    let url = format!("http://localhost:{}/", server.port);
+    // `127.0.0.1`, not `localhost`: no IPv6 fallback on hosts without it.
+    let url = format!("http://127.0.0.1:{}/", server.port);
     let pin = format!("{url} {key}");
     let run = |key_arg: &str, pin: &str| {
         bynk(
@@ -415,4 +424,68 @@ fn conformance_checks_the_first_party_registry_against_the_pin() {
     let (code, out) = run(&key, "");
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("bynk.registry.unavailable"), "{out}");
+
+    // No `--key`: the pin alone, as the deploy workflow's read check may run it.
+    let (code, out) = bynk(
+        &root,
+        &[
+            "registry",
+            "conformance",
+            &url,
+            "--read-only",
+            "--package",
+            "acme/money",
+        ],
+        Some(&pin),
+    );
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("pass  config.chain"), "{out}");
+    assert!(out.contains("pass  read.archive"), "{out}");
+}
+
+/// A full run (publish, consume, yank) against a registry whose id is `bynk`:
+/// the publishing path and the fresh consumer open it as the pinned
+/// first-party registry too.
+#[test]
+fn a_full_conformance_run_passes_against_the_first_party_registry() {
+    let root = scratch("conformance-full");
+    let (_reg, key) = registry(&root, "bynk-reg", "bynk");
+    let server = serve(&root, "bynk-reg");
+    let full = std::fs::read_to_string(root.join("acme.token")).unwrap();
+    let narrow = std::fs::read_to_string(root.join("globex.token")).unwrap();
+    let url = format!("http://127.0.0.1:{}/", server.port);
+    let out = Command::new(env!("CARGO_BIN_EXE_bynk"))
+        .args([
+            "registry",
+            "conformance",
+            &url,
+            "--org",
+            "acme",
+            "--narrow-token-env",
+            "NARROW",
+        ])
+        .current_dir(&root)
+        .env("BYNK_HOME", root.join("home"))
+        .env(PIN_VAR, format!("{url} {key}"))
+        .env("BYNK_REGISTRY_CONFORMANCE_TOKEN", &full)
+        .env("NARROW", &narrow)
+        .output()
+        .expect("spawn");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    for id in [
+        "config.chain",
+        "publish.created",
+        "consume.resolve",
+        "yank.unyank",
+    ] {
+        assert!(
+            text.lines().any(|l| l.contains("pass") && l.contains(id)),
+            "{id}: {text}"
+        );
+    }
 }

@@ -274,9 +274,13 @@ fn client(opts: &Options, reader: &str) -> Client {
 fn first_party_key_problem(opts: &Options) -> Option<String> {
     let given = opts.key.as_deref()?;
     match first_party() {
-        Some((_, pinned)) if pinned != given => Some(format!(
-            "`--key {given}` isn't the first-party registry's pinned root ({pinned}): a registry whose id is `bynk` is verified against the pin"
-        )),
+        Some((_, pinned))
+            if fingerprint(given).is_none() || fingerprint(given) != fingerprint(&pinned) =>
+        {
+            Some(format!(
+                "`--key {given}` isn't the first-party registry's pinned root ({pinned}): a registry whose id is `bynk` is verified against the pin"
+            ))
+        }
         _ => None,
     }
 }
@@ -289,10 +293,11 @@ fn checks(run: &mut Run<'_>) {
     if let Some(problem) =
         first_party_key_problem(opts).filter(|_| run.reader == FIRST_PARTY_REGISTRY)
     {
+        run.report.registry_id = Some(FIRST_PARTY_REGISTRY.to_string());
         run.record("config.shape", S_CONFIG, Ok("`config.json` parses".into()));
         run.record("config.chain", S_TRUST, Err(problem));
         if !opts.read_only {
-            run.skip_rest("`config.json` didn't verify");
+            run.skip_rest("`--key` isn't the first-party registry's pinned root");
         }
         return;
     }
