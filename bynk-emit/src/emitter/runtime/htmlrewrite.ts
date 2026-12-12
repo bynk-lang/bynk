@@ -186,7 +186,7 @@ function decidesAnother(tag: string, name: string, attributes: ElementSnapshot["
  *   any element outside the HTML namespace (SVG and MathML are read by different rules, so `<animate
  *   values>` and the like are not judged by the HTML ones).
  */
-function checkCallbackEdit(snapshot: ElementSnapshot, namespace: string, edit: RewriteEdit): void {
+function checkCallbackEdit(snapshot: ElementSnapshot, space: string, edit: RewriteEdit): void {
   const tag = snapshot.tagName;
   if (RAW_TEXT_TAGS.has(tag) && CONTENT_INSIDE.has(edit.tag)) {
     throw new RefusedEdit(
@@ -195,7 +195,7 @@ function checkCallbackEdit(snapshot: ElementSnapshot, namespace: string, edit: R
   }
   if (!ATTRIBUTE_EDITS.has(edit.tag)) return;
   const name = (edit as { readonly name: string }).name.toLowerCase();
-  if (namespace !== HTML_NAMESPACE || FOREIGN_ONLY_TAGS.has(tag)) {
+  if (space !== HTML_NAMESPACE || FOREIGN_ONLY_TAGS.has(tag)) {
     throw new RefusedEdit(
       `a callback cannot edit the attribute ${name} of <${tag}> (${edit.tag}): it is not an HTML element, and SVG and MathML attributes are not judged by the HTML rules`,
     );
