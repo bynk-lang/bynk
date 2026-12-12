@@ -62,26 +62,50 @@ pub fn parse_entries(page: &str) -> Vec<(Version, String)> {
     out
 }
 
-/// The version a release tag names: `vX.Y.Z`, with any pre-release suffix
-/// (`v0.16.0-rc1`) dropped, as `release.yml`'s verify job does, so a pre-release
-/// tag still gets a release body.
+/// The version a release tag names: `vX.Y.Z`, or `vX.Y.Z-rc.N` for a release candidate (#5346). A
+/// candidate keeps its suffix, so `v1.0.0-rc.1` and `v1.0.0` are different releases with different
+/// notes. Any other suffix is not a release tag.
 pub fn parse_release_tag(tag: &str) -> Option<Version> {
-    let rest = tag.strip_prefix('v')?;
-    Version::parse(rest.split('-').next()?)
+    Version::parse(tag.strip_prefix('v')?)
 }
 
-fn ordering_key(v: Version) -> (u64, u64, u64) {
-    (v.major, v.minor, v.patch)
-}
-
-/// The release before `current` among `tags`: the greatest plain `vX.Y.Z` tag
-/// strictly below it. Pre-release tags (`v0.16.0-rc1`) and anything unparseable
-/// are ignored.
+/// The release before `current` among `tags`, the base its notes cover since
+/// (`design/bynk-release-discipline.md` Part 4):
+///
+/// - a stable release, and the first candidate (`rc.1`), cover everything since the last stable
+///   release: the greatest plain `vX.Y.Z` tag below it, candidates ignored;
+/// - a later candidate (`rc.N`, N > 1) covers since the previous candidate of the same
+///   `X.Y.Z`: the greatest `vX.Y.Z-rc.M` tagged with M < N. When no earlier candidate was tagged
+///   (candidates are counted by increments, so tags skip numbers) it falls back to the last
+///   stable release.
+///
+/// Anything unparseable is ignored.
 pub fn previous_tag(tags: &[String], current: Version) -> Option<Version> {
-    tags.iter()
-        .filter_map(|t| Version::parse(t.trim().strip_prefix('v')?))
-        .filter(|v| ordering_key(*v) < ordering_key(current))
-        .max_by_key(|v| ordering_key(*v))
+    let known: Vec<Version> = tags
+        .iter()
+        .filter_map(|t| parse_release_tag(t.trim()))
+        .collect();
+    if current.rc.is_some_and(|n| n > 1) {
+        let earlier_candidate = known
+            .iter()
+            .copied()
+            .filter(|v| v.rc.is_some() && v.release() == current.release() && *v < current)
+            .max();
+        if earlier_candidate.is_some() {
+            return earlier_candidate;
+        }
+    }
+    known
+        .into_iter()
+        .filter(|v| v.rc.is_none() && *v < current)
+        .max()
+}
+
+/// The tag name of [`previous_tag`], as `git` and GitHub know it (`v1.0.0-rc.1`): what the
+/// release body's "What's Changed" list (`previous_tag_name` of the generate-notes call) is based
+/// on, so it covers the same range as the Upgrading section.
+pub fn previous_tag_name(tags: &[String], current: Version) -> Option<String> {
+    previous_tag(tags, current).map(|v| format!("v{v}"))
 }
 
 /// The release-body section: breaking changes in `(prev, tag]`, oldest first.
@@ -90,12 +114,9 @@ pub fn previous_tag(tags: &[String], current: Version) -> Option<Version> {
 pub fn release_section(page: &str, prev: Option<Version>, tag: Version) -> String {
     let mut entries: Vec<(Version, String)> = parse_entries(page)
         .into_iter()
-        .filter(|(v, _)| {
-            ordering_key(*v) <= ordering_key(tag)
-                && prev.is_none_or(|p| ordering_key(*v) > ordering_key(p))
-        })
+        .filter(|(v, _)| *v <= tag && prev.is_none_or(|p| *v > p))
         .collect();
-    entries.sort_by_key(|(v, _)| ordering_key(*v));
+    entries.sort_by_key(|(v, _)| *v);
 
     let heading = match prev {
         Some(p) => format!("## Upgrading from v{p}"),
@@ -140,7 +161,7 @@ pub fn check_page(page: &str, changelog: &str) -> Vec<String> {
         ));
     }
     for pair in entries.windows(2) {
-        if ordering_key(pair[0].0) <= ordering_key(pair[1].0) {
+        if pair[0].0 <= pair[1].0 {
             problems.push(format!(
                 "{UPGRADING_PAGE}: v{} must come before v{} (newest first, no duplicates)",
                 pair[1].0, pair[0].0
@@ -194,23 +215,105 @@ mod tests {
     }
 
     #[test]
-    fn a_release_tag_may_carry_a_prerelease_suffix() {
+    fn a_release_tag_may_be_a_release_candidate() {
         assert_eq!(parse_release_tag("v0.16.0"), Some(v("0.16.0")));
-        assert_eq!(parse_release_tag("v0.16.0-rc1"), Some(v("0.16.0")));
-        assert_eq!(parse_release_tag("0.16.0"), None);
-        assert_eq!(parse_release_tag("vjunk"), None);
+        assert_eq!(parse_release_tag("v1.0.0-rc.1"), Some(v("1.0.0-rc.1")));
+        assert_eq!(
+            parse_release_tag("v1.0.0-rc.12").unwrap().to_string(),
+            "1.0.0-rc.12"
+        );
+        // Other suffixes are not release tags; neither is an unprefixed version.
+        for bad in [
+            "0.16.0",
+            "vjunk",
+            "v0.16.0-rc1",
+            "v1.0.0-rc",
+            "v1.0.0-beta.1",
+            "v1.0.0-rc.0",
+        ] {
+            assert_eq!(parse_release_tag(bad), None, "{bad}");
+        }
+    }
+
+    fn tags(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
     }
 
     #[test]
-    fn previous_tag_skips_prereleases_and_later_tags() {
-        let tags: Vec<String> = ["v0.1.0", "v0.2.1", "v0.3.0-rc1", "v0.3.0", "v0.4.0", "junk"]
-            .map(String::from)
-            .to_vec();
-        assert_eq!(previous_tag(&tags, v("0.3.0")), Some(v("0.2.1")));
-        assert_eq!(previous_tag(&tags, v("0.1.0")), None);
+    fn previous_tag_of_a_stable_release_skips_candidates_and_later_tags() {
+        let t = tags(&[
+            "v0.1.0",
+            "v0.2.1",
+            "v0.3.0-rc.1",
+            "v0.3.0",
+            "v0.4.0",
+            "junk",
+        ]);
+        assert_eq!(previous_tag(&t, v("0.3.0")), Some(v("0.2.1")));
+        assert_eq!(previous_tag(&t, v("0.1.0")), None);
         // Numeric, not lexical, ordering.
-        let tags = vec!["v0.9.0".to_string(), "v0.10.0".to_string()];
-        assert_eq!(previous_tag(&tags, v("0.11.0")), Some(v("0.10.0")));
+        let t = tags(&["v0.9.0", "v0.10.0"]);
+        assert_eq!(previous_tag(&t, v("0.11.0")), Some(v("0.10.0")));
+    }
+
+    #[test]
+    fn the_previous_tag_name_is_the_tag_as_git_knows_it() {
+        let t = tags(&["v0.923.1", "v1.0.0-rc.1", "v1.0.0-rc.4"]);
+        assert_eq!(
+            previous_tag_name(&t, v("1.0.0-rc.4")).as_deref(),
+            Some("v1.0.0-rc.1")
+        );
+        assert_eq!(
+            previous_tag_name(&t, v("1.0.0")).as_deref(),
+            Some("v0.923.1")
+        );
+        assert_eq!(previous_tag_name(&t, v("0.1.0")), None);
+    }
+
+    #[test]
+    fn the_first_candidate_and_the_release_cover_since_the_last_stable_release() {
+        let t = tags(&["v0.922.0", "v0.923.1", "v1.0.0-rc.1", "v1.0.0-rc.4"]);
+        assert_eq!(previous_tag(&t, v("1.0.0-rc.1")), Some(v("0.923.1")));
+        // 1.0.0 covers since the last STABLE release, not since the last candidate.
+        assert_eq!(previous_tag(&t, v("1.0.0")), Some(v("0.923.1")));
+    }
+
+    #[test]
+    fn a_later_candidate_covers_since_the_previous_candidate() {
+        let t = tags(&["v0.923.1", "v1.0.0-rc.1", "v1.0.0-rc.4", "v1.0.0-rc.9"]);
+        assert_eq!(previous_tag(&t, v("1.0.0-rc.4")), Some(v("1.0.0-rc.1")));
+        assert_eq!(previous_tag(&t, v("1.0.0-rc.9")), Some(v("1.0.0-rc.4")));
+        // Candidates are counted by increments, so an untagged number is no gap in the history.
+        assert_eq!(previous_tag(&t, v("1.0.0-rc.3")), Some(v("1.0.0-rc.1")));
+        // With no earlier candidate tagged it falls back to the last stable release.
+        let t = tags(&["v0.923.1"]);
+        assert_eq!(previous_tag(&t, v("1.0.0-rc.5")), Some(v("0.923.1")));
+        // Candidates of another X.Y.Z are not this candidate's predecessor.
+        let t = tags(&["v0.923.1", "v0.924.0-rc.2"]);
+        assert_eq!(previous_tag(&t, v("1.0.0-rc.5")), Some(v("0.923.1")));
+    }
+
+    #[test]
+    fn a_candidates_section_covers_its_own_increments_and_keeps_the_suffix() {
+        let page = "<!-- stamp:breaking-entries -->\n\n## v1.0.0-rc.3\n\nThree.\n\n## v1.0.0-rc.2\n\nTwo.\n\n## v1.0.0-rc.1\n\nOne.\n\n## v0.923.1\n\nOld.\n\n";
+        let s = release_section(page, Some(v("1.0.0-rc.1")), v("1.0.0-rc.3"));
+        assert!(s.starts_with("## Upgrading from v1.0.0-rc.1\n"), "{s}");
+        assert!(s.contains("**v1.0.0-rc.2** — Two."), "{s}");
+        assert!(s.contains("**v1.0.0-rc.3** — Three."), "{s}");
+        assert!(!s.contains("One.") && !s.contains("Old."), "{s}");
+        // The release covers every candidate since the last stable release.
+        let s = release_section(page, Some(v("0.923.1")), v("1.0.0"));
+        for note in ["One.", "Two.", "Three."] {
+            assert!(s.contains(note), "{s}");
+        }
+        assert!(!s.contains("Old."), "{s}");
+        assert!(
+            check_page(
+                page,
+                "**v1.0.0-rc.3** **v1.0.0-rc.2** **v1.0.0-rc.1** **v0.923.1**"
+            )
+            .is_empty()
+        );
     }
 
     #[test]

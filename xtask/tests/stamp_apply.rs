@@ -65,7 +65,8 @@ fn stamp_one_increment_with_an_adr() {
         Version {
             major: 0,
             minor: 186,
-            patch: 0
+            patch: 0,
+            rc: None,
         }
     );
     assert_eq!(plan.first_adr_number, 206);
@@ -140,7 +141,8 @@ fn stamp_two_increments_get_sequential_versions() {
         Version {
             major: 0,
             minor: 186,
-            patch: 1
+            patch: 1,
+            rc: None,
         }
     );
 
@@ -1010,4 +1012,66 @@ fn a_batch_is_numbered_in_merge_order_with_each_increments_own_pr() {
         vec![("l2-second-name", "0.186.0"), ("l11-first-name", "0.186.1")],
         "{stamped}"
     );
+}
+
+/// #5346: during the release-candidate phase every increment is the next candidate, whatever its
+/// level, and the stamp writes the candidate's whole version everywhere it writes one.
+#[test]
+fn stamp_on_a_candidate_numbers_increments_as_the_next_candidates() {
+    let root = fixture("rc");
+    fs::write(
+        root.join("Cargo.toml"),
+        "[workspace.package]\nversion = \"1.0.0-rc.1\"\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("design/pending/a-first.md"),
+        "---\nlevel: minor\nchangelog: First\n---\n\n## ADR: first-thing\ntitle: First thing\nsummary: S\n\nBody.\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("design/pending/b-second.md"),
+        "---\nlevel: patch\nchangelog: Second\n---\n",
+    )
+    .unwrap();
+
+    let plan = stamp::plan(&root).expect("plan");
+    let versions: Vec<String> = plan
+        .increments
+        .iter()
+        .map(|i| i.version.to_string())
+        .collect();
+    assert_eq!(versions, ["1.0.0-rc.2", "1.0.0-rc.3"]);
+    assert_eq!(plan.final_version().to_string(), "1.0.0-rc.3");
+
+    stamp::apply(&root, &plan, None, bumper(&root)).expect("apply");
+
+    let changelog =
+        fs::read_to_string(root.join("site/src/content/docs/reference/releases/unreleased.md"))
+            .unwrap();
+    assert!(
+        changelog.contains("| **v1.0.0-rc.2** | First |"),
+        "{changelog}"
+    );
+    assert!(
+        changelog.contains("| **v1.0.0-rc.3** | Second |"),
+        "{changelog}"
+    );
+    assert!(
+        changelog.find("v1.0.0-rc.3").unwrap() < changelog.find("v1.0.0-rc.2").unwrap(),
+        "newest on top"
+    );
+    // The ADR names the candidate in full: `1.0` would name the release.
+    let adr = fs::read_to_string(root.join("design/decisions/0206-first-thing.md")).unwrap();
+    assert!(
+        adr.contains("- **Status:** Accepted (v1.0.0-rc.2)"),
+        "{adr}"
+    );
+    assert!(
+        fs::read_to_string(root.join("Cargo.toml"))
+            .unwrap()
+            .contains("version = \"1.0.0-rc.3\"")
+    );
+    // Cutting the release is not an increment: the candidate becomes 1.0.0.
+    assert_eq!(plan.final_version().release().to_string(), "1.0.0");
 }

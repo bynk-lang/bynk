@@ -40,7 +40,7 @@ name: Release
 # A manual `workflow_dispatch` (Actions tab "Run workflow", or
 # `gh workflow run release.yml --ref v0.16.0 -f publish_crates=true
 # -f publish_npm=true`) re-runs just the registry publishes against the tag ref —
-# the override / retry path. Pre-release tags like v0.16.0-rc1 work too.
+# the override / retry path. Release-candidate tags like v1.0.0-rc.1 work too (#5346).
 on:
   push:
     tags:
@@ -93,11 +93,13 @@ jobs:
           ts="$(node -p "require('./tree-sitter-bynk/package.json').version")"
           fail=0
           test "$ts" = "$ver" || { echo "::error::tree-sitter-bynk version $ts does not match workspace version $ver"; fail=1; }
+          # The manifest version is X.Y.Z or a release candidate, X.Y.Z-rc.N (#5346).
+          scripts/ci/release-version.sh valid "$ver" || { echo "::error::workspace version $ver is neither X.Y.Z nor X.Y.Z-rc.N"; fail=1; }
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            tag="${GITHUB_REF_NAME#v}"   # strip leading v
-            base="${tag%%-*}"            # drop any -rc1 / -beta suffix
             echo "ref=tag $GITHUB_REF_NAME  manifest=$ver"
-            test "$base" = "$ver" || { echo "::error::tag $GITHUB_REF_NAME does not match workspace version $ver"; fail=1; }
+            # The WHOLE tag is compared, suffix included: v1.0.0-rc.1 needs 1.0.0-rc.1 in the
+            # manifests, so a candidate can never ship under the release's version, or the reverse.
+            scripts/ci/release-version.sh check-tag "$GITHUB_REF_NAME" "$ver" || { echo "::error::tag $GITHUB_REF_NAME does not match workspace version $ver (expected v$ver)"; fail=1; }
           else
             echo "::notice::manual dispatch from $GITHUB_REF_NAME — will publish manifest version $ver"
           fi
@@ -111,8 +113,9 @@ jobs:
         # anything is built or published.
         run: |
           ver="$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')"
-          # Release pages use dashes (v0-639-1.md): Astro drops dots from URLs.
-          page="site/src/content/docs/reference/releases/v${ver//./-}.md"
+          # Release pages use dashes (v0-639-1.md): Astro drops dots from URLs. A release candidate
+          # has a page of its own (v1-0-0-rc-1.md, #5346); the release keeps v1-0-0.md.
+          page="site/src/content/docs/reference/releases/$(scripts/ci/release-version.sh page-stem "$ver").md"
           if [ -f "$page" ]; then
             echo "::notice::$page is present"
           else
@@ -572,6 +575,7 @@ jobs:
       contents: read
     outputs:
       upgrading: ${{ steps.notes.outputs.upgrading }}
+      previous: ${{ steps.notes.outputs.previous }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -586,6 +590,10 @@ jobs:
         run: |
           cargo run --quiet --package xtask -- release-notes "$TAG" > upgrading.md
           cat upgrading.md
+          # The tag the section is based on, so GitHub's "What's Changed" list below covers the
+          # same range: the last stable release, or for a later candidate the previous one.
+          previous="$(cargo run --quiet --package xtask -- release-notes --previous "$TAG")"
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
           {
             echo "upgrading<<UPGRADING_EOF"
             cat upgrading.md
@@ -653,8 +661,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           UPGRADING: ${{ needs.release-notes.outputs.upgrading }}
+          PREVIOUS: ${{ needs.release-notes.outputs.previous }}
         run: |
-          gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" --jq .body > "$RUNNER_TEMP/generated.md"
+          # `previous_tag_name` is the base of the Upgrading section (see `release-notes`), so a
+          # candidate's list runs since the previous candidate rather than since GitHub's guess.
+          prev=()
+          if [ -n "$PREVIOUS" ]; then prev=(-f previous_tag_name="$PREVIOUS"); fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" "${prev[@]}" --jq .body > "$RUNNER_TEMP/generated.md"
           # The whole body goes through the script: the upgrading section quotes contributor-written
           # `breaking:` text, which can carry a bare `@name(...)` as well.
           {
@@ -684,6 +697,9 @@ jobs:
             ${{ runner.temp }}/installers/install.ps1
           body_path: ${{ runner.temp }}/release-body.md
           fail_on_unmatched_files: true
+          # A release candidate (any tag with a `-`) is a pre-release: GitHub keeps it off "latest",
+          # so `releases/latest/download/install.sh` stays the last stable release (#5346).
+          prerelease: ${{ contains(github.ref_name, '-') }}
 
   # Tell the bynk-lang org canary that this release exists. The canary
   # (bynk-lang/.github, canary/README.md) re-runs every enrolled example and
@@ -845,7 +861,13 @@ jobs:
           if npm view "$name@$ver" version >/dev/null 2>&1; then
             echo "::notice::$name@$ver already on npm — skipping"
           else
-            npm publish --access public --provenance
+            # A pre-release (1.0.0-rc.N) takes the `next` dist-tag, never `latest`: npm refuses a
+            # pre-release without a --tag, and `latest` is what a plain install resolves (#5346).
+            # Assigned first, so that a failure of the helper (an unrecognised version) stops the
+            # step under `-e` instead of publishing with no tag at all.
+            tag_args="$(../scripts/ci/release-version.sh npm-tag-args "$ver")"
+            # shellcheck disable=SC2086 # the helper prints "--tag next" or nothing, to be split
+            npm publish --access public --provenance $tag_args
           fi
 
   # The run's own verdict on a tag push. Every job above is skipped, not failed,

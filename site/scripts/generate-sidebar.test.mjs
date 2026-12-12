@@ -110,6 +110,35 @@ test("release pages sort Unreleased first, then by version, newest first", () =>
   ]);
 });
 
+test("a release candidate's page sorts below its release, above the candidate before it", () => {
+  const pages = [
+    "reference/releases/index.md",
+    "reference/releases/unreleased.md",
+    "reference/releases/v0-923-1.md",
+    "reference/releases/v1-0-0-rc-1.md",
+    "reference/releases/v1-0-0-rc-10.md",
+    "reference/releases/v1-0-0.md",
+    "reference/releases/v1-0-0-rc-2.md",
+  ];
+  assert.deepEqual(releasePages("reference/releases", pages), [
+    "reference/releases/unreleased.md",
+    "reference/releases/v1-0-0.md",
+    "reference/releases/v1-0-0-rc-10.md",
+    "reference/releases/v1-0-0-rc-2.md",
+    "reference/releases/v1-0-0-rc-1.md",
+    "reference/releases/v0-923-1.md",
+  ]);
+});
+
+test("a release candidate's sidebar label keeps its suffix", () => {
+  const pages = [...PAGES, "reference/releases/index.md", "reference/releases/unreleased.md", "reference/releases/v1-0-0.md", "reference/releases/v1-0-0-rc-2.md", "reference/releases/v1-0-0-rc-1.md"];
+  const reference = buildSidebar(WITH_RELEASES, pages).find((e) => e.label === "Reference");
+  assert.deepEqual(
+    reference.items.map((i) => i.label),
+    ["Overview", "Unreleased", "v1.0.0", "v1.0.0-rc.2", "v1.0.0-rc.1"],
+  );
+});
+
 test("{release pages} lists them in the sidebar and in the contents check", () => {
   const pages = [...PAGES, ...RELEASES];
   const sidebar = buildSidebar(WITH_RELEASES, pages);

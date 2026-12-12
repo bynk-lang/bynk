@@ -41,9 +41,16 @@ const TABLE: &str = "| Version | Highlights |\n|---|---|";
 /// A release page's file stem, `v0-639-1` for v0.639.1. Astro slugifies a
 /// file name into its URL and drops dots, so `v0.639.1.md` would be served at
 /// `/v06391/`, which another version could also claim; dashes keep the URL
-/// readable and unique. The page's title keeps the dots.
+/// readable and unique. The page's title keeps the dots. A release candidate has a page of its own
+/// (`v1-0-0-rc-1`, #5346), and the release it leads to keeps `v1-0-0`; `scripts/ci/release-version.sh`
+/// derives the same stem for the release workflow (`v${ver//[.-]/-}`-style), and a test pins them
+/// together.
 pub fn release_stem(version: Version) -> String {
-    format!("v{}-{}-{}", version.major, version.minor, version.patch)
+    let base = format!("v{}-{}-{}", version.major, version.minor, version.patch);
+    match version.rc {
+        Some(n) => format!("{base}-rc-{n}"),
+        None => base,
+    }
 }
 
 /// The route the site serves the release page for `version` at.
@@ -191,13 +198,63 @@ pub fn plan_cut(root: &Path, version: Version, date: &str) -> Result<(String, Cu
         .map_err(|e| {
             format!("node is needed to regenerate {REFERENCE_SIDEBAR}, and cannot run: {e}")
         })?;
-    let done = cut(&read(UNRELEASED_PAGE)?, &read(INDEX_PAGE)?, version, date)?;
+    let mut done = cut(&read(UNRELEASED_PAGE)?, &read(INDEX_PAGE)?, version, date)?;
+    done.release = with_candidate_links(&done.release, version, &candidates_cut(root, version));
     let rows = done
         .release
         .lines()
         .filter(|l| l.starts_with("| **v"))
         .count();
     Ok((page, done, rows))
+}
+
+/// The release candidates of `version` that have a page already (`v1-0-0-rc-1.md`, …), oldest
+/// first. Empty for a candidate, which has no candidates of its own.
+fn candidates_cut(root: &Path, version: Version) -> Vec<Version> {
+    if version.rc.is_some() {
+        return Vec::new();
+    }
+    let prefix = format!("{}-rc-", release_stem(version));
+    let mut found: Vec<Version> = fs::read_dir(root.join(RELEASES_DIR))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            let n: u64 = name
+                .strip_prefix(&prefix)?
+                .strip_suffix(".md")?
+                .parse()
+                .ok()?;
+            Some(Version {
+                rc: Some(n),
+                ..version
+            })
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// `release` (a release page) with a line linking each of its candidates' pages, so a reader can
+/// walk the series from the release back through every candidate (#5346). A release with no
+/// candidate page is returned as it is. The line goes before the changelog table.
+pub fn with_candidate_links(release: &str, version: Version, candidates: &[Version]) -> String {
+    if candidates.is_empty() {
+        return release.to_string();
+    }
+    let links: Vec<String> = candidates
+        .iter()
+        .map(|c| format!("[v{c}]({})", release_route(*c)))
+        .collect();
+    let line = format!(
+        "The release candidates that led to v{version}: {}.\n\n",
+        links.join(", ")
+    );
+    match release.find(TABLE) {
+        Some(at) => format!("{}{line}{}", &release[..at], &release[at..]),
+        None => release.to_string(),
+    }
 }
 
 /// Cut the release for `version` in the tree at `root`: the release page, the emptied Unreleased
@@ -322,6 +379,36 @@ mod tests {
 
     fn v(s: &str) -> Version {
         Version::parse(s).unwrap()
+    }
+
+    #[test]
+    fn a_candidate_has_a_page_of_its_own_and_the_release_keeps_the_plain_one() {
+        assert_eq!(release_stem(v("1.0.0-rc.1")), "v1-0-0-rc-1");
+        assert_eq!(release_stem(v("1.0.0-rc.12")), "v1-0-0-rc-12");
+        assert_eq!(release_stem(v("1.0.0")), "v1-0-0");
+        assert_eq!(release_stem(v("0.639.1")), "v0-639-1");
+        assert_eq!(
+            release_route(v("1.0.0-rc.1")),
+            "/reference/releases/v1-0-0-rc-1/"
+        );
+        assert_eq!(
+            release_page(v("1.0.0-rc.2")),
+            format!("{RELEASES_DIR}/v1-0-0-rc-2.md")
+        );
+    }
+
+    #[test]
+    fn a_release_links_each_of_its_candidates_pages() {
+        let page = "---\ntitle: v1.0.0\n---\nReleased.\n\n| Version | Highlights |\n|---|---|\n| **v1.0.0** | x |\n";
+        let out = with_candidate_links(page, v("1.0.0"), &[v("1.0.0-rc.1"), v("1.0.0-rc.3")]);
+        assert!(
+            out.contains(
+                "The release candidates that led to v1.0.0: [v1.0.0-rc.1](/reference/releases/v1-0-0-rc-1/), [v1.0.0-rc.3](/reference/releases/v1-0-0-rc-3/).\n\n| Version |"
+            ),
+            "{out}"
+        );
+        // No candidate page, no line.
+        assert_eq!(with_candidate_links(page, v("1.0.0"), &[]), page);
     }
 
     const INDEX: &str = "---\ntitle: Releases\n---\nIntro.\n\n\
