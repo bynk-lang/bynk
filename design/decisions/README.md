@@ -17,6 +17,7 @@ or a row links to no file. Summaries and statuses are curated by hand; the
 
 | # | Decision | Status |
 |---|---|---|
+| [1256](1256-release-draft-then-publish.md) | **The GitHub release is a draft until every asset is on it** (v1.0.0-rc.2) — What #5439 settles: why the release is created as a draft, how the draft is checked, and how it is published | Accepted (v1.0.0-rc.2) |
 | [1255](1255-scoped-resource-no-opaque-arguments.md) | **While a scoped resource is in scope, no opaque value is passed to a function** (v0.940) — How `Tcp.withConnection` keeps an effect that captured its connection from running after the connection is closed, and what the rule costs | Accepted (v0.940) |
 | [1254](1254-release-candidate-tooling.md) | **A release candidate is a version of its own: whole-tag checks, a page per candidate, and notes since the previous candidate** (v0.939.4) — What #5346 settles so that 1.0.0-rc.1 can be cut: the version type, how the stamp counts candidates, the page name, the pre-release flags, the notes bases and the banner wording | Accepted (v0.939.4) |
 | [1253](1253-tcp-slice-1-closes-without-doctor.md) | **Slice 1 of outbound TCP checks its runtime on workerd, and leaves `bynk doctor` out** (v0.939.1) — What slice 1 tests against the real platform, what its docs say, and why `bynk doctor` has no `Tcp` row | Accepted (v0.939.1) |

@@ -1,11 +1,6 @@
----
-level: patch
-changelog: The release workflow creates the GitHub release as a draft, uploads every asset to it, checks the draft holds them all, and only then publishes it (a pre-release stays a pre-release, a stable release becomes the latest), so a release candidate is no longer published with no assets under immutable releases (#5439)
----
+# 1256 — The GitHub release is a draft until every asset is on it
 
-## ADR: release-draft-then-publish
-title: The GitHub release is a draft until every asset is on it
-summary: What #5439 settles: why the release is created as a draft, how the draft is checked, and how it is published
+- **Status:** Accepted (v1.0.0-rc.2)
 
 - **Provenance:** #5439, found when `v1.0.0-rc.1` published to crates.io and npm but its GitHub Release job failed. Follows `release-candidate-tooling` (#5346).
 - **Relates:** `bynk-release-discipline.md` Part 4.

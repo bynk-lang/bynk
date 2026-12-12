@@ -2106,3 +2106,4 @@ claude-l43-5405-href-of dda8cb113ac39611 0.939.2
 claude-first-party-pin 4903ff8bea8c892c 0.939.3
 claude-l46-5346-prerelease f8685516dce82def 0.939.4 adr:1254
 claude-l50-5400-scoped-effects 6031e533dcae68e3 0.940.0 adr:1255
+claude-l46-5439-draft-release 5492984d6d184623 1.0.0-rc.2 adr:1256
