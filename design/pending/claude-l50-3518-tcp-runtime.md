@@ -41,4 +41,7 @@ reset, and a server that does not speak TLS gives `startTls()` nothing to report
 
 **Consequences.** The checker's rules and this runtime together keep a socket inside its closure.
 The unit tier stubs `withConnection` as it does any operation, which tests a handler's branches but
-does not run the closure; a scripted connection that does is a later slice.
+does not run the closure; a scripted connection that does (Reset and Closed as distinct
+outcomes, as the slice-0 ADR sketched) is a later slice, filed as #5419. Slice 1's test tiers are that
+stub, the integration seam (`__bynkTcpConnect`, pointed at a loopback server on Node) and the workerd
+conformance fixture.
