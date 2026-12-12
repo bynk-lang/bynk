@@ -644,32 +644,41 @@ fn the_release_is_a_draft_until_every_asset_is_uploaded() {
         "the release action stays pinned by SHA"
     );
     // Nothing else in the workflows reacts to a release being published, so nothing depends on it
-    // existing before the publish step.
-    for wf in [
-        "release.yml",
-        "release-bootstrap.yml",
-        "ci.yml",
-        "deploy-site.yml",
-    ] {
-        let text = read(&format!(".github/workflows/{wf}"));
+    // existing before the publish step: every workflow file is read, not a chosen few.
+    let mut read_any = 0;
+    for entry in fs::read_dir(repo().join(".github/workflows")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "yml") {
+            continue;
+        }
+        read_any += 1;
+        let text = fs::read_to_string(&path).unwrap();
         assert!(
             !text.contains("types: [published") && !text.contains("release:\n    types"),
-            "{wf} triggers on a release event"
+            "{} triggers on a release event",
+            path.display()
         );
     }
+    assert!(read_any > 10, "the workflows directory was not read");
+    // The two steps act on the action's release by its id, not by tag.
+    assert!(
+        yaml[upload..check].contains("\n        id: release\n"),
+        "the action step needs `id: release`"
+    );
+    assert!(yaml.contains("RELEASE_ID: ${{ steps.release.outputs.id }}"));
+    assert!(!yaml.contains("gh release edit") && !yaml.contains("gh release view"));
 }
 
 fn gh_stub(s: &Scratch, log: &Path) {
-    // `gh release view … --json isDraft` answers $DRAFT, `… --json assets` the lines of $ASSETS;
-    // `gh release edit …` is recorded.
+    // `gh api repos/R/releases/ID --jq .draft` answers $DRAFT; `gh api --paginate …/assets` the lines
+    // of $ASSETS; `gh api --method PATCH …` is recorded, with the id it names.
     s.stub(
         "gh",
         &format!(
             "case \"$*\" in\n\
-             *'--json isDraft,isPrerelease'*) echo 'published: draft=false prerelease=?' ;;\n\
-             *'--json isDraft'*) echo \"$DRAFT\" ;;\n\
-             *'--json assets'*) cat \"$ASSETS\" ;;\n\
-             *'release edit'*) echo \"$*\" >> {} ;;\n\
+             *'--method PATCH'*) echo \"$*\" >> {} ; echo 'published: draft=false prerelease=?' ;;\n\
+             *'/assets'*) cat \"$ASSETS\" ;;\n\
+             *'--jq .draft'*) echo \"$DRAFT\" ;;\n\
              esac",
             log.display()
         ),
@@ -678,14 +687,17 @@ fn gh_stub(s: &Scratch, log: &Path) {
 
 #[test]
 fn the_draft_is_published_as_a_pre_release_or_as_latest() {
-    for (tag, flag) in [("v1.0.0-rc.2", "--prerelease"), ("v1.0.0", "--latest")] {
+    for (tag, prerelease, latest) in [
+        ("v1.0.0-rc.2", "true", "false"),
+        ("v1.0.0", "false", "true"),
+    ] {
         let s = Scratch::new("publish");
         let log = s.0.join("gh.log");
         gh_stub(&s, &log);
         let o = bash(
             &s.0,
             &run_block("Publish the release"),
-            &[("TAG", tag), ("GH_REPO", "o/r")],
+            &[("TAG", tag), ("GH_REPO", "o/r"), ("RELEASE_ID", "4242")],
             Some(&s.0.join("bin")),
         );
         assert!(
@@ -693,11 +705,22 @@ fn the_draft_is_published_as_a_pre_release_or_as_latest() {
             "{tag}: {}",
             String::from_utf8_lossy(&o.stderr)
         );
+        // The release the action made, by id, not by tag; a candidate is never "latest".
         assert_eq!(
             fs::read_to_string(&log).unwrap().trim(),
-            format!("release edit {tag} --draft=false {flag}"),
+            format!(
+                "api --method PATCH repos/o/r/releases/4242 -F draft=false -F prerelease={prerelease} -f make_latest={latest} --jq \"published: draft=\\(.draft) prerelease=\\(.prerelease)\""
+            ),
             "{tag}"
         );
+        // Without an id (the action returned none) it refuses rather than guessing a release.
+        let o = bash(
+            &s.0,
+            &run_block("Publish the release"),
+            &[("TAG", tag), ("GH_REPO", "o/r"), ("RELEASE_ID", "")],
+            Some(&s.0.join("bin")),
+        );
+        assert!(!o.status.success(), "{tag}: published with no release id");
     }
 }
 
@@ -724,6 +747,7 @@ fn the_draft_is_checked_for_every_asset_before_it_is_published() {
             &[
                 ("TAG", "v1.0.0-rc.1"),
                 ("GH_REPO", "o/r"),
+                ("RELEASE_ID", "4242"),
                 ("DRAFT", draft),
                 ("ASSETS", assets.to_str().unwrap()),
                 ("RUNNER_TEMP", tmp.to_str().unwrap()),
