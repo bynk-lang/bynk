@@ -1,5 +1,6 @@
 ---
 level: minor
+probes: diagnostic_coverage, emit_diagnostics, explained_codes
 changelog: While a `Tcp` connection is in scope, an effect, a function or a stream is not passed to a function (`bynk.tcp.scoped_effect_passed`), which closes the indirect route by which an effect that captured the connection could run after it was closed (closes #5400)
 ---
 
