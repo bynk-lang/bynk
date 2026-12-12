@@ -1090,6 +1090,13 @@ interface TcpWriter {
   releaseLock(): void;
 }
 
+/** What one `withConnection` holds: the socket to close at the end, and every connection made on it
+ * (the plaintext one and, after `startTls()`, the TLS one), all of which are closed with it. */
+interface TcpHolder {
+  socket: TcpSocket;
+  conns: { closed: boolean }[];
+}
+
 /** A line (`readLine`, `readUntil`) is refused past this many bytes, so a peer cannot grow it. */
 const TCP_LINE_LIMIT = 64 * 1024;
 
@@ -1126,15 +1133,19 @@ export class WorkersTcpConn {
   closed = false;
   remote: string | undefined;
 
-  private holder: { socket: TcpSocket };
+  private holder: TcpHolder;
   private config: TcpConfig;
   private socket: TcpSocket;
+  // A read that timed out is still outstanding on the reader: the next `fill()` waits on it, so
+  // the bytes it later delivers are not handed to a promise nobody awaits.
+  private pending: Promise<{ done: boolean; value?: Uint8Array }> | undefined;
 
   // Declared fields, not parameter properties: the binding stays strip-removable (ADR 0136).
-  constructor(holder: { socket: TcpSocket }, config: TcpConfig, socket: TcpSocket) {
+  constructor(holder: TcpHolder, config: TcpConfig, socket: TcpSocket) {
     this.holder = holder;
     this.config = config;
     this.socket = socket;
+    holder.conns.push(this);
   }
 
   private readerOf(): TcpReader {
@@ -1151,13 +1162,16 @@ export class WorkersTcpConn {
   private async fill(): Promise<TcpError | undefined> {
     if (this.eof) return { tag: "Closed" };
     let outcome: { done: boolean; value?: Uint8Array } | typeof TCP_TIMED_OUT;
+    this.pending ??= this.readerOf().read();
     try {
-      outcome = await tcpWithin(this.readerOf().read(), this.config.timeoutMs);
+      outcome = await tcpWithin(this.pending, this.config.timeoutMs);
     } catch (e) {
+      this.pending = undefined;
       rethrowNotStubbed(e);
       return { tag: "Reset" };
     }
     if (outcome === TCP_TIMED_OUT) return { tag: "Timeout" };
+    this.pending = undefined;
     if (outcome.done) {
       this.eof = true;
       return { tag: "Closed" };
@@ -1200,6 +1214,7 @@ export class WorkersTcpConn {
     for (;;) {
       const at = WorkersTcpConn.indexOf(this.buffer, delimiter, from);
       if (at >= 0) {
+        if (at > TCP_LINE_LIMIT) return Err({ tag: "LimitExceeded" });
         const found = this.take(at);
         this.take(delimiter.length);
         return Ok(found);
@@ -1255,17 +1270,19 @@ export class WorkersTcpConn {
     return Ok(undefined);
   }
 
-  /** What is buffered, then what the peer sends, until it ends its side. */
+  /**
+   * What is buffered, then what the peer sends, until it ends its side. Each chunk is read under
+   * `@timeout` like any other read; a timeout or a reset faults the stream, since a stream has no
+   * `Result` to carry it, and a stream that outlives the closure faults too.
+   */
   async *stream(): AsyncGenerator<Uint8Array> {
-    if (this.closed) throw new Error("bynk.cloudflare.Tcp: the connection is closed");
-    if (this.buffer.length > 0) yield this.take(this.buffer.length);
-    while (!this.eof) {
-      const next = await this.readerOf().read();
-      if (next.done) {
-        this.eof = true;
-        return;
-      }
-      if (next.value !== undefined) yield next.value;
+    for (;;) {
+      if (this.closed) throw new Error("bynk.cloudflare.Tcp: the connection is closed");
+      if (this.buffer.length > 0) yield this.take(this.buffer.length);
+      const failed = await this.fill();
+      if (failed === undefined) continue;
+      if (failed.tag === "Closed" && this.eof) return;
+      throw new Error(`bynk.cloudflare.Tcp: the stream failed (${failed.tag})`);
     }
   }
 
@@ -1278,8 +1295,8 @@ export class WorkersTcpConn {
     if (this.closed) return Err({ tag: "Closed" });
     if (this.config.tls !== "starttls") return Err({ tag: "Other", message: "startTls() on a connection that is not a STARTTLS one" });
     // A reply a server (or something in the path) slipped in ahead of the handshake would be read
-    // as if it came over TLS.
-    if (this.buffer.length > 0) return Err({ tag: "TlsFailed" });
+    // as if it came over TLS, and a read still outstanding could take the first bytes of it.
+    if (this.buffer.length > 0 || this.pending !== undefined) return Err({ tag: "TlsFailed" });
     this.reader?.releaseLock();
     this.writer?.releaseLock();
     this.reader = undefined;
@@ -1291,6 +1308,10 @@ export class WorkersTcpConn {
       rethrowNotStubbed(e);
       return Err({ tag: "TlsFailed" });
     }
+    // The platform has taken the plaintext socket from here on: this connection is finished
+    // whatever follows, and the upgraded socket is the one to close.
+    this.closed = true;
+    this.holder.socket = upgraded;
     try {
       const opened = await tcpWithin(upgraded.opened, this.config.timeoutMs);
       if (opened === TCP_TIMED_OUT) return Err({ tag: "TlsFailed" });
@@ -1298,8 +1319,6 @@ export class WorkersTcpConn {
       rethrowNotStubbed(e);
       return Err({ tag: "TlsFailed" });
     }
-    this.closed = true;
-    this.holder.socket = upgraded;
     const next = new WorkersTcpConn(this.holder, this.config, upgraded);
     next.remote = this.remote;
     return Ok(next);
@@ -1331,8 +1350,7 @@ export class WorkersTcp implements Tcp {
       const message = tcpMessage(e);
       return Err(/parse|missing port/i.test(message) ? { tag: "Other", message } : { tag: "Disallowed" });
     }
-    const holder = { socket };
-    let conn: WorkersTcpConn | undefined;
+    const holder: TcpHolder = { socket, conns: [] };
     try {
       let info: { readonly remoteAddress?: string } | undefined;
       try {
@@ -1344,11 +1362,11 @@ export class WorkersTcp implements Tcp {
         // One message whatever the cause (a closed port, a certificate that does not verify).
         return Err({ tag: "Other", message: tcpMessage(e) });
       }
-      conn = new WorkersTcpConn(holder, cfg, socket);
+      const conn = new WorkersTcpConn(holder, cfg, socket);
       conn.remote = info?.remoteAddress;
       return Ok(await f(conn as unknown as TlsConn & TcpConn));
     } finally {
-      if (conn !== undefined) conn.closed = true;
+      for (const c of holder.conns) c.closed = true;
       try {
         await holder.socket.close();
       } catch (e) {
