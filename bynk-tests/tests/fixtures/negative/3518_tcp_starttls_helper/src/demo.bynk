@@ -1,0 +1,20 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TcpConn, TlsConn }
+
+// #3518: the upgrade in a helper was missed (a false `starttls_unused`); it must be in the closure.
+capability Mail = Tcp @host("mail.example") @port(587) @tls(starttls)
+
+fn upgrade(c: TcpConn) -> Effect[Result[TlsConn, TcpError]] {
+  c.startTls()
+}
+
+service api from http {
+  on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Mail {
+    let r <- Mail.withConnection((c: TcpConn) => {
+      let _ <- upgrade(c)
+      Effect.pure("x")
+    })
+    Ok("x")
+  }
+}

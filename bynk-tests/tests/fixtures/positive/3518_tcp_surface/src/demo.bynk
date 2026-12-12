@@ -1,0 +1,50 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn, TcpConn }
+consumes bynk { Secret }
+
+// #3518: a destination fixed where it is declared; TLS from the first byte by default.
+capability Cache = Tcp @host("cache.example") @port(6379) @tls(on) @timeout(2.seconds)
+
+// A STARTTLS instance: plaintext until the closure upgrades it.
+capability Smtp = Tcp @host("mail.example") @port(587) @tls(starttls)
+
+// Plaintext is a stated choice with a reason, and still warns.
+capability Plain = Tcp @host("cache.example") @port(6380) @tls(off) @cleartext("private network")
+
+fn auth(c: TlsConn, key: Secret) -> Effect[Result[(), TcpError]] {
+    c.sendSecret(key)
+}
+
+fn ping(c: TlsConn) -> Effect[Result[String, TcpError]] {
+    c.readLine()
+}
+
+service api from http {
+    on GET("/ping") () -> Effect[HttpResult[String]] by Visitor given Cache {
+        let reply <- Cache.withConnection((c: TlsConn) => {
+            let sent <- c.send(Bytes.fromUtf8("PING\r\n"))
+            ping(c)
+        })
+        match reply {
+            Ok(Ok(line)) => Ok(line)
+            _ => Ok("unavailable")
+        }
+    }
+
+    on GET("/greet") () -> Effect[HttpResult[String]] by Visitor given Smtp {
+        let reply <- Smtp.withConnection((c: TcpConn) => {
+            let up <- c.startTls()
+            Effect.pure("upgraded")
+        })
+        match reply {
+            Ok(note) => Ok(note)
+            Err(_) => Ok("unavailable")
+        }
+    }
+
+    on GET("/raw") () -> Effect[HttpResult[String]] by Visitor given Plain {
+        let reply <- Plain.withConnection((c: TcpConn) => c.readAll(1024))
+        Ok("done")
+    }
+}

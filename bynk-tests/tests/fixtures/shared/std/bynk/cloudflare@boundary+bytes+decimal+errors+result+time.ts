@@ -1890,6 +1890,68 @@ export const ContainerError = {
 };
 
 /**
+ * Why a `Tcp` call did not complete. Cloudflare's runtime reports a connect that
+ * fails with one message whatever the cause (a closed port, a refused address, a
+ * certificate that does not verify, a name that resolves somewhere private), so
+ * `bynk` does not guess one: a failed connect, and a failed TLS handshake under
+ * `@tls(on)`, are `Other(message)`, carrying the platform's text for a person to
+ * read, never to `match` on. Only what the runtime can tell is told:
+ * `Disallowed` is a destination the platform refuses outright (it throws at once,
+ * as for port 25), `Timeout` is the instance's `@timeout` running out on the
+ * connect or on a read, `Closed` is the peer ending the stream before a whole
+ * message arrived, `Reset` is a read failing on a connection that was open,
+ * `TlsFailed` is a handshake that failed or stalled after `startTls()`, and
+ * `LimitExceeded` is a line, an `until` or an `all` longer than the limit it was
+ * given. The platform may name more causes later, so a `match` over this type
+ * needs a wildcard.
+ */
+export type TcpError =
+    { readonly tag: "Refused" }
+  | { readonly tag: "Timeout" }
+  | { readonly tag: "Closed" }
+  | { readonly tag: "Reset" }
+  | { readonly tag: "TlsFailed" }
+  | { readonly tag: "Disallowed" }
+  | { readonly tag: "LimitExceeded" }
+  | { readonly tag: "Other"; readonly message: string };
+
+export const TcpError = {
+  Refused: { tag: "Refused" } as TcpError,
+  Timeout: { tag: "Timeout" } as TcpError,
+  Closed: { tag: "Closed" } as TcpError,
+  Reset: { tag: "Reset" } as TcpError,
+  TlsFailed: { tag: "TlsFailed" } as TcpError,
+  Disallowed: { tag: "Disallowed" } as TcpError,
+  LimitExceeded: { tag: "LimitExceeded" } as TcpError,
+  Other: (message: string): TcpError => ({ tag: "Other", message }),
+};
+
+/**
+ * An open TLS connection, from `Tcp.withConnection` on an instance declared
+ * `@tls(on)`, or from `startTls()` on a `TcpConn`. It exists only inside the
+ * closure `withConnection` runs, and is closed when that closure finishes: it
+ * cannot be returned, stored or sent. It carries a stream, so it is not data;
+ * nothing about it can be written or read by a program but the operations of
+ * its kernel (`send`, `sendSecret`, `readLine`, `readExactly`, `readUntil`,
+ * `readAll`, `stream`, `sendStream`, `peer`). `sendSecret` is the only way to
+ * write a `Secret`, and it exists only on a TLS connection.
+ */
+export type TlsConn = { send(data: globalThis.Uint8Array): globalThis.Promise<Result<void, TcpError>>; sendSecret(secret: Secret): globalThis.Promise<Result<void, TcpError>>; readLine(): globalThis.Promise<Result<string, TcpError>>; readExactly(n: number): globalThis.Promise<Result<globalThis.Uint8Array, TcpError>>; readUntil(delimiter: globalThis.Uint8Array): globalThis.Promise<Result<globalThis.Uint8Array, TcpError>>; readAll(max: number): globalThis.Promise<Result<globalThis.Uint8Array, TcpError>>; stream(): AsyncIterable<globalThis.Uint8Array>; sendStream(body: AsyncIterable<globalThis.Uint8Array>): globalThis.Promise<Result<void, TcpError>>; peer(): Option<string> };
+
+export const TlsConn = {};
+
+/**
+ * An open plaintext connection, from `Tcp.withConnection` on an instance declared
+ * `@tls(off)` or `@tls(starttls)`. It has `TlsConn`'s operations except
+ * `sendSecret`, so a `Secret` cannot be written to it, and on a `@tls(starttls)`
+ * instance it has `startTls()`, which gives the `TlsConn` to carry on with. The
+ * `TcpConn` is dead once it has been upgraded.
+ */
+export type TcpConn = { send(data: globalThis.Uint8Array): globalThis.Promise<Result<void, TcpError>>; readLine(): globalThis.Promise<Result<string, TcpError>>; readExactly(n: number): globalThis.Promise<Result<globalThis.Uint8Array, TcpError>>; readUntil(delimiter: globalThis.Uint8Array): globalThis.Promise<Result<globalThis.Uint8Array, TcpError>>; readAll(max: number): globalThis.Promise<Result<globalThis.Uint8Array, TcpError>>; stream(): AsyncIterable<globalThis.Uint8Array>; sendStream(body: AsyncIterable<globalThis.Uint8Array>): globalThis.Promise<Result<void, TcpError>>; peer(): Option<string>; startTls(): globalThis.Promise<Result<TlsConn, TcpError>> };
+
+export const TcpConn = {};
+
+/**
  * A Cloudflare Workers KV namespace: a key/value store with optional per-entry
  * expiry and prefix listing.
  *
@@ -2748,6 +2810,36 @@ export interface MtlsCertificate {
 }
 
 export const __MtlsCertificateToken: symbol = globalThis.Symbol("MtlsCertificate");
+
+/**
+ * Outbound TCP to a destination fixed at its declaration: `capability Cache =
+ * Tcp @host(CACHE_HOST) @port(6379) @tls(on) @timeout(2.seconds)`. The host and
+ * port are written out or are constants (a constant's value may come from
+ * `bynk.toml` per environment, `env(NAME)`), never computed from a request, so
+ * nothing a request carries can steer a connection. A bare `given Tcp` names no
+ * destination and is refused, and `Tcp` is refused in an agent: an open socket
+ * pins a Durable Object in memory and bills its duration.
+ *
+ * `withConnection(f)` is the only way to open a connection: it connects, runs
+ * `f` with the connection, and closes it when `f` finishes or faults. `f` is a
+ * closure, which a capability operation otherwise cannot take; this is the one
+ * exception, for an operation that runs the closure inside the call. The
+ * connection is a `TlsConn` under `@tls(on)` (the default) and a `TcpConn`
+ * under `@tls(off)` or `@tls(starttls)`, and `f`'s result cannot contain
+ * either (`bynk.tcp.connection_escapes`).
+ *
+ * Every connect and every read is bounded by `@timeout` (10 seconds when you
+ * write none, at most 120), which is also how a `startTls()` against a server
+ * that does not speak TLS fails: Cloudflare gives it no error, it just stalls.
+ * Each `connect()` counts as a subrequest. Postgres and MySQL belong to
+ * Hyperdrive, HTTP to `Fetch` and `Upstream`, and mail to Email Workers: port
+ * 25 is refused (`bynk.tcp.port_25`).
+ */
+export interface Tcp {
+  withConnection<T>(f: (a0: TlsConn & TcpConn) => globalThis.Promise<T>): globalThis.Promise<Result<T, TcpError>>;
+}
+
+export const __TcpToken: symbol = globalThis.Symbol("Tcp");
 
 export function __serialise_AiError(value: AiError): __JsonValue {
   switch (value.tag) {
@@ -5941,6 +6033,61 @@ export function __deserialise_SqlValue(json: __JsonValue, path: string = "$"): R
       }
       const __value = __value$ms;
       return Ok({ tag: "Timestamp", value: __value } as SqlValue);
+    }
+    default:
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
+  }
+}
+
+export function __serialise_TcpError(value: TcpError): __JsonValue {
+  switch (value.tag) {
+    case "Refused":
+      return { kind: "Refused" };
+    case "Timeout":
+      return { kind: "Timeout" };
+    case "Closed":
+      return { kind: "Closed" };
+    case "Reset":
+      return { kind: "Reset" };
+    case "TlsFailed":
+      return { kind: "TlsFailed" };
+    case "Disallowed":
+      return { kind: "Disallowed" };
+    case "LimitExceeded":
+      return { kind: "LimitExceeded" };
+    case "Other": {
+      return { kind: "Other", message: value.message as __JsonValue };
+    }
+  }
+}
+
+export function __deserialise_TcpError(json: __JsonValue, path: string = "$"): Result<TcpError, __BoundaryError> {
+  if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
+  }
+  const obj = json as { [k: string]: __JsonValue };
+  const kind = obj["kind"];
+  switch (kind) {
+    case "Refused":
+      return Ok({ tag: "Refused" } as TcpError);
+    case "Timeout":
+      return Ok({ tag: "Timeout" } as TcpError);
+    case "Closed":
+      return Ok({ tag: "Closed" } as TcpError);
+    case "Reset":
+      return Ok({ tag: "Reset" } as TcpError);
+    case "TlsFailed":
+      return Ok({ tag: "TlsFailed" } as TcpError);
+    case "Disallowed":
+      return Ok({ tag: "Disallowed" } as TcpError);
+    case "LimitExceeded":
+      return Ok({ tag: "LimitExceeded" } as TcpError);
+    case "Other": {
+      if (typeof obj["message"] !== "string") {
+        return Err({ kind: "StructuralMismatch", path: `${path}.message`, expected: "string", actual: typeof obj["message"] });
+      }
+      const __message = obj["message"];
+      return Ok({ tag: "Other", message: __message } as TcpError);
     }
     default:
       return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });

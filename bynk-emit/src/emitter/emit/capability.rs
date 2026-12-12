@@ -158,6 +158,29 @@ pub(crate) fn emit_capability(
                     )
                 })
                 .collect();
+            // #3518: the closure of `Tcp.withConnection` is handed a `TlsConn` or a `TcpConn`
+            // by the instance, and every instance is typed as the base interface, so the
+            // interface takes either: a closure written for one is assignable to a parameter
+            // that is both.
+            let scoped = bynk_check::firstparty::SCOPED_CLOSURE_OPS
+                .contains(&(c.name.name.as_str(), op.name.name.as_str()));
+            let params: Vec<bynk_ts::TsParam> = params
+                .into_iter()
+                .map(|mut p| {
+                    if scoped
+                        && let Some(bynk_ts::TsType::Fn {
+                            params: fn_params, ..
+                        }) = &mut p.ty
+                        && let Some(first) = fn_params.first_mut()
+                    {
+                        *first = bynk_ts::TsType::intersection(vec![
+                            bynk_ts::TsType::named("TlsConn"),
+                            bynk_ts::TsType::named("TcpConn"),
+                        ]);
+                    }
+                    p
+                })
+                .collect();
             // #3458: a typed read's `Effect[P]` payload mentions a `Codable`
             // parameter, so the provider replies with plain JSON that the call
             // site decodes: the interface returns `unknown` there.

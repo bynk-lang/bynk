@@ -1,0 +1,8 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn, TcpConn }
+
+// #3518: only `withConnection` hands out a connection.
+fn forge(s: Stream[Bytes]) -> TlsConn {
+  TlsConn { held: s }
+}

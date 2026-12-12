@@ -184,6 +184,7 @@ fn commons_fn_capabilities(
                         name: g.key().to_string(),
                         ops: contract.ops.clone(),
                         derived_from: Some((kind_unit.clone(), bound.name.clone())),
+                        tcp_mode: None,
                     },
                 );
             }

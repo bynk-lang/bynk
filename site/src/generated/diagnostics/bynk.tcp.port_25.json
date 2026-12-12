@@ -1,0 +1,10 @@
+{
+  "blurb": "Cloudflare Workers cannot connect to port 25: the platform refuses it, and sends mail through Email Workers instead. Receive mail with `from email`, and send it with the mail capabilities. SMTP submission is on port 587 (STARTTLS) or 465 (TLS), which a `Tcp` instance can reach.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.tcp.port_25",
+  "constructs": [],
+  "example": "capability Smtp = Tcp @host(\"mail.example\") @port(25)    // ✗\n\ncapability Smtp = Tcp @host(\"mail.example\") @port(587) @tls(starttls)    // ✓",
+  "severity": "error",
+  "summary": "A `Tcp` instance's `@port` is 25, which Cloudflare Workers cannot connect to; use `from email` and the mail capabilities."
+}

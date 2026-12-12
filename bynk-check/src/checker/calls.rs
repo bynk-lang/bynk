@@ -347,6 +347,7 @@ pub(crate) fn check_fn_in(
         fold_init_expected: None,
         kernel_call_expected: None,
         kernel_retry_depth: 0,
+        tcp_closures: Vec::new(),
         caps: match fn_caps {
             Some(c) => {
                 // #3959: a parameter outside a commons was refused
@@ -568,6 +569,7 @@ fn type_static_initialiser(
             fold_init_expected: None,
             kernel_call_expected: None,
             kernel_retry_depth: 0,
+            tcp_closures: Vec::new(),
             caps: CapabilityCtx::default(),
             in_test_body: false,
             lambda_depth: 0,
@@ -2155,6 +2157,8 @@ pub(crate) fn check_static_call(
         let mut arg_tys: Option<Vec<Option<TyId>>> = None;
         // #4116: written type arguments bind the leading parameters, and the arguments determine
         // the rest (`Idempotency.dedup[Quote](key)` names `T`; `K` is the key's type).
+        // #3518: the closure is typed below, when `T` is inferred from it.
+        let scoped = super::tcp_calls::enter_closure(&type_name.name, &method.name, args, ctx);
         let partial = type_args.len() < op_clone.type_params.len();
         if (type_args.is_empty() || partial)
             && (!op_clone.codable_params.is_empty() || !op_clone.type_params.is_empty())
@@ -2279,30 +2283,27 @@ pub(crate) fn check_static_call(
         ) {
             return None;
         }
-        for (i, (param_ty, arg)) in op_clone.params.iter().zip(args.iter()).enumerate() {
-            let param_ty = substitute(*param_ty, &subst, tys);
-            let arg_ty = match &arg_tys {
-                Some(cached) => cached[i],
-                // #4104: the instance was checked above and is no value to type.
-                None if analytics_query && i == 0 => Some(param_ty),
-                None => type_of(arg, Some(param_ty), ctx),
-            };
-            if let Some(actual) = arg_ty
-                && !compatible(actual, param_ty, tys)
-            {
-                ctx.errors.push(CompileError::new(
-                    "bynk.types.argument_mismatch",
-                    arg.span,
-                    format!(
-                        "argument {} to capability `{}.{}` has type `{}`, but parameter expects `{}`",
-                        i + 1,
-                        type_name.name,
-                        method.name,
-                        actual.display(tys),
-                        param_ty.display(tys)
-                    ),
-                ));
-            }
+        check_capability_args(
+            &op_clone,
+            args,
+            &arg_tys,
+            analytics_query,
+            &subst,
+            (&type_name.name, &method.name),
+            ctx,
+        );
+        super::tcp_calls::leave_closure(scoped, ctx);
+        // #3518: a `Tcp` call that runs a closure holds the connection to it.
+        if super::tcp_calls::is_with_connection(&type_name.name, &method.name, ctx)
+            && let Some(closure) = args.first()
+        {
+            super::tcp_calls::check_with_connection(
+                &type_name.name,
+                closure,
+                subst.get("T").copied(),
+                span,
+                ctx,
+            );
         }
         return Some(substitute(op_clone.return_ty, &subst, tys));
     }
@@ -4001,8 +4002,8 @@ fn check_method_call_inner(
     if let Some(r) = check_secret_call(recv_ty, method, args, span, expr_id, ctx) {
         return r;
     }
-    // #3752: an `InboundRequest`'s and a `Forwarded`'s reads.
-    if let Some(r) = check_pass_through_call(recv_ty, method, args, span, expr_id, ctx) {
+    // #3752: an `InboundRequest`'s and a `Forwarded`'s reads; #3518: a `Tcp` connection's.
+    if let Some(r) = std_record_call(recv_ty, method, args, span, expr_id, ctx) {
         return r;
     }
     // Find a named type for the receiver, then look up its instance methods.
@@ -7975,6 +7976,59 @@ fn record_capability_wire(
         },
     );
     true
+}
+
+/// The methods of the standard library's records whose operations the checker types itself.
+fn std_record_call(
+    recv_ty: TyId,
+    method: &Ident,
+    args: &[Expr],
+    span: Span,
+    expr_id: ExprId,
+    ctx: &mut Ctx,
+) -> Option<Option<TyId>> {
+    check_pass_through_call(recv_ty, method, args, span, expr_id, ctx).or_else(|| {
+        super::tcp_calls::check_tcp_conn_call(recv_ty, method, args, span, expr_id, ctx)
+    })
+}
+
+/// Type-checks each argument of a capability call against its operation's parameters,
+/// re-using the types already worked out when the arguments fixed the type parameters.
+fn check_capability_args(
+    op: &CapabilityOpInfo,
+    args: &[Expr],
+    arg_tys: &Option<Vec<Option<TyId>>>,
+    analytics_query: bool,
+    subst: &HashMap<String, TyId>,
+    (cap_name, op_name): (&str, &str),
+    ctx: &mut Ctx,
+) {
+    let tys = ctx.tys;
+    for (i, (param_ty, arg)) in op.params.iter().zip(args.iter()).enumerate() {
+        let param_ty = substitute(*param_ty, subst, tys);
+        let arg_ty = match arg_tys {
+            Some(cached) => cached[i],
+            // #4104: the instance was checked above and is no value to type.
+            None if analytics_query && i == 0 => Some(param_ty),
+            None => type_of(arg, Some(param_ty), ctx),
+        };
+        if let Some(actual) = arg_ty
+            && !compatible(actual, param_ty, tys)
+        {
+            ctx.errors.push(CompileError::new(
+                "bynk.types.argument_mismatch",
+                arg.span,
+                format!(
+                    "argument {} to capability `{}.{}` has type `{}`, but parameter expects `{}`",
+                    i + 1,
+                    cap_name,
+                    op_name,
+                    actual.display(tys),
+                    param_ty.display(tys)
+                ),
+            ));
+        }
+    }
 }
 
 #[cfg(test)]

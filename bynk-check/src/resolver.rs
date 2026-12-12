@@ -2536,6 +2536,12 @@ struct Gate<'a> {
     /// typed by their position; a shadowed sum's construction emits its type's
     /// name, which the local declaration has taken.
     variants: std::collections::BTreeMap<String, String>,
+    /// #3518: the names this file declares itself (a capability, a function, an agent). One written
+    /// as a call's receiver (`Refused.get(…)`) is that, not a bare variant of a sum the file leaves
+    /// out; written anywhere else (a pattern, a constructor call, a value) it is still the variant.
+    declared_here: std::collections::HashSet<String>,
+    /// The byte ranges of receivers [`Gate::declared_here`] has excused.
+    receivers: std::collections::HashSet<(usize, usize)>,
     /// #3536: set, [`Gate::variants`] are reported through it wherever a bare
     /// variant is *written* — constructed or matched — as the sum it names.
     variant_report: Option<&'a GateReport<'a>>,
@@ -2820,6 +2826,11 @@ impl Gate<'_> {
                 type_args,
                 ..
             } => {
+                if let ExprKind::Ident(id) = &receiver.kind
+                    && self.declared_here.contains(&id.name)
+                {
+                    self.receivers.insert((id.span.start, id.span.end));
+                }
                 // #3147: `D1.peek(…)` is a case-only built-in, not a use of the
                 // `D1` capability, so it needs no `consumes bynk.cloudflare`.
                 if let ExprKind::Ident(id) = &receiver.kind
@@ -2841,7 +2852,9 @@ impl Gate<'_> {
                     self.type_ref(t);
                 }
             }
-            ExprKind::Ident(id) => self.bare_variant(id),
+            ExprKind::Ident(id) if !self.receivers.contains(&(id.span.start, id.span.end)) => {
+                self.bare_variant(id)
+            }
             ExprKind::Val { type_ref, .. } => self.type_ref(type_ref),
             ExprKind::Lambda(l) => {
                 for p in &l.params {
@@ -2895,6 +2908,8 @@ pub fn check_hidden_type_names(
         hidden,
         report: &report,
         variants: Default::default(),
+        declared_here: Default::default(),
+        receivers: Default::default(),
         variant_report: None,
         locals: None,
         caps: false,
@@ -2925,6 +2940,8 @@ pub fn check_gated_type_names(
         hidden: gated,
         report: &report,
         variants: Default::default(),
+        declared_here: Default::default(),
+        receivers: Default::default(),
         variant_report: None,
         locals: None,
         caps: false,
@@ -3086,9 +3103,23 @@ pub fn check_unselected_type_names(
         .filter(|(_, owner)| file.consumed.contains(*owner))
         .map(|(n, o)| (n.clone(), o.clone()))
         .collect();
-    unselected_gate(Names::Types, &owners, &resolved.types, file, |g| {
-        gate_items(g, items)
-    })
+    let declared_here: std::collections::HashSet<String> = items
+        .iter()
+        .filter_map(|i| match i {
+            CommonsItem::Capability(c) => Some(c.name.name.clone()),
+            CommonsItem::Fn(f) => Some(f.name.ident().name.clone()),
+            CommonsItem::Agent(a) => Some(a.name.name.clone()),
+            _ => None,
+        })
+        .collect();
+    unselected_gate(
+        Names::Types,
+        &owners,
+        &resolved.types,
+        file,
+        &declared_here,
+        |g| gate_items(g, items),
+    )
 }
 
 /// #3536: `bynk.consumes.capability_not_selected`, the same rule for the
@@ -3105,9 +3136,14 @@ pub fn check_unselected_capabilities(
         .iter()
         .map(|(n, o)| (n.clone(), o.clone()))
         .collect();
-    unselected_gate(Names::Capabilities, &owners, &HashMap::new(), file, |g| {
-        gate_items(g, items)
-    })
+    unselected_gate(
+        Names::Capabilities,
+        &owners,
+        &HashMap::new(),
+        file,
+        &Default::default(),
+        |g| gate_items(g, items),
+    )
 }
 
 /// #3536: [`check_unselected_capabilities`] for a unit suite, whose `stub`
@@ -3117,9 +3153,14 @@ pub fn check_unselected_capabilities_in_suite(
     owners: &std::collections::BTreeMap<String, String>,
     file: &FileConsumes<'_>,
 ) -> Vec<CompileError> {
-    unselected_gate(Names::Capabilities, owners, &HashMap::new(), file, |g| {
-        gate_suite(g, suite, false)
-    })
+    unselected_gate(
+        Names::Capabilities,
+        owners,
+        &HashMap::new(),
+        file,
+        &Default::default(),
+        |g| gate_suite(g, suite, false),
+    )
 }
 
 /// The dotted path an expression of identifiers and field accesses writes
@@ -3190,6 +3231,8 @@ fn unit_gate(
         hidden: &std::collections::BTreeMap::new(),
         report: &report,
         variants: Default::default(),
+        declared_here: Default::default(),
+        receivers: Default::default(),
         variant_report: None,
         locals: None,
         caps: false,
@@ -3216,9 +3259,14 @@ pub fn check_unselected_type_names_in_suite(
     types: &HashMap<String, Arc<TypeDecl>>,
     file: &FileConsumes<'_>,
 ) -> Vec<CompileError> {
-    unselected_gate(Names::Types, owners, types, file, |g| {
-        gate_suite(g, suite, true)
-    })
+    unselected_gate(
+        Names::Types,
+        owners,
+        types,
+        file,
+        &Default::default(),
+        |g| gate_suite(g, suite, true),
+    )
 }
 
 /// The gate both walk through: every name in `owners` this file's own clauses
@@ -3229,6 +3277,7 @@ fn unselected_gate(
     owners: &std::collections::BTreeMap<String, String>,
     types: &HashMap<String, Arc<TypeDecl>>,
     file: &FileConsumes<'_>,
+    declared_here: &std::collections::HashSet<String>,
     walk: impl FnOnce(&mut Gate<'_>),
 ) -> Vec<CompileError> {
     let mut gated = std::collections::BTreeMap::new();
@@ -3291,6 +3340,8 @@ fn unselected_gate(
         hidden: &gated,
         report: &report,
         variants,
+        declared_here: declared_here.clone(),
+        receivers: Default::default(),
         variant_report: Some(&variant_report),
         locals: None,
         caps: matches!(names, Names::Capabilities),
@@ -3455,6 +3506,8 @@ pub fn check_shadowed_type_names(
         hidden: &gated,
         report: &report,
         variants,
+        declared_here: Default::default(),
+        receivers: Default::default(),
         variant_report: None,
         locals: Some(shadowed),
         caps: false,
@@ -3618,6 +3671,8 @@ pub fn check_hidden_type_names_in_suite(
         hidden,
         report: &report,
         variants: Default::default(),
+        declared_here: Default::default(),
+        receivers: Default::default(),
         variant_report: None,
         locals: None,
         caps: false,
@@ -3642,6 +3697,8 @@ pub fn check_shadowed_type_names_in_suite(
         hidden: &gated,
         report: &report,
         variants,
+        declared_here: Default::default(),
+        receivers: Default::default(),
         variant_report: None,
         locals: Some(shadowed),
         caps: false,

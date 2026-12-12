@@ -191,7 +191,7 @@ fn rewrite_instance_options(
                     changed |= resolve_arg(arg, BaseType::Duration, scope, refs)
                 }
                 // A type's name is not a constant (#4112).
-                OptionKind::Type => {}
+                OptionKind::Type | OptionKind::Word => {}
                 OptionKind::Bool => changed |= resolve_arg(arg, BaseType::Bool, scope, refs),
                 OptionKind::StrList => {
                     if let ExprKind::ListLit(items, ..) = &mut arg.value.kind {

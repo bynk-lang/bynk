@@ -1,0 +1,6 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn, TcpConn }
+
+// #3518: a reason for plaintext on an instance that uses TLS says something untrue.
+capability Cache = Tcp @host("cache.example") @port(6379) @cleartext("lab")

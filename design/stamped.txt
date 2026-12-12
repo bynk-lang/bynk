@@ -2063,3 +2063,38 @@ claude-l41-5320-method-contracts-enforced 9e08331fb6fbab0c 0.924.20
 l42-5274-violates-requires ccc108b83f0d0989 0.925.0 adr:1234
 claude-l48-5315 02f99ffee7de3aad 0.925.1
 claude-l48-5316 05d0eb785db1a9de 0.925.2
+claude-l49-stdlib-boundary 3c879bcbfdeb5630 0.925.3 adr:1235
+claude-l48-5317 a735ca26e6d17824 0.925.4
+claude-l45-3519-htmlrewriter-adr 5478f3ec51d1b567 0.925.5 adr:1236
+claude-l50-3518-tcp-outbound f08b8767e2c8b820 0.925.6 adr:1237
+claude-l46-3517-tail-workers-slice0 97886b5159719817 0.925.7 adr:1238
+sse-client-slice0 f905921b5954ab42 0.925.8 adr:1239
+claude-l45-5230-set-field-array 87c2520e309018b6 0.925.9
+claude-l43-4696-source-keys 34cfe744c07b95f8 0.925.10
+l47-5302-mutate-fast 254f5ced19989016 0.925.11
+claude-l48-5318 dc6bbdadd0debd8e 0.925.12
+claude-l45-5361-fix-warnings 21d1045f22aa353c 0.925.13 adr:1240
+l47-5349-editor 044f5944884782ed 0.926.0 adr:1241
+claude-l50-5364-int-to-duration-hints 930fb7b87189f474 0.926.1
+claude-l49-5351-toolchain-key 6bf5a9365fb93fcf 0.927.0 adr:1242
+claude-l41-5334-recipes-and-aliases f24ed4bb30c4d39b 0.927.1
+claude-l46-5332-generic-app-store-codec caa45895a3d73c95 0.927.2
+claude-l43-5281-system-coverage 8c5120544318feee 0.927.3
+l42-5368-system-suite-worker-group 05e12d699c953fc3 0.927.4
+claude-l43-5363-secret-decode f29495679db3ab05 0.928.0
+claude-l49-remove-deprecated-wrappers 437558f294a04d74 0.929.0 adr:1243
+claude-l48-5393 6f2410edbb91bc90 0.929.1
+claude-l50-5392-tail-invocation-event a988bd672471a62e 0.929.2
+claude-l49-3519-htmlrewriter-1a bfef017b3b89b49c 0.930.0 adr:1244
+claude-l41-5334-recipes-batch-1 ac7c5f34337f568d 0.930.1
+claude-l43-5365-authorization-matches 3c47ddf89647392b 0.931.0
+l42-5390-grouped-d1-names f1f524b5806052a5 0.931.1
+l47-5349-book e095725c8a835012 0.931.2
+claude-l45-5399-secret-let 491dc6faa7a5b28b 0.932.0
+claude-l49-3519-htmlrewriter-1b-engine a4a325bb8d2267f1 0.933.0 adr:1245
+claude-l43-5408-option-any 9dd21b1ffe2b7d33 0.934.0
+l47-4696-move-window 930e76ad7c96ba8a 0.934.1
+claude-l46-3517-tail-slice1a 2bb934d626ad0b4c 0.934.2 adr:1246
+claude-l46-3517-tail-slice1b 8f44092b0e194413 0.934.3 adr:1247
+claude-l49-3519-htmlrewriter-1c-builtin e15871bb7d2088ef 0.935.0 adr:1248
+claude-l46-3517-tail-slice1c dfb2a08644b75a8c 0.936.0 adr:1249

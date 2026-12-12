@@ -1,0 +1,10 @@
+{
+  "blurb": "An open socket keeps a Durable Object in memory and bills its duration for up to 15 minutes per connection, so `Tcp` is refused in an agent for now. Open the connection in a service handler, a queue consumer or a scheduled run instead, and pass the agent what was read.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.tcp.in_agent",
+  "constructs": [],
+  "example": "on call touch() -> Effect[()] given Cache {    // ✗ `Cache` is a `Tcp`\n\non GET(\"/read\") () -> Effect[HttpResult[String]] by Visitor given Cache {    // ✓ a service handler",
+  "severity": "error",
+  "summary": "A `Tcp` capability is used in an agent, where an open socket would pin the Durable Object in memory and bill its duration."
+}

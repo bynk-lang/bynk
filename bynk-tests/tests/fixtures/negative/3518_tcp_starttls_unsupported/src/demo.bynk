@@ -1,0 +1,16 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn, TcpConn }
+
+// #3518: `startTls()` is for an instance declared `@tls(starttls)`.
+capability Plain = Tcp @host("cache.example") @port(6379) @tls(off) @cleartext("lab")
+
+service api from http {
+  on GET("/up") () -> Effect[HttpResult[String]] by Visitor given Plain {
+    let r <- Plain.withConnection((c: TcpConn) => {
+      let up <- c.startTls()
+      Effect.pure("done")
+    })
+    Ok("done")
+  }
+}

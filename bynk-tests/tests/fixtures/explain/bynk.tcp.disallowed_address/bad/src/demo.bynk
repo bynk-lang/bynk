@@ -1,0 +1,5 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn, TcpConn }
+
+capability Cache = Tcp @host("10.0.0.5") @port(6379)

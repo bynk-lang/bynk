@@ -1,0 +1,10 @@
+{
+  "blurb": "A `TlsConn` or `TcpConn` is given to the closure `Tcp.withConnection` runs, and exists nowhere else: there is a socket behind it. Writing one as a record literal would make a value with nothing behind it, so it is refused. Open a connection with `withConnection` and use the one it hands you.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.tcp.connection_constructed",
+  "constructs": [],
+  "example": "TlsConn { held: s }    // ✗ no socket behind it\n\nlet r <- Cache.withConnection((c: TlsConn) => c.readLine())    // ✓ the one it hands you",
+  "severity": "error",
+  "summary": "A `TlsConn` or `TcpConn` is written as a record literal: only `Tcp.withConnection` hands one out."
+}

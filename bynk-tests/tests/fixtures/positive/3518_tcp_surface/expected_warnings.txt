@@ -1,0 +1,1 @@
+bynk.tcp.cleartext this `Tcp` instance is plaintext (private network)

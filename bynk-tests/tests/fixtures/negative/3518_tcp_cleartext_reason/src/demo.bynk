@@ -1,0 +1,6 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn, TcpConn }
+
+// #3518: plaintext is a stated choice, with a reason.
+capability Plain = Tcp @host("cache.example") @port(6379) @tls(off)

@@ -3115,12 +3115,17 @@ pub(crate) fn check_effect_method(
     span: Span,
     ctx: &mut Ctx,
 ) -> Option<TyId> {
-    match method.name.as_str() {
+    let checked = match method.name.as_str() {
         "within" => check_effect_within_method(method, args, inner, span, ctx),
         "race" => check_effect_race_method(args, inner, span, ctx),
         "map" | "andThen" => super::effect_more::check_map_and_then(method, args, inner, span, ctx),
         _ => check_effect_detach_method(receiver, args, span, ctx),
+    };
+    // #3518: what runs on in the background must not name a `Tcp` connection.
+    if matches!(method.name.as_str(), "within" | "race" | "detach") {
+        super::tcp_calls::refuse_connection_in_background(method, receiver, args, ctx);
     }
+    checked
 }
 
 /// #2683: `e.within(d)` on any `Effect[T]` — `within(d: Duration) ->
