@@ -992,7 +992,7 @@ jobs:
       # `typescript` could turn CI red on a new TS major with no repo change.
       # Bynk verifies against TypeScript 7 only (#3420).
       - name: Install TypeScript
-        run: npm install -g typescript@7
+        uses: ./.github/actions/install-typescript
       # Provision wrangler ONCE, serially, before the suite. The three workerd
       # smokes each shell out to `npx -y wrangler@4 dev`, and they do it
       # concurrently — under nextest every test is its own process in one pool,
@@ -1241,11 +1241,12 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: "24"
+      - name: Install TypeScript
+        uses: ./.github/actions/install-typescript
       # The version check keeps a failed or shadowed install from silently
       # verifying under another major (Linux only; the legs share the pin).
-      - name: Install TypeScript
+      - name: Check that it is TypeScript 7
         run: |
-          npm install -g typescript@7
           v="$(tsc --version 2>/dev/null || true)"
           case "$v" in
             "Version 7."*) echo "$v" ;;
@@ -1386,7 +1387,7 @@ jobs:
         with:
           node-version: ${{ steps.floor.outputs.value }}
       - name: Install TypeScript
-        run: npm install -g typescript@7
+        uses: ./.github/actions/install-typescript
       # BYNK_REQUIRE_TSC turns a skipped strip-types check into a failure, so a
       # floor too old for them cannot pass by skipping. `cargo test` rather than
       # nextest: a handful of tests, so the install step would cost more than it
@@ -1786,7 +1787,7 @@ jobs:
           here=$(node -p "require('./node_modules/pagefind/package.json').version" 2>/dev/null || echo unknown)
           if [ "$here" = unknown ]; then
             echo "::warning::Pagefind isn't in node_modules (npm didn't hoist Starlight's copy), so its version can't be compared."
-          elif ! there=$(curl -fsS --max-time 20 https://bynk-lang.org/blog/pagefind/pagefind-entry.json | node -pe "JSON.parse(require('fs').readFileSync(0)).version"); then
+          elif ! there=$(node scripts/blog-pagefind-version.mjs https://bynk-lang.org/blog/pagefind/pagefind-entry.json); then
             echo "::warning::Could not read the blog's Pagefind version from https://bynk-lang.org/blog/pagefind/pagefind-entry.json"
           elif [ "$(echo "$here" | cut -d. -f1,2)" != "$(echo "$there" | cut -d. -f1,2)" ]; then
             echo "::warning::Pagefind here is $here, the blog's is $there. Merged search needs the same minor version: update the older site's Starlight (or npm update pagefind)."
