@@ -511,10 +511,11 @@ fn bump_version_takes_a_candidate_and_keeps_the_banners_at_major_minor() {
         s.read("site/public/llms.txt")
             .contains(&format!("currently v{rc})"))
     );
-    // A crate README's dependency example stays at what 1.0.0 will be depended on as.
+    // A crate README's dependency example names the whole candidate: `"1.0"` would select no
+    // pre-release, and `^1.0.0-rc.1` resolves to this candidate, later ones and 1.0.0.
     assert!(
         s.read("bynk-syntax/README.md")
-            .contains("bynk-syntax = \"1.0\"")
+            .contains("bynk-syntax = \"1.0.0-rc.1\"")
     );
 
     // The cut's own row: `release-page --apply` needs the newest Unreleased row to be the
@@ -533,6 +534,10 @@ fn bump_version_takes_a_candidate_and_keeps_the_banners_at_major_minor() {
     assert!(book.contains(&format!("currently v{rc})")), "{book}");
     assert_eq!(book.matches("release candidate").count(), 1, "{book}");
     assert!(s.read("Cargo.toml").contains("version = \"1.0.0-rc.2\"\n"));
+    // The README example follows the candidate, replacing the earlier candidate's line.
+    let readme = s.read("bynk-syntax/README.md");
+    assert!(readme.contains("bynk-syntax = \"1.0.0-rc.2\""), "{readme}");
+    assert!(!readme.contains("rc.1"), "{readme}");
 
     // The release drops the suffix everywhere.
     let o = bump(&s, "1.0.0");
@@ -545,6 +550,10 @@ fn bump_version_takes_a_candidate_and_keeps_the_banners_at_major_minor() {
             .contains("written against **v1.0**,")
     );
     assert!(s.read("Cargo.toml").contains("version = \"1.0.0\"\n"));
+    // A stable cut writes MAJOR.MINOR, as `1.0` selects 1.0.x releases only.
+    let readme = s.read("bynk-syntax/README.md");
+    assert!(readme.contains("bynk-syntax = \"1.0\"\n"), "{readme}");
+    assert!(!readme.contains("rc"), "{readme}");
 }
 
 #[test]

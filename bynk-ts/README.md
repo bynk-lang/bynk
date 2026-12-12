@@ -64,7 +64,7 @@ that just needs bytes (golden fixtures, `bynk-wasm`'s JS-facing API).
 
 ```toml
 [dependencies]
-bynk-ts = "1.0"
+bynk-ts = "1.0.0-rc.1"
 ```
 
 ```rust
