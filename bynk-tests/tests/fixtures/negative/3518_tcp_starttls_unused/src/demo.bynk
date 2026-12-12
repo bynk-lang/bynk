@@ -1,0 +1,13 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn, TcpConn }
+
+// #3518: a STARTTLS instance whose closure never upgrades sends everything in plaintext.
+capability Smtp = Tcp @host("mail.example") @port(587) @tls(starttls)
+
+service api from http {
+  on GET("/greet") () -> Effect[HttpResult[String]] by Visitor given Smtp {
+    let r <- Smtp.withConnection((c: TcpConn) => c.readLine())
+    Ok("done")
+  }
+}

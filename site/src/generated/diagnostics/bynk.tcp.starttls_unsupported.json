@@ -1,0 +1,10 @@
+{
+  "blurb": "`startTls()` upgrades a plaintext connection in place, so it exists only on a `TcpConn` from an instance declared `@tls(starttls)`. On a `@tls(on)` instance the connection is TLS already, and on a `@tls(off)` one the plaintext is the point. Declare the instance `@tls(starttls)`, or drop the call.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.tcp.starttls_unsupported",
+  "constructs": [],
+  "example": "let up <- c.startTls()    // ✗ on a `@tls(on)` instance, already TLS\n\ncapability Smtp = Tcp @host(\"mail.example\") @port(587) @tls(starttls)    // ✓ declared to upgrade",
+  "severity": "error",
+  "summary": "`startTls()` is called on a connection from a `Tcp` instance that is not declared `@tls(starttls)`."
+}

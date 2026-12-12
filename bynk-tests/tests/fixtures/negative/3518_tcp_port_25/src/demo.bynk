@@ -1,0 +1,6 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn, TcpConn }
+
+// #3518: Cloudflare refuses port 25; SMTP submission is 587 or 465.
+capability Smtp = Tcp @host("mail.example") @port(25)

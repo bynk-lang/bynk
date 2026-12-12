@@ -1,0 +1,10 @@
+{
+  "blurb": "A `Tcp` connection lives for the one closure `withConnection` runs, and is closed when that closure finishes. A `TlsConn` or `TcpConn` that is in the closure's result (anywhere in it: in an `Option`, a `Result`, a `List`, a record, a sum payload) would be a closed socket by the time anything used it, so the result may not contain one. Read what you need inside the closure and return that.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.tcp.connection_escapes",
+  "constructs": [],
+  "example": "let r <- Cache.withConnection((c: TlsConn) => Effect.pure(Some(c)))    // ✗ the connection leaves\n\nlet r <- Cache.withConnection((c: TlsConn) => c.readLine())    // ✓ what was read leaves",
+  "severity": "error",
+  "summary": "The result of a `Tcp.withConnection` closure contains a `TlsConn` or `TcpConn`, which is closed when the closure finishes."
+}

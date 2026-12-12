@@ -1,0 +1,10 @@
+{
+  "blurb": "Cloudflare Workers refuse to connect to loopback, private-network, link-local and carrier-grade NAT addresses, to the unspecified address, and to Cloudflare's own address ranges, so a `Tcp` instance whose `@host` is written out as one of them could never connect, and is refused where it is declared. A host a constant gives (`@host(CACHE_HOST)`, which `env(NAME)` can set per environment) is not checked, so a development environment can point at a service on loopback: the platform still refuses it at run time in production, as `Disallowed`. A name that merely resolves to a private address is not caught here either. Use a public host.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.tcp.disallowed_address",
+  "constructs": [],
+  "example": "capability Cache = Tcp @host(\"10.0.0.5\") @port(6379)    // ✗ a private address\n\ncapability Cache = Tcp @host(\"cache.example\") @port(6379)    // ✓",
+  "severity": "error",
+  "summary": "A `Tcp` instance's `@host` is written as an address the platform refuses to connect to: loopback, private, link-local, carrier-grade NAT or Cloudflare's own."
+}

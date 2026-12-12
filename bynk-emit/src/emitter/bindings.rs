@@ -130,6 +130,8 @@ fn context_bindings(
         .filter(|(_, d)| !d.is_edge_cache())
         // #3752: an `Upstream` reaches its origin with `fetch`, so it has no binding.
         .filter(|(_, d)| !(d.base_unit == firstparty::BYNK_UNIT && d.base_cap == "Upstream"))
+        // #3518: a `Tcp` reaches its destination with `connect()`, so it has no binding.
+        .filter(|(_, d)| !bynk_check::symbols::is_tcp_base(&d.base_unit, &d.base_cap))
         .map(|(cap, d)| (cap, instance_binding(cap, d, unit.signed_queues.get(cap))))
         .collect();
     instances.sort_by(|a, b| a.0.cmp(b.0));

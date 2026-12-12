@@ -1,0 +1,5 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn, TcpConn }
+
+capability Smtp = Tcp @host("mail.example") @port(25)

@@ -1067,6 +1067,12 @@ pub fn is_edge_cache_base(unit: &str, capability: &str) -> bool {
     unit == crate::firstparty::CLOUDFLARE_UNIT && capability == "EdgeCache"
 }
 
+/// Whether `unit.capability` is `bynk.cloudflare.Tcp` (#3518), whose instances reach their
+/// destination with `connect()` and so have no `env` binding.
+pub fn is_tcp_base(unit: &str, capability: &str) -> bool {
+    unit == crate::firstparty::CLOUDFLARE_UNIT && capability == "Tcp"
+}
+
 /// The value of one instance option (standard-library P3, #2342).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OptionValue {

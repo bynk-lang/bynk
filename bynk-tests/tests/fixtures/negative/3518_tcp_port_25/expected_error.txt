@@ -1,0 +1,2 @@
+bynk.tcp.port_25
+Cloudflare Workers cannot connect to port 25

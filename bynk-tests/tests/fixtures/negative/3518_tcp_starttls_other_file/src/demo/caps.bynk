@@ -1,0 +1,6 @@
+context demo
+
+consumes bynk.cloudflare { Tcp }
+
+// #3518: the instance is declared in this file, and used from `api.bynk`.
+capability Mail = Tcp @host("mail.example") @port(587) @tls(starttls)

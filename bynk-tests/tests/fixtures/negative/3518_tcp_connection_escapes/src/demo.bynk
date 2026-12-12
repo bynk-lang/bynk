@@ -1,0 +1,14 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn, TcpConn }
+
+// #3518: a connection is closed when its closure finishes, so it cannot be the closure's result,
+// at any depth.
+capability Cache = Tcp @host("cache.example") @port(6379)
+
+service api from http {
+  on GET("/leak") () -> Effect[HttpResult[String]] by Visitor given Cache {
+    let r <- Cache.withConnection((c: TlsConn) => Effect.pure([Some(c)]))
+    Ok("done")
+  }
+}

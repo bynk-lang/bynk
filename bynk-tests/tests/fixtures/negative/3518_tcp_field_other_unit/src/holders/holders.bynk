@@ -1,0 +1,5 @@
+commons holders
+
+consumes bynk.cloudflare { TlsConn }
+
+type Held = { conn: TlsConn }

@@ -706,6 +706,9 @@ pub enum OptionKind {
     Type,
     /// A `Bool` literal: `@forwardedFor(false)` (#3752).
     Bool,
+    /// One of a few bare words: `@tls(on)`, `@tls(starttls)`, `@tls(off)` (#3518). The words an
+    /// option takes are [`TCP_TLS_MODES`].
+    Word,
 }
 
 /// The Worker binding prefix of a `Service` instance (interop I5, #1972):
@@ -966,6 +969,50 @@ pub const ANALYTICS_SQL_BINDING_NAME: &str = "CF_ANALYTICS_SQL";
 /// the entry's `ctx` instead.
 pub const EDGE_CACHE_BINDING_PREFIX: &str = "EDGE_CACHE";
 
+/// The prefix of a `Tcp` instance's name (#3518). It reaches its destination with
+/// `connect()` from `cloudflare:sockets`, which needs no binding, so the name is never emitted as
+/// a Worker binding.
+pub const TCP_BINDING_PREFIX: &str = "TCP";
+
+/// The host a `Tcp` instance connects to (`@host("cache.example")`, or a `String` constant, which
+/// may be `env(NAME)`): fixed at the declaration, never computed from a request.
+pub const TCP_HOST_OPTION: &str = "host";
+
+/// The port a `Tcp` instance connects to (`@port(6379)`).
+pub const TCP_PORT_OPTION: &str = "port";
+
+/// Whether a `Tcp` instance's connections are TLS (`@tls(on)`, the default), upgraded in place
+/// (`@tls(starttls)`) or plaintext (`@tls(off)`, which needs `@cleartext("reason")`).
+pub const TCP_TLS_OPTION: &str = "tls";
+
+/// How long a `Tcp` instance waits to connect and for each read (`@timeout(2.seconds)`).
+pub const TCP_TIMEOUT_OPTION: &str = "timeout";
+
+/// Why a `Tcp` instance is plaintext (`@cleartext("reason")`), as `Html.unsafe(markup, reason)`
+/// takes one.
+pub const TCP_CLEARTEXT_OPTION: &str = "cleartext";
+
+/// The values `@tls` takes.
+pub const TCP_TLS_MODES: &[&str] = &["on", "starttls", "off"];
+
+/// A `Tcp` instance's `@timeout` when it names none, in seconds. The read timeout is mandatory: a
+/// `startTls()` against a server that does not speak TLS hangs rather than fails, so an unbounded
+/// read would never fail closed.
+pub const TCP_DEFAULT_TIMEOUT_SECS: i64 = 10;
+
+/// The longest `@timeout` a `Tcp` instance may name, in seconds.
+pub const TCP_MAX_TIMEOUT_SECS: i64 = 120;
+
+/// The capability operations whose signature may carry a function type, as `(capability, op)`.
+///
+/// **This is the only place a closure crosses a capability boundary.** Every other capability
+/// operation refuses a function type in its signature (`bynk.types.function_at_boundary`), because
+/// its arguments must serialise. A scoped operation runs the closure inside the call and the
+/// closure never outlives it. Adding an entry needs a ruling: it is what lets a closure reach code
+/// the checker cannot see into, so the value the operation hands the closure must itself be unable
+/// to leave it (`bynk.tcp.connection_escapes` is that rule for `Tcp`).
+pub const SCOPED_CLOSURE_OPS: &[(&str, &str)] = &[("Tcp", "withConnection")];
+
 /// #3752 (D13): the prefix of an `Upstream` instance's name. It reaches its
 /// origin with `fetch`, so no Worker binding is emitted for it.
 pub const UPSTREAM_BINDING_PREFIX: &str = "UPSTREAM";
@@ -1159,6 +1206,7 @@ pub const UNITS: &[Unit] = &[
             "MtlsCertificate",
             "AnalyticsSql",
             "RequestCf",
+            "Tcp",
             "Kv.getWith",
             "Kv.putWith",
             "Kv.getBytes",
@@ -1184,6 +1232,7 @@ pub const UNITS: &[Unit] = &[
             "VectorError",
             "ContainerError",
             "SearchError",
+            "TcpError",
             // #3517: the platform may add an outcome or a level; an unknown one decodes to the
             // `Unknown` / `Other` variant, and a `match` needs a wildcard.
             "TraceOutcome",
@@ -1254,6 +1303,22 @@ pub const UNITS: &[Unit] = &[
                 binding_prefix: EDGE_CACHE_BINDING_PREFIX,
                 options: &[],
                 required: &[],
+                bare: false,
+                linked: false,
+            },
+            // #3518: a declared TCP destination. Its connections are made with `connect()`, which
+            // needs no binding, so the name is never emitted as one.
+            Instantiable {
+                capability: "Tcp",
+                binding_prefix: TCP_BINDING_PREFIX,
+                options: &[
+                    (TCP_HOST_OPTION, OptionKind::Str),
+                    (TCP_PORT_OPTION, OptionKind::PositiveInt),
+                    (TCP_TLS_OPTION, OptionKind::Word),
+                    (TCP_TIMEOUT_OPTION, OptionKind::Duration),
+                    (TCP_CLEARTEXT_OPTION, OptionKind::Str),
+                ],
+                required: &[TCP_HOST_OPTION, TCP_PORT_OPTION],
                 bare: false,
                 linked: false,
             },
@@ -2199,6 +2264,7 @@ mod tests {
                 ("bynk.cloudflare", "Analytics", "ANALYTICS"),
                 ("bynk.cloudflare", "D1", "D1"),
                 ("bynk.cloudflare", "EdgeCache", "EDGE_CACHE"),
+                ("bynk.cloudflare", "Tcp", "TCP"),
                 ("bynk.cloudflare", "StoredSecret", "SECRET"),
                 ("bynk.cloudflare", "Email", "EMAIL"),
                 ("bynk.cloudflare", "Postgres", "HYPERDRIVE"),
@@ -2389,6 +2455,7 @@ mod tests {
                 "bynk.cloudflare.MtlsCertificate",
                 "bynk.cloudflare.AnalyticsSql",
                 "bynk.cloudflare.RequestCf",
+                "bynk.cloudflare.Tcp",
                 "bynk.cloudflare.Kv.getWith",
                 "bynk.cloudflare.Kv.putWith",
                 "bynk.cloudflare.Kv.getBytes",
@@ -2440,6 +2507,7 @@ mod tests {
                 ("bynk.cloudflare", "VectorError"),
                 ("bynk.cloudflare", "ContainerError"),
                 ("bynk.cloudflare", "SearchError"),
+                ("bynk.cloudflare", "TcpError"),
                 ("bynk.cloudflare", "TraceOutcome"),
                 ("bynk.cloudflare", "TraceLevel"),
                 ("bynk.crypto", "Digest"),

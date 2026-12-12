@@ -2349,6 +2349,15 @@
 /reference/diagnostics/bynk.target.browser_bundle_only/
 /reference/diagnostics/bynk.target.vendor_conflict/
 /reference/diagnostics/bynk.target.vendor_required/
+/reference/diagnostics/bynk.tcp.cleartext/
+/reference/diagnostics/bynk.tcp.cleartext_reason/
+/reference/diagnostics/bynk.tcp.connection_constructed/
+/reference/diagnostics/bynk.tcp.connection_escapes/
+/reference/diagnostics/bynk.tcp.disallowed_address/
+/reference/diagnostics/bynk.tcp.in_agent/
+/reference/diagnostics/bynk.tcp.port_25/
+/reference/diagnostics/bynk.tcp.starttls_unsupported/
+/reference/diagnostics/bynk.tcp.starttls_unused/
 /reference/diagnostics/bynk.template.ambiguous_placeholder/
 /reference/diagnostics/bynk.template.code_loading_not_asset/
 /reference/diagnostics/bynk.template.conflicting_contexts/

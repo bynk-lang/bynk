@@ -1,0 +1,10 @@
+{
+  "blurb": "An instance declared `@tls(starttls)` begins in plaintext and is meant to be upgraded; one whose closure never calls `startTls()` sends everything it sends in the clear, which is exactly what `@tls(off)` says and what a downgrade attack hopes for. Call `startTls()` before sending anything private, and check the server's reply first, so that a server that does not offer it fails the call and does not fall back to plaintext.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.tcp.starttls_unused",
+  "constructs": [],
+  "example": "let r <- Smtp.withConnection((c: TcpConn) => c.readLine())    // ✗ never upgraded\n\nlet up <- c.startTls()    // ✓ upgraded before anything is sent",
+  "severity": "error",
+  "summary": "A `Tcp` instance declared `@tls(starttls)` never has `startTls()` called in a `withConnection` closure that uses it, so everything is sent in plaintext."
+}

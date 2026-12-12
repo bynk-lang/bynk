@@ -1049,6 +1049,18 @@ pub fn phase_resolve_derived(
                         );
                     }
                 }
+                // #3518: a `Tcp` instance's options are checked together: plaintext is a stated
+                // choice with a reason, and a reason belongs to plaintext only.
+                if d.base.name == "Tcp" {
+                    let cleartext = d
+                        .annotations
+                        .iter()
+                        .find(|a| a.name.name == bynk_std::TCP_CLEARTEXT_OPTION)
+                        .map(|a| a.span);
+                    for e in crate::tcp_options::check_instance(&options, c.span, cleartext) {
+                        errors.push_for(Some(&path), e);
+                    }
+                }
                 if table.exported_capabilities.contains(&c.name.name) {
                     errors.push_for(
                         Some(&path),
@@ -1078,6 +1090,8 @@ pub fn phase_resolve_derived(
                 }) {
                     crate::containers::key_instance_operations(&mut ops, &key);
                 }
+                // #3518: a `Tcp` instance's closure parameter follows its `@tls` mode.
+                crate::tcp_options::retype(&d.base.name, &mut ops, &options);
                 let binding = crate::worker_bindings::instance_binding_name(
                     kind.binding_prefix,
                     &c.name.name,
@@ -1121,6 +1135,7 @@ pub fn phase_resolve_derived(
         }
     }
     phase_edge_cache_reach(groups, parsed, unit_tables, errors);
+    phase_tcp_reach(groups, parsed, unit_tables, errors);
     crate::containers::phase_container_instance_names(groups, parsed, unit_tables, errors);
 }
 
@@ -1299,6 +1314,87 @@ pub fn phase_edge_cache_reach(
     }
 }
 
+/// #3518: a `Tcp` instance is refused in an agent (`bynk.tcp.in_agent`). An open socket keeps a
+/// Durable Object in memory and bills its duration for up to 15 minutes per connection, so until
+/// the maintainer's scratch check says otherwise a connection is opened from a service handler, a
+/// queue consumer or a scheduled run. A handler reaches the instance through its own `given`, or
+/// through a local capability whose provider's `given` does, at any depth.
+pub fn phase_tcp_reach(
+    groups: &BTreeMap<String, Vec<usize>>,
+    parsed: &[ParsedFile],
+    unit_tables: &HashMap<String, UnitTable>,
+    errors: &mut ErrorSink,
+) {
+    for (name, indices) in groups {
+        let Some(table) = unit_tables.get(name) else {
+            continue;
+        };
+        let mut reaches: BTreeMap<String, String> = table
+            .derived
+            .iter()
+            .filter(|(_, d)| crate::symbols::is_tcp_base(&d.base_unit, &d.base_cap))
+            .map(|(cap, _)| (cap.clone(), cap.clone()))
+            .collect();
+        if reaches.is_empty() {
+            continue;
+        }
+        loop {
+            let mut grew = false;
+            for (cap, provider) in &table.providers {
+                if reaches.contains_key(cap) {
+                    continue;
+                }
+                let via = provider
+                    .given
+                    .iter()
+                    .filter(|g| !g.is_cross_context())
+                    .find_map(|g| reaches.get(g.key()).cloned());
+                if let Some(instance) = via {
+                    reaches.insert(cap.clone(), instance);
+                    grew = true;
+                }
+            }
+            if !grew {
+                break;
+            }
+        }
+        for &i in indices {
+            let path = parsed[i].identity_path();
+            for item in parsed[i].items() {
+                let CommonsItem::Agent(a) = item else {
+                    continue;
+                };
+                for h in &a.handlers {
+                    for g in h.given.iter().filter(|g| !g.is_cross_context()) {
+                        let Some(instance) = reaches.get(g.key()) else {
+                            continue;
+                        };
+                        let how = if g.key() == instance {
+                            String::new()
+                        } else {
+                            format!(" (through `{}`)", g.key())
+                        };
+                        errors.push_for(
+                            Some(&path),
+                            CompileError::new(
+                                "bynk.tcp.in_agent",
+                                g.span,
+                                format!(
+                                    "agent `{}` reaches `Tcp` instance `{instance}`{how}",
+                                    a.name.name
+                                ),
+                            )
+                            .with_note(
+                                "an open socket keeps the agent's Durable Object in memory and bills its duration; open the connection in a service handler and pass the agent what was read",
+                            ),
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The example instance declaration a note about `kind` shows: every
 /// required option set to a sample value (P3, #2342, so a `RateLimit` note
 /// shows `@limit(100) @period(60.seconds)`, not a Worker name).
@@ -1318,6 +1414,7 @@ pub(crate) fn instance_example(kind: &firstparty::Instantiable) -> String {
         "Container" => "Renderer",
         "AiSearch" => "Kb",
         "MtlsCertificate" => "Backend",
+        "Tcp" => "Cache",
         _ => "Archives",
     };
     let mut out = format!("capability {name} = {}", kind.capability);
@@ -1351,6 +1448,10 @@ fn option_sample(option: &str) -> &'static str {
         firstparty::CONTAINER_INSTANCE_TYPE_OPTION => "\"lite\"",
         firstparty::CONTAINER_FORWARD_OPTION => "[\"API_KEY\"]",
         firstparty::CONTAINER_INSTANCES_OPTION => "by: TenantId",
+        bynk_std::TCP_HOST_OPTION => "\"cache.example\"",
+        bynk_std::TCP_TLS_OPTION => "on",
+        bynk_std::TCP_TIMEOUT_OPTION => "2.seconds",
+        bynk_std::TCP_CLEARTEXT_OPTION => "\"private network\"",
         firstparty::UPSTREAM_FORWARD_HEADERS_OPTION => "[\"cookie\"]",
         firstparty::UPSTREAM_FORWARDED_FOR_OPTION => "false",
         firstparty::UPSTREAM_PROPAGATE_TRACE_OPTION
@@ -1555,6 +1656,21 @@ fn bool_option_value(
     }
 }
 
+/// A `Tcp` option's checked value, or its refusal recorded and `None`.
+fn tcp_option_result(
+    checked: Result<crate::symbols::OptionValue, CompileError>,
+    path: &std::path::Path,
+    errors: &mut ErrorSink,
+) -> Option<crate::symbols::OptionValue> {
+    match checked {
+        Ok(value) => Some(value),
+        Err(e) => {
+            errors.push_for(Some(path), e);
+            None
+        }
+    }
+}
+
 /// Interop I5 (#1972): the value of one instance option: one positional
 /// literal of the option's kind (P3, #2342). `@worker("name")` names a Worker,
 /// so it must be a Worker name as Cloudflare takes one: lowercase letters,
@@ -1599,9 +1715,17 @@ fn instance_option_value(
         );
         return None;
     }
+    // #3518: a `Tcp` instance's `@tls` is a bare word, its `@port` a port other than 25, its
+    // `@timeout` a bounded number of seconds. Read here, so the checks of another capability's
+    // `@tls` below never see them.
+    if base == "Tcp"
+        && let Some(checked) = crate::tcp_options::value(kind, option, &arg.value.kind, arg.span)
+    {
+        return tcp_option_result(checked, path, errors);
+    }
     let value = match (kind, &arg.value.kind) {
         // Read above: a type option has its own shape.
-        (firstparty::OptionKind::Type, _) => return None,
+        (firstparty::OptionKind::Type | firstparty::OptionKind::Word, _) => return None,
         (firstparty::OptionKind::Str, ExprKind::StrLit(value)) => OptionValue::Str(value.clone()),
         (firstparty::OptionKind::Str, _) => {
             errors.push_for(
@@ -1741,6 +1865,12 @@ fn instance_option_value(
     let OptionValue::Str(text) = &value else {
         return Some(value);
     };
+    // #3518: a `Tcp` instance's `@host` is a host name or address, and a written one is not an
+    // address the platform refuses.
+    if base == "Tcp" && option == bynk_std::TCP_HOST_OPTION {
+        let checked = crate::tcp_options::host_option(text, arg.from_const.is_none(), arg.span);
+        return tcp_option_result(checked.map(|()| value.clone()), path, errors);
+    }
     // #3752 (D13): an `Upstream`'s `@origin` is a serialised origin.
     if base == "Upstream" && option == "origin" {
         return crate::http_pass_through::upstream_origin_ok(text, arg.span, path, errors)
@@ -2885,8 +3015,19 @@ pub fn check_function_type_boundary_items(
             }
             CommonsItem::Capability(c) => {
                 for op in &c.ops {
+                    // #3518: the one place a closure crosses a capability boundary: a scoped
+                    // operation of the `bynk.cloudflare` adapter runs it inside the call
+                    // (`bynk_std::SCOPED_CLOSURE_OPS`). A capability a program declares gets no
+                    // such exemption, whatever it is named.
+                    let scoped = crate::firstparty::unit(bynk_std::CLOUDFLARE_UNIT).is_some_and(|u| {
+                        c.span.file == firstparty_file_id(u)
+                            && bynk_std::SCOPED_CLOSURE_OPS
+                                .contains(&(c.name.name.as_str(), op.name.name.as_str()))
+                    });
                     for p in &op.params {
-                        reject_fn_types(&p.type_ref, CAPABILITY_SIGNATURE, types, errors);
+                        if !scoped {
+                            reject_fn_types(&p.type_ref, CAPABILITY_SIGNATURE, types, errors);
+                        }
                     }
                     // v0.102 (§2.9.1): a capability operation may *produce* a
                     // held value — it is the canonical held source — so an

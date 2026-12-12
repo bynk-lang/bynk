@@ -1,0 +1,10 @@
+{
+  "blurb": "A `Tcp` instance declared `@tls(off)` with its reason is plaintext: whatever a program sends on it, a password or a token included, travels in the clear and can be read or changed on the way. The warning is the reminder, and the reason (`@cleartext(\"private network\")`) is the record of why it is acceptable. A `Secret` cannot be written to a plaintext connection at all: `sendSecret` is on a `TlsConn` only. If the server speaks STARTTLS, declare `@tls(starttls)` and call `startTls()` before sending a credential; otherwise use `@tls(on)`.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.tcp.cleartext",
+  "constructs": [],
+  "example": "capability Plain = Tcp @host(\"cache.example\") @port(6379) @tls(off) @cleartext(\"private network\")    // ⚠ plaintext\n\ncapability Cache = Tcp @host(\"cache.example\") @port(6379)    // ✓ TLS",
+  "severity": "warning",
+  "summary": "A `Tcp` instance is declared plaintext (`@tls(off)`, with its `@cleartext` reason): what it sends travels in the clear (warning)."
+}

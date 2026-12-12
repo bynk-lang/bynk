@@ -6649,6 +6649,7 @@ fn Box.size(self) -> Int { 1 }
                 "Analytics",
                 "D1",
                 "EdgeCache",
+                "Tcp",
                 "StoredSecret",
                 "Email",
                 "Postgres",

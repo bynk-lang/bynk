@@ -1,0 +1,2 @@
+bynk.tcp.cleartext_reason
+a plaintext `Tcp` instance needs a reason
