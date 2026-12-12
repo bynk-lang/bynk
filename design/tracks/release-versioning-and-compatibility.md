@@ -1,7 +1,8 @@
 # Release versioning and compatibility: versions at releases, changes classified by promise, a frozen compatibility corpus, and an edition key
 
-- **Status:** Settling. The maintainer gave the five directions in §2 on 12 December 2026. The
-  questions in §9 are open, each with a recommendation. Spine: not yet opened.
+- **Status:** Settling. The maintainer gave the five directions in §2 on 12 December 2026, and
+  the same day decided Q1, Q2 and Q5 in §9 as recommended. Q3, Q4 and Q6 are open, each with a
+  recommendation. Spine: not yet opened.
 - **Theme:** the release and compatibility machinery that the 1.0 promise needs, built before
   1.0.0 is tagged. It changes how the stamp numbers increments, what a pending file declares, what
   CI holds every change to, and what `bynk.toml` reserves. It realises
@@ -99,7 +100,7 @@ Every reader of `CARGO_PKG_VERSION` must accept `1.N.0-dev`. Known readers:
 
 | Reader | What it does with the version | Needs |
 |---|---|---|
-| `bynk-project/src/packages.rs` (`TOOLCHAIN_VERSION`) | refuses a package whose `[package] toolchain` minimum is newer | semver orders a pre-release below its release, so a `1.1.0-dev` build would refuse a package that requires `1.1.0`. Decided in §9 Q2 |
+| `bynk-project/src/packages.rs` (`TOOLCHAIN_VERSION`) | refuses a package whose `[package] toolchain` minimum is newer | semver orders a pre-release below its release, so a `1.1.0-dev` build would refuse a package that requires `1.1.0`; Q2 decided that a `-dev` build compares as its release |
 | `bynk/src/book.rs` | names the Book version in output and the MCP tool | prints as is |
 | `bynk/src/deploy/move_apply.rs` | records the `bynk` version in the deploy ledger | prints as is |
 | `bynk/src/build_id.rs` | hashes it into the build id | none |
@@ -197,7 +198,7 @@ to produce in the PR instead.
 ### D4.1 The key
 
 `[project]` and `[package]` both accept `edition`, a string. Before 1.0.0 the toolchain knows one
-value, the 1.0 edition (§9 Q5 settles its name), and treats an absent key as that value. Any other
+value, the 1.0 edition (named by the year 1.0.0 ships, §9 Q5), and treats an absent key as that value. Any other
 value is refused, with a message that names the editions this toolchain knows. `bynk new` writes the
 key, so new projects declare it from the start.
 
@@ -256,15 +257,16 @@ its directory is committed with the 1.0.0 cut.
 
 ## 9. Open questions
 
-Each has a recommendation; marking the settling PR ready asserts they are answered.
+Each has a recommendation; marking the settling PR ready asserts they are answered. Q1, Q2 and Q5
+were decided by the maintainer on 12 December 2026, as recommended.
 
 - **Q1. When does the stamp stop bumping: now, during the candidate series, or at 1.0.0?**
-  Recommended: at the next candidate after S1 merges. The candidate series is already counted by
+  **Decided (12 December 2026):** at the next candidate after S1 merges. The candidate series is already counted by
   deliberate cuts in practice, and starting now gives the release run a few candidates to prove
   D1.3 before 1.0.0.
 - **Q2. How does a package's `toolchain` minimum compare with a `-dev` build?** Options: (a) strict
   semver, so `1.1.0-dev` is below `1.1.0` and refuses a package that requires it; (b) compare a
-  `-dev` build as its release. Recommended: (b). A contributor building `main` is building the next
+  `-dev` build as its release. **Decided (12 December 2026): (b).** A contributor building `main` is building the next
   release, and refusing packages written for it would be surprising; a release build is never
   `-dev`, so adopters see no difference.
 - **Q3. Should `surface:` be inferred where it can be?** A PR that touches only `.github/`,
@@ -274,7 +276,7 @@ Each has a recommendation; marking the settling PR ready asserts they are answer
 - **Q4. The corpus's location and name.** Recommended: `bynk-tests/compat/<version>/`, beside the
   other suites, so its CI job reuses the test harness.
 - **Q5. The 1.0 edition's name.** Options: the year 1.0.0 ships (`"2027"`), or the major (`"1"`).
-  Recommended: the year. Editions are meant to outlive majors (a 2.0 can still accept the `"2027"`
+  **Decided (12 December 2026): the year.** Editions are meant to outlive majors (a 2.0 can still accept the `"2027"`
   edition), and naming them by major would suggest otherwise.
 - **Q6. How much of the positive fixtures goes into the corpus?** All of them would freeze
   thousands of files and slow every PR. Recommended: one fixture per Foundations construct the 1.0
