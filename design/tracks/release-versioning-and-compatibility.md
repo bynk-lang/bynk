@@ -1,16 +1,15 @@
 # Release versioning and compatibility: versions at releases, changes classified by promise, a frozen compatibility corpus, and an edition key
 
-- **Status:** Settling. The maintainer gave the five directions in §2 on 12 December 2026, and
-  the same day decided Q1, Q2 and Q5 in §9 as recommended. Q3, Q4 and Q6 are open, each with a
-  recommendation. Spine: not yet opened.
+- **Status:** Settled (12 December 2026). The maintainer gave the five directions in §2 and
+  decided every question in §9 as recommended. Spine: not yet opened.
 - **Theme:** the release and compatibility machinery that the 1.0 promise needs, built before
   1.0.0 is tagged. It changes how the stamp numbers increments, what a pending file declares, what
   CI holds every change to, and what `bynk.toml` reserves. It realises
   [`../bynk-1.0-definition.md`](../bynk-1.0-definition.md) (Gate 1 and the stored-state carve-out)
   and revises Parts 1 and 4 of [`../bynk-release-discipline.md`](../bynk-release-discipline.md).
 - **Posture:** Feature track per [ADR 0076](../decisions/0076-feature-track-posture.md). It
-  qualifies on all three axes: it spans several increments (§8); its shape is not settled until §9
-  closes; and it is the boundary that keeps the stability promise, so a wrong shape lets a 1.x
+  qualifies on all three axes: it spans several increments (§8); its shape was not settled until §9
+  closed; and it is the boundary that keeps the stability promise, so a wrong shape lets a 1.x
   release break adopters' code or data without anything going red.
 - **Not a build authorisation.** Merging this doc settles direction. Each slice in §8 is cut as an
   ordinary increment proposal, a sub-issue of the spine.
@@ -161,7 +160,7 @@ Direction 3 becomes mechanical: a release whose stamped rows include `foundation
 
 ### D3.1 What it holds
 
-A new directory, `bynk-tests/compat/` (§9 Q4 settles the name), with one subdirectory per release
+A new directory, `bynk-tests/compat/` (§9 Q4), with one subdirectory per release
 that added to it, starting with `1.0.0/`:
 
 - **Source.** The examples in `examples/`, the first-party applications
@@ -257,8 +256,7 @@ its directory is committed with the 1.0.0 cut.
 
 ## 9. Open questions
 
-Each has a recommendation; marking the settling PR ready asserts they are answered. Q1, Q2 and Q5
-were decided by the maintainer on 12 December 2026, as recommended.
+All six were decided by the maintainer on 12 December 2026, as recommended.
 
 - **Q1. When does the stamp stop bumping: now, during the candidate series, or at 1.0.0?**
   **Decided (12 December 2026):** at the next candidate after S1 merges. The candidate series is already counted by
@@ -270,18 +268,18 @@ were decided by the maintainer on 12 December 2026, as recommended.
   release, and refusing packages written for it would be surprising; a release build is never
   `-dev`, so adopters see no difference.
 - **Q3. Should `surface:` be inferred where it can be?** A PR that touches only `.github/`,
-  `design/` or `site/` could default to `internal`. Recommended: no inference; the key is required
+  `design/` or `site/` could default to `internal`. **Decided (12 December 2026): no inference;** the key is required
   and one word, and an inferred tier is the kind of silence the templates already treat as an
   oversight.
-- **Q4. The corpus's location and name.** Recommended: `bynk-tests/compat/<version>/`, beside the
-  other suites, so its CI job reuses the test harness.
+- **Q4. The corpus's location and name.** `bynk-tests/compat/<version>/`, beside the
+  other suites, so its CI job reuses the test harness. **Decided (12 December 2026).**
 - **Q5. The 1.0 edition's name.** Options: the year 1.0.0 ships (`"2027"`), or the major (`"1"`).
   **Decided (12 December 2026): the year.** Editions are meant to outlive majors (a 2.0 can still accept the `"2027"`
   edition), and naming them by major would suggest otherwise.
 - **Q6. How much of the positive fixtures goes into the corpus?** All of them would freeze
-  thousands of files and slow every PR. Recommended: one fixture per Foundations construct the 1.0
+  thousands of files and slow every PR. One fixture per Foundations construct the 1.0
   definition lists, chosen in S4 and listed in its proposal, plus the examples and the two
-  applications.
+  applications. **Decided (12 December 2026).**
 
 ## 10. Risks
 
