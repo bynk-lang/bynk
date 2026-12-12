@@ -3294,7 +3294,7 @@ mail is Email Workers, never port 25.
 ```bynk,fragment
 consumes bynk.cloudflare { Tcp, TcpError, TlsConn }
 
-const CACHE_HOST: String = env("CACHE_HOST")
+const CACHE_HOST: String = env(CACHE_HOST)
 
 capability Cache = Tcp @host(CACHE_HOST) @port(6379) @tls(on) @timeout(2.seconds)
 
@@ -3358,6 +3358,11 @@ when the closure finishes, so such an effect finds it closed (`Err(Closed)`) and
 | `stream()` · `sendStream(body)` | The raw `Stream[Bytes]`, for bulk data. |
 | `peer()` | `Option[String]`, the remote address when the platform reports one. |
 | `startTls()` | A `TcpConn` only, from a `@tls(starttls)` instance: `Effect[Result[TlsConn, TcpError]]`. The `TcpConn` is dead afterwards. Call it directly in the closure `withConnection` runs, where the checker can see it against the instance's `@tls` mode (`bynk.tcp.starttls_unsupported` otherwise); a helper can take the `TlsConn` it returns. An instance declared `starttls` whose closure never calls it is `bynk.tcp.starttls_unused`; calling it on any other instance is `bynk.tcp.starttls_unsupported`. |
+
+**Limits.** `readLine` and `readUntil` refuse a line past 64 KiB (`LimitExceeded`), however the
+chunks fell, `readAll` refuses past its `max`, and `readExactly(n)` refuses an `n` above 16 MiB
+without reading, so a length a peer announced cannot size a buffer. The operations on one
+connection run one at a time, in the order they were called.
 
 Check the server's reply to its STARTTLS offer before calling `startTls()`, so that a
 server that does not offer it fails the call and does not fall back to plaintext. A server
