@@ -496,6 +496,10 @@
             "link": "/book/guides/effects-and-capabilities/call-an-mtls-origin/"
           },
           {
+            "label": "Talk to a TCP service",
+            "link": "/book/guides/effects-and-capabilities/talk-to-a-tcp-service/"
+          },
+          {
             "label": "Send transactional email",
             "link": "/book/guides/effects-and-capabilities/send-transactional-email/"
           },
