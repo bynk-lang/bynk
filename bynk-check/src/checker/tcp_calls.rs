@@ -655,20 +655,44 @@ fn scoped_arg_candidates<'a>(
                     });
                 }
             }
-            for (a, p) in args.iter().zip(&decl.params) {
-                let carries = mentions_type_param(&p.type_ref, &decl.type_params);
-                let holds = || {
-                    ctx.expr_types
-                        .get(&a.id)
-                        .is_some_and(|t| holds_connection(t.ty, ctx))
-                };
-                if carries && holds() {
-                    out.push(ScopedCandidate {
-                        arg: a,
-                        why: String::new(),
-                        older_ok: false,
-                        kind: ScopedArg::Generic,
-                    });
+            // The type parameters a value can be passed for: the function's own, and for a method
+            // its owning type's (`fn Box.later(self, …)` on `type Box[T]`).
+            let owner = match &decl.name {
+                bynk_syntax::ast::FnName::Method { type_name, .. } => ctx
+                    .input
+                    .types
+                    .get(&type_name.name)
+                    .map(|t| t.type_params.as_slice())
+                    .unwrap_or_default(),
+                bynk_syntax::ast::FnName::Free(_) => &[],
+            };
+            let tparams: Vec<&str> = decl
+                .type_params
+                .iter()
+                .chain(owner)
+                .map(|p| p.name.name.as_str())
+                .collect();
+            let holds = |a: &Expr| {
+                ctx.expr_types
+                    .get(&a.id)
+                    .is_some_and(|t| holds_connection(t.ty, ctx))
+            };
+            let generic = |a: &'a Expr| ScopedCandidate {
+                arg: a,
+                why: String::new(),
+                older_ok: false,
+                kind: ScopedArg::Generic,
+            };
+            if !tparams.is_empty() {
+                // `self` of a method on a generic type is a value of it, so it carries the parameter.
+                let recv = receiver.filter(|_| method && !owner.is_empty());
+                if let Some(r) = recv.filter(|r| holds(r)) {
+                    out.push(generic(r));
+                }
+                for (a, p) in args.iter().zip(&decl.params) {
+                    if mentions_type_param(&p.type_ref, &tparams) && holds(a) {
+                        out.push(generic(a));
+                    }
                 }
             }
         }
@@ -688,18 +712,10 @@ fn scoped_arg_candidates<'a>(
 }
 
 /// Whether `r` names one of `params`, the type parameters of the function it is a parameter type of.
-fn mentions_type_param(
-    r: &bynk_syntax::ast::TypeRef,
-    params: &[bynk_syntax::ast::TypeParam],
-) -> bool {
-    if params.is_empty() {
-        return false;
-    }
+fn mentions_type_param(r: &bynk_syntax::ast::TypeRef, params: &[&str]) -> bool {
     let mut names = Vec::new();
     crate::project_model::type_ref_names(r, &HashSet::new(), &mut names);
-    names
-        .iter()
-        .any(|n| params.iter().any(|p| p.name.name == *n))
+    names.iter().any(|n| params.contains(&n.as_str()))
 }
 
 #[cfg(test)]

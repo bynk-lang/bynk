@@ -1,0 +1,25 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn }
+
+capability Cache = Tcp @host("cache.example") @port(6379)
+
+type Box[T] = {
+	v: T,
+}
+
+fn Box.later(self, f: T -> Effect[Result[String, TcpError]]) -> Effect[()] {
+	f(self.v).detach()
+}
+
+service api from http {
+	on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Cache {
+		let send = (k: TlsConn) => k.readLine()
+		let r <- Cache.withConnection((c: TlsConn) => {
+			let b = Box { v: c }
+			let a <- b.later(send)
+			Effect.pure("done")
+		})
+		Ok("x")
+	}
+}

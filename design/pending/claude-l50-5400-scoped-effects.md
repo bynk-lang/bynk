@@ -30,8 +30,8 @@ cannot have captured it) are not affected.
 Three routes the first version missed are closed. A kernel method takes a user function *value* point-free
 (`[c.readLine()].map(bg)`), so a function value (not a lambda literal) given to a kernel method is refused when
 any of its parameters is opaque. A type parameter hides a connection (`later(c, send)` with
-`later[T](x: T, f: T -> …)`), so a connection given for a parameter typed by a type parameter of the callee is
-refused, whatever the callee does with it. A refined collection (`type Jobs = List[Effect[…]] where …`) is walked
+`later[T](x: T, f: T -> …)`), so a connection given for a parameter typed by a type parameter of the callee (its own, and for a method its owning type's, so `Box { v: c }.later(send)` and
+`Box.wrap(c)` are refused) is refused, whatever the callee does with it. A refined collection (`type Jobs = List[Effect[…]] where …`) is walked
 as its base collection, for this rule and for `connection_escapes`; a refined collection of connections is already
 refused at its declaration (`stream_at_boundary`). A named type the checker has no declaration for is treated as
 opaque, so a missing entry fails closed.

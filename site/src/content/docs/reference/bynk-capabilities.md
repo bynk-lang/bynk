@@ -3352,7 +3352,8 @@ A kernel method given a lambda literal (`List.map((n) => …)`, which runs it no
 a constructor, and a value that was bound before the connection existed (a handler's stream or an
 enclosing function's parameter, which cannot have captured it) are not affected. Two more calls are refused: a user function given to a kernel method by name (`xs.map(bg)`
 where `bg` takes an effect), because the method would run it with values the checker does not follow,
-and a connection given for a type parameter of a generic function (`later(c, send)`), because the
+and a connection given for a type parameter of a generic function, or of the type a method belongs to
+(`later(c, send)`, `Box { v: c }.later(send)`), because the
 function can hand it to something that runs later. Inline what the helper does, or call it outside the
 closure `withConnection` runs. **A helper that only applies its argument is refused too**
 (`twice(() => c.readLine())`): the rule does not follow what a function does with the value, and a
