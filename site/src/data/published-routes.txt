@@ -2782,6 +2782,7 @@
 /reference/releases/v0-97-0/
 /reference/releases/v0-98-0/
 /reference/releases/v0-99-0/
+/reference/releases/v1-0-0-rc-1/
 /reference/spec/
 /reference/spec/appendix-planned/
 /reference/spec/appendix-version-history/
