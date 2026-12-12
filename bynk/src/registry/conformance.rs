@@ -584,8 +584,7 @@ type Seen = Vec<(&'static str, u16, Option<String>, Vec<u8>, &'static str)>;
 
 fn publishing(run: &mut Run<'_>, reader: &mut Client, api: &str, token: &str) {
     let opts = run.opts;
-    let reader_name = run.reader.clone();
-    let name = reader_name.as_str();
+    let name: &str = &run.reader.clone();
     let org = opts.org.clone();
     let package = format!("{org}/conformance_{}_{}", utc_stamp(), hex4());
     let url = |rest: &str| transport::join(api, rest);
