@@ -24,7 +24,8 @@ payload). The rule is on the call, not on the value: a captured effect can only 
 scope, so it needs no dataflow, and it covers every route by construction (direct, through a `let`, a
 collection, a record, a generic function, a function-typed parameter, a transitive chain, a function in another
 unit). A kernel method (`List.map` and the rest, which run the value now), a constructor, the scoped
-operation itself and the resource passed on as an argument are not affected.
+operation itself, the resource passed on as an argument and a bare name bound before the resource existed (it
+cannot have captured it) are not affected.
 
 The scoped types are the ones `bynk_std::SCOPED_CLOSURE_OPS` hands their closures
 (`bynk_std::SCOPED_RESOURCE_TYPES`, kept in step with the adapter's signatures by a test), so a future scoped
@@ -32,12 +33,13 @@ operation gets the rule by being added to the list, not by a change to the check
 
 The routes that are not calls are closed by existing rules, which fixtures now pin: an agent's handler refuses a
 function or an effect in its signature (`function_at_boundary`), a queue message must be `Codable`
-(`not_codable`), and a record cannot hold a function (`function_at_boundary`), so nothing can leave the scope
-that way.
+(`not_codable`), and a record that holds an effect cannot be the closure's result: `connection_escapes` walks
+the record's fields, so nothing can leave the scope that way (a record cannot hold a function at all,
+`function_at_boundary`).
 
 **Consequences.** The rule refuses programs that are safe: a helper that only applies its argument
 (`twice(() => c.readLine())`) is refused, as is passing `Effect.pure(…)` inside the scope. The remedy is to
-inline the loop or call the helper outside the closure. Loosening a refusal later is not a breaking change, so
+inline what the helper does or call it outside the closure. Loosening a refusal later is not a breaking change, so
 the refinement that follows what a function does with its argument (a per-parameter "may be backgrounded"
 summary over the call graph, which the checker can compute because it holds every callee's body) can follow
 without risk to the stability promise; it is tracked separately. No code under the standard library or the

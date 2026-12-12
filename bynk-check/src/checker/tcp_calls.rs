@@ -514,7 +514,9 @@ pub(super) fn allow_construction(
 /// ended, and the value may have captured the resource (`bg(mkEffect(c))`): the type system does not
 /// track what an effect captured, so the call is refused rather than followed. A kernel method (it
 /// runs the value now), a constructor and the scoped operation itself are exempt. The runtime closes
-/// the resource with its scope, so a missed route would still find it closed (`Err(Closed)`).
+/// the resource with its scope, so a missed route would still find it closed (`Err(Closed)`). A bare
+/// name bound before the resource existed (a handler's local, an enclosing function's parameter)
+/// cannot have captured it and is passed freely.
 pub(super) fn refuse_opaque_args(expr: &Expr, ctx: &mut Ctx) {
     use super::Callee;
     let (receiver, args) = match &expr.kind {
@@ -527,18 +529,39 @@ pub(super) fn refuse_opaque_args(expr: &Expr, ctx: &mut Ctx) {
         Some(Callee::Method(..)) => true,
         _ => return,
     };
-    let in_scope = ctx
-        .scopes
-        .iter()
-        .any(|frame| frame.values().any(|ty| holds_connection(*ty, ctx)));
-    if !in_scope {
+    // The arguments first: most calls pass plain data, and then the scopes need not be scanned.
+    let passed = args.iter().chain(receiver.filter(|_| method).map(|r| &**r));
+    let opaque: Vec<_> = passed
+        .filter_map(|a| {
+            let ty = ctx.expr_types.get(&a.id)?.ty;
+            let why = reaches(ty, ctx, &mut HashSet::new(), Reach::OpaqueOnly)?;
+            Some((a, why))
+        })
+        .collect();
+    if opaque.is_empty() {
         return;
     }
-    let passed = args.iter().chain(receiver.filter(|_| method).map(|r| &**r));
-    let found = passed.into_iter().find_map(|a| {
-        let ty = ctx.expr_types.get(&a.id)?.ty;
-        reaches(ty, ctx, &mut HashSet::new(), Reach::OpaqueOnly).map(|why| (a.span, why))
-    });
+    let Some(first) = ctx
+        .scopes
+        .iter()
+        .position(|frame| frame.values().any(|ty| holds_connection(*ty, ctx)))
+    else {
+        return;
+    };
+    // A bare name bound in a frame older than the first one holding a connection was made before the
+    // connection existed, so it cannot have captured it.
+    let older = |a: &Expr| match &a.kind {
+        ExprKind::Ident(id) => ctx
+            .scopes
+            .iter()
+            .rposition(|frame| frame.contains_key(&id.name))
+            .is_some_and(|at| at < first),
+        _ => false,
+    };
+    let found = opaque
+        .into_iter()
+        .find(|(a, _)| !older(a))
+        .map(|(a, why)| (a.span, why));
     if let Some((at, why)) = found {
         ctx.errors.push(
             CompileError::new(
@@ -549,7 +572,7 @@ pub(super) fn refuse_opaque_args(expr: &Expr, ctx: &mut Ctx) {
                 ),
             )
             .with_note(
-                "an effect or function built here may have captured the connection, which is closed when its closure finishes. Inline the loop, or call the helper outside the closure `withConnection` runs",
+                "an effect or function built here may have captured the connection, which is closed when its closure finishes. Inline what the helper does, or call it outside the closure `withConnection` runs",
             ),
         );
     }
@@ -793,5 +816,13 @@ mod tests {
             "{TLS}agent Session {{\n  key id: String\n\n  store hits: Cell[Int]\n\n  on call touch() -> Effect[()] given Cache {{\n    Effect.pure(())\n  }}\n}}\n"
         ))
         .assert_reports("bynk.tcp.in_agent");
+    }
+
+    #[test]
+    fn a_value_typed_by_a_type_parameter_is_not_passed_while_a_connection_is_in_scope() {
+        check(&format!(
+            "{TLS}fn sink[T](x: T) -> Effect[()] {{\n  Effect.pure(())\n}}\n\nfn relay[T](c: TlsConn, x: T) -> Effect[()] {{\n  sink(x)\n}}\n"
+        ))
+        .assert_reports("bynk.tcp.scoped_effect_passed");
     }
 }

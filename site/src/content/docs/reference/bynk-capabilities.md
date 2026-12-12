@@ -3349,8 +3349,9 @@ after the closure has returned, so they are refused wherever a connection is in 
 `bg(mkEffect(c))` (where `mkEffect` closed over `c` and `bg` detaches or races its argument) could run
 the read after the connection is closed. The call is refused, whatever the callee does with the value.
 A kernel method (`List.map` and the rest, which run the value now), the connection itself (`ping(c)`),
-and a constructor are not affected. Inline the loop, or call the helper outside the closure
-`withConnection` runs. **A helper that only applies its argument is refused too**
+a constructor, and a value that was bound before the connection existed (a handler's stream or an
+enclosing function's parameter, which cannot have captured it) are not affected. Inline what the helper does, or call it outside the
+closure `withConnection` runs. **A helper that only applies its argument is refused too**
 (`twice(() => c.readLine())`): the rule does not follow what a function does with the value, and a
 later release may allow the safe ones. The rule covers every scoped operation
 (`bynk_std::SCOPED_CLOSURE_OPS`), not `Tcp` alone. As a last line, the runtime closes the connection

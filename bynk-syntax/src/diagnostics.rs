@@ -6204,7 +6204,7 @@ capability Smtp = Tcp @host(\"mail.example\") @port(587) @tls(starttls)    // �
     },
     Explain {
         code: "bynk.tcp.scoped_effect_passed",
-        blurb: "While a `TlsConn` or `TcpConn` is in scope, an effect, a function or a stream (or a value holding one) is not passed to a function. The function could run it after the scope has ended, and the value may have captured the connection (`bg(mkEffect(c))`): the type system does not track what an effect captured, so the call is refused rather than followed. A kernel method (`List.map`), a constructor and the connection itself are not affected. Inline the loop, or call the helper outside the closure `withConnection` runs. A helper that only applies its argument is refused too, which a later release may allow.",
+        blurb: "While a `TlsConn` or `TcpConn` is in scope, an effect, a function or a stream (or a value holding one) is not passed to a function. The function could run it after the scope has ended, and the value may have captured the connection (`bg(mkEffect(c))`): the type system does not track what an effect captured, so the call is refused rather than followed. A kernel method (`List.map`), a constructor, the connection itself and a value bound before the connection existed are not affected. Inline what the helper does, or call it outside the closure `withConnection` runs. A helper that only applies its argument is refused too, which a later release may allow.",
         example: "let a <- bg(c.readLine())    // ✗ `bg` could run the read after the connection is closed
 
 let a <- ping(c)    // ✓ the connection itself may be passed on",

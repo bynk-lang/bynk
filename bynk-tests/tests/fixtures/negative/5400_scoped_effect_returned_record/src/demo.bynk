@@ -4,15 +4,15 @@ consumes bynk.cloudflare { Tcp, TcpError, TlsConn }
 
 capability Cache = Tcp @host("cache.example") @port(6379)
 
-type Job = { run: () -> Effect[Result[String, TcpError]] }
+type Job = {
+	run: Effect[Result[String, TcpError]],
+}
 
-// #5400: a record that holds a function is not a result the closure may return
-// (`bynk.tcp.connection_escapes`), so an effect cannot leave the scope inside one.
+// #5400: a record can hold an effect, and what stops one leaving the scope inside the closure's
+// result is `bynk.tcp.connection_escapes`, which walks the record's fields.
 service api from http {
-  on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Cache {
-    let r <- Cache.withConnection((c: TlsConn) => {
-      Effect.pure(Job { run: () => c.readLine() })
-    })
-    Ok("x")
-  }
+	on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Cache {
+		let r <- Cache.withConnection((c: TlsConn) => { Effect.pure(Job { run: c.readLine() }) })
+		Ok("x")
+	}
 }
