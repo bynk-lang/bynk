@@ -23,7 +23,7 @@ pub const TSX_SPEC: &str = "tsx";
 /// The wrangler package a runner fetches when wrangler is not installed: one exact version, so a
 /// release that is broken or half-published cannot reach a user's first `bynk dev` or deploy until a
 /// pull request has moved the pin. An installed wrangler is the user's own and wins over this.
-pub const WRANGLER_SPEC: &str = "wrangler@4.171.0";
+pub const WRANGLER_SPEC: &str = "wrangler@4.172.0";
 
 #[cfg(test)]
 mod tests {
