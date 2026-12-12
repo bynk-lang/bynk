@@ -1086,6 +1086,16 @@ function platformConnect(): Promise<TcpConnect> {
   return platformSockets;
 }
 
+/** The part of a stream reader and writer the connection uses, as the platform's read from and write to the socket. */
+interface TcpReader {
+  read(): Promise<{ done: boolean; value?: Uint8Array }>;
+  releaseLock(): void;
+}
+interface TcpWriter {
+  write(chunk: Uint8Array): Promise<void>;
+  releaseLock(): void;
+}
+
 /** A line (`readLine`, `readUntil`) is refused past this many bytes, so a peer cannot grow it. */
 const TCP_LINE_LIMIT = 64 * 1024;
 
@@ -1114,8 +1124,8 @@ function tcpWriteError(e: unknown): TcpError {
 
 export class WorkersTcpConn {
   private buffer: Uint8Array = new Uint8Array(0);
-  private reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-  private writer: WritableStreamDefaultWriter<Uint8Array> | undefined;
+  private reader: TcpReader | undefined;
+  private writer: TcpWriter | undefined;
   private eof = false;
   // Set when the closure finishes, and on a `TcpConn` once `startTls()` has taken its socket, so a
   // call that outlives either finds the connection closed and touches no socket.
@@ -1133,12 +1143,12 @@ export class WorkersTcpConn {
     this.socket = socket;
   }
 
-  private readerOf(): ReadableStreamDefaultReader<Uint8Array> {
+  private readerOf(): TcpReader {
     this.reader ??= this.socket.readable.getReader();
     return this.reader;
   }
 
-  private writerOf(): WritableStreamDefaultWriter<Uint8Array> {
+  private writerOf(): TcpWriter {
     this.writer ??= this.socket.writable.getWriter();
     return this.writer;
   }
@@ -1146,7 +1156,7 @@ export class WorkersTcpConn {
   /** Reads one more chunk into the buffer, or says why it could not. */
   private async fill(): Promise<TcpError | undefined> {
     if (this.eof) return { tag: "Closed" };
-    let outcome: ReadableStreamReadResult<Uint8Array> | typeof TCP_TIMED_OUT;
+    let outcome: { done: boolean; value?: Uint8Array } | typeof TCP_TIMED_OUT;
     try {
       outcome = await tcpWithin(this.readerOf().read(), this.config.timeoutMs);
     } catch (e) {
@@ -1158,9 +1168,10 @@ export class WorkersTcpConn {
       this.eof = true;
       return { tag: "Closed" };
     }
-    const grown = new Uint8Array(this.buffer.length + outcome.value.length);
+    const chunk = outcome.value ?? new Uint8Array(0);
+    const grown = new Uint8Array(this.buffer.length + chunk.length);
     grown.set(this.buffer);
-    grown.set(outcome.value, this.buffer.length);
+    grown.set(chunk, this.buffer.length);
     this.buffer = grown;
     return undefined;
   }
@@ -1260,7 +1271,7 @@ export class WorkersTcpConn {
         this.eof = true;
         return;
       }
-      yield next.value;
+      if (next.value !== undefined) yield next.value;
     }
   }
 
