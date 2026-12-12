@@ -43,6 +43,10 @@ fn copy_dir(from: &Path, to: &Path) {
 /// A scratch tree holding the site, the shipped-codes list and a workspace version no release has,
 /// with one Unreleased increment for it.
 fn scratch(tag: &str) -> PathBuf {
+    scratch_for(tag, "9.9.9")
+}
+
+fn scratch_for(tag: &str, version: &str) -> PathBuf {
     // Per process, so two runs of the suite (two worktrees) do not delete each other's trees.
     let root = std::env::temp_dir().join(format!("xtask-release-cut-{tag}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
@@ -57,15 +61,20 @@ fn scratch(tag: &str) -> PathBuf {
     fs::write(
         root.join(UNRELEASED_PAGE),
         "---\ntitle: Unreleased\ndescription: x\n---\nSince v0.1.0.\n\n\
-         | Version | Highlights |\n|---|---|\n| **v9.9.9** | A scratch increment. |\n",
+         | Version | Highlights |\n|---|---|\n| **v{version}** | A scratch increment. |\n"
+            .replace("{version}", version),
     )
     .unwrap();
     root
 }
 
 fn check(root: &Path) -> std::process::Output {
+    check_version(root, "9.9.9")
+}
+
+fn check_version(root: &Path, version: &str) -> std::process::Output {
     Command::new("node")
-        .args(["site/scripts/check-release-cut.mjs", "9.9.9"])
+        .args(["site/scripts/check-release-cut.mjs", version])
         .current_dir(root)
         .output()
         .unwrap()
@@ -162,5 +171,51 @@ fn a_second_cut_of_the_same_version_is_refused_and_writes_nothing() {
     let err = apply_cut(&root, Version::parse("9.9.9").unwrap(), "2026-12-02", &[]).unwrap_err();
     assert!(err.contains("already exists"), "{err}");
     assert_eq!(fs::read_to_string(root.join(ROUTES_FILE)).unwrap(), routes);
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// #5346: a release candidate is cut into a page of its own, `v1-0-0-rc-1.md`; the release it leads
+/// to keeps `v1-0-0.md`; and the release workflow's check (which derives the stem in JavaScript, as
+/// its page check does in shell) agrees with `release_stem` on both.
+#[test]
+fn a_release_candidate_is_cut_into_its_own_page() {
+    if !have_node() {
+        return;
+    }
+    let root = scratch_for("rc", "1.0.0-rc.1");
+    let rc = Version::parse("1.0.0-rc.1").unwrap();
+    assert!(
+        !check_version(&root, "1.0.0-rc.1").status.success(),
+        "nothing is cut yet"
+    );
+    apply_cut(&root, rc, "2026-12-20", &[]).unwrap();
+    assert!(root.join(release_page(rc)).is_file());
+    assert!(
+        root.join("site/src/content/docs/reference/releases/v1-0-0-rc-1.md")
+            .is_file()
+    );
+    let sidebar = fs::read_to_string(root.join(REFERENCE_SIDEBAR)).unwrap();
+    assert!(
+        sidebar.contains("\"link\": \"/reference/releases/v1-0-0-rc-1/\""),
+        "no sidebar entry for the candidate"
+    );
+    assert!(sidebar.contains("v1.0.0-rc.1"), "label keeps the suffix");
+    let routes = fs::read_to_string(root.join(ROUTES_FILE)).unwrap();
+    assert!(
+        routes
+            .lines()
+            .any(|l| l == "/reference/releases/v1-0-0-rc-1/")
+    );
+    let after = check_version(&root, "1.0.0-rc.1");
+    assert!(
+        after.status.success(),
+        "{}",
+        String::from_utf8_lossy(&after.stderr)
+    );
+    // Its release is a different page: the candidate's cut does not satisfy the release's check.
+    assert!(
+        !check_version(&root, "1.0.0").status.success(),
+        "the candidate's page must not stand in for the release's"
+    );
     let _ = fs::remove_dir_all(&root);
 }

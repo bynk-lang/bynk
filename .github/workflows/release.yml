@@ -93,11 +93,13 @@ jobs:
           ts="$(node -p "require('./tree-sitter-bynk/package.json').version")"
           fail=0
           test "$ts" = "$ver" || { echo "::error::tree-sitter-bynk version $ts does not match workspace version $ver"; fail=1; }
+          # The manifest version is X.Y.Z or a release candidate, X.Y.Z-rc.N (#5346).
+          scripts/ci/release-version.sh valid "$ver" || { echo "::error::workspace version $ver is neither X.Y.Z nor X.Y.Z-rc.N"; fail=1; }
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            tag="${GITHUB_REF_NAME#v}"   # strip leading v
-            base="${tag%%-*}"            # drop any -rc1 / -beta suffix
             echo "ref=tag $GITHUB_REF_NAME  manifest=$ver"
-            test "$base" = "$ver" || { echo "::error::tag $GITHUB_REF_NAME does not match workspace version $ver"; fail=1; }
+            # The WHOLE tag is compared, suffix included: v1.0.0-rc.1 needs 1.0.0-rc.1 in the
+            # manifests, so a candidate can never ship under the release's version, or the reverse.
+            scripts/ci/release-version.sh check-tag "$GITHUB_REF_NAME" "$ver" || { echo "::error::tag $GITHUB_REF_NAME does not match workspace version $ver (expected v$ver)"; fail=1; }
           else
             echo "::notice::manual dispatch from $GITHUB_REF_NAME — will publish manifest version $ver"
           fi
@@ -111,8 +113,9 @@ jobs:
         # anything is built or published.
         run: |
           ver="$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')"
-          # Release pages use dashes (v0-639-1.md): Astro drops dots from URLs.
-          page="site/src/content/docs/reference/releases/v${ver//./-}.md"
+          # Release pages use dashes (v0-639-1.md): Astro drops dots from URLs. A release candidate
+          # has a page of its own (v1-0-0-rc-1.md, #5346); the release keeps v1-0-0.md.
+          page="site/src/content/docs/reference/releases/$(scripts/ci/release-version.sh page-stem "$ver").md"
           if [ -f "$page" ]; then
             echo "::notice::$page is present"
           else
@@ -684,6 +687,9 @@ jobs:
             ${{ runner.temp }}/installers/install.ps1
           body_path: ${{ runner.temp }}/release-body.md
           fail_on_unmatched_files: true
+          # A release candidate (any tag with a `-`) is a pre-release: GitHub keeps it off "latest",
+          # so `releases/latest/download/install.sh` stays the last stable release (#5346).
+          prerelease: ${{ contains(github.ref_name, '-') }}
 
   # Tell the bynk-lang org canary that this release exists. The canary
   # (bynk-lang/.github, canary/README.md) re-runs every enrolled example and
@@ -845,7 +851,10 @@ jobs:
           if npm view "$name@$ver" version >/dev/null 2>&1; then
             echo "::notice::$name@$ver already on npm — skipping"
           else
-            npm publish --access public --provenance
+            # A pre-release (1.0.0-rc.N) takes the `next` dist-tag, never `latest`: npm refuses a
+            # pre-release without a --tag, and `latest` is what a plain install resolves (#5346).
+            # shellcheck disable=SC2046 # the helper prints "--tag next" or nothing, to be split
+            npm publish --access public --provenance $(../scripts/ci/release-version.sh npm-tag-args "$ver")
           fi
 
   # The run's own verdict on a tag push. Every job above is skipped, not failed,

@@ -1,7 +1,7 @@
 // @ts-check
 //! Check that a release has been cut completely (CI/CD redesign S0.4, #4889; #4805):
 //!
-//!   node site/scripts/check-release-cut.mjs <version>      e.g. 0.884.9
+//!   node site/scripts/check-release-cut.mjs <version>      e.g. 0.884.9 or 1.0.0-rc.1
 //!
 //! `cargo xtask release-page --apply` writes three things for a release, and the site's own checks
 //! fail without any of them: the release page, its entry in the generated Reference sidebar
@@ -19,9 +19,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
-/** A release page's file stem: `v0-884-9` for 0.884.9 (Astro drops dots from URLs). */
+/**
+ * A release page's file stem: `v0-884-9` for 0.884.9 (Astro drops dots from URLs); a release
+ * candidate has a page of its own, `v1-0-0-rc-1` for 1.0.0-rc.1 (#5346). Mirrors
+ * `xtask::release_pages::release_stem` and `scripts/ci/release-version.sh page-stem`.
+ */
 export function stem(version) {
-  return `v${version.replaceAll(".", "-")}`;
+  return `v${version.replaceAll(/[.-]/g, "-")}`;
 }
 
 /**
@@ -49,8 +53,8 @@ export function missing(root, version) {
 
 function main(argv) {
   const version = argv[0];
-  if (!version || !/^\d+\.\d+\.\d+$/.test(version)) {
-    console.error("usage: node site/scripts/check-release-cut.mjs <major.minor.patch>");
+  if (!version || !/^\d+\.\d+\.\d+(-rc\.[1-9]\d*)?$/.test(version)) {
+    console.error("usage: node site/scripts/check-release-cut.mjs <major.minor.patch[-rc.N]>");
     process.exit(2);
   }
   const problems = missing(ROOT, version);

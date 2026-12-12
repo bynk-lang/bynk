@@ -133,11 +133,14 @@ export function parseSummary(text) {
   return { prefix, parts, malformed };
 }
 
-/** A release page's version, `v0-639-1.md` → [0, 639, 1]; Unreleased sorts
- *  first. (Release files use dashes: Astro drops dots from a file name's URL.) */
+/** A release page's version, `v0-639-1.md` → [0, 639, 1, Infinity]; Unreleased sorts
+ *  first. (Release files use dashes: Astro drops dots from a file name's URL.) A release
+ *  candidate's page, `v1-0-0-rc-2.md` → [1, 0, 0, 2] (#5346), sorts below its release and above
+ *  the candidate before it. */
 function releaseKey(file) {
-  const m = /^v(\d+)-(\d+)-(\d+)\.md$/.exec(path.posix.basename(file));
-  return m ? m.slice(1).map(Number) : [Infinity, 0, 0];
+  const m = /^v(\d+)-(\d+)-(\d+)(?:-rc-(\d+))?\.md$/.exec(path.posix.basename(file));
+  if (!m) return [Infinity, 0, 0, 0];
+  return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? Infinity : Number(m[4])];
 }
 
 /** The pages a `{release pages}` line stands for: every page in `dir` but its
@@ -147,14 +150,20 @@ export function releasePages(dir, pages) {
     .filter((p) => path.posix.dirname(p) === dir && path.posix.basename(p) !== "index.md")
     .sort((a, b) => {
       const [x, y] = [releaseKey(a), releaseKey(b)];
-      return y[0] - x[0] || y[1] - x[1] || y[2] - x[2] || a.localeCompare(b);
+      // `Infinity - Infinity` is NaN, so a release (no candidate number) is compared by ordering.
+      const rc = x[3] === y[3] ? 0 : y[3] > x[3] ? 1 : -1;
+      return y[0] - x[0] || y[1] - x[1] || y[2] - x[2] || rc || a.localeCompare(b);
     });
 }
 
 const releaseLabel = (file) =>
   path.posix.basename(file) === "unreleased.md"
     ? "Unreleased"
-    : path.posix.basename(file, ".md").replaceAll("-", ".");
+    : path.posix
+        .basename(file, ".md")
+        .replace(/-rc-(\d+)$/, "~rc.$1") // v1-0-0-rc-1 → v1.0.0-rc.1: only the dashes between numbers are dots
+        .replaceAll("-", ".")
+        .replace("~", "-");
 
 /** Build a nesting tree from a part's flat, indentation-tagged entries. */
 function buildTree(entries) {

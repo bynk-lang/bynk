@@ -179,5 +179,7 @@ jobs:
           if [ -z "$dry" ] && npm view "$name@$ver" version >/dev/null 2>&1; then
             echo "::notice::$name@$ver already on npm — skipping"
           else
-            npm publish --access public $dry
+            # A pre-release version (1.0.0-rc.N) takes the `next` dist-tag, as release.yml does (#5346).
+            # shellcheck disable=SC2046 # the helper prints "--tag next" or nothing, to be split
+            npm publish --access public $dry $(../scripts/ci/release-version.sh npm-tag-args "$ver")
           fi
