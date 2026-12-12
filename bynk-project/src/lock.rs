@@ -22,10 +22,16 @@ use crate::discovery::read_source;
 pub const FIRST_PARTY_REGISTRY: &str = "bynk";
 
 /// #2274: the first-party registry's index URL and pinned key
-/// (`ed25519:<base64>`), once the hosted service (packaging slice 4b) is live.
-/// Until then, an organisation no `[registries]` entry lists resolves nowhere
-/// (`bynk.registry.unavailable`).
-pub const FIRST_PARTY: Option<(&str, &str)> = None;
+/// (`ed25519:<base64>`). An organisation no `[registries]` entry lists
+/// resolves here (packaging slice 4b, R6 go-live, #2413).
+///
+/// The key is the registry's offline **root**, never the online delegate: the
+/// client walks the chain and delegations from it (R5b), so the service can
+/// rotate or revoke its signing key without a `bynk` release.
+pub const FIRST_PARTY: Option<(&str, &str)> = Some((
+    "https://registry.bynk-lang.dev/",
+    "ed25519:BeE8wlIvkhon9EMcOpRovtlb6R6H7W9prrhgw6rLVzU=",
+));
 
 /// The environment variable a `test-first-party` build reads its first-party
 /// pin from: `<index URL> <ed25519:key>`, separated by one space.
@@ -59,8 +65,9 @@ pub fn first_party() -> Option<(String, String)> {
     FIRST_PARTY.map(|(index, key)| (index.to_string(), key.to_string()))
 }
 
-/// R6.2 (#2413): why an unrouted organisation can't resolve while
-/// [`first_party`] is `None`. The one wording every site uses (the resolver,
+/// R6.2 (#2413): why an unrouted organisation can't resolve when
+/// [`first_party`] is `None` (a `test-first-party` build whose override is
+/// malformed; every release since go-live pins it). The one wording every site uses (the resolver,
 /// the graph check and the account commands), so it changes in one place when
 /// the pin is set. It says what is true of *this* build, and promises nothing
 /// about when that changes.

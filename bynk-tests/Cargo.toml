@@ -27,7 +27,10 @@ path = "src/bin/bynk-under-test.rs"
 [dependencies]
 # What the corpus drives, and what the `bynk-under-test` binary needs.
 # Path-only: `bynk` is the last crate published and `bynk-tests` is not published.
-bynk = { path = "../bynk" }
+# `test-first-party` lets the corpus run `bynk-under-test` with no first-party
+# pin (Decision E of #2413). This crate is never published or released, and
+# release.yml builds and checks only `-p bynk -p bynk-lsp`.
+bynk = { path = "../bynk", features = ["test-first-party"] }
 bynk-driver.workspace = true
 bynk-emit.workspace = true
 clap.workspace = true

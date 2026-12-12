@@ -303,3 +303,116 @@ fn copy_dir(from: &Path, to: &Path) {
         }
     }
 }
+
+/// `bynk registry serve` over `root/<dir>`, signing with `root/<dir>.key`, on
+/// a loopback port: the conformance suite speaks HTTP only.
+struct Server {
+    child: std::process::Child,
+    port: u16,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn serve(root: &Path, dir: &str) -> Server {
+    use std::io::{BufRead, BufReader};
+    let tokens = root.join("tokens.toml");
+    let (code, out) = bynk(
+        root,
+        &[
+            "registry",
+            "token",
+            tokens.to_str().unwrap(),
+            "--org",
+            "acme",
+        ],
+        None,
+    );
+    assert_eq!(code, 0, "{out}");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_bynk"))
+        .args([
+            "registry",
+            "serve",
+            dir,
+            "--key",
+            &format!("{dir}.key"),
+            "--tokens",
+            "tokens.toml",
+            "--listen",
+            "127.0.0.1:0",
+        ])
+        .current_dir(root)
+        .env("BYNK_HOME", root.join("home"))
+        .env_remove(PIN_VAR)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn");
+    let mut lines = BufReader::new(child.stderr.take().unwrap()).lines();
+    let mut port = None;
+    for line in lines.by_ref() {
+        let line = line.unwrap();
+        if let Some(rest) = line.split(" on http://127.0.0.1:").nth(1) {
+            port = rest.split_whitespace().next().and_then(|p| p.parse().ok());
+            break;
+        }
+    }
+    std::thread::spawn(move || for _ in lines {});
+    Server {
+        child,
+        port: port.expect("the server reported its address"),
+    }
+}
+
+/// Conformance reads a registry whose id is `bynk` as the pinned first-party
+/// registry, so a read-only run against it passes. Before, it opened the URL
+/// under its own name and the id check refused it (`config.chain`), so no
+/// release could check production.
+#[test]
+fn conformance_checks_the_first_party_registry_against_the_pin() {
+    let root = scratch("conformance");
+    let (_reg, key) = registry(&root, "bynk-reg", "bynk");
+    let (_other, other_key) = registry(&root, "other-reg", "other");
+    let server = serve(&root, "bynk-reg");
+    let url = format!("http://localhost:{}/", server.port);
+    let pin = format!("{url} {key}");
+    let run = |key_arg: &str, pin: &str| {
+        bynk(
+            &root,
+            &[
+                "registry",
+                "conformance",
+                &url,
+                "--read-only",
+                "--package",
+                "acme/money",
+                "--key",
+                key_arg,
+            ],
+            Some(pin),
+        )
+    };
+
+    let (code, out) = run(&key, &pin);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("pass  config.chain"), "{out}");
+    assert!(out.contains("pass  read.lines"), "{out}");
+
+    // A `--key` that isn't the pinned root is refused, not silently ignored.
+    let (code, out) = run(&other_key, &pin);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("fail  config.chain")
+            && out.contains("isn't the first-party registry's pinned root"),
+        "{out}"
+    );
+
+    // With no pin, nothing can be the first-party registry.
+    let (code, out) = run(&key, "");
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("bynk.registry.unavailable"), "{out}");
+}

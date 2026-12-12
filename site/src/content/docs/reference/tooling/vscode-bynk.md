@@ -279,9 +279,9 @@ WebAssembly) for diagnostics, hover and completion across each project; see
   - **Bynk: Publish…** runs `bynk publish --dry-run --format json` first and
     shows the package, version, registry, checksum and file list in a
     confirmation; only its **Publish** button runs the real
-    [`bynk publish`](/reference/tooling/bynk-cli/#bynk-publish). This release of `bynk` has no
-    first-party registry, so these work against registries routed in
-    `[registries]` (see [run a private registry](/book/guides/projects-build-and-deployment/run-a-private-registry/)).
+    [`bynk publish`](/reference/tooling/bynk-cli/#bynk-publish), against the
+    first-party registry or one routed in `[registries]` (see
+    [run a private registry](/book/guides/projects-build-and-deployment/run-a-private-registry/)).
 - **State migrations**: the **Bynk** sidebar's **State Migrations** node lists
   each agent class from [`bynk migrate status --format json`](/reference/tooling/bynk-cli/#bynk-migrate-status)
   (offline; the extension never calls Cloudflare): its version and floor, its

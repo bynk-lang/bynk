@@ -121,8 +121,8 @@ the planning backlogs (`bynk-tooling-proposal-queue.md`,
   runs `bynk check`, `fmt` and `test` across its members. A dependency's npm
   packages enter a build only once the project
   [approves them](/book/guides/projects-build-and-deployment/share-code-between-projects/#approve-a-dependencys-npm-packages).
-  Next: the hosted first-party registry
-  ([#843](https://github.com/bynk-lang/bynk/issues/843)).
+  The hosted first-party registry, `https://registry.bynk-lang.dev/`, is
+  live and pinned ([#843](https://github.com/bynk-lang/bynk/issues/843)).
 - **Concurrent effects.** Shipped: a
   [`par` block](/reference/capabilities/#par) issues independent effects
   together and waits for all of them, raising the first fault in source order.

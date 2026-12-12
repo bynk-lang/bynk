@@ -8,13 +8,13 @@ A registry's **accounts** let people sign in, claim an organisation and mint
 publish tokens, with no one handing out signing keys. That is what the hosted
 first-party registry serves beside its publish API.
 
-> **This release of `bynk` has no first-party registry.** An organisation no
-> `[registries]` entry lists can't resolve (`bynk.registry.unavailable`), and
-> `bynk login`, or `bynk org` for an organisation no entry lists, say so. Every step below
-> works against a registry that has accounts, once your project routes to it:
-> name it with `--registry <name>` (its `[registries]` name), as the commands
-> show. A registry you run yourself with `bynk registry serve` has a publish
-> API but no accounts; for that, see
+> **The first-party registry is `https://registry.bynk-lang.dev/`.** An
+> organisation no `[registries]` entry lists resolves there, and `bynk login`
+> and `bynk org` use it when you name no `--registry`. Every step below also
+> works against another registry that has accounts, once your project routes
+> to it: name it with `--registry <name>` (its `[registries]` name). A registry
+> you run yourself with `bynk registry serve` has a publish API but no
+> accounts; for that, see
 > [Run a private registry](/book/guides/projects-build-and-deployment/run-a-private-registry/).
 
 ## Before you start

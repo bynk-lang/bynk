@@ -577,7 +577,8 @@ fn the_first_party_default_suggests_a_registry() {
         "[project]\nname = \"app\"\n",
     )
     .unwrap();
-    let (code, _, err) = bynk(&root, &["login"], &[]);
+    // No pin: a malformed test override (Decision E of #2413) is unavailable.
+    let (code, _, err) = bynk(&root, &["login"], &[("BYNK_TEST_FIRST_PARTY", "")]);
     assert_eq!(code, 1);
     assert!(
         err.contains("the first-party registry is unavailable")
