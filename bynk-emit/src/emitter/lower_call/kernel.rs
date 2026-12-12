@@ -322,12 +322,15 @@ pub(in crate::emitter) fn lower_kernel_method_call(
             | KernelOp::TokenClaims(_) => {
                 return Some(lower_receiver_call(kop.name(), receiver, args, cx, pre));
             }
-            // #3519: `on` and `onEnd` add a step to an `HtmlRewriter` and answer the new one, in
-            // the runtime adapter (`__bynkRewriterOn`, `__bynkRewriterOnEnd`), the receiver first.
+            // #3519: `on`, `onEnd` and `handle` add a step to an `HtmlRewriter` and answer the new one, in
+            // the runtime builders; `transform` runs it, in the runner. The receiver comes first.
             KernelOp::HtmlRewriter(op) => {
                 let name = match op {
                     HtmlRewriterOp::On => "__bynkRewriterOn",
                     HtmlRewriterOp::OnEnd => "__bynkRewriterOnEnd",
+                    HtmlRewriterOp::Handle => "__bynkRewriterHandle",
+                    // The runner, which only a program that runs a rewriter emits.
+                    HtmlRewriterOp::Transform => "__bynkTransform",
                 };
                 let mut lowered = vec![pre.lower_node(receiver, cx)];
                 lowered.extend(args.iter().map(|a| pre.lower_node(a, cx)));

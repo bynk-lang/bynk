@@ -29,18 +29,43 @@ const REQUIRE_ENV: &str = "BYNK_REQUIRE_WORKERD";
 
 const WORKER: &str = "\
 import corpus from \"./corpus.json\";
-import { __bynkRewriteHtml } from \"./htmlrewrite.ts\";
+import { __bynkRewriterEmpty, __bynkRewriterHandle, __bynkRewriterOn } from \"./htmlrewriter.ts\";
+import { __bynkRewriteHtml, __bynkTransform } from \"./htmlrewrite.ts\";
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+const text = (r: any): string => (r.tag === \"Ok\" ? dec.decode(r.value) : \"ERR \" + JSON.stringify(r.error));
+
+// The callback half of the conformance: the same cases the runtime's own test runs on the WASM engine.
+async function callbacks() {
+  const seen: unknown[] = [];
+  const marked = __bynkRewriterHandle(__bynkRewriterEmpty(), \"a[href]\", (el: any) => {
+    seen.push(el);
+    return [{ tag: \"SetAttr\", name: \"data-n\", value: String(el.attributes.length) }, { tag: \"AppendText\", text: \"!\" }];
+  });
+  const markedOut = text(await __bynkTransform(marked, enc.encode('<A HREF=\"/x\" Id=k>go</A><a>no</a><a href=/y>b</a>')));
+  let order = __bynkRewriterOn(__bynkRewriterEmpty(), \"p\", [{ tag: \"Append\", markup: \"1\" }]);
+  order = __bynkRewriterHandle(order, \"p\", () => [{ tag: \"Append\", markup: \"2\" }]);
+  order = __bynkRewriterOn(order, \"p\", [{ tag: \"Append\", markup: \"3\" }]);
+  const orderOut = text(await __bynkTransform(order, enc.encode(\"<p>x</p>\")));
+  let fault = \"\";
+  try {
+    const bad = __bynkRewriterHandle(__bynkRewriterEmpty(), \"script\", () => [{ tag: \"Append\", markup: \"x\" }]);
+    await __bynkTransform(bad, enc.encode(\"<script>y</script>\"));
+  } catch (e) {
+    fault = String((e as Error).message);
+  }
+  return { markedOut, seen, orderOut, fault };
+}
 
 export default {
   async fetch(): Promise<Response> {
-    const enc = new TextEncoder();
-    const dec = new TextDecoder();
     const results: { name: string; out: string }[] = [];
     for (const c of corpus as { name: string; input: string; steps: never[] }[]) {
       const out = dec.decode(await __bynkRewriteHtml(c.steps, enc.encode(c.input)));
       results.push({ name: c.name, out });
     }
-    return Response.json(results);
+    return Response.json({ results, callbacks: await callbacks() });
   },
 };
 ";
@@ -127,7 +152,7 @@ fn corpus_path() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../bynk-emit/runtime/test/htmlrewriter_corpus.json")
 }
 
-/// The runtime's `src/<name>.ts`: the rewriter's steps, and the runner that applies them.
+/// The runtime's `src/<name>.ts`: the rewriter's steps, the runner that applies them, and the `Result` it answers.
 fn runtime_path(name: &str) -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../bynk-emit/runtime/src/{name}.ts"))
 }
@@ -145,7 +170,7 @@ fn the_corpus_rewrites_byte_for_byte_on_workerd() {
     fs::write(dir.join("wrangler.toml"), WRANGLER).unwrap();
     fs::write(dir.join("worker.ts"), WORKER).unwrap();
     fs::copy(corpus_path(), dir.join("corpus.json")).unwrap();
-    for name in ["htmlrewriter", "htmlrewrite"] {
+    for name in ["htmlrewriter", "htmlrewrite", "result"] {
         fs::copy(runtime_path(name), dir.join(format!("{name}.ts"))).unwrap();
     }
 
@@ -195,8 +220,9 @@ fn the_corpus_rewrites_byte_for_byte_on_workerd() {
         "{}\n--- wrangler log ---\n{log}",
         String::from_utf8_lossy(&body)
     );
-    let results: Vec<serde_json::Value> = serde_json::from_slice(&body)
+    let answer: serde_json::Value = serde_json::from_slice(&body)
         .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&body)));
+    let results: Vec<serde_json::Value> = answer["results"].as_array().cloned().unwrap_or_default();
     let corpus: Vec<serde_json::Value> =
         serde_json::from_str(&fs::read_to_string(corpus_path()).unwrap()).unwrap();
     assert_eq!(corpus.len(), 24, "the corpus is 24 cases");
@@ -210,6 +236,34 @@ fn the_corpus_rewrites_byte_for_byte_on_workerd() {
                 result["out"], case["expected"]
             ));
         }
+    }
+    // The callback half: a snapshot with lower-cased names, edits applied, steps in order, and the raw-text
+    // refusal a fault, on workerd's own engine as on the WASM one.
+    let cb = &answer["callbacks"];
+    if cb["markedOut"]
+        != "<A HREF=\"/x\" Id=k data-n=\"2\">go!</A><a>no</a><a href=/y data-n=\"1\">b!</a>"
+    {
+        failures.push(format!("callback edits applied: {}", cb["markedOut"]));
+    }
+    let seen = serde_json::json!([
+        { "tagName": "a", "attributes": [{ "name": "href", "value": "/x" }, { "name": "id", "value": "k" }] },
+        { "tagName": "a", "attributes": [{ "name": "href", "value": "/y" }] },
+    ]);
+    if cb["seen"] != seen {
+        failures.push(format!("callback snapshot: {}", cb["seen"]));
+    }
+    if cb["orderOut"] != "<p>x123</p>" {
+        failures.push(format!("step order: {}", cb["orderOut"]));
+    }
+    if !cb["fault"]
+        .as_str()
+        .unwrap_or_default()
+        .contains("raw text")
+    {
+        failures.push(format!(
+            "a content edit inside a script is a fault: {}",
+            cb["fault"]
+        ));
     }
     assert!(
         failures.is_empty(),

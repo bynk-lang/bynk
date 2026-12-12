@@ -36,13 +36,18 @@ type WasmRewriterCtor = new (sink: (chunk: Uint8Array) => void) => WasmRewriter;
 export const WASM_PIECE_BYTES = 8192;
 
 /** Run `steps` over `input`, written in pieces of `piece` bytes. */
-export async function wasmRewrite(steps: readonly RewriteStep[], input: Uint8Array, piece: number = WASM_PIECE_BYTES): Promise<Uint8Array> {
+export async function wasmRewrite(
+  steps: readonly RewriteStep[],
+  input: Uint8Array,
+  piece: number = WASM_PIECE_BYTES,
+  onThrow?: (e: unknown) => void,
+): Promise<Uint8Array> {
   const chunks: Uint8Array[] = [];
   const rewriter = new (HTMLRewriter as unknown as WasmRewriterCtor)((chunk) => {
     chunks.push(chunk.slice());
   });
   try {
-    registerSteps(rewriter, steps);
+    registerSteps(rewriter, steps, onThrow);
     for (let at = 0; at < input.length; at += piece) {
       await rewriter.write(input.subarray(at, at + piece));
     }
@@ -59,10 +64,10 @@ export async function wasmRewrite(steps: readonly RewriteStep[], input: Uint8Arr
   return out;
 }
 
-const wasmEngine: RewriteEngine = (steps, input) => wasmRewrite(steps, input);
+const wasmEngine: RewriteEngine = (steps, input, onThrow) => wasmRewrite(steps, input, WASM_PIECE_BYTES, onThrow);
 
 /** Make the WASM engine the one a test build rewrites with. */
-export function useWasmHtmlRewriteEngine(): void {
+export function __bynkUseWasmHtmlRewriteEngine(): void {
   registerHtmlRewriteEngine(wasmEngine);
 }
 

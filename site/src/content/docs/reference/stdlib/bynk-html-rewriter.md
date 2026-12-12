@@ -52,6 +52,83 @@ can be built, tested and checked before any markup runs through it.
 Experimental: `uses bynk.html.rewriter` needs `bynk.html.rewriter` in `[unstable] allow`, and the
 `Html` and `Href` it takes need `bynk.html.typed`.
 
+### `Attr`
+
+```bynk,ignore
+type Attr = {
+	name: String,
+	value: String,
+}
+```
+
+One attribute of an element a callback looks at: its name, lower-cased as the engine reads it, and
+its value, decoded.
+
+### `Element`
+
+```bynk,ignore
+type Element = {
+	tagName: String,
+	attributes: List[Attr],
+}
+```
+
+The element a callback is called with: a snapshot of its tag name and attributes as the engine read
+them, which the callback reads and cannot change (it answers `Edit`s, and the engine applies them). A
+tag name and an attribute name are lower-cased. A suite builds an `Element` by hand to test a
+callback with no engine: `Element { tagName: "a", attributes: [Attr { name: "href", value: "/x" }] }`.
+
+### `Element.tag`
+
+```bynk,ignore
+fn Element.tag(self) -> String
+```
+
+The element's tag name, lower-cased: `"a"`, `"img"`.
+
+### `Element.attr`
+
+```bynk,ignore
+fn Element.attr(self, name: String) -> Option[String]
+```
+
+The value of the attribute `name` (compared lower-cased), or `None` when the element has none.
+
+### `Element.hasAttr`
+
+```bynk,ignore
+fn Element.hasAttr(self, name: String) -> Bool
+```
+
+Whether the element has the attribute `name` (compared lower-cased), whatever its value.
+
+### `Element.attrs`
+
+```bynk,ignore
+fn Element.attrs(self) -> List[Attr]
+```
+
+Every attribute of the element, in the order the markup wrote them.
+
+### `RewriteError`
+
+```bynk,ignore
+type RewriteError = enum {
+	Unavailable,
+	Failed(reason: String),
+}
+```
+
+Why `HtmlRewriter.transform` did not answer the rewritten bytes.
+
+- `Unavailable`: the platform has no `HTMLRewriter`, and no engine is registered (a deployed Worker
+  has workerd's; `bynk test` registers the pinned one).
+- `Failed(reason)`: the engine rejected the stream (lol-html's memory limit on pathological input).
+  `reason` is the engine's own text and never the input. Malformed markup is not an error: the
+  engine repairs it.
+
+A callback that faults is a fault, not a `RewriteError`.
+
 ### `HtmlRewriter`
 
 ```bynk,ignore

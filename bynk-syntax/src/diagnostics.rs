@@ -2732,7 +2732,7 @@ agent Cart {
     },
     Explain {
         code: "bynk.html.edit_not_constant",
-        blurb: "In this version of the rewriter an edit is a constant: it is written out where `.on` or `.onEnd` is called, from string literals, constants and `html\"…\"` fragments with no holes. A rewriter built only from constants says the same to every request, which is what lets a cached answer carry its edits. An edit that depends on a parameter, a request field or the element it matches needs a callback, which a later slice adds. Write the value out as a literal, or keep that edit out of the rewriter.",
+        blurb: "In this version of the rewriter an edit is a constant: it is written out where `.on` or `.onEnd` is called, from string literals, constants and `html\"…\"` fragments with no holes. A rewriter built only from constants says the same to every request, which is what lets a cached answer carry its edits. An edit that depends on a parameter, a request field or the element it matches goes in a callback, `.handle(selector, (el) => [...])`, which is judged edit by edit as it builds each one. Write the value out as a literal, or move that edit into a callback.",
         example: "// t/page.bynk\nfn banner(name: String) -> HtmlRewriter {\n    HtmlRewriter.empty().on(\"body\", [Edit.AppendText(name)])   // ✗ `name` is not a constant\n}\n\nfn banner(name: String) -> HtmlRewriter {\n    HtmlRewriter.empty().on(\"body\", [Edit.AppendText(\"Welcome\")])   // ✓ a literal\n}",
     },
     Explain {

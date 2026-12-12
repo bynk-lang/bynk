@@ -112,8 +112,8 @@ use self::system_ws::*;
 use self::test_cases::*;
 pub use self::test_deps::TestAssetFiles;
 use self::test_deps::*;
-pub use self::test_main::emit_test_main;
 use self::test_main::*;
+pub use self::test_main::{Engines, emit_test_main};
 use self::test_module::*;
 
 /// #2685: the tail of the synthesised smoke suite's file name (`<stem>.smoke.bynk`), which a

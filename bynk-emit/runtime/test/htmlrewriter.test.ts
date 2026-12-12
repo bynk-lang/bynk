@@ -9,9 +9,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { __bynkRewriterEmpty, __bynkRewriterOn, __bynkRewriterOnEnd, type RewriteStep } from "../src/htmlrewriter.ts";
-import { __bynkRewriteHtml, registerSteps } from "../src/htmlrewrite.ts";
-import { useWasmHtmlRewriteEngine, wasmRewrite } from "../src/testing/htmlrewriter.ts";
+import { __bynkRewriterEmpty, __bynkRewriterHandle, __bynkRewriterOn, __bynkRewriterOnEnd, type ElementSnapshot, type RewriteStep } from "../src/htmlrewriter.ts";
+import { __bynkRewriteHtml, __bynkTransform, registerHtmlRewriteEngine, registerSteps } from "../src/htmlrewrite.ts";
+import { __bynkUseWasmHtmlRewriteEngine, wasmRewrite } from "../src/testing/htmlrewriter.ts";
 // @ts-ignore TS2307 when the package is not installed
 import { HTMLRewriter } from "html-rewriter-wasm";
 
@@ -54,7 +54,7 @@ test("the engine's output is bytes: a multi-byte character is whole, not decoded
 });
 
 test("__bynkRewriteHtml uses the registered test engine where there is no HTMLRewriter global", async () => {
-  useWasmHtmlRewriteEngine();
+  __bynkUseWasmHtmlRewriteEngine();
   const out = await __bynkRewriteHtml([{ tag: "OnElement", selector: "p", edits: [{ tag: "SetAttr", name: "k", value: "v" }] }], enc.encode("<p>x</p>"));
   assert.equal(dec.decode(out), '<p k="v">x</p>');
 });
@@ -139,4 +139,71 @@ test("the builders add steps in order and leave the receiver as it was", async (
   assert.equal(one.steps.length, 1);
   assert.deepEqual(two.steps.map((s) => s.tag), ["OnElement", "OnEnd"]);
   assert.equal(dec.decode(await wasmRewrite(two.steps, enc.encode("<p>x</p>"))), "<p>x1</p>end");
+});
+
+// Callbacks: `handle` and `transform`.
+const ok = (r: { tag: string; value?: unknown }) => {
+  assert.equal(r.tag, "Ok");
+  return dec.decode(r.value as Uint8Array);
+};
+
+test("transform: with no engine registered it answers Unavailable", async () => {
+  registerHtmlRewriteEngine(undefined);
+  const r = await __bynkTransform(__bynkRewriterEmpty(), enc.encode("<p>x</p>"));
+  assert.deepEqual(r, { tag: "Err", error: { tag: "Unavailable" } });
+});
+
+test("handle: a callback is shown a lower-cased snapshot of each match and its edits are applied", async () => {
+  __bynkUseWasmHtmlRewriteEngine();
+  const seen: ElementSnapshot[] = [];
+  const rewriter = __bynkRewriterHandle(__bynkRewriterEmpty(), "a[href]", (el) => {
+    seen.push(el);
+    return [{ tag: "SetAttr", name: "data-n", value: String(el.attributes.length) }, { tag: "AppendText", text: "!" }];
+  });
+  const r = await __bynkTransform(rewriter, enc.encode('<A HREF="/x" Id=k>go</A><a>no</a><a href=/y>b</a>'));
+  assert.equal(ok(r), '<A HREF="/x" Id=k data-n="2">go!</A><a>no</a><a href=/y data-n="1">b!</a>');
+  assert.deepEqual(seen, [
+    { tagName: "a", attributes: [{ name: "href", value: "/x" }, { name: "id", value: "k" }] },
+    { tagName: "a", attributes: [{ name: "href", value: "/y" }] },
+  ]);
+});
+
+test("handle: constant steps and callbacks run in the order they were added", async () => {
+  __bynkUseWasmHtmlRewriteEngine();
+  let r = __bynkRewriterOn(__bynkRewriterEmpty(), "p", [{ tag: "Append", markup: "1" }]);
+  r = __bynkRewriterHandle(r, "p", () => [{ tag: "Append", markup: "2" }]);
+  r = __bynkRewriterOn(r, "p", [{ tag: "Append", markup: "3" }]);
+  assert.equal(ok(await __bynkTransform(r, enc.encode("<p>x</p>"))), "<p>x123</p>");
+});
+
+test("handle: a callback that throws is a fault, rethrown as it was, not a Failed", async () => {
+  __bynkUseWasmHtmlRewriteEngine();
+  const boom = new Error("handler broke");
+  const r = __bynkRewriterHandle(__bynkRewriterEmpty(), "p", () => {
+    throw boom;
+  });
+  await assert.rejects(__bynkTransform(r, enc.encode("<p>x</p>")), (e) => e === boom);
+});
+
+test("handle: a callback cannot put content inside a script or style, and it is a fault", async () => {
+  __bynkUseWasmHtmlRewriteEngine();
+  for (const [tag, edit] of [
+    ["script", { tag: "Append", markup: "</script><script>x()" }],
+    ["style", { tag: "SetInnerText", text: "a{}" }],
+  ] as const) {
+    const r = __bynkRewriterHandle(__bynkRewriterEmpty(), tag, () => [edit]);
+    await assert.rejects(__bynkTransform(r, enc.encode(`<${tag}>y</${tag}>`)), /raw text/);
+  }
+  // Around it is fine: the edit lands in the parent, not in the raw text.
+  const around = __bynkRewriterHandle(__bynkRewriterEmpty(), "script", () => [{ tag: "Before", markup: "<!-- a -->" }]);
+  assert.equal(ok(await __bynkTransform(around, enc.encode("<script>y</script>"))), "<!-- a --><script>y</script>");
+});
+
+test("transform: an engine that rejects is a Failed with the engine's text, not the input", async () => {
+  registerHtmlRewriteEngine(async () => {
+    throw new Error("memory limit exceeded");
+  });
+  const r = await __bynkTransform(__bynkRewriterEmpty(), enc.encode("secret"));
+  assert.deepEqual(r, { tag: "Err", error: { tag: "Failed", reason: "memory limit exceeded" } });
+  __bynkUseWasmHtmlRewriteEngine();
 });

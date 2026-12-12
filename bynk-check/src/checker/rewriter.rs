@@ -13,9 +13,9 @@
 //!   ([`crate::html_selector`]).
 //! - **`.onEnd` appends**: the engine's document-end handler can only append, so any other edit there
 //!   is refused (`bynk.html.end_edit_unsupported`).
-//! - **Slice 1a's edits are constants**: written out where `.on` is called, built from literals,
-//!   constants and fragments with no holes. An edit that depends on anything else needs a
-//!   callback, which the next slice adds (`bynk.html.edit_not_constant`).
+//! - **`.on`'s and `.onEnd`'s edits are constants**: written out where `.on` is called, built from
+//!   literals, constants and fragments with no holes. An edit that depends on anything else goes in a
+//!   callback, `.handle` (`bynk.html.edit_not_constant`).
 //! - **Nothing else makes a rewriter**: the type is opaque, so only `HtmlRewriter.empty()` and the
 //!   calls on it do, and the rules above cannot be bypassed by writing the data out by hand.
 
@@ -173,6 +173,12 @@ pub(super) fn check_rewriter_call(method: &Ident, args: &[Expr], ctx: &mut Ctx) 
     let (selector, edits) = match (method.name.as_str(), args) {
         ("on", [selector, edits]) => (Some(selector), edits),
         ("onEnd", [edits]) => (None, edits),
+        // A callback's edits depend on the element, so only its selector is judged here; each edit it
+        // builds is checked where it is constructed.
+        ("handle", [selector, _]) => {
+            check_selector(selector, ctx);
+            return;
+        }
         _ => return,
     };
     if let Some(selector) = selector {
@@ -189,7 +195,7 @@ pub(super) fn check_rewriter_call(method: &Ident, args: &[Expr], ctx: &mut Ctx) 
                 format!("the edits of `.{}` must be constants", method.name),
             )
             .with_note(
-                "write the list out where `.on` is called, from literals, constants and `html\"…\"` fragments with no holes: `[Edit.SetAttr(\"id\", \"main\"), Edit.Append(html\"<hr>\")]`; an edit that depends on the element or on anything computed needs a callback, which a later slice adds",
+                "write the list out where `.on` is called, from literals, constants and `html\"…\"` fragments with no holes: `[Edit.SetAttr(\"id\", \"main\"), Edit.Append(html\"<hr>\")]`; an edit that depends on the element or on anything computed goes in a callback: `.handle(selector, (el) => [...])`",
             ),
         );
     }
