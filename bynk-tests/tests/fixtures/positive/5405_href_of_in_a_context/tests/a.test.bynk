@@ -1,0 +1,11 @@
+suite a {
+	case "a relative path makes a link" {
+		let r <- web.GET("/") by Visitor
+		expect r is Page(_)
+	}
+
+	case "a protocol-relative URL is refused" {
+		let r <- web.GET("/refused") by Visitor
+		expect r is NotFound
+	}
+}

@@ -1,0 +1,22 @@
+// #5405: a context that `uses bynk.html` re-exports `Href` for its own code. `Href` declares its own
+// `of` (`Href.of(s) -> Option[Href]`), so the re-export carries that one and not the built-in
+// `Result` one, and its `fromUrl(u: Url)` names a type of `bynk.url` that this context never `uses`.
+context a
+
+uses bynk.html
+
+service web from http {
+	on GET("/") () -> Effect[HttpResult[()]] by Visitor {
+		match Href.of("/x") {
+			Some(h) => Page(html"<a href=\"\(h)\">x</a>"),
+			None => NotFound,
+		}
+	}
+
+	on GET("/refused") () -> Effect[HttpResult[()]] by Visitor {
+		match Href.of("//elsewhere.example/x") {
+			Some(h) => Page(html"<a href=\"\(h)\">x</a>"),
+			None => NotFound,
+		}
+	}
+}
