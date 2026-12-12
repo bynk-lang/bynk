@@ -124,6 +124,7 @@
     - [Wrap a library as an adapter](guides/effects-and-capabilities/wrap-a-library.md)
     - [Call a Worker outside the project](guides/effects-and-capabilities/call-a-foreign-worker.md)
     - [Call an mTLS origin](guides/effects-and-capabilities/call-an-mtls-origin.md)
+    - [Talk to a TCP service](guides/effects-and-capabilities/talk-to-a-tcp-service.md)
     - [Send transactional email](guides/effects-and-capabilities/send-transactional-email.md)
     - [Read your analytics in the Worker](guides/effects-and-capabilities/read-your-analytics-in-the-worker.md)
   - AI and search
