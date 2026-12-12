@@ -299,7 +299,7 @@ fn run_smoke_awaiting(
     fs::write(
         tmp.join("proj/bynk.toml"),
         format!(
-            "[project]\nname = \"{project}\"\nversion = \"0.1.0\"\n\n[unstable]\nallow = [\"bynk.given.parameters\", \"bynk.crypto\", \"bynk.cloudflare.R2\", \"bynk.cloudflare.RateLimit\", \"bynk.cloudflare.Queue\", \"bynk.cloudflare.Analytics\", \"bynk.cloudflare.Version\", \"bynk.cloudflare.StoredSecret\", \"bynk.cloudflare.Email\", \"bynk.cloudflare.Ai\", \"bynk.cloudflare.Postgres\", \"bynk.cloudflare.MySql\", \"bynk.Fetch.sendWith\", \"bynk.Fetch.receiveBytes\", \"bynk.Fetch.sendBytes\", \"bynk.Fetch.receiveStream\", \"bynk.Fetch.sendStream\", \"bynk.cloudflare.Kv.getWith\", \"bynk.cloudflare.Kv.putWith\", \"bynk.cloudflare.Kv.getBytes\", \"bynk.cloudflare.Kv.putBytes\", \"bynk.cloudflare.Kv.listPage\", \"bynk.http.rest\"]\n"
+            "[project]\nname = \"{project}\"\nversion = \"0.1.0\"\n\n[unstable]\nallow = [\"bynk.given.parameters\", \"bynk.crypto\", \"bynk.cloudflare.R2\", \"bynk.cloudflare.Tcp\", \"bynk.cloudflare.RateLimit\", \"bynk.cloudflare.Queue\", \"bynk.cloudflare.Analytics\", \"bynk.cloudflare.Version\", \"bynk.cloudflare.StoredSecret\", \"bynk.cloudflare.Email\", \"bynk.cloudflare.Ai\", \"bynk.cloudflare.Postgres\", \"bynk.cloudflare.MySql\", \"bynk.Fetch.sendWith\", \"bynk.Fetch.receiveBytes\", \"bynk.Fetch.sendBytes\", \"bynk.Fetch.receiveStream\", \"bynk.Fetch.sendStream\", \"bynk.cloudflare.Kv.getWith\", \"bynk.cloudflare.Kv.putWith\", \"bynk.cloudflare.Kv.getBytes\", \"bynk.cloudflare.Kv.putBytes\", \"bynk.cloudflare.Kv.listPage\", \"bynk.http.rest\"]\n"
         ),
     )
     .unwrap();
@@ -1977,6 +1977,204 @@ fn fetch_send_with_times_out_and_returns_a_manual_redirect_on_workerd() {
     assert!(
         failures.is_empty(),
         "Fetch.sendWith on workerd disagrees with the contract its fake models:\n{}\n--- wrangler log ---\n{log}",
+        failures.join("\n")
+    );
+}
+
+// ---- #3518: outbound `Tcp` on workerd ------------------------------------------------------------
+//
+// `bynk-std/test/cloudflare.binding.test.mjs` tests `WorkersTcp` against a scripted socket that follows
+// what `design/probes/tcp-3518/` measured on `wrangler dev`. That proves nothing unless the script and
+// the platform agree, so this runs compiled Bynk handlers through the real `connect()` against
+// loopback servers: framed reads across chunk boundaries (a server that answers in tiny pieces), EOF
+// before a frame is complete (`Closed`), a peer reset (`Reset`), a silent peer (`Timeout`, the
+// instance's `@timeout`) and a closed port (`Other`, the platform's one message). Port 25 and the
+// platform's refused addresses are `bynk.tcp.*` compile errors and are not run here, and `startTls()`
+// needs a TLS server this fixture does not start, so its success case is covered by the scripted
+// socket only.
+
+const TCP_SMOKE: &str = r#"context t.smoke
+
+consumes bynk.cloudflare { Tcp, TcpError, TcpConn }
+
+const LOOP: String = env(LOOP_HOST, "127.0.0.1")
+
+capability LineServer = Tcp @host(LOOP) @port({LINE}) @tls(off) @cleartext("loopback fixture") @timeout(5.seconds)
+capability ResetServer = Tcp @host(LOOP) @port({RESET}) @tls(off) @cleartext("loopback fixture") @timeout(5.seconds)
+capability EofServer = Tcp @host(LOOP) @port({EOF}) @tls(off) @cleartext("loopback fixture") @timeout(5.seconds)
+capability SilentServer = Tcp @host(LOOP) @port({SILENT}) @tls(off) @cleartext("loopback fixture") @timeout(1.second)
+capability NoServer = Tcp @host(LOOP) @port({GONE}) @tls(off) @cleartext("loopback fixture") @timeout(5.seconds)
+
+fn why(e: TcpError) -> String {
+  match e {
+    Timeout => "timeout"
+    Closed => "closed"
+    Reset => "reset"
+    Other(_) => "other"
+    _ => "unexpected"
+  }
+}
+
+fn answer(r: Result[String, TcpError]) -> String {
+  match r {
+    Ok(s) => s
+    Err(e) => why(e)
+  }
+}
+
+service api from http {
+  on GET("/line") () -> Effect[HttpResult[String]] by Visitor given LineServer {
+    let r <- LineServer.withConnection((c: TcpConn) => {
+      let sent <- c.send(Bytes.fromUtf8("PING\r\n"))
+      let first <- c.readLine()
+      let second <- c.readLine()
+      match first {
+        Ok(a) => match second {
+          Ok(b) => Effect.pure("\(a)|\(b)")
+          Err(e) => Effect.pure(why(e))
+        }
+        Err(e) => Effect.pure(why(e))
+      }
+    })
+    match r {
+      Ok(s) => Ok(s)
+      Err(e) => Ok(why(e))
+    }
+  }
+
+  on GET("/reset") () -> Effect[HttpResult[String]] by Visitor given ResetServer {
+    let r <- ResetServer.withConnection((c: TcpConn) => {
+      let sent <- c.send(Bytes.fromUtf8("PING\r\n"))
+      let line <- c.readLine()
+      Effect.pure(answer(line))
+    })
+    match r {
+      Ok(s) => Ok(s)
+      Err(e) => Ok(why(e))
+    }
+  }
+
+  on GET("/eof") () -> Effect[HttpResult[String]] by Visitor given EofServer {
+    let r <- EofServer.withConnection((c: TcpConn) => {
+      let line <- c.readLine()
+      Effect.pure(answer(line))
+    })
+    match r {
+      Ok(s) => Ok(s)
+      Err(e) => Ok(why(e))
+    }
+  }
+
+  on GET("/silent") () -> Effect[HttpResult[String]] by Visitor given SilentServer {
+    let r <- SilentServer.withConnection((c: TcpConn) => {
+      let line <- c.readLine()
+      Effect.pure(answer(line))
+    })
+    match r {
+      Ok(s) => Ok(s)
+      Err(e) => Ok(why(e))
+    }
+  }
+
+  on GET("/closed") () -> Effect[HttpResult[String]] by Visitor given NoServer {
+    let r <- NoServer.withConnection((c: TcpConn) => {
+      let line <- c.readLine()
+      Effect.pure(answer(line))
+    })
+    match r {
+      Ok(s) => Ok(s)
+      Err(e) => Ok(why(e))
+    }
+  }
+
+  on GET("/ready") () -> Effect[HttpResult[String]] by Visitor {
+    Ok("ready")
+  }
+}
+"#;
+
+/// The loopback servers, as their ports: `line` answers in small pieces with a pause between, `reset`
+/// sends a few bytes and then closes with the client's request unread (which makes the kernel reset the
+/// connection), `eof` sends an unfinished line and closes, `silent` accepts and never answers, and
+/// `gone` is a port nothing listens on.
+struct TcpServers {
+    line: u16,
+    reset: u16,
+    eof: u16,
+    silent: u16,
+    gone: u16,
+}
+
+fn tcp_servers() -> TcpServers {
+    fn listener() -> std::net::TcpListener {
+        std::net::TcpListener::bind("127.0.0.1:0").expect("bind a loopback server")
+    }
+    fn serve(l: std::net::TcpListener, each: fn(std::net::TcpStream)) -> u16 {
+        let port = l.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in l.incoming().flatten() {
+                std::thread::spawn(move || each(stream));
+            }
+        });
+        port
+    }
+    let gone = listener();
+    let gone_port = gone.local_addr().unwrap().port();
+    drop(gone);
+    TcpServers {
+        line: serve(listener(), |mut stream| {
+            let mut buf = [0u8; 64];
+            let _ = stream.read_some(&mut buf);
+            let _ = stream.set_nodelay(true);
+            for piece in ["+O", "K\r", "\n", "hello", ", ", "world\r\n"] {
+                let _ = stream.write_all(piece.as_bytes());
+                let _ = stream.flush();
+                std::thread::sleep(Duration::from_millis(30));
+            }
+        }),
+        reset: serve(listener(), |mut stream| {
+            let _ = stream.write_all(b"partial");
+            // The client's request arrives meanwhile and is never read: closing now resets.
+            std::thread::sleep(Duration::from_millis(400));
+        }),
+        eof: serve(listener(), |mut stream| {
+            let _ = stream.write_all(b"no newline");
+            std::thread::sleep(Duration::from_millis(100));
+        }),
+        silent: serve(listener(), |_stream| {
+            std::thread::sleep(Duration::from_secs(30));
+        }),
+        gone: gone_port,
+    }
+}
+
+#[test]
+fn tcp_frames_reads_and_maps_failures_on_workerd() {
+    let servers = tcp_servers();
+    let source = TCP_SMOKE
+        .replace("{LINE}", &servers.line.to_string())
+        .replace("{RESET}", &servers.reset.to_string())
+        .replace("{EOF}", &servers.eof.to_string())
+        .replace("{SILENT}", &servers.silent.to_string())
+        .replace("{GONE}", &servers.gone.to_string());
+    let Some((failures, log)) = run_smoke("t-smoke", "t", &source, "/ready", &|port| {
+        check_steps(
+            port,
+            &[
+                // Six writes, a pause between each: the lines are whole whatever the chunks were.
+                ("/line", 200, r#""+OK|hello, world""#),
+                ("/reset", 200, r#""reset""#),
+                ("/eof", 200, r#""closed""#),
+                ("/silent", 200, r#""timeout""#),
+                ("/closed", 200, r#""other""#),
+            ],
+        )
+    }) else {
+        return;
+    };
+    assert!(
+        failures.is_empty(),
+        "Tcp on workerd disagrees with the contract its scripted socket models:\n{}\n--- wrangler log ---\n{log}",
         failures.join("\n")
     );
 }
