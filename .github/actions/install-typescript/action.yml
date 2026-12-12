@@ -1,0 +1,19 @@
+name: Install the TypeScript the runtime pins
+description: >-
+  Puts `tsc` on PATH from bynk-emit/runtime's lockfile (`npm ci`), instead of `npm install -g
+  typescript@7`, which resolved to whatever the newest 7.x was on the day and checked no integrity
+  hash. The version is the one `bynk-emit/runtime/package.json` pins, which Dependabot bumps and the
+  Dev Container feature follows (`cargo xtask sync`); the major CI verifies against is
+  TYPESCRIPT_MAJOR_TESTED in bynk-emit/src/lib.rs, and a caller that wants it checked says so after
+  this step.
+
+runs:
+  using: composite
+  steps:
+    - name: Install typescript from the lockfile
+      shell: bash
+      run: |
+        set -euo pipefail
+        # --ignore-scripts: nothing here needs an install script, and none should run.
+        npm ci --prefix bynk-emit/runtime --ignore-scripts --no-audit --no-fund
+        echo "$GITHUB_WORKSPACE/bynk-emit/runtime/node_modules/.bin" >> "$GITHUB_PATH"
