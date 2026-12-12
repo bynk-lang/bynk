@@ -34,6 +34,10 @@ A `Secret.of(name)` whose name an immutable `let` in the same body binds to a st
 
 Not a break, but the way to assert on the credential a request carries: `Authorization.matches(other)` compares in constant time and is available everywhere (`req.authorization.any((a) => a.matches(Secret.of("…").bearer()))` in an observation's `with`), and `Authorization.reveal()` is valid inside a test case only, `bynk.secret.authorization_reveal_outside_test` elsewhere
 
+## v0.929.2
+
+Not a break in a program, but a change for a tool that reads `bynk tail --format json`: it now writes an `invocation` event for every request, queue batch or cron firing Wrangler reports, including those that log nothing, so a consumer that assumed every event was a log line or an exception should skip the kinds it does not know.
+
 ## v0.929.0
 
 The deprecated `bynk.list`, `bynk.map`, `bynk.set` and `bynk.string` commons are removed, so `uses` of any of them is now `bynk.uses.unknown_commons`, with a note naming the replacement. `bynk.list` is the `List` methods (`map(xs, f)` is `xs.map(f)`, `reverse(xs)` is `xs.reverse()`), `bynk.map` is the `Map` methods (`getOr(m, k, d)` is `m.getOrElse(k, d)`), `bynk.set` is the `Set` methods (`union(a, b)` is `a.union(b)`), and `bynk.string` is `List[String]`'s `parts.join(sep)`. Before upgrading past this release, run `bynk check --fix=bynk.list.deprecated_function` on your current release, and likewise `bynk.map.deprecated_function`, `bynk.set.deprecated_function` and `bynk.string.deprecated_function`: each rewrites every call to the method form, and cannot be run on this release. Then delete the `uses` lines that remain.
@@ -41,6 +45,10 @@ The deprecated `bynk.list`, `bynk.map`, `bynk.set` and `bynk.string` commons are
 ## v0.928.0
 
 Not a break, but the way to authenticate with a credential obtained at run time: decode a token exchange's reply into a record with a `Secret` field (`type InstallationToken = { token: Secret, … }`, filled by `Json.decode`; a `Secret` is never encoded), or wrap a credential the program computes, such as a JWT it signed, with `Secret.of(jwt)`, where a string literal or a `const` is `bynk.secret.literal_in_source` outside a test case; a record that holds a `Secret` is refused wherever it would be stored, sent or returned (`bynk.types.secret_at_boundary`)
+
+## v0.924.20
+
+A method's `requires` and `ensures` are now enforced in the dev and test build, with `self` in scope, exactly as a free function's are. They were accepted and never checked, so a call that breached one passed silently; it now raises `BynkContractError`, and a `bynk test` case that relied on the breach fails. Fix the caller or the clause.
 
 ## v0.924.4
 
