@@ -17,7 +17,7 @@
 # A release candidate is `X.Y.Z-rc.N` (#5346). It is written as it stands into the manifests and
 # lockfiles (the release workflow compares the WHOLE tag with the manifest version), while the
 # Book's banners keep MAJOR.MINOR and add ", release candidate", e.g. "currently v1.0, release
-# candidate)". The version rules live in scripts/ci/release-version.sh, which a test runs.
+# candidate". The version rules live in scripts/ci/release-version.sh, which a test runs.
 #
 # A bump also leaves the Book's Unreleased page a row for exactly this version ("Release cut:
 # X.Y.Z"), unless it already has one. `cargo xtask release-page --apply` refuses a cut whose newest

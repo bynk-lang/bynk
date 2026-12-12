@@ -388,3 +388,43 @@ fn a_candidate_and_then_the_release_are_cut_by_the_real_path() {
     let _ = fs::remove_dir_all(&root);
     let _ = fs::remove_dir_all(&bare);
 }
+
+/// #5346 review: `1.0.0` straight after `rc.1` was cut (Unreleased is empty, nothing since the
+/// candidate): the bump writes the release's own row, so the cut has a newest row to match and
+/// `check-release-cut.mjs 1.0.0` passes. The page is `v1-0-0.md`, not the candidate's.
+#[test]
+fn the_release_is_cut_straight_after_its_last_candidate() {
+    if !have_node() {
+        return;
+    }
+    let root = cut_tree("straight");
+    let rc1 = Version::parse("1.0.0-rc.1").unwrap();
+    bump(&root, "1.0.0-rc.1").unwrap();
+    apply_cut(&root, rc1, "2026-12-20", &[]).unwrap();
+    assert!(
+        unreleased_rows(&root).is_empty(),
+        "the candidate's cut emptied Unreleased"
+    );
+
+    bump(&root, "1.0.0").unwrap();
+    assert_eq!(unreleased_rows(&root), ["1.0.0"]);
+    let plan = xtask::stamp::plan(&root).expect("plan");
+    assert!(plan.has_nothing());
+    let release = Version::parse("1.0.0").unwrap();
+    apply_cut(&root, release, "2026-12-27", &[]).unwrap();
+    assert!(
+        root.join("site/src/content/docs/reference/releases/v1-0-0.md")
+            .is_file()
+    );
+    assert!(
+        root.join("site/src/content/docs/reference/releases/v1-0-0-rc-1.md")
+            .is_file()
+    );
+    let after = check_version(&root, "1.0.0");
+    assert!(
+        after.status.success(),
+        "{}",
+        String::from_utf8_lossy(&after.stderr)
+    );
+    let _ = fs::remove_dir_all(&root);
+}

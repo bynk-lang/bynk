@@ -11,7 +11,7 @@
 //! - `publish-npm` adds `--tag next` for a pre-release and only then;
 //! - the GitHub release is marked a pre-release for a tagged candidate;
 //! - `scripts/bump-version.sh` takes `X.Y.Z-rc.N`, writes it into the manifests, keeps the Book's
-//!   banners at MAJOR.MINOR with "(release candidate)", and refuses anything else.
+//!   banners at MAJOR.MINOR with ", release candidate", and refuses anything else.
 #![cfg(unix)]
 
 use std::fs;
