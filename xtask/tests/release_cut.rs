@@ -40,6 +40,31 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
+/// The tests cut `1.0.0-rc.1` and `1.0.0` in a scratch copy of the site, so the copy must not
+/// already hold the real cut of either: once the repository has cut `v1.0.0-rc.1`, its page, its
+/// index row and its route would make the scratch cut refuse with "already exists".
+fn drop_real_1x_cuts(root: &Path) {
+    let releases = root.join("site/src/content/docs/reference/releases");
+    for entry in fs::read_dir(&releases).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if name.starts_with("v1-") && name.ends_with(".md") {
+            fs::remove_file(&path).unwrap();
+        }
+    }
+    let without_1x = |rel: &str| {
+        let path = root.join(rel);
+        let text = fs::read_to_string(&path).unwrap();
+        let kept: String = text
+            .split_inclusive('\n')
+            .filter(|l| !l.contains("/reference/releases/v1-"))
+            .collect();
+        fs::write(path, kept).unwrap();
+    };
+    without_1x("site/src/content/docs/reference/releases/index.md");
+    without_1x(ROUTES_FILE);
+}
+
 /// A scratch tree holding the site, the shipped-codes list and a workspace version no release has,
 /// with one Unreleased increment for it.
 fn scratch(tag: &str) -> PathBuf {
@@ -52,6 +77,7 @@ fn scratch_for(tag: &str, version: &str) -> PathBuf {
     let _ = fs::remove_dir_all(&root);
     copy_dir(&repo().join("site/src"), &root.join("site/src"));
     copy_dir(&repo().join("site/scripts"), &root.join("site/scripts"));
+    drop_real_1x_cuts(&root);
     fs::create_dir_all(root.join("bynk-syntax")).unwrap();
     fs::copy(
         repo().join("bynk-syntax/shipped-codes.txt"),
