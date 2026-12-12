@@ -3966,6 +3966,10 @@ pub(crate) fn describe_derived_capability(
     if d.base.name == "StoredSecret" {
         out.push_str("\nEmits `[[secrets_store_secrets]]`: a distinct instance of `StoredSecret`, reading the secret in the Secrets Store the declaration names. `bynk deploy` links it (it resolves the store's id and checks the secret exists, and creates neither) and fails when either is missing.\n");
     }
+    // #3518: outbound TCP, which has no binding and nothing for deploy to create.
+    if d.base.name == "Tcp" {
+        out.push_str("\nEmits nothing: a `Tcp` instance reaches the destination its `@host` and `@port` fix with `connect()`, so it has no binding and no `wrangler.toml` key. Each `withConnection` counts as a subrequest, and every connect and read is bounded by `@timeout` (10 seconds when absent, at most 120). A constant `@host` (`env(NAME)`) is read when the program is compiled, so a development environment can name a service on loopback.\n");
+    }
     // #3480: an AI Search instance, linked by deploy and never created.
     if d.base.name == "AiSearch" {
         out.push_str("\nEmits `[[ai_search]]`: a distinct instance of `AiSearch`, querying the AI Search instance `@instance` names, in every environment. `bynk deploy` links it (it looks the instance up and records it, and creates nothing) and fails when it is missing; `bynk dev` proxies it to the deployed instance.\n");

@@ -216,7 +216,17 @@ pub(super) fn emit_context_redeclarations(
             };
             // #4689: and the reserved check, so a reader in this context validates through it as it
             // does in the commons: the declared predicate, never a unit's own `of`.
-            let mut entries = vec![forwarder("__bynkCheck"), forwarder("of")];
+            let mut entries = vec![forwarder("__bynkCheck")];
+            // #5405: a type that declares its own `fn T.of` (`Href.of(s) -> Option[Href]`) has that
+            // one `of`, forwarded below with the other attached methods; the built-in
+            // `Result`-returning forwarder would be a second `of` on the same const (TS2300).
+            let declares_own_of = ctx
+                .imported_methods
+                .get(name)
+                .is_some_and(|methods| methods.iter().any(|m| m.name == "of"));
+            if !declares_own_of {
+                entries.push(forwarder("of"));
+            }
             // ADR 0182: only opaque types have a public `.unsafe` to forward.
             // A refined/alias type has none — a consuming context brands an
             // admitted literal with an inline `as` cast, not a forwarder call.

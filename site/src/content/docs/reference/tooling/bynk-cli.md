@@ -341,6 +341,23 @@ serving.
   `npx`, `pnpm dlx` or `bunx`). A runner resolution is surfaced as a notice
   naming it — it downloads on first use.
 
+### Outbound TCP under `bynk dev`
+
+A [`Tcp` instance](/reference/bynk-capabilities/#outbound-tcp-tcp) connects with `connect()`, and
+`wrangler dev` runs that for real: a service listening on your machine answers. Give `@host` a
+constant with a default (`const CACHE_HOST: String = env(CACHE_HOST, "127.0.0.1")`) and a local
+Redis, or a test server, stands in for the real one with no change to the code. A constant is not
+checked for the addresses the platform refuses, which is what lets this work.
+
+What the local run does **not** do is refuse what Cloudflare's network refuses once the Worker is
+deployed: a connection to port 25, or to a private, link-local, carrier-grade NAT or Cloudflare
+address, succeeds under `bynk dev`. The compiler refuses a *written* port 25 or address
+(`bynk.tcp.port_25`, `bynk.tcp.disallowed_address`), but a constant, or a host name that resolves
+to such an address, is only found out when it runs on the platform, as `Disallowed` or an
+`Other(message)`. So a local pass is not proof that the deployed Worker can reach the service:
+check the service is reachable from the public internet, on its public address, before relying on
+it. The reads' timeouts and the `startTls()` handshake behave as they do on the platform.
+
 ### Lifecycle events
 
 Under `--format json`, `bynk dev` writes one JSON object per line to stdout,

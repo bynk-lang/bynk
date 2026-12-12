@@ -80,6 +80,7 @@
 /book/guides/effects-and-capabilities/store-a-password/
 /book/guides/effects-and-capabilities/store-files-in-r2/
 /book/guides/effects-and-capabilities/synchronous-and-asynchronous-sends/
+/book/guides/effects-and-capabilities/talk-to-a-tcp-service/
 /book/guides/effects-and-capabilities/understand-the-capability-model/
 /book/guides/effects-and-capabilities/use-several-kv-namespaces/
 /book/guides/effects-and-capabilities/what-a-join-guarantees-on-failure/
