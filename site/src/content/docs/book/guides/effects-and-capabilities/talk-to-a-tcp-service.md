@@ -66,6 +66,13 @@ A connection **cannot leave its closure**: it is closed when the closure finishe
 result may not hold one (`bynk.tcp.connection_escapes`), and `detach`, `within` and `race` are
 refused wherever a connection is in scope. Read what you need inside the closure and return that.
 
+An effect or function is not passed to a function while a connection is in scope
+(`bynk.tcp.scoped_effect_passed`): one built there may have captured the connection, and the function
+it is passed to could run it after the closure has finished. That includes a helper that only
+applies its argument. Pass the connection itself to a helper instead, or inline what the helper
+does. A value bound before the closure began can still be passed. See
+[the capabilities reference](/reference/bynk-capabilities/) for the full rule.
+
 ## Handle what can go wrong
 
 `TcpError` says only what the runtime can tell. Cloudflare reports a connect that fails with one
