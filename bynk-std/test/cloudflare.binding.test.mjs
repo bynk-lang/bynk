@@ -3680,9 +3680,27 @@ t("WorkersTcp.withConnection: startTls upgrades in place and fails closed", asyn
   const injected = scriptedSocket(["220 ready\r\nINJECTED"], { upgrade: scriptedSocket([]) });
   const refused = await tcpWith(injected, tcpCfg({ tls: "starttls" })).withConnection(async (c) => {
     tcpOk(await c.readLine());
-    return tcpErr(await c.startTls());
+    const failed = tcpErr(await c.startTls());
+    // The plaintext connection is finished, not left usable: a handler that ignores the error
+    // can neither send in the clear nor read what was injected.
+    assert.deepEqual(tcpErr(await c.send(enc.encode("AUTH secret\r\n"))), { tag: "Closed" });
+    assert.deepEqual(tcpErr(await c.readLine()), { tag: "Closed" });
+    return failed;
   });
   assert.deepEqual(refused, { tag: "Ok", value: { tag: "TlsFailed" } });
+  assert.deepEqual(injected.written, []);
+  assert.equal(injected.closes, 1);
+  // A synchronous throw from the platform's `startTls()` fails closed too.
+  const throwing = scriptedSocket(["ok\r\n"]);
+  const thrown = await tcpWith(throwing, tcpCfg({ tls: "starttls" })).withConnection(async (c) => {
+    tcpOk(await c.readLine());
+    const failed = tcpErr(await c.startTls());
+    assert.deepEqual(tcpErr(await c.send(enc.encode("x"))), { tag: "Closed" });
+    return failed;
+  });
+  assert.deepEqual(thrown, { tag: "Ok", value: { tag: "TlsFailed" } });
+  assert.deepEqual(throwing.written, []);
+  assert.equal(throwing.closes, 1);
   // A handshake that never completes, or fails, is TlsFailed.
   const stalledTls = scriptedSocket([], { opens: new Promise(() => undefined) });
   const stalled = scriptedSocket(["ok\r\n"], { upgrade: stalledTls });
@@ -3772,9 +3790,13 @@ t("WorkersTcp.withConnection: startTls is refused while a timed-out read is stil
   const sock = scriptedSocket([{ gate: new Promise(() => undefined), data: "x" }], { upgrade: scriptedSocket([]) });
   const r = await tcpWith(sock, tcpCfg({ tls: "starttls" })).withConnection(async (c) => {
     assert.deepEqual(tcpErr(await c.readLine()), { tag: "Timeout" });
-    return tcpErr(await c.startTls());
+    const failed = tcpErr(await c.startTls());
+    assert.deepEqual(tcpErr(await c.send(enc.encode("x"))), { tag: "Closed" });
+    return failed;
   });
   assert.deepEqual(r, { tag: "Ok", value: { tag: "TlsFailed" } });
+  assert.deepEqual(sock.written, []);
+  assert.equal(sock.closes, 1);
 });
 
 t("WorkersTcp.withConnection: stream reads under the timeout, faults on a reset and after the closure", async () => {
@@ -3795,4 +3817,65 @@ t("WorkersTcp.withConnection: stream reads under the timeout, faults on a reset 
   let outlived;
   await tcpWith(scriptedSocket(["ab", "cd"])).withConnection(async (c) => { outlived = c.stream(); });
   await assert.rejects(outlived.next(), /the connection is closed/);
+});
+
+t("WorkersTcp.withConnection: two reads at once each get their own chunk", async () => {
+  const sock = scriptedSocket(["A\n", "B\n", "C\n"]);
+  const r = await tcpWith(sock).withConnection(async (c) => {
+    const [first, second] = await Promise.all([c.readLine(), c.readLine()]);
+    return [tcpOk(first), tcpOk(second), tcpOk(await c.readLine())];
+  });
+  assert.deepEqual(r, { tag: "Ok", value: ["A", "B", "C"] });
+});
+
+t("WorkersTcp.withConnection: readExactly refuses a length past 16 MiB without reading", async () => {
+  const sock = scriptedSocket(["x"]);
+  const r = await tcpWith(sock).withConnection(async (c) => {
+    const refused = tcpErr(await c.readExactly(16 * 1024 * 1024 + 1));
+    // Nothing was read for it: the byte is still there.
+    return [refused, dec.decode(tcpOk(await c.readExactly(1)))];
+  });
+  assert.deepEqual(r, { tag: "Ok", value: [{ tag: "LimitExceeded" }, "x"] });
+});
+
+t("WorkersTcp.withConnection: many small chunks read whole, and quickly", async () => {
+  const chunks = Array.from({ length: 60000 }, (_, i) => (i % 100 === 99 ? "\n" : "a"));
+  const began = Date.now();
+  const lines = await tcpWith(scriptedSocket(chunks), tcpCfg({ timeoutMs: 5000 })).withConnection(async (c) => {
+    const out = [];
+    for (let i = 0; i < 600; i++) out.push(tcpOk(await c.readLine()).length);
+    return out;
+  });
+  assert.equal(lines.tag, "Ok");
+  assert.ok(lines.value.every((n) => n === 99));
+  const all = await tcpWith(scriptedSocket(chunks), tcpCfg({ timeoutMs: 5000 })).withConnection(async (c) => tcpOk(await c.readAll(1 << 20)).length);
+  assert.deepEqual(all, { tag: "Ok", value: 60000 });
+  // A re-copy of the whole buffer for every chunk would take many times this.
+  assert.ok(Date.now() - began < 20000, `took ${Date.now() - began} ms`);
+});
+
+t("WorkersTcp.withConnection: the line limit does not depend on how the chunks split the delimiter", async () => {
+  const body = (n) => new Uint8Array(n).fill(0x61);
+  const lineOf = async (script) => tcpWith(scriptedSocket(script)).withConnection(async (c) => {
+    const r = await c.readUntil(enc.encode("\r\n"));
+    return r.tag === "Ok" ? r.value.length : r.error.tag;
+  });
+  for (const split of [false, true]) {
+    const at = split ? [body(64 * 1024), "\r", "\n"] : [(() => { const b = new Uint8Array(64 * 1024 + 2).fill(0x61); b[64 * 1024] = 0x0d; b[64 * 1024 + 1] = 0x0a; return b; })()];
+    assert.deepEqual(await lineOf(at), { tag: "Ok", value: 64 * 1024 }, `at the limit, split=${split}`);
+    const over = split ? [body(64 * 1024 + 1), "\r", "\n"] : [(() => { const b = new Uint8Array(64 * 1024 + 3).fill(0x61); b[64 * 1024 + 1] = 0x0d; b[64 * 1024 + 2] = 0x0a; return b; })()];
+    assert.deepEqual(await lineOf(over), { tag: "Ok", value: "LimitExceeded" }, `past the limit, split=${split}`);
+  }
+});
+
+t("WorkersTcp.withConnection: a read still waiting when the closure returns is Closed, not Reset", async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const sock = scriptedSocket([{ gate, data: "late\r\n" }]);
+  // The read is wrapped, so the closure returns without awaiting it: it is still waiting when the
+  // connection is closed.
+  const returned = await tcpWith(sock).withConnection(async (c) => ({ read: c.readLine() }));
+  assert.equal(returned.tag, "Ok");
+  release();
+  assert.deepEqual(await returned.value.read, { tag: "Err", error: { tag: "Closed" } });
 });

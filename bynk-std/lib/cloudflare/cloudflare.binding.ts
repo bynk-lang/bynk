@@ -1076,7 +1076,14 @@ function platformConnect(): Promise<TcpConnect> {
   const double = (globalThis as { __bynkTcpConnect?: TcpConnect }).__bynkTcpConnect;
   if (double !== undefined) return Promise.resolve(double);
   const specifier = "cloudflare:sockets";
-  platformSockets ??= import(specifier).then((m: { connect: TcpConnect }) => m.connect);
+  platformSockets ??= import(specifier).then(
+    (m: { connect: TcpConnect }) => m.connect,
+    (e: unknown) => {
+      // A rejected import is not kept: the next connection tries again.
+      platformSockets = undefined;
+      throw e;
+    },
+  );
   return platformSockets;
 }
 
@@ -1095,10 +1102,25 @@ interface TcpWriter {
 interface TcpHolder {
   socket: TcpSocket;
   conns: { closed: boolean }[];
+  /** The socket already closed, so closing it again (a failed upgrade, then the end) is one call. */
+  shut?: TcpSocket;
+}
+
+async function tcpCloseOnce(holder: TcpHolder): Promise<void> {
+  if (holder.shut === holder.socket) return;
+  holder.shut = holder.socket;
+  try {
+    await holder.socket.close();
+  } catch (e) {
+    rethrowNotStubbed(e);
+  }
 }
 
 /** A line (`readLine`, `readUntil`) is refused past this many bytes, so a peer cannot grow it. */
 const TCP_LINE_LIMIT = 64 * 1024;
+
+/** `readExactly(n)` refuses an `n` above this, without reading: a length a peer announced must not size a buffer. */
+const TCP_READ_LIMIT = 16 * 1024 * 1024;
 
 const TCP_TIMED_OUT = Symbol("tcp timed out");
 
@@ -1123,8 +1145,68 @@ function tcpWriteError(e: unknown): TcpError {
   return e instanceof TypeError || /closed/i.test(message) ? { tag: "Closed" } : { tag: "Reset" };
 }
 
+/**
+ * Bytes read and not yet taken. Appending is amortised constant time and taking from the front
+ * moves an offset, so a large read is not copied again for every chunk, and a delimiter search
+ * resumes where the last one stopped.
+ */
+class TcpBuffer {
+  private bytes = new Uint8Array(1024);
+  private start = 0;
+  private end = 0;
+  // Where the next search resumes, from `start`: what was searched held no match.
+  private searched = 0;
+
+  get length(): number {
+    return this.end - this.start;
+  }
+
+  append(chunk: Uint8Array): void {
+    if (chunk.length === 0) return;
+    const size = this.length;
+    if (this.end + chunk.length > this.bytes.length) {
+      if (this.start >= this.bytes.length / 2 && size + chunk.length <= this.bytes.length) {
+        this.bytes.copyWithin(0, this.start, this.end);
+      } else {
+        const grown = new Uint8Array(Math.max(this.bytes.length * 2, size + chunk.length));
+        grown.set(this.bytes.subarray(this.start, this.end));
+        this.bytes = grown;
+      }
+      this.start = 0;
+      this.end = size;
+    }
+    this.bytes.set(chunk, this.end);
+    this.end += chunk.length;
+  }
+
+  /** Removes and returns the first `n` bytes. */
+  take(n: number): Uint8Array {
+    const out = this.bytes.slice(this.start, this.start + n);
+    this.start += n;
+    this.searched = Math.max(this.searched - n, 0);
+    if (this.start === this.end) {
+      this.start = 0;
+      this.end = 0;
+      this.searched = 0;
+    }
+    return out;
+  }
+
+  /** Where `needle` first occurs, counted from the front, or -1. */
+  find(needle: Uint8Array): number {
+    const size = this.length;
+    for (let i = this.searched; i + needle.length <= size; i++) {
+      let j = 0;
+      while (j < needle.length && this.bytes[this.start + i + j] === needle[j]) j++;
+      if (j === needle.length) return i;
+    }
+    this.searched = Math.max(size - needle.length + 1, 0);
+    return -1;
+  }
+}
+
 export class WorkersTcpConn {
-  private buffer: Uint8Array = new Uint8Array(0);
+  private buffer = new TcpBuffer();
   private reader: TcpReader | undefined;
   private writer: TcpWriter | undefined;
   private eof = false;
@@ -1139,6 +1221,9 @@ export class WorkersTcpConn {
   // A read that timed out is still outstanding on the reader: the next `fill()` waits on it, so
   // the bytes it later delivers are not handed to a promise nobody awaits.
   private pending: Promise<{ done: boolean; value?: Uint8Array }> | undefined;
+  // One operation at a time: two reads at once would otherwise share one chunk, and a write could
+  // slip between the halves of a framed read.
+  private queue: Promise<unknown> = Promise.resolve();
 
   // Declared fields, not parameter properties: the binding stays strip-removable (ADR 0136).
   constructor(holder: TcpHolder, config: TcpConfig, socket: TcpSocket) {
@@ -1146,6 +1231,15 @@ export class WorkersTcpConn {
     this.config = config;
     this.socket = socket;
     holder.conns.push(this);
+  }
+
+  private serial<T>(op: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(op);
+    this.queue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
   }
 
   private readerOf(): TcpReader {
@@ -1158,9 +1252,9 @@ export class WorkersTcpConn {
     return this.writer;
   }
 
-  /** Reads one more chunk into the buffer, or says why it could not. */
+  /** Reads one more chunk into the buffer, or says why it could not. Run inside `serial`. */
   private async fill(): Promise<TcpError | undefined> {
-    if (this.eof) return { tag: "Closed" };
+    if (this.closed || this.eof) return { tag: "Closed" };
     let outcome: { done: boolean; value?: Uint8Array } | typeof TCP_TIMED_OUT;
     this.pending ??= this.readerOf().read();
     try {
@@ -1168,86 +1262,80 @@ export class WorkersTcpConn {
     } catch (e) {
       this.pending = undefined;
       rethrowNotStubbed(e);
-      return { tag: "Reset" };
+      // A read the closure's end cut off is a closed connection, not a reset one.
+      return this.closed ? { tag: "Closed" } : { tag: "Reset" };
     }
     if (outcome === TCP_TIMED_OUT) return { tag: "Timeout" };
     this.pending = undefined;
+    if (this.closed) return { tag: "Closed" };
     if (outcome.done) {
       this.eof = true;
       return { tag: "Closed" };
     }
-    const chunk = outcome.value ?? new Uint8Array(0);
-    const grown = new Uint8Array(this.buffer.length + chunk.length);
-    grown.set(this.buffer);
-    grown.set(chunk, this.buffer.length);
-    this.buffer = grown;
+    this.buffer.append(outcome.value ?? new Uint8Array(0));
     return undefined;
   }
 
-  private take(n: number): Uint8Array {
-    const out = this.buffer.slice(0, n);
-    this.buffer = this.buffer.slice(n);
-    return out;
+  readExactly(n: number): Promise<Result<Uint8Array, TcpError>> {
+    return this.serial(async () => {
+      if (this.closed) return Err({ tag: "Closed" });
+      if (n > TCP_READ_LIMIT) return Err({ tag: "LimitExceeded" });
+      while (this.buffer.length < n) {
+        const failed = await this.fill();
+        if (failed !== undefined) return Err(failed);
+      }
+      return Ok(this.buffer.take(Math.max(n, 0)));
+    });
   }
 
-  private static indexOf(haystack: Uint8Array, needle: Uint8Array, from: number): number {
-    outer: for (let i = from; i + needle.length <= haystack.length; i++) {
-      for (let j = 0; j < needle.length; j++) if (haystack[i + j] !== needle[j]) continue outer;
-      return i;
-    }
-    return -1;
-  }
-
-  async readExactly(n: number): Promise<Result<Uint8Array, TcpError>> {
-    if (this.closed) return Err({ tag: "Closed" });
-    while (this.buffer.length < n) {
-      const failed = await this.fill();
-      if (failed !== undefined) return Err(failed);
-    }
-    return Ok(this.take(Math.max(n, 0)));
-  }
-
-  async readUntil(delimiter: Uint8Array): Promise<Result<Uint8Array, TcpError>> {
+  private async until(delimiter: Uint8Array): Promise<Result<Uint8Array, TcpError>> {
     if (this.closed) return Err({ tag: "Closed" });
     if (delimiter.length === 0) return Ok(new Uint8Array(0));
-    let from = 0;
     for (;;) {
-      const at = WorkersTcpConn.indexOf(this.buffer, delimiter, from);
+      const at = this.buffer.find(delimiter);
       if (at >= 0) {
         if (at > TCP_LINE_LIMIT) return Err({ tag: "LimitExceeded" });
-        const found = this.take(at);
-        this.take(delimiter.length);
+        const found = this.buffer.take(at);
+        this.buffer.take(delimiter.length);
         return Ok(found);
       }
-      if (this.buffer.length > TCP_LINE_LIMIT) return Err({ tag: "LimitExceeded" });
-      // A match may straddle the next chunk: look again from the last `delimiter.length - 1` bytes.
-      from = Math.max(this.buffer.length - delimiter.length + 1, 0);
+      // With no delimiter in what is held, one that comes later starts past this point: past the
+      // limit, whatever way the chunks were split.
+      if (this.buffer.length > TCP_LINE_LIMIT + delimiter.length - 1) return Err({ tag: "LimitExceeded" });
       const failed = await this.fill();
       if (failed !== undefined) return Err(failed);
     }
   }
 
-  async readLine(): Promise<Result<string, TcpError>> {
-    const line = await this.readUntil(new Uint8Array([0x0a]));
-    if (line.tag === "Err") return line;
-    const raw = line.value;
-    const end = raw.length > 0 && raw[raw.length - 1] === 0x0d ? raw.length - 1 : raw.length;
-    return Ok(new TextDecoder().decode(raw.subarray(0, end)));
+  readUntil(delimiter: Uint8Array): Promise<Result<Uint8Array, TcpError>> {
+    return this.serial(() => this.until(delimiter));
   }
 
-  async readAll(max: number): Promise<Result<Uint8Array, TcpError>> {
-    if (this.closed) return Err({ tag: "Closed" });
-    for (;;) {
-      if (this.buffer.length > max) return Err({ tag: "LimitExceeded" });
-      const failed = await this.fill();
-      if (failed === undefined) continue;
-      // The peer ending its side is how `readAll` finishes, not a failure.
-      if (failed.tag === "Closed" && this.eof) return Ok(this.take(this.buffer.length));
-      return Err(failed);
-    }
+  readLine(): Promise<Result<string, TcpError>> {
+    return this.serial(async () => {
+      const line = await this.until(new Uint8Array([0x0a]));
+      if (line.tag === "Err") return line;
+      const raw = line.value;
+      const end = raw.length > 0 && raw[raw.length - 1] === 0x0d ? raw.length - 1 : raw.length;
+      return Ok(new TextDecoder().decode(raw.subarray(0, end)));
+    });
   }
 
-  async send(data: Uint8Array): Promise<Result<undefined, TcpError>> {
+  readAll(max: number): Promise<Result<Uint8Array, TcpError>> {
+    return this.serial(async () => {
+      if (this.closed) return Err({ tag: "Closed" });
+      for (;;) {
+        if (this.buffer.length > max) return Err({ tag: "LimitExceeded" });
+        const failed = await this.fill();
+        if (failed === undefined) continue;
+        // The peer ending its side is how `readAll` finishes, not a failure.
+        if (failed.tag === "Closed" && this.eof && !this.closed) return Ok(this.buffer.take(this.buffer.length));
+        return Err(failed);
+      }
+    });
+  }
+
+  private async write(data: Uint8Array): Promise<Result<undefined, TcpError>> {
     if (this.closed) return Err({ tag: "Closed" });
     try {
       const sent = await tcpWithin(this.writerOf().write(data), this.config.timeoutMs);
@@ -1258,16 +1346,22 @@ export class WorkersTcpConn {
     }
   }
 
+  send(data: Uint8Array): Promise<Result<undefined, TcpError>> {
+    return this.serial(() => this.write(data));
+  }
+
   sendSecret(secret: Secret): Promise<Result<undefined, TcpError>> {
     return this.send(new TextEncoder().encode(secret.reveal()));
   }
 
-  async sendStream(body: AsyncIterable<Uint8Array>): Promise<Result<undefined, TcpError>> {
-    for await (const chunk of body) {
-      const sent = await this.send(chunk);
-      if (sent.tag === "Err") return sent;
-    }
-    return Ok(undefined);
+  sendStream(body: AsyncIterable<Uint8Array>): Promise<Result<undefined, TcpError>> {
+    return this.serial(async () => {
+      for await (const chunk of body) {
+        const sent = await this.write(chunk);
+        if (sent.tag === "Err") return sent;
+      }
+      return Ok(undefined);
+    });
   }
 
   /**
@@ -1277,12 +1371,20 @@ export class WorkersTcpConn {
    */
   async *stream(): AsyncGenerator<Uint8Array> {
     for (;;) {
+      const next = await this.serial(async (): Promise<Uint8Array | TcpError> => {
+        if (this.buffer.length === 0) {
+          const failed = await this.fill();
+          if (failed !== undefined) return failed;
+        }
+        return this.buffer.take(this.buffer.length);
+      });
       if (this.closed) throw new Error("bynk.cloudflare.Tcp: the connection is closed");
-      if (this.buffer.length > 0) yield this.take(this.buffer.length);
-      const failed = await this.fill();
-      if (failed === undefined) continue;
-      if (failed.tag === "Closed" && this.eof) return;
-      throw new Error(`bynk.cloudflare.Tcp: the stream failed (${failed.tag})`);
+      if (next instanceof Uint8Array) {
+        yield next;
+        continue;
+      }
+      if (next.tag === "Closed" && this.eof) return;
+      throw new Error(`bynk.cloudflare.Tcp: the stream failed (${next.tag})`);
     }
   }
 
@@ -1290,38 +1392,49 @@ export class WorkersTcpConn {
     return this.remote === undefined ? None : Some(this.remote);
   }
 
-  /** Upgrades in place. Fails closed: bytes buffered before the handshake are never trusted. */
-  async startTls(): Promise<Result<WorkersTcpConn, TcpError>> {
-    if (this.closed) return Err({ tag: "Closed" });
-    if (this.config.tls !== "starttls") return Err({ tag: "Other", message: "startTls() on a connection that is not a STARTTLS one" });
-    // A reply a server (or something in the path) slipped in ahead of the handshake would be read
-    // as if it came over TLS, and a read still outstanding could take the first bytes of it.
-    if (this.buffer.length > 0 || this.pending !== undefined) return Err({ tag: "TlsFailed" });
-    this.reader?.releaseLock();
-    this.writer?.releaseLock();
-    this.reader = undefined;
-    this.writer = undefined;
-    let upgraded: TcpSocket;
-    try {
-      upgraded = this.socket.startTls();
-    } catch (e) {
-      rethrowNotStubbed(e);
-      return Err({ tag: "TlsFailed" });
-    }
-    // The platform has taken the plaintext socket from here on: this connection is finished
-    // whatever follows, and the upgraded socket is the one to close.
+  /** A failed upgrade ends this connection: closed, its buffer dropped and its socket shut. */
+  private async tlsFailed(): Promise<Result<WorkersTcpConn, TcpError>> {
     this.closed = true;
-    this.holder.socket = upgraded;
-    try {
-      const opened = await tcpWithin(upgraded.opened, this.config.timeoutMs);
-      if (opened === TCP_TIMED_OUT) return Err({ tag: "TlsFailed" });
-    } catch (e) {
-      rethrowNotStubbed(e);
-      return Err({ tag: "TlsFailed" });
-    }
-    const next = new WorkersTcpConn(this.holder, this.config, upgraded);
-    next.remote = this.remote;
-    return Ok(next);
+    this.buffer = new TcpBuffer();
+    this.pending?.catch(() => undefined);
+    await tcpCloseOnce(this.holder);
+    return Err({ tag: "TlsFailed" });
+  }
+
+  /** Upgrades in place. Fails closed: whatever goes wrong, the plaintext connection is finished. */
+  startTls(): Promise<Result<WorkersTcpConn, TcpError>> {
+    return this.serial(async () => {
+      if (this.closed) return Err({ tag: "Closed" });
+      if (this.config.tls !== "starttls") return Err({ tag: "Other", message: "startTls() on a connection that is not a STARTTLS one" });
+      // A reply a server (or something in the path) slipped in ahead of the handshake would be read
+      // as if it came over TLS, and a read still outstanding could take the first bytes of it.
+      if (this.buffer.length > 0 || this.pending !== undefined) return this.tlsFailed();
+      this.reader?.releaseLock();
+      this.writer?.releaseLock();
+      this.reader = undefined;
+      this.writer = undefined;
+      let upgraded: TcpSocket;
+      try {
+        upgraded = this.socket.startTls();
+      } catch (e) {
+        rethrowNotStubbed(e);
+        return this.tlsFailed();
+      }
+      // The platform has taken the plaintext socket from here on, and the upgraded one is the
+      // one to close.
+      this.holder.socket = upgraded;
+      try {
+        const opened = await tcpWithin(upgraded.opened, this.config.timeoutMs);
+        if (opened === TCP_TIMED_OUT) return this.tlsFailed();
+      } catch (e) {
+        rethrowNotStubbed(e);
+        return this.tlsFailed();
+      }
+      this.closed = true;
+      const next = new WorkersTcpConn(this.holder, this.config, upgraded);
+      next.remote = this.remote;
+      return Ok(next);
+    });
   }
 }
 
@@ -1367,11 +1480,7 @@ export class WorkersTcp implements Tcp {
       return Ok(await f(conn as unknown as TlsConn & TcpConn));
     } finally {
       for (const c of holder.conns) c.closed = true;
-      try {
-        await holder.socket.close();
-      } catch (e) {
-        rethrowNotStubbed(e);
-      }
+      await tcpCloseOnce(holder);
     }
   }
 }
