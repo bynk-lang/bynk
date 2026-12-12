@@ -1,6 +1,6 @@
 {
   "id": "bynk",
-  "version": "1.1.5",
+  "version": "1.1.6",
   "name": "Bynk toolchain",
   "description": "Installs the Bynk compiler and language server (bynk, bynk-lsp) from one checksum-verified GitHub Release, plus wrangler and TypeScript for bynk dev and bynk test. Node comes from the official Node feature.",
   "documentationURL": "https://bynk-lang.org/book/introduction/install/#dev-containers--codespaces",
@@ -15,7 +15,7 @@
     "wrangler": {
       "type": "boolean",
       "default": true,
-      "description": "Install wrangler@4.171.0 globally with npm (bynk dev and deploy). Needs Node."
+      "description": "Install wrangler@4.172.0 globally with npm (bynk dev and deploy). Needs Node."
     },
     "typescript": {
       "type": "boolean",

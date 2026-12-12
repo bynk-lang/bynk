@@ -112,7 +112,7 @@ command, not `npx` and `npm install -g`:
 | Yarn classic | none: `npx` if it is on `PATH` | `yarn global add <pkg>` | `yarn add -D <pkg>` |
 
 The `wrangler` that bynk fetches this way is one exact, tested version
-(`wrangler@4.171.0` in this release), not "the newest 4.x", so a Wrangler release that is
+(`wrangler@4.172.0` in this release), not "the newest 4.x", so a Wrangler release that is
 broken or half-published cannot reach a first `bynk dev` or `bynk deploy`. A new
 Wrangler arrives as a bynk release that bumps the pin. A Wrangler you have installed
 (in the project, or globally) is yours: it runs instead of the pin, whatever its
@@ -316,7 +316,7 @@ run it inside a member.
    a `-- -c`/`--config` while stand-ins run is an error.
    When `wrangler` resolves through a runner (`npx`, `pnpm dlx` or `bunx`) and
    several contexts are served, it is installed once (for npm,
-   `npx --yes wrangler@4.171.0 --version`) before they start, so their first-run
+   `npx --yes wrangler@4.172.0 --version`) before they start, so their first-run
    installs do not race in the runner's cache.
 6. Watch the `.bynk` sources; a save rebuilds in place and the affected workers
    hot-reload. Any worker exiting stops the rest — a survivor's bindings would

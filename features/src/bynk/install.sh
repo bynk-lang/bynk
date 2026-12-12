@@ -4,7 +4,7 @@
 # Installs `bynk` and `bynk-lsp` from ONE GitHub Release of
 # bynk-lang/bynk, so the compiler and language server never skew,
 # verifying the archive against that release's SHA256SUMS before anything is
-# unpacked. Then, optionally, `wrangler@4.171.0` and `typescript@7` with npm.
+# unpacked. Then, optionally, `wrangler@4.172.0` and `typescript@7` with npm.
 #
 # Node is not installed here: the feature declares `installsAfter` the official
 # Node feature (DECISION B), and `bynk doctor` is what checks the result.
@@ -25,7 +25,7 @@ BIN_DIR="/usr/local/bin"
 # #4890, #4945), which also bumps devcontainer-feature.json's version and records
 # it in features/bynk.lock: don't edit them by hand. TypeScript follows its manifest
 # within bynk_emit::TYPESCRIPT_MAJOR_TESTED; a new major is raised there, deliberately.
-WRANGLER_SPEC="wrangler@4.171.0"
+WRANGLER_SPEC="wrangler@4.172.0"
 TYPESCRIPT_SPEC="typescript@7.0.2"
 
 die() {
