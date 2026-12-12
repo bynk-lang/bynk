@@ -288,7 +288,7 @@ mod tests {
         assert!(!s.contains("Old."), "{s}");
         assert!(
             check_page(
-                &format!("{page}"),
+                page,
                 "**v1.0.0-rc.3** **v1.0.0-rc.2** **v1.0.0-rc.1** **v0.923.1**"
             )
             .is_empty()

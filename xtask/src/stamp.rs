@@ -1006,7 +1006,7 @@ mod tests {
         assert!(v("1.0.0") > v("1.0.0-rc.9"));
         assert!(v("0.925.2") < v("1.0.0-rc.1"));
         assert!(v("1.0.0") < v("1.0.1-rc.1"));
-        let mut all = vec![v("1.0.0"), v("1.0.0-rc.2"), v("0.9.0"), v("1.0.0-rc.1")];
+        let mut all = [v("1.0.0"), v("1.0.0-rc.2"), v("0.9.0"), v("1.0.0-rc.1")];
         all.sort();
         let sorted: Vec<String> = all.iter().map(Version::to_string).collect();
         assert_eq!(sorted, ["0.9.0", "1.0.0-rc.1", "1.0.0-rc.2", "1.0.0"]);
