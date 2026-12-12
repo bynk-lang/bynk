@@ -606,3 +606,154 @@ fn the_site_prebuild_reads_a_candidates_version() {
         "llms-full.txt does not carry `currently v{expected}`"
     );
 }
+
+/// #5439: the GitHub release is created as a draft, every asset is uploaded while it is one, and a
+/// later step publishes it. The repository has immutable releases, and the release action publishes a
+/// pre-release before it uploads, so `v1.0.0-rc.1` was published with no assets.
+#[test]
+fn the_release_is_a_draft_until_every_asset_is_uploaded() {
+    let yaml = read(".github/workflows/release.yml");
+    let at = |needle: &str| {
+        yaml.find(needle)
+            .unwrap_or_else(|| panic!("release.yml has no `{needle}`"))
+    };
+    let upload = at("uses: softprops/action-gh-release@");
+    let check = at("- name: Check the draft holds every asset");
+    let publish = at("- name: Publish the release");
+    let canary = at("\n  canary:\n");
+    assert!(
+        upload < check && check < publish,
+        "upload, then check, then publish"
+    );
+    assert!(publish < canary, "the canary hears of a published release");
+    // The action step makes a draft, and is still pinned by SHA.
+    let step = &yaml[upload..check];
+    assert!(
+        step.contains("draft: true"),
+        "the action must create a draft:\n{step}"
+    );
+    assert!(step.contains("prerelease: ${{ contains(github.ref_name, '-') }}"));
+    let line = yaml[..upload].lines().last().unwrap();
+    assert!(line.trim_start().starts_with("- "), "{line}");
+    assert!(
+        yaml[upload..]
+            .lines()
+            .next()
+            .unwrap()
+            .contains("@88b783939ccdbabad21b9a37510aed7fad5f2e60"),
+        "the release action stays pinned by SHA"
+    );
+    // Nothing else in the workflows reacts to a release being published, so nothing depends on it
+    // existing before the publish step.
+    for wf in [
+        "release.yml",
+        "release-bootstrap.yml",
+        "ci.yml",
+        "deploy-site.yml",
+    ] {
+        let text = read(&format!(".github/workflows/{wf}"));
+        assert!(
+            !text.contains("types: [published") && !text.contains("release:\n    types"),
+            "{wf} triggers on a release event"
+        );
+    }
+}
+
+fn gh_stub(s: &Scratch, log: &Path) {
+    // `gh release view … --json isDraft` answers $DRAFT, `… --json assets` the lines of $ASSETS;
+    // `gh release edit …` is recorded.
+    s.stub(
+        "gh",
+        &format!(
+            "case \"$*\" in\n\
+             *'--json isDraft,isPrerelease'*) echo 'published: draft=false prerelease=?' ;;\n\
+             *'--json isDraft'*) echo \"$DRAFT\" ;;\n\
+             *'--json assets'*) cat \"$ASSETS\" ;;\n\
+             *'release edit'*) echo \"$*\" >> {} ;;\n\
+             esac",
+            log.display()
+        ),
+    );
+}
+
+#[test]
+fn the_draft_is_published_as_a_pre_release_or_as_latest() {
+    for (tag, flag) in [("v1.0.0-rc.2", "--prerelease"), ("v1.0.0", "--latest")] {
+        let s = Scratch::new("publish");
+        let log = s.0.join("gh.log");
+        gh_stub(&s, &log);
+        let o = bash(
+            &s.0,
+            &run_block("Publish the release"),
+            &[("TAG", tag), ("GH_REPO", "o/r")],
+            Some(&s.0.join("bin")),
+        );
+        assert!(
+            o.status.success(),
+            "{tag}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        assert_eq!(
+            fs::read_to_string(&log).unwrap().trim(),
+            format!("release edit {tag} --draft=false {flag}"),
+            "{tag}"
+        );
+    }
+}
+
+#[test]
+fn the_draft_is_checked_for_every_asset_before_it_is_published() {
+    // dist/<artifact>/<file>, the checksums and the stamped installers, as the job lays them out.
+    let tree = |s: &Scratch| {
+        s.write("dist/linux/bynk-linux.tar.gz", "x");
+        s.write("dist/web/bynk-web.zip", "x");
+        s.write("dist/SHA256SUMS", "x");
+        s.write("tmp/installers/install.sh", "x");
+        s.write("tmp/installers/install.ps1", "x");
+    };
+    let all = "SHA256SUMS\nbynk-linux.tar.gz\nbynk-web.zip\ninstall.ps1\ninstall.sh\n";
+    let run = |draft: &str, uploaded: &str| {
+        let s = Scratch::new("check");
+        tree(&s);
+        s.write("assets.txt", uploaded);
+        gh_stub(&s, &s.0.join("gh.log"));
+        let (assets, tmp) = (s.0.join("assets.txt"), s.0.join("tmp"));
+        let o = bash(
+            &s.0,
+            &run_block("Check the draft holds every asset"),
+            &[
+                ("TAG", "v1.0.0-rc.1"),
+                ("GH_REPO", "o/r"),
+                ("DRAFT", draft),
+                ("ASSETS", assets.to_str().unwrap()),
+                ("RUNNER_TEMP", tmp.to_str().unwrap()),
+            ],
+            Some(&s.0.join("bin")),
+        );
+        (
+            o.status.success(),
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&o.stdout),
+                String::from_utf8_lossy(&o.stderr)
+            ),
+        )
+    };
+    assert!(run("true", all).0, "a complete draft passes");
+    // The release v1.0.0-rc.1 was exactly this: published, with no assets.
+    let (ok, out) = run("false", "");
+    assert!(!ok && out.contains("not a draft"), "{out}");
+    let (ok, out) = run("true", "");
+    assert!(
+        !ok && out.contains("bynk-linux.tar.gz") && out.contains("install.sh"),
+        "{out}"
+    );
+    let (ok, out) = run(
+        "true",
+        "SHA256SUMS\nbynk-linux.tar.gz\ninstall.ps1\ninstall.sh\n",
+    );
+    assert!(
+        !ok && out.contains("bynk-web.zip") && !out.contains("install.sh\n"),
+        "{out}"
+    );
+}
