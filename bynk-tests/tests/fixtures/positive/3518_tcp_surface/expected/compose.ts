@@ -5,7 +5,7 @@ import * as demo from "./demo.js";
 import * as bynk_cloudflare__binding from "./bynk/cloudflare.binding.js";
 
 export function composeApp(env?: unknown) {
-  const demoDeps = { Cache: new bynk_cloudflare__binding.WorkersTcp("TCP_CACHE"), Plain: new bynk_cloudflare__binding.WorkersTcp("TCP_PLAIN"), Smtp: new bynk_cloudflare__binding.WorkersTcp("TCP_SMTP") };
+  const demoDeps = { Cache: new bynk_cloudflare__binding.WorkersTcp("TCP_CACHE", { host: "cache.example", port: 6379, tls: "on", timeoutMs: 2000 }), Plain: new bynk_cloudflare__binding.WorkersTcp("TCP_PLAIN", { host: "cache.example", port: 6380, tls: "off", timeoutMs: 10000 }), Smtp: new bynk_cloudflare__binding.WorkersTcp("TCP_SMTP", { host: "mail.example", port: 587, tls: "starttls", timeoutMs: 10000 }) };
   const demoSurface = demo.__makeSurface(demoDeps);
 
   return {
