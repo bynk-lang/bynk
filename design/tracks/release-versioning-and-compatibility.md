@@ -67,14 +67,18 @@ The stamp keeps everything it does today **except** move the workspace version:
   deletes the pending file.
 - It no longer calls `scripts/bump-version.sh`. A changelog row carries the PR number instead of a
   version. An Upgrading entry sits under an **Unreleased** heading until a release names it.
-- The ledger line in `design/stamped.txt` records `dev` in place of a version, and the release run
-  that later ships the increment rewrites nothing in it: the ledger is about stamping once, which
-  needs no version.
+- The ledger line in `design/stamped.txt` records the increment's `level` and `surface` in place
+  of a version (`level=minor surface=stable-core,tooling`), with the PR number. The pending file is
+  deleted as today, so the ledger is where the release run reads them back (D1.3, D2.4). Only the
+  stamp writes the ledger, so no PR conflicts on it, and the release run rewrites nothing in it.
 
 ### D1.2 What `main` reads between releases
 
 `main`'s workspace version is the **next minor with a `-dev` pre-release**: after `1.0.0` is
-tagged, the release run sets `main` to `1.1.0-dev`. `bynk --version` prints it with the build id
+tagged, the release run sets `main` to `1.1.0-dev`. During the candidate series, from the first
+candidate after S1 (§9 Q1) until 1.0.0, `main` reads the last candidate with a `.dev` suffix:
+after `1.0.0-rc.3` is cut, `1.0.0-rc.3.dev`, which semver orders after `rc.3` and before both
+`rc.4` and `1.0.0`. `bynk --version` prints it with the build id
 (`bynk/src/build_id.rs`), so a binary built from `main` is never mistaken for a release.
 
 The choice of the next *minor* rather than patch is deliberate: semver orders `1.1.0-dev` after
@@ -83,10 +87,10 @@ turns out to be a patch (D1.3), the release run cuts `1.0.1` and `main` stays at
 
 ### D1.3 How a release picks its number
 
-The release run reads the changelog rows and pending-file levels stamped since the previous tag:
+The release run reads the ledger lines (D1.1) stamped since the previous tag:
 
-- any `level: minor` row → the next minor (`1.1.0-dev` → `1.1.0`);
-- only `level: patch` rows → the next patch of the previous release (`1.0.0` → `1.0.1`);
+- any `level=minor` line → the next minor (`1.1.0-dev` → `1.1.0`);
+- only `level=patch` lines → the next patch of the previous release (`1.0.0` → `1.0.1`);
 - a new `level: major` (D2.3) → the next major, and only on the 2.0 line.
 
 The run then sets `main` to the next `-dev`. A release candidate (direction 3) is `1.1.0-rc.N` cut
@@ -120,8 +124,9 @@ one may be listed, comma-separated.
 | Value | Covers | Promise in 1.x |
 |---|---|---|
 | `foundations` | the Foundations layer as the 1.0 definition lists it | source keeps compiling, with its documented semantics; breaking is a 2.0 event |
-| `stable` | stable stdlib kernel and commons (L0, L1) and stable capabilities and adapters (L2, L3) | kernel and commons as Foundations; L2 and L3 additive-only, with the platform carve-out |
-| `state` | the stored-state encoding (ADR 0538) | changes only with a generated re-encoding step |
+| `stable-core` | stable stdlib kernel and commons (L0 built-in types and kernel methods, L1 `bynk.*` commons) | as Foundations |
+| `stable-platform` | stable capabilities and platform adapters (L2 the `bynk` surface, L3 such as `bynk.cloudflare`) | additive-only, with the platform carve-out |
+| `state` | a change to how an existing stored class is encoded (ADR 0538). A new class, or a new field written by an additive change that the encoder already handles, is not `state` | changes only with a generated re-encoding step |
 | `wire` | the published cross-context wire format | follows its own version |
 | `experimental` | anything behind `[unstable] allow`, or a gated language feature | none |
 | `tooling` | CLI flags and output, LSP, formatter, editor-facing protocol | versioned with the toolchain; not frozen, but a change is noted |
@@ -132,13 +137,16 @@ one may be listed, comma-separated.
 `cargo xtask check-pending` (which CI already runs on every PR and in the merge queue) gains rules
 that combine `surface:` with `breaking:`:
 
-1. `breaking:` with `foundations` or `stable` (kernel or commons) is refused on the 1.x line.
-2. `breaking:` with `stable` (L2 or L3) is refused unless the file carries `carve_out:` naming the
+1. `breaking:` with `foundations` or `stable-core` is refused on the 1.x line. `carve_out:` does
+   not change that.
+2. `breaking:` with `stable-platform` is refused unless the file carries `carve_out:` naming the
    platform change, which the release note then quotes.
-3. `state` requires a `reencodes:` key naming the classes whose generated re-encoding step ships in
-   the same PR, and is refused with `breaking:` otherwise.
+3. `state` always requires a `reencodes:` key naming the classes whose generated re-encoding step
+   ships in the same PR. With the step shipped the change is not breaking, so `state` with
+   `breaking:` is always refused.
 4. `wire` requires the wire-format version to move in the same PR.
-5. `experimental`, `tooling` and `internal` may carry `breaking:` freely; it is still written to
+5. A `surface:` value that this table does not list is refused, as an unknown key is today.
+6. `experimental`, `tooling` and `internal` may carry `breaking:` freely; it is still written to
    the Upgrading page.
 
 These are checks on what the author declares. The compatibility corpus (D3) is the check on what
@@ -151,8 +159,9 @@ it is refused, with a message pointing at this doc.
 
 ### D2.4 Release candidates follow from it
 
-Direction 3 becomes mechanical: a release whose stamped rows include `foundations`, `stable` or
-`state` and whose level is minor is cut as `rc.1` first. The release run reads the rows and says so.
+Direction 3 becomes mechanical: a release whose ledger lines include `foundations`,
+`stable-core`, `stable-platform` or `state` and whose level is minor is cut as `rc.1` first. The
+release run reads the lines and says so.
 
 ---
 
@@ -166,11 +175,14 @@ that added to it, starting with `1.0.0/`:
 - **Source.** The examples in `examples/`, the first-party applications
   `bynk-lang/github-hooks` and `bynk-lang/shop` as vendored copies, and a chosen sample of the
   positive fixtures that exercise each Foundations construct the 1.0 definition lists. Each is a
-  whole project with its `bynk.toml` and lock.
+  whole project with its `bynk.toml` and lock, and with any registry package it depends on
+  vendored into the same directory by the generation step, so the corpus never needs the network.
 - **Stored state.** For each agent class in that source, records written by the 1.0.0 encoder,
   produced once by a generation step and committed.
-- **Expectations.** That each project checks clean and its tests pass; that each stored record
-  decodes under the current build to the value the 1.0.0 build wrote.
+- **Expectations.** That each project checks clean and its tests pass; that each stored record,
+  loaded by the current build, yields the value the 1.0.0 build wrote. Loading runs the chain of
+  generated re-encoding steps (D2.2 rule 3) from the record's `__v` version to the current one,
+  exactly as a deployed agent does, so a legitimate `state` change keeps the corpus green.
 
 ### D3.2 The rules
 
@@ -179,9 +191,16 @@ that added to it, starting with `1.0.0/`:
 2. Each later release may add a directory of its own, for surface that became stable in it.
 3. Every PR runs the corpus with the PR's build: `bynk check`, `bynk test` (unit tier, no network),
    and the stored-state decode. A failure names the corpus project and the release it was frozen at.
-4. An `experimental` construct may not appear in the corpus, since it carries no promise. The
+4. **Known changes.** A fix that must ship in 1.x and changes a corpus outcome is limited to a
+   security fix, or a platform change under the carve-out. It is listed in
+   `bynk-tests/compat/known-changes.toml`, outside every frozen directory: the corpus project, the
+   expectation that changed, the PR, the ADR that records the decision, and the release note that
+   tells adopters. The check accepts exactly the listed change and nothing else. An entry needs the
+   maintainer's approval on the PR, and every other behaviour change to a corpus program waits for
+   2.0 or a new edition that the corpus does not use.
+5. An `experimental` construct may not appear in the corpus, since it carries no promise. The
    generation step refuses a project that needs `[unstable] allow`.
-5. A warning (a deprecation, ADR 0117) is allowed: the corpus checks that a program still
+6. A warning (a deprecation, ADR 0117) is allowed: the corpus checks that a program still
    compiles, not that it compiles silently.
 
 ### D3.3 Why vendored copies, not the live repositories
@@ -196,8 +215,9 @@ to produce in the PR instead.
 
 ### D4.1 The key
 
-`[project]` and `[package]` both accept `edition`, a string. Before 1.0.0 the toolchain knows one
-value, the 1.0 edition (named by the year 1.0.0 ships, §9 Q5), and treats an absent key as that value. Any other
+`[project]` and `[package]` both accept `edition`, a string. From 1.0.0 until a second edition is
+decided, the toolchain knows one value, `"2027"` (the 1.0 edition, named by the year 1.0.0 ships,
+§9 Q5), and treats an absent key as that value. Any other
 value is refused, with a message that names the editions this toolchain knows. `bynk new` writes the
 key, so new projects declare it from the start.
 
@@ -248,8 +268,8 @@ release procedure calls by hand.
 | S4 | The compatibility corpus: the generation step, the 1.0.0 snapshot (taken from the last candidate and re-taken at 1.0.0 if anything moved), the immutability check, the CI job | S0; snapshot at 1.0.0 |
 | S5 | Docs: release discipline Parts 1 and 4 rewritten for directions 1 to 3, `design/README.md`'s "Versioning & release", CONTRIBUTING's "pre-1.0" wording, and the three-tracks-in-build rule in `tracks/README.md` | S1, S2 |
 
-S3 must land before 1.0.0 is tagged (D4.4). S1 and S2 should, so that 1.0.1 is the first release
-numbered the new way. S4's snapshot is taken from the 1.0.0 tree, so its job can land in an RC and
+S3 must land before 1.0.0 is tagged (D4.4). S1 and S2 should, so that the candidates after S1
+prove the new numbering before 1.0.0 (§9 Q1). S4's snapshot is taken from the 1.0.0 tree, so its job can land in an RC and
 its directory is committed with the 1.0.0 cut.
 
 ---
@@ -274,7 +294,9 @@ All six were decided by the maintainer on 12 December 2026, as recommended.
 - **Q4. The corpus's location and name.** `bynk-tests/compat/<version>/`, beside the
   other suites, so its CI job reuses the test harness. **Decided (12 December 2026).**
 - **Q5. The 1.0 edition's name.** Options: the year 1.0.0 ships (`"2027"`), or the major (`"1"`).
-  **Decided (12 December 2026): the year.** Editions are meant to outlive majors (a 2.0 can still accept the `"2027"`
+  **Decided (12 December 2026): the year.** S3 lands before 1.0.0 and writes the literal, so it is
+  fixed now as `"2027"`: the eight-week candidate window from `rc.1` (11 December 2026) runs into
+  February 2027. If 1.0.0 is tagged in 2026 after all, S3's proposal renames it before the tag. Editions are meant to outlive majors (a 2.0 can still accept the `"2027"`
   edition), and naming them by major would suggest otherwise.
 - **Q6. How much of the positive fixtures goes into the corpus?** All of them would freeze
   thousands of files and slow every PR. One fixture per Foundations construct the 1.0
@@ -289,7 +311,7 @@ All six were decided by the maintainer on 12 December 2026, as recommended.
 | The corpus grows slow | Unit tier only, no network; one fixture per construct (Q6); measured in S4 against the redesign's D11 budget |
 | A `-dev` version confuses a tool outside this repository | D1.4's table, a search in S1, and `-dev` builds are never published to crates.io or npm |
 | A platform change forces a stable L3 break | `carve_out:` in D2.2, quoted in the release note, as the 1.0 definition already allows |
-| The corpus freezes a bug | A behaviour fix that changes a corpus program's output is a breaking change under the promise, which is the point; if it must ship, it is decided explicitly, with a deprecation or an edition |
+| The corpus freezes a bug | A behaviour fix that changes a corpus program's output is a breaking change under the promise, which is the point. A security fix or a platform carve-out that must ship goes through `known-changes.toml` (D3.2 rule 4); anything else waits for 2.0 or a new edition |
 
 ## 11. Out of scope
 
