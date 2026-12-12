@@ -240,11 +240,14 @@ function readInclude(rel, where) {
   return fs.readFileSync(abs, "utf8").replace(/\n$/, "");
 }
 
+/** The version the Book's banners show: MAJOR.MINOR, plus ", release candidate" while the
+ *  workspace version is a candidate (`1.0.0-rc.1`, #5346) — what `scripts/bump-version.sh` writes
+ *  into the banners (`scripts/ci/release-version.sh banner`). */
 function majorMinor() {
   const toml = fs.readFileSync(CARGO_TOML, "utf8");
-  const m = /\nversion\s*=\s*"(\d+)\.(\d+)\.\d+"/.exec(toml);
+  const m = /\nversion\s*=\s*"(\d+)\.(\d+)\.\d+(-rc\.[1-9]\d*)?"/.exec(toml);
   if (!m) throw new Error("could not read workspace version from Cargo.toml");
-  return `${m[1]}.${m[2]}`;
+  return m[3] ? `${m[1]}.${m[2]}, release candidate` : `${m[1]}.${m[2]}`;
 }
 
 const RULE_LINE = "# " + "─".repeat(60);

@@ -110,9 +110,12 @@ rm -f site/public/llms.txt.bak
 
 # The crate READMEs show a `[dependencies]` example pinned to the current
 # MAJOR.MINOR (e.g. `bynk-syntax = "0.66"`); keep those in step with the release
-# so they don't drift. Only the in-workspace `bynk-*` dep lines are rewritten. A candidate leaves
-# them at its MAJOR.MINOR: that is what `1.0.0` will be depended on as.
-sed -i.bak -E "s/^([[:space:]]*bynk[a-z-]* = )\"[0-9]+\.[0-9]+\"/\1\"$mm\"/" \
+# so they don't drift. Only the in-workspace `bynk-*` dep lines are rewritten. A candidate writes its
+# whole version (`bynk-syntax = "1.0.0-rc.1"`): Cargo reads that as `^1.0.0-rc.1`, which resolves to
+# that candidate, later ones and `1.0.0` once it ships, whereas `"1.0"` selects no pre-release and
+# would not resolve until then. (A line this wrote for an earlier candidate is rewritten too.)
+if [ "$ver" = "${ver%%-*}" ]; then dep="$mm"; else dep="$ver"; fi
+sed -i.bak -E "s/^([[:space:]]*bynk[a-z-]* = )\"[0-9]+\.[0-9]+(\.[0-9]+-rc\.[0-9]+)?\"/\1\"$dep\"/" \
 	bynk*/README.md
 find . -maxdepth 2 -name 'README.md.bak' -delete
 
