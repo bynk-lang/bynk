@@ -1,0 +1,24 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn }
+
+capability Cache = Tcp @host("cache.example") @port(6379)
+
+// #5400: a kernel method that takes a lambda literal runs it now, and the literal's body is checked
+// where it is written, so a connection may be used in it.
+service api from http {
+	on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Cache {
+		let r <- Cache.withConnection((c: TlsConn) => {
+			let reads = [1, 2].map((n) => c.readLine())
+			let first <- c.readLine()
+			match first {
+				Ok(line) => Effect.pure("\(line) \(reads.length())"),
+				Err(_) => Effect.pure("failed"),
+			}
+		})
+		match r {
+			Ok(s) => Ok(s),
+			Err(_) => Ok("unavailable"),
+		}
+	}
+}

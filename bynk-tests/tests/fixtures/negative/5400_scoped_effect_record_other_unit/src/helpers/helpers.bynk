@@ -1,0 +1,15 @@
+commons helpers
+
+consumes bynk.cloudflare { TcpError }
+
+type Job = {
+	run: Effect[Result[String, TcpError]],
+}
+
+fn mk(e: Effect[Result[String, TcpError]]) -> Job {
+	Job { run: e }
+}
+
+fn bg(j: Job) -> Effect[()] {
+	j.run.detach()
+}

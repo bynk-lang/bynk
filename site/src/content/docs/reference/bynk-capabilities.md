@@ -3348,9 +3348,12 @@ after the closure has returned, so they are refused wherever a connection is in 
 (`bynk.tcp.scoped_effect_passed`). The type system does not track what an effect captured, so
 `bg(mkEffect(c))` (where `mkEffect` closed over `c` and `bg` detaches or races its argument) could run
 the read after the connection is closed. The call is refused, whatever the callee does with the value.
-A kernel method (`List.map` and the rest, which run the value now), the connection itself (`ping(c)`),
+A kernel method given a lambda literal (`List.map((n) => …)`, which runs it now and whose body is checked where it is written), the connection itself (`ping(c)`),
 a constructor, and a value that was bound before the connection existed (a handler's stream or an
-enclosing function's parameter, which cannot have captured it) are not affected. Inline what the helper does, or call it outside the
+enclosing function's parameter, which cannot have captured it) are not affected. Two more calls are refused: a user function given to a kernel method by name (`xs.map(bg)`
+where `bg` takes an effect), because the method would run it with values the checker does not follow,
+and a connection given for a type parameter of a generic function (`later(c, send)`), because the
+function can hand it to something that runs later. Inline what the helper does, or call it outside the
 closure `withConnection` runs. **A helper that only applies its argument is refused too**
 (`twice(() => c.readLine())`): the rule does not follow what a function does with the value, and a
 later release may allow the safe ones. The rule covers every scoped operation

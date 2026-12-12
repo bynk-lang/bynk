@@ -372,7 +372,15 @@ fn reaches(ty: TyId, ctx: &Ctx, seen: &mut HashSet<TyId>, mode: Reach) -> Option
     }
     let tys = ctx.tys;
     match &*tys.get(ty) {
-        Ty::Named { name, args, .. } => {
+        Ty::Named { name, args, kind } => {
+            // A refined collection (`type Jobs = List[Effect[…]] where MaxLength(4)`) is its base
+            // collection's data under another name: walk the base.
+            if matches!(kind, NamedKind::RefinedCollection) {
+                let base = super::widen_refined_collection(ty, tys);
+                if base != ty {
+                    return reaches(base, ctx, seen, mode);
+                }
+            }
             // A scoped resource is itself opaque here: its own fields (the stream it reads)
             // are not what is being looked for, and passing the resource on is allowed.
             if scoped_resource(name, &ctx.input.types) {
@@ -381,7 +389,13 @@ fn reaches(ty: TyId, ctx: &Ctx, seen: &mut HashSet<TyId>, mode: Reach) -> Option
             if let Some(why) = args.iter().find_map(|a| reaches(*a, ctx, seen, mode)) {
                 return Some(why);
             }
-            let decl = ctx.input.types.get(name)?;
+            // A named type the checker has no declaration for cannot be looked into: it could hold
+            // anything, so it is opaque.
+            let Some(decl) = ctx.input.types.get(name) else {
+                return mode
+                    .opaque()
+                    .then_some("a value of a type the checker cannot look into");
+            };
             let resolve =
                 |r: &bynk_syntax::ast::TypeRef| super::resolve_type_ref(r, &ctx.input.types, tys);
             match &decl.body {
@@ -513,32 +527,20 @@ pub(super) fn allow_construction(
 /// a value holding one) is not passed to a function. The function could run it after the scope has
 /// ended, and the value may have captured the resource (`bg(mkEffect(c))`): the type system does not
 /// track what an effect captured, so the call is refused rather than followed. A kernel method (it
-/// runs the value now), a constructor and the scoped operation itself are exempt. The runtime closes
-/// the resource with its scope, so a missed route would still find it closed (`Err(Closed)`). A bare
+/// runs a lambda literal now), a constructor and the scoped operation itself are exempt. The runtime closes
+/// the resource with its scope, so a missed route would still find it closed (`Err(Closed)`). A generic
+/// callee is refused a connection for a type-parameter parameter, and a kernel method a user function
+/// value (not a lambda literal) whose parameters could hold one. A bare
 /// name bound before the resource existed (a handler's local, an enclosing function's parameter)
 /// cannot have captured it and is passed freely.
 pub(super) fn refuse_opaque_args(expr: &Expr, ctx: &mut Ctx) {
-    use super::Callee;
     let (receiver, args) = match &expr.kind {
         ExprKind::Call { args, .. } => (None, args),
         ExprKind::MethodCall { receiver, args, .. } => (Some(receiver), args),
         _ => return,
     };
-    let method = match ctx.callees.get(&expr.id) {
-        Some(Callee::Fn(..) | Callee::Value(_) | Callee::Static(..)) => false,
-        Some(Callee::Method(..)) => true,
-        _ => return,
-    };
-    // The arguments first: most calls pass plain data, and then the scopes need not be scanned.
-    let passed = args.iter().chain(receiver.filter(|_| method).map(|r| &**r));
-    let opaque: Vec<_> = passed
-        .filter_map(|a| {
-            let ty = ctx.expr_types.get(&a.id)?.ty;
-            let why = reaches(ty, ctx, &mut HashSet::new(), Reach::OpaqueOnly)?;
-            Some((a, why))
-        })
-        .collect();
-    if opaque.is_empty() {
+    let found = scoped_arg_candidates(expr, receiver.map(|r| &**r), args, ctx);
+    if found.is_empty() {
         return;
     }
     let Some(first) = ctx
@@ -558,24 +560,146 @@ pub(super) fn refuse_opaque_args(expr: &Expr, ctx: &mut Ctx) {
             .is_some_and(|at| at < first),
         _ => false,
     };
-    let found = opaque
-        .into_iter()
-        .find(|(a, _)| !older(a))
-        .map(|(a, why)| (a.span, why));
-    if let Some((at, why)) = found {
-        ctx.errors.push(
-            CompileError::new(
-                "bynk.tcp.scoped_effect_passed",
-                at,
-                format!(
-                    "this argument is {why}, and a connection is in scope: the function it is passed to could run it after the scope ends"
-                ),
-            )
-            .with_note(
-                "an effect or function built here may have captured the connection, which is closed when its closure finishes. Inline what the helper does, or call it outside the closure `withConnection` runs",
+    let Some(c) = found.into_iter().find(|c| !(c.older_ok && older(c.arg))) else {
+        return;
+    };
+    let (message, note) = match c.kind {
+        ScopedArg::Generic => (
+            "this argument holds a connection, and the function it is passed to is generic: a type parameter can carry the connection where the checker cannot follow it past the end of the scope".to_string(),
+            "a generic function can hand a value of its type parameter to something that runs later. Pass the connection to a function that names its type, or do the work inside the closure",
+        ),
+        ScopedArg::Opaque => (
+            format!(
+                "this argument is {}, and a connection is in scope: the function it is passed to could run it after the scope ends",
+                c.why
             ),
-        );
+            "an effect or function built here may have captured the connection, which is closed when its closure finishes. Inline what the helper does, or call it outside the closure `withConnection` runs",
+        ),
+    };
+    ctx.errors.push(
+        CompileError::new("bynk.tcp.scoped_effect_passed", c.arg.span, message).with_note(note),
+    );
+}
+
+/// How an argument was found to be unsafe while a connection is in scope.
+enum ScopedArg {
+    /// An effect, function, stream or type parameter (or a value holding one).
+    Opaque,
+    /// A value holding a connection, for a parameter typed by a type parameter of the callee.
+    Generic,
+}
+
+struct ScopedCandidate<'a> {
+    arg: &'a Expr,
+    why: String,
+    older_ok: bool,
+    kind: ScopedArg,
+}
+
+/// The arguments of a call that the rule would refuse if a connection is in scope. A user function
+/// or method takes any opaque argument, and a generic one a connection for a type-parameter
+/// parameter. A kernel method runs its value now, but takes a user function *value* point-free
+/// (`xs.map(bg)`), which the checker does not look into: refused unless the function's parameters
+/// are plain data. A lambda literal is exempt, since its body is checked where it is written.
+fn scoped_arg_candidates<'a>(
+    expr: &Expr,
+    receiver: Option<&'a Expr>,
+    args: &'a [Expr],
+    ctx: &Ctx,
+) -> Vec<ScopedCandidate<'a>> {
+    use super::Callee;
+    let opaque_of = |a: &'a Expr| {
+        let ty = ctx.expr_types.get(&a.id)?.ty;
+        reaches(ty, ctx, &mut HashSet::new(), Reach::OpaqueOnly)
+    };
+    let opaque = |a: &'a Expr| ScopedCandidate {
+        arg: a,
+        why: String::new(),
+        older_ok: true,
+        kind: ScopedArg::Opaque,
+    };
+    let mut out = Vec::new();
+    match ctx.callees.get(&expr.id) {
+        Some(Callee::Kernel { .. }) => {
+            for a in args
+                .iter()
+                .filter(|a| !matches!(a.kind, ExprKind::Lambda(..)))
+            {
+                let Some(ty) = ctx.expr_types.get(&a.id).map(|t| t.ty) else {
+                    continue;
+                };
+                let Ty::Fn { params, .. } = &*ctx.tys.get(ty) else {
+                    continue;
+                };
+                let hit = params
+                    .iter()
+                    .find_map(|p| reaches(*p, ctx, &mut HashSet::new(), Reach::OpaqueOnly));
+                if let Some(why) = hit {
+                    out.push(ScopedCandidate {
+                        why: format!("a function that takes {why}"),
+                        older_ok: false,
+                        kind: ScopedArg::Opaque,
+                        ..opaque(a)
+                    });
+                }
+            }
+        }
+        Some(Callee::Fn(decl, _) | Callee::Static(decl, _) | Callee::Method(decl, _)) => {
+            let method = matches!(ctx.callees.get(&expr.id), Some(Callee::Method(..)));
+            let passed = args.iter().chain(receiver.filter(|_| method));
+            for a in passed {
+                if let Some(why) = opaque_of(a) {
+                    out.push(ScopedCandidate {
+                        why: why.to_string(),
+                        ..opaque(a)
+                    });
+                }
+            }
+            for (a, p) in args.iter().zip(&decl.params) {
+                let carries = mentions_type_param(&p.type_ref, &decl.type_params);
+                let holds = || {
+                    ctx.expr_types
+                        .get(&a.id)
+                        .is_some_and(|t| holds_connection(t.ty, ctx))
+                };
+                if carries && holds() {
+                    out.push(ScopedCandidate {
+                        arg: a,
+                        why: String::new(),
+                        older_ok: false,
+                        kind: ScopedArg::Generic,
+                    });
+                }
+            }
+        }
+        Some(Callee::Value(_)) => {
+            for a in args {
+                if let Some(why) = opaque_of(a) {
+                    out.push(ScopedCandidate {
+                        why: why.to_string(),
+                        ..opaque(a)
+                    });
+                }
+            }
+        }
+        _ => {}
     }
+    out
+}
+
+/// Whether `r` names one of `params`, the type parameters of the function it is a parameter type of.
+fn mentions_type_param(
+    r: &bynk_syntax::ast::TypeRef,
+    params: &[bynk_syntax::ast::TypeParam],
+) -> bool {
+    if params.is_empty() {
+        return false;
+    }
+    let mut names = Vec::new();
+    crate::project_model::type_ref_names(r, &HashSet::new(), &mut names);
+    names
+        .iter()
+        .any(|n| params.iter().any(|p| p.name.name == *n))
 }
 
 #[cfg(test)]
@@ -822,6 +946,30 @@ mod tests {
     fn a_value_typed_by_a_type_parameter_is_not_passed_while_a_connection_is_in_scope() {
         check(&format!(
             "{TLS}fn sink[T](x: T) -> Effect[()] {{\n  Effect.pure(())\n}}\n\nfn relay[T](c: TlsConn, x: T) -> Effect[()] {{\n  sink(x)\n}}\n"
+        ))
+        .assert_reports("bynk.tcp.scoped_effect_passed");
+    }
+
+    #[test]
+    fn a_user_function_value_is_not_given_to_a_kernel_method_while_a_connection_is_in_scope() {
+        check(&format!(
+            "{TLS}{BG}{}",
+            handler(
+                "Cache",
+                "(c: TlsConn) => {\n      let jobs = [c.readLine()].map(bg)\n      Effect.pure(\"done\")\n    }"
+            )
+        ))
+        .assert_reports("bynk.tcp.scoped_effect_passed");
+    }
+
+    #[test]
+    fn a_connection_is_not_given_for_a_type_parameter_of_a_user_function() {
+        check(&format!(
+            "{TLS}fn later[T](x: T, f: (T) -> Effect[Result[String, TcpError]]) -> Effect[()] {{\n  f(x).detach()\n}}\n\n{}",
+            handler(
+                "Cache",
+                "(c: TlsConn) => {\n      let a <- later(c, (k: TlsConn) => k.readLine())\n      Effect.pure(\"done\")\n    }"
+            )
         ))
         .assert_reports("bynk.tcp.scoped_effect_passed");
     }

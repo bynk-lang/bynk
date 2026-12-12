@@ -23,9 +23,18 @@ a stream or a type parameter, or any type that holds one at any depth (a list, a
 payload). The rule is on the call, not on the value: a captured effect can only be made where the resource is in
 scope, so it needs no dataflow, and it covers every route by construction (direct, through a `let`, a
 collection, a record, a generic function, a function-typed parameter, a transitive chain, a function in another
-unit). A kernel method (`List.map` and the rest, which run the value now), a constructor, the scoped
+unit). A kernel method given a lambda literal (`List.map` and the rest, which run it now; the literal's body is checked in scope), a constructor, the scoped
 operation itself, the resource passed on as an argument and a bare name bound before the resource existed (it
 cannot have captured it) are not affected.
+
+Three routes the first version missed are closed. A kernel method takes a user function *value* point-free
+(`[c.readLine()].map(bg)`), so a function value (not a lambda literal) given to a kernel method is refused when
+any of its parameters is opaque. A type parameter hides a connection (`later(c, send)` with
+`later[T](x: T, f: T -> …)`), so a connection given for a parameter typed by a type parameter of the callee is
+refused, whatever the callee does with it. A refined collection (`type Jobs = List[Effect[…]] where …`) is walked
+as its base collection, for this rule and for `connection_escapes`; a refined collection of connections is already
+refused at its declaration (`stream_at_boundary`). A named type the checker has no declaration for is treated as
+opaque, so a missing entry fails closed.
 
 The scoped types are the ones `bynk_std::SCOPED_CLOSURE_OPS` hands their closures
 (`bynk_std::SCOPED_RESOURCE_TYPES`, kept in step with the adapter's signatures by a test), so a future scoped

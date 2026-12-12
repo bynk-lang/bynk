@@ -1,0 +1,17 @@
+context demo
+
+uses helpers
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn }
+
+capability Cache = Tcp @host("cache.example") @port(6379)
+
+// #5400: the record type is declared in another unit and reaches this one only through the call.
+service api from http {
+	on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Cache {
+		let r <- Cache.withConnection((c: TlsConn) => {
+			let a <- bg(Job { run: c.readLine() })
+			Effect.pure("done")
+		})
+		Ok("x")
+	}
+}
