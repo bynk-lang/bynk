@@ -350,6 +350,14 @@ every channel:
 - `cargo xtask stamp` counts candidates: while the workspace version is `1.0.0-rc.N`, each
   merged increment, whatever its level, becomes `rc.N+1`. Cutting the release itself
   (`rc.N` to `1.0.0`) is not an increment: it is `scripts/bump-version.sh 1.0.0`.
+- A deliberate cut writes its own Unreleased row. `release-page --apply` needs the newest
+  Unreleased row to be the workspace version, and only the stamp writes rows, which never
+  yields `1.0.0-rc.1` or `1.0.0` (from 0.x it gives 0.x, from `rc.N` it gives `rc.N+1`). So
+  `scripts/bump-version.sh <ver>` is run **in a PR of its own, with no `design/pending/`
+  file**, and adds the row "Release cut: <ver>" for exactly that version. The stamp, with
+  nothing pending, leaves the row and the version as they are; then `release-page --apply`
+  cuts it and the tag goes on that merge. After the cut the next increment stamps `rc.N+1` as
+  before (or `1.0.1`/`1.1.0` after `1.0.0`). The same holds for `1.0.0` after `rc.N`.
 - Each candidate has its own release page, `v1-0-0-rc-1.md`; the release keeps `v1-0-0.md`.
 - The Book's banners keep `MAJOR.MINOR` and, while the version is a candidate, read
   "v1.0, release candidate".

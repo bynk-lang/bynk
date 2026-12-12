@@ -101,6 +101,13 @@ pub fn previous_tag(tags: &[String], current: Version) -> Option<Version> {
         .max()
 }
 
+/// The tag name of [`previous_tag`], as `git` and GitHub know it (`v1.0.0-rc.1`): what the
+/// release body's "What's Changed" list (`previous_tag_name` of the generate-notes call) is based
+/// on, so it covers the same range as the Upgrading section.
+pub fn previous_tag_name(tags: &[String], current: Version) -> Option<String> {
+    previous_tag(tags, current).map(|v| format!("v{v}"))
+}
+
 /// The release-body section: breaking changes in `(prev, tag]`, oldest first.
 /// Always a section, even when empty, so a reader can tell "nothing breaks" from
 /// "nobody wrote the note".
@@ -247,6 +254,20 @@ mod tests {
         // Numeric, not lexical, ordering.
         let t = tags(&["v0.9.0", "v0.10.0"]);
         assert_eq!(previous_tag(&t, v("0.11.0")), Some(v("0.10.0")));
+    }
+
+    #[test]
+    fn the_previous_tag_name_is_the_tag_as_git_knows_it() {
+        let t = tags(&["v0.923.1", "v1.0.0-rc.1", "v1.0.0-rc.4"]);
+        assert_eq!(
+            previous_tag_name(&t, v("1.0.0-rc.4")).as_deref(),
+            Some("v1.0.0-rc.1")
+        );
+        assert_eq!(
+            previous_tag_name(&t, v("1.0.0")).as_deref(),
+            Some("v0.923.1")
+        );
+        assert_eq!(previous_tag_name(&t, v("0.1.0")), None);
     }
 
     #[test]

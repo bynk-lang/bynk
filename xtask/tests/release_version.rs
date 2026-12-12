@@ -387,6 +387,20 @@ fn the_workflow_no_longer_strips_a_suffix_before_comparing() {
     assert!(yaml.contains("release-version.sh check-tag"));
     assert!(yaml.contains("release-version.sh page-stem"));
     assert!(yaml.contains("release-version.sh npm-tag-args"));
+    // The helper's answer is assigned before it is used, so its failure stops the step under `-e`
+    // instead of publishing with no tag; the bootstrap workflow checks the version first.
+    assert!(
+        yaml.contains("tag_args=\"$(../scripts/ci/release-version.sh npm-tag-args \"$ver\")\"")
+    );
+    assert!(!yaml.contains("--provenance $(../scripts"));
+    let boot = read(".github/workflows/release-bootstrap.yml");
+    assert!(boot.contains("release-version.sh valid \"$ver\""));
+    assert!(
+        boot.contains("tag_args=\"$(../scripts/ci/release-version.sh npm-tag-args \"$ver\")\"")
+    );
+    // The generated "What's Changed" list is based on the same tag as the Upgrading section.
+    assert!(yaml.contains("release-notes --previous \"$TAG\""));
+    assert!(yaml.contains("previous_tag_name=\"$PREVIOUS\""));
 }
 
 /// A scratch repository with every file `bump-version.sh` edits, with `cargo` and `npm` stubbed.
@@ -426,6 +440,10 @@ fn bump_tree() -> Scratch {
         );
     }
     s.write("site/public/llms.txt", "(currently v0.936).\n");
+    s.write(
+        &format!("{docs}/reference/releases/unreleased.md"),
+        "---\ntitle: Unreleased\n---\n\n| Version | Highlights |\n|---|---|\n| **v0.936.0** | An increment. |\n",
+    );
     s.write(
         "bynk-syntax/README.md",
         "```toml\n[dependencies]\nbynk-syntax = \"0.936\"\n```\n",
@@ -497,6 +515,15 @@ fn bump_version_takes_a_candidate_and_keeps_the_banners_at_major_minor() {
     assert!(
         s.read("bynk-syntax/README.md")
             .contains("bynk-syntax = \"1.0\"")
+    );
+
+    // The cut's own row: `release-page --apply` needs the newest Unreleased row to be the
+    // workspace version, and only the stamp wrote rows (#5346). Added once, newest on top.
+    let unreleased = s.read(&format!("{docs}/reference/releases/unreleased.md"));
+    assert!(
+        unreleased
+            .contains("|---|---|\n| **v1.0.0-rc.1** | Release cut: 1.0.0-rc.1 |\n| **v0.936.0** |"),
+        "{unreleased}"
     );
 
     // The next candidate rewrites the candidate banners instead of stacking another suffix.

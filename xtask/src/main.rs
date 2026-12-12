@@ -1330,10 +1330,16 @@ fn bench(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// `release-notes <tag>`: the "Upgrading from vPREV" section for `tag`, on
-/// stdout. The previous release is the greatest plain `v*` tag below `tag` in
-/// this clone (the release workflow checks out full history and tags).
+/// `release-notes [--previous] <tag>`: the "Upgrading from vPREV" section for `tag`, on stdout; with
+/// `--previous`, just the name of the tag it is based on (nothing when there is none), for the
+/// release body's generated "What's Changed" list. The base is `xtask::release_notes::previous_tag`
+/// over the tags of this clone (the release workflow checks out full history and tags): the last
+/// stable release for a stable release and for `rc.1`, the previous candidate for a later one.
 fn release_notes(args: &[String]) -> ExitCode {
+    let (previous_only, args) = match args {
+        [flag, rest @ ..] if flag == "--previous" => (true, rest),
+        _ => (false, args),
+    };
     let [tag] = args else {
         eprintln!("xtask release-notes: expected exactly one argument, the release tag");
         usage();
@@ -1365,6 +1371,12 @@ fn release_notes(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if previous_only {
+        if let Some(name) = xtask::release_notes::previous_tag_name(&tags, version) {
+            println!("{name}");
+        }
+        return ExitCode::SUCCESS;
+    }
     let prev = xtask::release_notes::previous_tag(&tags, version);
     print!(
         "{}",
@@ -1627,7 +1639,7 @@ fn os_probe(args: &[String]) -> ExitCode {
 
 fn usage() {
     eprintln!(
-        "usage: cargo xtask <check-pending | sorted-lists | sync [--check] [--root DIR] | gates (--check | --alert GATE --state failing|passing [--url U] [--note N]) | ci [--fast] | fn-lengths [--apply] | module-lines [--apply] | greenfield-status [--apply | --list-unasserted | --check-growth [--base REV] | --trend-only [--apply]] | manifest-schema [--check] | editor-contract [--check | --tag T --out F] | stamp [--apply] | release-notes <vX.Y.Z> | release-page [--apply] | release-diff [--base REV] | os-probe [--covers | --apply | --check-growth --base REV] | bench [--sizes N,N,…] [--shape independent|linked|both] [--runs N] [--edits N] [--record] | bench-runtime [--sizes-only] [--record] [--runs N] [--requests N] [--startups N] | tier-probe>"
+        "usage: cargo xtask <check-pending | sorted-lists | sync [--check] [--root DIR] | gates (--check | --alert GATE --state failing|passing [--url U] [--note N]) | ci [--fast] | fn-lengths [--apply] | module-lines [--apply] | greenfield-status [--apply | --list-unasserted | --check-growth [--base REV] | --trend-only [--apply]] | manifest-schema [--check] | editor-contract [--check | --tag T --out F] | stamp [--apply] | release-notes [--previous] <vX.Y.Z[-rc.N]> | release-page [--apply] | release-diff [--base REV] | os-probe [--covers | --apply | --check-growth --base REV] | bench [--sizes N,N,…] [--shape independent|linked|both] [--runs N] [--edits N] [--record] | bench-runtime [--sizes-only] [--record] [--runs N] [--requests N] [--startups N] | tier-probe>"
     );
 }
 

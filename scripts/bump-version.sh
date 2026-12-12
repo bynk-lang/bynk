@@ -19,6 +19,14 @@
 # Book's banners keep MAJOR.MINOR and add ", release candidate", e.g. "currently v1.0, release
 # candidate)". The version rules live in scripts/ci/release-version.sh, which a test runs.
 #
+# A bump also leaves the Book's Unreleased page a row for exactly this version ("Release cut:
+# X.Y.Z"), unless it already has one. `cargo xtask release-page --apply` refuses a cut whose newest
+# Unreleased row is not the workspace version, and only the stamp writes rows; the stamp never
+# yields `1.0.0-rc.1` or `1.0.0` (from 0.x it gives 0.x, from rc.N it gives rc.N+1), so a
+# deliberate cut writes its own row. Run it in a PR of its own, with no design/pending/ file: the
+# stamp then has nothing to number and leaves the row, and the version, as they are. (When the
+# stamp itself runs this script its row is already there, so nothing is added twice.)
+#
 # Usage: scripts/bump-version.sh X.Y.Z | X.Y.Z-rc.N
 set -euo pipefail
 
@@ -46,6 +54,22 @@ cargo update --workspace --quiet
 # version line; it is not bumped here.)
 sed -i.bak -E 's/^(  "version": )"[^"]+"/\1"'"$ver"'"/' tree-sitter-bynk/package.json
 rm tree-sitter-bynk/package.json.bak
+
+# The Unreleased row for this version (see the header), newest on top, in the format the stamp writes.
+unreleased="site/src/content/docs/reference/releases/unreleased.md"
+if ! grep -qF "| **v$ver** |" "$unreleased"; then
+	awk -v row="| **v$ver** | Release cut: $ver |" '
+		{ print }
+		!done && /^\| Version \|/ { seen = 1; next }
+		seen && !done && /^\|[-| ]+\|$/ { print row; done = 1 }
+		END { if (!done) exit 3 }
+	' "$unreleased" >"$unreleased.new" || {
+		rm -f "$unreleased.new"
+		echo "error: $unreleased has no '| Version |' table to add the release-cut row to" >&2
+		exit 1
+	}
+	mv "$unreleased.new" "$unreleased"
+fi
 
 # Sync the npm lockfiles to the new manifest versions. These calls exist to
 # *rewrite* the lockfiles after the version bump, so they cannot use the

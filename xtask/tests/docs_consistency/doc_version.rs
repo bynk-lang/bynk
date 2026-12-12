@@ -38,6 +38,37 @@ fn major_minor() -> String {
     banner_for(env!("CARGO_PKG_VERSION"))
 }
 
+/// Whether `text` carries `phrase` as a banner for `version`. A bare `MAJOR.MINOR` phrase is a
+/// prefix of its candidate form (`currently v1.0` of `currently v1.0, release candidate`), so for a
+/// release the suffix must also be absent: a stale one left over from a candidate must not pass.
+fn banner_reads(text: &str, phrase: &str, version: &str) -> bool {
+    let candidate = version.contains('-');
+    text.contains(phrase) && (candidate || !text.contains(&format!("{phrase}, release candidate")))
+}
+
+#[test]
+fn a_stale_candidate_suffix_does_not_pass_at_the_release() {
+    let stale = "Bynk is pre-1.0 (currently v1.0, release candidate) and under development.";
+    // At the release, the bare phrase is a prefix of the stale text, and it is refused.
+    assert!(!banner_reads(stale, "currently v1.0", "1.0.0"));
+    assert!(banner_reads(
+        "(currently v1.0) and",
+        "currently v1.0",
+        "1.0.0"
+    ));
+    // At a candidate the suffix is required, and present.
+    assert!(banner_reads(
+        stale,
+        "currently v1.0, release candidate",
+        "1.0.0-rc.1"
+    ));
+    assert!(!banner_reads(
+        "(currently v1.0)",
+        "currently v1.0, release candidate",
+        "1.0.0-rc.1"
+    ));
+}
+
 #[test]
 fn a_release_candidates_banner_says_so_and_keeps_major_minor() {
     assert_eq!(banner_for("0.936.2"), "0.936");
@@ -76,7 +107,7 @@ fn current_version_banners_agree_with_the_release() {
     for (page, phrase) in &banners {
         let text = fs::read_to_string(docs_src().join(page))
             .unwrap_or_else(|e| panic!("read {page}: {e}"));
-        if !text.contains(phrase) {
+        if !banner_reads(&text, phrase, env!("CARGO_PKG_VERSION")) {
             stale.push(format!("  {page} — expected `{phrase}`"));
         }
     }

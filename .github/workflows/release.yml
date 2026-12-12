@@ -40,7 +40,7 @@ name: Release
 # A manual `workflow_dispatch` (Actions tab "Run workflow", or
 # `gh workflow run release.yml --ref v0.16.0 -f publish_crates=true
 # -f publish_npm=true`) re-runs just the registry publishes against the tag ref —
-# the override / retry path. Pre-release tags like v0.16.0-rc1 work too.
+# the override / retry path. Release-candidate tags like v1.0.0-rc.1 work too (#5346).
 on:
   push:
     tags:
@@ -575,6 +575,7 @@ jobs:
       contents: read
     outputs:
       upgrading: ${{ steps.notes.outputs.upgrading }}
+      previous: ${{ steps.notes.outputs.previous }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -589,6 +590,10 @@ jobs:
         run: |
           cargo run --quiet --package xtask -- release-notes "$TAG" > upgrading.md
           cat upgrading.md
+          # The tag the section is based on, so GitHub's "What's Changed" list below covers the
+          # same range: the last stable release, or for a later candidate the previous one.
+          previous="$(cargo run --quiet --package xtask -- release-notes --previous "$TAG")"
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
           {
             echo "upgrading<<UPGRADING_EOF"
             cat upgrading.md
@@ -656,8 +661,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           UPGRADING: ${{ needs.release-notes.outputs.upgrading }}
+          PREVIOUS: ${{ needs.release-notes.outputs.previous }}
         run: |
-          gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" --jq .body > "$RUNNER_TEMP/generated.md"
+          # `previous_tag_name` is the base of the Upgrading section (see `release-notes`), so a
+          # candidate's list runs since the previous candidate rather than since GitHub's guess.
+          prev=()
+          if [ -n "$PREVIOUS" ]; then prev=(-f previous_tag_name="$PREVIOUS"); fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" "${prev[@]}" --jq .body > "$RUNNER_TEMP/generated.md"
           # The whole body goes through the script: the upgrading section quotes contributor-written
           # `breaking:` text, which can carry a bare `@name(...)` as well.
           {
@@ -853,8 +863,11 @@ jobs:
           else
             # A pre-release (1.0.0-rc.N) takes the `next` dist-tag, never `latest`: npm refuses a
             # pre-release without a --tag, and `latest` is what a plain install resolves (#5346).
-            # shellcheck disable=SC2046 # the helper prints "--tag next" or nothing, to be split
-            npm publish --access public --provenance $(../scripts/ci/release-version.sh npm-tag-args "$ver")
+            # Assigned first, so that a failure of the helper (an unrecognised version) stops the
+            # step under `-e` instead of publishing with no tag at all.
+            tag_args="$(../scripts/ci/release-version.sh npm-tag-args "$ver")"
+            # shellcheck disable=SC2086 # the helper prints "--tag next" or nothing, to be split
+            npm publish --access public --provenance $tag_args
           fi
 
   # The run's own verdict on a tag push. Every job above is skipped, not failed,
