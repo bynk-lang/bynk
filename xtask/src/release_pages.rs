@@ -41,9 +41,16 @@ const TABLE: &str = "| Version | Highlights |\n|---|---|";
 /// A release page's file stem, `v0-639-1` for v0.639.1. Astro slugifies a
 /// file name into its URL and drops dots, so `v0.639.1.md` would be served at
 /// `/v06391/`, which another version could also claim; dashes keep the URL
-/// readable and unique. The page's title keeps the dots.
+/// readable and unique. The page's title keeps the dots. A release candidate has a page of its own
+/// (`v1-0-0-rc-1`, #5346), and the release it leads to keeps `v1-0-0`; `scripts/ci/release-version.sh`
+/// derives the same stem for the release workflow (`v${ver//[.-]/-}`-style), and a test pins them
+/// together.
 pub fn release_stem(version: Version) -> String {
-    format!("v{}-{}-{}", version.major, version.minor, version.patch)
+    let base = format!("v{}-{}-{}", version.major, version.minor, version.patch);
+    match version.rc {
+        Some(n) => format!("{base}-rc-{n}"),
+        None => base,
+    }
 }
 
 /// The route the site serves the release page for `version` at.
@@ -322,6 +329,22 @@ mod tests {
 
     fn v(s: &str) -> Version {
         Version::parse(s).unwrap()
+    }
+
+    #[test]
+    fn a_candidate_has_a_page_of_its_own_and_the_release_keeps_the_plain_one() {
+        assert_eq!(release_stem(v("1.0.0-rc.1")), "v1-0-0-rc-1");
+        assert_eq!(release_stem(v("1.0.0-rc.12")), "v1-0-0-rc-12");
+        assert_eq!(release_stem(v("1.0.0")), "v1-0-0");
+        assert_eq!(release_stem(v("0.639.1")), "v0-639-1");
+        assert_eq!(
+            release_route(v("1.0.0-rc.1")),
+            "/reference/releases/v1-0-0-rc-1/"
+        );
+        assert_eq!(
+            release_page(v("1.0.0-rc.2")),
+            format!("{RELEASES_DIR}/v1-0-0-rc-2.md")
+        );
     }
 
     const INDEX: &str = "---\ntitle: Releases\n---\nIntro.\n\n\

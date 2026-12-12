@@ -17,18 +17,59 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// A semantic version `MAJOR.MINOR.PATCH`.
+/// A semantic version `MAJOR.MINOR.PATCH`, or a release candidate of one,
+/// `MAJOR.MINOR.PATCH-rc.N` (N from 1). `rc` is `None` for a release.
+///
+/// A candidate sorts before the release it leads to and after the candidate before
+/// it (`1.0.0-rc.1 < 1.0.0-rc.2 < 1.0.0`), as semver orders pre-releases. `rc` is the
+/// only pre-release form the release process uses (design/bynk-release-discipline.md
+/// Part 4), so it is the only one parsed: `-beta.1` and `-rc1` are not versions here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Version {
     pub major: u64,
     pub minor: u64,
     pub patch: u64,
+    /// The candidate number, for `X.Y.Z-rc.N`; `None` for the release `X.Y.Z`.
+    pub rc: Option<u64>,
+}
+
+impl Ord for Version {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        use std::cmp::Ordering;
+        (self.major, self.minor, self.patch)
+            .cmp(&(other.major, other.minor, other.patch))
+            .then_with(|| match (self.rc, other.rc) {
+                (None, None) => Ordering::Equal,
+                // The release comes after every candidate of it.
+                (None, Some(_)) => Ordering::Greater,
+                (Some(_), None) => Ordering::Less,
+                (Some(a), Some(b)) => a.cmp(&b),
+            })
+    }
+}
+
+impl PartialOrd for Version {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
 }
 
 impl Version {
     /// The next version for `level`: `minor` bumps MINOR and resets PATCH,
     /// `patch` bumps PATCH. (MAJOR is 0 pre-1.0 and never moved here.)
+    ///
+    /// From a candidate the level does not apply: the series is being counted, so an
+    /// increment is the next candidate (`1.0.0-rc.1` → `1.0.0-rc.2`) whatever its level, as
+    /// every merged increment advances the workspace version and a tag is cut at one of
+    /// them. The release the series ends in is a cut, not an increment:
+    /// [`release`](Version::release) (`1.0.0-rc.4` → `1.0.0`).
     pub fn next(self, level: &Level) -> Version {
+        if let Some(n) = self.rc {
+            return Version {
+                rc: Some(n + 1),
+                ..self
+            };
+        }
         match level {
             Level::Minor => Version {
                 minor: self.minor + 1,
@@ -42,26 +83,76 @@ impl Version {
         }
     }
 
-    /// Parse an `X.Y.Z` string.
+    /// Whether this is a release candidate (`X.Y.Z-rc.N`) and not a release.
+    pub fn is_prerelease(self) -> bool {
+        self.rc.is_some()
+    }
+
+    /// The release a candidate leads to: `1.0.0-rc.2` → `1.0.0`. A release is itself.
+    pub fn release(self) -> Version {
+        Version { rc: None, ..self }
+    }
+
+    /// The first candidate of this release: `1.0.0` → `1.0.0-rc.1`. `None` for a candidate,
+    /// which already is one.
+    pub fn first_candidate(self) -> Option<Version> {
+        self.rc.is_none().then_some(Version {
+            rc: Some(1),
+            ..self
+        })
+    }
+
+    /// The candidate after this one: `1.0.0-rc.1` → `1.0.0-rc.2`. `None` for a release.
+    pub fn next_candidate(self) -> Option<Version> {
+        self.rc.map(|n| Version {
+            rc: Some(n + 1),
+            ..self
+        })
+    }
+
+    /// Parse `X.Y.Z` or `X.Y.Z-rc.N`. Anything else is `None`: a different pre-release
+    /// name, no number (`-rc1`), `-rc.0`, a leading zero (`-rc.01`) or a sign.
     pub fn parse(s: &str) -> Option<Version> {
-        let mut it = s.trim().split('.');
+        let s = s.trim();
+        let (core, pre) = match s.split_once('-') {
+            Some((core, pre)) => (core, Some(pre)),
+            None => (s, None),
+        };
+        let mut it = core.split('.');
         let major = it.next()?.parse().ok()?;
         let minor = it.next()?.parse().ok()?;
         let patch = it.next()?.parse().ok()?;
         if it.next().is_some() {
             return None;
         }
+        let rc = match pre {
+            None => None,
+            Some(pre) => {
+                let n = pre.strip_prefix("rc.")?;
+                let value: u64 = n.parse().ok().filter(|v| *v >= 1)?;
+                // Canonical digits only: `rc.01` and `rc.+1` are not the candidate `rc.1`.
+                if n != value.to_string() {
+                    return None;
+                }
+                Some(value)
+            }
+        };
         Some(Version {
             major,
             minor,
             patch,
+            rc,
         })
     }
 }
 
 impl fmt::Display for Version {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)
+        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)?;
+        match self.rc {
+            Some(n) => write!(f, "-rc.{n}"),
+            None => Ok(()),
+        }
     }
 }
 
@@ -70,8 +161,9 @@ impl Version {
     /// increment is `MAJOR.MINOR` (`0.186`), a PATCH increment keeps its patch
     /// (`0.185.1`, like the existing `v0.29.1`). Since [`next`](Version::next)
     /// resets PATCH to 0 for a minor bump, `patch == 0` is exactly the minor case.
+    /// A candidate keeps its whole version (`1.0.0-rc.1`): `1.0` would name the release.
     pub fn short(self) -> String {
-        if self.patch == 0 {
+        if self.patch == 0 && self.rc.is_none() {
             format!("{}.{}", self.major, self.minor)
         } else {
             self.to_string()
@@ -870,11 +962,109 @@ mod tests {
     }
 
     #[test]
+    fn parse_reads_a_release_and_a_release_candidate() {
+        let release = Version::parse("1.0.0").unwrap();
+        assert_eq!(release.rc, None);
+        let rc = Version::parse("1.0.0-rc.1").unwrap();
+        assert_eq!((rc.major, rc.minor, rc.patch, rc.rc), (1, 0, 0, Some(1)));
+        assert_eq!(Version::parse(" 1.0.0-rc.12\n").unwrap().rc, Some(12));
+        for v in ["1.0.0", "0.185.1", "1.0.0-rc.1", "2.3.4-rc.20"] {
+            assert_eq!(Version::parse(v).unwrap().to_string(), v, "{v} round-trips");
+        }
+    }
+
+    #[test]
+    fn parse_refuses_what_is_not_a_release_or_a_candidate() {
+        for bad in [
+            "1.0",
+            "1.0.0.0",
+            "1.0.0-",
+            "1.0.0-rc",
+            "1.0.0-rc.",
+            "1.0.0-rc1",
+            "1.0.0-rc.0",
+            "1.0.0-rc.01",
+            "1.0.0-rc.+1",
+            "1.0.0-rc.1.2",
+            "1.0.0-beta.1",
+            "1.0.0-alpha",
+            "1.0.0+build",
+            "v1.0.0",
+            "1.0.0-rc.1-x",
+            "",
+        ] {
+            assert!(Version::parse(bad).is_none(), "{bad:?} is not a version");
+        }
+    }
+
+    #[test]
+    fn candidates_sort_before_their_release_and_in_order() {
+        let v = |s: &str| Version::parse(s).unwrap();
+        assert!(v("1.0.0-rc.1") < v("1.0.0-rc.2"));
+        assert!(v("1.0.0-rc.2") < v("1.0.0-rc.10"));
+        assert!(v("1.0.0-rc.9") < v("1.0.0"));
+        assert!(v("1.0.0") > v("1.0.0-rc.9"));
+        assert!(v("0.925.2") < v("1.0.0-rc.1"));
+        assert!(v("1.0.0") < v("1.0.1-rc.1"));
+        let mut all = vec![v("1.0.0"), v("1.0.0-rc.2"), v("0.9.0"), v("1.0.0-rc.1")];
+        all.sort();
+        let sorted: Vec<String> = all.iter().map(Version::to_string).collect();
+        assert_eq!(sorted, ["0.9.0", "1.0.0-rc.1", "1.0.0-rc.2", "1.0.0"]);
+    }
+
+    /// The two moves a candidate makes: to the next candidate, and to the release.
+    #[test]
+    fn a_candidate_moves_to_the_next_candidate_or_to_the_release() {
+        let rc1 = Version::parse("1.0.0-rc.1").unwrap();
+        assert_eq!(rc1.next_candidate().unwrap().to_string(), "1.0.0-rc.2");
+        assert_eq!(rc1.release().to_string(), "1.0.0");
+        let rc7 = Version::parse("1.0.0-rc.7").unwrap();
+        assert_eq!(rc7.next_candidate().unwrap().to_string(), "1.0.0-rc.8");
+        assert_eq!(rc7.release().to_string(), "1.0.0");
+        // A release has no next candidate, and is its own release; it starts a series.
+        let release = Version::parse("1.0.0").unwrap();
+        assert!(release.next_candidate().is_none());
+        assert_eq!(release.release(), release);
+        assert_eq!(release.first_candidate().unwrap().to_string(), "1.0.0-rc.1");
+        assert!(rc1.first_candidate().is_none());
+        assert!(rc1.is_prerelease() && !release.is_prerelease());
+    }
+
+    #[test]
+    fn short_keeps_a_candidates_whole_version() {
+        // `1.0` would name the release, not the candidate.
+        assert_eq!(Version::parse("1.0.0-rc.1").unwrap().short(), "1.0.0-rc.1");
+        assert_eq!(Version::parse("1.0.0").unwrap().short(), "1.0");
+    }
+
+    /// An increment on a candidate is the next candidate, at either level; a release's levels
+    /// are unchanged.
+    #[test]
+    fn an_increment_on_a_candidate_is_the_next_candidate() {
+        let rc = Version::parse("1.0.0-rc.3").unwrap();
+        assert_eq!(rc.next(&Level::Minor).to_string(), "1.0.0-rc.4");
+        assert_eq!(rc.next(&Level::Patch).to_string(), "1.0.0-rc.4");
+        let release = Version::parse("1.0.0").unwrap();
+        assert_eq!(release.next(&Level::Minor).to_string(), "1.1.0");
+        assert_eq!(release.next(&Level::Patch).to_string(), "1.0.1");
+    }
+
+    #[test]
+    fn the_workspace_version_may_be_a_candidate() {
+        let cargo = "[workspace.package]\nversion = \"1.0.0-rc.1\"\n";
+        assert_eq!(
+            parse_workspace_version(cargo).unwrap().to_string(),
+            "1.0.0-rc.1"
+        );
+    }
+
+    #[test]
     fn version_next() {
         let v = Version {
             major: 0,
             minor: 185,
             patch: 0,
+            rc: None,
         };
         assert_eq!(v.next(&Level::Minor).to_string(), "0.186.0");
         assert_eq!(v.next(&Level::Patch).to_string(), "0.185.1");
@@ -882,6 +1072,7 @@ mod tests {
             major: 0,
             minor: 185,
             patch: 3,
+            rc: None,
         };
         assert_eq!(p.next(&Level::Minor).to_string(), "0.186.0");
     }
@@ -919,6 +1110,7 @@ mod tests {
             major: 0,
             minor: 186,
             patch: 0,
+            rc: None,
         };
         assert_eq!(
             changelog_row(v, "Add a thing"),
@@ -933,7 +1125,8 @@ mod tests {
             Version {
                 major: 0,
                 minor: 186,
-                patch: 0
+                patch: 0,
+                rc: None,
             }
             .short(),
             "0.186"
@@ -942,7 +1135,8 @@ mod tests {
             Version {
                 major: 0,
                 minor: 185,
-                patch: 1
+                patch: 1,
+                rc: None,
             }
             .short(),
             "0.185.1"
@@ -955,6 +1149,7 @@ mod tests {
             major: 0,
             minor: 186,
             patch: 0,
+            rc: None,
         };
         let a = adr("a-slug", "The title");
         let file = adr_file_contents(206, &a, v);
@@ -976,6 +1171,7 @@ mod tests {
             major: 0,
             minor: 185,
             patch: 1,
+            rc: None,
         };
         let a = adr("s", "T");
         assert!(index_row(9, &a, v).contains("(v0.185.1)"));
@@ -987,6 +1183,7 @@ mod tests {
             major: 0,
             minor: 1,
             patch: 0,
+            rc: None,
         };
         let a = Adr {
             slug: "s".into(),
