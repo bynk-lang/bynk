@@ -1,0 +1,20 @@
+commons t.page
+
+uses bynk.html
+uses bynk.html.rewriter
+
+fn script_handler() -> HtmlRewriter {
+	HtmlRewriter.empty().handle("a", (el) => [Edit.SetAttr("onclick", "steal()")])
+}
+
+fn named(attribute: String) -> HtmlRewriter {
+	HtmlRewriter.empty().handle("a", (el) => [Edit.SetAttr(attribute, "x")])
+}
+
+fn bad_selector() -> HtmlRewriter {
+	HtmlRewriter.empty().handle("a:hover", (el) => [])
+}
+
+fn not_a_callback() -> HtmlRewriter {
+	HtmlRewriter.empty().handle("a", [Edit.Remove])
+}

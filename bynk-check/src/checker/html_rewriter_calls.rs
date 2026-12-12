@@ -8,18 +8,19 @@ use super::calls::{check_arg, record_kernel};
 use super::{Ctx, Ty, TyId, type_of};
 use crate::checker::ExprId;
 use crate::kernel_op::{HtmlRewriterOp, HtmlRewriterStatic, KernelOp, StaticOp};
-use crate::templates::{self, EDIT_ITEM};
+use crate::templates::{self, EDIT_ITEM, ELEMENT_ITEM, REWRITE_ERROR_ITEM};
 use bynk_syntax::ast::{BaseType, Expr, Ident, TypeRef};
 use bynk_syntax::error::CompileError;
 use bynk_syntax::span::Span;
 
-/// The `Edit` type, as `bynk.html.rewriter` declares it, when the program can see it.
-fn edit_type(ctx: &Ctx) -> Option<TyId> {
+/// The unit's type `item` (`Edit`, `Element`, `RewriteError`), as `bynk.html.rewriter` declares it,
+/// when the program can see it.
+fn unit_type(item: &str, ctx: &Ctx) -> Option<TyId> {
     let decl = ctx
         .input
         .types
         .values()
-        .find(|d| templates::rewriter_item(d) == Some(EDIT_ITEM))?;
+        .find(|d| templates::rewriter_item(d) == Some(item))?;
     crate::checker::resolve_type_ref(
         &TypeRef::Named(decl.name.clone()),
         &ctx.input.types,
@@ -96,11 +97,23 @@ pub(super) fn check_rewriter_method(
     }
     let tys = ctx.tys;
     let string = tys.intern(Ty::Base(BaseType::String));
-    let edits = edit_type(ctx).map(|e| tys.intern(Ty::List(e)));
+    let edit = unit_type(EDIT_ITEM, ctx);
+    let edits = edit.map(|e| tys.intern(Ty::List(e)));
+    let callback = unit_type(ELEMENT_ITEM, ctx).zip(edits).map(|(el, edits)| {
+        tys.intern(Ty::Fn {
+            params: vec![el],
+            ret: edits,
+        })
+    });
+    let bytes = tys.intern(Ty::Base(BaseType::Bytes));
     let op = HtmlRewriterOp::from_name(&method.name);
     let params: Vec<(TyId, &str)> = match (op, edits) {
         (Some(HtmlRewriterOp::On), Some(edits)) => vec![(string, "selector"), (edits, "edits")],
         (Some(HtmlRewriterOp::OnEnd), Some(edits)) => vec![(edits, "edits")],
+        (Some(HtmlRewriterOp::Handle), _) => callback
+            .map(|f| vec![(string, "selector"), (f, "callback")])
+            .unwrap_or_default(),
+        (Some(HtmlRewriterOp::Transform), _) => vec![(bytes, "input")],
         _ => vec![],
     };
     if op.is_none() {
@@ -108,7 +121,7 @@ pub(super) fn check_rewriter_method(
             "bynk.types.method_not_found",
             method.span,
             format!(
-                "`HtmlRewriter` has no method `{}` — it has `on(selector, edits)` and `onEnd(edits)`",
+                "`HtmlRewriter` has no method `{}` — it has `on(selector, edits)`, `onEnd(edits)`, `handle(selector, callback)` and `transform(input)`",
                 method.name
             ),
         ));
@@ -119,13 +132,13 @@ pub(super) fn check_rewriter_method(
     }
     // `on` and `onEnd` take `List[Edit]`, so `Edit` must be nameable here: a rewriter that arrives from
     // another unit's function does not bring `Edit` into scope with it.
-    if edits.is_none() {
+    if edits.is_none() || (op == Some(HtmlRewriterOp::Handle) && callback.is_none()) {
         ctx.errors.push(
             CompileError::new(
                 "bynk.types.method_not_found",
                 method.span,
                 format!(
-                    "`HtmlRewriter.{}` takes `Edit`s, but `Edit` is not in scope here",
+                    "`HtmlRewriter.{}` takes the rewriter unit's types, but they are not in scope here",
                     method.name
                 ),
             )
@@ -161,12 +174,21 @@ pub(super) fn check_rewriter_method(
     if ctx.errors.len() == errors_before {
         super::rewriter::check_rewriter_call(method, args, ctx);
     }
+    // `on`, `onEnd` and `handle` answer the new rewriter; `transform` answers the bytes, in an effect.
+    let result = if op == Some(HtmlRewriterOp::Transform) {
+        unit_type(REWRITE_ERROR_ITEM, ctx).map(|err| {
+            let ok = tys.intern(Ty::Result(bytes, err));
+            tys.intern(Ty::Effect(ok))
+        })
+    } else {
+        Some(recv_ty)
+    };
     Some(record_kernel(
         ctx,
         expr_id,
         recv_ty,
         op.map(KernelOp::HtmlRewriter),
         method,
-        Some(recv_ty),
+        result,
     ))
 }

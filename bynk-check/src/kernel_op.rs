@@ -488,10 +488,13 @@ kernel_ops! {
         Peer = "peer", "peer() -> Option[String]";
         StartTls = "startTls", "startTls() -> Effect[Result[TlsConn, TcpError]]";
     }
-/// `HtmlRewriter` (#3519, slice 1b): a rewriter, which a method adds a step to and answers.
+/// `HtmlRewriter` (#3519, slice 1b): a rewriter, which `on`, `onEnd` and `handle` add a step to and
+/// answer, and `transform` runs over bytes.
     HtmlRewriterOp {
         On = "on", "on(selector: String, edits: List[Edit]) -> HtmlRewriter";
         OnEnd = "onEnd", "onEnd(edits: List[Edit]) -> HtmlRewriter";
+        Handle = "handle", "handle(selector: String, f: (Element) -> List[Edit]) -> HtmlRewriter";
+        Transform = "transform", "transform(input: Bytes) -> Effect[Result[Bytes, RewriteError]]";
     }
 /// `TestConnection[F]` (#3051): a case's recording handle for a `from
 /// websocket` connection; a test body only.

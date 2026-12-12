@@ -69,13 +69,19 @@ pub fn is_html_decl(decl: &TypeDecl) -> bool {
 /// needs `bynk.html.rewriter` in `[unstable] allow`.
 pub const EDIT_ITEM: &str = "bynk.html.rewriter.Edit";
 pub const REWRITER_ITEM: &str = "bynk.html.rewriter.HtmlRewriter";
+pub const ELEMENT_ITEM: &str = "bynk.html.rewriter.Element";
+pub const ATTR_ITEM: &str = "bynk.html.rewriter.Attr";
+pub const REWRITE_ERROR_ITEM: &str = "bynk.html.rewriter.RewriteError";
 
-/// The item path of `decl` when it is one of `bynk.html.rewriter`'s types (`Edit` or
-/// `HtmlRewriter`), found by where it is declared, as [`is_html_decl`] finds `Html`.
+/// The item path of `decl` when it is one of `bynk.html.rewriter`'s types (`Edit`, `Element`, `Attr`,
+/// `RewriteError` or `HtmlRewriter`), found by where it is declared, as [`is_html_decl`] finds `Html`.
 pub fn rewriter_item(decl: &TypeDecl) -> Option<&'static str> {
     let item = match (decl.name.name.as_str(), &decl.body) {
         ("Edit", TypeBody::Sum(_)) => EDIT_ITEM,
         ("HtmlRewriter", TypeBody::Opaque { .. }) => REWRITER_ITEM,
+        ("Element", TypeBody::Record(_)) => ELEMENT_ITEM,
+        ("Attr", TypeBody::Record(_)) => ATTR_ITEM,
+        ("RewriteError", TypeBody::Sum(_)) => REWRITE_ERROR_ITEM,
         _ => return None,
     };
     crate::firstparty::unit(bynk_std::HTML_REWRITER_UNIT)

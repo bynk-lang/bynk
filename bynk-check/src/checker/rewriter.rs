@@ -13,9 +13,9 @@
 //!   ([`crate::html_selector`]).
 //! - **`.onEnd` appends**: the engine's document-end handler can only append, so any other edit there
 //!   is refused (`bynk.html.end_edit_unsupported`).
-//! - **Slice 1a's edits are constants**: written out where `.on` is called, built from literals,
-//!   constants and fragments with no holes. An edit that depends on anything else needs a
-//!   callback, which the next slice adds (`bynk.html.edit_not_constant`).
+//! - **`.on`'s and `.onEnd`'s edits are constants**: written out where `.on` is called, built from
+//!   literals, constants and fragments with no holes. An edit that depends on anything else goes in a
+//!   callback, `.handle` (`bynk.html.edit_not_constant`).
 //! - **Nothing else makes a rewriter**: the type is opaque, so only `HtmlRewriter.empty()` and the
 //!   calls on it do, and the rules above cannot be bypassed by writing the data out by hand.
 
@@ -31,30 +31,17 @@ pub const UNSAFE_ATTRIBUTE: &str = "bynk.html.rewrite_unsafe_attribute";
 /// An edit `.onEnd` takes that has no meaning at the end of a document.
 pub const END_EDIT_UNSUPPORTED: &str = "bynk.html.end_edit_unsupported";
 
-/// The attribute names that carry a URL, which `SetAttr` refuses and `SetUrlAttr` takes. The
-/// typed-HTML track's list of URL attributes (its §11, C5 and C6).
-const URL_ATTRIBUTES: &[&str] = &[
-    "action",
-    "background",
-    "cite",
-    "codebase",
-    "data",
-    "formaction",
-    "href",
-    "icon",
-    "itemid",
-    "longdesc",
-    "manifest",
-    "ping",
-    "poster",
-    "profile",
-    "src",
-    "usemap",
-    "xlink:href",
-];
+/// Whether `name` (lower-cased) carries a URL, which `SetAttr` refuses and `SetUrlAttr` takes. It is typed
+/// HTML's own rule, shared so the two never drift: Go's `html/template` list, and any name containing
+/// `src`, `uri` or `url` after an optional `data-` (`data-src`, `lowsrc`, `archive`, `classid`, …).
+fn carries_url(name: &str) -> bool {
+    crate::html_template::tokeniser::is_url_attribute(name)
+}
 
 /// Attribute names whose value is a list of URL candidates, which a `Href` cannot express.
-const URL_LIST_ATTRIBUTES: &[&str] = &["imagesrcset", "srcset"];
+fn is_url_list(name: &str) -> bool {
+    crate::html_template::tokeniser::is_srcset_attribute(name)
+}
 
 /// Why `name` may not be set from a string, or `None` when it may.
 fn set_attr_refusal(name: &str) -> Option<String> {
@@ -73,12 +60,12 @@ fn set_attr_refusal(name: &str) -> Option<String> {
                 .to_string(),
         );
     }
-    if URL_LIST_ATTRIBUTES.contains(&n.as_str()) {
+    if is_url_list(&n) {
         return Some(format!(
             "`{name}` is a list of URL candidates, which an `Href` cannot express"
         ));
     }
-    if URL_ATTRIBUTES.contains(&n.as_str()) {
+    if carries_url(&n) {
         return Some(format!(
             "`{name}` carries a URL: set it with `Edit.SetUrlAttr`, which takes an `Href`, so `javascript:` cannot arrive as a string"
         ));
@@ -154,7 +141,7 @@ pub(super) fn check_edit_variant(owner: &TypeDecl, variant: &str, args: &[Expr],
                 ));
             }
         }
-        "SetUrlAttr" if !URL_ATTRIBUTES.contains(&lower.as_str()) => {
+        "SetUrlAttr" if !carries_url(&lower) => {
             ctx.errors.push(unsafe_attribute(
                 name_arg.span,
                 format!("`Edit.SetUrlAttr` sets a URL attribute, and `{name}` is not one"),
@@ -173,6 +160,12 @@ pub(super) fn check_rewriter_call(method: &Ident, args: &[Expr], ctx: &mut Ctx) 
     let (selector, edits) = match (method.name.as_str(), args) {
         ("on", [selector, edits]) => (Some(selector), edits),
         ("onEnd", [edits]) => (None, edits),
+        // A callback's edits depend on the element, so only its selector is judged here; each edit it
+        // builds is checked where it is constructed.
+        ("handle", [selector, _]) => {
+            check_selector(selector, ctx);
+            return;
+        }
         _ => return,
     };
     if let Some(selector) = selector {
@@ -189,7 +182,7 @@ pub(super) fn check_rewriter_call(method: &Ident, args: &[Expr], ctx: &mut Ctx) 
                 format!("the edits of `.{}` must be constants", method.name),
             )
             .with_note(
-                "write the list out where `.on` is called, from literals, constants and `html\"…\"` fragments with no holes: `[Edit.SetAttr(\"id\", \"main\"), Edit.Append(html\"<hr>\")]`; an edit that depends on the element or on anything computed needs a callback, which a later slice adds",
+                "write the list out where `.on` is called, from literals, constants and `html\"…\"` fragments with no holes: `[Edit.SetAttr(\"id\", \"main\"), Edit.Append(html\"<hr>\")]`; an edit that depends on the element or on anything computed goes in a callback: `.handle(selector, (el) => [...])`",
             ),
         );
     }

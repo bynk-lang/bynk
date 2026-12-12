@@ -22,3 +22,7 @@ fn computed(n: String) -> List[Edit] {
 fn names() -> List[Edit] {
 	[Edit.SetAttr("a b", "x"), Edit.SetUrlAttr("id", Href.root())]
 }
+
+fn url_names_typed_html_knows() -> List[Edit] {
+	[Edit.SetAttr("data-src", "x"), Edit.SetAttr("LowSrc", "x"), Edit.SetAttr("archive", "x"), Edit.SetAttr("classid", "x"), Edit.SetAttr("xmlns", "x")]
+}

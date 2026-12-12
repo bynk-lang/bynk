@@ -1,0 +1,4 @@
+bynk.html.rewrite_unsafe_attribute `Edit.SetAttr` cannot set `onclick`
+bynk.html.rewrite_unsafe_attribute `Edit.SetAttr`'s attribute name must be a string literal or a constant
+bynk.html.selector_invalid `a:hover` is not a selector the rewriter takes
+bynk.types.type_mismatch the `callback` has type `List[Edit]`, but `Element -> List[Edit]` is required

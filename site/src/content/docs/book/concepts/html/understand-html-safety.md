@@ -151,8 +151,28 @@ rest is checked when the program is, not when a page flows through it:
 - a rewriter is a built-in value, made only by `HtmlRewriter.empty().on(…)`, and kept where it is built:
   it cannot be a record field, stored or sent, so none of this can be bypassed.
 
-This is the model and its checks. Running a rewriter over a response comes in later slices of the
-work. See the [reference](/reference/bynk-capabilities/#rewriting-html-htmlrewriter-experimental).
+When an edit depends on the page, it goes in a callback, a pure function from the element to the edits:
+
+```bynk,fragment
+HtmlRewriter.empty().handle("a[href]", (el) => {
+  if el.attr("href").map((h) => h.startsWith("http://")).getOrElse(false) {
+    [Edit.SetAttr("rel", "noopener")]
+  } else {
+    []
+  }
+})
+```
+
+A callback cannot wait on a capability, so **do the effect first, then close over the result**: fetch the banner
+text, then build the rewriter with a callback that uses it. The rewriter stays in that function, as a function
+value does, and `rewriter.transform(page)` runs it over the bytes. A callback may not put content inside a
+`<script>` or `<style>` (raw text), may not edit an attribute that decides how its element is read (a `<meta
+http-equiv>`, a `<script type>`) or one on an SVG element, and sees an attribute's value as a browser reads it, so
+`java&Tab;script&colon;` is `javascript:` to it as it is to the page. When an edit meets an element it may not touch, `transform` answers `Err(Refused(…))`, which the program can handle; it is
+the page, not the program, that decided which elements a selector reached. A value it sets is text: `&#106;avascript:` is
+written as those characters, not as a `j`.
+
+See the [reference](/reference/bynk-capabilities/#rewriting-html-htmlrewriter-experimental).
 
 **See also:** [Serve a page from an HTML file](/book/guides/entry-points/serve-a-page/),
 [Reference — `bynk.html`](/reference/bynk-capabilities/#html-escaping-bynkhtml),

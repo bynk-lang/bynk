@@ -21,7 +21,7 @@ use bynk_emit::emit_model::sibling_path;
 use bynk_emit::emit_model::wasm_shim_path;
 use bynk_emit::emit_model::workers_wasm_shim;
 use bynk_emit::emitter;
-use bynk_emit::testgen::{RunnableTest, discovery_manifest, emit_test_main};
+use bynk_emit::testgen::{Engines, RunnableTest, discovery_manifest, emit_test_main};
 use bynk_project::AttributedError;
 use bynk_project::UnitKind;
 use bynk_project::discovery::ParsedFile;
@@ -410,13 +410,13 @@ pub(super) fn build_output(
     // v0.16: emit the combined top-level test runner once both passes are done,
     // so `tests/main.ts` aggregates unit and integration suites together (on
     // `workers`, the integration suites only: #1655, above).
-    let main_tests = if workers {
-        &runnable_tests[unit_count..]
-    } else {
-        &runnable_tests[..]
-    };
+    let main_tests = runner_tests(workers, &runnable_tests, unit_count);
     if !main_tests.is_empty() {
-        let main_program = emit_test_main(main_tests, import_ext, pglite_on(d1_migrations));
+        let main_program = emit_test_main(
+            main_tests,
+            import_ext,
+            engines_of(d1_migrations, &unit_uses),
+        );
         compiled.push(StagedFile {
             output_path: PathBuf::from("tests/main.ts"),
             document: Document::Ts(main_program),
@@ -648,3 +648,25 @@ pub(super) fn build_output(
 // (neither builds TypeScript, so neither had the codegen coupling that keeps
 // `instantiate_provider_ts_expr` in `bynk-emit`) — deleted, every call site repointed at
 // `project_model::{resolve_consume_prefix, handler_cross_caps}`.
+
+/// The engines the test runner registers: PGlite when the manifest opts in (#3321), and, when a unit of the
+/// build `uses bynk.html.rewriter`, the pinned WASM rewriter engine (#3519). Both targets register it: the
+/// runner only ever runs in Node, where a Workers build's integration suites run too, and `tests/main.ts`
+/// is not part of any deployed bundle.
+fn engines_of(
+    d1_migrations: &bynk_check::d1_migrations::D1Migrations,
+    unit_uses: &HashMap<String, Vec<String>>,
+) -> Engines {
+    Engines {
+        pglite: pglite_on(d1_migrations),
+        rewriter: unit_uses
+            .values()
+            .flatten()
+            .any(|u| u == bynk_check::firstparty::HTML_REWRITER_UNIT),
+    }
+}
+
+/// The suites `tests/main.ts` runs: all of them, or, on `workers`, only the integration suites (#1655).
+fn runner_tests(workers: bool, tests: &[RunnableTest], unit_count: usize) -> &[RunnableTest] {
+    if workers { &tests[unit_count..] } else { tests }
+}

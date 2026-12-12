@@ -15,7 +15,7 @@
         ]
       }
     ],
-    "expected": "<p id=a data-k=\"v&quot;<&\">one</p><p class='x y' data-k=\"v&quot;<&\">two</p>"
+    "expected": "<p id=a data-k=\"v&quot;<&amp;\">one</p><p class='x y' data-k=\"v&quot;<&amp;\">two</p>"
   },
   {
     "name": "set a url attribute",
@@ -33,7 +33,7 @@
         ]
       }
     ],
-    "expected": "<a href=\"/new?a=1&b=2\">x</a><a href=\"/new?a=1&b=2\">y</a>"
+    "expected": "<a href=\"/new?a=1&amp;b=2\">x</a><a href=\"/new?a=1&amp;b=2\">y</a>"
   },
   {
     "name": "remove an attribute",
@@ -610,6 +610,35 @@
       }
     ],
     "expected": "<svg viewBox='0 0 1 1'><circle r=1 fill=\"red\" /><a href='x'><text>t</text><title>link</title></a></svg>"
+  },
+  {
+    "name": "entity smuggling: an attribute value is text, so its & is escaped",
+    "input": "<a>x</a><a href=old>y</a>",
+    "steps": [
+      {
+        "tag": "OnElement",
+        "selector": "a",
+        "edits": [
+          {
+            "tag": "SetAttr",
+            "name": "title",
+            "value": "&#106;avascript:alert(1) &amp; &quot;"
+          }
+        ]
+      },
+      {
+        "tag": "OnElement",
+        "selector": "a[href]",
+        "edits": [
+          {
+            "tag": "SetUrlAttr",
+            "name": "href",
+            "url": "&#x6A;avascript&colon;alert(1)"
+          }
+        ]
+      }
+    ],
+    "expected": "<a title=\"&amp;#106;avascript:alert(1) &amp;amp; &amp;quot;\">x</a><a href=\"&amp;#x6A;avascript&amp;colon;alert(1)\" title=\"&amp;#106;avascript:alert(1) &amp;amp; &amp;quot;\">y</a>"
   },
   {
     "name": "attribute value with both quote characters",

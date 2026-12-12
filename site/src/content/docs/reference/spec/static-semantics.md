@@ -4308,7 +4308,9 @@ each of `xs: List[Html]` in order, and `Html.empty()` no markup.
 
 **The HTML rewriter** (#3519, experimental: `uses bynk.html.rewriter` needs `bynk.html.rewriter` and
 `bynk.html.typed` in `[unstable] allow`). `HtmlRewriter.empty()`, `.on(selector, edits)` and `.onEnd(edits)`
-build a rewriter, a value that holds steps in the order they were added; nothing applies it yet. An
+build a rewriter, a value that holds steps in the order they were added, and `.handle(selector, f)` adds a step
+that calls `f: (Element) -> List[Edit]`, a pure function, once for each match; `.transform(input: Bytes)` runs the
+rewriter, answering `Effect[Result[Bytes, RewriteError]]` (`Unavailable`, `Refused(reason)` or `Failed(reason)`). An
 `Edit` is one of `SetAttr(name, value)`, `SetUrlAttr(name, url: Href)`, `RemoveAttr(name)`, `Before`,
 `After`, `Prepend`, `Append`, `Replace` and `SetInner` (each over `Html`), their `…Text` forms (over
 `String`, escaped as element text), `Remove` and `KeepContent`. The checker enforces:
@@ -4325,6 +4327,12 @@ build a rewriter, a value that holds steps in the order they were added; nothing
   an attribute name; `SetAttr` MUST NOT name an event handler (`on…`), `srcdoc`, `style`, `srcset`,
   `imagesrcset` or a URL attribute, and `SetUrlAttr` MUST name a URL attribute, all compared without
   regard to case (`bynk.html.rewrite_unsafe_attribute`);
+- a callback's selector is judged as `.on`'s is; its edits are not constants, and each `Edit` it builds is
+  checked where it is constructed; at run time an edit that puts content inside `script` or `style`, that sets or
+  removes an attribute deciding how its element is read (the list typed HTML refuses a placeholder in), or that
+  edits an attribute of an element outside the HTML namespace, or that unwraps (`KeepContent`) an element whose
+  content is text, is answered as `Err(Refused(reason))` (the page decides which elements a selector reaches); an attribute value an `Edit` sets is
+  written as text (its `&` escaped) and a callback's snapshot values are decoded as a browser reads them;
 - `HtmlRewriter` is a built-in type whose value the runtime holds, so it is made only by
   `HtmlRewriter.empty()` and the calls on it; it MUST NOT appear in a record field, a sum-variant payload,
   an event field, an agent key or store field, a handler or agent signature, or a capability operation

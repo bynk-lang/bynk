@@ -428,6 +428,65 @@ mod tests {
         }
     }
 
+    /// #3519: the runtime's list of attributes a rewriter callback may not edit (`DECIDES_ANOTHER` in
+    /// `htmlrewrite.ts`) is typed HTML's own rule (`decides_another`), held to it in both directions over
+    /// every element and attribute either names, so a rule added on one side is not forgotten on the other.
+    #[test]
+    fn the_runtimes_refused_attributes_are_typed_htmls() {
+        let (_, src) = runtime_modules::RUNTIME_MODULES
+            .iter()
+            .find(|(n, _)| *n == "htmlrewrite")
+            .expect("the runner module");
+        let start = src.find("const DECIDES_ANOTHER").expect("the table");
+        let table = &src[start..start + src[start..].find("];").expect("table end")];
+        let pairs: Vec<(String, String)> = table
+            .lines()
+            .filter_map(|l| {
+                let l = l.trim().strip_prefix("[\"")?;
+                let (element, rest) = l.split_once("\", \"")?;
+                let (attr, _) = rest.split_once("\"]")?;
+                Some((element.to_string(), attr.to_string()))
+            })
+            .collect();
+        assert!(pairs.len() >= 7, "parsed the table: {pairs:?}");
+        for (element, attr) in &pairs {
+            assert!(
+                bynk_check::html_template::tokeniser::decides_another(element, attr),
+                "`<{element} {attr}>` is refused at run time but typed HTML allows a placeholder there"
+            );
+        }
+        let elements = [
+            "script", "meta", "link", "iframe", "template", "a", "p", "img", "style",
+        ];
+        let attrs = [
+            "type",
+            "language",
+            "http-equiv",
+            "charset",
+            "rel",
+            "as",
+            "sandbox",
+            "content",
+            "href",
+            "src",
+            "nonce",
+            "shadowrootmode",
+            "shadowrootclonable",
+            "id",
+        ];
+        for element in elements {
+            for attr in attrs {
+                let typed = bynk_check::html_template::tokeniser::decides_another(element, attr);
+                let listed = pairs.iter().any(|(e, a)| e == element && a == attr)
+                    || (element == "template" && attr.starts_with("shadowroot"));
+                assert_eq!(
+                    typed, listed,
+                    "`<{element} {attr}>`: typed HTML says {typed}, the runtime's table says {listed}"
+                );
+            }
+        }
+    }
+
     /// ADR 0799 C: each first-party npm pin is exact and is the version the
     /// runtime's own tests and type-check run against (`runtime/package.json`),
     /// so what a project installs is what was tested, and the module it names

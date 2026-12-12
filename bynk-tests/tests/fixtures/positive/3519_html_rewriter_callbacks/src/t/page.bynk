@@ -1,0 +1,26 @@
+commons t.page
+
+uses bynk.html
+uses bynk.html.rewriter
+
+fn external_links() -> HtmlRewriter {
+	HtmlRewriter.empty().handle("a[href]", (el) => {
+		if el.attr("href").map((h) => h.startsWith("http://")).getOrElse(false) {
+			[Edit.SetAttr("rel", "noopener")]
+		} else {
+			[]
+		}
+	})
+}
+
+fn banner(text: String) -> HtmlRewriter {
+	HtmlRewriter.empty().handle("body", (el) => [Edit.PrependText(text)])
+}
+
+fn describe(el: Element) -> String {
+	el.tag().concat(if el.hasAttr("id") { "#" } else { "" })
+}
+
+fn rewrite(page: Bytes) -> Effect[Result[Bytes, RewriteError]] {
+	external_links().on("head", [Edit.Append(html"<meta charset=\"utf-8\">")]).transform(page)
+}

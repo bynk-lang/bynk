@@ -355,7 +355,7 @@ const FOREIGN_BREAKOUT: &[&str] = &[
 /// is read, so a placeholder in one could change another's context.
 /// A `<template>`'s `shadowroot*` attributes decide whether its content becomes
 /// a live declarative shadow root, and how.
-fn decides_another(element: &str, attr: &str) -> bool {
+pub fn decides_another(element: &str, attr: &str) -> bool {
     matches!(
         (element, attr),
         ("script", "type")

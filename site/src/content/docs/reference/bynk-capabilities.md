@@ -3656,10 +3656,9 @@ the `Html` itself is `bynk.test.snapshot_not_codable`, which says so.
 `uses bynk.html.rewriter` (its own unit, so only a project that uses it emits it) brings in a rewriter
 for markup a service did not build, such as an upstream's page: inject a stylesheet, add a
 script nonce, upgrade a link, add a banner (#3519). It is experimental: it needs `bynk.html.rewriter` in
-`[unstable] allow`, and the `Html` and `Href` it takes need `bynk.html.typed`. **This is its model and its
-compile-time checks.**
-Running a rewriter over a response stream, and applying it to a forwarded answer, come in the next
-slices of the track, so a rewriter built today is a checked value that nothing yet applies.
+`[unstable] allow`, and the `Html` and `Href` it takes need `bynk.html.typed`. **A rewriter runs over
+bytes (`transform`), in a test and on a Worker.** Applying one to a forwarded answer's stream comes in the
+next slices of the track.
 
 A rewriter is a value of the built-in type `HtmlRewriter`, built with `HtmlRewriter.empty()`, `.on(selector, edits)` for each element a
 selector matches and `.onEnd(edits)` for the end of the document, in the order the steps are added:
@@ -3687,7 +3686,7 @@ those six (each takes a `String` and escapes it as element text), `Remove` and `
   pseudo-elements included, is refused (`bynk.html.selector_invalid`).
 - **The edits are constants.** They are written out where `.on` is called, from literals, constants and
   `html"…"` fragments with no holes (`bynk.html.edit_not_constant`). An edit that depends on the element
-  or on anything computed needs a callback, which a later slice adds.
+  or on anything computed goes in a callback, `.handle`.
 - **Attribute names are literals, and the unsafe ones are refused** (`bynk.html.rewrite_unsafe_attribute`):
   `SetAttr` cannot set `on…`, `srcdoc`, `style`, `srcset` or any URL-bearing name (`href`, `src`, `action`,
   `formaction`, `poster`, …), in any letter case. A URL goes in with `SetUrlAttr`, which takes an `Href`, so
@@ -3695,11 +3694,85 @@ those six (each takes a `String` and escapes it as element text), `Remove` and `
 - **`.onEnd` appends.** The engine's document-end handler can only append, so `.onEnd` takes `Append` and
   `AppendText` and refuses every other edit (`bynk.html.end_edit_unsupported`).
 - **A rewriter is a built-in type, and stays where it is built.** `HtmlRewriter` is not a record: the
-  runtime holds its steps, and the callbacks a later slice adds are closures, which no record or sum may
+  runtime holds its steps, and the callbacks of `.handle` are closures, which no record or sum may
   hold (`bynk.types.function_at_boundary`). So it is made only by `HtmlRewriter.empty()` and the calls on
   it, and, like a function value, it is a local, a parameter or a return: a record field, a sum payload,
   an event field, an agent store field, a handler signature and a capability operation all refuse it
   (`bynk.types.rewriter_at_boundary`). Keep the data a rewriter is built from, and build it where it runs.
+  It is not `Codable` (`Json.encode` and `Json.decode[HtmlRewriter]` are `bynk.types.json_uncodable`) and has
+  no `==` or `compare`.
+
+##### Callbacks: `.handle`, `Element` and `transform`
+
+An edit that depends on the element, or on anything computed, goes in a callback:
+`.handle(selector, f)` calls `f: (Element) -> List[Edit]` once for each element the selector matches, and
+applies the edits it answers. `Element` is a read-only snapshot, an ordinary record the engine fills in: its
+`tag()` (lower-cased), `attr(name)` (an `Option[String]`, the name compared lower-cased), `hasAttr(name)` and
+`attrs()` (a `List[Attr]`, each `{ name, value }`, in the order the markup wrote them). A callback is **pure**: it
+returns a list, it does not run an effect. Steps run in the order they were added, constant and callback steps
+alike, and a step's edits in the order it lists them.
+
+```bynk,fragment
+fn external_links() -> HtmlRewriter {
+  HtmlRewriter.empty().handle("a[href]", (el) => {
+    if el.attr("href").map((h) => h.startsWith("http://")).getOrElse(false) {
+      [Edit.SetAttr("rel", "noopener")]
+    } else {
+      []
+    }
+  })
+}
+```
+
+**Do the effect first, then close over the result.** A handler cannot wait on a capability, so a program that
+needs one fetches it before it builds the rewriter, and the callback closes over the value:
+
+```bynk,fragment
+fn banner_rewriter(settings: Settings) -> Effect[HtmlRewriter] given Config {
+  let text <- settings.banner()      // the effect, once
+  Effect.pure(HtmlRewriter.empty().handle("body", (el) => [Edit.PrependText(text)]))
+}
+```
+
+The rewriter is then built and used in the same function (it cannot be stored or sent, see above). An
+effectful handler, which would need a rule for ordering and for the subrequests it spends, is not part of this.
+
+The checks still run where they can. Every `Edit` a callback builds is checked where it is written: its attribute
+name is a literal, and an unsafe one is `bynk.html.rewrite_unsafe_attribute` (any URL-bearing name, by typed HTML's own
+rule, so `data-src`, `lowsrc`, `archive` and `classid` count too). What only the element can decide is checked as the
+engine runs the callback. The page decides which elements a selector reaches (`[data-x]` meets whatever the page
+holds), so a refusal is not a fault: `transform` answers it as `Err(Refused(reason))`, which the program handles
+through the `Result`. A callback that itself faults is still a fault.
+
+- a callback may not put content inside a `<script>` or `<style>` (`Prepend`, `Append`, `SetInner` and their
+  `…Text` forms), whose content is raw text where escaping does nothing;
+- `KeepContent` is refused, in a constant step as in a callback, on an element whose content is text (`script`,
+  `style`, `xmp`, `iframe`, `noembed`, `noframes`, `noscript`, `textarea`, `title`): unwrapping it writes that text
+  into the parent, where a browser reads it as markup;
+- it may not set or remove an attribute that decides how its element is read, which typed HTML refuses a
+  placeholder in too: `<meta http-equiv>`, `charset`, and `content` beside `http-equiv`; `<script type>` and
+  `language`; `<link rel>` and `as`; `<iframe sandbox>`; `<template shadowroot…>`;
+- it may not edit an attribute of an element outside the HTML namespace (SVG and MathML are read by different
+  rules, so `<animate values>` is not judged by the HTML ones), or of `foreignObject` or a MathML text
+  integration point (`mi`, `mo`, `mn`, `ms`, `mtext`, `annotation-xml`), which the engine reports as HTML.
+
+An attribute value an `Edit` sets is **text**: the runtime writes its `&` as `&amp;`, since the engine writes a value
+as given and a browser would otherwise read `&#106;avascript:` as `javascript:`. And the snapshot's attribute values
+are **decoded** as a browser reads them (every character reference, from the whole HTML named table), so a callback
+that looks for `javascript:` is not walked round by `java&Tab;script&colon;`. Only a rewriter built from constants says
+the same to every request.
+
+`rewriter.transform(input: Bytes) -> Effect[Result[Bytes, RewriteError]]` runs the rewriter over a page's bytes.
+`RewriteError` is `Unavailable` (the platform has no `HTMLRewriter` and no engine is registered), `Refused(reason)`
+(an edit met an element it may not touch, above) or `Failed(reason)` (the engine rejected the stream; `reason` is the
+engine's text, never the input). Malformed markup is not an
+error: the engine repairs it. Input is bytes only for now. Streaming a forwarded answer through a rewriter comes
+with `Forwarded.rewrite`.
+
+**In a test.** `bynk test` runs in Node, which has no `HTMLRewriter`, so a project that `uses bynk.html.rewriter`
+tests on `html-rewriter-wasm`, the same parser compiled to WASM, which `bynk` installs for that project's test
+build only. A suite checks a callback with no engine at all by building an `Element` by hand:
+`Element { tagName: "a", attributes: [Attr { name: "href", value: "http://x" }] }`.
 
 ### `If-Range`: `bynk.range`
 
