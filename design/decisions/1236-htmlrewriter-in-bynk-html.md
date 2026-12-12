@@ -1,11 +1,6 @@
----
-level: patch
-changelog: ADR: HTMLRewriter for Bynk (#3519), settling its placement, edit model, test engine and safety rules, with slice 0's probe of the workerd global and the `html-rewriter-wasm` engine; no behaviour changes
----
+# 1236 — HTMLRewriter for Bynk: a pure edits API in `bynk.html`, tested on a pinned lol-html engine
 
-## ADR: htmlrewriter-in-bynk-html
-title: HTMLRewriter for Bynk: a pure edits API in `bynk.html`, tested on a pinned lol-html engine
-summary: Seven decisions on #3519 (placement, one edits model, no effectful handlers in slice 1, the `html-rewriter-wasm` test engine, `private` forced with a callback, `on*`/`srcdoc` refused, sequencing behind typed HTML), and what slice 0's probe found
+- **Status:** Accepted (v0.925.5)
 
 - **Provenance:** Slice 0 of #3519 (lane L17, #4093). The proposal and the maintainer's ruling of 11 December 2026 are on the issue; this ADR records the ruling's seven decisions and the probe it asked for. No behaviour changes in this slice.
 - **Relates:** the typed-HTML track (`design/tracks/typed-html.md` §9.3, Q9), ADR 0808 (first-party npm pins), ADR 0816 (the PGlite test double), ADR 0613 (`EdgeCache`), the pass-through track (`design/tracks/pass-through-http.md`).

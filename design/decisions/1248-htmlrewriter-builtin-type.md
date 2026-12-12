@@ -1,13 +1,6 @@
----
-level: minor
-probes: diagnostic_coverage, emit_diagnostics, explained_codes
-breaking: The experimental `HtmlRewriter` is now a built-in type and `Rule` is gone, so a program that wrote either out by hand, or held a rewriter in a record field or sum payload, no longer compiles; `bynk.html.rewriter_construction` is retired and `HtmlRewriter.empty().on(…)` is unchanged.
-changelog: In the experimental `bynk.html.rewriter` unit, `HtmlRewriter` becomes a built-in type, run by a runtime adapter, and is refused anywhere a value is stored or sent (`bynk.types.rewriter_at_boundary`)
----
+# 1248 — HtmlRewriter is a built-in type with a runtime value, because a callback is a closure and no record may hold one
 
-## ADR: htmlrewriter-builtin-type
-title: HtmlRewriter is a built-in type with a runtime value, because a callback is a closure and no record may hold one
-summary: Why slice 1a's record `HtmlRewriter` and `Rule` give way to a built-in type, what that does to the boundary rules, and the decisions for the callback half that follows (pure handlers, bytes in and out, the error type)
+- **Status:** Accepted (v0.935)
 
 - **Provenance:** Slice 1b of #3519 (lane L49, #4093), approved by the coordinator after the design note on the `transform` intrinsic. It changes slice 1a's `htmlrewriter-slice-1a-model` decisions 2 and 3, which are superseded here. The unit is experimental, so no deprecation window applies.
 - **Relates:** the slice 0 ADR (`htmlrewriter-in-bynk-html`), `htmlrewriter-test-engine`, ADR 0816, `bynk.types.function_at_boundary`.

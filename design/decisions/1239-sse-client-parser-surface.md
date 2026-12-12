@@ -1,11 +1,6 @@
----
-level: patch
-changelog: Design only, no `Sse` API yet: the planned SSE client surface is recorded, with local workerd probes of how a body is chunked and cancelled
----
+# 1239 — SSE is read by a pure parser over a `fetch` body in the `bynk` module, not by wrapping `EventSource`
 
-## ADR: sse-client-parser-surface
-title: SSE is read by a pure parser over a `fetch` body in the `bynk` module, not by wrapping `EventSource`
-summary: The slice 1 surface (`Sse.parse`, `Sse.events`, `Sse.data[T]`, `SseError`, 1 MiB limits), the slice 2 shape of `Sse.follow`, and what the local workerd probes found
+- **Status:** Accepted (v0.925.8)
 
 **Provenance.** Slice 0 of the SSE client
 ([#3521](https://github.com/bynk-lang/bynk/issues/3521)). The proposal is the comment of

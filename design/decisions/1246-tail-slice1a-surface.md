@@ -1,12 +1,6 @@
----
-level: patch
-changelog: Tail Workers (#3517) slice 1a, behind `bynk.tail`: the `from tail` service with `on trace(events: List[TraceEvent]) -> Effect[()]`, the first-party `TraceEvent` family in `bynk.cloudflare`, and six `bynk.tail.*` diagnostics; checked only, no Worker `tail` export yet
-probes: emit_diagnostics, diagnostic_coverage, explained_codes
----
+# 1246 — Tail Workers slice 1a: the `from tail` surface and the `TraceEvent` types
 
-## ADR: tail-slice1a-surface
-title: Tail Workers slice 1a: the `from tail` surface and the `TraceEvent` types
-summary: Records how slice 1a departs from the slice 0 ADR's sketch (types in `bynk.cloudflare`, prefixed enum variants, a `version` field) and what it defers
+- **Status:** Accepted (v0.934.2)
 
 - **Provenance:** Slice 1, PR A of #3517 (lane L46). Language surface only: no emit, no manifest wiring.
 - **Types live in `bynk.cloudflare`,** beside `InboundEmail`, not in `bynk`: they describe a Cloudflare platform payload. All are experimental behind `bynk.tail`, as is the service itself.

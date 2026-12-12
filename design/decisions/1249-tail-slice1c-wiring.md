@@ -1,12 +1,6 @@
----
-level: minor
-changelog: Tail Workers (#3517) slice 1c, behind `bynk.tail`: `[deploy] tail_consumers` (and a worker group's own list) wires a Worker's trace events to a `from tail` context or a `foreign("…")` Worker as `[[tail_consumers]]`, `bynk deploy` uploads consumers first, `bynk.tail.unknown_consumer`, `no_handler`, `self_consumer` and `cycle` check the wiring per Worker, Cloudflare's Free-plan refusal (code 100150) is reported as `bynk.deploy.tail_needs_paid_plan`, and `bynk dev` and `bynk doctor` say what applies
-probes: emit_diagnostics, diagnostic_coverage, explained_codes, ast_importers
----
+# 1249 — Tail Workers slice 1c: consumers in `bynk.toml`, Worker-level checks, the Free-plan refusal
 
-## ADR: tail-slice1c-wiring
-title: Tail Workers slice 1c: consumers in `bynk.toml`, Worker-level checks, the Free-plan refusal
-summary: Records the manifest shape of `tail_consumers`, that a project-listed Worker is an observer, the Worker-level checks, deploy ordering, and the Free-plan mapping with no pre-flight
+- **Status:** Accepted (v0.936)
 
 - **Provenance:** Slice 1, PR C of #3517 (lane L46). The coordinator's rulings of 11 December 2026 on wiring.
 - **Shape:** `[deploy] tail_consumers = ["ops.logs", "foreign(\"audit-sink\")"]`. An entry is a qualified context name or `foreign("<worker>")`. A `[deploy.workers.<key>]` group's own `tail_consumers` **replaces** the project's for that Worker, and `[]` turns it off. Streaming consumers stay out of this slice: the Q12 key is `streaming_tail_consumers = [{ service = "…" }]`, to be added when built.

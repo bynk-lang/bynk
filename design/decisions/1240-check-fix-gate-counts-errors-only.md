@@ -1,11 +1,6 @@
----
-level: patch
-changelog: `bynk check --fix` is no longer refused, and no longer writes nothing, when applying a fix makes a warning appear: only a new error the fixes introduce that has no single machine-applicable fix stops a run, and `--fix=<code>` follows the same rule (a warning a fix reveals, such as `bynk.option.error_discarded` once a `1.days` parses, is reported as `check` reports it)
----
+# 1240 — `check --fix`'s gate counts errors only: a warning a fix reveals does not refuse the run
 
-## ADR: check-fix-gate-counts-errors-only
-title: `check --fix`'s gate counts errors only: a warning a fix reveals does not refuse the run
-summary: Amends ADR 0671 Gate (D) and Input (G) so a warning or hint never stops `--fix`, since a lint a parse error held back appears once the fix makes the file parse
+- **Status:** Accepted (v0.925.13)
 
 - **Provenance:** #5361, found by the #5339 first-party upgrade runs (gap H1): in `bynk-lang/github-hooks` the v0.651.0 duration fix could not be applied.
 - **Amends:** ADR 0671 (`check --fix`), decisions D (the gate) and G (the final state held against the input).

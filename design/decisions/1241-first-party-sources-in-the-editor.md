@@ -1,11 +1,6 @@
----
-level: minor
-changelog: The editor opens the source behind a first-party (`bynk.*`) symbol: go-to-definition on `parse`, `Ordering.then` or `escapeText` opens the unit's source, a `uses bynk.url` line links to it, and a first-party symbol's hover ends with "View source". The files are read-only copies written under the store's `std/<version>/` directory; rename, references and workspace-symbol still never list a first-party declaration (part of #5340)
----
+# 1241 — First-party sources are readable in the editor, as read-only files in the store
 
-## ADR: first-party-sources-in-the-editor
-title: First-party sources are readable in the editor, as read-only files in the store
-summary: Definition and document links may reach a first-party unit's source (amending ADR 0057 and ADR 0095); rename, references and workspace-symbol still may not
+- **Status:** Accepted (v0.926)
 
 **Context.** The standard library is meant to show idiomatic Bynk, and more behaviour is moving into it (the stdlib track, #5340). A developer can read that source only if the editor opens it. It could not. The toolchain embeds each first-party unit's source (`include_str!`), and three earlier decisions made that unreachable on purpose. ADR 0053 and ADR 0057 keep synthetic first-party units out of the binding index, because their definitions "point at files not on disk, which definition, rename and workspace-symbol must never surface". ADR 0095's unit-to-source map holds project units only, so "a `uses bynk.list` resolves to nothing, by design". The result: definition returned nothing for `parse` after `uses bynk.url`, for `Ordering.then` or for `escapeText`; a first-party `uses` had no document link; hover showed a first-party doc comment with nothing to follow. The reason in those ADRs, that there is no file on disk, stops holding once the toolchain writes one. The reason for keeping first-party declarations out of rename, references and workspace-symbol does not change: a first-party declaration is not the user's to rename, and listing it would bury the project's symbols.
 

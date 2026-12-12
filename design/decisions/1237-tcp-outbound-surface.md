@@ -1,11 +1,6 @@
----
-level: patch
-changelog: Design record for outbound TCP sockets (`Tcp`, `withConnection`, `TlsConn`), with local `wrangler dev` probe findings (refs #3518)
----
+# 1237 — Outbound TCP sockets are a declared-destination `Tcp` capability used through `withConnection`
 
-## ADR: tcp-outbound-surface
-title: Outbound TCP sockets are a declared-destination `Tcp` capability used through `withConnection`
-summary: The outbound surface settled for #3518 slice 0, with the local workerd probe findings and the open deployed-probe questions
+- **Status:** Accepted (v0.925.6)
 
 **Context.** Cloudflare Workers can open outbound TCP sockets with `connect()` from
 `cloudflare:sockets`, but Bynk has no surface for it (the Postgres and MySQL adapters use it
