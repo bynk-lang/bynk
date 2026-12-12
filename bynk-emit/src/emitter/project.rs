@@ -7,6 +7,7 @@ use std::path::Path;
 
 use super::boundary::emit_unmapped_codec_helpers;
 use super::ctx::UnitFacts;
+use super::imports::ExternalReferences;
 use super::ts_types::asset_ts_type;
 use super::{InternalFault, emit, ts_ident};
 use super::{
@@ -17,7 +18,7 @@ use super::{
     used_external_names, write_commons_doc, write_header,
 };
 use crate::emit_model::EmitProjectCtx;
-use bynk_check::checker::CheckedProgram;
+use bynk_check::checker::{CheckedProgram, TypedCommons};
 use bynk_check::project_model::BuildTarget;
 use bynk_check::symbols::UnitTable;
 use bynk_model::walk_block_exprs;
@@ -36,6 +37,40 @@ fn extend_with_span(
         first.span = Some(span);
     }
     body.extend(stmts);
+}
+
+/// 1A.36b-2: what the module uses and does not declare, over the whole of it: the imports the
+/// driver adds for the Durable Object deps (`ctx.extra_imports`) and the boundary helpers' own
+/// imports bind names the body spells. Returns those names and the external references they
+/// resolve to.
+fn used_names_and_references(
+    commons: &TypedCommons,
+    ctx: &EmitProjectCtx,
+    body: &[bynk_ts::TsStmt],
+    boundary_imports: &[bynk_ts::TsStmt],
+) -> (std::collections::BTreeSet<String>, ExternalReferences) {
+    let mut imports = extra_import_stmts(ctx);
+    imports.extend(boundary_imports.iter().cloned());
+    let bound = bynk_ts::TsProgram { stmts: imports }.imported_names();
+    let mut used = used_external_names(commons, ctx, body, &bound);
+    let mut references = external_references_of(&used, commons, ctx);
+    // #5405: a context's rebranded type forwards the commons' attached methods, whose signatures
+    // can name a type the body never does (`Href.fromUrl(u: Url)`). Read the names those
+    // forwarders spell too, until no new one appears: each is one more import, and a type it
+    // imports can itself be rebranded and forward methods.
+    if ctx.unit_kind == UnitKind::Context {
+        loop {
+            let mut forwarded = emit_context_redeclarations(&references, commons, ctx);
+            forwarded.extend(emit_consumed_type_reexports(&references, commons, ctx));
+            let before = used.len();
+            used.extend(used_external_names(commons, ctx, &forwarded, &bound));
+            if used.len() == before {
+                break;
+            }
+            references = external_references_of(&used, commons, ctx);
+        }
+    }
+    (used, references)
 }
 
 /// Emit TypeScript source for a single file inside a multi-file project,
@@ -344,30 +379,7 @@ pub fn emit_project(
     // 1A.36b-2: what the module uses and does not declare, over the whole of it: the
     // imports the driver adds for the Durable Object deps (`ctx.extra_imports`) and the
     // boundary helpers' own imports bind names the body spells.
-    let (used, references) = {
-        let mut imports = extra_import_stmts(ctx);
-        imports.extend(boundary_imports.iter().cloned());
-        let bound = bynk_ts::TsProgram { stmts: imports }.imported_names();
-        let mut used = used_external_names(commons, ctx, &body, &bound);
-        let mut references = external_references_of(&used, commons, ctx);
-        // #5405: a context's rebranded type forwards the commons' attached methods, whose
-        // signatures can name a type the body never does (`Href.fromUrl(u: Url)`). Read the names
-        // those forwarders spell too, until no new one appears: each is one more import, and a
-        // type it imports can itself be rebranded and forward methods.
-        if ctx.unit_kind == UnitKind::Context {
-            loop {
-                let mut forwarded = emit_context_redeclarations(&references, commons, ctx);
-                forwarded.extend(emit_consumed_type_reexports(&references, commons, ctx));
-                let before = used.len();
-                used.extend(used_external_names(commons, ctx, &forwarded, &bound));
-                if used.len() == before {
-                    break;
-                }
-                references = external_references_of(&used, commons, ctx);
-            }
-        }
-        (used, references)
-    };
+    let (used, references) = used_names_and_references(commons, ctx, &body, &boundary_imports);
     let mut project_imports = emit_project_imports(commons, ctx, &references);
     let mut cross_context_imports = emit_cross_context_namespace_imports(commons, ctx, &used);
     // #1486: the boundary between `emit_project_imports`'s own last
