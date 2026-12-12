@@ -1,0 +1,10 @@
+{
+  "blurb": "While a `TlsConn` or `TcpConn` is in scope, an effect, a function or a stream (or a value holding one) is not passed to a function. The function could run it after the scope has ended, and the value may have captured the connection (`bg(mkEffect(c))`): the type system does not track what an effect captured, so the call is refused rather than followed. A kernel method given a lambda literal (`List.map((n) => …)`), a constructor, the connection itself and a value bound before the connection existed are not affected. A user function given to a kernel method by name (`xs.map(bg)`) is refused when it takes an effect, a function or a stream, and a generic function is refused a connection for a type parameter. Inline what the helper does, or call it outside the closure `withConnection` runs. A helper that only applies its argument is refused too, which a later release may allow.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.tcp.scoped_effect_passed",
+  "constructs": [],
+  "example": "let a <- bg(c.readLine())    // ✗ `bg` could run the read after the connection is closed\n\nlet a <- ping(c)    // ✓ the connection itself may be passed on",
+  "severity": "error",
+  "summary": "An effect, function or stream is passed to a function while a `Tcp` connection is in scope: the function could run it after the connection is closed."
+}

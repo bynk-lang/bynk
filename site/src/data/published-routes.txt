@@ -2357,6 +2357,7 @@
 /reference/diagnostics/bynk.tcp.disallowed_address/
 /reference/diagnostics/bynk.tcp.in_agent/
 /reference/diagnostics/bynk.tcp.port_25/
+/reference/diagnostics/bynk.tcp.scoped_effect_passed/
 /reference/diagnostics/bynk.tcp.starttls_unsupported/
 /reference/diagnostics/bynk.tcp.starttls_unused/
 /reference/diagnostics/bynk.template.ambiguous_placeholder/

@@ -1013,6 +1013,13 @@ pub const TCP_MAX_TIMEOUT_SECS: i64 = 120;
 /// to leave it (`bynk.tcp.connection_escapes` is that rule for `Tcp`).
 pub const SCOPED_CLOSURE_OPS: &[(&str, &str)] = &[("Tcp", "withConnection")];
 
+/// The types the [`SCOPED_CLOSURE_OPS`] hand their closures: values that are valid only until the
+/// closure returns (#5400). The checker refuses to pass an opaque value (an effect, a function, a
+/// stream) to a function while one of these is in scope, because the function could run it after
+/// the scope has ended; a test below keeps this list in step with the operations'
+/// signatures in the adapter.
+pub const SCOPED_RESOURCE_TYPES: &[&str] = &["TlsConn", "TcpConn"];
+
 /// #3752 (D13): the prefix of an `Upstream` instance's name. It reaches its
 /// origin with `fetch`, so no Worker binding is emitted for it.
 pub const UPSTREAM_BINDING_PREFIX: &str = "UPSTREAM";
@@ -1915,6 +1922,42 @@ pub fn names_first_party_item_in(units: &[Unit], path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// #5400: every scoped operation's closure parameter names a type listed in
+    /// `SCOPED_RESOURCE_TYPES`, and each listed type is declared in the adapter.
+    #[test]
+    fn the_scoped_resource_types_are_the_scoped_operations_closure_parameters() {
+        let source = include_str!("../lib/cloudflare/bynk.cloudflare.bynk");
+        for (cap, op) in SCOPED_CLOSURE_OPS {
+            let block = source
+                .split(&format!("capability {cap} {{"))
+                .nth(1)
+                .unwrap_or_else(|| panic!("the adapter declares `capability {cap}`"));
+            let line = block
+                .lines()
+                .find(|l| l.trim_start().starts_with(&format!("fn {op}")))
+                .unwrap_or_else(|| panic!("`{cap}` declares `fn {op}`"));
+            let listed: Vec<&&str> = SCOPED_RESOURCE_TYPES
+                .iter()
+                .filter(|t| {
+                    line.contains(&format!("({t} ->")) || line.contains(&format!("f: {t} ->"))
+                })
+                .collect();
+            assert!(
+                !listed.is_empty(),
+                "`{cap}.{op}`'s closure takes no type in SCOPED_RESOURCE_TYPES: {line}"
+            );
+        }
+        // `TcpConn` is the type an instance declared `@tls(off)` or `@tls(starttls)` hands the same
+        // closure (the checker re-types it per instance), so it is listed without being written in
+        // the one declared signature. Each listed type is declared in the adapter.
+        for t in SCOPED_RESOURCE_TYPES {
+            assert!(
+                source.contains(&format!("type {t} =")),
+                "`{t}` is listed in SCOPED_RESOURCE_TYPES but the adapter does not declare it"
+            );
+        }
+    }
+
     /// #3939 (slice 2, §9): what `list` answers carries no key material. `ApiKeyInfo`'s fields are
     /// exactly these, none of them an `ApiKeyValue`, a `Secret` or bytes, so its codec cannot pick up
     /// a secret or a digest without this pin, and its review, changing.

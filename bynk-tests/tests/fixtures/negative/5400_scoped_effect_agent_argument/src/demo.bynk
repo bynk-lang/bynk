@@ -1,0 +1,27 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn }
+
+capability Cache = Tcp @host("cache.example") @port(6379)
+
+// #5400: an agent's handler cannot take a function or an effect, so an effect that captured a
+// connection cannot be stored in an agent's state through a call.
+agent Keeper {
+  key id: String
+
+  store seen: Cell[Int]
+
+  on call remember(job: () -> Effect[Result[String, TcpError]]) -> Effect[()] {
+    Effect.pure(())
+  }
+}
+
+service api from http {
+  on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Cache {
+    let r <- Cache.withConnection((c: TlsConn) => {
+      let a <- Keeper("k").remember(() => c.readLine())
+      Effect.pure("done")
+    })
+    Ok("x")
+  }
+}

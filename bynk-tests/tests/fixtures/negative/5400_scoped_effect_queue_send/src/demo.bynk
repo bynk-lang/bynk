@@ -1,0 +1,18 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn, Queue }
+
+capability Cache = Tcp @host("cache.example") @port(6379)
+capability Jobs = Queue @name("jobs")
+
+// #5400: a queue's message must be `Codable`, which a function is not, so an effect that captured a
+// connection cannot be sent on a queue.
+service api from http {
+  on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Cache, Jobs {
+    let r <- Cache.withConnection((c: TlsConn) => {
+      let a <- Jobs.sendValue(() => c.readLine())
+      Effect.pure("done")
+    })
+    Ok("x")
+  }
+}

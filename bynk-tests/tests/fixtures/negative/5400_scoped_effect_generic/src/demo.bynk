@@ -1,0 +1,25 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn }
+
+capability Cache = Tcp @host("cache.example") @port(6379)
+
+fn mkEffect(c: TlsConn) -> Effect[Result[String, TcpError]] {
+	c.readLine()
+}
+
+// #5400: the callee is generic (a generic wrapper); the type-parameter argument itself is pinned by a
+// unit test in `tcp_calls`.
+fn bg[T](x: T) -> Effect[()] {
+	Effect.pure(())
+}
+
+service api from http {
+	on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Cache {
+		let r <- Cache.withConnection((c: TlsConn) => {
+			let a <- bg(() => c.readLine())
+			Effect.pure("done")
+		})
+		Ok("x")
+	}
+}
