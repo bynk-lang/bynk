@@ -144,8 +144,8 @@ export const RewriteError = {
  * is a value: it never reads or stores the page it will rewrite. Experimental, behind
  * `bynk.html.rewriter` and `bynk.html.typed` in `[unstable] allow`.
  *
- * A rewriter is a built-in type, not a record: the runtime holds its steps, and a later slice adds
- * callbacks, which are closures, which no record or sum may hold (`bynk.types.function_at_boundary`).
+ * A rewriter is a built-in type, not a record: the runtime holds its steps, and `.handle` callbacks
+ * are closures, which no record or sum may hold (`bynk.types.function_at_boundary`).
  * So it is built only by `HtmlRewriter.empty()` and the calls below, and, like a function value, it
  * is a local, a parameter or a return, never a record field, a sum payload or anything stored or
  * sent (`bynk.types.rewriter_at_boundary`).
