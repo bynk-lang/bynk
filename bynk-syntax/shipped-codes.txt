@@ -332,6 +332,7 @@ bynk.expect.faults_not_effect
 bynk.expect.impure_predicate
 bynk.expect.not_bool
 bynk.expect.outside_case
+bynk.expect.postcondition_not_claimable
 bynk.expect.unknown_invariant
 bynk.exports.capability_not_provided
 bynk.exports.conflicting_visibility
@@ -406,7 +407,11 @@ bynk.history.not_generable
 bynk.history.outside_property
 bynk.history.restates_invariant
 bynk.html.at_boundary
+bynk.html.edit_not_constant
+bynk.html.end_edit_unsupported
 bynk.html.no_constructor
+bynk.html.rewrite_unsafe_attribute
+bynk.html.selector_invalid
 bynk.html.unsafe_literal
 bynk.html.unsafe_reason_not_literal
 bynk.http.body_cap_defaulted
@@ -588,6 +593,7 @@ bynk.observe.impure_with
 bynk.observe.not_a_seam
 bynk.observe.trace_outside_test
 bynk.observe.unknown_op
+bynk.observe.unrecorded_argument
 bynk.observe.with_not_bool
 bynk.option.error_discarded
 bynk.package.alias_shadows_unit
@@ -601,6 +607,7 @@ bynk.package.lock_invalid
 bynk.package.lock_out_of_date
 bynk.package.name_mismatch
 bynk.package.not_fetched
+bynk.package.toolchain_too_old
 bynk.package.unit_not_exported
 bynk.package.unknown_unit
 bynk.package.unsafe_source
@@ -814,6 +821,9 @@ bynk.revert.membership_changed
 bynk.revert.move_open
 bynk.revert.move_version
 bynk.revert.secret_changed
+bynk.revert.split_pinned
+bynk.secret.authorization_reveal_outside_test
+bynk.secret.literal_in_source
 bynk.secrets.computed_name
 bynk.service.duplicate_call_handler
 bynk.service.missing_from
@@ -833,11 +843,14 @@ bynk.split.agent_surface_changed
 bynk.split.agent_surface_unknown
 bynk.split.classes_changed
 bynk.split.contract_breaking
+bynk.split.contract_callee_fixed
+bynk.split.contract_not_accepted
 bynk.split.contract_unknown
 bynk.split.credentials_missing
 bynk.split.cron_both_versions
 bynk.split.facts_missing
 bynk.split.ledger_stale
+bynk.split.lock_unreadable
 bynk.split.membership_changed
 bynk.split.migrations_pending
 bynk.split.move_open
@@ -846,6 +859,9 @@ bynk.split.none
 bynk.split.not_yet
 bynk.split.open
 bynk.split.partial
+bynk.split.pin_baked
+bynk.split.pin_stale
+bynk.split.pins_too_large
 bynk.split.resource_changed
 bynk.split.secrets
 bynk.split.trigger_set_unknown
@@ -905,6 +921,16 @@ bynk.tail.wrong_protocol
 bynk.target.browser_bundle_only
 bynk.target.vendor_conflict
 bynk.target.vendor_required
+bynk.tcp.cleartext
+bynk.tcp.cleartext_reason
+bynk.tcp.connection_constructed
+bynk.tcp.connection_escapes
+bynk.tcp.disallowed_address
+bynk.tcp.in_agent
+bynk.tcp.port_25
+bynk.tcp.scoped_effect_passed
+bynk.tcp.starttls_unsupported
+bynk.tcp.starttls_unused
 bynk.template.ambiguous_placeholder
 bynk.template.code_loading_not_asset
 bynk.template.conflicting_contexts
@@ -970,6 +996,7 @@ bynk.test.remote_unsupported_api_key
 bynk.test.remote_unsupported_asset
 bynk.test.remote_unsupported_call
 bynk.test.remote_unsupported_env
+bynk.test.remote_unsupported_oidc
 bynk.test.remote_unsupported_peek
 bynk.test.remote_unsupported_queue
 bynk.test.remote_unsupported_schedule
@@ -1147,6 +1174,7 @@ bynk.types.rejection_at_boundary
 bynk.types.request_cookies_at_boundary
 bynk.types.request_query_at_boundary
 bynk.types.return_mismatch
+bynk.types.rewriter_at_boundary
 bynk.types.rounding_mode_position
 bynk.types.secret_at_boundary
 bynk.types.secret_not_comparable
