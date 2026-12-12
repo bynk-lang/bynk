@@ -2098,3 +2098,11 @@ claude-l46-3517-tail-slice1a 2bb934d626ad0b4c 0.934.2 adr:1246
 claude-l46-3517-tail-slice1b 8f44092b0e194413 0.934.3 adr:1247
 claude-l49-3519-htmlrewriter-1c-builtin e15871bb7d2088ef 0.935.0 adr:1248
 claude-l46-3517-tail-slice1c dfb2a08644b75a8c 0.936.0 adr:1249
+claude-l50-3518-tcp-surface 868785bd4bbb5de1 0.937.0 adr:1250
+claude-l49-3519-htmlrewriter-1d-callbacks b7fa68f55f303811 0.938.0 adr:1251
+claude-l50-3518-tcp-runtime fe57605360b27f4d 0.939.0 adr:1252
+claude-l50-3518-tcp-conformance f368fb0591102905 0.939.1 adr:1253
+claude-l43-5405-href-of dda8cb113ac39611 0.939.2
+claude-first-party-pin 4903ff8bea8c892c 0.939.3
+claude-l46-5346-prerelease f8685516dce82def 0.939.4 adr:1254
+claude-l50-5400-scoped-effects 6031e533dcae68e3 0.940.0 adr:1255

@@ -1,12 +1,6 @@
----
-level: minor
-probes: emit_diagnostics
-changelog: In the experimental `bynk.html.rewriter` unit, `HtmlRewriter.handle` takes a pure callback over a read-only `Element`, and `transform` runs a rewriter over bytes, on workerd's `HTMLRewriter` or, under `bynk test`, on a pinned WASM build of the same parser
----
+# 1251 — A rewriter runs: pure callbacks over an element snapshot, bytes in and out, and the test engine registered by the test runner
 
-## ADR: htmlrewriter-callbacks-and-transform
-title: A rewriter runs: pure callbacks over an element snapshot, bytes in and out, and the test engine registered by the test runner
-summary: What slice 1b of #3519 settles for the half that executes: the Element snapshot, how a callback's edits are judged, what `transform` takes and answers, and how a test build gets its engine
+- **Status:** Accepted (v0.938)
 
 - **Provenance:** Slice 1b of #3519 (lane L49, #4093), after `htmlrewriter-builtin-type` and `htmlrewriter-test-engine`. The coordinator approved the design note for `transform` and its five questions.
 - **Relates:** the slice 0 ADR (`htmlrewriter-in-bynk-html`, decisions 2, 3 and the raw-text rule), `htmlrewriter-builtin-type`.
