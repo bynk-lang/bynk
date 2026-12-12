@@ -52,7 +52,7 @@ A method's `requires` and `ensures` are now enforced in the dev and test build, 
 
 ## v0.924.4
 
-A `bynk deploy --percentage` that changes a contract, even a compatible one such as a new optional response field, is now refused with `bynk.split.contract_changed`. It used to start, and then failed every call between the two versions with a contract mismatch. Ship the contract change with an ordinary `bynk deploy` (`--accept-compatible-skew` if callers lag behind), then split changes that leave every contract the same.
+A `bynk deploy --percentage` that changes a contract, even a compatible one such as a new optional response field, is now refused with `bynk.split.contract_changed`. It used to start, and then failed every call between the two versions with a contract mismatch. Ship the contract change with an ordinary `bynk deploy` (`--accept-compatible-skew` if callers lag behind), then split changes that leave every contract the same. Superseded by v0.925.2: a split that changes a contract now goes ahead, with the candidate caller pinned to the candidate callee, and `bynk.split.contract_changed` is replaced by `bynk.split.contract_callee_fixed`, `bynk.split.contract_not_accepted`, `bynk.split.pin_stale` and `bynk.split.pins_too_large`.
 
 ## v0.923.0
 
