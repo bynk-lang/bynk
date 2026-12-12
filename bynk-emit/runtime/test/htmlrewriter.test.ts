@@ -185,18 +185,52 @@ test("handle: a callback that throws is a fault, rethrown as it was, not a Faile
   await assert.rejects(__bynkTransform(r, enc.encode("<p>x</p>")), (e) => e === boom);
 });
 
-test("handle: a callback cannot put content inside a script or style, and it is a fault", async () => {
+test("handle: a callback cannot put content inside a script or style, and that is a Refused result, not a fault", async () => {
   __bynkUseWasmHtmlRewriteEngine();
   for (const [tag, edit] of [
     ["script", { tag: "Append", markup: "</script><script>x()" }],
     ["style", { tag: "SetInnerText", text: "a{}" }],
   ] as const) {
     const r = __bynkRewriterHandle(__bynkRewriterEmpty(), tag, () => [edit]);
-    await assert.rejects(__bynkTransform(r, enc.encode(`<${tag}>y</${tag}>`)), /raw text/);
+    const out = await __bynkTransform(r, enc.encode(`<${tag}>y</${tag}>`));
+    assert.equal(out.tag, "Err");
+    assert.equal((out as { error: { tag: string } }).error.tag, "Refused");
+    assert.match((out as { error: { reason: string } }).error.reason, /raw text/);
   }
   // Around it is fine: the edit lands in the parent, not in the raw text.
   const around = __bynkRewriterHandle(__bynkRewriterEmpty(), "script", () => [{ tag: "Before", markup: "<!-- a -->" }]);
   assert.equal(ok(await __bynkTransform(around, enc.encode("<script>y</script>"))), "<!-- a --><script>y</script>");
+});
+
+// The page decides which elements a selector reaches, so a refusal the page causes is a result the program can handle.
+test("handle: a broad selector that meets a script the program never saw is a Refused result, not a fault", async () => {
+  __bynkUseWasmHtmlRewriteEngine();
+  const r = __bynkRewriterHandle(__bynkRewriterEmpty(), "[data-track]", () => [{ tag: "AppendText", text: "id" }]);
+  assert.equal(ok(await __bynkTransform(r, enc.encode("<p data-track>a</p>"))), "<p data-track>aid</p>");
+  const out = await __bynkTransform(r, enc.encode("<p data-track>a</p><script data-track>x()</script>"));
+  assert.deepEqual(out, {
+    tag: "Err",
+    error: { tag: "Refused", reason: "a callback cannot put content inside <script> (AppendText): the content of a script or style is raw text, so only a constant edit may add to it" },
+  });
+});
+
+// KeepContent writes an element's source into its parent as it is: for an element whose content is text that
+// makes the text markup. Found by running the engine: `<script>var s = "<img onerror=...>"</script>` unwrapped.
+test("KeepContent on an element whose content is text is Refused, from a constant step and from a callback", async () => {
+  __bynkUseWasmHtmlRewriteEngine();
+  for (const tag of ["script", "style", "xmp", "iframe", "noembed", "noframes", "noscript", "textarea", "title"]) {
+    const html = `<${tag}><img src=x onerror=alert(1)></${tag}>`;
+    const constant = __bynkRewriterOn(__bynkRewriterEmpty(), tag, [{ tag: "KeepContent" }]);
+    const callback = __bynkRewriterHandle(__bynkRewriterEmpty(), tag, () => [{ tag: "KeepContent" }]);
+    for (const r of [constant, callback]) {
+      const out = await __bynkTransform(r, enc.encode(html));
+      assert.equal(out.tag, "Err", tag);
+      assert.equal((out as { error: { tag: string } }).error.tag, "Refused", tag);
+    }
+  }
+  // An ordinary element unwraps as before.
+  const div = __bynkRewriterOn(__bynkRewriterEmpty(), "div", [{ tag: "KeepContent" }]);
+  assert.equal(ok(await __bynkTransform(div, enc.encode("<div><b>x</b></div>"))), "<b>x</b>");
 });
 
 test("transform: an engine that rejects is a Failed with the engine's text, not the input", async () => {
@@ -246,7 +280,10 @@ test("an attribute value is written as text: its & is escaped, so a browser read
 const refused = async (html: string, selector: string, edit: RewriteEdit, why: RegExp) => {
   __bynkUseWasmHtmlRewriteEngine();
   const r = __bynkRewriterHandle(__bynkRewriterEmpty(), selector, () => [edit]);
-  await assert.rejects(__bynkTransform(r, enc.encode(html)), why);
+  const out = await __bynkTransform(r, enc.encode(html));
+  assert.equal(out.tag, "Err", html);
+  assert.equal((out as { error: { tag: string } }).error.tag, "Refused", html);
+  assert.match((out as { error: { reason: string } }).error.reason, why);
 };
 
 test("handle: a callback may not set or remove an attribute that decides how its element is read", async () => {

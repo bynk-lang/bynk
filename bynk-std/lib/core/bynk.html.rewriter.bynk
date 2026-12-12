@@ -2,15 +2,19 @@ commons bynk.html.rewriter {
 	uses bynk.html
 
 	---
-	One change a rewriter makes to each element its selector matches, or to the document's end. A
-	rewriter's edits are values, not callbacks on a live element, so a rewriter is plain data that
-	can be built, tested and checked before any markup runs through it.
+	One change a rewriter makes to each element its selector matches, or to the document's end. An
+	`Edit` is a value: `.on` takes constant ones, written out where it is called, and a `.handle`
+	callback answers a list of them for the element it is shown. Each is checked where it is built, and
+	the runtime judges the rest against the element it meets (`Refused`, below).
 
 	- `SetAttr(name, value)` sets an attribute to `value`, escaped as an attribute value: `value` is text
 	  (its `&` is written `&amp;`), so a browser reads back exactly what was set, never a character reference. `name` is a
 	  literal, and the name `on…`, `srcdoc`, `style` or any URL-bearing name (`href`, `src`, `action`,
 	  `formaction`, `poster`, …) is refused (`bynk.html.rewrite_unsafe_attribute`): a URL goes in with
 	  `SetUrlAttr`, which takes an `Href`, so `javascript:` cannot arrive as a string.
+	  What only the element can decide is judged when the page runs: an attribute that decides how its
+	  element is read (`<meta http-equiv>`, `<script type>`, `<link rel>`, …), or any attribute of an SVG
+	  or MathML element, is `Refused` for a callback (see `RewriteError`).
 	- `SetUrlAttr(name, url)` sets a URL attribute to a checked `Href`.
 	- `RemoveAttr(name)` removes an attribute: `name` is a literal, and removing any attribute is safe.
 	- `Before`, `After`, `Prepend`, `Append`, `Replace` and `SetInner` insert `Html` outside the
@@ -95,22 +99,30 @@ commons bynk.html.rewriter {
 
 	- `Unavailable`: the platform has no `HTMLRewriter`, and no engine is registered (a deployed Worker
 	  has workerd's; `bynk test` registers the pinned one).
+	- `Refused(reason)`: an edit met an element it may not touch, which the page decides (a selector such
+	  as `[data-x]` reaches whatever the page holds), so it is a result to handle, not a fault: content
+	  inside a `<script>` or `<style>`; `KeepContent` on an element whose content is text (`script`,
+	  `style`, `textarea`, `title`, …), which would write that text into the parent as markup; a callback's
+	  edit of an attribute that decides how its element is read (`<meta http-equiv>`, `<script type>`,
+	  `<link rel>`, …) or of an element outside HTML (SVG, MathML). `reason` says which.
 	- `Failed(reason)`: the engine rejected the stream (lol-html's memory limit on pathological input).
 	  `reason` is the engine's own text and never the input. Malformed markup is not an error: the
 	  engine repairs it.
 
-	A callback that faults is a fault, not a `RewriteError`.
+	A callback that itself faults is a fault, not a `RewriteError`.
 	---
 	type RewriteError =
 		| Unavailable
+		| Refused(reason: String)
 		| Failed(reason: String)
 
 	---
 	Transforms the HTML an upstream answers: a list of steps (`.on` for an element, `.onEnd` for the
-	document's end), each a list of edits. The selector is a literal or a constant, checked at
-	compile time against Cloudflare's selector grammar (`bynk.html.selector_invalid`), and the edits
-	are constants, written out where `.on` is called (`bynk.html.edit_not_constant`). A rewriter
-	is a value: it never reads or stores the page it will rewrite. Experimental, behind
+	document's end, `.handle` for a callback), run over a page's bytes by `.transform`. A selector is a
+	literal or a constant, checked at compile time against Cloudflare's selector grammar
+	(`bynk.html.selector_invalid`); the edits of `.on` and `.onEnd` are constants, written out where they
+	are called (`bynk.html.edit_not_constant`), and an edit that depends on the element goes in a
+	callback. A rewriter never reads or stores the page it will rewrite. Experimental, behind
 	`bynk.html.rewriter` and `bynk.html.typed` in `[unstable] allow`.
 
 	A rewriter is a built-in type, not a record: the runtime holds its steps, and `.handle` callbacks
@@ -132,7 +144,9 @@ commons bynk.html.rewriter {
 	the order they were added, and when several match one element their edits run in that order.
 	`.onEnd(edits)` is this rewriter, then `edits` appended at the end of the document, after
 	everything else: the end of a document can only be appended to, so `edits` are `Append` and
-	`AppendText` (`bynk.html.end_edit_unsupported`).
+	`AppendText` (`bynk.html.end_edit_unsupported`). `.handle(selector, f)` is this rewriter, then
+	`f: (Element) -> List[Edit]`, a pure function, called once for each element `selector` matches.
+	`.transform(input)` runs the rewriter over `input`, answering the rewritten bytes or a `RewriteError`.
 	---
 	type HtmlRewriter = opaque String
 }

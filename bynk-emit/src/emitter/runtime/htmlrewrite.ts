@@ -53,6 +53,13 @@ function attributeValue(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 }
 
+/**
+ * Elements whose content a parser reads as text, not tags: raw text (`script`, `style`, `xmp`, `iframe`,
+ * `noembed`, `noframes`, `noscript`) and escapable raw text (`textarea`, `title`), and `plaintext`. Unwrapping
+ * one (`KeepContent`) would write that text into the parent, where it is read as markup.
+ */
+const CONTENT_IS_TEXT = new Set(["script", "style", "xmp", "iframe", "noembed", "noframes", "noscript", "textarea", "title", "plaintext"]);
+
 /** Apply `edit` to `el`: the one place an `Edit` becomes an engine call. */
 export function applyEdit(el: EngineElement, edit: RewriteEdit): void {
   switch (edit.tag) {
@@ -105,6 +112,13 @@ export function applyEdit(el: EngineElement, edit: RewriteEdit): void {
       el.remove();
       return;
     case "KeepContent":
+      // The engine writes the element's source into its parent as it is. For an element whose content is not
+      // markup (raw text, or text a parser does not read as tags) that turns text into live markup.
+      if (CONTENT_IS_TEXT.has(el.tagName.toLowerCase())) {
+        throw new RefusedEdit(
+          `KeepContent cannot unwrap <${el.tagName.toLowerCase()}>: its content is text, and writing it into the parent would make it markup`,
+        );
+      }
       el.removeAndKeepContent();
       return;
     default: {
@@ -122,6 +136,13 @@ export function applyEdit(el: EngineElement, edit: RewriteEdit): void {
  */
 const RAW_TEXT_TAGS = new Set(["script", "style"]);
 const CONTENT_INSIDE = new Set(["Prepend", "Append", "SetInner", "PrependText", "AppendText", "SetInnerText"]);
+
+/**
+ * An edit the runtime refuses because of the element it met, which the page decides (a broad selector meets
+ * a `<script>` the program never saw). It is not the program's fault, so `transform` answers it as a
+ * `Refused` result and does not throw.
+ */
+export class RefusedEdit extends Error {}
 
 const HTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
 /**
@@ -156,7 +177,7 @@ function decidesAnother(tag: string, name: string, attributes: ElementSnapshot["
 }
 
 /**
- * A callback's edit, judged against the element it was made for. A refusal is the program's fault.
+ * A callback's edit, judged against the element it was made for. A refusal is a `RefusedEdit`.
  *
  * - Content inside `<script>` or `<style>` is raw text, where escaping does nothing, so a callback (whose
  *   edits are not constants) may not put any there.
@@ -168,20 +189,20 @@ function decidesAnother(tag: string, name: string, attributes: ElementSnapshot["
 function checkCallbackEdit(snapshot: ElementSnapshot, namespace: string, edit: RewriteEdit): void {
   const tag = snapshot.tagName;
   if (RAW_TEXT_TAGS.has(tag) && CONTENT_INSIDE.has(edit.tag)) {
-    throw new Error(
-      `bynk: a callback cannot put content inside <${tag}> (${edit.tag}): the content of a script or style is raw text, so only a constant edit may add to it`,
+    throw new RefusedEdit(
+      `a callback cannot put content inside <${tag}> (${edit.tag}): the content of a script or style is raw text, so only a constant edit may add to it`,
     );
   }
   if (!ATTRIBUTE_EDITS.has(edit.tag)) return;
   const name = (edit as { readonly name: string }).name.toLowerCase();
   if (namespace !== HTML_NAMESPACE || FOREIGN_ONLY_TAGS.has(tag)) {
-    throw new Error(
-      `bynk: a callback cannot edit the attribute ${name} of <${tag}> (${edit.tag}): it is not an HTML element, and SVG and MathML attributes are not judged by the HTML rules`,
+    throw new RefusedEdit(
+      `a callback cannot edit the attribute ${name} of <${tag}> (${edit.tag}): it is not an HTML element, and SVG and MathML attributes are not judged by the HTML rules`,
     );
   }
   if (decidesAnother(tag, name, snapshot.attributes)) {
-    throw new Error(
-      `bynk: a callback cannot edit the attribute ${name} of <${tag}> (${edit.tag}): it decides how the rest of the element is read, so only a constant edit may set it`,
+    throw new RefusedEdit(
+      `a callback cannot edit the attribute ${name} of <${tag}> (${edit.tag}): it decides how the rest of the element is read, so only a constant edit may set it`,
     );
   }
 }
@@ -207,7 +228,12 @@ export function registerSteps(registry: HandlerRegistry, steps: readonly Rewrite
     if (step.tag === "OnElement") {
       registry.on(step.selector, {
         element(el) {
-          for (const edit of step.edits) applyEdit(el, edit);
+          try {
+            for (const edit of step.edits) applyEdit(el, edit);
+          } catch (e) {
+            onThrow(e);
+            throw e;
+          }
         },
       });
     } else if (step.tag === "OnElementWith") {
@@ -286,12 +312,16 @@ export async function __bynkRewriteHtml(
 }
 
 /** `bynk.html.rewriter`'s `RewriteError`, as the emitted sum carries it. */
-export type RewriteErrorValue = { readonly tag: "Unavailable" } | { readonly tag: "Failed"; readonly reason: string };
+export type RewriteErrorValue =
+  | { readonly tag: "Unavailable" }
+  | { readonly tag: "Refused"; readonly reason: string }
+  | { readonly tag: "Failed"; readonly reason: string };
 
 /**
- * `rewriter.transform(input)`: the rewritten bytes, or why not. A callback that threw (or made an edit the
- * runtime refuses) is the program's fault and is rethrown as it was; any other rejection is the engine's,
- * and is a `Failed` whose reason is the engine's own text, never the input.
+ * `rewriter.transform(input)`: the rewritten bytes, or why not. A callback that threw is the program's fault
+ * and is rethrown as it was. An edit the runtime refuses because of the element it met (`RefusedEdit`: the page
+ * decides which elements a selector reaches) is `Refused`, with the runtime's reason. Any other rejection is
+ * the engine's, and is a `Failed` whose reason is the engine's own text, never the input.
  */
 export async function __bynkTransform(rewriter: EmittedRewriter, input: Uint8Array): Promise<Result<Uint8Array, RewriteErrorValue>> {
   if ((nativeEngine() ?? testEngine) === undefined) return Err({ tag: "Unavailable" });
@@ -302,6 +332,8 @@ export async function __bynkTransform(rewriter: EmittedRewriter, input: Uint8Arr
     });
     return Ok(out);
   } catch (e) {
+    // An edit the page's own elements made the runtime refuse is a result the program can handle, not a fault.
+    if (fault?.error instanceof RefusedEdit) return Err({ tag: "Refused", reason: fault.error.message });
     if (fault !== undefined) throw fault.error;
     return Err({ tag: "Failed", reason: e instanceof Error ? e.message : String(e) });
   }

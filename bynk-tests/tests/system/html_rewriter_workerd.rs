@@ -48,13 +48,6 @@ async function callbacks() {
   order = __bynkRewriterHandle(order, \"p\", () => [{ tag: \"Append\", markup: \"2\" }]);
   order = __bynkRewriterOn(order, \"p\", [{ tag: \"Append\", markup: \"3\" }]);
   const orderOut = text(await __bynkTransform(order, enc.encode(\"<p>x</p>\")));
-  let fault = \"\";
-  try {
-    const bad = __bynkRewriterHandle(__bynkRewriterEmpty(), \"script\", () => [{ tag: \"Append\", markup: \"x\" }]);
-    await __bynkTransform(bad, enc.encode(\"<script>y</script>\"));
-  } catch (e) {
-    fault = String((e as Error).message);
-  }
   // The snapshot is what a browser reads: attribute values are decoded.
   const decoded: unknown[] = [];
   const peek = __bynkRewriterHandle(__bynkRewriterEmpty(), \"a\", (el: any) => {
@@ -62,19 +55,21 @@ async function callbacks() {
     return [];
   });
   await __bynkTransform(peek, enc.encode('<a title=\"Tom &amp; Jerry\" href=\"java&Tab;script&colon;alert(1)\" data-n=\"&#106;&#x6A;&lt;&quot;\">x</a>'));
-  // A callback's attribute edit is judged against its element: a refresh header, a foreign element.
-  const refusal = async (html: string, selector: string, edit: object): Promise<string> => {
-    try {
-      await __bynkTransform(__bynkRewriterHandle(__bynkRewriterEmpty(), selector, () => [edit as never]), enc.encode(html));
-      return \"\";
-    } catch (e) {
-      return String((e as Error).message);
-    }
+  // What the page decides is a `Refused` result, not a throw: a callback's edit judged against its element,
+  // and KeepContent on an element whose content is text (it would write that text into the parent as markup).
+  const refusal = async (html: string, selector: string, edit: object, constant = false): Promise<string> => {
+    const base = __bynkRewriterEmpty();
+    const r = constant ? __bynkRewriterOn(base, selector, [edit as never]) : __bynkRewriterHandle(base, selector, () => [edit as never]);
+    const out: any = await __bynkTransform(r, enc.encode(html));
+    return out.tag === \"Err\" && out.error.tag === \"Refused\" ? String(out.error.reason) : \"NOT REFUSED \" + JSON.stringify(out);
   };
+  const fault = await refusal(\"<script>y</script>\", \"script\", { tag: \"Append\", markup: \"x\" });
   const metaFault = await refusal('<meta http-equiv=\"refresh\" content=\"0\">', \"meta\", { tag: \"SetAttr\", name: \"content\", value: \"x\" });
   const svgFault = await refusal(\"<svg><animate values=x></animate></svg>\", \"animate\", { tag: \"SetAttr\", name: \"values\", value: \"x\" });
   const foreignObjectFault = await refusal(\"<svg><foreignObject></foreignObject></svg>\", \"foreignObject\", { tag: \"RemoveAttr\", name: \"x\" });
-  return { markedOut, seen, orderOut, fault, decoded, metaFault, svgFault, foreignObjectFault };
+  const keepFault = await refusal(\"<script>var s = '<img src=x onerror=alert(1)>'</script>\", \"script\", { tag: \"KeepContent\" }, true);
+  const keepTextarea = await refusal(\"<textarea><p>x</p></textarea>\", \"textarea\", { tag: \"KeepContent\" });
+  return { markedOut, seen, orderOut, fault, decoded, metaFault, svgFault, foreignObjectFault, keepFault, keepTextarea };
 }
 
 export default {
@@ -299,6 +294,8 @@ fn the_corpus_rewrites_byte_for_byte_on_workerd() {
         ("metaFault", "decides how the rest"),
         ("svgFault", "not an HTML element"),
         ("foreignObjectFault", "not an HTML element"),
+        ("keepFault", "KeepContent cannot unwrap"),
+        ("keepTextarea", "KeepContent cannot unwrap"),
     ] {
         if !cb[key].as_str().unwrap_or_default().contains(want) {
             failures.push(format!("{key} should say `{want}`: {}", cb[key]));

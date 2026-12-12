@@ -1271,6 +1271,75 @@ mod tests {
     // v0.127 (editor-currency slice 6), #2273: the top-level runner reads
     // `BYNK_TEST_CASE` and threads it into every suite's `run(only)`, so a
     // `bynk test --case <name>` filters which cases execute.
+    fn one_unit_test() -> Vec<RunnableTest> {
+        vec![RunnableTest {
+            snapshot_files: Vec::new(),
+            target_name: "shop.page".to_string(),
+            module_path: std::path::PathBuf::from("tests/shop_page.test.ts"),
+            kind: "unit",
+            suite_name: "shop.page".to_string(),
+            cases: vec![DiscoveredCase {
+                name: "rewrites".to_string(),
+                location: None,
+                tier: None,
+                generative: None,
+                doc: false,
+            }],
+            skipped: Vec::new(),
+            guard_only: Vec::new(),
+            envs: Vec::new(),
+            remote: false,
+            generative: false,
+            detach_reports: false,
+        }]
+    }
+
+    /// #3519: a build whose units use `bynk.html.rewriter` runs its tests on the pinned WASM engine, so the
+    /// runner imports its registration (which is what makes the build emit the engine and install its
+    /// package) and calls it when the module loads, before any case; any other build does neither.
+    #[test]
+    fn the_runner_registers_the_rewriter_engine_only_when_asked() {
+        let tests = one_unit_test();
+        let with = bynk_ts::print(
+            &emit_test_main(
+                &tests,
+                ImportExt::Js,
+                Engines {
+                    rewriter: true,
+                    ..Engines::default()
+                },
+            ),
+            "",
+            "",
+            "",
+        )
+        .text;
+        assert!(
+            with.contains(
+                "import { __bynkUseWasmHtmlRewriteEngine } from \"../__bynk_runtime/runtime.js\";"
+            ) || with.contains("__bynkUseWasmHtmlRewriteEngine } from"),
+            "the registration is imported from the runtime, got:\n{with}"
+        );
+        let called = with
+            .find("__bynkUseWasmHtmlRewriteEngine();")
+            .expect("the call");
+        assert!(
+            called < with.find("const modules").expect("the module list"),
+            "it is called when the module loads, before the cases are set up:\n{with}"
+        );
+        let without = bynk_ts::print(
+            &emit_test_main(&tests, ImportExt::Js, Engines::default()),
+            "",
+            "",
+            "",
+        )
+        .text;
+        assert!(
+            !without.contains("HtmlRewrite"),
+            "a build that does not use the rewriter names no engine:\n{without}"
+        );
+    }
+
     #[test]
     fn emit_test_main_threads_the_case_and_suite_filter() {
         let tests = vec![RunnableTest {

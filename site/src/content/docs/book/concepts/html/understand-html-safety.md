@@ -168,7 +168,8 @@ text, then build the rewriter with a callback that uses it. The rewriter stays i
 value does, and `rewriter.transform(page)` runs it over the bytes. A callback may not put content inside a
 `<script>` or `<style>` (raw text), may not edit an attribute that decides how its element is read (a `<meta
 http-equiv>`, a `<script type>`) or one on an SVG element, and sees an attribute's value as a browser reads it, so
-`java&Tab;script&colon;` is `javascript:` to it as it is to the page. A value it sets is text: `&#106;avascript:` is
+`java&Tab;script&colon;` is `javascript:` to it as it is to the page. When an edit meets an element it may not touch, `transform` answers `Err(Refused(…))`, which the program can handle; it is
+the page, not the program, that decided which elements a selector reached. A value it sets is text: `&#106;avascript:` is
 written as those characters, not as a `j`.
 
 See the [reference](/reference/bynk-capabilities/#rewriting-html-htmlrewriter-experimental).

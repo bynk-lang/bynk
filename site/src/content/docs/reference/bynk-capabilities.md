@@ -3740,10 +3740,15 @@ effectful handler, which would need a rule for ordering and for the subrequests 
 The checks still run where they can. Every `Edit` a callback builds is checked where it is written: its attribute
 name is a literal, and an unsafe one is `bynk.html.rewrite_unsafe_attribute` (any URL-bearing name, by typed HTML's own
 rule, so `data-src`, `lowsrc`, `archive` and `classid` count too). What only the element can decide is checked as the
-engine runs the callback, and a refusal is a fault, as a callback that faults is:
+engine runs the callback. The page decides which elements a selector reaches (`[data-x]` meets whatever the page
+holds), so a refusal is not a fault: `transform` answers it as `Err(Refused(reason))`, which the program handles
+through the `Result`. A callback that itself faults is still a fault.
 
 - a callback may not put content inside a `<script>` or `<style>` (`Prepend`, `Append`, `SetInner` and their
   `…Text` forms), whose content is raw text where escaping does nothing;
+- `KeepContent` is refused, in a constant step as in a callback, on an element whose content is text (`script`,
+  `style`, `xmp`, `iframe`, `noembed`, `noframes`, `noscript`, `textarea`, `title`): unwrapping it writes that text
+  into the parent, where a browser reads it as markup;
 - it may not set or remove an attribute that decides how its element is read, which typed HTML refuses a
   placeholder in too: `<meta http-equiv>`, `charset`, and `content` beside `http-equiv`; `<script type>` and
   `language`; `<link rel>` and `as`; `<iframe sandbox>`; `<template shadowroot…>`;
@@ -3758,8 +3763,9 @@ that looks for `javascript:` is not walked round by `java&Tab;script&colon;`. On
 the same to every request.
 
 `rewriter.transform(input: Bytes) -> Effect[Result[Bytes, RewriteError]]` runs the rewriter over a page's bytes.
-`RewriteError` is `Unavailable` (the platform has no `HTMLRewriter` and no engine is registered) or `Failed(reason)`
-(the engine rejected the stream; `reason` is the engine's text, never the input). Malformed markup is not an
+`RewriteError` is `Unavailable` (the platform has no `HTMLRewriter` and no engine is registered), `Refused(reason)`
+(an edit met an element it may not touch, above) or `Failed(reason)` (the engine rejected the stream; `reason` is the
+engine's text, never the input). Malformed markup is not an
 error: the engine repairs it. Input is bytes only for now. Streaming a forwarded answer through a rewriter comes
 with `Forwarded.rewrite`.
 

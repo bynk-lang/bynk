@@ -301,6 +301,7 @@ pub(crate) const RUNTIME_EXPORTS: &[(&str, &str)] = &[
     ("RENAME_BATCH", "entries"),
     ("RESERVED_RESPONSE_HEADERS", "http"),
     ("RateLimiter", "storage"),
+    ("RefusedEdit", "htmlrewrite"),
     ("RehydrationViolation", "boundary"),
     ("ReplyFactory", "email"),
     ("ReplyParts", "email"),
