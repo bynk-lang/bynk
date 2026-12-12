@@ -22,6 +22,7 @@ Effects are explicit and capability-gated: a handler declares what it needs via
 - [Write a library that uses a capability](/book/guides/effects-and-capabilities/write-a-library-that-uses-a-capability/)
 - [Call a Worker outside the project](/book/guides/effects-and-capabilities/call-a-foreign-worker/)
 - [Call an mTLS origin](/book/guides/effects-and-capabilities/call-an-mtls-origin/)
+- [Talk to a TCP service](/book/guides/effects-and-capabilities/talk-to-a-tcp-service/)
 - [Read your analytics in the Worker](/book/guides/effects-and-capabilities/read-your-analytics-in-the-worker/)
 - [Query rows into a record without repeating the columns](/book/guides/effects-and-capabilities/query-rows-into-a-record/)
 - [Connect an existing Postgres database](/book/guides/effects-and-capabilities/connect-an-existing-postgres-database/)

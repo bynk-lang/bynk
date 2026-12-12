@@ -188,6 +188,12 @@ pub const FIRST_PARTY_DOCS: &[Entry] = &[
         "reading-events-analyticssql",
         &["query"],
     ),
+    (
+        "bynk.cloudflare",
+        "Tcp",
+        "outbound-tcp-tcp",
+        &["withConnection"],
+    ),
 ];
 
 /// The Book URL for the first-party capability a doc-link `name` (`Clock` or
