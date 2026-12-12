@@ -20,6 +20,9 @@ use std::process::Command;
 
 fn check(fixture: &str) -> (bool, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_bynk-under-test"))
+        // No first-party pin (a malformed test override, Decision E of #2413),
+        // so an unrouted organisation never reaches the live registry.
+        .env("BYNK_TEST_FIRST_PARTY", "")
         .arg("check")
         .arg(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(fixture))
         .output()
@@ -63,7 +66,7 @@ fn an_unknown_table_fails_loudly_instead_of_being_silently_ignored() {
 
 /// #2207 (packaging slice 1, decision A), narrowed by #2223 and #2274: a
 /// registry dependency whose organisation no registry serves is refused —
-/// this build has no first-party registry — rather than built while ignored.
+/// here with no first-party pin — rather than built while ignored.
 #[test]
 fn declared_dependencies_are_refused_until_they_can_be_resolved() {
     let (ok, out) = check("tests/fixtures/behaviour/declared_dependencies");

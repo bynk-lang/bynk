@@ -446,10 +446,9 @@ table per registry under `[registries.<name>]` (the protocol is in
 [Registry protocol](/reference/tooling/registry-protocol/)). A `version` dependency resolves
 on the registry its organisation is listed under — there is no per-dependency
 override, so an organisation always resolves in one place. An organisation no
-entry lists routes to the first-party registry. This release of `bynk` has none
-to resolve on (no pinned index and key), so resolving one is
-`bynk.registry.unavailable`; route the organisation to a registry you run, or
-to one you use, instead. In a workspace, only the root
+entry lists routes to the first-party registry,
+`https://registry.bynk-lang.dev/`, whose index and root key `bynk` pins. In a
+workspace, only the root
 declares them: a member's own `[registries]` is refused.
 
 | Key | Type | Notes |

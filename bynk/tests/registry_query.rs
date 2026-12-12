@@ -283,13 +283,14 @@ fn search_fails_cleanly_for_an_unknown_package_and_an_unreachable_registry() {
     assert_eq!(code, 1);
     assert!(err.contains("not-a-package"), "{err}");
 
-    // An organisation nothing routes goes to the first-party registry, which
-    // is unavailable in this build: the failure says so and exits non-zero (offline-tolerant).
+    // An organisation nothing routes goes to the first-party registry. With
+    // no pin (a malformed test override, Decision E of #2413) it is
+    // unavailable: the failure says so and exits non-zero (offline-tolerant).
     let (code, _, err) = bynk(
         &app,
         &home,
         &["search", "elsewhere/x", "--format", "json"],
-        &[],
+        &[("BYNK_TEST_FIRST_PARTY", "")],
     );
     assert_eq!(code, 1);
     assert!(

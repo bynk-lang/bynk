@@ -12177,7 +12177,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.registry.unavailable",
-        "No registry serves a package: its organisation isn't listed by any `[registries]` entry (this release of `bynk` has no first-party registry), the registry has no `config.json`, or it has no such package or archive.",
+        "No registry serves a package: the registry its organisation routes to (a `[registries]` entry, or the first-party registry) has no `config.json` or can't be reached, or it has no such package or archive.",
     ),
     d(
         "bynk.registry.withdrawn",

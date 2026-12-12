@@ -80,6 +80,13 @@ fn bynk(cwd: &Path, home: &Path, args: &[&str]) -> (i32, String) {
     run("bynk", cwd, home, args, &[])
 }
 
+/// `bynk <args>` with no first-party pin: a malformed `BYNK_TEST_FIRST_PARTY`
+/// resolves to "unavailable" (Decision E of #2413), so an unrouted
+/// organisation never reaches the live registry from a test.
+fn bynk_unpinned(cwd: &Path, home: &Path, args: &[&str]) -> (i32, String) {
+    run("bynk", cwd, home, args, &[("BYNK_TEST_FIRST_PARTY", "")])
+}
+
 /// `dir` as a `file://` URL TOML and every platform accept.
 fn file_url(dir: &Path) -> String {
     let path = dir.display().to_string().replace('\\', "/");
@@ -592,7 +599,7 @@ fn routing_mirrors_and_source_mismatch() {
         "[project]\nname = \"app\"\n\n[dependencies]\nmoney = { package = \"acme/money\", version = \"^1\" }\n",
     );
     write(&app.join("src/books.bynk"), "commons books\n");
-    let (code, out) = bynk(&app, &home, &["check"]);
+    let (code, out) = bynk_unpinned(&app, &home, &["check"]);
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("error[bynk.registry.unavailable]"), "{out}");
     assert!(
@@ -676,7 +683,7 @@ fn a_hostile_config_and_a_mirror_of_the_first_party_registry_are_refused() {
         "{out}"
     );
 
-    // A mirror of the first-party registry, which this build has no pin for, trusts nothing.
+    // A mirror of the first-party registry, in a build with no pin, trusts nothing.
     let app = root.join("app2");
     write(
         &app.join("bynk.toml"),
@@ -686,7 +693,7 @@ fn a_hostile_config_and_a_mirror_of_the_first_party_registry_are_refused() {
         ),
     );
     write(&app.join("src/books.bynk"), "commons books\n");
-    let (code, out) = bynk(&app, &home, &["check"]);
+    let (code, out) = bynk_unpinned(&app, &home, &["check"]);
     assert_eq!(code, 1, "{out}");
     assert!(
         out.contains("error[bynk.registry.unavailable]") && !out.contains("on first use"),

@@ -21,6 +21,7 @@ use bynk_project::manifest::RegistryConfig;
 use super::protocol::{Config, ConfigTrust, IndexLine, Signers, fingerprint, verify};
 use super::transport::{self, Auth, Body};
 use super::{Client, archive};
+use bynk_project::lock::{FIRST_PARTY_REGISTRY, first_party};
 
 /// A failed check: the registry breaks the protocol.
 pub const NONCONFORMANT: &str = "bynk.registry.nonconformant";
@@ -173,6 +174,9 @@ struct Run<'o> {
     /// #2316: the registry's `config.json` as served, and who may sign its
     /// lines, once `config.delegations` has read them.
     config: Option<(Config, Signers)>,
+    /// The name the run's clients open the registry under: `opts.name`, or
+    /// `bynk` for the first-party registry (see [`first_party_served`]).
+    reader: String,
 }
 
 impl Run<'_> {
@@ -211,36 +215,93 @@ impl Run<'_> {
 /// Run the suite.
 pub fn run(opts: &Options) -> Report {
     let work = scratch_dir();
+    let reader = if first_party_served(opts) {
+        FIRST_PARTY_REGISTRY.to_string()
+    } else {
+        opts.name.clone()
+    };
     let mut run = Run {
         opts,
         report: Report::default(),
         work: work.clone(),
         config: None,
+        reader,
     };
     checks(&mut run);
     let _ = std::fs::remove_dir_all(&work);
     run.report
 }
 
-fn client(opts: &Options) -> Client {
+/// Whether the registry at `opts.index` serves `"id": "bynk"`, the
+/// first-party registry's id (ADR 1213).
+///
+/// A client refuses that id from any registry but the pinned first-party one,
+/// so a run against it reads the URL as a mirror of `bynk`: verified against
+/// the root `bynk` pins, never against `--key` or on first use. In a build
+/// with no pin, opening it is `bynk.registry.unavailable`.
+fn first_party_served(opts: &Options) -> bool {
+    let token = super::token_for(&opts.name, None, &mut Vec::new()).map(|(t, _)| t);
+    let mut transport = transport::Transport::new(&opts.name, &[&opts.index]).with_token(token);
+    matches!(
+        transport.get(&transport::join(&opts.index, "config.json")),
+        Ok(Some(bytes)) if Config::parse(&bytes).is_ok_and(|c| c.id == FIRST_PARTY_REGISTRY)
+    )
+}
+
+/// A client for the run: the registry under `opts.name`, or, when `reader`
+/// is `bynk`, as a mirror of the pinned first-party registry.
+fn client(opts: &Options, reader: &str) -> Client {
+    let first_party = reader == FIRST_PARTY_REGISTRY;
     Client::new(
         vec![RegistryConfig {
             name: opts.name.clone(),
             index: opts.index.clone(),
-            organisations: vec![opts.org.clone()],
-            mirror_of: None,
-            key: opts.key.clone(),
+            organisations: if first_party {
+                Vec::new()
+            } else {
+                vec![opts.org.clone()]
+            },
+            mirror_of: first_party.then(|| FIRST_PARTY_REGISTRY.to_string()),
+            key: if first_party { None } else { opts.key.clone() },
         }],
         None,
     )
 }
 
+/// For the first-party registry: a `--key` that isn't the pinned root is an
+/// error, since the run is verified against the pin and would otherwise
+/// report a key it never checked.
+fn first_party_key_problem(opts: &Options) -> Option<String> {
+    let given = opts.key.as_deref()?;
+    match first_party() {
+        Some((_, pinned))
+            if fingerprint(given).is_none() || fingerprint(given) != fingerprint(&pinned) =>
+        {
+            Some(format!(
+                "`--key {given}` isn't the first-party registry's pinned root ({pinned}): a registry whose id is `bynk` is verified against the pin"
+            ))
+        }
+        _ => None,
+    }
+}
+
 fn checks(run: &mut Run<'_>) {
     let opts = run.opts;
     // config.*: the client's own reading of `config.json` and its chain.
-    let mut reader = client(opts);
+    let mut reader = client(opts, &run.reader);
     let token = super::token_for(&opts.name, Some(&opts.org), &mut Vec::new()).map(|(t, _)| t);
-    let api = match reader.open(&opts.name) {
+    if let Some(problem) =
+        first_party_key_problem(opts).filter(|_| run.reader == FIRST_PARTY_REGISTRY)
+    {
+        run.report.registry_id = Some(FIRST_PARTY_REGISTRY.to_string());
+        run.record("config.shape", S_CONFIG, Ok("`config.json` parses".into()));
+        run.record("config.chain", S_TRUST, Err(problem));
+        if !opts.read_only {
+            run.skip_rest("`--key` isn't the first-party registry's pinned root");
+        }
+        return;
+    }
+    let api = match reader.open(&run.reader) {
         Ok(o) => {
             run.report.registry_id = Some(o.id.clone());
             let id = o.id.clone();
@@ -343,7 +404,8 @@ fn checks(run: &mut Run<'_>) {
 /// version's archive (that isn't withdrawn) is the signed tree, and its
 /// withdrawals are consistent.
 fn read_only(run: &mut Run<'_>, reader: &mut Client) {
-    let name = run.opts.name.as_str();
+    let name = run.reader.clone();
+    let name = name.as_str();
     let Some(package) = run.opts.package.clone() else {
         run.skip("read.lines", S_INDEX, "no `--package` given to read back");
         run.skip("read.archive", S_ARCHIVES, "no `--package` given");
@@ -522,7 +584,7 @@ type Seen = Vec<(&'static str, u16, Option<String>, Vec<u8>, &'static str)>;
 
 fn publishing(run: &mut Run<'_>, reader: &mut Client, api: &str, token: &str) {
     let opts = run.opts;
-    let name = opts.name.as_str();
+    let name: &str = &run.reader.clone();
     let org = opts.org.clone();
     let package = format!("{org}/conformance_{}_{}", utc_stamp(), hex4());
     let url = |rest: &str| transport::join(api, rest);
@@ -799,7 +861,7 @@ fn publishing(run: &mut Run<'_>, reader: &mut Client, api: &str, token: &str) {
 
     // consume: a fresh client and store select and admit the version.
     let consumer_home = run.work.join("consumer");
-    let mut consumer = client(opts);
+    let mut consumer = client(opts, name);
     let consumed = consumer
         .lines(name, &package)
         .map_err(|e| e.to_string())

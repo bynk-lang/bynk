@@ -137,10 +137,10 @@ dependencies.
     (`bynk publish`), yanks (`bynk yank`) and approves (`bynk approve`).
   - The `organisation → registry` routing falls back to the registry named
     `bynk`.
-- **This release has no first-party registry.** `FIRST_PARTY` is `None`, so an
-  unrouted organisation is `bynk.registry.unavailable`. A mirror of `bynk` is
-  refused for the same reason. Going live is setting that constant (an index
-  URL and a pinned `ed25519:` key) in a toolchain release.
+- **The first-party registry is live.** `FIRST_PARTY` pins
+  `https://registry.bynk-lang.dev/` and the production root key (R6, #2413),
+  so an unrouted organisation resolves there, and a mirror of `bynk` is
+  verified against that root.
 - **A reference server exists.** `bynk registry serve` (ADR 0571) is
   single-threaded, uses tiny_http, and runs over a directory with hashed
   tokens. It is the behavioural model for this service's publish path, and
@@ -518,7 +518,7 @@ filed as a sub-issue of this track's spine.
 | R5b | Key delegation and revocation (D5): `delegations` and `revoked` in `config.json`, re-signable `sig`, the client's verification rules, operator tooling for the offline ceremony, `bynk registry serve` support, conformance checks. **Done** (#2316): protocol 2; `rotate`, `delegate`, `revoke`, `resign` | — |
 | L7 | Purgeable edge caching (#2414). **Done:** `bynk.cloudflare.EdgeCache`; declaring an instance turns Workers Cache on for the context's Worker (`[cache] enabled = true`), `purge(prefixes) -> Effect[Bool]` purges by path prefix, and an opted-in Worker sends `no-store` on every `GET`/`HEAD` answer but a `@cache` route's `2xx`, so a `404` is never cached. Refused from agents, queue consumers and `on schedule` (deployed, a cron run's purge clears nothing). The service's adoption is R6.1 (#2413) | L3 |
 | R7 | Extraction to its own repository, `bynk-lang/registry`, before go-live (#2415): filtered history, a pinned `bynk` release, CI and deploys on it, a canary here. **Done**: the import is bynk-lang/registry#1, pinned to v0.403.3 | R5.3, a `bynk` release |
-| R6 | Go-live (#2413): the offline root and online key; `FIRST_PARTY` set in a toolchain release; the publication rule enforced; docs (a "Publish a package" guide); packaging §9 4b marked done. Caching archives at the edge must let a takedown purge one, or not cache them as immutable (R5a.2): L7. **In progress:** R6.1, the service's readiness, is done (bynk-lang/registry#2). R6.2's repository work lands as three PRs: the first-party id and trust checks with the Decision E seam (#4878), the "no first-party registry" wording (#4888), and the guide and this status wording. **Not done, and the maintainer's:** the key ceremony, the zone and the first production deploy, then `FIRST_PARTY` set in the go-live release, which also marks packaging §9 4b done | R3, R5, R5a, R5b, L3, L7, R7 |
+| R6 | Go-live (#2413): the offline root and online key; `FIRST_PARTY` set in a toolchain release; the publication rule enforced; docs (a "Publish a package" guide); packaging §9 4b marked done. Caching archives at the edge must let a takedown purge one, or not cache them as immutable (R5a.2): L7. **Done** with the go-live release that sets `FIRST_PARTY`. R6.1, the service's readiness, is done (bynk-lang/registry#2). R6.2's repository work lands as three PRs: the first-party id and trust checks with the Decision E seam (#4878), the "no first-party registry" wording (#4888), and the guide and this status wording. The key ceremony and the first production deploy were done on 12 December 2026, and the go-live release sets `FIRST_PARTY`, which marks packaging §9 4b done | R3, R5, R5a, R5b, L3, L7, R7 |
 
 ## 11. Settling-review questions (all resolved)
 
