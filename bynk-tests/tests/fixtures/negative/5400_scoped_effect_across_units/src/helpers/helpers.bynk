@@ -1,0 +1,7 @@
+commons helpers
+
+consumes bynk.cloudflare { TcpError }
+
+fn bg(e: Effect[Result[String, TcpError]]) -> Effect[()] {
+  e.detach()
+}

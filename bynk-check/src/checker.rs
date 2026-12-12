@@ -6938,6 +6938,12 @@ pub(crate) fn type_of(expr: &Expr, expected: Option<TyId>, ctx: &mut Ctx) -> Opt
             None
         }
     };
+    record_expr_type(expr, ty, ctx);
+    ty
+}
+
+/// Records `ty` as `expr`'s type, then checks what a call passes (#5400).
+fn record_expr_type(expr: &Expr, ty: Option<TyId>, ctx: &mut Ctx) {
     // T3.3b (R4.3, R2.5, R4.9): `expr_types` is total for every expression
     // `type_of` is called on — a `None` result (whether from a diagnosed
     // failure or a deliberate, undiagnosed non-type such as an untyped
@@ -6951,10 +6957,11 @@ pub(crate) fn type_of(expr: &Expr, expected: Option<TyId>, ctx: &mut Ctx) -> Opt
         expr.id,
         TypedExpr {
             span: expr.span,
-            ty: ty.unwrap_or_else(|| tys.intern(Ty::Error)),
+            ty: ty.unwrap_or_else(|| ctx.tys.intern(Ty::Error)),
         },
     );
-    ty
+    // #5400: a call is checked for what it passes once its arguments' types are recorded.
+    tcp_calls::refuse_opaque_args(expr, ctx);
 }
 
 /// Whether a user sum type declared in this unit has a variant `name`.

@@ -1,0 +1,23 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn }
+
+capability Cache = Tcp @host("cache.example") @port(6379)
+
+fn mkEffect(c: TlsConn) -> Effect[Result[String, TcpError]] {
+  c.readLine()
+}
+
+fn bg(e: Effect[Result[String, TcpError]]) -> Effect[()] {
+  e.detach()
+}
+
+service api from http {
+  on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Cache {
+    let r <- Cache.withConnection((c: TlsConn) => {
+      let a <- bg(mkEffect(c))
+      Effect.pure("done")
+    })
+    Ok("x")
+  }
+}

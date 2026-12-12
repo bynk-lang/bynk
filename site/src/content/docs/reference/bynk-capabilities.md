@@ -3344,10 +3344,18 @@ Object in memory and bills its duration. Read what you need inside the closure a
 `.detach()`, `.within(d)` and `.race(e)` hand an effect to the execution context to finish
 after the closure has returned, so they are refused wherever a connection is in scope, held directly or inside a record, an `Option` or a `List`
 (`bynk.tcp.connection_escapes`). **Per-read timeouts come from `@timeout`**, not from
-`.within` on a read. One case the checker cannot see: an effect that captured a connection
-and is passed as an argument to a function that backgrounds it (tracked in
-[#5400](https://github.com/bynk-lang/bynk/issues/5400)). The runtime closes the connection
-when the closure finishes, so such an effect finds it closed (`Err(Closed)`) and touches no socket.
+`.within` on a read. **While a connection is in scope, an effect, a function or a stream is not passed to a function**
+(`bynk.tcp.scoped_effect_passed`). The type system does not track what an effect captured, so
+`bg(mkEffect(c))` (where `mkEffect` closed over `c` and `bg` detaches or races its argument) could run
+the read after the connection is closed. The call is refused, whatever the callee does with the value.
+A kernel method (`List.map` and the rest, which run the value now), the connection itself (`ping(c)`),
+and a constructor are not affected. Inline the loop, or call the helper outside the closure
+`withConnection` runs. **A helper that only applies its argument is refused too**
+(`twice(() => c.readLine())`): the rule does not follow what a function does with the value, and a
+later release may allow the safe ones. The rule covers every scoped operation
+(`bynk_std::SCOPED_CLOSURE_OPS`), not `Tcp` alone. As a last line, the runtime closes the connection
+when the closure finishes, so a route missed would still find it closed (`Err(Closed)`) and touch no
+socket.
 
 | Method | |
 |---|---|

@@ -21,14 +21,15 @@
 //! to a function that takes it, a nested closure it is captured by, a capability operation (whose
 //! arguments must serialise, which a connection does not).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use super::calls::{check_arg, record_kernel};
 use super::{Ctx, NamedKind, Ty, TyId, type_of};
 use crate::checker::ExprId;
 use crate::kernel_op::{KernelOp, TcpConnOp};
 use crate::tcp_options::{ConnKind, TlsMode, conn_kind_of};
-use bynk_syntax::ast::{BaseType, Expr, Ident, TypeBody, TypeDecl};
+use bynk_syntax::ast::{BaseType, Expr, ExprKind, Ident, TypeBody, TypeDecl};
 use bynk_syntax::error::CompileError;
 use bynk_syntax::span::Span;
 
@@ -326,30 +327,58 @@ pub(super) fn check_with_connection(
     }
 }
 
+/// What [`reaches`] looks for.
+#[derive(Clone, Copy)]
+enum Reach {
+    /// A scoped resource, or anything that could hold one unseen.
+    Everything,
+    /// A scoped resource in the data, at any depth.
+    ConnectionOnly,
+    /// What could hold one unseen: a function, an effect, a stream, a type parameter.
+    OpaqueOnly,
+}
+
+impl Reach {
+    fn conn(self) -> bool {
+        matches!(self, Reach::Everything | Reach::ConnectionOnly)
+    }
+    fn opaque(self) -> bool {
+        matches!(self, Reach::Everything | Reach::OpaqueOnly)
+    }
+}
+
+/// Whether `name` is a type a scoped operation (`bynk_std::SCOPED_CLOSURE_OPS`) hands its closure:
+/// valid only until the closure returns (#5400). A declaration of that name elsewhere is not one.
+fn scoped_resource(name: &str, types: &HashMap<String, Arc<TypeDecl>>) -> bool {
+    bynk_std::SCOPED_RESOURCE_TYPES.contains(&name) && conn_kind(name, types).is_some()
+}
+
 /// Why `ty` could hold a connection past the closure, or `None` when it is plain data.
 fn escaping(ty: TyId, ctx: &Ctx, seen: &mut HashSet<TyId>) -> Option<&'static str> {
-    reaches(ty, ctx, seen, true)
+    reaches(ty, ctx, seen, Reach::Everything)
 }
 
 /// Whether `ty` holds a connection in its data, at any depth (a field, a payload, an `Option`, a
 /// `List`): what a value of it in scope can hand to a closure built from it.
 fn holds_connection(ty: TyId, ctx: &Ctx) -> bool {
-    reaches(ty, ctx, &mut HashSet::new(), false).is_some()
+    reaches(ty, ctx, &mut HashSet::new(), Reach::ConnectionOnly).is_some()
 }
 
-/// [`escaping`] with `opaque` choosing whether a function, an effect, a stream or a type parameter
-/// counts (they could hold a connection unseen) or only what is plainly one in the data.
-fn reaches(ty: TyId, ctx: &Ctx, seen: &mut HashSet<TyId>, opaque: bool) -> Option<&'static str> {
+/// [`escaping`] with `mode` choosing what counts: a scoped resource in the data, a function, an
+/// effect, a stream or a type parameter (each could hold one unseen), or either.
+fn reaches(ty: TyId, ctx: &Ctx, seen: &mut HashSet<TyId>, mode: Reach) -> Option<&'static str> {
     if !seen.insert(ty) {
         return None;
     }
     let tys = ctx.tys;
     match &*tys.get(ty) {
         Ty::Named { name, args, .. } => {
-            if conn_kind(name, &ctx.input.types).is_some() {
-                return Some("a connection");
+            // A scoped resource is itself opaque here: its own fields (the stream it reads)
+            // are not what is being looked for, and passing the resource on is allowed.
+            if scoped_resource(name, &ctx.input.types) {
+                return mode.conn().then_some("a connection");
             }
-            if let Some(why) = args.iter().find_map(|a| reaches(*a, ctx, seen, opaque)) {
+            if let Some(why) = args.iter().find_map(|a| reaches(*a, ctx, seen, mode)) {
                 return Some(why);
             }
             let decl = ctx.input.types.get(name)?;
@@ -360,36 +389,36 @@ fn reaches(ty: TyId, ctx: &Ctx, seen: &mut HashSet<TyId>, opaque: bool) -> Optio
                     .fields
                     .iter()
                     .filter_map(|f| resolve(&f.type_ref))
-                    .find_map(|t| reaches(t, ctx, seen, opaque)),
+                    .find_map(|t| reaches(t, ctx, seen, mode)),
                 TypeBody::Sum(s) => s
                     .variants
                     .iter()
                     .flat_map(|v| &v.payload)
                     .filter_map(|f| resolve(&f.type_ref))
-                    .find_map(|t| reaches(t, ctx, seen, opaque)),
+                    .find_map(|t| reaches(t, ctx, seen, mode)),
                 _ => None,
             }
         }
         Ty::Result(a, b) | Ty::Map(a, b) => {
-            reaches(*a, ctx, seen, opaque).or_else(|| reaches(*b, ctx, seen, opaque))
+            reaches(*a, ctx, seen, mode).or_else(|| reaches(*b, ctx, seen, mode))
         }
-        Ty::Option(a) | Ty::List(a) | Ty::Set(a) => reaches(*a, ctx, seen, opaque),
+        Ty::Option(a) | Ty::List(a) | Ty::Set(a) => reaches(*a, ctx, seen, mode),
         Ty::HttpResult(a, b) => {
-            reaches(*a, ctx, seen, opaque).or_else(|| b.and_then(|b| reaches(b, ctx, seen, opaque)))
+            reaches(*a, ctx, seen, mode).or_else(|| b.and_then(|b| reaches(b, ctx, seen, mode)))
         }
         // None of these shows a connection in its type, and each can hold one: a closure that
         // captured it, an effect that has not run, a stream that reads it.
-        Ty::Fn { .. } if opaque => Some("a function that could capture the connection"),
-        Ty::Effect(_) if opaque => {
+        Ty::Fn { .. } if mode.opaque() => Some("a function that could capture the connection"),
+        Ty::Effect(_) if mode.opaque() => {
             Some("an effect that has not run, which could use the connection")
         }
-        Ty::Stream(_) if opaque => Some("a stream that could read the connection"),
-        Ty::Query(_) | Ty::Connection(_) | Ty::TestConnection(_) if opaque => {
+        Ty::Stream(_) if mode.opaque() => Some("a stream that could read the connection"),
+        Ty::Query(_) | Ty::Connection(_) | Ty::TestConnection(_) if mode.opaque() => {
             Some("a value that could hold the connection")
         }
         // A generic wrapper (`fn open[T](f: TlsConn -> Effect[T])`) hands the closure on: what `T`
         // stands for is the caller's, so a caller could make it the connection.
-        Ty::Var(_) if opaque => {
+        Ty::Var(_) if mode.opaque() => {
             Some("a type parameter, which a caller could instantiate with the connection")
         }
         _ => None,
@@ -503,6 +532,56 @@ mod tests {
         format!(
             "service api from http {{\n  on GET(\"/x\") () -> Effect[HttpResult[String]] by Visitor given {cap} {{\n    let r <- {cap}.withConnection({closure})\n    Ok(\"done\")\n  }}\n}}\n"
         )
+    }
+
+    const BG: &str =
+        "fn bg(e: Effect[Result[String, TcpError]]) -> Effect[()] {\n  e.detach()\n}\n\n";
+
+    #[test]
+    fn an_effect_is_not_passed_to_a_function_while_a_connection_is_in_scope() {
+        check(&format!(
+            "{TLS}{BG}{}",
+            handler(
+                "Cache",
+                "(c: TlsConn) => {\n      let a <- bg(c.readLine())\n      Effect.pure(\"done\")\n    }"
+            )
+        ))
+        .assert_reports("bynk.tcp.scoped_effect_passed");
+    }
+
+    #[test]
+    fn a_function_value_is_not_applied_to_an_effect_in_scope() {
+        check(&format!(
+            "{TLS}{}",
+            handler(
+                "Cache",
+                "(c: TlsConn) => {\n      let run = (e: Effect[Result[String, TcpError]]) => e\n      let a <- run(c.readLine())\n      Effect.pure(\"done\")\n    }"
+            )
+        ))
+        .assert_reports("bynk.tcp.scoped_effect_passed");
+    }
+
+    #[test]
+    fn the_connection_a_kernel_method_and_an_effect_outside_the_scope_are_not_refused() {
+        // The connection itself goes to a helper; a kernel method takes a closure; and an effect is
+        // passed on where no connection is in scope.
+        check(&format!(
+            "{TLS}{BG}fn ping(c: TlsConn) -> Effect[Result[String, TcpError]] {{\n  c.readLine()\n}}\n\nfn outside() -> Effect[()] {{\n  bg(Effect.pure(Ok(\"x\")))\n}}\n\n{}",
+            handler(
+                "Cache",
+                "(c: TlsConn) => {\n      let n = [1, 2].map((x) => x + 1)\n      let a <- ping(c)\n      Effect.pure(\"done\")\n    }"
+            )
+        ))
+        .assert_clean();
+    }
+
+    #[test]
+    fn the_rule_follows_a_parameter_of_a_scoped_type_into_a_helper() {
+        // No `withConnection` closure here: the helper's own parameter is the connection in scope.
+        check(&format!(
+            "{TLS}{BG}fn helper(c: TlsConn) -> Effect[()] {{\n  bg(c.readLine())\n}}\n"
+        ))
+        .assert_reports("bynk.tcp.scoped_effect_passed");
     }
 
     #[test]
@@ -668,5 +747,51 @@ mod tests {
             "{TLS}agent Session {{\n  key id: String\n\n  store hits: Cell[Int]\n\n  on call touch() -> Effect[()] given Cache {{\n    Effect.pure(())\n  }}\n}}\n"
         ))
         .assert_reports("bynk.tcp.in_agent");
+    }
+}
+
+/// #5400: while a scoped resource is in scope, an opaque value (an effect, a function, a stream, or
+/// a value holding one) is not passed to a function. The function could run it after the scope has
+/// ended, and the value may have captured the resource (`bg(mkEffect(c))`): the type system does not
+/// track what an effect captured, so the call is refused rather than followed. A kernel method (it
+/// runs the value now), a constructor and the scoped operation itself are exempt. The runtime closes
+/// the resource with its scope, so a missed route would still find it closed (`Err(Closed)`).
+pub(super) fn refuse_opaque_args(expr: &Expr, ctx: &mut Ctx) {
+    use super::Callee;
+    let (receiver, args) = match &expr.kind {
+        ExprKind::Call { args, .. } => (None, args),
+        ExprKind::MethodCall { receiver, args, .. } => (Some(receiver), args),
+        _ => return,
+    };
+    let method = match ctx.callees.get(&expr.id) {
+        Some(Callee::Fn(..) | Callee::Value(_) | Callee::Static(..)) => false,
+        Some(Callee::Method(..)) => true,
+        _ => return,
+    };
+    let in_scope = ctx
+        .scopes
+        .iter()
+        .any(|frame| frame.values().any(|ty| holds_connection(*ty, ctx)));
+    if !in_scope {
+        return;
+    }
+    let passed = args.iter().chain(receiver.filter(|_| method).map(|r| &**r));
+    let found = passed.into_iter().find_map(|a| {
+        let ty = ctx.expr_types.get(&a.id)?.ty;
+        reaches(ty, ctx, &mut HashSet::new(), Reach::OpaqueOnly).map(|why| (a.span, why))
+    });
+    if let Some((at, why)) = found {
+        ctx.errors.push(
+            CompileError::new(
+                "bynk.tcp.scoped_effect_passed",
+                at,
+                format!(
+                    "this argument is {why}, and a connection is in scope: the function it is passed to could run it after the scope ends"
+                ),
+            )
+            .with_note(
+                "an effect or function built here may have captured the connection, which is closed when its closure finishes. Inline the loop, or call the helper outside the closure `withConnection` runs",
+            ),
+        );
     }
 }

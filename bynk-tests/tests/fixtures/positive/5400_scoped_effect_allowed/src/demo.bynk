@@ -1,0 +1,28 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn }
+
+capability Cache = Tcp @host("cache.example") @port(6379)
+
+// #5400: the connection itself may be passed to a helper, a kernel method may take a closure
+// (it runs it now), and an effect may be run and its result passed on.
+fn ping(c: TlsConn) -> Effect[Result[String, TcpError]] {
+  c.readLine()
+}
+
+service api from http {
+  on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Cache {
+    let r <- Cache.withConnection((c: TlsConn) => {
+      let doubled = [1, 2, 3].map((n) => n * 2)
+      let reply <- ping(c)
+      match reply {
+        Ok(line) => Effect.pure("\(line) \(doubled.length())")
+        Err(_) => Effect.pure("failed")
+      }
+    })
+    match r {
+      Ok(s) => Ok(s)
+      Err(_) => Ok("unavailable")
+    }
+  }
+}
