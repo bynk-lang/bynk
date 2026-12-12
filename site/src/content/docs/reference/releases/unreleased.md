@@ -7,3 +7,4 @@ the next one. Each increment's row is added here when it merges.
 
 | Version | Highlights |
 |---|---|
+| **v1.0.0-rc.1** | Release cut: 1.0.0-rc.1 |

@@ -63,7 +63,7 @@ pulls in `oxc`.
 
 ```toml
 [dependencies]
-bynk-strip = "0.940"
+bynk-strip = "1.0"
 ```
 
 ```rust
