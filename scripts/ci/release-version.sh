@@ -10,7 +10,7 @@
 #   is-prerelease <ver|tag>  exit 0 when it carries a pre-release suffix (a `-`)
 #   check-tag <tag> <ver>    exit 0 when <tag> is exactly v<ver> (the WHOLE string, suffix included)
 #   major-minor <ver>        MAJOR.MINOR of the version, e.g. 1.0
-#   banner <ver>             what the Book's banners show: `1.0`, or `1.0 (release candidate)`
+#   banner <ver>             what the Book's banners show: `1.0`, or `1.0, release candidate`
 #   page-stem <ver>          the release page's file stem: v1-0-0, or v1-0-0-rc-1 for a candidate
 #                            (mirrors xtask::release_pages::release_stem; a test pins the two)
 #   npm-tag-args <ver>       `--tag next` for a pre-release, nothing otherwise, so a candidate never
@@ -58,7 +58,7 @@ banner)
 	if [ "$core" = "$1" ]; then
 		echo "${core%.*}"
 	else
-		echo "${core%.*} (release candidate)"
+		echo "${core%.*}, release candidate"
 	fi
 	;;
 page-stem)

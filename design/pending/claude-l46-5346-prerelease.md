@@ -17,7 +17,7 @@ summary: What #5346 settles so that 1.0.0-rc.1 can be cut: the version type, how
 3. **Each candidate has a page of its own**, `v1-0-0-rc-1.md` (route `/reference/releases/v1-0-0-rc-1/`); the release keeps `v1-0-0.md`. `release_stem`, `check-release-cut.mjs`, the sidebar generator and the workflow's page check derive the same stem, and a test holds the Rust and shell rules together. The sidebar lists a candidate between its release and the candidate before it, labelled `v1.0.0-rc.1`.
 4. **Pre-release flags follow the version, in one place.** `npm publish` takes `--tag next` and the GitHub release `prerelease: true` when the tag has a `-` (the first-publish bootstrap workflow too). The crates need nothing: Cargo does not select a pre-release unless asked.
 5. **Notes cover since the previous candidate.** `rc.1` and `1.0.0` cover since the last stable release; `rc.N` (N > 1) since the greatest earlier candidate tagged for the same `X.Y.Z`, or the last stable release when none was tagged.
-6. **The Book's banners keep MAJOR.MINOR and say so.** For a candidate they read "v1.0 (release candidate)", because the Book is not yet documenting the release; crate README dependency examples keep `1.0`, which is what `1.0.0` will be depended on as.
+6. **The Book's banners keep MAJOR.MINOR and say so.** For a candidate they read "v1.0, release candidate", because the Book is not yet documenting the release; crate README dependency examples keep `1.0`, which is what `1.0.0` will be depended on as.
 
 **Consequences.**
 

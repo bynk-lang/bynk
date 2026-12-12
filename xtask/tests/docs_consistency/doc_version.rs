@@ -2,7 +2,7 @@
 //! must agree with the released version — they drifted six ways (v0.20/v0.25/
 //! v0.26/…) because `bump-version.sh` never touched `docs/`. This pins each
 //! banner to the crate's major.minor (patches are non-language, so the banners
-//! track `MAJOR.MINOR`; a release candidate's say `1.0 (release candidate)`). `bump-version.sh` now rewrites them; this test fails
+//! track `MAJOR.MINOR`; a release candidate's say `1.0, release candidate`). `bump-version.sh` now rewrites them; this test fails
 //! CI if a future bump skips a page.
 //!
 //! Only the "current version" banners are checked — *not* the historical
@@ -17,7 +17,7 @@ fn docs_src() -> PathBuf {
 }
 
 /// What a banner shows for `version`: its `MAJOR.MINOR`, the granularity the book documents; and
-/// for a release candidate (`1.0.0-rc.1`, #5346) `1.0 (release candidate)`, because the Book is not
+/// for a release candidate (`1.0.0-rc.1`, #5346) `1.0, release candidate`, because the Book is not
 /// yet documenting the release itself. `scripts/bump-version.sh` writes the same text
 /// (`scripts/ci/release-version.sh banner`).
 pub fn banner_for(version: &str) -> String {
@@ -28,7 +28,7 @@ pub fn banner_for(version: &str) -> String {
     let mut it = core.split('.');
     let mm = format!("{}.{}", it.next().unwrap(), it.next().unwrap());
     if candidate {
-        format!("{mm} (release candidate)")
+        format!("{mm}, release candidate")
     } else {
         mm
     }
@@ -42,8 +42,8 @@ fn major_minor() -> String {
 fn a_release_candidates_banner_says_so_and_keeps_major_minor() {
     assert_eq!(banner_for("0.936.2"), "0.936");
     assert_eq!(banner_for("1.0.0"), "1.0");
-    assert_eq!(banner_for("1.0.0-rc.1"), "1.0 (release candidate)");
-    assert_eq!(banner_for("1.0.0-rc.12"), "1.0 (release candidate)");
+    assert_eq!(banner_for("1.0.0-rc.1"), "1.0, release candidate");
+    assert_eq!(banner_for("1.0.0-rc.12"), "1.0, release candidate");
 }
 
 #[test]

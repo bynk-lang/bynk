@@ -16,7 +16,7 @@
 #
 # A release candidate is `X.Y.Z-rc.N` (#5346). It is written as it stands into the manifests and
 # lockfiles (the release workflow compares the WHOLE tag with the manifest version), while the
-# Book's banners keep MAJOR.MINOR and say "(release candidate)", e.g. "currently v1.0 (release
+# Book's banners keep MAJOR.MINOR and add ", release candidate", e.g. "currently v1.0, release
 # candidate)". The version rules live in scripts/ci/release-version.sh, which a test runs.
 #
 # Usage: scripts/bump-version.sh X.Y.Z | X.Y.Z-rc.N
@@ -61,8 +61,8 @@ rm tree-sitter-bynk/package.json.bak
 # historical "introduced in vX" feature markers. `xtask/tests/docs_consistency/doc_version.rs`
 # fails CI if any banner drifts from the released version.
 mm="$("$rv" major-minor "$ver")"
-banner="$("$rv" banner "$ver")" # MAJOR.MINOR, plus " (release candidate)" for a candidate
-cand='( \(release candidate\))?' # a banner this script wrote for a candidate, to be replaced
+banner="$("$rv" banner "$ver")" # MAJOR.MINOR, plus ", release candidate" for a candidate
+cand='(, release candidate)?' # a banner this script wrote for a candidate, to be replaced
 book="site/src/content/docs/book"
 # The Reference (language, tooling, specification, releases) is its own tree
 # since web presence slice 5; the Tooling index carries a "currently v…" banner.

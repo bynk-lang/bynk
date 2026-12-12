@@ -133,7 +133,7 @@ fn the_helper_accepts_a_release_and_a_candidate_and_nothing_else() {
 fn the_helper_derives_the_pre_release_facts_the_workflow_needs() {
     assert_eq!(out(&["major-minor", "1.0.0-rc.3"]), "1.0");
     assert_eq!(out(&["major-minor", "0.936.2"]), "0.936");
-    assert_eq!(out(&["banner", "1.0.0-rc.3"]), "1.0 (release candidate)");
+    assert_eq!(out(&["banner", "1.0.0-rc.3"]), "1.0, release candidate");
     assert_eq!(out(&["banner", "1.0.0"]), "1.0");
     assert_eq!(out(&["npm-tag-args", "1.0.0-rc.1"]), "--tag next");
     assert_eq!(out(&["npm-tag-args", "1.0.0"]), "");
@@ -466,7 +466,7 @@ fn bump_version_takes_a_candidate_and_keeps_the_banners_at_major_minor() {
             .contains("\"version\": \"1.0.0-rc.1\"")
     );
     // The Book's banners say MAJOR.MINOR and that this is a candidate.
-    let rc = "1.0 (release candidate)";
+    let rc = "1.0, release candidate";
     assert!(
         s.read(&format!("{docs}/book/index.md"))
             .contains(&format!("currently v{rc})"))
@@ -538,5 +538,5 @@ fn bump_version_refuses_what_is_not_a_release_or_a_candidate() {
 /// The banner text the Book guard expects is the text `bump-version.sh` writes.
 #[test]
 fn the_banner_rule_is_the_helpers() {
-    assert_eq!(out(&["banner", "1.0.0-rc.1"]), "1.0 (release candidate)");
+    assert_eq!(out(&["banner", "1.0.0-rc.1"]), "1.0, release candidate");
 }
