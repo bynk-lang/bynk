@@ -576,3 +576,33 @@ fn bump_version_refuses_what_is_not_a_release_or_a_candidate() {
 fn the_banner_rule_is_the_helpers() {
     assert_eq!(out(&["banner", "1.0.0-rc.1"]), "1.0, release candidate");
 }
+
+/// The site's prebuild reads the workspace version too (`build-llms-full.mjs`), with its own
+/// pattern: it failed the docs build at `1.0.0-rc.1` ("could not read workspace version"). Run it
+/// on the real tree and check it writes the banner text `bump-version.sh` writes for this version.
+#[test]
+fn the_site_prebuild_reads_a_candidates_version() {
+    if !have_node() {
+        return;
+    }
+    let s = Scratch::new("llms");
+    let out = s.0.join("llms-full.txt");
+    let o = Command::new("node")
+        .args(["site/scripts/build-llms-full.mjs", "--out"])
+        .arg(&out)
+        .current_dir(repo())
+        .output()
+        .unwrap();
+    assert!(
+        o.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    );
+    let expected = helper(&["banner", env!("CARGO_PKG_VERSION")]).1;
+    let text = fs::read_to_string(&out).unwrap();
+    assert!(
+        text.contains(&format!("pre-1.0 (currently v{expected}).")),
+        "llms-full.txt does not carry `currently v{expected}`"
+    );
+}
