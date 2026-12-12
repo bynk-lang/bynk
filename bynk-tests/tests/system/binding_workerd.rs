@@ -2118,9 +2118,9 @@ fn tcp_servers() -> TcpServers {
         });
         port
     }
-    let gone = listener();
-    let gone_port = gone.local_addr().unwrap().port();
-    drop(gone);
+    // Claimed from the shared port registry and never bound: nothing listens on it, and no other
+    // test is issued it, so the refusal can't turn into a connection to a parallel workerd.
+    let [gone_port] = wrangler::ports::free_ports();
     TcpServers {
         line: serve(listener(), |mut stream| {
             let mut buf = [0u8; 64];

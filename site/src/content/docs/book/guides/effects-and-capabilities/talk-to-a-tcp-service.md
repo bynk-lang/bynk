@@ -101,11 +101,10 @@ branches (the reply, the failure) without a socket:
 
 ```bynk,fragment
 suite shop.cache {
-	stub Cache.withConnection(_) returns Ok(Ok("+PONG"))
-
 	case "pings" {
-		let r <- api.call()
-		expect r == "+PONG"
+		stub Cache.withConnection(_) returns Ok(Ok("+PONG"))
+		let r <- api.GET("/ping") by Visitor
+		expect r is Ok("+PONG")
 	}
 }
 ```
