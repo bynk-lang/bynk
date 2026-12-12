@@ -1,11 +1,6 @@
----
-level: minor
-changelog: `Tcp` (experimental) now runs: `withConnection` connects with `connect()` and hands its closure a buffered connection, with reads bounded by the instance's `@timeout`, a connection that fails closed on STARTTLS, and a closed flag so a call that outlives the closure finds `Err(Closed)` (refs #3518)
----
+# 1252 — `WorkersTcp` frames reads over a buffer, bounds every read by `@timeout`, and closes with the closure
 
-## ADR: tcp-runtime-buffered-reads
-title: `WorkersTcp` frames reads over a buffer, bounds every read by `@timeout`, and closes with the closure
-summary: How the Workers runtime behind `Tcp.withConnection` connects, reads, upgrades and closes
+- **Status:** Accepted (v0.939)
 
 **Context.** The surface ADR fixed what a program can write and the checker refuses the rest. What
 a connection does at run time was left to this slice, using what the slice-0 probes measured on

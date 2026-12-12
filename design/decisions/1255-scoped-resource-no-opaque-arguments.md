@@ -1,12 +1,6 @@
----
-level: minor
-probes: diagnostic_coverage, emit_diagnostics, explained_codes
-changelog: While a `Tcp` connection is in scope, an effect, a function or a stream is not passed to a function (`bynk.tcp.scoped_effect_passed`), which closes the indirect route by which an effect that captured the connection could run after it was closed (closes #5400)
----
+# 1255 — While a scoped resource is in scope, no opaque value is passed to a function
 
-## ADR: scoped-resource-no-opaque-arguments
-title: While a scoped resource is in scope, no opaque value is passed to a function
-summary: How `Tcp.withConnection` keeps an effect that captured its connection from running after the connection is closed, and what the rule costs
+- **Status:** Accepted (v0.940)
 
 **Context.** A connection is valid until the closure `withConnection` runs finishes. The checker already
 refuses a closure result that holds one (`bynk.tcp.connection_escapes`) and refuses `detach`, `within` and

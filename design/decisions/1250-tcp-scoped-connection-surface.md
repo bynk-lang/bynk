@@ -1,13 +1,6 @@
----
-level: minor
-raises: emit_abi_shapes — the std adapter now declares `TlsConn`, `TcpConn`, `TcpError` and `Tcp`, each a new shape in the emitted ABI (#3518)
-probes: diagnostic_coverage, emit_abi_shapes, emit_diagnostics, explained_codes
-changelog: `Tcp` (experimental): a named instance fixes a TCP destination, and `withConnection` runs a closure with a `TlsConn` or `TcpConn` that cannot leave it (`bynk.tcp.*` checks; the runtime follows) (refs #3518)
----
+# 1250 — A `Tcp` connection is a closure-scoped value, and `withConnection` is the one capability operation that takes a closure
 
-## ADR: tcp-scoped-connection-surface
-title: A `Tcp` connection is a closure-scoped value, and `withConnection` is the one capability operation that takes a closure
-summary: How slice 1 of outbound TCP types `withConnection`, keeps a connection inside its closure, and what it refuses
+- **Status:** Accepted (v0.937)
 
 **Context.** The outbound-TCP ADR fixed the surface (`Tcp` instance, `withConnection`, `TlsConn`,
 `TcpConn`, buffered reads, `startTls`, `TcpError`) and left the lambda form to slice 1. Two things in

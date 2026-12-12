@@ -1,11 +1,6 @@
----
-level: patch
-changelog: The release tooling carries a release candidate (`1.0.0-rc.N`) as a pre-release in every channel. `scripts/bump-version.sh` takes `X.Y.Z-rc.N`, the stamp counts candidates, the release workflow compares the whole tag with the manifest version, publishes the grammar to npm under `next` and marks the GitHub release a pre-release, each candidate has its own release page, and the release notes cover since the previous candidate
----
+# 1254 — A release candidate is a version of its own: whole-tag checks, a page per candidate, and notes since the previous candidate
 
-## ADR: release-candidate-tooling
-title: A release candidate is a version of its own: whole-tag checks, a page per candidate, and notes since the previous candidate
-summary: What #5346 settles so that 1.0.0-rc.1 can be cut: the version type, how the stamp counts candidates, the page name, the pre-release flags, the notes bases and the banner wording
+- **Status:** Accepted (v0.939.4)
 
 - **Provenance:** #5346, from Part 4 of `bynk-release-discipline.md` (#5338). The coordinator ruled the page name.
 - **Relates:** `bynk-release-discipline.md` Part 4, `bynk-1.0-definition.md`.

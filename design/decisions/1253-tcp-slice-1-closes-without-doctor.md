@@ -1,11 +1,6 @@
----
-level: patch
-changelog: `Tcp` (experimental): a workerd conformance test pins the runtime's reads and failures against the real platform, and the guide, the `bynk dev` note, the hover text and the docs link follow (refs #3518)
----
+# 1253 — Slice 1 of outbound TCP checks its runtime on workerd, and leaves `bynk doctor` out
 
-## ADR: tcp-slice-1-closes-without-doctor
-title: Slice 1 of outbound TCP checks its runtime on workerd, and leaves `bynk doctor` out
-summary: What slice 1 tests against the real platform, what its docs say, and why `bynk doctor` has no `Tcp` row
+- **Status:** Accepted (v0.939.1)
 
 **Context.** The surface ADR and the runtime ADR fixed what a program can write and what a connection
 does. The runtime is tested against a scripted socket that follows what the slice-0 probes measured, which
