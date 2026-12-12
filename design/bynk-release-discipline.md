@@ -339,12 +339,20 @@ between Part 1's pre-1.0 releases and its monthly cadence from 1.0.
 
 ### Versioning and publication
 
-**These are requirements on the release tooling, not a description of it.** The release
-workflow and scripts do not yet do what follows: they were written for stable `X.Y.Z`
-releases, and followed as they stand a candidate either fails the tag check or publishes as
-a stable release that cannot be unpublished. The gaps are tracked in
-[#5346](https://github.com/bynk-lang/bynk/issues/5346). **`1.0.0-rc.1` is not cut until
-#5346 is closed.**
+**These are requirements on the release tooling, and the tooling now meets them**
+([#5346](https://github.com/bynk-lang/bynk/issues/5346)). The release workflow and scripts
+were written for stable `X.Y.Z` releases; they now carry a candidate as a pre-release in
+every channel:
+
+- `scripts/bump-version.sh` takes `X.Y.Z-rc.N`, and `scripts/ci/release-version.sh` holds the
+  version rules (parse, whole-tag check, page stem, npm dist-tag, pre-release flag) that
+  both it and `release.yml` use.
+- `cargo xtask stamp` counts candidates: while the workspace version is `1.0.0-rc.N`, each
+  merged increment, whatever its level, becomes `rc.N+1`. Cutting the release itself
+  (`rc.N` to `1.0.0`) is not an increment: it is `scripts/bump-version.sh 1.0.0`.
+- Each candidate has its own release page, `v1-0-0-rc-1.md`; the release keeps `v1-0-0.md`.
+- The Book's banners keep `MAJOR.MINOR` and, while the version is a candidate, read
+  "v1.0 (release candidate)".
 
 A candidate is `1.0.0-rc.N`, N counting from 1. That is an ordinary semver pre-release,
 and each channel must carry it as that channel's own prerelease, with none of them
@@ -388,9 +396,11 @@ over a range, and the range depends on the release:
   candidate: an upgrader who skipped the series and moves straight from the last 0.x
   release to 1.0.0 needs that delta.
 
-`cargo xtask release-notes` must pick those bases: the last stable release for `rc.1` and
-for `1.0.0`, and the previous candidate for each later candidate. That is a requirement on
-the tool, in #5346, like the ones above. A breaking change between candidates is recorded as a `breaking:`
+`cargo xtask release-notes` picks those bases: the last stable release for `rc.1` and
+for `1.0.0`, and the previous candidate (the greatest earlier `v1.0.0-rc.M` tag) for each later
+candidate, falling back to the last stable release when no earlier candidate was tagged.
+Candidates are counted by merged increments, so a tagged `rc.K` may skip numbers, and the
+note for it covers everything after the previous tag. A breaking change between candidates is recorded as a `breaking:`
 line in its increment's pending file, as it is today, and that line is what the note is
 built from.
 

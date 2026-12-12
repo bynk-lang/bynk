@@ -1340,7 +1340,7 @@ fn release_notes(args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     };
     let Some(version) = xtask::release_notes::parse_release_tag(tag) else {
-        eprintln!("xtask release-notes: {tag:?} is not a `vX.Y.Z[-suffix]` tag");
+        eprintln!("xtask release-notes: {tag:?} is not a `vX.Y.Z` or `vX.Y.Z-rc.N` tag");
         return ExitCode::from(2);
     };
     let root = repo_root();
