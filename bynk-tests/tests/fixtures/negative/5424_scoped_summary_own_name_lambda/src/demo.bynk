@@ -1,0 +1,23 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn }
+
+capability Cache = Tcp @host("cache.example") @port(6379)
+
+type Obj = {
+	v: Int,
+}
+
+// #5424: and so is one inside a lambda whose parameter has the function's name.
+fn retry(n: Int, f: () -> Effect[Result[String, TcpError]], alt: Int) -> Effect[()] {
+	let go = ((retry: (Int, () -> Effect[Result[String, TcpError]]) -> Effect[()]) => retry(n, f))
+	Effect.pure(())
+}
+
+service api from http {
+	on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Cache {
+		let o = Obj { v: 1 }
+		let r <- Cache.withConnection((c: TlsConn) => { Effect.pure("done") })
+		Ok("x")
+	}
+}

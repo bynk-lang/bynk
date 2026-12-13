@@ -646,7 +646,17 @@ fn scoped_arg_candidates<'a>(
         }
         Some(Callee::Fn(decl, _) | Callee::Static(decl, _) | Callee::Method(decl, _)) => {
             let method = matches!(ctx.callees.get(&expr.id), Some(Callee::Method(..)));
-            let passed = args.iter().chain(receiver.filter(|_| method));
+            // An argument the callee only applies (`retry(3, () => c.readLine())`) is accepted: the
+            // summary of its parameter (#5424) says the body cannot keep it past the call. The
+            // receiver is not summarised and stays refused.
+            let kept = |j: usize| super::scoped_summary::may_outlive(decl, j);
+            let receiver = receiver.filter(|_| method);
+            let passed = args
+                .iter()
+                .enumerate()
+                .filter(|(j, _)| kept(*j))
+                .map(|(_, a)| a)
+                .chain(receiver);
             for a in passed {
                 if let Some(why) = opaque_of(a) {
                     out.push(ScopedCandidate {
@@ -961,7 +971,7 @@ mod tests {
     #[test]
     fn a_value_typed_by_a_type_parameter_is_not_passed_while_a_connection_is_in_scope() {
         check(&format!(
-            "{TLS}fn sink[T](x: T) -> Effect[()] {{\n  Effect.pure(())\n}}\n\nfn relay[T](c: TlsConn, x: T) -> Effect[()] {{\n  sink(x)\n}}\n"
+            "{TLS}fn sink[T](x: T) -> Effect[()] {{\n  let keep = (() => x)\n  Effect.pure(())\n}}\n\nfn relay[T](c: TlsConn, x: T) -> Effect[()] {{\n  sink(x)\n}}\n"
         ))
         .assert_reports("bynk.tcp.scoped_effect_passed");
     }

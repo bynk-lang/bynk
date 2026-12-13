@@ -1,0 +1,23 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn }
+
+capability Cache = Tcp @host("cache.example") @port(6379)
+
+type Job = {
+	run: Effect[Result[String, TcpError]],
+}
+
+fn keep(e: Effect[Result[String, TcpError]]) -> Effect[()] {
+	Job { run: e }.run.detach()
+}
+
+service api from http {
+	on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Cache {
+		let r <- Cache.withConnection((c: TlsConn) => {
+			let a <- keep(c.readLine())
+			Effect.pure("done")
+		})
+		Ok("x")
+	}
+}

@@ -1,0 +1,30 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn }
+consumes bynk { TimedOut }
+
+capability Cache = Tcp @host("cache.example") @port(6379)
+
+// #5424: `wrap` returns its argument. A returned value reaches the caller as the value of the
+// call, where the rules that already refuse an opaque value in scope apply to it.
+fn wrap(e: Effect[Result[String, TcpError]]) -> Effect[Result[String, TcpError]] {
+	e
+}
+
+fn bg(e: Effect[Result[String, TcpError]]) -> Effect[()] {
+	e.detach()
+}
+
+type Job = {
+	run: Effect[Result[String, TcpError]],
+}
+
+service api from http {
+	on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Cache {
+		let r <- Cache.withConnection((c: TlsConn) => {
+			let a <- wrap(c.readLine()).within(1.second)
+			Effect.pure("done")
+		})
+		Ok("x")
+	}
+}

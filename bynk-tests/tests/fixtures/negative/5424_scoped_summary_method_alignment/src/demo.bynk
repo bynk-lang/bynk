@@ -1,0 +1,29 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn }
+
+capability Cache = Tcp @host("cache.example") @port(6379)
+
+type Obj = {
+	v: Int,
+}
+
+// #5424: `self` is not in `params`, so argument 0 is judged against `keep`, which this method detaches,
+// and not against `use`, which it only runs.
+fn Obj.run(self, keep: Effect[Result[String, TcpError]], use: Effect[Result[String, TcpError]])
+	-> Effect[()]
+{
+	let a <- use
+	keep.detach()
+}
+
+service api from http {
+	on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Cache {
+		let o = Obj { v: 1 }
+		let r <- Cache.withConnection((c: TlsConn) => {
+			let a <- o.run(c.readLine(), c.readLine())
+			Effect.pure("done")
+		})
+		Ok("x")
+	}
+}

@@ -1,0 +1,2 @@
+bynk.resolve.arity_mismatch
+expects 3 argument(s), but 2 were given
