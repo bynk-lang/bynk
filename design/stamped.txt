@@ -2107,3 +2107,7 @@ claude-first-party-pin 4903ff8bea8c892c 0.939.3
 claude-l46-5346-prerelease f8685516dce82def 0.939.4 adr:1254
 claude-l50-5400-scoped-effects 6031e533dcae68e3 0.940.0 adr:1255
 claude-l46-5439-draft-release 5492984d6d184623 1.0.0-rc.2 adr:1256
+claude-l50-5424-callee-summaries f3df3727cfdd10e1 1.0.0-rc.3 adr:1257
+l47-5367-upgrade-notes 0d1796b8e9904b42 1.0.0-rc.4
+l42-5366-cron-instant-fix 865d78f0fcdaef34 1.0.0-rc.5
+claude-l50-5419-tcp-scripted-double 5f5430935dce5a49 1.0.0-rc.6 adr:1258

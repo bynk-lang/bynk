@@ -17,6 +17,8 @@ or a row links to no file. Summaries and statuses are curated by hand; the
 
 | # | Decision | Status |
 |---|---|---|
+| [1258](1258-tcp-scripted-connection-double.md) | **A scripted connection runs the withConnection closure under test** (v1.0.0-rc.6) — A stub right-hand side that scripts the peer, so the closure's protocol logic runs against the real runtime | Accepted (v1.0.0-rc.6) |
+| [1257](1257-scoped-resource-callee-summaries.md) | **A callee summary relaxes the scoped-resource refusal for a helper that only applies its argument** (v1.0.0-rc.3) — Per-parameter "may outlive" summaries, computed from the callee's own body | Accepted (v1.0.0-rc.3) |
 | [1256](1256-release-draft-then-publish.md) | **The GitHub release is a draft until every asset is on it** (v1.0.0-rc.2) — What #5439 settles: why the release is created as a draft, how the draft is checked, and how it is published | Accepted (v1.0.0-rc.2) |
 | [1255](1255-scoped-resource-no-opaque-arguments.md) | **While a scoped resource is in scope, no opaque value is passed to a function** (v0.940) — How `Tcp.withConnection` keeps an effect that captured its connection from running after the connection is closed, and what the rule costs | Accepted (v0.940) |
 | [1254](1254-release-candidate-tooling.md) | **A release candidate is a version of its own: whole-tag checks, a page per candidate, and notes since the previous candidate** (v0.939.4) — What #5346 settles so that 1.0.0-rc.1 can be cut: the version type, how the stamp counts candidates, the page name, the pre-release flags, the notes bases and the banner wording | Accepted (v0.939.4) |

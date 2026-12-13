@@ -1,12 +1,6 @@
----
-level: minor
-probes: diagnostic_coverage, emit_diagnostics, explained_codes
-changelog: A unit or integration test scripts a TCP connection, so the closure `withConnection` runs is exercised
----
+# 1258 — A scripted connection runs the withConnection closure under test
 
-## ADR: tcp-scripted-connection-double
-title: A scripted connection runs the withConnection closure under test
-summary: A stub right-hand side that scripts the peer, so the closure's protocol logic runs against the real runtime
+- **Status:** Accepted (v1.0.0-rc.6)
 
 **Status: decided.** The maintainer ruled that the syntax ships in the next release candidate, and the spelling below is approved.
 
