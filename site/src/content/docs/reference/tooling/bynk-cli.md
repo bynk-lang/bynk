@@ -191,7 +191,7 @@ bynk <command> [options]
 | [`bynk registry`](#bynk-registry) | Build and maintain a package registry in a directory, and serve it with a publish API. |
 | [`bynk explain`](#bynk-explain) | Explain a diagnostic code — what the rule is, why it exists, how to fix it. |
 | [`bynk book`](#bynk-book) | Print the Bynk Book as this toolchain documents it. |
-| [`bynk upgrade-notes`](#bynk-upgrade-notes) | Print the Upgrading entries between a version and this toolchain. |
+| [`bynk upgrade-notes`](#bynk-upgrade-notes) | Print the Upgrading entries since a version. |
 | [`bynk mcp`](#bynk-mcp) | Serve the toolchain's read-only answers to an AI agent over the Model Context Protocol (stdio). |
 
 ---

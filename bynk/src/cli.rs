@@ -96,7 +96,7 @@ pub const COMMAND_GROUPS: &[(&str, &[&str])] = &[
     ),
     (
         "Help and tooling",
-        &["doctor", "explain", "book", "mcp", "help"],
+        &["doctor", "explain", "book", "upgrade-notes", "mcp", "help"],
     ),
 ];
 
@@ -1103,7 +1103,7 @@ pub enum Command {
         #[arg(default_value = ".")]
         path: PathBuf,
     },
-    /// Print the Upgrading entries between a version and this toolchain.
+    /// Print the Upgrading entries since a version.
     ///
     /// The breaking-change entries of the Upgrading page that fall after `--from` and up to
     /// the `bynk` you run, oldest first (the order to apply them), taken from the copy
