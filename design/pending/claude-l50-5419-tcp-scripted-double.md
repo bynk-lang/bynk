@@ -1,5 +1,6 @@
 ---
 level: minor
+probes: diagnostic_coverage, emit_diagnostics, explained_codes
 changelog: A unit or integration test scripts a TCP connection, so the closure `withConnection` runs is exercised
 ---
 
