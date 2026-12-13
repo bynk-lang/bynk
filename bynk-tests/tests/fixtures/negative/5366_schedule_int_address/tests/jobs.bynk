@@ -1,0 +1,13 @@
+// #5366: before v0.644.0 a test addressed a cron handler with the `Int` milliseconds. Each wrongly
+// typed `Int` address is wrapped whole, so the expression's own precedence is kept.
+suite jobs {
+  case "a literal address" {
+    let r <- sweeper.schedule("0 0 * * *", 3600000)
+    expect r is Ok(_)
+  }
+
+  case "an arithmetic address" {
+    let r <- sweeper.schedule("0 0 * * *", 5 * 86400000 + 1)
+    expect r is Ok(_)
+  }
+}

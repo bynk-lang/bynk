@@ -454,7 +454,7 @@ A handler on a `by` route that reads `headers.bearer()` or `headers.get("authori
 
 ## v0.644.0
 
-A cron handler declared `(at: Int)` is now `bynk.cron.bad_params`, and a test's `svc.schedule("…", 3600000)` address needs an `Instant`; write `(at: Instant)`, `Instant.fromEpochMillis(3600000)`, and `at.toEpochMillis()` where the body needs the number.
+A cron handler declared `(at: Int)` is now `bynk.cron.bad_params`, and a test's `svc.schedule("…", 3600000)` address needs an `Instant`; write `(at: Instant)`, `Instant.fromEpochMillis(3600000)`, and `at.toEpochMillis()` where the body needs the number. `bynk check --fix` makes both edits from v0.644.0 on: it declares the parameter an `Instant` and reads each use of it as `at.toEpochMillis()`, and wraps an `Int` address as `Instant.fromEpochMillis(…)` around the whole expression (`due() + 5 * 86400000` becomes `Instant.fromEpochMillis(due() + 5 * 86400000)`). A handler whose body binds the same name again, and an address that is not an `Int`, are left as they are, with the diagnostic, for you to rewrite.
 
 ## v0.642.0
 

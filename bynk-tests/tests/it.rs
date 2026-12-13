@@ -437,6 +437,8 @@ mod system {
     mod coverage_behaviour;
     #[path = "cron_failed_workerd.rs"]
     mod cron_failed_workerd;
+    #[path = "cron_instant_fix.rs"]
+    mod cron_instant_fix;
     #[path = "cross_context_caller.rs"]
     mod cross_context_caller;
     #[path = "cross_context_conformance.rs"]

@@ -1,0 +1,10 @@
+context jobs
+
+// #5366: the pre-v0.644.0 form, `at: Int`. The fix declares an `Instant` and reads the number where
+// the body used it as one.
+service sweeper from cron {
+  on schedule("0 0 * * *") (at: Int) -> Effect[Result[(), String]] {
+    let next = at + 86400000
+    if next > at { Ok(()) } else { Err("the clock went backwards") }
+  }
+}

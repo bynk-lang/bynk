@@ -8837,19 +8837,27 @@ fn check_cron_params(handler: &Handler, table: &UnitTable, errors: &mut Vec<Comp
             continue;
         }
         let Some(kind) = kind else {
-            errors.push(
-                CompileError::new(
-                    "bynk.cron.bad_params",
-                    p.type_ref.span(),
-                    format!(
-                        "an `on schedule` parameter must be `Instant` (the scheduled time) or `CronSchedule` (the schedule that fired), got `{}`",
-                        ts_type_ref_display(&p.type_ref),
-                    ),
-                )
-                .with_note(
-                    "declare `at: Instant`; where the body needs the number, use `at.toEpochMillis()`. `schedule: CronSchedule` is the expression that fired this run",
+            let mut err = CompileError::new(
+                "bynk.cron.bad_params",
+                p.type_ref.span(),
+                format!(
+                    "an `on schedule` parameter must be `Instant` (the scheduled time) or `CronSchedule` (the schedule that fired), got `{}`",
+                    ts_type_ref_display(&p.type_ref),
                 ),
+            )
+            .with_note(
+                "declare `at: Instant`; where the body needs the number, use `at.toEpochMillis()`. `schedule: CronSchedule` is the expression that fired this run",
             );
+            // #5366: an `Int` time parameter is the pre-v0.644.0 form; the fix declares the
+            // `Instant` and reads the number where the body used it, when that is exact.
+            if let Some(edits) = crate::cron_instant_fix::int_param_to_instant(handler, p) {
+                err = err.with_suggestion(
+                    "declare the parameter as an `Instant`, and read the number as `.toEpochMillis()`",
+                    edits,
+                    bynk_syntax::error::Applicability::MachineApplicable,
+                );
+            }
+            errors.push(err);
             continue;
         };
         if seen.contains(&kind) {

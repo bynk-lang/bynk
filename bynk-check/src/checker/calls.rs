@@ -6762,7 +6762,7 @@ pub(super) fn check_address_args(
         if let (Some(a), Some(p)) = (arg_ty, expected)
             && !compatible(a, p, tys)
         {
-            ctx.errors.push(CompileError::new(
+            let mut err = CompileError::new(
                 "bynk.types.argument_mismatch",
                 arg.span,
                 format!(
@@ -6772,7 +6772,30 @@ pub(super) fn check_address_args(
                     p.display(tys),
                     param.name.name
                 ),
-            ));
+            );
+            // #5366 (v0.644.0): a schedule address that is an `Int` of epoch milliseconds becomes
+            // `Instant.fromEpochMillis(…)` around the whole expression, which is the same instant.
+            // Any other type is left alone.
+            if addr == "schedule"
+                && matches!(&*tys.get(a), Ty::Base(BaseType::Int))
+                && matches!(&*tys.get(p), Ty::Base(BaseType::Instant))
+            {
+                err = err.with_suggestion(
+                    "wrap the epoch milliseconds in `Instant.fromEpochMillis(…)`",
+                    vec![
+                        (
+                            Span::new_in(arg.span.file, arg.span.start, arg.span.start),
+                            "Instant.fromEpochMillis(".to_string(),
+                        ),
+                        (
+                            Span::new_in(arg.span.file, arg.span.end, arg.span.end),
+                            ")".to_string(),
+                        ),
+                    ],
+                    bynk_syntax::error::Applicability::MachineApplicable,
+                );
+            }
+            ctx.errors.push(err);
         }
     }
 }
