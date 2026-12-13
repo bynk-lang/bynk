@@ -79,6 +79,7 @@ pub(crate) mod show_shape;
 mod string_generators;
 mod stub_agent;
 mod stub_clause;
+mod stub_connects;
 mod stub_wire;
 mod stubs;
 mod system_jobs;

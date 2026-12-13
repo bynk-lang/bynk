@@ -8,6 +8,7 @@ use super::stub_clause::{
 use super::*;
 
 mod r2;
+use super::stub_connects;
 use crate::emitter::RuntimeUse;
 use crate::emitter::ts_types::ts_type_ref_qualified_multi_ts_type;
 use r2::R2_DOUBLE_BODY;
@@ -18,7 +19,7 @@ use bynk_check::d1_migrations::MigrationFile;
 use bynk_check::test_suites::{self, ResolvedStub, StubScope};
 use bynk_syntax::ast::{
     ArgPattern, BaseType, CapabilityOp, Commons, CommonsForm, CommonsItem, Expr, Ident, Param,
-    QualifiedName, ScriptStep, SeqOutcome, StubClause, StubRhs, Trivia, TypeRef,
+    QualifiedName, SeqOutcome, StubClause, StubRhs, Trivia, TypeRef,
 };
 use bynk_syntax::span::Span;
 use bynk_ts::{
@@ -504,7 +505,7 @@ pub(super) fn emit_stub_class(
 }
 
 /// `(async () => { body })()`: a block run in place, for a value that needs its own statements.
-fn iife(body: Vec<TsStmt>) -> TsExpr {
+pub(super) fn iife(body: Vec<TsStmt>) -> TsExpr {
     call(paren(block_arrow(Vec::new(), true, body)), Vec::new())
 }
 
@@ -631,57 +632,14 @@ pub(super) fn emit_stub_rhs(
         },
         // #2683: `never` — the call stays in flight for ever.
         StubRhs::Never(_) => vec![ret(await_expr(call(ident("__bynkNever"), Vec::new())))],
-        // #5419: the closure runs on the capability's own provider, over a socket whose peer is the
-        // script; a step's bytes are the value written in the script, lowered like any stub value.
-        StubRhs::Connects(steps, _) => {
-            let value = |e: &Expr| {
-                let block = lower_stub_value_block(
-                    e,
-                    &TypeRef::Base(BaseType::String, e.span),
-                    &[],
-                    fixtures,
-                    target_name,
-                    unit_tables,
-                    unit_uses,
-                    unit_consumes,
-                    unit_consumes_aliases,
-                    runtime_use,
-                    hidden,
-                    tys,
-                    None,
-                );
-                await_expr(iife(block))
-            };
-            let items = steps
-                .iter()
-                .map(|s| {
-                    let mut fields = vec![("kind".to_string(), str_lit(s.keyword()))];
-                    if let ScriptStep::Read(e, _) | ScriptStep::Write(e, _) = s {
-                        fields.push(("data".to_string(), value(e)));
-                    }
-                    TsExpr::object(fields)
-                })
-                .collect();
-            let closure = op
-                .params
-                .first()
-                .map_or_else(|| "f".to_string(), |p| p.name.name.clone());
-            vec![ret(await_expr(call(
-                ident("__bynkScriptedConnection"),
-                vec![
-                    member(
-                        paren(TsExpr::As {
-                            expr: Box::new(ident("this")),
-                            ty: TsType::named("unknown as { __base: unknown }"),
-                        }),
-                        "__base".to_string(),
-                    ),
-                    str_lit(clause.capability.name.clone() + "." + &clause.method.name),
-                    TsExpr::array(items),
-                    ident(closure),
-                ],
-            )))]
-        }
+        // #5419: the closure runs on the capability's own provider, over a scripted socket.
+        StubRhs::Connects(steps, _) => stub_connects::connects_stmts(
+            (clause, steps, op),
+            fixtures,
+            (target_name, unit_tables),
+            (unit_uses, unit_consumes, unit_consumes_aliases),
+            (runtime_use, hidden, tys),
+        ),
         StubRhs::Fails(_) | StubRhs::Faulted(_) => vec![stub_fault_stmt()],
         StubRhs::Rejected(refusal, _) => {
             vec![stub_call_outcome_stmt("Rejected", Some(&refusal.name))]
@@ -1358,16 +1316,7 @@ pub(super) fn stub_overlay(rp: &ResolvedStub, ty: &str, base: Option<TsExpr>) ->
         callee: Box::new(ident(stub_class_name(cap))),
         args,
     };
-    // #5419: a `connects` clause runs the closure on the base, so the stub is told which it is.
-    let stub = if rp
-        .clauses
-        .iter()
-        .any(|c| matches!(c.rhs, StubRhs::Connects(..)))
-    {
-        call(ident("__bynkWithBase"), vec![stub, base.clone()])
-    } else {
-        stub
-    };
+    let stub = stub_connects::with_base(rp, stub, &base);
     TsExpr::As {
         expr: Box::new(call(
             ident("__bynkOverlay"),
@@ -1621,17 +1570,6 @@ fn rate_limit_double(owner: &str, cap: &str, ns: &str, name: &str, harness_clock
     )
 }
 
-/// #5419: a `Tcp` instance's unit-tier double: the real `WorkersTcp`, whose socket is not there. A
-/// test never reaches the network, so a connection no `stub … connects` scripts is the named "not
-/// stubbed" error, as for every other capability. `__NAME__` is the instance's name and
-/// `__CONFIG__` its destination and limits as the runtime's `TcpConfig`.
-pub(super) const TCP_DOUBLE_BODY: &str = r#"  return new bynk_cloudflare__binding.WorkersTcp("__NAME__", __CONFIG__, () => {
-    const e = new globalThis.Error("bynk: `__NAME__.withConnection` is not stubbed, and a test never reaches the network — add `stub __NAME__.withConnection(_) connects { … }`");
-    (e as { bynkNotStubbed?: boolean }).bynkNotStubbed = true;
-    throw e;
-  });
-"#;
-
 /// #291: the deterministic test double for platform capability `cap` (owned by
 /// first-party unit `owner`, imported in the test module as `ns`), as the
 /// definition of a `__bynkTest_<name>()` factory — `name` is `cap`, or a
@@ -1708,7 +1646,7 @@ pub(super) fn platform_double(
         // #5419: the real `WorkersTcp`, whose socket is not there: a test never reaches the network,
         // so a connection that no `stub … connects` scripts is the named "not stubbed" error, as for
         // every other capability.
-        ("bynk.cloudflare", "Tcp") => TCP_DOUBLE_BODY
+        ("bynk.cloudflare", "Tcp") => stub_connects::TCP_DOUBLE_BODY
             .replace("__NAME__", name)
             .replace(
                 "__CONFIG__",
