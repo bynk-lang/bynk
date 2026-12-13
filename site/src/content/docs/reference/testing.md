@@ -1737,6 +1737,43 @@ stub Net.fetch(_)  returns each [fails, fails, ok(resp)] // fails twice, then su
   threaded cursor) exceeds a fixed sequence and is a reserved **virtual fixture** —
   a named follow-on, not shipped in v0.118.
 
+### Scripting a TCP connection — `connects` {#stub-connects}
+
+A `stub` of a scoped operation (`Tcp.withConnection`, which runs a closure on a connection) can
+script the peer instead of answering the call. The closure then runs on the capability's own provider
+(the real `WorkersTcp`), over a socket whose peer is the script, so the closure's framing, buffering
+and limits are the production ones:
+
+```bynk,fragment
+stub Cache.withConnection(_) connects {
+	write "PING\r\n"
+	read "+PONG\r\n"
+	close
+}
+```
+
+| Step | The peer |
+|---|---|
+| `read <String \| Bytes>` | hands the closure a chunk when it reads |
+| `write <String \| Bytes>` | expects these bytes next, matched against the written byte stream |
+| `reset` | ends the script with a reset connection (`Reset`) |
+| `close` | ends it with an orderly end of stream (`Closed`) |
+| `hang` | leaves a read pending (`Timeout` once the instance's `@timeout` passes) |
+
+- **`write` matches the byte stream.** Joining or splitting the closure's writes is not a bug: two
+  sends that together make the bytes satisfy one `write`, and one send can satisfy two consecutive
+  `write` steps. A mismatch fails the case with the offset, the bytes expected and the bytes written.
+- **`reset`, `close` and `hang` are terminal.** A step after one is `bynk.stub.step_after_terminal`.
+- **A script is a conversation, taken in order, and fails the case when it is misused.** A read after
+  the script runs out and a write past its end fail ("the script is exhausted"; it is never a silent
+  `close`), as does a write while the script expects a `read` first. A script not fully consumed when
+  the closure returns fails too, naming the step left over: an unread `read` or a `write` never made.
+- `read` and `write` take a `String` or `Bytes` (`bynk.stub.step_type`). `connects` is accepted at
+  `unit` and `integration`, and only on an operation that runs a closure on a scoped resource
+  (`bynk.stub.connects_not_scoped`).
+- `returns` still works for a case that does not care what the closure does: it answers without
+  running it.
+
 ### Latency and virtual time — `after`, `never` {#stub-latency}
 
 A stub can take time, to test a [`within`](/reference/capabilities/#within):

@@ -386,6 +386,43 @@ stub Net.fetch(_) returns each [fails, fails, ok(resp)]  // fails twice, then su
 (precedence: case > suite > the tier default). See the
 [`stub` reference](/reference/testing/#stub).
 
+## Script a TCP connection with `connects`
+
+`stub Cache.withConnection(_) returns …` answers a TCP call without running the closure you wrote,
+so the protocol inside it, the sends and the framed reads, is never tested. To run the closure,
+script the *peer* instead. The right-hand side `connects { … }` lists what the peer does, in order:
+
+```bynk,fragment
+suite shop.cache {
+	case "a ping is written and its reply read" {
+		stub Cache.withConnection(_) connects {
+			write "PING\r\n"
+			read "+PONG\r\n"
+			close
+		}
+		let r <- api.GET("/ping") by Visitor
+		expect r is Ok("+PONG")
+	}
+}
+```
+
+- `read <String | Bytes>` hands the closure a chunk when it reads. Several `read`s split a reply
+  across chunks, which is how a framing test is written: the real connection reassembles them.
+- `write <String | Bytes>` is what the closure must write next. It is matched against the *bytes
+  written*, not against the calls, so two sends that together make `"PING\r\n"` satisfy one `write`,
+  and one send can satisfy two. A mismatch fails the case and names the offset, the bytes expected
+  and the bytes written.
+- `reset`, `close` and `hang` end the script: the connection is reset (`Reset`), ends cleanly
+  (`Closed`), or never answers (`Timeout` once the instance's `@timeout` passes). Nothing may follow
+  one (`bynk.stub.step_after_terminal`).
+
+The closure runs on the real connection, so framing, buffering and limits are production's. Only the
+socket is scripted. A script is a conversation, taken in order, so it fails the case, saying where, if
+the closure reads past its end (end it with a terminal step to say what happens next), writes past
+its end, or returns with a step left over, an unread `read` or an unmade `write`. Use it at `unit` or
+`integration`; `connects` on an operation that does not run a closure on a connection is
+`bynk.stub.connects_not_scoped`.
+
 ## Move the clock with `advance Clock by`
 
 A case has one clock that starts at the epoch and moves only when the case says so.

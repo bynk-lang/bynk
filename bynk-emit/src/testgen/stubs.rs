@@ -18,7 +18,7 @@ use bynk_check::d1_migrations::MigrationFile;
 use bynk_check::test_suites::{self, ResolvedStub, StubScope};
 use bynk_syntax::ast::{
     ArgPattern, BaseType, CapabilityOp, Commons, CommonsForm, CommonsItem, Expr, Ident, Param,
-    QualifiedName, SeqOutcome, StubClause, StubRhs, Trivia, TypeRef,
+    QualifiedName, ScriptStep, SeqOutcome, StubClause, StubRhs, Trivia, TypeRef,
 };
 use bynk_syntax::span::Span;
 use bynk_ts::{
@@ -631,9 +631,57 @@ pub(super) fn emit_stub_rhs(
         },
         // #2683: `never` — the call stays in flight for ever.
         StubRhs::Never(_) => vec![ret(await_expr(call(ident("__bynkNever"), Vec::new())))],
-        // #5419: the lowering of a scripted connection is the next slice; until then the call
-        // faults, as an unanswered stub does.
-        StubRhs::Connects(..) => vec![stub_fault_stmt()],
+        // #5419: the closure runs on the capability's own provider, over a socket whose peer is the
+        // script; a step's bytes are the value written in the script, lowered like any stub value.
+        StubRhs::Connects(steps, _) => {
+            let value = |e: &Expr| {
+                let block = lower_stub_value_block(
+                    e,
+                    &TypeRef::Base(BaseType::String, e.span),
+                    &[],
+                    fixtures,
+                    target_name,
+                    unit_tables,
+                    unit_uses,
+                    unit_consumes,
+                    unit_consumes_aliases,
+                    runtime_use,
+                    hidden,
+                    tys,
+                    None,
+                );
+                await_expr(iife(block))
+            };
+            let items = steps
+                .iter()
+                .map(|s| {
+                    let mut fields = vec![("kind".to_string(), str_lit(s.keyword()))];
+                    if let ScriptStep::Read(e, _) | ScriptStep::Write(e, _) = s {
+                        fields.push(("data".to_string(), value(e)));
+                    }
+                    TsExpr::object(fields)
+                })
+                .collect();
+            let closure = op
+                .params
+                .first()
+                .map_or_else(|| "f".to_string(), |p| p.name.name.clone());
+            vec![ret(await_expr(call(
+                ident("__bynkScriptedConnection"),
+                vec![
+                    member(
+                        paren(TsExpr::As {
+                            expr: Box::new(ident("this")),
+                            ty: TsType::named("unknown as { __base: unknown }"),
+                        }),
+                        "__base".to_string(),
+                    ),
+                    str_lit(clause.capability.name.clone() + "." + &clause.method.name),
+                    TsExpr::array(items),
+                    ident(closure),
+                ],
+            )))]
+        }
         StubRhs::Fails(_) | StubRhs::Faulted(_) => vec![stub_fault_stmt()],
         StubRhs::Rejected(refusal, _) => {
             vec![stub_call_outcome_stmt("Rejected", Some(&refusal.name))]
@@ -1305,17 +1353,25 @@ pub(super) fn stub_overlay(rp: &ResolvedStub, ty: &str, base: Option<TsExpr>) ->
     if stub_is_suite_scoped(rp) {
         args.push(ident("__suite"));
     }
+    let base = base.unwrap_or_else(absent);
+    let stub = TsExpr::New {
+        callee: Box::new(ident(stub_class_name(cap))),
+        args,
+    };
+    // #5419: a `connects` clause runs the closure on the base, so the stub is told which it is.
+    let stub = if rp
+        .clauses
+        .iter()
+        .any(|c| matches!(c.rhs, StubRhs::Connects(..)))
+    {
+        call(ident("__bynkWithBase"), vec![stub, base.clone()])
+    } else {
+        stub
+    };
     TsExpr::As {
         expr: Box::new(call(
             ident("__bynkOverlay"),
-            vec![
-                base.unwrap_or_else(absent),
-                TsExpr::New {
-                    callee: Box::new(ident(stub_class_name(cap))),
-                    args,
-                },
-                str_lit(cap.as_str()),
-            ],
+            vec![base, stub, str_lit(cap.as_str())],
         )),
         ty: TsType::named(ty),
     }
@@ -1539,6 +1595,43 @@ pub(super) const ANALYTICS_DOUBLE_BODY: &str = r#"  const bytes = (text: string)
   };
 "#;
 
+/// P3 (#2342): the `RateLimit` double, a function of the instance's `limit` and `period`.
+fn rate_limit_double(owner: &str, cap: &str, ns: &str, name: &str, harness_clock: bool) -> TsStmt {
+    let now = if harness_clock { "__bynkClockNow" } else { "0" };
+    let params = vec![
+        TsParam {
+            default: Some(ident("globalThis.Number.POSITIVE_INFINITY")),
+            ..TsParam::new("limit", Some(TsType::named("number")))
+        },
+        TsParam {
+            default: Some(num_lit("60")),
+            ..TsParam::new("period", Some(TsType::named("number")))
+        },
+    ];
+    let body = format!(
+        "  const counts = new globalThis.Map<string, {{ window: number; count: number }}>();\n  return {{\n    async allow(key) {{\n      const window = globalThis.Math.floor({now} / (period * 1000));\n      const e = counts.get(key);\n      const c = e !== undefined && e.window === window ? e : {{ window, count: 0 }};\n      c.count += 1;\n      counts.set(key, c);\n      return c.count <= limit;\n    }},\n  }};\n"
+    );
+    double_fn(
+        name,
+        ns,
+        cap,
+        params,
+        body,
+        &double_uses(owner, cap, harness_clock, false),
+    )
+}
+
+/// #5419: a `Tcp` instance's unit-tier double: the real `WorkersTcp`, whose socket is not there. A
+/// test never reaches the network, so a connection no `stub … connects` scripts is the named "not
+/// stubbed" error, as for every other capability. `__NAME__` is the instance's name and
+/// `__CONFIG__` its destination and limits as the runtime's `TcpConfig`.
+pub(super) const TCP_DOUBLE_BODY: &str = r#"  return new bynk_cloudflare__binding.WorkersTcp("__NAME__", __CONFIG__, () => {
+    const e = new globalThis.Error("bynk: `__NAME__.withConnection` is not stubbed, and a test never reaches the network — add `stub __NAME__.withConnection(_) connects { … }`");
+    (e as { bynkNotStubbed?: boolean }).bynkNotStubbed = true;
+    throw e;
+  });
+"#;
+
 /// #291: the deterministic test double for platform capability `cap` (owned by
 /// first-party unit `owner`, imported in the test module as `ns`), as the
 /// definition of a `__bynkTest_<name>()` factory — `name` is `cap`, or a
@@ -1567,6 +1660,8 @@ pub(super) fn platform_double(
     // #3321: for a `Postgres` instance, its `schema.sql` when the project opts
     // in to PGlite (`Some`, possibly empty), else `None`.
     d1_migrations: Option<&[MigrationFile]>,
+    // #5419: a `Tcp` instance's destination and limits, printed as the runtime's `TcpConfig`.
+    tcp_config: Option<&str>,
 ) -> Option<TsStmt> {
     let body = match (owner, cap) {
         // K5a (#2586): every level a no-op, as `info` and `error` are.
@@ -1610,6 +1705,15 @@ pub(super) fn platform_double(
         // page of 1000, the cursor being the last key). `uploaded` reads `0`,
         // as `Clock` does, and an etag is a per-bucket counter.
         ("bynk.cloudflare", "R2") => R2_DOUBLE_BODY.to_string(),
+        // #5419: the real `WorkersTcp`, whose socket is not there: a test never reaches the network,
+        // so a connection that no `stub … connects` scripts is the named "not stubbed" error, as for
+        // every other capability.
+        ("bynk.cloudflare", "Tcp") => TCP_DOUBLE_BODY
+            .replace("__NAME__", name)
+            .replace(
+                "__CONFIG__",
+                tcp_config.unwrap_or("{ host: \"\", port: 0, tls: \"on\", timeoutMs: 10000 }"),
+            ),
         // P3 (#2342): each `RateLimit` instance counts calls per key over
         // fixed windows of its `@period`, on the harness clock when the
         // module's cases `advance Clock` (else time stands still at 0), so a
@@ -1617,21 +1721,7 @@ pub(super) fn platform_double(
         // capability's double (a `consumes … { RateLimit }` entry, never
         // usable bare) is built without them, and never refuses.
         ("bynk.cloudflare", "RateLimit") => {
-            let now = if harness_clock { "__bynkClockNow" } else { "0" };
-            let params = vec![
-                TsParam {
-                    default: Some(ident("globalThis.Number.POSITIVE_INFINITY")),
-                    ..TsParam::new("limit", Some(TsType::named("number")))
-                },
-                TsParam {
-                    default: Some(num_lit("60")),
-                    ..TsParam::new("period", Some(TsType::named("number")))
-                },
-            ];
-            let body = format!(
-                "  const counts = new globalThis.Map<string, {{ window: number; count: number }}>();\n  return {{\n    async allow(key) {{\n      const window = globalThis.Math.floor({now} / (period * 1000));\n      const e = counts.get(key);\n      const c = e !== undefined && e.window === window ? e : {{ window, count: 0 }};\n      c.count += 1;\n      counts.set(key, c);\n      return c.count <= limit;\n    }},\n  }};\n"
-            );
-            return Some(double_fn(name, ns, cap, params, body, &double_uses(owner, cap, harness_clock, false)));
+            return Some(rate_limit_double(owner, cap, ns, name, harness_clock));
         }
         ("bynk", "Upstream") => return Some(upstream_double(name, ns, cap)),
         // L7 (#2414): there is no edge cache in a test, so each instance
@@ -1921,6 +2011,7 @@ fn double_uses(owner: &str, cap: &str, harness_clock: bool, pglite: bool) -> Vec
         ("bynk.crypto", "Crypto") => vec!["bynk_crypto__binding"],
         ("bynk.testing", "TypedReads") => vec!["bynk_testing__binding"],
         ("bynk.cloudflare", "D1") => vec!["bynk_cloudflare__binding", "__makeIntegrationD1"],
+        ("bynk.cloudflare", "Tcp") => vec!["bynk_cloudflare__binding"],
         ("bynk.cloudflare", "Email") => {
             vec!["bynk_cloudflare__binding", "__makeIntegrationEmail"]
         }
@@ -2044,8 +2135,9 @@ mod tests {
             for harness_clock in [false, true] {
                 for pglite in [false, true] {
                     let migrations = pglite.then_some(no_files);
-                    let def = platform_double(owner, cap, "ns", "X", harness_clock, migrations)
-                        .unwrap_or_else(|| panic!("no double for {owner}.{cap}"));
+                    let def =
+                        platform_double(owner, cap, "ns", "X", harness_clock, migrations, None)
+                            .unwrap_or_else(|| panic!("no double for {owner}.{cap}"));
                     let printed = bynk_ts::print_stmt(&def, 0);
                     // Drop the declaration's own header line, which names `__bynkTest_X`.
                     let body = printed.split_once('\n').map_or("", |(_, rest)| rest);

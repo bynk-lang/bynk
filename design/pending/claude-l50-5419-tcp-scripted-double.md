@@ -51,8 +51,21 @@ are the production ones; only the socket is faked. The clause is accepted where 
 operation is, at the unit and integration tiers, and a script that is not fully consumed when the
 closure returns fails the case (a `write` never made is a bug in the closure).
 
+**How it runs.** The stub's method calls `__bynkScriptedConnection(base, op, steps, f)` (a test-runtime
+module, `tcp_script`), which makes the base provider's `connectFn` a scripted socket and runs
+`base.withConnection(f)`. At `integration` the base is the composed real provider. At `unit` a `Tcp`
+instance now has a double of its own, the real `WorkersTcp` over no socket: its connection is the named
+"not stubbed" error (the same one every other unstubbed capability gives), and a `connects` stub scripts
+it. The socket reads step by step on demand (never ahead of the closure), so a step it did not read is
+what is left over. The peer is taken in order: a `read` waits behind an unmet `write`, so a script that
+needs a write the closure never makes ends in the unconsumed failure, not a hang.
+
 **Consequences.** This is new suite surface, so it freezes at 1.0 and needs another release candidate.
 It adds a stub right-hand side and five step keywords (contextual, so no existing program changes
-meaning), and three new diagnostic codes. No existing diagnostic or code changes. `returns` keeps working for a test that does not care about the closure. A later slice can
+meaning), and three new diagnostic codes (`bynk.stub.connects_not_scoped`, `bynk.stub.step_after_terminal`, `bynk.stub.step_type`).
+No existing diagnostic or code changes. The tree-sitter grammar gains the `script_step` rule and the
+`connects` alternative of a stub clause, and the unit tier gains a `Tcp` double (a test that used a
+`Tcp` instance without stubbing it still fails with a named "not stubbed" error, now worded for
+`withConnection`). `returns` keeps working for a test that does not care about the closure. A later slice can
 add a `startTls` step for a `TcpConn` upgrade; it is left out here because a double for it needs the
 upgraded socket scripted too.

@@ -1,0 +1,99 @@
+suite shop.cache {
+	// `write` then `read`, the whole conversation of a ping.
+	case "a ping is written and its reply read" {
+		stub Cache.withConnection(_) connects {
+			write "PING\r\n"
+			read "+PONG\r\n"
+			close
+		}
+		let r <- api.GET("/ping") by Visitor
+		expect r is Ok("+PONG")
+	}
+
+	// A reply split across `read` steps reads whole: the real framing runs over the chunks.
+	case "a reply split across chunks reads whole" {
+		stub Cache.withConnection(_) connects {
+			write "PING\r\n"
+			read "+PO"
+			read "NG"
+			read "\r"
+			read "\n"
+			close
+		}
+		let r <- api.GET("/ping") by Visitor
+		expect r is Ok("+PONG")
+	}
+
+	// Two sends that together make the bytes satisfy one `write`, and the next reads follow.
+	case "two writes satisfy one write step" {
+		stub Cache.withConnection(_) connects {
+			write "PING\r\n"
+			read "+PONG\r\n+12345"
+			close
+		}
+		let r <- api.GET("/split") by Visitor
+		expect r is Ok("+PONG+5")
+	}
+
+	// One send satisfies two consecutive `write` steps.
+	case "one write satisfies two write steps" {
+		stub Cache.withConnection(_) connects {
+			write "GET a\r\n"
+			write "GET b\r\n"
+			read "1\r\n"
+			read "2\r\n"
+			close
+		}
+		let r <- api.GET("/batch") by Visitor
+		expect r is Ok("1|2")
+	}
+
+	case "a reset is a Reset" {
+		stub Cache.withConnection(_) connects {
+			write "PING\r\n"
+			reset
+		}
+		let r <- api.GET("/ping") by Visitor
+		expect r is Ok("reset")
+	}
+
+	case "an end of stream is a Closed" {
+		stub Cache.withConnection(_) connects {
+			write "PING\r\n"
+			close
+		}
+		let r <- api.GET("/ping") by Visitor
+		expect r is Ok("closed")
+	}
+
+	case "a peer that never answers is a Timeout" {
+		stub Cache.withConnection(_) connects {
+			write "PING\r\n"
+			hang
+		}
+		let r <- api.GET("/ping") by Visitor
+		expect r is Ok("timeout")
+	}
+
+	// An end of stream mid-frame is a Closed, not a short line.
+	case "a half line then the end is a Closed" {
+		stub Cache.withConnection(_) connects {
+			write "PING\r\n"
+			read "+PON"
+			close
+		}
+		let r <- api.GET("/ping") by Visitor
+		expect r is Ok("closed")
+	}
+
+	// The same script at the integration tier, over the composed real provider.
+	case "a ping at the integration tier" as integration {
+		stub Cache.withConnection(_) connects {
+			write "PING\r\n"
+			read "+PONG\r\n"
+			close
+		}
+		let r <- api.GET("/ping") by Visitor
+		expect r is Ok("+PONG")
+	}
+}

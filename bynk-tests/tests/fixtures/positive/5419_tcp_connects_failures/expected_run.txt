@@ -1,0 +1,8 @@
+# #5419: each case fails the way bynk-tests/tests/system/tcp_connects_behaviour.rs pins.
+passed=0 failed=6
+fail a write that does not match
+fail a read past the end of the script
+fail a write past the end of the script
+fail a read left unconsumed
+fail a write the closure never makes
+fail a write before a read the script puts first

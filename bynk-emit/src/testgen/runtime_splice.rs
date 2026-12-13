@@ -72,6 +72,7 @@ pub(super) enum TestRuntimeModule {
     StubOverlay,
     /// #4190: `__bynkWireStub`, the codec round trip a stubbed call makes at `integration`.
     StubWire,
+    TcpScript,
     /// #2273: the `--suite` / `--case` filter `tests/main.ts` applies.
     TestFilter,
     /// #2683: the harness clock on virtual time.
@@ -82,7 +83,7 @@ pub(super) enum TestRuntimeModule {
 
 impl TestRuntimeModule {
     /// Every module, in the table's order.
-    pub(super) const ALL: [TestRuntimeModule; 25] = [
+    pub(super) const ALL: [TestRuntimeModule; 26] = [
         TestRuntimeModule::AgentSeed,
         TestRuntimeModule::AssetGet,
         TestRuntimeModule::CaseTiming,
@@ -105,6 +106,7 @@ impl TestRuntimeModule {
         TestRuntimeModule::Snapshot,
         TestRuntimeModule::StubOverlay,
         TestRuntimeModule::StubWire,
+        TestRuntimeModule::TcpScript,
         TestRuntimeModule::TestFilter,
         TestRuntimeModule::VirtualTime,
         TestRuntimeModule::WsClient,
@@ -135,6 +137,7 @@ impl TestRuntimeModule {
             TestRuntimeModule::Snapshot => "snapshot",
             TestRuntimeModule::StubOverlay => "stub_overlay",
             TestRuntimeModule::StubWire => "stub_wire",
+            TestRuntimeModule::TcpScript => "tcp_script",
             TestRuntimeModule::TestFilter => "test_filter",
             TestRuntimeModule::VirtualTime => "virtual_time",
             TestRuntimeModule::WsClient => "ws_client",

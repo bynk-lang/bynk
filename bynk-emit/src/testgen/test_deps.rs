@@ -129,7 +129,7 @@ pub(super) fn emit_test_deps(
         std::cell::RefCell::new(Vec::new());
     let given_double = |owner: &str, cap: &str| -> Option<TsExpr> {
         bindings?;
-        platform_double(owner, cap, &test_ns(owner), cap, false, None)?;
+        platform_double(owner, cap, &test_ns(owner), cap, false, None, None)?;
         given_doubles
             .borrow_mut()
             .push((owner.to_string(), cap.to_string(), cap.to_string()));
@@ -540,7 +540,7 @@ pub(super) enum TopDep {
 /// A capability of `owner` with a platform test double is [`TopDep::Double`];
 /// any other, the placeholder, whatever provides it in production.
 pub(super) fn platform_or_placeholder(owner: &str, cap: &str) -> TopDep {
-    if platform_double(owner, cap, &test_ns(owner), cap, false, None).is_some() {
+    if platform_double(owner, cap, &test_ns(owner), cap, false, None, None).is_some() {
         TopDep::Double
     } else {
         TopDep::Placeholder

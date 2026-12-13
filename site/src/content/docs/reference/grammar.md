@@ -2683,13 +2683,28 @@ refinement-generable type `T`.
 A test-scope stub for one capability operation — `stub Cap.op(<pattern>, …)
 <rhs>`. Each argument pattern is `_` (any) or a value expression; the right-hand
 side is `returns <expr>`, `returns each [ <outcome>, … ]` (a scripted sequence of
-outcomes, each `fails` or an expression), or `fails`. Its own keyword since the
+outcomes, each `fails` or an expression), `fails`, or (#5419) `connects { <step> … }`, a
+script for the peer of a scoped operation's connection (see
+[`script_step`](#rule-script_step)). Its own keyword since the
 keyword-hygiene batch (#548) — no longer punned on the production
 [`provider_decl`](#rule-provider_decl) (`provides Cap = Impl …`); it appears as a
 `suite` item or as a leading item in a `case` body. `returns` / `each` / `fails`
 are contextual words.
 
 **See also.** [Write tests and stub collaborators](/book/guides/testing/write-tests/).
+
+### script_step {#rule-script_step}
+
+{{#grammar script_step}}
+
+One step of a [`connects`](#rule-stub_clause) script (#5419): `read <value>` hands the
+closure a chunk, `write <value>` is bytes it must write next, and `reset`, `close`
+and `hang` end the script. The value of a `read` or `write` is a `String` or
+`Bytes`. The step words are contextual. Nothing may follow a terminal step; that,
+and the value's type, are checker concerns.
+
+**See also.** [Script a TCP connection](/book/guides/testing/write-tests/#script-a-tcp-connection-with-connects),
+[`connects` in the testing reference](/reference/testing/#stub-connects).
 
 ### env_clause {#rule-env_clause}
 

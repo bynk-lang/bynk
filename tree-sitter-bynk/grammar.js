@@ -1710,12 +1710,24 @@ module.exports = grammar({
           ),
           "fails",
           "never",
+          // #5419: `connects { read … write … reset }` scripts the peer of a scoped
+          // operation's connection. The step words are contextual.
+          seq("connects", "{", repeat(seq($.script_step, optional(","))), "}"),
           // #3894: a consumed service's call that was refused, whose handler
           // faulted, or whose outcome is unknown. Contextual words.
           seq("rejected", field("refusal", $.identifier)),
           "faulted",
           "unreachable",
         ),
+      ),
+    // #5419: one step of a `connects` script.
+    script_step: ($) =>
+      choice(
+        seq("read", field("data", $._expression)),
+        seq("write", field("data", $._expression)),
+        "reset",
+        "close",
+        "hang",
       ),
     // #2134: a suite- or case-scoped `env { NAME = "value" … }` clause — the
     // variables and secrets the suite's participants see. `env` is contextual:

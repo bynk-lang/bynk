@@ -103,7 +103,7 @@ still warns.
 
 ## Test it
 
-A test stubs `withConnection` as it stubs any capability operation, which exercises the handler's
+A test can stub `withConnection` as it stubs any capability operation, which exercises the handler's
 branches (the reply, the failure) without a socket:
 
 ```bynk,fragment
@@ -116,11 +116,27 @@ suite shop.cache {
 }
 ```
 
-The stub never runs the closure, so what the closure does with the connection is not tested this
-way: a scripted connection that does is tracked in
-[#5419](https://github.com/bynk-lang/bynk/issues/5419). Under
-[`bynk dev`](/reference/tooling/bynk-cli/#outbound-tcp-under-bynk-dev) the real connection runs, so
-a local service can stand in for the real one.
+That stub never runs the closure. To test what the closure does with the connection, script the peer
+instead with `connects`, and the closure runs on the real connection over it:
+
+```bynk,fragment
+suite shop.cache {
+	case "a ping is written and its reply read" {
+		stub Cache.withConnection(_) connects {
+			write "PING\r\n"
+			read "+PONG\r\n"
+			close
+		}
+		let r <- api.GET("/ping") by Visitor
+		expect r is Ok("+PONG")
+	}
+}
+```
+
+See [Script a TCP connection](/book/guides/testing/write-tests/#script-a-tcp-connection-with-connects)
+for the steps, including `reset`, `close` and `hang` to test `Reset`, `Closed` and `Timeout`. Under
+[`bynk dev`](/reference/tooling/bynk-cli/#outbound-tcp-under-bynk-dev) the real connection runs, so a
+local service can stand in for the real one.
 
 ## Limits to know
 

@@ -1780,8 +1780,15 @@ whose leading items may be case-scoped `stub` and `env` clauses. Well-formedness
 A per-seam provider override: `stub`, a capability, `.`, a method, a
 parenthesised argument-pattern list (`_` or a value per parameter), and a
 right-hand side — `returns <value>` (optionally followed by `after <duration>`,
-#2683), `returns each [<outcome>, …]`, `fails`, or `never`. `after` and `never`
-are contextual. Legal at suite and case scope. Well-formedness: §5.
+#2683), `returns each [<outcome>, …]`, `fails`, `never`, or (#5419) `connects { <step> … }`.
+`after`, `never` and `connects` are contextual. Legal at suite and case scope. Well-formedness: §5.
+
+### §4.9.2s script_step
+
+{{#grammar script_step}}
+
+One step of a `connects` script: `read <value>`, `write <value>`, `reset`, `close` or `hang`. The
+step words are contextual. Well-formedness: §5.
 
 ### §4.9.2a env_clause
 
