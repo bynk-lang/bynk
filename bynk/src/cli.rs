@@ -1103,6 +1103,18 @@ pub enum Command {
         #[arg(default_value = ".")]
         path: PathBuf,
     },
+    /// Print the Upgrading entries between a version and this toolchain.
+    ///
+    /// The breaking-change entries of the Upgrading page that fall after `--from` and up to
+    /// the `bynk` you run, oldest first (the order to apply them), taken from the copy
+    /// embedded in this build (#5367). Versions are ordered by semver, so pre-releases such as
+    /// `1.0.0-rc.1` sort before `1.0.0`. A version that is malformed, newer than this
+    /// toolchain, or not a release is an error.
+    UpgradeNotes {
+        /// The version you are upgrading from, with or without the leading `v`.
+        #[arg(long, value_name = "VERSION")]
+        from: String,
+    },
     /// Print or search the Bynk Book.
     ///
     /// The whole Book, every page in reading order (the guides, the Reference

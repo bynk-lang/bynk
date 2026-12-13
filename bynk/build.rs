@@ -36,6 +36,49 @@ fn main() {
     }
     let table = fs::read_to_string(&aliases).unwrap_or_else(|_| "[]".to_string());
     embed(&out_dir.join("book-aliases.json"), &table);
+
+    embed_upgrade_notes(&out_dir);
+}
+
+/// #5367: embed the Upgrading page and the list of every released version, for `bynk upgrade-notes`.
+///
+/// Both are committed text the release stamp already edits (`reference/upgrading.md` gets each
+/// breaking entry; each `reference/releases/*.md` page tabulates its increments as `| **vX** |`
+/// rows), so the embedded copy is the page the site publishes for this exact commit — nothing
+/// separate to keep in sync. A crate tarball with no `site/` embeds empty text, which the command
+/// reports.
+fn embed_upgrade_notes(out_dir: &PathBuf) {
+    let docs = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"))
+        .join("../site/src/content/docs/reference");
+    let upgrading = docs.join("upgrading.md");
+    if upgrading.is_file() {
+        println!("cargo:rerun-if-changed={}", upgrading.display());
+    }
+    embed(
+        &out_dir.join("upgrading.md"),
+        &fs::read_to_string(&upgrading).unwrap_or_default(),
+    );
+
+    let releases = docs.join("releases");
+    let mut versions = Vec::new();
+    if releases.is_dir() {
+        println!("cargo:rerun-if-changed={}", releases.display());
+    }
+    let mut pages: Vec<_> = fs::read_dir(&releases)
+        .map(|dir| dir.flatten().map(|e| e.path()).collect())
+        .unwrap_or_default();
+    pages.sort();
+    for page in pages.iter().filter(|p| p.extension().is_some_and(|e| e == "md")) {
+        println!("cargo:rerun-if-changed={}", page.display());
+        for line in fs::read_to_string(page).unwrap_or_default().lines() {
+            if let Some(rest) = line.strip_prefix("| **v")
+                && let Some((version, _)) = rest.split_once("**")
+            {
+                versions.push(version.to_string());
+            }
+        }
+    }
+    embed(&out_dir.join("release-versions.txt"), &versions.join("\n"));
 }
 
 /// Write `text` to `out` for `include_str!`, leaving an unchanged file alone so `bynk` isn't recompiled.

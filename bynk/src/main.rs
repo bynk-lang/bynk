@@ -499,6 +499,7 @@ fn run() -> ExitCode {
         }
         Command::Explain { code } => bynk::explain::run(&code),
         Command::Mcp { path } => bynk::mcp::run(&path),
+        Command::UpgradeNotes { from } => bynk::upgrade_notes::run(&from),
         Command::Book {
             topic,
             search,

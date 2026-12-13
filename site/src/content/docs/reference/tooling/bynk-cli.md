@@ -191,6 +191,7 @@ bynk <command> [options]
 | [`bynk registry`](#bynk-registry) | Build and maintain a package registry in a directory, and serve it with a publish API. |
 | [`bynk explain`](#bynk-explain) | Explain a diagnostic code — what the rule is, why it exists, how to fix it. |
 | [`bynk book`](#bynk-book) | Print the Bynk Book as this toolchain documents it. |
+| [`bynk upgrade-notes`](#bynk-upgrade-notes) | Print the Upgrading entries between a version and this toolchain. |
 | [`bynk mcp`](#bynk-mcp) | Serve the toolchain's read-only answers to an AI agent over the Model Context Protocol (stdio). |
 
 ---
@@ -3099,6 +3100,33 @@ on stderr and the hosted copy at `bynk-lang.org/llms-full.txt` is the fallback.
 **Exit code** — `0` when it printed the Book, search results (including a search
 with no match) or a section; `1` when this build carries no Book or `--section`
 names no section; `2` for arguments that do not go together.
+
+---
+
+## `bynk upgrade-notes`
+
+Print the [Upgrading](/reference/upgrading/) entries between the version you are on and
+the `bynk` you run, so a long jump (`0.639.1` to `0.923.1` is ninety-nine entries) is
+one command rather than a page to scroll. The page is embedded in the binary when it is
+built from the same file the site publishes, so the entries are those of this toolchain
+and need no network.
+
+```text
+bynk upgrade-notes --from VERSION
+```
+
+| Argument | Meaning |
+|---|---|
+| `--from VERSION` | The version you are upgrading from, with or without the leading `v` (`0.639.1`, `v0.639.1`, `1.0.0-rc.1`). The entries printed are those after it, up to and including the running toolchain, oldest first. |
+
+Versions are ordered by [semver](https://semver.org/), so a pre-release sorts before the
+release it leads to: `1.0.0-rc.1` < `1.0.0-rc.2` < `1.0.0`. A `--from` that is not a
+version, is newer than this toolchain, or is not a version any release carried is an
+error rather than an empty answer. When no entry falls in the range it says so: nothing
+in that span is recorded as breaking.
+
+**Exit code** — `0` when it printed entries or found none in range; `1` for a `--from` it
+refuses, or when this build carries no Upgrading page (a crate built without the site).
 
 ---
 
