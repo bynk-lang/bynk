@@ -4,7 +4,7 @@
   "categoryAnchor": "stubs",
   "code": "bynk.stub.step_type",
   "constructs": [],
-  "example": "// tests/cache.test.bynk\nstub Cache.withConnection(_) connects { read 42 }              // ✗ a number\nstub Cache.withConnection(_) connects { read \"+PONG\\r\\n\" }   // ✓ text",
+  "example": "// tests/cache.test.bynk\nstub Cache.withConnection(_) connects {\n  read 42   // ✗ a number\n}\nstub Cache.withConnection(_) connects {\n  read \"+PONG\\r\\n\"   // ✓ text\n}",
   "severity": "error",
   "summary": "A `connects` step's `read` or `write` value is not a `String` or `Bytes`."
 }

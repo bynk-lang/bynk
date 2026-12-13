@@ -5893,7 +5893,7 @@ npm install --save-dev wrangler@latest",
     Explain {
         code: "bynk.stub.connects_not_scoped",
         blurb: "`connects { … }` scripts the peer of a connection for a `stub`, so it belongs on an operation that runs a closure on one: `Tcp.withConnection`. Any other operation has no connection to script, and ends `returns <value>`, `fails` or `never`.",
-        example: "// tests/meter.test.bynk\nstub Meter.read() connects { read \"7\" }   // ✗ `Meter.read` is not a scoped operation\nstub Meter.read() returns 7              // ✓",
+        example: "// tests/meter.test.bynk\nstub Meter.read() connects {   // ✗ `Meter.read` is not a scoped operation\n  read \"7\"\n}\nstub Meter.read() returns 7   // ✓",
     },
     Explain {
         code: "bynk.stub.generic_op",
@@ -5955,7 +5955,7 @@ npm install --save-dev wrangler@latest",
     Explain {
         code: "bynk.stub.step_type",
         blurb: "A `read` step delivers bytes to the connection and a `write` step names the bytes the closure must write, so each takes a `String` or `Bytes`. A number or any other value has no bytes to give.",
-        example: "// tests/cache.test.bynk\nstub Cache.withConnection(_) connects { read 42 }              // ✗ a number\nstub Cache.withConnection(_) connects { read \"+PONG\\r\\n\" }   // ✓ text",
+        example: "// tests/cache.test.bynk\nstub Cache.withConnection(_) connects {\n  read 42   // ✗ a number\n}\nstub Cache.withConnection(_) connects {\n  read \"+PONG\\r\\n\"   // ✓ text\n}",
     },
     Explain {
         code: "bynk.stub.unknown_op",
