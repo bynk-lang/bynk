@@ -9,6 +9,18 @@ suite shop.cache {
 		expect r is Ok("+PONG")
 	}
 
+	// The command differs from the script at its twenty-first byte: the message still shows what was
+	// expected from there, and what was written.
+	case "a write that differs after the sixteenth byte" {
+		stub Cache.withConnection(_) connects {
+			write "GET aaaaaaaaaaaaaaaabaaaaaaaaaaaaaaa\r\n"
+			read "+OK\r\n"
+			close
+		}
+		let r <- api.GET("/long") by Visitor
+		expect r is Ok("+OK")
+	}
+
 	case "a read past the end of the script" {
 		stub Cache.withConnection(_) connects {
 			write "PING\r\n"

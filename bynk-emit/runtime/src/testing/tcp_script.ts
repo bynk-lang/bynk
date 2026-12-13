@@ -97,9 +97,10 @@ export async function __bynkScriptedConnection(base: any, op: string, steps: __B
         const n = globalThis.Math.min(want.length, chunk.length - i);
         for (let k = 0; k < n; k++) {
           if (chunk[i + k] !== want[k]) {
-            const expected = want.subarray(0, globalThis.Math.min(want.length, 16));
-            const actual = chunk.subarray(i + k, i + k + globalThis.Math.min(chunk.length - i - k, 16));
-            fail(`${label(at)} does not match the written bytes at offset ${wrote + i + k}: expected ${__bynkScriptShow(expected.subarray(k))}, the closure wrote ${__bynkScriptShow(actual)}`);
+            // Both windows start at the byte that differs, so a long step shows what it should have been.
+            const expected = want.subarray(k, k + 16);
+            const actual = chunk.subarray(i + k, i + k + 16);
+            fail(`${label(at)} does not match the written bytes at offset ${wrote + i + k}: expected ${__bynkScriptShow(expected)}, the closure wrote ${__bynkScriptShow(actual)}`);
             return;
           }
         }

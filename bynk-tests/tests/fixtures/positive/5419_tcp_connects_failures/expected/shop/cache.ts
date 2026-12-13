@@ -134,6 +134,25 @@ export const api = {
     }
     throw new globalThis.Error("non-exhaustive match");
   },
+  async http_GET_long(deps: { Cache: Cache }): globalThis.Promise<HttpResult<string>> {
+    const r = await deps.Cache.withConnection(async (c: TlsConn) => {
+      const sent = await c.send(new globalThis.TextEncoder().encode("GET aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n"));
+      return c.readLine();
+    });
+    if (r.tag === "Ok" && r.value.tag === "Ok") {
+      const line = r.value.value;
+      return HttpResult.Ok(line);
+    }
+    if (r.tag === "Ok" && r.value.tag === "Err") {
+      const e = r.value.error;
+      return HttpResult.Ok(why(e));
+    }
+    if (r.tag === "Err") {
+      const e = r.error;
+      return HttpResult.Ok(why(e));
+    }
+    throw new globalThis.Error("non-exhaustive match");
+  },
   async http_GET_first(deps: { Cache: Cache }): globalThis.Promise<HttpResult<string>> {
     const r = await deps.Cache.withConnection(async (c: TlsConn) => {
       return c.readLine();

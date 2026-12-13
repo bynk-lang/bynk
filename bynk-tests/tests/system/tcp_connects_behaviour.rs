@@ -66,6 +66,12 @@ fn a_script_that_goes_wrong_fails_the_case_and_says_where() {
             "a write that does not match",
             "step 1 (`write \"PONG\\r\\n\"`) does not match the written bytes at offset 1: expected \"ONG\\r\\n\", the closure wrote \"ING\\r\\n\"",
         ),
+        // The window starts at the byte that differs, so a long step still shows what it should
+        // have been from there (twenty bytes in, past the sixteen-byte window).
+        (
+            "a write that differs after the sixteenth byte",
+            "does not match the written bytes at offset 20: expected \"baaaaaaaaaaaaaaa\", the closure wrote \"aaaaaaaaaaaaaaaa\"",
+        ),
         // A script that runs out is not a silent `close`.
         (
             "a read past the end of the script",
@@ -94,5 +100,5 @@ fn a_script_that_goes_wrong_fails_the_case_and_says_where() {
             "{what}: the failure should say `{message}`, got:\n{out}"
         );
     }
-    assert!(out.contains("0 passed, 6 failed."), "got:\n{out}");
+    assert!(out.contains("0 passed, 7 failed."), "got:\n{out}");
 }

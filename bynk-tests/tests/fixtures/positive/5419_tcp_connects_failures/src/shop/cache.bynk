@@ -69,6 +69,19 @@ service api from http {
 		}
 	}
 
+	// A command longer than sixteen bytes, so a mismatch deep in it can be pinned.
+	on GET("/long") () -> Effect[HttpResult[String]] by Visitor given Cache {
+		let r <- Cache.withConnection((c: TlsConn) => {
+			let sent <- c.send(Bytes.fromUtf8("GET aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n"))
+			c.readLine()
+		})
+		match r {
+			Ok(Ok(line)) => Ok(line),
+			Ok(Err(e)) => Ok(why(e)),
+			Err(e) => Ok(why(e)),
+		}
+	}
+
 	// Reads once and stops, leaving whatever else the peer would say.
 	on GET("/first") () -> Effect[HttpResult[String]] by Visitor given Cache {
 		let r <- Cache.withConnection((c: TlsConn) => { c.readLine() })

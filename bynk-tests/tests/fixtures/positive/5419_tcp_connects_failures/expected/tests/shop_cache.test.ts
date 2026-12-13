@@ -13,7 +13,7 @@ class __Stub_Cache {
   }
 
   __applies(op: string): boolean {
-    if (op === "withConnection") return this.__case === "a read left unconsumed" || this.__case === "a read past the end of the script" || this.__case === "a write before a read the script puts first" || this.__case === "a write past the end of the script" || this.__case === "a write that does not match" || this.__case === "a write the closure never makes";
+    if (op === "withConnection") return this.__case === "a read left unconsumed" || this.__case === "a read past the end of the script" || this.__case === "a write before a read the script puts first" || this.__case === "a write past the end of the script" || this.__case === "a write that differs after the sixteenth byte" || this.__case === "a write that does not match" || this.__case === "a write the closure never makes";
     return true;
   }
 
@@ -130,6 +130,13 @@ class __Stub_Cache {
         return "PONG\r\n";
       })() }, { kind: "read", data: await (async () => {
         return "+PONG\r\n";
+      })() }, { kind: "close" }], f);
+    }
+    if (this.__case === "a write that differs after the sixteenth byte") {
+      return await __bynkScriptedConnection((this as unknown as { __base: unknown }).__base, "Cache.withConnection", [{ kind: "write", data: await (async () => {
+        return "GET aaaaaaaaaaaaaaaabaaaaaaaaaaaaaaa\r\n";
+      })() }, { kind: "read", data: await (async () => {
+        return "+OK\r\n";
       })() }, { kind: "close" }], f);
     }
     if (this.__case === "a read past the end of the script") {
@@ -314,6 +321,128 @@ async function test_a_write_that_does_not_match() {
 }
 
 // case tier: unit
+async function test_a_write_that_differs_after_the_sixteenth_byte() {
+  try {
+    const deps = __makeTestDeps("a write that differs after the sixteenth byte");
+    const { api, why } = __ns_shop_cache;
+    const { AiError, AnalyticsReadError, AnalyticsSqlError, AnalyticsSqlResult, AnalyticsSqlStatistics, BatchOutcome, BatchResult, ChatMessage, ChatRole, Condition, ContainerError, DataPoint, DmarcVerdict, EmailActions, EmailAttachment, EmailError, EmailHeader, EmailMessage, EmailReply, EmailVerdict, FilterOp, GenerateRequest, Generation, Handle, ImageFit, ImageFormat, ImageInfo, ImageResult, ImageStream, ImagesError, InboundAttachment, InboundEmail, IndexInfo, KvCacheTtl, KvEntry, KvExpiration, KvGet, KvKey, KvList, KvListing, KvPut, KvTtl, MetaValue, MetadataScope, Mutation, MySqlError, MySqlReadError, MySqlRun, MySqlStatement, MySqlValue, OutputOptions, Overlay, PgError, PgReadError, PgRun, PgStatement, PgValue, QueryOptions, QueueDelay, QueueDelivery, QueueSend, Queued, R2Body, R2Condition, R2GetIf, R2List, R2Listing, R2Object, R2Part, R2Partial, R2Put, R2Range, R2Read, R2Upload, R2UploadOptions, RequestCf, RetrievalType, SearchAnswer, SearchError, SearchHit, SearchOptions, SenderIdentity, SqlError, SqlReadError, SqlRun, SqlStatement, SqlValue, TcpConn, TcpError, TlsConn, TokenUsage, TraceEvent, TraceException, TraceLevel, TraceLog, TraceOutcome, TraceRequest, TransformOptions, Vector, VectorError, VectorMatch, VectorMatchOf, VectorOf, VectorReadOf, WorkerVersion } = __ns_bynk_cloudflare;
+    type AiError = __ns_bynk_cloudflare.AiError;
+    type AnalyticsReadError = __ns_bynk_cloudflare.AnalyticsReadError;
+    type AnalyticsSqlError = __ns_bynk_cloudflare.AnalyticsSqlError;
+    type AnalyticsSqlResult = __ns_bynk_cloudflare.AnalyticsSqlResult;
+    type AnalyticsSqlStatistics = __ns_bynk_cloudflare.AnalyticsSqlStatistics;
+    type BatchOutcome = __ns_bynk_cloudflare.BatchOutcome;
+    type BatchResult = __ns_bynk_cloudflare.BatchResult;
+    type ChatMessage = __ns_bynk_cloudflare.ChatMessage;
+    type ChatRole = __ns_bynk_cloudflare.ChatRole;
+    type Condition = __ns_bynk_cloudflare.Condition;
+    type ContainerError = __ns_bynk_cloudflare.ContainerError;
+    type DataPoint = __ns_bynk_cloudflare.DataPoint;
+    type DmarcVerdict = __ns_bynk_cloudflare.DmarcVerdict;
+    type EmailActions = __ns_bynk_cloudflare.EmailActions;
+    type EmailAttachment = __ns_bynk_cloudflare.EmailAttachment;
+    type EmailError = __ns_bynk_cloudflare.EmailError;
+    type EmailHeader = __ns_bynk_cloudflare.EmailHeader;
+    type EmailMessage = __ns_bynk_cloudflare.EmailMessage;
+    type EmailReply = __ns_bynk_cloudflare.EmailReply;
+    type EmailVerdict = __ns_bynk_cloudflare.EmailVerdict;
+    type FilterOp = __ns_bynk_cloudflare.FilterOp;
+    type GenerateRequest = __ns_bynk_cloudflare.GenerateRequest;
+    type Generation = __ns_bynk_cloudflare.Generation;
+    type Handle = __ns_bynk_cloudflare.Handle;
+    type ImageFit = __ns_bynk_cloudflare.ImageFit;
+    type ImageFormat = __ns_bynk_cloudflare.ImageFormat;
+    type ImageInfo = __ns_bynk_cloudflare.ImageInfo;
+    type ImageResult = __ns_bynk_cloudflare.ImageResult;
+    type ImageStream = __ns_bynk_cloudflare.ImageStream;
+    type ImagesError = __ns_bynk_cloudflare.ImagesError;
+    type InboundAttachment = __ns_bynk_cloudflare.InboundAttachment;
+    type InboundEmail = __ns_bynk_cloudflare.InboundEmail;
+    type IndexInfo = __ns_bynk_cloudflare.IndexInfo;
+    type KvCacheTtl = __ns_bynk_cloudflare.KvCacheTtl;
+    type KvEntry = __ns_bynk_cloudflare.KvEntry;
+    type KvExpiration = __ns_bynk_cloudflare.KvExpiration;
+    type KvGet = __ns_bynk_cloudflare.KvGet;
+    type KvKey = __ns_bynk_cloudflare.KvKey;
+    type KvList = __ns_bynk_cloudflare.KvList;
+    type KvListing = __ns_bynk_cloudflare.KvListing;
+    type KvPut = __ns_bynk_cloudflare.KvPut;
+    type KvTtl = __ns_bynk_cloudflare.KvTtl;
+    type MetaValue = __ns_bynk_cloudflare.MetaValue;
+    type MetadataScope = __ns_bynk_cloudflare.MetadataScope;
+    type Mutation = __ns_bynk_cloudflare.Mutation;
+    type MySqlError = __ns_bynk_cloudflare.MySqlError;
+    type MySqlReadError = __ns_bynk_cloudflare.MySqlReadError;
+    type MySqlRun = __ns_bynk_cloudflare.MySqlRun;
+    type MySqlStatement = __ns_bynk_cloudflare.MySqlStatement;
+    type MySqlValue = __ns_bynk_cloudflare.MySqlValue;
+    type OutputOptions = __ns_bynk_cloudflare.OutputOptions;
+    type Overlay = __ns_bynk_cloudflare.Overlay;
+    type PgError = __ns_bynk_cloudflare.PgError;
+    type PgReadError = __ns_bynk_cloudflare.PgReadError;
+    type PgRun = __ns_bynk_cloudflare.PgRun;
+    type PgStatement = __ns_bynk_cloudflare.PgStatement;
+    type PgValue = __ns_bynk_cloudflare.PgValue;
+    type QueryOptions = __ns_bynk_cloudflare.QueryOptions;
+    type QueueDelay = __ns_bynk_cloudflare.QueueDelay;
+    type QueueDelivery = __ns_bynk_cloudflare.QueueDelivery;
+    type QueueSend = __ns_bynk_cloudflare.QueueSend;
+    type Queued<T> = __ns_bynk_cloudflare.Queued<T>;
+    type R2Body = __ns_bynk_cloudflare.R2Body;
+    type R2Condition = __ns_bynk_cloudflare.R2Condition;
+    type R2GetIf = __ns_bynk_cloudflare.R2GetIf;
+    type R2List = __ns_bynk_cloudflare.R2List;
+    type R2Listing = __ns_bynk_cloudflare.R2Listing;
+    type R2Object = __ns_bynk_cloudflare.R2Object;
+    type R2Part = __ns_bynk_cloudflare.R2Part;
+    type R2Partial = __ns_bynk_cloudflare.R2Partial;
+    type R2Put = __ns_bynk_cloudflare.R2Put;
+    type R2Range = __ns_bynk_cloudflare.R2Range;
+    type R2Read = __ns_bynk_cloudflare.R2Read;
+    type R2Upload = __ns_bynk_cloudflare.R2Upload;
+    type R2UploadOptions = __ns_bynk_cloudflare.R2UploadOptions;
+    type RequestCf = __ns_bynk_cloudflare.RequestCf;
+    type RetrievalType = __ns_bynk_cloudflare.RetrievalType;
+    type SearchAnswer = __ns_bynk_cloudflare.SearchAnswer;
+    type SearchError = __ns_bynk_cloudflare.SearchError;
+    type SearchHit = __ns_bynk_cloudflare.SearchHit;
+    type SearchOptions = __ns_bynk_cloudflare.SearchOptions;
+    type SenderIdentity = __ns_bynk_cloudflare.SenderIdentity;
+    type SqlError = __ns_bynk_cloudflare.SqlError;
+    type SqlReadError = __ns_bynk_cloudflare.SqlReadError;
+    type SqlRun = __ns_bynk_cloudflare.SqlRun;
+    type SqlStatement = __ns_bynk_cloudflare.SqlStatement;
+    type SqlValue = __ns_bynk_cloudflare.SqlValue;
+    type TcpConn = __ns_bynk_cloudflare.TcpConn;
+    type TcpError = __ns_bynk_cloudflare.TcpError;
+    type TlsConn = __ns_bynk_cloudflare.TlsConn;
+    type TokenUsage = __ns_bynk_cloudflare.TokenUsage;
+    type TraceEvent = __ns_bynk_cloudflare.TraceEvent;
+    type TraceException = __ns_bynk_cloudflare.TraceException;
+    type TraceLevel = __ns_bynk_cloudflare.TraceLevel;
+    type TraceLog = __ns_bynk_cloudflare.TraceLog;
+    type TraceOutcome = __ns_bynk_cloudflare.TraceOutcome;
+    type TraceRequest = __ns_bynk_cloudflare.TraceRequest;
+    type TransformOptions = __ns_bynk_cloudflare.TransformOptions;
+    type Vector = __ns_bynk_cloudflare.Vector;
+    type VectorError = __ns_bynk_cloudflare.VectorError;
+    type VectorMatch = __ns_bynk_cloudflare.VectorMatch;
+    type VectorMatchOf<M> = __ns_bynk_cloudflare.VectorMatchOf<M>;
+    type VectorOf<M> = __ns_bynk_cloudflare.VectorOf<M>;
+    type VectorReadOf<M> = __ns_bynk_cloudflare.VectorReadOf<M>;
+    type WorkerVersion = __ns_bynk_cloudflare.WorkerVersion;
+    const r = await api.http_GET_long(deps);
+    if (!(((__c: boolean) => __c)(r.tag === "Ok" && r.value === "+OK"))) { throw __bynkExpectFailure("src/tests/cache.test.bynk:21:10", 596, 610, "expect r is Ok(\"+OK\")", "r", () => __bynkShow(r)); }
+    return { pass: true };
+  } catch (e) {
+    if (e instanceof ExpectationError) {
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
+    }
+    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
+  }
+}
+
+// case tier: unit
 async function test_a_read_past_the_end_of_the_script() {
   try {
     const deps = __makeTestDeps("a read past the end of the script");
@@ -425,7 +554,7 @@ async function test_a_read_past_the_end_of_the_script() {
     type VectorReadOf<M> = __ns_bynk_cloudflare.VectorReadOf<M>;
     type WorkerVersion = __ns_bynk_cloudflare.WorkerVersion;
     const r = await api.http_GET_ping(deps);
-    if (!(((__c: boolean) => __c)(r.tag === "Ok" && r.value === "closed"))) { throw __bynkExpectFailure("src/tests/cache.test.bynk:17:10", 379, 396, "expect r is Ok(\"closed\")", "r", () => __bynkShow(r)); }
+    if (!(((__c: boolean) => __c)(r.tag === "Ok" && r.value === "closed"))) { throw __bynkExpectFailure("src/tests/cache.test.bynk:29:10", 773, 790, "expect r is Ok(\"closed\")", "r", () => __bynkShow(r)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -547,7 +676,7 @@ async function test_a_write_past_the_end_of_the_script() {
     type VectorReadOf<M> = __ns_bynk_cloudflare.VectorReadOf<M>;
     type WorkerVersion = __ns_bynk_cloudflare.WorkerVersion;
     const r = await api.http_GET_split(deps);
-    if (!(((__c: boolean) => __c)(r.tag === "Ok" && r.value === "closed"))) { throw __bynkExpectFailure("src/tests/cache.test.bynk:25:10", 555, 572, "expect r is Ok(\"closed\")", "r", () => __bynkShow(r)); }
+    if (!(((__c: boolean) => __c)(r.tag === "Ok" && r.value === "closed"))) { throw __bynkExpectFailure("src/tests/cache.test.bynk:37:10", 949, 966, "expect r is Ok(\"closed\")", "r", () => __bynkShow(r)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -669,7 +798,7 @@ async function test_a_read_left_unconsumed() {
     type VectorReadOf<M> = __ns_bynk_cloudflare.VectorReadOf<M>;
     type WorkerVersion = __ns_bynk_cloudflare.WorkerVersion;
     const r = await api.http_GET_first(deps);
-    if (!(((__c: boolean) => __c)(r.tag === "Ok" && r.value === "+PONG"))) { throw __bynkExpectFailure("src/tests/cache.test.bynk:34:10", 746, 762, "expect r is Ok(\"+PONG\")", "r", () => __bynkShow(r)); }
+    if (!(((__c: boolean) => __c)(r.tag === "Ok" && r.value === "+PONG"))) { throw __bynkExpectFailure("src/tests/cache.test.bynk:46:10", 1140, 1156, "expect r is Ok(\"+PONG\")", "r", () => __bynkShow(r)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -791,7 +920,7 @@ async function test_a_write_the_closure_never_makes() {
     type VectorReadOf<M> = __ns_bynk_cloudflare.VectorReadOf<M>;
     type WorkerVersion = __ns_bynk_cloudflare.WorkerVersion;
     const r = await api.http_GET_first(deps);
-    if (!(((__c: boolean) => __c)(r.tag === "Ok" && r.value === "timeout"))) { throw __bynkExpectFailure("src/tests/cache.test.bynk:44:10", 954, 972, "expect r is Ok(\"timeout\")", "r", () => __bynkShow(r)); }
+    if (!(((__c: boolean) => __c)(r.tag === "Ok" && r.value === "timeout"))) { throw __bynkExpectFailure("src/tests/cache.test.bynk:56:10", 1348, 1366, "expect r is Ok(\"timeout\")", "r", () => __bynkShow(r)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -913,7 +1042,7 @@ async function test_a_write_before_a_read_the_script_puts_first() {
     type VectorReadOf<M> = __ns_bynk_cloudflare.VectorReadOf<M>;
     type WorkerVersion = __ns_bynk_cloudflare.WorkerVersion;
     const r = await api.http_GET_ping(deps);
-    if (!(((__c: boolean) => __c)(r.tag === "Ok" && r.value === "+PONG"))) { throw __bynkExpectFailure("src/tests/cache.test.bynk:54:10", 1174, 1190, "expect r is Ok(\"+PONG\")", "r", () => __bynkShow(r)); }
+    if (!(((__c: boolean) => __c)(r.tag === "Ok" && r.value === "+PONG"))) { throw __bynkExpectFailure("src/tests/cache.test.bynk:66:10", 1568, 1584, "expect r is Ok(\"+PONG\")", "r", () => __bynkShow(r)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -925,7 +1054,7 @@ async function test_a_write_before_a_read_the_script_puts_first() {
 
 <<bynk-shared: testing/case_timing>>
 
-export const __bynkCases: readonly string[] = ["a write that does not match", "a read past the end of the script", "a write past the end of the script", "a read left unconsumed", "a write the closure never makes", "a write before a read the script puts first"];
+export const __bynkCases: readonly string[] = ["a write that does not match", "a write that differs after the sixteenth byte", "a read past the end of the script", "a write past the end of the script", "a read left unconsumed", "a write the closure never makes", "a write before a read the script puts first"];
 
 export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
@@ -933,6 +1062,12 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   if (want("a write that does not match")) {
     const started = __bynkCaseNow();
     const r = { name: "a write that does not match", ...(await test_a_write_that_does_not_match()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("a write that differs after the sixteenth byte")) {
+    const started = __bynkCaseNow();
+    const r = { name: "a write that differs after the sixteenth byte", ...(await test_a_write_that_differs_after_the_sixteenth_byte()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
