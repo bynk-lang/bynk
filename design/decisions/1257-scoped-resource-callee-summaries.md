@@ -1,11 +1,6 @@
----
-level: patch
-changelog: A helper that only applies an effect or function is accepted while a connection is in scope
----
+# 1257 — A callee summary relaxes the scoped-resource refusal for a helper that only applies its argument
 
-## ADR: scoped-resource-callee-summaries
-title: A callee summary relaxes the scoped-resource refusal for a helper that only applies its argument
-summary: Per-parameter "may outlive" summaries, computed from the callee's own body
+- **Status:** Accepted (v1.0.0-rc.3)
 
 **Context.** The #5400 rule refuses an opaque argument (an effect, a function, a stream) to any user
 function while a scoped resource is in scope, because the function could run it after the scope
