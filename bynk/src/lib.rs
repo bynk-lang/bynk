@@ -72,6 +72,7 @@ pub mod tail;
 pub mod tail_dir;
 pub mod test;
 pub mod trace;
+pub mod upgrade_notes;
 pub mod workers;
 
 /// The driver's own version, from Cargo.

@@ -381,6 +381,9 @@ triage = true
 [files."bynk/src/token.rs"]
 triage = true
 
+[files."bynk/src/upgrade_notes.rs"]
+exempt = "reads no files and no environment: the Upgrading page is embedded at build time and the only runtime call is the compile-time crate version"
+
 [files."bynk/src/workers.rs"]
 triage = true
 

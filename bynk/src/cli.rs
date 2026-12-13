@@ -96,7 +96,7 @@ pub const COMMAND_GROUPS: &[(&str, &[&str])] = &[
     ),
     (
         "Help and tooling",
-        &["doctor", "explain", "book", "mcp", "help"],
+        &["doctor", "explain", "book", "upgrade-notes", "mcp", "help"],
     ),
 ];
 
@@ -1102,6 +1102,18 @@ pub enum Command {
         /// The workspace the tools may read. Defaults to the current directory.
         #[arg(default_value = ".")]
         path: PathBuf,
+    },
+    /// Print the Upgrading entries since a version.
+    ///
+    /// The breaking-change entries of the Upgrading page that fall after `--from` and up to
+    /// the `bynk` you run, oldest first (the order to apply them), taken from the copy
+    /// embedded in this build (#5367). Versions are ordered by semver, so pre-releases such as
+    /// `1.0.0-rc.1` sort before `1.0.0`. A version that is malformed, newer than this
+    /// toolchain, or not a release is an error.
+    UpgradeNotes {
+        /// The version you are upgrading from, with or without the leading `v`.
+        #[arg(long, value_name = "VERSION")]
+        from: String,
     },
     /// Print or search the Bynk Book.
     ///

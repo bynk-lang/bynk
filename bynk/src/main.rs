@@ -54,6 +54,37 @@ fn parse_cli() -> Cli {
     cli
 }
 
+/// `bynk book`: bare words are a search (#5036), else `--search`, `--section` or the whole Book.
+fn run_book(
+    topic: Vec<String>,
+    search: Option<String>,
+    section: Option<String>,
+    detail: bynk::cli::BookDetail,
+    releases: bool,
+    format: bynk::cli::BookFormat,
+) -> ExitCode {
+    let search = search.or_else(|| (!topic.is_empty()).then(|| topic.join(" ")));
+    let ask = match (&search, &section) {
+        (Some(query), _) => bynk::book::Ask::Search {
+            query,
+            detail: match detail {
+                bynk::cli::BookDetail::Full => bynk::book::Detail::Full,
+                bynk::cli::BookDetail::Titles => bynk::book::Detail::Titles,
+            },
+            releases,
+        },
+        (None, Some(id)) => bynk::book::Ask::Section(id),
+        (None, None) => bynk::book::Ask::Everything,
+    };
+    bynk::book::run(
+        ask,
+        match format {
+            bynk::cli::BookFormat::Text => bynk::book::Format::Text,
+            bynk::cli::BookFormat::Json => bynk::book::Format::Json,
+        },
+    )
+}
+
 fn run() -> ExitCode {
     let cli = parse_cli();
     match cli.command {
@@ -499,6 +530,7 @@ fn run() -> ExitCode {
         }
         Command::Explain { code } => bynk::explain::run(&code),
         Command::Mcp { path } => bynk::mcp::run(&path),
+        Command::UpgradeNotes { from } => bynk::upgrade_notes::run(&from),
         Command::Book {
             topic,
             search,
@@ -506,29 +538,7 @@ fn run() -> ExitCode {
             detail,
             releases,
             format,
-        } => {
-            // #5036: bare words are a search, as `--search` with the words joined.
-            let search = search.or_else(|| (!topic.is_empty()).then(|| topic.join(" ")));
-            let ask = match (&search, &section) {
-                (Some(query), _) => bynk::book::Ask::Search {
-                    query,
-                    detail: match detail {
-                        bynk::cli::BookDetail::Full => bynk::book::Detail::Full,
-                        bynk::cli::BookDetail::Titles => bynk::book::Detail::Titles,
-                    },
-                    releases,
-                },
-                (None, Some(id)) => bynk::book::Ask::Section(id),
-                (None, None) => bynk::book::Ask::Everything,
-            };
-            bynk::book::run(
-                ask,
-                match format {
-                    bynk::cli::BookFormat::Text => bynk::book::Format::Text,
-                    bynk::cli::BookFormat::Json => bynk::book::Format::Json,
-                },
-            )
-        }
+        } => run_book(topic, search, section, detail, releases, format),
     }
 }
 
