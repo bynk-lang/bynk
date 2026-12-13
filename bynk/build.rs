@@ -11,7 +11,10 @@
 //! The alias table (`site/src/data/book-aliases.json`, track D2) is embedded the same way,
 //! beside the bundle; it is committed, and a crate tarball with no `site/` embeds an empty one.
 
-use std::{env, fs, path::PathBuf};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
 
 fn main() {
     let source = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"))
@@ -47,7 +50,7 @@ fn main() {
 /// rows), so the embedded copy is the page the site publishes for this exact commit — nothing
 /// separate to keep in sync. A crate tarball with no `site/` embeds empty text, which the command
 /// reports.
-fn embed_upgrade_notes(out_dir: &PathBuf) {
+fn embed_upgrade_notes(out_dir: &Path) {
     let docs = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"))
         .join("../site/src/content/docs/reference");
     let upgrading = docs.join("upgrading.md");
@@ -68,7 +71,10 @@ fn embed_upgrade_notes(out_dir: &PathBuf) {
         .map(|dir| dir.flatten().map(|e| e.path()).collect())
         .unwrap_or_default();
     pages.sort();
-    for page in pages.iter().filter(|p| p.extension().is_some_and(|e| e == "md")) {
+    for page in pages
+        .iter()
+        .filter(|p| p.extension().is_some_and(|e| e == "md"))
+    {
         println!("cargo:rerun-if-changed={}", page.display());
         for line in fs::read_to_string(page).unwrap_or_default().lines() {
             if let Some(rest) = line.strip_prefix("| **v")

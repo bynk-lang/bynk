@@ -80,7 +80,10 @@ pub fn check_from(
         return Err(FromError::Newer(version));
     }
     let known = version == *running
-        || releases.lines().filter_map(parse_version).any(|v| v == version)
+        || releases
+            .lines()
+            .filter_map(parse_version)
+            .any(|v| v == version)
         || entries.iter().any(|e| e.version == version);
     if known {
         Ok(version)
@@ -130,7 +133,10 @@ pub fn run(from: &str) -> ExitCode {
     let entries = parse_entries(PAGE);
     match check_from(from, &running, RELEASES, &entries) {
         Ok(version) => {
-            print!("{}", render(&version, &running, &between(&entries, &version, &running)));
+            print!(
+                "{}",
+                render(&version, &running, &between(&entries, &version, &running))
+            );
             ExitCode::SUCCESS
         }
         Err(FromError::Malformed(text)) => {
@@ -138,7 +144,9 @@ pub fn run(from: &str) -> ExitCode {
             ExitCode::FAILURE
         }
         Err(FromError::Newer(version)) => {
-            emsg!("error: v{version} is newer than this toolchain (v{running}); there is nothing to upgrade to.");
+            emsg!(
+                "error: v{version} is newer than this toolchain (v{running}); there is nothing to upgrade to."
+            );
             ExitCode::FAILURE
         }
         Err(FromError::Unknown(version)) => {
@@ -213,9 +221,17 @@ mod tests {
     #[test]
     fn renders_empty_and_populated_ranges() {
         let e = parse_entries(PAGE);
-        let none = render(&v("1.0.0"), &v("1.0.0"), &between(&e, &v("1.0.0"), &v("1.0.0")));
+        let none = render(
+            &v("1.0.0"),
+            &v("1.0.0"),
+            &between(&e, &v("1.0.0"), &v("1.0.0")),
+        );
         assert!(none.contains("No breaking changes"));
-        let some = render(&v("0.9.0"), &v("1.0.0-rc.2"), &between(&e, &v("0.9.0"), &v("1.0.0-rc.2")));
+        let some = render(
+            &v("0.9.0"),
+            &v("1.0.0-rc.2"),
+            &between(&e, &v("0.9.0"), &v("1.0.0-rc.2")),
+        );
         assert!(some.contains("2 entries") && some.contains("## v1.0.0-rc.1\n\nfirst"));
     }
 }
