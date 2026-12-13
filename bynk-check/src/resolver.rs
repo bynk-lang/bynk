@@ -3731,6 +3731,13 @@ fn gate_suite(g: &mut Gate<'_>, suite: &SuiteDecl, skip_refused_cases: bool) {
                     }
                 }
             }
+            StubRhs::Connects(steps, _) => {
+                for s in steps {
+                    if let ScriptStep::Read(e, _) | ScriptStep::Write(e, _) = s {
+                        g.expr(e);
+                    }
+                }
+            }
             StubRhs::Fails(_)
             | StubRhs::Never(_)
             | StubRhs::Rejected(..)

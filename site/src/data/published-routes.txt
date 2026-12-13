@@ -2318,10 +2318,13 @@
 /reference/diagnostics/bynk.stub.agent_stub/
 /reference/diagnostics/bynk.stub.at_system/
 /reference/diagnostics/bynk.stub.bad_sequence/
+/reference/diagnostics/bynk.stub.connects_not_scoped/
 /reference/diagnostics/bynk.stub.generic_op/
 /reference/diagnostics/bynk.stub.not_a_seam/
 /reference/diagnostics/bynk.stub.outcome_word/
 /reference/diagnostics/bynk.stub.rhs_type/
+/reference/diagnostics/bynk.stub.step_after_terminal/
+/reference/diagnostics/bynk.stub.step_type/
 /reference/diagnostics/bynk.stub.unknown_op/
 /reference/diagnostics/bynk.suite.const_name_clash/
 /reference/diagnostics/bynk.suite.duplicate_case_name/

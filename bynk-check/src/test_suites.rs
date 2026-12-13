@@ -2282,7 +2282,7 @@ fn check_test_bodies(
                             }
                         }
                     }
-                    _ => errors.extend(stub_outcome_word_errors(clause, rp)),
+                    _ => errors.extend(rhs_word_errors(clause, rp, op, resolved, tys)),
                 }
                 // #2683: `after <d>` is a Duration.
                 if let Some(after) = &clause.after
@@ -2822,6 +2822,34 @@ fn stub_value_errors(
     let mut errs = value_errors(e, &op.return_type, &op.params, resolved, tys);
     stub_value_given_calls(e, resolved, &mut errs);
     errs
+}
+
+/// The errors of a `stub` right-hand side that is not a value: a `connects` script's, or the
+/// outcome word of a consumed service's stub.
+fn rhs_word_errors(
+    clause: &StubClause,
+    rp: &ResolvedStub,
+    op: &CapabilityOp,
+    resolved: &ResolvedCommons,
+    tys: &Arc<Types>,
+) -> Vec<CompileError> {
+    match &clause.rhs {
+        StubRhs::Connects(steps, _) => {
+            crate::stub_connects::connects_errors(clause, steps, op, rp, resolved, tys)
+        }
+        _ => stub_outcome_word_errors(clause, rp),
+    }
+}
+
+/// #5419: whether the value `e` type-checks as `ty` (a `connects` step's `String` or `Bytes`).
+pub fn stub_value_typechecks(
+    e: &Expr,
+    ty: &TypeRef,
+    resolved: &ResolvedCommons,
+    tys: &Arc<Types>,
+) -> bool {
+    let effect = TypeRef::Effect(Box::new(ty.clone()), e.span);
+    value_errors(e, &effect, &[], resolved, tys).is_empty()
 }
 
 /// #2683: whether a `stub … after <d>` duration is a `Duration`.

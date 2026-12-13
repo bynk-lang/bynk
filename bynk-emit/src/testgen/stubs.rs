@@ -631,6 +631,9 @@ pub(super) fn emit_stub_rhs(
         },
         // #2683: `never` — the call stays in flight for ever.
         StubRhs::Never(_) => vec![ret(await_expr(call(ident("__bynkNever"), Vec::new())))],
+        // #5419: the lowering of a scripted connection is the next slice; until then the call
+        // faults, as an unanswered stub does.
+        StubRhs::Connects(..) => vec![stub_fault_stmt()],
         StubRhs::Fails(_) | StubRhs::Faulted(_) => vec![stub_fault_stmt()],
         StubRhs::Rejected(refusal, _) => {
             vec![stub_call_outcome_stmt("Rejected", Some(&refusal.name))]

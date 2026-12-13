@@ -1138,6 +1138,18 @@ impl<'a> Formatter<'a> {
             self.emit_doc(doc);
         }
         self.push(&stub_clause_to_string(pv));
+        // #5419: a `connects` script is a block, one step to a line.
+        if let StubRhs::Connects(steps, _) = &pv.rhs {
+            self.push(" {");
+            self.newline();
+            self.indented(|f| {
+                for step in steps {
+                    f.push(&script_step_to_string(step));
+                    f.newline();
+                }
+            });
+            self.push("}");
+        }
         self.emit_trailing_comment_or_newline(pv.trivia.trailing.as_deref());
     }
 
@@ -3852,6 +3864,8 @@ fn stub_clause_to_string(pv: &StubClause) -> String {
         },
         StubRhs::Fails(_) => "fails".to_string(),
         StubRhs::Never(_) => "never".to_string(),
+        // The script's block follows, written by `format_stub_clause`.
+        StubRhs::Connects(..) => "connects".to_string(),
         StubRhs::Rejected(refusal, _) => format!("rejected {}", refusal.name),
         StubRhs::Faulted(_) => "faulted".to_string(),
         StubRhs::Unreachable(_) => "unreachable".to_string(),
@@ -3875,6 +3889,17 @@ fn stub_clause_to_string(pv: &StubClause) -> String {
         args,
         rhs
     )
+}
+
+/// #5419: one step of a `connects` script, as a line.
+fn script_step_to_string(step: &ScriptStep) -> String {
+    match step {
+        ScriptStep::Read(e, _) => format!("read {}", expr_to_string(e)),
+        ScriptStep::Write(e, _) => format!("write {}", expr_to_string(e)),
+        ScriptStep::Reset(_) => "reset".to_string(),
+        ScriptStep::Close(_) => "close".to_string(),
+        ScriptStep::Hang(_) => "hang".to_string(),
+    }
 }
 
 fn statement_trivia(s: &Statement) -> &Trivia {

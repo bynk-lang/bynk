@@ -171,6 +171,7 @@ fn rhs_word(rhs: &StubRhs) -> &'static str {
         StubRhs::Fails(_) => "fails",
         StubRhs::ReturnsEach(..) => "returns each",
         StubRhs::Never(_) => "never",
+        StubRhs::Connects(..) => "connects",
         StubRhs::Rejected(..) => "rejected",
         StubRhs::Faulted(_) => "faulted",
         StubRhs::Unreachable(_) => "unreachable",

@@ -41,6 +41,7 @@ pub(super) fn agent_stub_rhs(clause: &StubClause, agent: &str) -> Vec<TsStmt> {
         | StubRhs::Fails(_)
         | StubRhs::ReturnsEach(..)
         | StubRhs::Never(_)
+        | StubRhs::Connects(..)
         | StubRhs::Rejected(..) => "Faulted",
     };
     let marker = TsExpr::object_entries(vec![

@@ -1,0 +1,11 @@
+suite shop.cache {
+	case "pings" {
+		stub Cache.withConnection(_) connects {
+			write "PING\r\n"
+			read "+PONG\r\n"
+			reset
+		}
+		let r <- api.GET("/ping") by Visitor
+		expect r is Ok("+PONG")
+	}
+}

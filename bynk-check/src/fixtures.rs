@@ -15,8 +15,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use bynk_syntax::ast::{
-    ArgPattern, Block, ExprKind, FixtureDecl, SeqOutcome, SourceUnit, StubRhs, SuiteDecl,
-    expr_children, statement_exprs,
+    ArgPattern, Block, ExprKind, FixtureDecl, ScriptStep, SeqOutcome, SourceUnit, StubRhs,
+    SuiteDecl, expr_children, statement_exprs,
 };
 use bynk_syntax::error::CompileError;
 
@@ -285,6 +285,14 @@ pub fn check_suite_fixtures(
             StubRhs::ReturnsEach(outcomes, _) => {
                 for o in outcomes {
                     if let SeqOutcome::Value(e) = o {
+                        collect_expr_idents(e, &mut mentioned);
+                    }
+                }
+            }
+            // #5419: a script's `read` and `write` values may name a suite fixture.
+            StubRhs::Connects(steps, _) => {
+                for s in steps {
+                    if let ScriptStep::Read(e, _) | ScriptStep::Write(e, _) = s {
                         collect_expr_idents(e, &mut mentioned);
                     }
                 }

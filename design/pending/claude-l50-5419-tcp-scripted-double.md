@@ -7,7 +7,7 @@ changelog: A unit or integration test scripts a TCP connection, so the closure `
 title: A scripted connection runs the withConnection closure under test
 summary: A stub right-hand side that scripts the peer, so the closure's protocol logic runs against the real runtime
 
-**Status: design draft for review. The clause spelling below is provisional; no checker or emitter code exists yet.**
+**Status: decided.** The maintainer ruled that the syntax ships in the next release candidate, and the spelling below is approved.
 
 **Context.** In TCP slice 1 a unit test can only stub the *result* of `Tcp.withConnection`
 (`stub Cache.withConnection(_) returns Ok(Ok("+PONG"))`). That tests a handler's branches, and the
@@ -16,7 +16,7 @@ The integration tier and the workerd conformance fixture cover it with a real lo
 is heavy for a unit test and cannot model `Reset` and `Closed` as distinct outcomes on demand. The
 slice-0 ADR (#3518) promised a scripted connection that does.
 
-**Decision (provisional).** A `stub` for a scoped operation takes a new right-hand side that scripts
+**Decision.** A `stub` for a scoped operation takes a new right-hand side that scripts
 the peer instead of answering the call:
 
 ```
@@ -28,11 +28,21 @@ stub Cache.withConnection(_) connects {
 
 - `read <String | Bytes>` delivers one chunk to the connection, in order. A script may split a reply
   across several `read` steps, which is how a framing test is written.
-- `write <String | Bytes>` expects the closure to write exactly that next; any other bytes fail the
-  case, naming the expected and the actual write.
-- `reset` ends the script with a connection reset, and `close` with an orderly end of stream, so the
-  closure's `Reset` and `Closed` handling are tested as the distinct outcomes they are.
-- `hang` leaves a read pending, so a `@timeout` is testable.
+- `write <String | Bytes>` is matched against the **written byte stream**, not against individual
+  writes: joining or splitting writes in the closure is not a bug, so two `send`s that together make
+  `"PING\r\n"` satisfy one `write "PING\r\n"`, and one `send` can satisfy two consecutive `write`
+  steps. A mismatch fails the case, naming the offset, the expected bytes and the actual bytes.
+- `reset` ends the script with a connection reset, `close` with an orderly end of stream, and `hang`
+  leaves a read pending, so the closure's `Reset`, `Closed` and `Timeout` handling are tested as the
+  distinct outcomes they are. These three are **terminal**: a step after one is refused
+  (`bynk.stub.step_after_terminal`).
+- A script that runs out without a terminal step and is read again fails the case with "script
+  exhausted"; it does not become `close`. A write past the end of the script fails the same way.
+- A script not fully consumed when the closure returns (unread `read` chunks, or `write` steps the
+  closure never made) fails the case, saying which step was left.
+
+`connects` on an operation that is not scoped is `bynk.stub.connects_not_scoped`, and a `read` or
+`write` whose value is not a `String` or `Bytes` is `bynk.stub.step_type`.
 
 The closure runs for real, on the real runtime connection (`WorkersTcp`) over a scripted socket handed
 in through its existing `connect` seam, so framing, buffering, limits and the closed-after-scope rule
@@ -41,7 +51,7 @@ operation is, at the unit and integration tiers, and a script that is not fully 
 closure returns fails the case (a `write` never made is a bug in the closure).
 
 **Consequences.** This is new suite surface, so it freezes at 1.0 and needs another release candidate.
-It adds a stub right-hand side and four step keywords (contextual, so no existing program changes
-meaning). `returns` keeps working for a test that does not care about the closure. A later slice can
+It adds a stub right-hand side and five step keywords (contextual, so no existing program changes
+meaning), and three new diagnostic codes. No existing diagnostic or code changes. `returns` keeps working for a test that does not care about the closure. A later slice can
 add a `startTls` step for a `TcpConn` upgrade; it is left out here because a double for it needs the
 upgraded socket scripted too.
