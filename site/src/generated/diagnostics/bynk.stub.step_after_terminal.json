@@ -1,0 +1,10 @@
+{
+  "blurb": "A `connects` script ends at `reset`, `close` or `hang`: the connection is reset, closed or left waiting, so no later step can happen. Put the steps that run first above it.",
+  "category": "Stubs",
+  "categoryAnchor": "stubs",
+  "code": "bynk.stub.step_after_terminal",
+  "constructs": [],
+  "example": "// tests/cache.test.bynk\nstub Cache.withConnection(_) connects {\n  reset\n  read \"+PONG\\r\\n\"   // ✗ nothing follows `reset`\n}\nstub Cache.withConnection(_) connects {\n  read \"+PONG\\r\\n\"\n  reset            // ✓ the end of the script\n}",
+  "severity": "error",
+  "summary": "A step follows `reset`, `close` or `hang` in a `connects` script."
+}

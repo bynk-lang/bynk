@@ -1,0 +1,94 @@
+context shop.cache
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn }
+
+capability Cache = Tcp @host("cache.example") @port(6379) @tls(on) @timeout(1.second)
+
+fn why(e: TcpError) -> String {
+	match e {
+		Timeout => "timeout",
+		Closed => "closed",
+		Reset => "reset",
+		Other(_) => "other",
+		_ => "unexpected",
+	}
+}
+
+service api from http {
+	// One line back for a ping: the closure's send and framed read run for real.
+	on GET("/ping") () -> Effect[HttpResult[String]] by Visitor given Cache {
+		let r <- Cache.withConnection((c: TlsConn) => {
+			let sent <- c.send(Bytes.fromUtf8("PING\r\n"))
+			c.readLine()
+		})
+		match r {
+			Ok(Ok(line)) => Ok(line),
+			Ok(Err(e)) => Ok(why(e)),
+			Err(e) => Ok(why(e)),
+		}
+	}
+
+	// The ping written as two sends, then a line and a fixed-size read from one reply.
+	on GET("/split") () -> Effect[HttpResult[String]] by Visitor given Cache {
+		let r <- Cache.withConnection((c: TlsConn) => {
+			let a <- c.send(Bytes.fromUtf8("PI"))
+			let b <- c.send(Bytes.fromUtf8("NG\r\n"))
+			let line <- c.readLine()
+			let five <- c.readExactly(5)
+			match line {
+				Ok(l) => match five {
+					Ok(_) => Effect.pure("\(l)+5"),
+					Err(e) => Effect.pure(why(e)),
+				},
+				Err(e) => Effect.pure(why(e)),
+			}
+		})
+		match r {
+			Ok(s) => Ok(s),
+			Err(e) => Ok(why(e)),
+		}
+	}
+
+	// Two commands in one send.
+	on GET("/batch") () -> Effect[HttpResult[String]] by Visitor given Cache {
+		let r <- Cache.withConnection((c: TlsConn) => {
+			let sent <- c.send(Bytes.fromUtf8("GET a\r\nGET b\r\n"))
+			let one <- c.readLine()
+			let two <- c.readLine()
+			match one {
+				Ok(a) => match two {
+					Ok(b) => Effect.pure("\(a)|\(b)"),
+					Err(e) => Effect.pure(why(e)),
+				},
+				Err(e) => Effect.pure(why(e)),
+			}
+		})
+		match r {
+			Ok(s) => Ok(s),
+			Err(e) => Ok(why(e)),
+		}
+	}
+
+	// A command longer than sixteen bytes, so a mismatch deep in it can be pinned.
+	on GET("/long") () -> Effect[HttpResult[String]] by Visitor given Cache {
+		let r <- Cache.withConnection((c: TlsConn) => {
+			let sent <- c.send(Bytes.fromUtf8("GET aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n"))
+			c.readLine()
+		})
+		match r {
+			Ok(Ok(line)) => Ok(line),
+			Ok(Err(e)) => Ok(why(e)),
+			Err(e) => Ok(why(e)),
+		}
+	}
+
+	// Reads once and stops, leaving whatever else the peer would say.
+	on GET("/first") () -> Effect[HttpResult[String]] by Visitor given Cache {
+		let r <- Cache.withConnection((c: TlsConn) => { c.readLine() })
+		match r {
+			Ok(Ok(line)) => Ok(line),
+			Ok(Err(e)) => Ok(why(e)),
+			Err(e) => Ok(why(e)),
+		}
+	}
+}

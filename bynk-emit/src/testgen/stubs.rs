@@ -8,6 +8,7 @@ use super::stub_clause::{
 use super::*;
 
 mod r2;
+use super::stub_connects;
 use crate::emitter::RuntimeUse;
 use crate::emitter::ts_types::ts_type_ref_qualified_multi_ts_type;
 use r2::R2_DOUBLE_BODY;
@@ -504,7 +505,7 @@ pub(super) fn emit_stub_class(
 }
 
 /// `(async () => { body })()`: a block run in place, for a value that needs its own statements.
-fn iife(body: Vec<TsStmt>) -> TsExpr {
+pub(super) fn iife(body: Vec<TsStmt>) -> TsExpr {
     call(paren(block_arrow(Vec::new(), true, body)), Vec::new())
 }
 
@@ -631,6 +632,14 @@ pub(super) fn emit_stub_rhs(
         },
         // #2683: `never` — the call stays in flight for ever.
         StubRhs::Never(_) => vec![ret(await_expr(call(ident("__bynkNever"), Vec::new())))],
+        // #5419: the closure runs on the capability's own provider, over a scripted socket.
+        StubRhs::Connects(steps, _) => stub_connects::connects_stmts(
+            (clause, steps, op),
+            fixtures,
+            (target_name, unit_tables),
+            (unit_uses, unit_consumes, unit_consumes_aliases),
+            (runtime_use, hidden, tys),
+        ),
         StubRhs::Fails(_) | StubRhs::Faulted(_) => vec![stub_fault_stmt()],
         StubRhs::Rejected(refusal, _) => {
             vec![stub_call_outcome_stmt("Rejected", Some(&refusal.name))]
@@ -1302,17 +1311,16 @@ pub(super) fn stub_overlay(rp: &ResolvedStub, ty: &str, base: Option<TsExpr>) ->
     if stub_is_suite_scoped(rp) {
         args.push(ident("__suite"));
     }
+    let base = base.unwrap_or_else(absent);
+    let stub = TsExpr::New {
+        callee: Box::new(ident(stub_class_name(cap))),
+        args,
+    };
+    let stub = stub_connects::with_base(rp, stub, &base);
     TsExpr::As {
         expr: Box::new(call(
             ident("__bynkOverlay"),
-            vec![
-                base.unwrap_or_else(absent),
-                TsExpr::New {
-                    callee: Box::new(ident(stub_class_name(cap))),
-                    args,
-                },
-                str_lit(cap.as_str()),
-            ],
+            vec![base, stub, str_lit(cap.as_str())],
         )),
         ty: TsType::named(ty),
     }
@@ -1536,6 +1544,32 @@ pub(super) const ANALYTICS_DOUBLE_BODY: &str = r#"  const bytes = (text: string)
   };
 "#;
 
+/// P3 (#2342): the `RateLimit` double, a function of the instance's `limit` and `period`.
+fn rate_limit_double(owner: &str, cap: &str, ns: &str, name: &str, harness_clock: bool) -> TsStmt {
+    let now = if harness_clock { "__bynkClockNow" } else { "0" };
+    let params = vec![
+        TsParam {
+            default: Some(ident("globalThis.Number.POSITIVE_INFINITY")),
+            ..TsParam::new("limit", Some(TsType::named("number")))
+        },
+        TsParam {
+            default: Some(num_lit("60")),
+            ..TsParam::new("period", Some(TsType::named("number")))
+        },
+    ];
+    let body = format!(
+        "  const counts = new globalThis.Map<string, {{ window: number; count: number }}>();\n  return {{\n    async allow(key) {{\n      const window = globalThis.Math.floor({now} / (period * 1000));\n      const e = counts.get(key);\n      const c = e !== undefined && e.window === window ? e : {{ window, count: 0 }};\n      c.count += 1;\n      counts.set(key, c);\n      return c.count <= limit;\n    }},\n  }};\n"
+    );
+    double_fn(
+        name,
+        ns,
+        cap,
+        params,
+        body,
+        &double_uses(owner, cap, harness_clock, false),
+    )
+}
+
 /// #291: the deterministic test double for platform capability `cap` (owned by
 /// first-party unit `owner`, imported in the test module as `ns`), as the
 /// definition of a `__bynkTest_<name>()` factory — `name` is `cap`, or a
@@ -1564,6 +1598,8 @@ pub(super) fn platform_double(
     // #3321: for a `Postgres` instance, its `schema.sql` when the project opts
     // in to PGlite (`Some`, possibly empty), else `None`.
     d1_migrations: Option<&[MigrationFile]>,
+    // #5419: a `Tcp` instance's destination and limits, printed as the runtime's `TcpConfig`.
+    tcp_config: Option<&str>,
 ) -> Option<TsStmt> {
     let body = match (owner, cap) {
         // K5a (#2586): every level a no-op, as `info` and `error` are.
@@ -1607,6 +1643,15 @@ pub(super) fn platform_double(
         // page of 1000, the cursor being the last key). `uploaded` reads `0`,
         // as `Clock` does, and an etag is a per-bucket counter.
         ("bynk.cloudflare", "R2") => R2_DOUBLE_BODY.to_string(),
+        // #5419: the real `WorkersTcp`, whose socket is not there: a test never reaches the network,
+        // so a connection that no `stub … connects` scripts is the named "not stubbed" error, as for
+        // every other capability.
+        ("bynk.cloudflare", "Tcp") => stub_connects::TCP_DOUBLE_BODY
+            .replace("__NAME__", name)
+            .replace(
+                "__CONFIG__",
+                tcp_config.unwrap_or("{ host: \"\", port: 0, tls: \"on\", timeoutMs: 10000 }"),
+            ),
         // P3 (#2342): each `RateLimit` instance counts calls per key over
         // fixed windows of its `@period`, on the harness clock when the
         // module's cases `advance Clock` (else time stands still at 0), so a
@@ -1614,21 +1659,7 @@ pub(super) fn platform_double(
         // capability's double (a `consumes … { RateLimit }` entry, never
         // usable bare) is built without them, and never refuses.
         ("bynk.cloudflare", "RateLimit") => {
-            let now = if harness_clock { "__bynkClockNow" } else { "0" };
-            let params = vec![
-                TsParam {
-                    default: Some(ident("globalThis.Number.POSITIVE_INFINITY")),
-                    ..TsParam::new("limit", Some(TsType::named("number")))
-                },
-                TsParam {
-                    default: Some(num_lit("60")),
-                    ..TsParam::new("period", Some(TsType::named("number")))
-                },
-            ];
-            let body = format!(
-                "  const counts = new globalThis.Map<string, {{ window: number; count: number }}>();\n  return {{\n    async allow(key) {{\n      const window = globalThis.Math.floor({now} / (period * 1000));\n      const e = counts.get(key);\n      const c = e !== undefined && e.window === window ? e : {{ window, count: 0 }};\n      c.count += 1;\n      counts.set(key, c);\n      return c.count <= limit;\n    }},\n  }};\n"
-            );
-            return Some(double_fn(name, ns, cap, params, body, &double_uses(owner, cap, harness_clock, false)));
+            return Some(rate_limit_double(owner, cap, ns, name, harness_clock));
         }
         ("bynk", "Upstream") => return Some(upstream_double(name, ns, cap)),
         // L7 (#2414): there is no edge cache in a test, so each instance
@@ -1918,6 +1949,7 @@ fn double_uses(owner: &str, cap: &str, harness_clock: bool, pglite: bool) -> Vec
         ("bynk.crypto", "Crypto") => vec!["bynk_crypto__binding"],
         ("bynk.testing", "TypedReads") => vec!["bynk_testing__binding"],
         ("bynk.cloudflare", "D1") => vec!["bynk_cloudflare__binding", "__makeIntegrationD1"],
+        ("bynk.cloudflare", "Tcp") => vec!["bynk_cloudflare__binding"],
         ("bynk.cloudflare", "Email") => {
             vec!["bynk_cloudflare__binding", "__makeIntegrationEmail"]
         }
@@ -2041,8 +2073,9 @@ mod tests {
             for harness_clock in [false, true] {
                 for pglite in [false, true] {
                     let migrations = pglite.then_some(no_files);
-                    let def = platform_double(owner, cap, "ns", "X", harness_clock, migrations)
-                        .unwrap_or_else(|| panic!("no double for {owner}.{cap}"));
+                    let def =
+                        platform_double(owner, cap, "ns", "X", harness_clock, migrations, None)
+                            .unwrap_or_else(|| panic!("no double for {owner}.{cap}"));
                     let printed = bynk_ts::print_stmt(&def, 0);
                     // Drop the declaration's own header line, which names `__bynkTest_X`.
                     let body = printed.split_once('\n').map_or("", |(_, rest)| rest);

@@ -34,6 +34,67 @@ fn real_provider_double_factory(owner: &str, cap: &str, pglite: bool) -> Option<
     }
 }
 
+/// The `__bynkTest_<name>()` factory for one capability instance a test module builds a double of:
+/// the secrets double when its cases carry `env`, else the platform's. #5419: a `Tcp` double is
+/// given its instance's destination and limits.
+fn instance_double(
+    (owner, cap, name): (&str, &str, &str),
+    (unit_tables, target_name): (&HashMap<String, UnitTable>, &str),
+    (uses_advance, with_env): (bool, bool),
+    migrations: Option<&[bynk_check::d1_migrations::MigrationFile]>,
+) -> Option<TsStmt> {
+    let tcp_config = tcp_double_config(unit_tables, target_name, cap, name);
+    let double = || {
+        platform_double(
+            owner,
+            cap,
+            &test_ns(owner),
+            name,
+            uses_advance,
+            migrations,
+            tcp_config.as_deref(),
+        )
+    };
+    if with_env {
+        env_secrets_double(owner, cap, &test_ns(owner), name).or_else(double)
+    } else {
+        double()
+    }
+}
+
+/// #5419: the scripted socket a `connects` stub runs its closure on, spliced when a clause scripts one.
+fn splice_tcp_script(stmts: &mut Vec<TsStmt>, stubs: &HashMap<String, ResolvedStub>) {
+    let scripts = stubs.values().any(|rp| {
+        rp.clauses
+            .iter()
+            .any(|c| matches!(c.rhs, StubRhs::Connects(..)))
+    });
+    if scripts {
+        stmts.push(TestRuntimeModule::TcpScript.splice());
+    }
+}
+
+/// Whether a test module imports the binding for the double of `cap`: a real provider's, and (#5419)
+/// a `Tcp` instance's, which is the real `WorkersTcp` over no socket.
+fn has_binding_double(owner: &str, cap: &str, pglite: bool) -> bool {
+    real_provider_double_factory(owner, cap, pglite).is_some()
+        || (owner == bynk_check::firstparty::CLOUDFLARE_UNIT && cap == "Tcp")
+}
+
+/// #5419: a `Tcp` double is given its instance's destination and limits, as text.
+fn tcp_double_config(
+    unit_tables: &HashMap<String, UnitTable>,
+    target_name: &str,
+    cap: &str,
+    name: &str,
+) -> Option<String> {
+    if cap != "Tcp" {
+        return None;
+    }
+    let instance = unit_tables.get(target_name)?.derived.get(name)?;
+    Some(crate::emit_model::tcp_config_text(instance))
+}
+
 /// #4373: the `uses` map suite `i`'s runners are emitted over (see [`super::stubs::scoped_imports`]);
 /// module-level imports keep the union.
 fn suite_scoped_imports(
@@ -299,7 +360,7 @@ pub(super) fn emit_test_module(
             .filter(|(owner, cap, _)| {
                 owner == bynk_check::firstparty::CRYPTO_UNIT
                     || owner == bynk_check::firstparty::TESTING_UNIT
-                    || real_provider_double_factory(owner, cap, pglite).is_some()
+                    || has_binding_double(owner, cap, pglite)
             })
             .map(|(owner, _, _)| owner),
     );
@@ -577,6 +638,7 @@ pub(super) fn emit_test_module(
     {
         stmts.push(TestRuntimeModule::StubOverlay.splice());
     }
+    splice_tcp_script(&mut stmts, stubs);
     // #4190: and the round trip a stubbed consumed service makes at `integration`.
     if integration_deps.is_some() && stubs.values().any(|rp| rp.service_context.is_some()) {
         stmts.push(TestRuntimeModule::StubWire.splice());
@@ -604,13 +666,12 @@ pub(super) fn emit_test_module(
             .and_then(|t| t.derived.get(name))
             .map(|d| d1_database_name(&layout.dir(target_name), &d.binding));
         let migrations = double_files(d1_migrations, cap, database);
-        let def = if with_env {
-            env_secrets_double(owner, cap, &test_ns(owner), name).or_else(|| {
-                platform_double(owner, cap, &test_ns(owner), name, uses_advance, migrations)
-            })
-        } else {
-            platform_double(owner, cap, &test_ns(owner), name, uses_advance, migrations)
-        };
+        let def = instance_double(
+            (owner, cap, name),
+            (unit_tables, target_name),
+            (uses_advance, with_env),
+            migrations,
+        );
         if let Some(def) = def {
             stmts.push(def);
         }

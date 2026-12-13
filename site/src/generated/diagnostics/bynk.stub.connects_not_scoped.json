@@ -1,0 +1,10 @@
+{
+  "blurb": "`connects { … }` scripts the peer of a connection for a `stub`, so it belongs on an operation that runs a closure on one: `Tcp.withConnection`. Any other operation has no connection to script, and ends `returns <value>`, `fails` or `never`.",
+  "category": "Stubs",
+  "categoryAnchor": "stubs",
+  "code": "bynk.stub.connects_not_scoped",
+  "constructs": [],
+  "example": "// tests/meter.test.bynk\nstub Meter.read() connects {   // ✗ `Meter.read` is not a scoped operation\n  read \"7\"\n}\nstub Meter.read() returns 7   // ✓",
+  "severity": "error",
+  "summary": "A test `stub … connects { … }` is on an operation that does not run a closure on a scoped resource."
+}

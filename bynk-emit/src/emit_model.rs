@@ -622,6 +622,28 @@ fn tcp_provider_args(inst: &bynk_check::symbols::DerivedInstance) -> Vec<bynk_ts
     vec![TsExpr::Lit(TsLit::Str(inst.binding.clone())), config]
 }
 
+/// #5419: a `Tcp` instance's destination and limits as the object literal the runtime's `TcpConfig`
+/// reads, for a unit-tier double that spells it in text. The host is a name a test never connects to.
+pub(crate) fn tcp_config_text(inst: &bynk_check::symbols::DerivedInstance) -> String {
+    use bynk_check::firstparty as fp;
+    let timeout = inst
+        .number(fp::TCP_TIMEOUT_OPTION)
+        .unwrap_or(fp::TCP_DEFAULT_TIMEOUT_SECS);
+    let host = inst.option(fp::TCP_HOST_OPTION).unwrap_or_default();
+    let port = inst.number(fp::TCP_PORT_OPTION).unwrap_or_default();
+    let tls = inst.option(fp::TCP_TLS_OPTION).unwrap_or("on");
+    let mut out = String::from("{ host: \"");
+    out.push_str(&host.escape_default().to_string());
+    out.push_str("\", port: ");
+    out.push_str(&port.to_string());
+    out.push_str(", tls: \"");
+    out.push_str(tls);
+    out.push_str("\", timeoutMs: ");
+    out.push_str(&(timeout * 1000).to_string());
+    out.push_str(" }");
+    out
+}
+
 /// #3752: an `Upstream` instance's runtime config. `origin` and `timeoutSecs` (D13, the head
 /// timeout defaulting to 30 seconds); `forwardHeaders`, the credential headers it forwards, and
 /// `forwardedFor` (D14); `propagateTrace` (D18); `responseCookies` (D14, D16). `clientIpHeader` is where the platform reports

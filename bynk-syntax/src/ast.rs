@@ -643,6 +643,56 @@ pub enum StubRhs {
     Faulted(Span),
     /// #3894: `unreachable` — it is not known whether a consumed service's handler ran.
     Unreachable(Span),
+    /// #5419: `connects { read … write … reset }` — a scoped operation's closure runs against a
+    /// scripted peer instead of the call being answered. The span covers the braces.
+    Connects(Vec<ScriptStep>, Span),
+}
+
+/// #5419: one step of a `connects` script: what the scripted peer does, or what it expects the
+/// closure to have written. `Reset`, `Close` and `Hang` end the script (a step after one is
+/// refused by the checker).
+#[derive(Debug, Clone)]
+pub enum ScriptStep {
+    /// `read <String | Bytes>` — delivers one chunk to the connection.
+    Read(Expr, Span),
+    /// `write <String | Bytes>` — the next bytes the closure writes, matched against the written
+    /// byte stream, not against individual writes.
+    Write(Expr, Span),
+    /// `reset` — the connection is reset.
+    Reset(Span),
+    /// `close` — an orderly end of the stream.
+    Close(Span),
+    /// `hang` — a read stays pending, so a `@timeout` is testable.
+    Hang(Span),
+}
+
+impl ScriptStep {
+    pub fn span(&self) -> Span {
+        match self {
+            ScriptStep::Read(_, s)
+            | ScriptStep::Write(_, s)
+            | ScriptStep::Reset(s)
+            | ScriptStep::Close(s)
+            | ScriptStep::Hang(s) => *s,
+        }
+    }
+    /// Whether the script cannot continue past this step.
+    pub fn is_terminal(&self) -> bool {
+        matches!(
+            self,
+            ScriptStep::Reset(_) | ScriptStep::Close(_) | ScriptStep::Hang(_)
+        )
+    }
+    /// The step's keyword, as written.
+    pub fn keyword(&self) -> &'static str {
+        match self {
+            ScriptStep::Read(..) => "read",
+            ScriptStep::Write(..) => "write",
+            ScriptStep::Reset(_) => "reset",
+            ScriptStep::Close(_) => "close",
+            ScriptStep::Hang(_) => "hang",
+        }
+    }
 }
 
 impl StubRhs {
@@ -652,7 +702,10 @@ impl StubRhs {
             StubRhs::Fails(s) => *s,
             StubRhs::ReturnsEach(_, s) => *s,
             StubRhs::Never(s) => *s,
-            StubRhs::Rejected(_, s) | StubRhs::Faulted(s) | StubRhs::Unreachable(s) => *s,
+            StubRhs::Rejected(_, s)
+            | StubRhs::Faulted(s)
+            | StubRhs::Unreachable(s)
+            | StubRhs::Connects(_, s) => *s,
         }
     }
 }

@@ -5891,6 +5891,11 @@ npm install --save-dev wrangler@latest",
                   stub Meter.read() returns each [7]   // ✓ at least one",
     },
     Explain {
+        code: "bynk.stub.connects_not_scoped",
+        blurb: "`connects { … }` scripts the peer of a connection for a `stub`, so it belongs on an operation that runs a closure on one: `Tcp.withConnection`. Any other operation has no connection to script, and ends `returns <value>`, `fails` or `never`.",
+        example: "// tests/meter.test.bynk\nstub Meter.read() connects {   // ✗ `Meter.read` is not a scoped operation\n  read \"7\"\n}\nstub Meter.read() returns 7   // ✓",
+    },
+    Explain {
         code: "bynk.stub.generic_op",
         blurb: "A `stub` gives an operation a fixed answer, but an operation with its own type parameter, `fn dedup[T](…)`, answers in whatever type the caller names. A `stub` of it names the type argument, as the call site does, so its answer has a concrete type, and it answers only the calls made at that type: `stub Idempotency.dedup[Int](_) returns None`. Without the type argument the clause could not be typed, and is refused.",
         example: "// tests/orders.test.bynk\nstub Idempotency.dedup(_) returns None        // ✗ `dedup` has its own type parameter\nstub Idempotency.dedup[Int](_) returns None   // ✓ the type argument, as the call writes it\n\ncase \"reserve returns the cached value\" {\n    let result <- reserve.call()\n    expect result is None\n}",
@@ -5941,6 +5946,16 @@ npm install --save-dev wrangler@latest",
                   // tests/meter.test.bynk\n\
                   stub Meter.read() returns \"seven\"   // ✗ a String, not an Int\n\
                   stub Meter.read() returns 7         // ✓",
+    },
+    Explain {
+        code: "bynk.stub.step_after_terminal",
+        blurb: "A `connects` script ends at `reset`, `close` or `hang`: the connection is reset, closed or left waiting, so no later step can happen. Put the steps that run first above it.",
+        example: "// tests/cache.test.bynk\nstub Cache.withConnection(_) connects {\n  reset\n  read \"+PONG\\r\\n\"   // ✗ nothing follows `reset`\n}\nstub Cache.withConnection(_) connects {\n  read \"+PONG\\r\\n\"\n  reset            // ✓ the end of the script\n}",
+    },
+    Explain {
+        code: "bynk.stub.step_type",
+        blurb: "A `read` step delivers bytes to the connection and a `write` step names the bytes the closure must write, so each takes a `String` or `Bytes`. A number or any other value has no bytes to give.",
+        example: "// tests/cache.test.bynk\nstub Cache.withConnection(_) connects {\n  read 42   // ✗ a number\n}\nstub Cache.withConnection(_) connects {\n  read \"+PONG\\r\\n\"   // ✓ text\n}",
     },
     Explain {
         code: "bynk.stub.unknown_op",
@@ -12724,6 +12739,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A `stub … returns each […]` sequence is malformed (e.g. empty).",
     ),
     d(
+        "bynk.stub.connects_not_scoped",
+        "A test `stub … connects { … }` is on an operation that does not run a closure on a scoped resource.",
+    ),
+    d(
         "bynk.stub.generic_op",
         "A test `stub` targets a capability operation that declares its own type parameter without naming its type argument (`stub Cap.op[T](…)`).",
     ),
@@ -12739,6 +12758,14 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.stub.rhs_type",
         "A test `stub … returns <value>` right-hand side does not match the operation's return type.",
+    ),
+    d(
+        "bynk.stub.step_after_terminal",
+        "A step follows `reset`, `close` or `hang` in a `connects` script.",
+    ),
+    d(
+        "bynk.stub.step_type",
+        "A `connects` step's `read` or `write` value is not a `String` or `Bytes`.",
     ),
     d(
         "bynk.stub.unknown_op",

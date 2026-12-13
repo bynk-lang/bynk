@@ -293,3 +293,42 @@ suite demo.orders {
           (identifier)
           (identifier)
           (base_type))))))
+
+================================================================================
+#5419: a connects script on a scoped operation
+================================================================================
+
+suite shop.cache {
+  case "pings" {
+    stub Cache.withConnection(_) connects {
+      write "PING\r\n"
+      read "+PONG\r\n"
+      reset
+    }
+    1
+  }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (suite_decl
+    (qualified_name
+      (identifier)
+      (identifier))
+    (case
+      (string_literal)
+      (stub_clause
+        (identifier)
+        (identifier)
+        (wildcard)
+        (script_step
+          (string_literal
+            (escape_sequence)
+            (escape_sequence)))
+        (script_step
+          (string_literal
+            (escape_sequence)
+            (escape_sequence)))
+        (script_step))
+      (number_literal))))

@@ -1,0 +1,20 @@
+context shop.cache
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn }
+
+const CACHE_HOST: String = env(CACHE_HOST, "cache.example")
+
+capability Cache = Tcp @host(CACHE_HOST) @port(6379) @tls(on) @timeout(2.seconds)
+
+service api from http {
+	on GET("/ping") () -> Effect[HttpResult[String]] by Visitor given Cache {
+		let reply <- Cache.withConnection((c: TlsConn) => {
+			let sent <- c.send(Bytes.fromUtf8("PING\r\n"))
+			c.readLine()
+		})
+		match reply {
+			Ok(Ok(line)) => Ok(line),
+			_ => Ok("unavailable"),
+		}
+	}
+}

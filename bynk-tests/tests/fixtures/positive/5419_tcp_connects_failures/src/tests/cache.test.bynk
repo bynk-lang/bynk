@@ -1,0 +1,68 @@
+suite shop.cache {
+	case "a write that does not match" {
+		stub Cache.withConnection(_) connects {
+			write "PONG\r\n"
+			read "+PONG\r\n"
+			close
+		}
+		let r <- api.GET("/ping") by Visitor
+		expect r is Ok("+PONG")
+	}
+
+	// The command differs from the script at its twenty-first byte: the message still shows what was
+	// expected from there, and what was written.
+	case "a write that differs after the sixteenth byte" {
+		stub Cache.withConnection(_) connects {
+			write "GET aaaaaaaaaaaaaaaabaaaaaaaaaaaaaaa\r\n"
+			read "+OK\r\n"
+			close
+		}
+		let r <- api.GET("/long") by Visitor
+		expect r is Ok("+OK")
+	}
+
+	case "a read past the end of the script" {
+		stub Cache.withConnection(_) connects {
+			write "PING\r\n"
+		}
+		let r <- api.GET("/ping") by Visitor
+		expect r is Ok("closed")
+	}
+
+	case "a write past the end of the script" {
+		stub Cache.withConnection(_) connects {
+			write "PI"
+		}
+		let r <- api.GET("/split") by Visitor
+		expect r is Ok("closed")
+	}
+
+	case "a read left unconsumed" {
+		stub Cache.withConnection(_) connects {
+			read "+PONG\r\n"
+			read "+EXTRA\r\n"
+		}
+		let r <- api.GET("/first") by Visitor
+		expect r is Ok("+PONG")
+	}
+
+	case "a write the closure never makes" {
+		stub Cache.withConnection(_) connects {
+			write "HELLO\r\n"
+			read "+PONG\r\n"
+			close
+		}
+		let r <- api.GET("/first") by Visitor
+		expect r is Ok("timeout")
+	}
+
+	case "a write before a read the script puts first" {
+		stub Cache.withConnection(_) connects {
+			read "+PONG\r\n"
+			write "PING\r\n"
+			close
+		}
+		let r <- api.GET("/ping") by Visitor
+		expect r is Ok("+PONG")
+	}
+}

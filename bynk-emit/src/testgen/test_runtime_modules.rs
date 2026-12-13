@@ -26,6 +26,7 @@ pub(crate) const TEST_RUNTIME_MODULES: &[(&str, &[&str], &[&str], &str)] = &[
     ("snapshot", &[], &[], include_str!("test_runtime/snapshot.ts")),
     ("stub_overlay", &[], &[], include_str!("test_runtime/stub_overlay.ts")),
     ("stub_wire", &[], &[], include_str!("test_runtime/stub_wire.ts")),
+    ("tcp_script", &[], &[], include_str!("test_runtime/tcp_script.ts")),
     ("test_filter", &[], &[], include_str!("test_runtime/test_filter.ts")),
     ("virtual_time", &[], &[], include_str!("test_runtime/virtual_time.ts")),
     ("ws_client", &[], &["TestConnection", "TestWebSocket", "installTestWebSocketRuntime", "takeWebSocketFaults", "webSocketQuiet"], include_str!("test_runtime/ws_client.ts")),

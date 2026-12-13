@@ -161,6 +161,7 @@ const TEST_MODULES = [
   "snapshot",
   "stub_overlay",
   "stub_wire",
+  "tcp_script",
   "test_filter",
   "virtual_time",
   "ws_client",

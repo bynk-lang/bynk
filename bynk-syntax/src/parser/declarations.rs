@@ -1247,11 +1247,12 @@ impl<'a> Parser<'a> {
     fn parse_stub_rhs(&mut self) -> Result<StubRhs, CompileError> {
         let tok = self.expect(
             TokenKind::Ident,
-            "`returns`, `fails`, `never`, `rejected`, `faulted` or `unreachable` after the `stub` call pattern",
+            "`returns`, `fails`, `never`, `connects`, `rejected`, `faulted` or `unreachable` after the `stub` call pattern",
         )?;
         match self.slice(tok.span) {
             "fails" => Ok(StubRhs::Fails(tok.span)),
             "never" => Ok(StubRhs::Never(tok.span)),
+            "connects" => self.parse_connects(tok.span),
             // #3894: the words of a consumed service's stub that are not a value.
             "faulted" => Ok(StubRhs::Faulted(tok.span)),
             "unreachable" => Ok(StubRhs::Unreachable(tok.span)),
@@ -1291,6 +1292,54 @@ impl<'a> Parser<'a> {
                 "a `stub` clause ends `returns <value>` (optionally `after <duration>`), `returns each [<outcome>, …]`, `fails`, `never`, or, for a consumed service, `rejected <Refusal>`, `faulted` or `unreachable`",
             )),
         }
+    }
+
+    /// #5419: the `{ … }` script after `connects` (the keyword is consumed): `read <v>`, `write <v>`
+    /// and the bare `reset`, `close` and `hang`, separated by newlines (or commas).
+    fn parse_connects(&mut self, kw: Span) -> Result<StubRhs, CompileError> {
+        self.expect(TokenKind::LBrace, "after `connects`")?;
+        let mut steps = Vec::new();
+        while self.peek_kind() != Some(TokenKind::RBrace) {
+            if self.peek_kind().is_none() {
+                return Err(CompileError::new(
+                    "bynk.parse.unexpected_eof",
+                    self.eof_span(),
+                    "expected `}` to close the `connects` script, found end of file",
+                ));
+            }
+            let tok = self.expect(
+                TokenKind::Ident,
+                "`read`, `write`, `reset`, `close` or `hang` in a `connects` script",
+            )?;
+            let step = match self.slice(tok.span) {
+                "read" => {
+                    let v = self.parse_expr()?;
+                    let span = tok.span.merge(v.span);
+                    ScriptStep::Read(v, span)
+                }
+                "write" => {
+                    let v = self.parse_expr()?;
+                    let span = tok.span.merge(v.span);
+                    ScriptStep::Write(v, span)
+                }
+                "reset" => ScriptStep::Reset(tok.span),
+                "close" => ScriptStep::Close(tok.span),
+                "hang" => ScriptStep::Hang(tok.span),
+                other => {
+                    return Err(CompileError::new(
+                        "bynk.parse.expected_token",
+                        tok.span,
+                        format!(
+                            "expected `read`, `write`, `reset`, `close` or `hang` in a `connects` script, found `{other}`"
+                        ),
+                    ));
+                }
+            };
+            steps.push(step);
+            self.eat(TokenKind::Comma);
+        }
+        let close = self.expect(TokenKind::RBrace, "to close the `connects` script")?;
+        Ok(StubRhs::Connects(steps, kw.merge(close.span)))
     }
 
     /// One outcome in a `returns each` sequence: `fails` or a value.

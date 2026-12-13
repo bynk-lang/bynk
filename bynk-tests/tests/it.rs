@@ -689,6 +689,8 @@ mod system {
     mod system_suite_heading_behaviour;
     #[path = "tail_workerd.rs"]
     mod tail_workerd;
+    #[path = "tcp_connects_behaviour.rs"]
+    mod tcp_connects_behaviour;
     #[path = "template_workerd.rs"]
     mod template_workerd;
     #[path = "test_json.rs"]

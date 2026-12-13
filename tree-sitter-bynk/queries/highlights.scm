@@ -117,6 +117,13 @@
   "rejected"
   "faulted"
   "unreachable"
+  ; #5419: a `connects { … }` script and its steps.
+  "connects"
+  "read"
+  "write"
+  "reset"
+  "close"
+  "hang"
 ] @keyword.operator
 
 ; #2134: the contextual `env` word heading a suite/case `env { … }` clause.
