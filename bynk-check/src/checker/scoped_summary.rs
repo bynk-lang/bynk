@@ -11,6 +11,12 @@
 //! where it is needed. The cost is precision: a call from the body to a function other than the
 //! body's own is not followed, so such a parameter counts as "may".
 //!
+//! The summary relies on three facts about calls, each pinned by a `5424_scoped_summary_*` fixture:
+//! argument `j` is parameter `j` (`self` is not in `params`, and there are no named or defaulted
+//! arguments); a call of a bare name that is the function's own is the function, whatever a pattern
+//! binding or lambda parameter is called (the resolver holds it to the function's own arity); and a
+//! qualified call is not a `Call` of a bare name, so it is never taken for recursion.
+//!
 //! **Soundness.** A parameter `p` is "no" only when every occurrence of `p` in the body (a bare
 //! name or an application `p(..)`, found by name, so a shadowing binder only adds occurrences) is
 //! one of two shapes, and in no other:

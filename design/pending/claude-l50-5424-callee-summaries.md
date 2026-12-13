@@ -41,6 +41,18 @@ with `.detach()` on its last attempt) makes the parameter "may", cycle or not. T
 the issue, which had recursion count as "may": that would refuse a recursive `retry`, the motivating
 example. Because the summary reads no types, a callee in another unit is summarised the same way.
 
+The summary also relaxes the #5400 generic rule in one respect: a parameter a body never mentions is "no",
+so an unused argument of a generic function (a `T`-typed parameter the body ignores) is accepted. That is
+sound, since an unused value cannot be run. A generic function that keeps its `T` is still refused, and a
+connection given for a type parameter is still refused whatever the body does.
+
+The summary relies on three facts about calls, each pinned by a fixture: argument `j` is parameter `j`
+(`self` is not in `params`, there are no named or defaulted arguments: `5424_scoped_summary_method_alignment`,
+`…_named_arguments`); a bare call of the function's own name is the function even where a pattern binding or
+a lambda parameter has the same name (`…_own_name_pattern`, `…_own_name_lambda`, where the resolver holds the
+call to the function's own arity); and a qualified call is not a `Call` of a bare name, so it is not
+recognised as recursion.
+
 The receiver of a method call is not summarised and stays refused. The generic-instantiation rule
 (a connection given for a type parameter) and the kernel point-free rule (`xs.map(bg)`) are not
 relaxed.

@@ -1,0 +1,24 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn }
+
+capability Cache = Tcp @host("cache.example") @port(6379)
+
+type Obj = { v: Int }
+
+// #5424: a call takes its arguments in declaration order, with no names and no defaults, so argument
+// j is parameter j.
+fn two(a: Int, b: Int) -> Int {
+  a + b
+}
+
+service api from http {
+  on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Cache {
+    let o = Obj { v: 1 }
+    let r <- Cache.withConnection((c: TlsConn) => {
+      let x = two(b: 1, a: 2)
+      Effect.pure("done")
+    })
+    Ok("x")
+  }
+}

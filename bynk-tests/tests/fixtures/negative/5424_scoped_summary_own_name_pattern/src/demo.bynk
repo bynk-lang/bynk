@@ -1,0 +1,30 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn }
+
+capability Cache = Tcp @host("cache.example") @port(6379)
+
+type Obj = {
+	v: Int,
+}
+
+// #5424: a bare call of the function's own name is the function, even where a pattern binding has
+// the same name (the summary relies on it): this call is held to `retry`'s three parameters.
+fn retry(
+	n: Int,
+	f: () -> Effect[Result[String, TcpError]],
+	alt: Option[(Int, () -> Effect[Result[String, TcpError]]) -> Effect[()]]
+) -> Effect[()] {
+	match alt {
+		Some(retry) => retry(n, f),
+		None => Effect.pure(()),
+	}
+}
+
+service api from http {
+	on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Cache {
+		let o = Obj { v: 1 }
+		let r <- Cache.withConnection((c: TlsConn) => { Effect.pure("done") })
+		Ok("x")
+	}
+}
