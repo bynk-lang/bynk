@@ -1,0 +1,26 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn }
+
+capability Cache = Tcp @host("cache.example") @port(6379)
+
+// #5424: `retry` applies its argument on every attempt but the last, which it detaches. One
+// escaping occurrence anywhere in the body makes the parameter "may", recursive or not.
+fn retry(n: Int, f: () -> Effect[Result[String, TcpError]]) -> Effect[()] {
+	if n > 1 {
+		let r <- f()
+		retry(n - 1, f)
+	} else {
+		f().detach()
+	}
+}
+
+service api from http {
+	on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Cache {
+		let r <- Cache.withConnection((c: TlsConn) => {
+			let a <- retry(3, () => c.readLine())
+			Effect.pure("done")
+		})
+		Ok("x")
+	}
+}

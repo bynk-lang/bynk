@@ -99,6 +99,7 @@ mod query_par;
 mod refined_range;
 mod refinements;
 mod result_more;
+mod scoped_summary;
 mod seed;
 mod seed_typed;
 mod seed_wire;

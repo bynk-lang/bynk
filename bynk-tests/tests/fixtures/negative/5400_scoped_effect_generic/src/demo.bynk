@@ -11,6 +11,7 @@ fn mkEffect(c: TlsConn) -> Effect[Result[String, TcpError]] {
 // #5400: the callee is generic (a generic wrapper); the type-parameter argument itself is pinned by a
 // unit test in `tcp_calls`.
 fn bg[T](x: T) -> Effect[()] {
+	let keep = (() => x)
 	Effect.pure(())
 }
 

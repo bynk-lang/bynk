@@ -3355,9 +3355,12 @@ where `bg` takes an effect), because the method would run it with values the che
 and a connection given for a type parameter of a generic function, or of the type a method belongs to
 (`later(c, send)`, `Box { v: c }.later(send)`), because the
 function can hand it to something that runs later. Inline what the helper does, or call it outside the
-closure `withConnection` runs. **A helper that only applies its argument is refused too**
-(`twice(() => c.readLine())`): the rule does not follow what a function does with the value, and a
-later release may allow the safe ones. The rule covers every scoped operation
+closure `withConnection` runs. **A function that only applies its argument is accepted**
+(`retry(3, () => c.readLine())`): the checker reads the callee's body, and an argument that is
+only run now (`let r <- f()`), returned, or passed on unchanged to the function itself, cannot be kept
+past the call. Anything else is "may keep it" and refused: a method call on it (`f().detach()`), a
+lambda or record that mentions it, a `let` of it, a call to any other function with it (even one that
+only applies it), or a mutually recursive pair. The rule covers every scoped operation
 (`bynk_std::SCOPED_CLOSURE_OPS`), not `Tcp` alone. As a last line, the runtime closes the connection
 when the closure finishes, so a route missed would still find it closed (`Err(Closed)`) and touch no
 socket.

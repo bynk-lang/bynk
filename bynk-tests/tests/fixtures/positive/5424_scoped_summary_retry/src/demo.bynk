@@ -1,0 +1,30 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn }
+
+capability Cache = Tcp @host("cache.example") @port(6379)
+
+// #5424: `retry` only applies its argument, in a recursive call that passes it on unchanged, so
+// the connection-reading closure it is given cannot outlive the call.
+fn retry(n: Int, f: () -> Effect[Result[String, TcpError]]) -> Effect[Result[String, TcpError]] {
+	let r <- f()
+	match r {
+		Ok(line) => Effect.pure(Ok(line)),
+		Err(e) => if n > 1 { retry(n - 1, f) } else { Effect.pure(Err(e)) },
+	}
+}
+
+fn twice(f: () -> Effect[Result[String, TcpError]]) -> Effect[Result[String, TcpError]] {
+	f()
+}
+
+service api from http {
+	on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Cache {
+		let r <- Cache.withConnection((c: TlsConn) => {
+			let a <- retry(3, () => c.readLine())
+			let b <- twice(() => c.readLine())
+			Effect.pure("done")
+		})
+		Ok("x")
+	}
+}

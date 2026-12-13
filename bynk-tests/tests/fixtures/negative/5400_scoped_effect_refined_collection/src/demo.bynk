@@ -11,6 +11,7 @@ fn bg(e: Effect[Result[String, TcpError]]) -> Effect[()] {
 type Jobs = List[Effect[Result[String, TcpError]]] where MaxLength(4)
 
 fn bgAll(js: Jobs) -> Effect[()] {
+	let keep = (() => js)
 	Effect.pure(())
 }
 
