@@ -37,8 +37,14 @@ pub(crate) fn int_param_to_instant(
     let mut edits = vec![(*type_span, "Instant".to_string())];
     edits.extend(scan.reads.into_iter().map(|read| {
         (
-            Span::new_in(read.file, read.end, read.end),
-            ".toEpochMillis()".to_string(),
+            Span::new_in(read.span.file, read.span.end, read.span.end),
+            // A field shorthand, `Job { at }`, spells the field and its value once: it is written out
+            // in full, `Job { at: at.toEpochMillis() }`, since the field still holds the number.
+            if read.shorthand {
+                format!(": {name}.toEpochMillis()")
+            } else {
+                ".toEpochMillis()".to_string()
+            },
         )
     }));
     Some(edits)
@@ -48,7 +54,13 @@ pub(crate) fn int_param_to_instant(
 struct Scan<'n> {
     name: &'n str,
     rebound: bool,
-    reads: Vec<Span>,
+    reads: Vec<Read>,
+}
+
+/// One read of the parameter: where its name ends, and whether it is a record field shorthand.
+struct Read {
+    span: Span,
+    shorthand: bool,
 }
 
 impl Scan<'_> {
@@ -90,7 +102,24 @@ impl Scan<'_> {
 
     fn expr(&mut self, e: &Expr) {
         match &e.kind {
-            ExprKind::Ident(id) if id.name == self.name => self.reads.push(id.span),
+            ExprKind::Ident(id) if id.name == self.name => self.reads.push(Read {
+                span: id.span,
+                shorthand: false,
+            }),
+            ExprKind::RecordConstruction { fields, .. } => {
+                // The one expression with a field written by its name alone: its value is the
+                // same-named binding, which `expr_children` does not see.
+                for f in fields {
+                    match &f.value {
+                        None if f.name.name == self.name => self.reads.push(Read {
+                            span: f.name.span,
+                            shorthand: true,
+                        }),
+                        None => {}
+                        Some(v) => self.expr(v),
+                    }
+                }
+            }
             ExprKind::Block(b) => self.block(b),
             ExprKind::If {
                 cond,

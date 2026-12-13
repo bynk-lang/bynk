@@ -1,0 +1,19 @@
+context jobs
+
+type Job = { at: Int, label: String }
+
+fn describe(at: Int) -> String {
+  "ran at \(at)"
+}
+
+// #5366: the other places the parameter is read. A record field shorthand, `Job { at }`, is written
+// out as `Job { at: at.toEpochMillis() }` (the field still holds the number); an interpolation hole
+// and a call argument take `.toEpochMillis()` as any other read does.
+service sweeper from cron {
+  on schedule("0 0 * * *") (at: Int) -> Effect[Result[(), String]] {
+    let job = Job { at, label: "sweep" }
+    let text = "at \(at) done"
+    let again = describe(at)
+    if job.at > 0 && text != again { Ok(()) } else { Err("x") }
+  }
+}

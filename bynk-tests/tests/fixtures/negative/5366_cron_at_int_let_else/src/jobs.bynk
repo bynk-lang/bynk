@@ -1,0 +1,14 @@
+context jobs
+
+fn parse(s: String) -> Result[Int, String] {
+  Err(s)
+}
+
+// #5366: `let Ok(at) = … else { … }` binds `at` again in the rest of the body, through a pattern
+// that is not a `let` name. The body is left to be rewritten by hand.
+service sweeper from cron {
+  on schedule("0 0 * * *") (at: Int) -> Effect[Result[(), String]] {
+    let Ok(at) = parse("5") else { Err("no number") }
+    if at > 0 { Ok(()) } else { Err("not positive") }
+  }
+}

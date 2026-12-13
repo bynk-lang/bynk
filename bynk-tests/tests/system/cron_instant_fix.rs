@@ -80,6 +80,20 @@ fn an_int_time_parameter_becomes_an_instant_and_its_reads_become_milliseconds() 
 }
 
 #[test]
+fn a_field_shorthand_an_interpolation_and_an_argument_are_all_read_as_milliseconds() {
+    let (before, after) = fixed("5366_cron_at_int_reads", "src/jobs.bynk");
+    let want = before
+        .replace("(at: Int) -> Effect", "(at: Instant) -> Effect")
+        .replace(
+            "Job { at, label: \"sweep\" }",
+            "Job { at: at.toEpochMillis(), label: \"sweep\" }",
+        )
+        .replace("\"at \\(at) done\"", "\"at \\(at.toEpochMillis()) done\"")
+        .replace("describe(at)", "describe(at.toEpochMillis())");
+    assert_eq!(after, want);
+}
+
+#[test]
 fn an_unread_int_time_parameter_is_only_its_type() {
     let (before, after) = fixed("5366_cron_at_int_unused", "src/jobs.bynk");
     assert_eq!(after, before.replace("at: Int)", "at: Instant)"));
@@ -96,6 +110,27 @@ fn a_body_that_binds_the_name_again_is_left_alone() {
         !clean && text.contains("bynk.cron.bad_params"),
         "the diagnostic stays:\n{text}"
     );
+}
+
+/// Each form that binds the parameter's name again, so a read after it may mean the new binding: the
+/// body is left as it is, and the diagnostic stays.
+#[test]
+fn a_pattern_that_binds_the_name_again_is_left_alone() {
+    for name in ["5366_cron_at_int_let_else", "5366_cron_at_int_destructured"] {
+        let dir = copy(name);
+        let before = read(&dir, "src/jobs.bynk");
+        check(&dir, true);
+        assert_eq!(
+            read(&dir, "src/jobs.bynk"),
+            before,
+            "{name}: no mechanical rewrite"
+        );
+        let (clean, text) = check(&dir, false);
+        assert!(
+            !clean && text.contains("bynk.cron.bad_params"),
+            "{name}: the diagnostic stays:\n{text}"
+        );
+    }
 }
 
 #[test]
