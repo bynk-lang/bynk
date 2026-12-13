@@ -1,0 +1,8 @@
+// #5366: an address that is not an `Int` has no mechanical rewrite, so it is left alone and the
+// diagnostic stays.
+suite jobs {
+  case "a string address" {
+    let r <- sweeper.schedule("0 0 * * *", "soon")
+    expect r is Ok(_)
+  }
+}

@@ -1,0 +1,13 @@
+context jobs
+
+type Job = { at: Int, label: String }
+
+// #5366: a record pattern in a `let` binds the field `at`, which shadows the parameter in the rest
+// of the body. No fix is offered.
+service sweeper from cron {
+  on schedule("0 0 * * *") (at: Int) -> Effect[Result[(), String]] {
+    let job = Job { at: 1, label: "sweep" }
+    let Job { at, .. } = job
+    if at > 0 { Ok(()) } else { Err("not positive") }
+  }
+}

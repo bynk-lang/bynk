@@ -1,0 +1,10 @@
+context jobs
+
+// #5366: the body binds `at` again, so a read of it might mean the shadowing binding, not the
+// parameter. No fix is offered (the diagnostic stays), for the author to rewrite by hand.
+service sweeper from cron {
+  on schedule("0 0 * * *") (at: Int) -> Effect[Result[(), String]] {
+    let at = at + 1
+    if at > 0 { Ok(()) } else { Err("not positive") }
+  }
+}

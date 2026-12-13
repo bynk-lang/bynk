@@ -1,0 +1,10 @@
+context jobs
+
+consumes bynk { CronSchedule }
+
+// #5366: an `at: Int` the body never reads is only the type to change.
+service sweeper from cron {
+  on schedule("0 0 * * *") (schedule: CronSchedule, at: Int) -> Effect[Result[(), String]] {
+    Ok(())
+  }
+}

@@ -1,0 +1,7 @@
+context jobs
+
+service sweeper from cron {
+  on schedule("0 0 * * *") (at: Instant) -> Effect[Result[(), String]] {
+    Ok(())
+  }
+}
