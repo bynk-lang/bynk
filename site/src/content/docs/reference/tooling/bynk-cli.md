@@ -3125,8 +3125,13 @@ version, is newer than this toolchain, or is not a version any release carried i
 error rather than an empty answer. When no entry falls in the range it says so: nothing
 in that span is recorded as breaking.
 
+The release binaries and installers carry the Upgrading page. A `bynk` built from the
+crates.io package (`cargo install bynk`) or from source without the `site/` directory has
+none, as with [`bynk book`](#bynk-book): it says "no Upgrading page bundled in this build"
+and the hosted [Upgrading](/reference/upgrading/) page is the fallback.
+
 **Exit code** — `0` when it printed entries or found none in range; `1` for a `--from` it
-refuses, or when this build carries no Upgrading page (a crate built without the site).
+refuses, or when this build carries no Upgrading page.
 
 ---
 
