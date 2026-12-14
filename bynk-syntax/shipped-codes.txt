@@ -889,10 +889,13 @@ bynk.stub.after_type
 bynk.stub.agent_stub
 bynk.stub.at_system
 bynk.stub.bad_sequence
+bynk.stub.connects_not_scoped
 bynk.stub.generic_op
 bynk.stub.not_a_seam
 bynk.stub.outcome_word
 bynk.stub.rhs_type
+bynk.stub.step_after_terminal
+bynk.stub.step_type
 bynk.stub.unknown_op
 bynk.suite.const_name_clash
 bynk.suite.duplicate_case_name
