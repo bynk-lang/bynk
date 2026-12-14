@@ -48,12 +48,12 @@ Track slice T0.0 (#999); `ts_writes`/`ts_any` added by P7.0 (#1296); `verbatim_o
 
 | Probe | Gated | Reads |
 |---|---|---|
-| `wildcard_arms` | no (trend) | 762 |
-| `keep_in_sync` | no (trend) | 217 |
-| `test_density` | no (trend) | bynk=30.8%, bynk-check=13.7%, bynk-driver=27.5%, bynk-emit=14.4%, bynk-fmt=21.3%, bynk-ide=38.4%, bynk-lsp=39.2%, bynk-model=51.0%, bynk-project=25.9%, bynk-registry-core=16.8%, bynk-std=40.6%, bynk-strip=45.5%, bynk-syntax=13.5%, bynk-testkit=0.0%, bynk-tests=0.0%, bynk-ts=11.3%, bynk-wasm=52.2%, xtask=37.2% |
-| `fixture_kinds` | no (trend) | contains=5, absent=2, diagnostics=173, error=2157, warnings=75, run=543 |
+| `wildcard_arms` | no (trend) | 887 |
+| `keep_in_sync` | no (trend) | 225 |
+| `test_density` | no (trend) | bynk=31.1%, bynk-check=14.7%, bynk-driver=30.8%, bynk-emit=14.3%, bynk-fmt=22.8%, bynk-ide=37.6%, bynk-lsp=41.7%, bynk-model=48.3%, bynk-project=26.2%, bynk-registry-core=19.1%, bynk-std=41.7%, bynk-strip=45.5%, bynk-syntax=13.7%, bynk-testkit=0.0%, bynk-tests=0.0%, bynk-ts=11.9%, bynk-wasm=52.2%, xtask=35.5% |
+| `fixture_kinds` | no (trend) | contains=6, absent=3, diagnostics=180, error=2380, warnings=75, run=593 |
 | `keystroke_latency` | no (trend) | edit-to-diagnostics median: 10 contexts 5.8 ms, 50 contexts 20 ms, 200 contexts 90.5 ms, 500 contexts 262.4 ms; debounce excluded; budget p95 < 100 ms at 50 contexts: met (24.4 ms); scheduler yardstick p95 > 250 ms at 200 contexts: not reached (independent 103.1 ms, linked 220.3 ms) (v0.537.0, design/benchmarks/v0.537.0.json) |
-| `module_lines` | no (trend) | ≥2000: 21 (≥3000: 17, ≥5000: 12); largest: bynk-syntax/src/diagnostics.rs 13138; back half: bynk-emit/src/emitter/lower_ctx.rs 1988, bynk-driver/src/test_runner.rs 1986, bynk-emit/src/emitter/wrangler.rs 1978; back half ≥3000: 0; ceilings: 0 |
+| `module_lines` | no (trend) | ≥2000: 22 (≥3000: 17, ≥5000: 13); largest: bynk-syntax/src/diagnostics.rs 14555; back half: bynk/src/deploy/ledger.rs 1999, bynk-emit/src/emitter/lower_ctx.rs 1997, bynk-emit/src/testgen/stubs.rs 1984; back half ≥3000: 0; ceilings: 0 |
 
 ## Rules closed
 
