@@ -1,0 +1,10 @@
+commons helpers
+
+uses deep
+consumes bynk.cloudflare { TcpError }
+
+// #5424 slice 2: `inner` is deep's, which the caller does not see through helpers, so the call is not
+// followed (fail closed) although `inner` only applies its argument.
+fn outer(f: () -> Effect[Result[String, TcpError]]) -> Effect[Result[String, TcpError]] {
+	inner(f)
+}

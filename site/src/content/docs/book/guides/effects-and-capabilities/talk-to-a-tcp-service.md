@@ -69,8 +69,9 @@ refused wherever a connection is in scope. Read what you need inside the closure
 An effect or function is not passed to a function that could keep it while a connection is in scope
 (`bynk.tcp.scoped_effect_passed`): one built there may have captured the connection, and the function
 it is passed to could run it after the closure has finished. A helper that only applies its argument,
-such as a `retry(3, () => c.readLine())` that calls it and passes it on to itself, is accepted. A
-helper that stores it, detaches it, or hands it to another function is refused: pass the connection
+such as a `retry(3, () => c.readLine())` that calls it and passes it on to itself, is accepted, and so
+is a chain of helpers that only apply it, as long as they are declared in the same file. A helper that
+stores it, detaches it, or hands it to a function that does (or one in another file) is refused: pass the connection
 itself to the helper instead, or inline what it does. A value bound before the closure began can
 still be passed. See [the capabilities reference](/reference/bynk-capabilities/) for the full rule.
 

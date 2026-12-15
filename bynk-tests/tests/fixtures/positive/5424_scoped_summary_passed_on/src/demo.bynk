@@ -1,0 +1,25 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn }
+
+capability Cache = Tcp @host("cache.example") @port(6379)
+
+// #5424 slice 2: `outer` only passes its argument to `inner`, which only returns it, so a call to
+// `outer` cannot keep it past the call either: the call to `inner` is followed (it is in the same file).
+fn inner(e: Effect[Result[String, TcpError]]) -> Effect[Result[String, TcpError]] {
+	e
+}
+
+fn outer(e: Effect[Result[String, TcpError]]) -> Effect[Result[String, TcpError]] {
+	inner(e)
+}
+
+service api from http {
+	on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Cache {
+		let r <- Cache.withConnection((c: TlsConn) => {
+			let a <- outer(c.readLine())
+			Effect.pure("done")
+		})
+		Ok("x")
+	}
+}

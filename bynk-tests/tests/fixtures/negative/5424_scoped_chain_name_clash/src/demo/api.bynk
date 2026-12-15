@@ -1,0 +1,23 @@
+context demo
+
+uses helpers { outer }
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn }
+
+capability Cache = Tcp @host("cache.example") @port(6379)
+
+// #5424 slice 2: this `inner` only applies its argument. The `inner` that `helpers.outer` calls is
+// helpers' own, which detaches it, and the call is judged by that one: a name in an imported body means
+// what it means there.
+fn inner(e: Effect[Result[String, TcpError]]) -> Effect[Result[String, TcpError]] {
+	e
+}
+
+service api from http {
+	on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Cache {
+		let r <- Cache.withConnection((c: TlsConn) => {
+			let a <- outer(c.readLine())
+			Effect.pure("done")
+		})
+		Ok("x")
+	}
+}

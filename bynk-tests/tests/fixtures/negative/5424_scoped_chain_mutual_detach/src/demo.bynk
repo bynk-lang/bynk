@@ -1,0 +1,24 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn }
+
+capability Cache = Tcp @host("cache.example") @port(6379)
+
+// A cycle: `ping` applies, but `pong` detaches, so the argument can be kept whichever the call enters.
+fn ping(n: Int, f: () -> Effect[Result[String, TcpError]]) -> Effect[()] {
+	if n > 0 { pong(n - 1, f) } else { Effect.pure(()) }
+}
+
+fn pong(n: Int, f: () -> Effect[Result[String, TcpError]]) -> Effect[()] {
+	f().detach()
+}
+
+service api from http {
+	on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Cache {
+		let r <- Cache.withConnection((c: TlsConn) => {
+			let a <- ping(3, () => c.readLine())
+			Effect.pure("done")
+		})
+		Ok("x")
+	}
+}

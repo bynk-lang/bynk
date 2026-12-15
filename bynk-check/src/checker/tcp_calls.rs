@@ -649,7 +649,10 @@ fn scoped_arg_candidates<'a>(
             // An argument the callee only applies (`retry(3, () => c.readLine())`) is accepted: the
             // summary of its parameter (#5424) says the body cannot keep it past the call. The
             // receiver is not summarised and stays refused.
-            let kept = |j: usize| super::scoped_summary::may_outlive(decl, j);
+            let scope = super::scoped_summary::Scope {
+                fns: &ctx.input.fns,
+            };
+            let kept = |j: usize| super::scoped_summary::may_outlive(decl, j, &scope);
             let receiver = receiver.filter(|_| method);
             let passed = args
                 .iter()

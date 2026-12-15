@@ -3357,10 +3357,15 @@ and a connection given for a type parameter of a generic function, or of the typ
 function can hand it to something that runs later. Inline what the helper does, or call it outside the
 closure `withConnection` runs. **A function that only applies its argument is accepted**
 (`retry(3, () => c.readLine())`): the checker reads the callee's body, and an argument that is
-only run now (`let r <- f()`), returned, or passed on unchanged to the function itself, cannot be kept
-past the call. Anything else is "may keep it" and refused: a method call on it (`f().detach()`), a
-lambda or record that mentions it, a `let` of it, a call to any other function with it (even one that
-only applies it), or a mutually recursive pair. The rule covers every scoped operation
+only run now (`let r <- f()`), returned, or passed on to another function whose own parameter cannot be
+kept either, cannot be kept past the call. That follows a chain of helpers, and a recursive or mutually
+recursive pair of them (a cycle of only safe uses keeps nothing, and one function in it that keeps the
+argument makes the whole cycle "may keep it"). Anything else is "may keep it" and refused: a method call
+on it (`f().detach()`), a lambda or record that mentions it, a `let` of it, or a call that cannot be
+followed. **A call is followed only to a function declared in the same file as the body that names it**,
+since that is the only case where the name provably means the same function there as in your code: a
+helper another module imports, a private one, or one in a sibling file is not followed, and the call is
+refused. The rule covers every scoped operation
 (`bynk_std::SCOPED_CLOSURE_OPS`), not `Tcp` alone. As a last line, the runtime closes the connection
 when the closure finishes, so a route missed would still find it closed (`Err(Closed)`) and touch no
 socket.
