@@ -1,8 +1,9 @@
 //! #5361 (found by the #5339 upgrade runs, gap H1): `bynk check --fix` was refused, and wrote nothing,
 //! when applying a fix made a *warning* appear. The case is an upgrade: a function with `1.days` (a
 //! `bynk.duration.unit_agreement` error, with a machine-applicable fix) and, further down it, a
-//! `let Ok(n) = … else { None }` that trips `bynk.option.error_discarded`, which a project check only
-//! reaches once the function parses. Only a new *error* the fix introduces may stop a run; a warning,
+//! `let Ok(n) = (…) else { None }` that trips `bynk.option.error_discarded` and has no fix of its own
+//! (a parenthesised scrutinee does not take `.ok()`; the plain form has had one since #5446, which would
+//! clear the warning in the same run), which a project check only reaches once the function parses. Only a new *error* the fix introduces may stop a run; a warning,
 //! even one the fix reveals, must not, and `--fix=<code>` follows the same rule. A fix that would
 //! introduce a new *error* is still refused: that guard is pinned by the unit tests in
 //! `bynk-driver/src/fix.rs`.
@@ -14,7 +15,7 @@ use bynk_driver::fix::{Scope, plan_project, plan_project_in};
 const UPGRADE: &str = "commons b\n\n\
     fn parsed(text: String) -> Option[Int] {\n  \
         let day = 1.days\n  \
-        let Ok(n) = Json.decode[Int](text) else { None }\n  \
+        let Ok(n) = (Json.decode[Int](text)) else { None }\n  \
         Some(n)\n}\n";
 
 /// A project holding `UPGRADE` as its one source, in a directory of its own.

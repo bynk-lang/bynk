@@ -372,7 +372,8 @@ A method not in this table is `bynk.types.method_not_found`.
 arm `Err(_) => None` (or the `if` and `let … else` equivalents), turns a failure into an absence
 without saying that it was meant, so the checker warns
 ([`bynk.option.error_discarded`](/reference/diagnostics/bynk.option.error_discarded/)) and offers
-`.ok()` as the fix.
+`.ok()` as the fix: for the two-arm `match`, and for `let Ok(p) = r else { None }`, which becomes
+`let Some(p) = r.ok() else { None }`.
 
 The [Result and Option guide](/book/guides/type-system/result-and-optionals/#methods)
 shows them in use.

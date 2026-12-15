@@ -1,0 +1,27 @@
+commons demo
+
+fn parse(raw: String) -> Result[Int, String] {
+  Int.parse(raw).okOr("not a number")
+}
+
+fn plain(raw: String) -> Option[Int] {
+  let Some(v) = parse(raw).ok() else { None }
+  Some(v + 1)
+}
+
+fn braced(raw: String) -> Option[Int] {
+  let Some(v) = parse(raw).ok() else {
+    None
+  }
+  Some(v + 1)
+}
+
+fn effectful(raw: String) -> Effect[Option[Int]] {
+  let Some(v) = parse(raw).ok() else { Effect.pure(None) }
+  Effect.pure(Some(v + 1))
+}
+
+fn alreadyDeliberate(raw: String) -> Option[Int] {
+  let Some(v) = parse(raw).ok() else { None }
+  Some(v + 1)
+}

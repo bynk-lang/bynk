@@ -77,6 +77,17 @@ fn is_result(ty: TyId, ctx: &Ctx) -> bool {
     matches!(&*ctx.tys.get(ty), Ty::Result(..))
 }
 
+/// A scrutinee that takes a method call without parentheses: `r`, `f(x)`, `a.b(c)`, `a.b`.
+pub(crate) fn takes_method_call(e: &Expr) -> bool {
+    matches!(
+        &e.kind,
+        ExprKind::Ident(_)
+            | ExprKind::Call { .. }
+            | ExprKind::MethodCall { .. }
+            | ExprKind::FieldAccess { .. }
+    )
+}
+
 fn warning(span: Span, shape: &str) -> CompileError {
     CompileError::new(
         "bynk.option.error_discarded",
@@ -85,11 +96,18 @@ fn warning(span: Span, shape: &str) -> CompileError {
             "this {shape} turns a failure into an absence: the `Result`'s error is dropped and the answer is `None`"
         ),
     )
-    .with_note(
+    .with_note(if shape == LET_ELSE {
+        // The reader should not have to work the spelling out (#5446).
         "keep the `Result` (propagate it with `?`, or map the error to what the caller should \
-         see), or write `.ok()` to make the discard deliberate",
-    )
+         see), or write `.ok()` to make the discard deliberate: `let Some(x) = r.ok() else { None }`"
+    } else {
+        "keep the `Result` (propagate it with `?`, or map the error to what the caller should \
+         see), or write `.ok()` to make the discard deliberate"
+    })
 }
+
+/// The shape name of the `let … else` form, as the message and the note read it.
+const LET_ELSE: &str = "`let … else`";
 
 /// The `match` arms (or the `let … else`) of a `match` over a `Result`.
 pub(crate) fn lint_match(
@@ -111,8 +129,26 @@ pub(crate) fn lint_match(
             && else_arm.guard.is_none()
             && body_answers_none(&else_arm.body)
         {
-            ctx.errors
-                .push(warning(else_arm.body.span(), "`let … else`"));
+            let mut err = warning(else_arm.body.span(), LET_ELSE);
+            // `let Ok(p) = r else { … }` is `let Some(p) = r.ok() else { … }`: `Ok` becomes `Some`
+            // and `.ok()` follows the scrutinee, which must take a method call unparenthesised.
+            if let Pattern::Variant { variant, .. } = &pattern_arm.pattern
+                && let ExprKind::Ident(binder) = &discriminant.kind
+                && let Some(scrutinee) = ctx.let_else_scrutinees.get(&binder.name).copied()
+            {
+                err = err.with_suggestion(
+                    "write `let Some(…) = … .ok() else`",
+                    vec![
+                        (variant.span, "Some".to_string()),
+                        (
+                            Span::new_in(scrutinee.file, scrutinee.end, scrutinee.end),
+                            ".ok()".to_string(),
+                        ),
+                    ],
+                    Applicability::MachineApplicable,
+                );
+            }
+            ctx.errors.push(err);
         }
         return;
     }
@@ -124,13 +160,7 @@ pub(crate) fn lint_match(
         // `match r { Ok(v) => Some(v), Err(_) => None }` is `r.ok()`. The `match ` keyword and
         // its one space are removed and everything after the scrutinee is replaced, so the scrutinee
         // must be a form that takes a method call without parentheses.
-        let atomic = matches!(
-            &discriminant.kind,
-            ExprKind::Ident(_)
-                | ExprKind::Call { .. }
-                | ExprKind::MethodCall { .. }
-                | ExprKind::FieldAccess { .. }
-        );
+        let atomic = takes_method_call(discriminant);
         if let [first, _] = arms
             && index == 1
             && is_ok_passthrough(first)
