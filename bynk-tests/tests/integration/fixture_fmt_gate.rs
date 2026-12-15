@@ -42,6 +42,10 @@ const EXEMPT: &[(&str, &str)] = &[
         "explain",
         "bad.bynk/good.bynk pairs; the examples are quoted verbatim in `bynk explain`",
     ),
+    (
+        "fix_goldens",
+        "before.bynk/after.bynk pairs for `--fix`; `before` is the source the fix rewrites and `after` its exact output, byte for byte",
+    ),
     ("hints", "hint positions are under test"),
     ("index", "symbol-index positions are under test"),
     ("inlay", "inlay-hint positions are under test"),
