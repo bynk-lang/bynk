@@ -8,6 +8,9 @@ homepage.workspace = true
 description = "The Bynk developer driver: links the compiler in-process and orchestrates the Node toolchain (doctor, new, dev, deploy, check, fmt, test, explain)."
 keywords = ["bynk", "cli", "toolchain", "driver"]
 categories = ["command-line-utilities", "development-tools"]
+# #5450: `embedded/` is staged (and gitignored) by `cargo xtask stage-crate-assets`, so a crate
+# package carries the Book and Upgrading text `build.rs` embeds; `embed_support.rs` is its shared helper.
+include = ["/src/**", "/tests/**", "/build.rs", "/embed_support.rs", "/README.md", "/embedded/**"]
 
 # `cargo binstall` fetches the release archive instead of compiling; the layout
 # is the one release.yml's `binaries` job packages.

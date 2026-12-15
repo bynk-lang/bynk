@@ -1,5 +1,8 @@
 //! `cargo xtask <command>` — Bynk repo automation (increment-allocation track).
 //!
+//! - `stage-crate-assets` (#5450) copies the site files `bynk` embeds (the Book bundle, the alias
+//!   table, the Upgrading page, the release list) into `bynk/embedded/` so the crate package carries
+//!   them, and fails if `cargo package --list` would not; run it before `cargo publish -p bynk`.
 //! - `check-pending` (Slice 0) validates the files under `design/pending/`.
 //! - `stamp` (Slice 1) assigns the version(s) + ADR number(s) for the pending
 //!   files and materialises them; dry-run by default, `--apply` to write.
@@ -43,6 +46,13 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("check-pending") => check_pending(),
+        Some("stage-crate-assets") => match xtask::crate_assets::run(&repo_root()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("xtask stage-crate-assets: {e}");
+                ExitCode::FAILURE
+            }
+        },
         Some("sorted-lists") => sorted_lists(),
         Some("sync") => sync(&args[1..]),
         Some("gates") => gates(&args[1..]),
@@ -1639,7 +1649,7 @@ fn os_probe(args: &[String]) -> ExitCode {
 
 fn usage() {
     eprintln!(
-        "usage: cargo xtask <check-pending | sorted-lists | sync [--check] [--root DIR] | gates (--check | --alert GATE --state failing|passing [--url U] [--note N]) | ci [--fast] | fn-lengths [--apply] | module-lines [--apply] | greenfield-status [--apply | --list-unasserted | --check-growth [--base REV] | --trend-only [--apply]] | manifest-schema [--check] | editor-contract [--check | --tag T --out F] | stamp [--apply] | release-notes [--previous] <vX.Y.Z[-rc.N]> | release-page [--apply] | release-diff [--base REV] | os-probe [--covers | --apply | --check-growth --base REV] | bench [--sizes N,N,…] [--shape independent|linked|both] [--runs N] [--edits N] [--record] | bench-runtime [--sizes-only] [--record] [--runs N] [--requests N] [--startups N] | tier-probe>"
+        "usage: cargo xtask <check-pending | stage-crate-assets | sorted-lists | sync [--check] [--root DIR] | gates (--check | --alert GATE --state failing|passing [--url U] [--note N]) | ci [--fast] | fn-lengths [--apply] | module-lines [--apply] | greenfield-status [--apply | --list-unasserted | --check-growth [--base REV] | --trend-only [--apply]] | manifest-schema [--check] | editor-contract [--check | --tag T --out F] | stamp [--apply] | release-notes [--previous] <vX.Y.Z[-rc.N]> | release-page [--apply] | release-diff [--base REV] | os-probe [--covers | --apply | --check-growth --base REV] | bench [--sizes N,N,…] [--shape independent|linked|both] [--runs N] [--edits N] [--record] | bench-runtime [--sizes-only] [--record] [--runs N] [--requests N] [--startups N] | tier-probe>"
     );
 }
 

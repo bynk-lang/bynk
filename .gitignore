@@ -39,3 +39,6 @@ features/src/bynk/ci-release-cache/
 # Python bytecode, which the CI scripts write beside themselves when run locally (#4926)
 __pycache__/
 *.pyc
+
+# generated crate assets
+/bynk/embedded/
