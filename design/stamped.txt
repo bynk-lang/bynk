@@ -2111,3 +2111,7 @@ claude-l50-5424-callee-summaries f3df3727cfdd10e1 1.0.0-rc.3 adr:1257
 l47-5367-upgrade-notes 0d1796b8e9904b42 1.0.0-rc.4
 l42-5366-cron-instant-fix 865d78f0fcdaef34 1.0.0-rc.5
 claude-l50-5419-tcp-scripted-double 5f5430935dce5a49 1.0.0-rc.6 adr:1258
+l47-5450-crate-embeds-site df2e7e4624fc630c 1.0.0-rc.7
+claude-l46-5445-doctor-prerelease e5223ca98a2c5c8a 1.0.0-rc.8
+claude-l46-5446-let-else-ok-fix 0fe2c9250bd43ee2 1.0.0-rc.9
+claude-l50-5424-slice2-cross-function-summaries 43efb98cbbe4e02c 1.0.0-rc.10 adr:1259
