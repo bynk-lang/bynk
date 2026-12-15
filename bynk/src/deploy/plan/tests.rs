@@ -1859,6 +1859,7 @@ fn a_wrangler_below_the_floor_refuses_only_a_push_that_declares_a_durable_object
             major: min.major - 1,
             minor: 999,
             patch: 999,
+            pre: None,
         }
     };
     let resources = project(vec![

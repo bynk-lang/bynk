@@ -122,11 +122,7 @@ fn node_at_floor() -> Version {
 }
 
 fn v(major: u32, minor: u32, patch: u32) -> Version {
-    Version {
-        major,
-        minor,
-        patch,
-    }
+    Version::new(major, minor, patch)
 }
 
 fn ctx(in_repo: bool) -> Context {
@@ -273,6 +269,26 @@ fn everything_present_is_all_green_exit_zero() {
     let report = doctor::diagnose(&fake, &ctx(false), &bare());
     assert!(report.is_all_ok());
     assert!(!report.exit_nonzero(&bare()));
+}
+
+/// #5445: a release candidate reports itself as one. `bynk-lsp --version` prints
+/// `bynk-lsp 1.0.0-rc.6`, and `doctor` used to show `v1.0.0`, which reads as the stable release being
+/// installed. Every part of the semver is kept: the pre-release suffix too.
+#[test]
+fn the_editor_row_keeps_a_release_candidates_suffix() {
+    let lsp = Version::parse("bynk-lsp 1.0.0-rc.6").expect("a version");
+    let fake = Fake::default().path_tool("bynk-lsp", "/usr/bin/bynk-lsp", Some(lsp));
+    let report = doctor::diagnose(&fake, &ctx(false), &bare());
+    let editor = report
+        .capabilities
+        .iter()
+        .find(|c| c.capability == doctor::Capability::Editor)
+        .expect("editor capability");
+    assert_eq!(editor.rows[0].label, "bynk-lsp");
+    assert_eq!(
+        editor.rows[0].detail, "v1.0.0-rc.6 (path)",
+        "the whole version, suffix included"
+    );
 }
 
 /// Crate-hygiene E4b: the previous name no longer satisfies the editor check; only
