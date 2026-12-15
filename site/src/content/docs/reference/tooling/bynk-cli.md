@@ -3094,7 +3094,7 @@ heading repeated on a page gets `-1`, `-2` on its later copies. Ids follow the
 Book's headings, so a retitled heading changes its id.
 
 A `bynk` built from source without the bundle (a plain `cargo build`; the release
-binaries always carry it) has no Book: it prints "no Book bundled in this build"
+binaries and `cargo install bynk` always carry it) has no Book: it prints "no Book bundled in this build"
 on stderr and the hosted copy at `bynk-lang.org/llms-full.txt` is the fallback.
 
 **Exit code** — `0` when it printed the Book, search results (including a search
@@ -3125,10 +3125,11 @@ version, is newer than this toolchain, or is not a version any release carried i
 error rather than an empty answer. When no entry falls in the range it says so: nothing
 in that span is recorded as breaking.
 
-The release binaries and installers carry the Upgrading page. A `bynk` built from the
-crates.io package (`cargo install bynk`) or from source without the `site/` directory has
-none, as with [`bynk book`](#bynk-book): it says "no Upgrading page bundled in this build"
-and the hosted [Upgrading](/reference/upgrading/) page is the fallback.
+Every install route carries the Upgrading page: the release binaries and installers, and
+`cargo install bynk` (the crate package ships the same files, staged at publish time). Only a
+build from a source checkout that has no `site/` directory has none, as with
+[`bynk book`](#bynk-book): it says "no Upgrading page bundled in this build" and the hosted
+[Upgrading](/reference/upgrading/) page is the fallback.
 
 **Exit code** — `0` when it printed entries or found none in range; `1` for a `--from` it
 refuses, or when this build carries no Upgrading page.
