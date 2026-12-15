@@ -17,6 +17,7 @@ or a row links to no file. Summaries and statuses are curated by hand; the
 
 | # | Decision | Status |
 |---|---|---|
+| [1259](1259-scoped-resource-cross-function-summaries.md) | **A callee summary follows a parameter passed on to another function in the same file** (v1.0.0-rc.10) — The per-parameter "may outlive" summary becomes a graph over functions, solved as a greatest fixpoint | Accepted (v1.0.0-rc.10) |
 | [1258](1258-tcp-scripted-connection-double.md) | **A scripted connection runs the withConnection closure under test** (v1.0.0-rc.6) — A stub right-hand side that scripts the peer, so the closure's protocol logic runs against the real runtime | Accepted (v1.0.0-rc.6) |
 | [1257](1257-scoped-resource-callee-summaries.md) | **A callee summary relaxes the scoped-resource refusal for a helper that only applies its argument** (v1.0.0-rc.3) — Per-parameter "may outlive" summaries, computed from the callee's own body | Accepted (v1.0.0-rc.3) |
 | [1256](1256-release-draft-then-publish.md) | **The GitHub release is a draft until every asset is on it** (v1.0.0-rc.2) — What #5439 settles: why the release is created as a draft, how the draft is checked, and how it is published | Accepted (v1.0.0-rc.2) |

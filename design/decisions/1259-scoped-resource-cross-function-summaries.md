@@ -1,11 +1,6 @@
----
-level: patch
-changelog: A helper that only passes an effect or function on to helpers that only apply it is accepted while a connection is in scope
----
+# 1259 — A callee summary follows a parameter passed on to another function in the same file
 
-## ADR: scoped-resource-cross-function-summaries
-title: A callee summary follows a parameter passed on to another function in the same file
-summary: The per-parameter "may outlive" summary becomes a graph over functions, solved as a greatest fixpoint
+- **Status:** Accepted (v1.0.0-rc.10)
 
 **Context.** Slice 1 (#5424) judged a parameter from the callee's own body: a parameter passed on to any
 function other than the callee itself counted as "may outlive", so `outer` calling `inner`, where `inner`
