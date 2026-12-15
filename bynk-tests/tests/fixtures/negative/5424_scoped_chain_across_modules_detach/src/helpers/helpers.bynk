@@ -1,0 +1,11 @@
+commons helpers
+
+consumes bynk.cloudflare { TcpError }
+
+fn inner(e: Effect[Result[String, TcpError]]) -> Effect[()] {
+	e.detach()
+}
+
+fn outer(e: Effect[Result[String, TcpError]]) -> Effect[()] {
+	inner(e)
+}
