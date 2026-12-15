@@ -1,0 +1,26 @@
+context demo
+
+consumes bynk.cloudflare { Tcp, TcpError, TlsConn }
+
+capability Cache = Tcp @host("cache.example") @port(6379)
+
+// #5424 slice 2: a call by name is the top-level function even where a local binding has the same name,
+// so the summary (which follows `inner(e)` to the top-level `inner` in this file) never reads the wrong body.
+// The top-level `inner` returns an `Int`; the local one returns a `String`. If the call went to the local, the
+// annotation below would hold. It does not: the call is the top-level function.
+fn inner(a: Int) -> Int {
+	a
+}
+
+fn t(o: Option[Int -> String]) -> String {
+	let Some(inner) = o else { "x" }
+	let s: String = inner(1)
+	s
+}
+
+service api from http {
+	on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Cache {
+		let r <- Cache.withConnection((c: TlsConn) => { Effect.pure("done") })
+		Ok("x")
+	}
+}

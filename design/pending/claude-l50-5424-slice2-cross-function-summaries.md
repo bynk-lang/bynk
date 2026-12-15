@@ -26,8 +26,11 @@ the checker holds only the caller's scope: it does not know which unit an import
 the two cannot differ: to a free function declared in the **same file** as the body that names it. A file
 declares a name once and a unit holds no import under a name it declares, so that body's `name` is that
 declaration. Everything else (a function of a sibling file or another unit, a private function, a method,
-a static, a function value, an arity mismatch) is not followed, and the passed parameter is "may". The
-first version of this slice tracked the providing unit instead and was unsound: with `uses helpers
+a static, a function value, an arity mismatch) is not followed, and the passed parameter is "may". A local binding of the
+same name cannot take the call: a call by name is the top-level function even where a lambda or function
+parameter, a match, `is` or `let … else` binder has that name (the call is typed against the top-level
+function), and a `let` of the name is refused (`let_shadows_fn`). `5424_scoped_chain_shadow_lambda_param`, `…_match_binder`,
+`…_let_else` and `…_let` pin each. The first version of this slice tracked the providing unit instead and was unsound: with `uses helpers
 { outer }` and a local `inner`, `helpers.outer`'s own `inner` (which detaches) was read as the local one.
 `5424_scoped_chain_name_clash` pins it.
 

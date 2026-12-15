@@ -113,7 +113,10 @@ fn key(decl: &FnDecl) -> Span {
 }
 
 /// The function `name` means in the body of `from`, when that is the one the caller's scope shows
-/// under `name`. A name in a body means what its unit's scope makes it, and the caller's scope is not
+/// under `name`. A call by name is the top-level function even where a local binding has the same
+/// name: a lambda or function parameter, a match or `is` or `let … else` binder all lose to it in call
+/// position, and a `let` of the name is refused (`let_shadows_fn`), so a local never takes the call
+/// (`5424_scoped_chain_shadow_*` pin each). A name in a body means what its unit's scope makes it, and the caller's scope is not
 /// that scope, so the two are matched only where they cannot differ: the function is declared in the
 /// same file as `from`. A file declares a name once and a unit holds no import under a name it
 /// declares, so `from`'s `name` is that declaration. A function in another file or unit (one the
