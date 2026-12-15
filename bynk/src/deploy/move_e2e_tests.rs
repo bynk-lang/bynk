@@ -44,11 +44,7 @@ impl Toolbox for Tools {
         None
     }
     fn version(&self, _: &Path) -> Option<Version> {
-        Some(Version {
-            major: 99,
-            minor: 0,
-            patch: 0,
-        })
+        Some(Version::new(99, 0, 0))
     }
     fn npx_available(&self) -> bool {
         false

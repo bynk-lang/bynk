@@ -63,11 +63,7 @@ impl Toolbox for Fake {
 }
 
 fn v(major: u32, minor: u32, patch: u32) -> Version {
-    Version {
-        major,
-        minor,
-        patch,
-    }
+    Version::new(major, minor, patch)
 }
 
 fn names(v: &[&str]) -> Vec<String> {

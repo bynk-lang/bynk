@@ -17,16 +17,68 @@ use crate::npm_install::PackageManager;
 
 /// A parsed tool version. Missing components default to zero, so `"v18"` parses
 /// as `18.0.0` and compares sensibly against a major-version floor.
+///
+/// A pre-release suffix is kept (`1.0.0-rc.6`, #5445): `bynk-lsp --version` prints one on a release
+/// candidate, and a row that showed `v1.0.0` for it would read as the stable release. It is shown
+/// but not compared: floors compare `(major, minor, patch)`, so a pre-release counts as its release.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Version {
     pub major: u32,
     pub minor: u32,
     pub patch: u32,
+    /// The semver pre-release identifiers, when the output had `X.Y.Z-…`.
+    pub pre: Option<Pre>,
+}
+
+/// A pre-release suffix, `rc.6` of `1.0.0-rc.6`: at most [`Pre::MAX`] bytes of `[0-9A-Za-z.-]`, held
+/// inline so [`Version`] stays `Copy`. One that does not fit is dropped, as the whole suffix was
+/// before, rather than shown cut short.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pre {
+    bytes: [u8; Pre::MAX],
+    len: u8,
+}
+
+impl Pre {
+    pub const MAX: usize = 24;
+
+    fn new(s: &str) -> Option<Pre> {
+        let ok = !s.is_empty()
+            && s.len() <= Self::MAX
+            && s.bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'.' || c == b'-')
+            && !s.starts_with(['.', '-'])
+            && !s.ends_with(['.', '-']);
+        if !ok {
+            return None;
+        }
+        let mut bytes = [0; Self::MAX];
+        bytes[..s.len()].copy_from_slice(s.as_bytes());
+        Some(Pre {
+            bytes,
+            len: s.len() as u8,
+        })
+    }
+
+    pub fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.bytes[..usize::from(self.len)]).expect("ASCII by construction")
+    }
 }
 
 impl Version {
+    /// A release version, with no pre-release suffix.
+    pub const fn new(major: u32, minor: u32, patch: u32) -> Version {
+        Version {
+            major,
+            minor,
+            patch,
+            pre: None,
+        }
+    }
+
     /// Extract the first dotted-decimal run from arbitrary `--version` output
-    /// (e.g. `"v18.17.0"`, `"Version 5.4.2"`, `"⛅️ wrangler 3.90.0"`).
+    /// (e.g. `"v18.17.0"`, `"Version 5.4.2"`, `"⛅️ wrangler 3.90.0"`), with the
+    /// pre-release suffix of a full `X.Y.Z-pre` (`"bynk-lsp 1.0.0-rc.6"`).
     pub fn parse(s: &str) -> Option<Version> {
         let b = s.as_bytes();
         let mut i = 0;
@@ -38,6 +90,8 @@ impl Version {
         }
         let mut nums = [0u32; 3];
         let mut slot = 0;
+        // Where the third number ended: a pre-release suffix is read only after a full `X.Y.Z`.
+        let mut after_patch = None;
         while i < b.len() && slot < 3 {
             let start = i;
             while i < b.len() && b[i].is_ascii_digit() {
@@ -45,23 +99,39 @@ impl Version {
             }
             nums[slot] = s[start..i].parse().ok()?;
             slot += 1;
+            if slot == 3 {
+                after_patch = Some(i);
+            }
             if i < b.len() && b[i] == b'.' {
                 i += 1;
             } else {
                 break;
             }
         }
+        let pre = after_patch
+            .and_then(|at| s[at..].strip_prefix('-'))
+            .and_then(|rest| {
+                let end = rest
+                    .find(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '-'))
+                    .unwrap_or(rest.len());
+                Pre::new(rest[..end].trim_end_matches(['.', '-']))
+            });
         Some(Version {
             major: nums[0],
             minor: nums[1],
             patch: nums[2],
+            pre,
         })
     }
 }
 
 impl std::fmt::Display for Version {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)
+        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)?;
+        match self.pre {
+            Some(pre) => write!(f, "-{}", pre.as_str()),
+            None => Ok(()),
+        }
     }
 }
 
@@ -330,7 +400,8 @@ mod tests {
             Some(Version {
                 major: 18,
                 minor: 17,
-                patch: 0
+                patch: 0,
+                pre: None
             })
         );
         assert_eq!(
@@ -338,7 +409,8 @@ mod tests {
             Some(Version {
                 major: 5,
                 minor: 4,
-                patch: 2
+                patch: 2,
+                pre: None
             })
         );
         assert_eq!(
@@ -346,7 +418,8 @@ mod tests {
             Some(Version {
                 major: 3,
                 minor: 90,
-                patch: 0
+                patch: 0,
+                pre: None
             })
         );
         assert_eq!(
@@ -354,9 +427,61 @@ mod tests {
             Some(Version {
                 major: 20,
                 minor: 0,
-                patch: 0
+                patch: 0,
+                pre: None
             })
         );
         assert_eq!(Version::parse("no digits here"), None);
+    }
+
+    /// #5445: the suffix of a release candidate is part of the version.
+    #[test]
+    fn keeps_a_pre_release_suffix() {
+        for (text, shown) in [
+            ("bynk-lsp 1.0.0-rc.6", "1.0.0-rc.6"),
+            ("bynk 1.0.0-rc.2\n", "1.0.0-rc.2"),
+            ("v4.172.0-beta.1", "4.172.0-beta.1"),
+            ("1.0.0-rc.6 (abc123 2026-12-14)", "1.0.0-rc.6"),
+            ("1.0.0-rc.6.", "1.0.0-rc.6"),
+        ] {
+            let v = Version::parse(text).unwrap_or_else(|| panic!("{text}"));
+            assert_eq!(v.to_string(), shown, "{text}");
+        }
+        let rc = Version::parse("bynk-lsp 1.0.0-rc.6").unwrap();
+        assert_eq!((rc.major, rc.minor, rc.patch), (1, 0, 0));
+        assert_eq!(
+            rc.pre.map(|p| p.as_str().to_string()).as_deref(),
+            Some("rc.6")
+        );
+    }
+
+    /// A suffix is read only after a full `X.Y.Z`, only from the version-like characters, and is
+    /// dropped (as it always was) when it does not fit.
+    #[test]
+    fn a_suffix_is_read_only_where_it_is_one() {
+        assert_eq!(Version::parse("v18-x64").unwrap(), Version::new(18, 0, 0));
+        assert_eq!(Version::parse("1.2-rc.1").unwrap(), Version::new(1, 2, 0));
+        assert_eq!(
+            Version::parse("1.0.0 -rc.1").unwrap(),
+            Version::new(1, 0, 0)
+        );
+        assert_eq!(Version::parse("1.0.0-").unwrap(), Version::new(1, 0, 0));
+        assert_eq!(
+            Version::parse("5.4.2+build.7").unwrap(),
+            Version::new(5, 4, 2)
+        );
+        let long = format!("1.0.0-{}", "a".repeat(Pre::MAX + 1));
+        assert_eq!(Version::parse(&long).unwrap(), Version::new(1, 0, 0));
+    }
+
+    /// A candidate counts as its release against a floor: the suffix is shown, not compared.
+    #[test]
+    fn a_pre_release_compares_as_its_release() {
+        let rc = Version::parse("1.0.0-rc.6").unwrap();
+        let floor = Version::parse("1.0.0").unwrap();
+        assert_eq!(
+            (rc.major, rc.minor, rc.patch),
+            (floor.major, floor.minor, floor.patch)
+        );
     }
 }
