@@ -3537,10 +3537,12 @@ const tcpCfg = (over = {}) => ({ host: "cache.example", port: 6379, tls: "on", t
 // `{ gate, data }` (answers with `data` once `gate` resolves).
 function scriptedSocket(script, { opens = Promise.resolve({ remoteAddress: "203.0.113.9:6379" }), upgrade } = {}) {
   const sock = { written: [], closes: 0, upgraded: null };
-  const steps = [...script];
+  // Walked by index: `shift()` on a long script is a linear move each time, so a script of tens of
+  // thousands of chunks took seconds (and more under load) in the fixture, not in the reader (#5451).
+  let next = 0;
   sock.readable = new ReadableStream({
     async pull(controller) {
-      const step = steps.shift();
+      const step = next < script.length ? script[next++] : undefined;
       if (step === undefined || step === "eof") return controller.close();
       if (step === "reset") return controller.error(new Error("Network connection lost."));
       if (step === "hang") return new Promise(() => undefined);
@@ -3838,20 +3840,57 @@ t("WorkersTcp.withConnection: readExactly refuses a length past 16 MiB without r
   assert.deepEqual(r, { tag: "Ok", value: [{ tag: "LimitExceeded" }, "x"] });
 });
 
-t("WorkersTcp.withConnection: many small chunks read whole, and quickly", async () => {
-  const chunks = Array.from({ length: 60000 }, (_, i) => (i % 100 === 99 ? "\n" : "a"));
-  const began = Date.now();
-  const lines = await tcpWith(scriptedSocket(chunks), tcpCfg({ timeoutMs: 5000 })).withConnection(async (c) => {
-    const out = [];
-    for (let i = 0; i < 600; i++) out.push(tcpOk(await c.readLine()).length);
+// The reader must not copy the buffer again for every chunk. That is asserted on the bytes it
+// copies, not on the time it takes: a wall-clock bound cannot tell a quadratic copy from a busy
+// machine (#5451).
+function countingCopies() {
+  const proto = Uint8Array.prototype;
+  const originals = { set: proto.set, slice: proto.slice, copyWithin: proto.copyWithin };
+  const counted = { bytes: 0 };
+  proto.set = function (source, ...rest) {
+    counted.bytes += source.length;
+    return originals.set.call(this, source, ...rest);
+  };
+  proto.slice = function (...range) {
+    const out = originals.slice.apply(this, range);
+    counted.bytes += out.length;
     return out;
-  });
+  };
+  proto.copyWithin = function (target, start, end) {
+    counted.bytes += Math.max((end ?? this.length) - start, 0);
+    return originals.copyWithin.call(this, target, start, end);
+  };
+  return {
+    counted,
+    restore() {
+      Object.assign(proto, originals);
+    },
+  };
+}
+
+t("WorkersTcp.withConnection: many small chunks read whole, copying each byte a bounded number of times", async () => {
+  const total = 60000;
+  const chunks = Array.from({ length: total }, (_, i) => (i % 100 === 99 ? "\n" : "a"));
+  const copies = countingCopies();
+  let lines;
+  let all;
+  try {
+    lines = await tcpWith(scriptedSocket(chunks), tcpCfg({ timeoutMs: 5000 })).withConnection(async (c) => {
+      const out = [];
+      for (let i = 0; i < 600; i++) out.push(tcpOk(await c.readLine()).length);
+      return out;
+    });
+    all = await tcpWith(scriptedSocket(chunks), tcpCfg({ timeoutMs: 5000 })).withConnection(async (c) => tcpOk(await c.readAll(1 << 20)).length);
+  } finally {
+    copies.restore();
+  }
   assert.equal(lines.tag, "Ok");
   assert.ok(lines.value.every((n) => n === 99));
-  const all = await tcpWith(scriptedSocket(chunks), tcpCfg({ timeoutMs: 5000 })).withConnection(async (c) => tcpOk(await c.readAll(1 << 20)).length);
-  assert.deepEqual(all, { tag: "Ok", value: 60000 });
-  // A re-copy of the whole buffer for every chunk would take many times this.
-  assert.ok(Date.now() - began < 20000, `took ${Date.now() - began} ms`);
+  assert.deepEqual(all, { tag: "Ok", value: total });
+  // Two passes over `total` bytes. Growing the buffer, taking from it and handing a line out each
+  // copy a byte a few times; a re-copy of the held bytes for every chunk would be about
+  // `total * total / 2` for the `readAll`, a thousand times this.
+  assert.ok(copies.counted.bytes <= 16 * 2 * total, `copied ${copies.counted.bytes} bytes for ${2 * total} read`);
 });
 
 t("WorkersTcp.withConnection: the line limit does not depend on how the chunks split the delimiter", async () => {
