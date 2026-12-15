@@ -154,11 +154,11 @@ pub const FIRST_PARTY_NPM: &[FirstPartyNpm] = &[
     // handed to the binding by a Worker's compose, so only a Worker with a
     // `Postgres` instance carries the package. 4.1.1 (#3549) was the release that
     // fixed the Hyperdrive hang 4.1.0 introduced; the pin has followed the
-    // runtime's package.json since (now 4.2.0). #3529 moved it from 3.4.5
+    // runtime's package.json since (now 4.3.0). #3529 moved it from 3.4.5
     // (the version ADR 0799 A measured) to 4.0.0.
     FirstPartyNpm {
         package: "postgres",
-        version: "4.2.0",
+        version: "4.3.0",
         runtime_module: "postgres",
         reached_by: Reach::CapabilityInstance("Postgres"),
     },
@@ -169,7 +169,7 @@ pub const FIRST_PARTY_NPM: &[FirstPartyNpm] = &[
     // more than a month old when H5 was cut.
     FirstPartyNpm {
         package: "mysql2",
-        version: "3.26.1",
+        version: "3.26.6",
         runtime_module: "mysql",
         reached_by: Reach::CapabilityInstance("MySql"),
     },
