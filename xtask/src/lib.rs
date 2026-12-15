@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 
 pub mod bench;
 pub mod ci_health;
+pub mod crate_assets;
 pub mod delivery_isolation;
 pub mod editor_contract;
 pub mod feature_lock;

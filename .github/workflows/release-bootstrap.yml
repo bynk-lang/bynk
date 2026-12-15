@@ -124,6 +124,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
       - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # v2
+      # #5450: `bynk` embeds the Book and the Upgrading page from `site/` (bynk/build.rs), which a crate
+      # package does not contain. Generate the bundle, stage the files into the crate (`bynk/embedded/`,
+      # gitignored, carried by `include`), and fail here if the package would not hold them.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
+        with:
+          node-version: "24"
+      - name: Assemble the diagnostic index
+        run: node site/scripts/build-diagnostics-index.mjs
+      - name: Generate the Book bundle `bynk book` embeds
+        run: node site/scripts/build-llms-full.mjs
+      - name: Stage what `bynk` embeds into the crate package
+        run: cargo xtask stage-crate-assets
       - name: cargo publish (bynk-std -> bynk-syntax -> bynk-project -> bynk-registry-core -> bynk-ts -> bynk-fmt -> bynk-check -> bynk-model -> bynk-emit -> bynk-strip -> bynk-ide -> bynk-driver -> bynk -> bynk-lsp)
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
@@ -138,7 +150,9 @@ jobs:
                  "https://crates.io/api/v1/crates/$crate/$ver" -o /dev/null; then
               echo "::notice::$crate@$ver already on crates.io — skipping"
             else
-              cargo publish --locked -p "$crate" $dry
+              # `bynk` carries the staged, gitignored `embedded/` files, which Cargo counts as uncommitted.
+              allow=""; [ "$crate" = bynk ] && allow="--allow-dirty"
+              cargo publish --locked $allow -p "$crate" $dry
             fi
           done
 
