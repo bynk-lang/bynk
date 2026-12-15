@@ -2411,6 +2411,7 @@ pub fn check_handler_body(
         admitted_literals: HashMap::new(),
         pattern_binding_types: HashMap::new(),
         let_else_removals: HashMap::new(),
+        let_else_scrutinees: HashMap::new(),
         store_writing_lambdas: HashMap::new(),
         question_let_binders: HashMap::new(),
         return_ty,
@@ -2630,6 +2631,7 @@ pub fn check_body(
         admitted_literals: HashMap::new(),
         pattern_binding_types: HashMap::new(),
         let_else_removals: HashMap::new(),
+        let_else_scrutinees: HashMap::new(),
         store_writing_lambdas: HashMap::new(),
         question_let_binders: HashMap::new(),
         return_ty,
@@ -3008,6 +3010,7 @@ pub fn check_invariants(
             admitted_literals: HashMap::new(),
             pattern_binding_types: HashMap::new(),
             let_else_removals: HashMap::new(),
+            let_else_scrutinees: HashMap::new(),
             store_writing_lambdas: HashMap::new(),
             question_let_binders: HashMap::new(),
             return_ty: bool_ty,
@@ -3182,6 +3185,7 @@ pub(crate) fn check_contracts(
             admitted_literals: HashMap::new(),
             pattern_binding_types: HashMap::new(),
             let_else_removals: HashMap::new(),
+            let_else_scrutinees: HashMap::new(),
             store_writing_lambdas: HashMap::new(),
             question_let_binders: HashMap::new(),
             return_ty: bool_ty,
@@ -3434,6 +3438,7 @@ pub fn check_transitions(
             admitted_literals: HashMap::new(),
             pattern_binding_types: HashMap::new(),
             let_else_removals: HashMap::new(),
+            let_else_scrutinees: HashMap::new(),
             store_writing_lambdas: HashMap::new(),
             question_let_binders: HashMap::new(),
             return_ty: bool_ty,
@@ -3642,6 +3647,7 @@ pub fn check_migrations(
             admitted_literals: HashMap::new(),
             pattern_binding_types: HashMap::new(),
             let_else_removals: HashMap::new(),
+            let_else_scrutinees: HashMap::new(),
             store_writing_lambdas: HashMap::new(),
             question_let_binders: HashMap::new(),
             return_ty: tys.intern(Ty::Unit),
@@ -3878,6 +3884,7 @@ pub(crate) fn check_admission_predicate(
         admitted_literals: HashMap::new(),
         pattern_binding_types: HashMap::new(),
         let_else_removals: HashMap::new(),
+        let_else_scrutinees: HashMap::new(),
         store_writing_lambdas: HashMap::new(),
         question_let_binders: HashMap::new(),
         return_ty: bool_ty,
@@ -4317,6 +4324,11 @@ pub(crate) struct Ctx<'a> {
     /// source ranges to delete to drop its `else` — what the
     /// "remove the `else`" fix of an `else` that can never run applies.
     pub let_else_removals: HashMap<String, Vec<Span>>,
+    /// #5446: for each hidden `let … else` binder seen so far (by name), the span of the scrutinee
+    /// the author wrote, kept only when it takes a method call unparenthesised: where the
+    /// `bynk.option.error_discarded` fix inserts `.ok()` (the `match` it is desugared into holds
+    /// only the hidden binder, whose span is the `let` keyword).
+    pub let_else_scrutinees: HashMap<String, Span>,
     /// #3298: a `let`-bound lambda whose body writes a store (field, op), by name,
     /// so `xs.parTraverse(f)` is checked like the closure written in place.
     pub store_writing_lambdas: HashMap<String, (String, String)>,
@@ -5959,6 +5971,13 @@ pub(crate) fn type_of_block(block: &Block, expected: Option<TyId>, ctx: &mut Ctx
         {
             ctx.let_else_removals
                 .insert(l.name.name.clone(), le.remove_else.clone());
+        }
+        if let Statement::Let(l) | Statement::EffectLet(l) = stmt
+            && l.let_else.is_some()
+            && option_discard::takes_method_call(&l.value)
+        {
+            ctx.let_else_scrutinees
+                .insert(l.name.name.clone(), l.value.span);
         }
         if let Statement::Let(l) | Statement::EffectLet(l) = stmt {
             let_shadow::check(l, ctx);

@@ -224,3 +224,88 @@ fn a_comment_inside_the_match_is_never_deleted_by_fix() {
         "  fn first(raw: String) -> Option[Int] {\n    match parse(raw) {\n      Ok(v) => Some(v), // keep stale entries out\n      Err(_) => None,\n    }\n  }",
     );
 }
+
+// #5446: the `let … else` form has the fix the match form has.
+
+#[test]
+fn the_fix_rewrites_the_let_else_to_ok() {
+    let dir = project(
+        "fix-let-else",
+        &source(
+            "  fn first(raw: String) -> Option[Int] {\n    let Ok(v) = parse(raw) else { None }\n    Some(v + 1)\n  }",
+        ),
+    );
+    let (ok, out) = check(&dir, true);
+    assert!(ok, "{out}");
+    let fixed = std::fs::read_to_string(dir.join("src/demo.bynk")).unwrap();
+    assert!(
+        fixed.contains("let Some(v) = parse(raw).ok() else { None }"),
+        "{fixed}"
+    );
+    assert!(!fixed.contains("Ok(v)"), "{fixed}");
+    let (ok, again) = check(&dir, false);
+    assert!(
+        ok && !again.contains(CODE),
+        "the fixed code is clean:\n{again}"
+    );
+}
+
+/// The golden: every warned `let … else` in `before.bynk` is rewritten to exactly `after.bynk`,
+/// and the rewritten file is clean. (`alreadyDeliberate` is the `.ok()` form and is left alone.)
+#[test]
+fn the_fix_golden_for_the_let_else_form() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/fix_goldens/5446_let_else_ok");
+    let before = std::fs::read_to_string(root.join("before.bynk")).unwrap();
+    let after = std::fs::read_to_string(root.join("after.bynk")).unwrap();
+    let dir = project("fix-let-else-golden", &before);
+    let (ok, out) = check(&dir, true);
+    assert!(ok, "{out}");
+    let fixed = std::fs::read_to_string(dir.join("src/demo.bynk")).unwrap();
+    assert_eq!(fixed, after, "the --fix output differs from after.bynk");
+    let (ok, again) = check(&dir, false);
+    assert!(ok && !again.contains(CODE), "the golden is clean:\n{again}");
+}
+
+#[test]
+fn the_note_shows_the_let_else_spelling() {
+    // The short format has no notes; the default (rendered) format does.
+    let dir = project(
+        "note-let-else",
+        &source(
+            "  fn first(raw: String) -> Option[Int] {\n    let Ok(v) = parse(raw) else { None }\n    Some(v + 1)\n  }",
+        ),
+    );
+    let out = Command::new(env!("CARGO_BIN_EXE_bynk-under-test"))
+        .arg("check")
+        .arg(&dir)
+        .output()
+        .expect("bynk check runs");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        text.contains("`let Some(x) = r.ok() else { None }`"),
+        "the note must show the `let Some(…) = r.ok() else` spelling:\n{text}"
+    );
+}
+
+#[test]
+fn the_let_else_fix_is_withheld_when_the_scrutinee_would_not_take_a_method_call() {
+    // A parenthesised scrutinee is not one of the forms that takes `.ok()` unparenthesised.
+    left_untouched(
+        "let-else-paren",
+        "  fn first(raw: String) -> Option[Int] {\n    let Ok(v) = (parse(raw)) else { None }\n    Some(v + 1)\n  }",
+    );
+}
+
+#[test]
+fn a_qualified_or_nested_let_else_pattern_is_not_rewritten_wrongly() {
+    // The else arm answers something other than `None`: no warning, no change.
+    silent(
+        "let-else-other",
+        "  fn first(raw: String) -> Option[Int] {\n    let Ok(v) = parse(raw) else { Some(0) }\n    Some(v + 1)\n  }",
+    );
+}
