@@ -5961,24 +5961,31 @@ pub(super) fn bind_effect_let(
     }
 }
 
+/// What a hidden `let … else` binding leaves for the lints on the `match` it desugars into, by
+/// the binder's name: the ranges its `remove the else` fix deletes (#2654), and the scrutinee the
+/// author wrote, where `.ok()` can follow it (#5446).
+fn record_let_else(stmt: &Statement, ctx: &mut Ctx) {
+    let (Statement::Let(l) | Statement::EffectLet(l)) = stmt else {
+        return;
+    };
+    let Some(le) = &l.let_else else {
+        return;
+    };
+    if !le.remove_else.is_empty() {
+        ctx.let_else_removals
+            .insert(l.name.name.clone(), le.remove_else.clone());
+    }
+    if option_discard::takes_method_call(&l.value) {
+        ctx.let_else_scrutinees
+            .insert(l.name.name.clone(), l.value.span);
+    }
+}
+
 pub(crate) fn type_of_block(block: &Block, expected: Option<TyId>, ctx: &mut Ctx) -> Option<TyId> {
     let tys = ctx.tys;
     ctx.push_scope();
     for stmt in &block.statements {
-        if let Statement::Let(l) | Statement::EffectLet(l) = stmt
-            && let Some(le) = &l.let_else
-            && !le.remove_else.is_empty()
-        {
-            ctx.let_else_removals
-                .insert(l.name.name.clone(), le.remove_else.clone());
-        }
-        if let Statement::Let(l) | Statement::EffectLet(l) = stmt
-            && l.let_else.is_some()
-            && option_discard::takes_method_call(&l.value)
-        {
-            ctx.let_else_scrutinees
-                .insert(l.name.name.clone(), l.value.span);
-        }
+        record_let_else(stmt, ctx);
         if let Statement::Let(l) | Statement::EffectLet(l) = stmt {
             let_shadow::check(l, ctx);
         }
