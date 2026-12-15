@@ -19,6 +19,7 @@ The increments merged since the latest release are under
 
 | Release | Released | Versions | Increments |
 |---|---|---|---|
+| [v1.0.0-rc.10](/reference/releases/v1-0-0-rc-10/) | 15 December 2026 | v1.0.0-rc.7 to v1.0.0-rc.10 | 4 |
 | [v1.0.0-rc.6](/reference/releases/v1-0-0-rc-6/) | 13 December 2026 | v1.0.0-rc.3 to v1.0.0-rc.6 | 4 |
 | [v1.0.0-rc.2](/reference/releases/v1-0-0-rc-2/) | 12 December 2026 | v1.0.0-rc.2 | 1 |
 | [v1.0.0-rc.1](/reference/releases/v1-0-0-rc-1/) | 12 December 2026 | v1.0.0-rc.1 | 1 |

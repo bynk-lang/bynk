@@ -2786,6 +2786,7 @@
 /reference/releases/v0-98-0/
 /reference/releases/v0-99-0/
 /reference/releases/v1-0-0-rc-1/
+/reference/releases/v1-0-0-rc-10/
 /reference/releases/v1-0-0-rc-2/
 /reference/releases/v1-0-0-rc-6/
 /reference/spec/
