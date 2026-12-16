@@ -579,6 +579,32 @@ keeps running them too). Each started workflow echoes `via` into its run name (`
 `actions: write` is held by that one job; the canary keeps its secrets scope and does not deploy. The crons
 stay for two weeks side by side; removing them is S3.5.
 
+*Reviewed (16 December 2026).* The comparison, `due-check.py --compare --markdown` against live data on 16 December
+2026 (12:12 UTC), covers the two weeks from the lazy trigger going live (2 December 11:26 UTC; `ci-flaky.yml` from
+12:43), the runs of each workflow on `main` by what started them:
+
+| Workflow | From | Window | cron (failed) | due.yml (failed) | manual | Late by (due starts, h) | Violations | Duplicates | Gaps |
+|---|---|---|---|---|---|---|---|---|---|
+| `audit.yml` | 2026-12-02 11:26 | 24 h | 0 (0) | 13 (0) | 0 | 0.1 to 13.0 | 0 | 0 | 0 |
+| `registry-canary.yml` | 2026-12-02 11:26 | 24 h | 13 (3) | 5 (1) | 2 | 0.1 to 0.6 | 0 | 5 | 0 |
+| `fuzz.yml` | 2026-12-02 11:26 | 24 h | 13 (0) | 7 (0) | 0 | 0.0 to 4.9 | 0 | 7 | 0 |
+| `greenfield-trends.yml` | 2026-12-02 11:26 | 168 h | 2 (0) | 1 (0) | 0 | 0.0 to 0.0 | 0 | 1 | 0 |
+| `ci-flaky.yml` | 2026-12-02 12:43 | 168 h | 0 (0) | 2 (0) | 0 | 0.3 to 0.6 | 0 | 0 | 0 |
+
+`due.yml` started 28 runs in the window (13 `audit.yml`, 5 canary, 7 fuzz, 1 trends, 2 `ci-flaky.yml`) and the crons 28
+(13 canary, 13 fuzz, 2 trends); `audit.yml` has no cron by design. A `due.yml` start was late by a median of 0.55 h
+and at most 13.0 h (`audit.yml`, the longest the repository went without a merge once the audit was due; the
+next-longest was 4.9 h, fuzz). Violations, a `due.yml` start inside a window of the previous run: 0. Gaps, more than
+two windows with no run: 0. Duplicates, a cron run inside a window of a `due.yml` start: 13 (5 canary, 7 fuzz, 1
+trends), the expected cost of leaving the crons in place, and what S3.5 saves. The canary's failures (3 cron, 1
+`due.yml`) are the canary's own result and the gate reported and cleared them; the `ci-flaky` gate's open report of
+9 December is the flakiness it measures, and both `due.yml` starts of it succeeded. `release-cache.yml` joined the
+list on 16 December (#5472), so it is no evidence for this review. The dead-man's switch was quiet: the CI health
+issue (#4875) holds no "Quiet scheduler (due.yml)" report, and its one scan failure, on 2 December at 08:20, was
+cleared before the window began. **The acceptance holds:** audit, canary, fuzz and trends ran from `due.yml` on
+merges for two weeks with the crons still in place, with no violation and no gap. S3.5's S3.2 dependency is now met;
+its others (S3.3, S3.4 and S5.3) are not touched here.
+
 **Answers audit §6 Q6.** A cron that fires late is a delay; a cron that never fires is detected by
 D10; and nothing correctness-bearing depends on it.
 
@@ -961,7 +987,7 @@ The detail of each slice follows, by phase.
 | # | Slice | Depends on | Risk | Verified by |
 |---|---|---|---|---|
 | S3.1 | The post-merge `Suite record (full)` check run (D2, D6) | S0.1 | Low: it adds a check run | The record exists on each merged commit; it agrees with the jobs |
-| S3.2 | **Wired (#4902); the two-week review closes it.** Move the nightly's content (D6): the `audit` job and the periodic workflows onto the lazy trigger; keep the cron as a second trigger until the lazy one has run for two weeks | S0.3, S3.1 | Low | Each periodic workflow's run times show it ran on merges; the dead-man's switch is quiet |
+| S3.2 | **Done (#4902), reviewed 16 December 2026: no violation and no gap in two weeks.** Move the nightly's content (D6): the `audit` job and the periodic workflows onto the lazy trigger; keep the cron as a second trigger until the lazy one has run for two weeks | S0.3, S3.1 | Low | Each periodic workflow's run times show it ran on merges; the dead-man's switch is quiet |
 | S3.3 | `ci-sweep` becomes sweep-on-event, with the `/ci` command (D9) | S0.3 | Low | A pull request whose `pull_request` event is dropped (simulated by a stale head) is found within a merge |
 | S3.4 | CodeQL and Scorecard cadence (D12); retire `macos-tsc.yml` (E2); one docs deploy trigger (D13a) | S0.3 | Low | The per-commit runs stop; the daily and weekly runs appear; the alert fires if one is paused |
 | S3.5 | Remove the nightly and sweep crons (the stamp batch's schedule stays until S5.5) | S3.2 to S3.4, and S5.3 (the release plan reads the nightly until the suite record replaces it) | Low | Two weeks with none, and the dead-man's switch quiet |
