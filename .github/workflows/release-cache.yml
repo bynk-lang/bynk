@@ -36,11 +36,6 @@ on:
       - rust-toolchain.toml
       - .cargo/config.toml
       - .github/workflows/release-cache.yml
-  # EVIDENCE ONLY (#5470): removed before this PR is ready. Runs the job on the PR ref so that a second
-  # push restores what the first saved.
-  pull_request:
-    paths:
-      - .github/workflows/release-cache.yml
   workflow_dispatch:
     inputs:
       via:
@@ -91,5 +86,5 @@ jobs:
       - name: Generate the Book bundle `bynk book` embeds
         run: node site/scripts/build-llms-full.mjs
       - name: Build bynk + bynk-lsp
-        if: steps.cache.outputs.cache-hit != 'true' || github.event_name == 'pull_request' # EVIDENCE ONLY: always build on the PR
+        if: steps.cache.outputs.cache-hit != 'true'
         run: cargo build --release --locked --target ${{ matrix.target }} -p bynk -p bynk-lsp
