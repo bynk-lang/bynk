@@ -26,6 +26,12 @@ name: Release cache
 # builds take six minutes or less. The two entries hold the dependencies only (rust-cache drops the
 # workspace crates), so a tag run still compiles those and links the two binaries.
 #
+# Known limit. rust-cache hashes every toolchain `rustup toolchain list` shows into the key, and the runner
+# image carries its own stable (1.100.1 when this was written) next to our pinned 1.98.0. When an image
+# update changes that stable, the key changes with it, and so does the restore key, so a tag run that
+# lands before the next refresh builds cold, as before this file. The weekly run and the push triggers
+# bound that to the days between an image update and the next refresh.
+#
 # `save-if: false` on release.yml's `binaries` job stops a tag run from saving an entry nothing can read,
 # so the repository's 10 GB of cache holds `main`'s entries, not a copy per release.
 on:
