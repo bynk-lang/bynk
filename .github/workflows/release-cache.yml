@@ -1,0 +1,96 @@
+name: Release cache
+
+# #5470: warm the dependency cache of the Apple release binaries. Every `binaries` job in release.yml
+# logged `No cache found` and compiled all ~290 dependencies cold (14 to 25 minutes of the aarch64 build
+# on the Intel macOS runner, which hit its 45-minute limit at v1.0.0-rc.10), because Swatinem/rust-cache
+# saves under the ref that ran, and a tag's ref is never read again. A run on a tag CAN restore a cache
+# saved on the default branch, and nothing on `main` built these targets. This does, and saves the entry.
+#
+# For a tag run to hit it, the two workflows must compute the same rust-cache key, which is
+# `v0-rust-<shared-key>-<runner os>-<arch>-<hash of the rust version, the CARGO*/RUST*/CC*/CFLAGS*/CXX*/CMAKE*
+# environment, the manifests, the lockfile and the toolchain files>`. So both pass `shared-key:
+# release-<target>` (otherwise rust-cache adds the job id, which differs), pin the same toolchain and
+# actions, set no such variable, and run the same `cargo build --release --locked --target <t> -p bynk -p
+# bynk-lsp` after the same generated inputs. xtask/tests/release_cache_workflow.rs pins each of those.
+# The restore key is the same without the lockfile hash, so after a Dependabot bump a tag run still
+# restores the previous entry and recompiles only what changed.
+#
+# When it runs. On a push to `main` that changes a key input (the lockfile, the toolchain pin, the cargo
+# config, or this file), and once a week from due.yml (.github/due.toml), which also renews the entries:
+# GitHub drops one that has not been read for 7 days. On an exact hit the entry already exists and
+# rust-cache would not save again, so the build is skipped and the run takes a minute. A hit also marks
+# the entry as just used.
+#
+# What it never does: publish, tag, upload, write to the repository, or use a secret. The token is
+# read-only and the checkout keeps no credentials. Linux and Windows are not warmed: their release
+# builds take six minutes or less. The two entries hold the dependencies only (rust-cache drops the
+# workspace crates), so a tag run still compiles those and links the two binaries.
+#
+# Known limit. rust-cache hashes every toolchain `rustup toolchain list` shows into the key, and the runner
+# image carries its own stable (1.100.1 when this was written) next to our pinned 1.98.0. When an image
+# update changes that stable, the key changes with it, and so does the restore key, so a tag run that
+# lands before the next refresh builds cold, as before this file. The weekly run and the push triggers
+# bound that to the days between an image update and the next refresh.
+#
+# `save-if: false` on release.yml's `binaries` job stops a tag run from saving an entry nothing can read,
+# so the repository's 10 GB of cache holds `main`'s entries, not a copy per release.
+on:
+  push:
+    branches: [main]
+    paths:
+      - Cargo.lock
+      - rust-toolchain.toml
+      - .cargo/config.toml
+      - .github/workflows/release-cache.yml
+  workflow_dispatch:
+    inputs:
+      via:
+        description: "Who started this run: `due` (due.yml, the lazy trigger); leave empty by hand"
+        required: false
+        default: ""
+        type: string
+
+run-name: release cache${{ inputs.via == 'due' && ' (due.yml)' || '' }}
+
+permissions:
+  contents: read
+
+# One at a time. A newer run waits for the one in progress rather than cancelling it, which would
+# throw away the save that is the point of the run.
+concurrency:
+  group: release-cache
+  cancel-in-progress: false
+
+jobs:
+  warm:
+    name: Warm ${{ matrix.target }}
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both Apple targets build on the Intel runner, as in release.yml (#4263).
+        target: [x86_64-apple-darwin, aarch64-apple-darwin]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
+        with:
+          targets: ${{ matrix.target }}
+      - id: cache
+        uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # v2
+        with:
+          shared-key: release-${{ matrix.target }}
+      # #2463: `bynk book` embeds the Book (site/public/llms-full.txt, via
+      # bynk/build.rs); the generator needs only Node's standard library.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
+        with:
+          node-version: "24"
+      - name: Assemble the diagnostic index
+        run: node site/scripts/build-diagnostics-index.mjs
+      - name: Generate the Book bundle `bynk book` embeds
+        run: node site/scripts/build-llms-full.mjs
+      - name: Build bynk + bynk-lsp
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: cargo build --release --locked --target ${{ matrix.target }} -p bynk -p bynk-lsp

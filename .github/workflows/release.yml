@@ -369,9 +369,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
         with:
           targets: ${{ matrix.target }}
+      # #5470: `release-cache.yml` builds the Apple targets on `main` and saves this cache, which a tag
+      # run can restore (a cache is readable from its own ref and from the default branch). The
+      # `shared-key` is what makes the keys meet; `save-if: false` because a cache saved under a tag
+      # is never read again and would only crowd `main`'s out of the repository's 10 GB.
       - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # v2
         with:
-          key: ${{ matrix.target }}
+          shared-key: release-${{ matrix.target }}
+          save-if: false
       # #2463: `bynk book` embeds the Book (site/public/llms-full.txt, via
       # bynk/build.rs); the generator needs only Node's standard library.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
