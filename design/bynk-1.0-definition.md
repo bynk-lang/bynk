@@ -187,9 +187,8 @@ series** rather than on stable releases.
    and a SvelteKit front end that calls it through the client `bynk client` generates,
    on Cloudflare Workers with Durable Object agents (EU jurisdiction) and D1
    migrations, in production since 15 December 2026. It is the only first-party app
-   with a separate front end on Bynk's generated client and the one with production
-   stored data, so it is the natural candidate for the rc-to-rc breaking increment and
-   state migration.
+   with a separate front end on Bynk's generated client, so it is a natural candidate
+   for the rc-to-rc breaking increment and state migration.
    *Amended 16 December 2026 (maintainer): `agilearn-ltd/app` named.*
 5. **Each deployment is recorded on #3055**: the Bynk versions it ran, what broke, and
    what the notes or codemods missed. Each gap found becomes its own issue.
