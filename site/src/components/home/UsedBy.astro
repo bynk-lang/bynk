@@ -1,0 +1,61 @@
+---
+// "Who uses Bynk": the organisations that run it, as a list of their logos. To add one, put its
+// SVG in src/assets/users/ (every fill `currentColor`, so it follows the text colour in both
+// themes) and add a row below. The SVG is inlined, not an <img>, so `currentColor` applies.
+import agilearn from "../../assets/users/agilearn.svg?raw";
+
+const users = [{ name: "Agilearn", href: "https://app.agilearn.co.uk", logo: agilearn }];
+---
+
+<section class="home-section not-content" aria-labelledby="who-uses-bynk">
+  <h2 id="who-uses-bynk">Who uses Bynk</h2>
+  <ul class="users">
+    {
+      users.map((user) => (
+        <li>
+          <a href={user.href} aria-label={user.name} target="_blank" rel="noopener">
+            <Fragment set:html={user.logo} />
+          </a>
+        </li>
+      ))
+    }
+  </ul>
+</section>
+
+<style>
+  .users {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1.5rem 2.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .users li {
+    margin: 0;
+  }
+  /* Muted, and teal only on hover; the logo takes the link's colour through `currentColor`. */
+  .users a,
+  .users a:hover {
+    display: block;
+    line-height: 0;
+  }
+  .users a {
+    color: var(--bynk-ink-muted);
+  }
+  .users a:hover {
+    color: var(--bynk-ink);
+  }
+  .users a:focus-visible {
+    outline: 2px solid var(--sl-color-text-accent);
+    outline-offset: 4px;
+    border-radius: 0.25rem;
+  }
+  .users :global(svg) {
+    display: block;
+    height: 5rem;
+    width: auto;
+    max-width: 100%;
+  }
+</style>
