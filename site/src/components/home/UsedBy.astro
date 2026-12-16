@@ -4,7 +4,10 @@
 // themes) and add a row below. The SVG is inlined, not an <img>, so `currentColor` applies.
 import agilearn from "../../assets/users/agilearn.svg?raw";
 
-const users = [{ name: "Agilearn", href: "https://app.agilearn.co.uk", logo: agilearn }];
+// An SVG file may open with an `<?xml …?>` declaration, which is meaningless inside HTML.
+const inline = (svg: string) => svg.replace(/^\s*<\?xml[^>]*\?>\s*/, "");
+
+const users = [{ name: "Agilearn", href: "https://app.agilearn.co.uk", logo: inline(agilearn) }];
 ---
 
 <section class="home-section not-content" aria-labelledby="who-uses-bynk">
@@ -27,6 +30,7 @@ const users = [{ name: "Agilearn", href: "https://app.agilearn.co.uk", logo: agi
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: center;
     gap: 1.5rem 2.5rem;
     margin: 0;
     padding: 0;
@@ -35,7 +39,7 @@ const users = [{ name: "Agilearn", href: "https://app.agilearn.co.uk", logo: agi
   .users li {
     margin: 0;
   }
-  /* Muted, and teal only on hover; the logo takes the link's colour through `currentColor`. */
+  /* Muted ink, full ink on hover; the logo takes the link's colour through `currentColor`. */
   .users a,
   .users a:hover {
     display: block;
