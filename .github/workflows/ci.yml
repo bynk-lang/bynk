@@ -1077,7 +1077,9 @@ jobs:
       # (`target/nextest/ci-os-tier/junit.xml`) goes up with the leg's, and scripts/ci/ci-metrics.sh puts
       # the comparison in the run's row (`junit.os_tier`). The step counts the tier's tests in the log.
       - name: Run the OS tier beside the full suite (comparison only)
-        if: matrix.os == 'windows-latest' && github.event_name == 'pull_request' && (steps.os_full.outcome == 'success' || steps.os_full.outcome == 'failure')
+        # `!cancelled()` is a status check: without one the `if:` is `success() && ...`, so a failed full run skipped
+        # this step, the one case it exists for (the first two weeks recorded none, #4899).
+        if: ${{ !cancelled() && matrix.os == 'windows-latest' && github.event_name == 'pull_request' && (steps.os_full.outcome == 'success' || steps.os_full.outcome == 'failure') }}
         continue-on-error: true
         timeout-minutes: 6
         run: cargo nextest run --workspace --locked --profile ci-os-tier
