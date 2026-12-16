@@ -821,23 +821,29 @@ mod tests {
         );
     }
 
-    #[test]
-    fn only_an_absolute_map_source_is_a_project_file() {
-        // #5268: a project file is named by its absolute path; the library's embedded units by
-        // a path that is not one.
-        // Built from a platform-absolute base: a path with no drive letter is not absolute on Windows.
-        let base = std::env::temp_dir().join("shop");
-        for project in ["src/window.bynk", "src/bynk/cloudflare.bynk"] {
-            let abs = base.join(project);
-            assert!(is_project_source(&abs.to_string_lossy()), "{abs:?}");
-        }
-        for library in [
-            "bynk.bynk",
-            "bynk/cloudflare.bynk",
-            "bynk/locale/types.bynk",
-            "types.bynk",
-        ] {
-            assert!(!is_project_source(library), "{library}");
+    // OS tier (`.config/nextest.toml`, `ci-os-tier` selects `os::`): what is an absolute path is the platform's,
+    // and this one failed on Windows alone (#5277) before it was built from a platform-absolute base.
+    mod os {
+        use super::*;
+
+        #[test]
+        fn only_an_absolute_map_source_is_a_project_file() {
+            // #5268: a project file is named by its absolute path; the library's embedded units by
+            // a path that is not one.
+            // Built from a platform-absolute base: a path with no drive letter is not absolute on Windows.
+            let base = std::env::temp_dir().join("shop");
+            for project in ["src/window.bynk", "src/bynk/cloudflare.bynk"] {
+                let abs = base.join(project);
+                assert!(is_project_source(&abs.to_string_lossy()), "{abs:?}");
+            }
+            for library in [
+                "bynk.bynk",
+                "bynk/cloudflare.bynk",
+                "bynk/locale/types.bynk",
+                "types.bynk",
+            ] {
+                assert!(!is_project_source(library), "{library}");
+            }
         }
     }
 
