@@ -339,7 +339,8 @@ jobs:
     needs: [verify, tests-passed]
     if: ${{ !cancelled() && needs.verify.result == 'success' && needs.tests-passed.result == 'success' && github.event_name == 'push' }} # tag push only — not the manual registry-publish dispatch
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    # Cold builds on `macos-15-intel` have taken up to 42.5 minutes (#5470).
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
