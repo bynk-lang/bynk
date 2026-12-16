@@ -38,7 +38,6 @@ on:
       - .github/workflows/release-cache.yml
   # EVIDENCE ONLY (#5470): removed before this PR is ready. Runs the job on the PR ref so that a second
   # push restores what the first saved.
-  # (second push: restores the entry the first run saved)
   pull_request:
     paths:
       - .github/workflows/release-cache.yml
